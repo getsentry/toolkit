@@ -15,7 +15,7 @@ import {
   ensureWasmBuildIds,
   prepareWasmUploads,
 } from "../../../src/lib/sourcemap/wasm.js";
-import { wasmModule } from "../wasm/helpers.js";
+import { byteVector, customSection, wasmModule } from "../wasm/helpers.js";
 
 const MAP = JSON.stringify({
   version: 3,
@@ -99,6 +99,23 @@ describe("ensureWasmBuildIds", () => {
     expect(await readFile(bad, "utf-8")).toBe("not wasm");
   });
 
+  test("skips a module whose build id is too short for a debug id", async () => {
+    const path = join(dir, "short.wasm");
+    const module = wasmModule([
+      customSection(
+        "build_id",
+        byteVector(Uint8Array.of(1, 2, 3, 4, 5, 6, 7, 8)),
+      ),
+    ]);
+    await writeFile(path, module);
+
+    const [result] = await ensureWasmBuildIds([path]);
+
+    expect(result).toMatchObject({ path, stamped: false });
+    expect(result?.skipped).toMatch(/8 bytes/);
+    expect(await readFile(path)).toEqual(Buffer.from(module));
+  });
+
   test("reports a missing file as skipped", async () => {
     const [result] = await ensureWasmBuildIds([join(dir, "gone.wasm")]);
 
@@ -111,9 +128,9 @@ describe("prepareWasmUploads", () => {
     const path = await writeModule("app.wasm");
     await ensureWasmBuildIds([path]);
 
-    const { difs, modules } = await prepareWasmUploads([path]);
+    const { difs, prepared } = await prepareWasmUploads([path]);
 
-    expect(modules).toBe(1);
+    expect([...prepared]).toEqual([path]);
     expect(difs.map((d) => d.name)).toEqual(["app.wasm", "app.wasm.map"]);
     expect(difs[0]?.debugId).toBeDefined();
     expect(difs[1]?.debugId).toBe(difs[0]?.debugId);
@@ -122,9 +139,9 @@ describe("prepareWasmUploads", () => {
   test("leaves out a module without a build id", async () => {
     const path = await writeModule("app.wasm");
 
-    const { difs, modules } = await prepareWasmUploads([path]);
+    const { difs, prepared } = await prepareWasmUploads([path]);
 
-    expect(modules).toBe(0);
+    expect(prepared.size).toBe(0);
     expect(difs).toEqual([]);
   });
 });

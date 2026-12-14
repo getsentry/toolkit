@@ -47,6 +47,12 @@ import {
 
 const log = logger.withTag("sourcemap.wasm");
 
+/**
+ * Shortest build id Sentry can use. Shorter ids give no debug id, or a wrong
+ * one, so the module could never be matched to its frames.
+ */
+const MIN_BUILD_ID_LENGTH = 16;
+
 /** A wasm module is always `.wasm`; `--ext` only selects JavaScript flavours. */
 const WASM_EXTENSIONS: ReadonlySet<string> = new Set([".wasm"]);
 
@@ -72,10 +78,20 @@ export type WasmStampResult = {
   skipped?: string;
 };
 
+/** A module that was not uploaded, and why. */
+export type WasmSkippedModule = {
+  /** Absolute path to the `.wasm` module. */
+  path: string;
+  /** Why it was left out. */
+  reason: string;
+};
+
 /** Outcome of uploading the wasm modules of one `sourcemap upload` run. */
 export type WasmUploadResult = {
   /** Number of modules uploaded together with their source map. */
   modulesUploaded: number;
+  /** Modules that were found but not uploaded. */
+  skipped: WasmSkippedModule[];
   /** Files the server rejected or could not find. */
   failures: DebugFileUploadResult[];
 };
@@ -154,6 +170,14 @@ async function ensureBuildId(
 ): Promise<WasmStampResult> {
   try {
     const split = splitWasm(await readFile(path));
+    if (!split.moduleChanged && split.buildId.length < MIN_BUILD_ID_LENGTH) {
+      // Replacing the id would orphan anything already uploaded under it.
+      const reason =
+        `its build id is ${split.buildId.length} bytes, and Sentry needs ` +
+        `at least ${MIN_BUILD_ID_LENGTH}. Build it with a longer one, such as --build-id=sha1`;
+      log.warn(`Skipping WebAssembly module ${path}: ${reason}`);
+      return { path, stamped: false, skipped: reason };
+    }
     if (split.moduleChanged && !dryRun) {
       await writeFile(path, split.module);
     }
@@ -187,29 +211,20 @@ function skipReason(error: unknown): string | undefined {
  * Build the debug-file upload list for the modules: each module, followed by
  * its source map carrying the module's debug id.
  *
- * Modules the scanner can't prepare, which in practice means modules without a
- * `build_id` (`--no-rewrite` skips stamping), are left out with a warning.
+ * Modules the scanner can't read a debug id from are left out; the caller
+ * reports them.
  *
  * @param paths - Module paths from {@link discoverWasmModules}
- * @returns The files to upload and the number of modules among them
+ * @returns The files to upload, and the paths of the modules among them
  */
 export async function prepareWasmUploads(
   paths: readonly string[],
-): Promise<{ difs: DebugFileUpload[]; modules: number }> {
+): Promise<{ difs: DebugFileUpload[]; prepared: Set<string> }> {
   const { prepared } = await prepareDifs(
     [...paths],
     buildDifFilters({ types: ["wasm"] }),
     { scanZips: false },
   );
-  const preparedPaths = new Set(prepared.map((file) => file.path));
-  for (const path of paths) {
-    if (!preparedPaths.has(path)) {
-      log.warn(
-        `Skipping WebAssembly module ${path}: it has no build id. ` +
-          `Add one with \`${sentry`debug-files wasm split`}\`, or upload without --no-rewrite.`,
-      );
-    }
-  }
   const difs: DebugFileUpload[] = [];
   for (const file of prepared) {
     difs.push({
@@ -219,7 +234,7 @@ export async function prepareWasmUploads(
     });
     appendWasmSourceMap(difs, file);
   }
-  return { difs, modules: prepared.length };
+  return { difs, prepared: new Set(prepared.map((file) => file.path)) };
 }
 
 /**
@@ -242,16 +257,36 @@ export async function uploadWasmModules(params: {
 }): Promise<WasmUploadResult> {
   const { modules, org, project, rewrite, wait, maxWaitMs } = params;
   if (modules.length === 0) {
-    return { modulesUploaded: 0, failures: [] };
+    return { modulesUploaded: 0, skipped: [], failures: [] };
   }
-  let stampable = modules;
-  if (rewrite) {
-    const stamps = await ensureWasmBuildIds(modules);
-    stampable = stamps.filter((s) => !s.skipped).map((s) => s.path);
+  // With --no-rewrite this only checks: a module that would need a build id
+  // is left out instead of stamped.
+  const stamps = await ensureWasmBuildIds(modules, { dryRun: !rewrite });
+  const skipped: WasmSkippedModule[] = [];
+  const usable: string[] = [];
+  for (const stamp of stamps) {
+    if (stamp.skipped) {
+      skipped.push({ path: stamp.path, reason: stamp.skipped });
+    } else if (stamp.stamped && !rewrite) {
+      const reason =
+        `it has no build id, and --no-rewrite is set. Add one with ` +
+        `\`${sentry`debug-files wasm split`}\`, or upload without --no-rewrite`;
+      log.warn(`Skipping WebAssembly module ${stamp.path}: ${reason}`);
+      skipped.push({ path: stamp.path, reason });
+    } else {
+      usable.push(stamp.path);
+    }
   }
-  const { difs, modules: prepared } = await prepareWasmUploads(stampable);
+  const { difs, prepared } = await prepareWasmUploads(usable);
+  for (const path of usable) {
+    if (!prepared.has(path)) {
+      const reason = "Sentry could not read a debug id from it";
+      log.warn(`Skipping WebAssembly module ${path}: ${reason}`);
+      skipped.push({ path, reason });
+    }
+  }
   if (difs.length === 0) {
-    return { modulesUploaded: 0, failures: [] };
+    return { modulesUploaded: 0, skipped, failures: [] };
   }
   const results = await uploadDebugFiles({
     org,
@@ -263,5 +298,5 @@ export async function uploadWasmModules(params: {
   const failures = results.filter(
     (r) => r.state === "error" || r.state === "not_found",
   );
-  return { modulesUploaded: prepared, failures };
+  return { modulesUploaded: prepared.size, skipped, failures };
 }

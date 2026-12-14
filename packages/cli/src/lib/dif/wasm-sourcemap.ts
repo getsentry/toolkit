@@ -12,8 +12,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
 import type { DebugFileUpload } from "../api/debug-files.js";
 import { logger } from "../logger.js";
-import { readSourcemapDebugId } from "../sourcemap/debug-id.js";
-import { debugIdMatches, type PreparedDif } from "./scan.js";
+import type { PreparedDif } from "./scan.js";
 
 const log = logger.withTag("dif.wasm-sourcemap");
 
@@ -38,8 +37,7 @@ export function wasmSourceMapPath(modulePath: string): string {
  * with a warning so it never aborts the upload of the module itself.
  *
  * Sentry trusts a `debugId` written in the map over the one sent with it, so
- * a map that names another id (stale, or from before the module was stamped)
- * would be filed under that id. The uploaded copy then gets the module's id;
+ * the uploaded copy always carries the module's id (see {@link withDebugId});
  * the file on disk is not changed.
  *
  * @param difs - Upload list to append to
@@ -67,43 +65,57 @@ export function appendWasmSourceMap(
     name: basename(mapPath),
     debugId: file.debugId,
     content: file.debugId
-      ? alignDebugId(content, file.debugId, mapPath)
+      ? withDebugId(content, file.debugId, mapPath)
       : content,
   });
 }
 
 /**
  * Return the map with `debugId` (and `debug_id`, when present) set to the
- * module's id, if the map names a different one; otherwise the map as is.
+ * module's id.
+ *
+ * Always written, not only when the map names another id: the server reads
+ * `debugId` before `debug_id` and accepts ids this CLI wouldn't parse, and two
+ * identical maps of differently stamped modules must not upload as one file.
+ * Content that can't be read as a JSON object is uploaded as is.
  */
-function alignDebugId(
+function withDebugId(
   content: Buffer<ArrayBuffer>,
   moduleDebugId: string,
   mapPath: string,
 ): Buffer<ArrayBuffer> {
-  const text = content.toString("utf-8");
-  // Most maps carry no id; skip parsing a large map for nothing.
-  if (!(text.includes('"debugId"') || text.includes('"debug_id"'))) {
-    return content;
-  }
-  let map: Record<string, unknown>;
+  let map: unknown;
   try {
-    map = JSON.parse(text) as Record<string, unknown>;
+    map = JSON.parse(content.toString("utf-8"));
   } catch (err) {
-    log.debug(`${mapPath} is not valid JSON; uploading it unchanged`, err);
+    // Also covers maps too large for one string (ERR_STRING_TOO_LONG).
+    log.warn(
+      `Could not read ${mapPath} to set its debug id; uploading it unchanged`,
+      err,
+    );
     return content;
   }
-  const mapDebugId = readSourcemapDebugId(map);
-  if (!mapDebugId || debugIdMatches(mapDebugId, moduleDebugId)) {
+  if (typeof map !== "object" || map === null || Array.isArray(map)) {
     return content;
   }
-  log.warn(
-    `${mapPath} names debug id ${mapDebugId}, but its module's is ` +
-      `${moduleDebugId}. Uploading the map with the module's id.`,
-  );
-  map["debugId"] = moduleDebugId;
-  if ("debug_id" in map) {
-    map["debug_id"] = moduleDebugId;
+  const json = map as Record<string, unknown>;
+  const keys = "debug_id" in json ? ["debugId", "debug_id"] : ["debugId"];
+  if (keys.every((key) => json[key] === moduleDebugId)) {
+    return content;
   }
-  return Buffer.from(JSON.stringify(map));
+  const compact = (id: unknown) =>
+    typeof id === "string" ? id.toLowerCase().replaceAll("-", "") : id;
+  const stale = keys
+    .map((key) => json[key])
+    .filter((id) => id !== undefined && compact(id) !== compact(moduleDebugId));
+  if (stale.length > 0) {
+    log.warn(
+      `${mapPath} names debug id ${stale.join(", ")}, but its module's is ` +
+        `${moduleDebugId}. Uploading the map with the module's id.`,
+    );
+  }
+  for (const key of keys) {
+    json[key] = moduleDebugId;
+  }
+  return Buffer.from(JSON.stringify(json));
 }

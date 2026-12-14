@@ -2040,11 +2040,71 @@ describe("sourcemap inject and upload — WebAssembly modules", () => {
     await writeWasmPair(false);
     const before = await readFile(join(dir, "app.wasm"));
     const spies = spyUploads();
+    const ctx = wasmContext();
 
-    await upload.call(wasmContext(), { "no-rewrite": true }, dir);
+    await upload.call(ctx, { "no-rewrite": true }, dir);
 
     expect(await readFile(join(dir, "app.wasm"))).toEqual(before);
     expect(spies.debugFiles).not.toHaveBeenCalled();
+    expect(ctx.process.exitCode).toBe(1);
+  });
+
+  test("upload: a module with a too short build id is not uploaded, and the run fails", async () => {
+    await writeFile(
+      join(dir, "app.wasm"),
+      wasmModule([
+        customSection("build_id", byteVector(fromHex("0102030405060708"))),
+      ]),
+    );
+    await writeFile(join(dir, "app.wasm.map"), WASM_SOURCE_MAP);
+    const spies = spyUploads();
+    const ctx = wasmContext();
+
+    await upload.call(ctx, {}, dir);
+
+    expect(spies.debugFiles).not.toHaveBeenCalled();
+    expect(ctx.process.exitCode).toBe(1);
+  });
+
+  test("upload: the map always carries the module's id", async () => {
+    await writeWasmPair(true);
+    const spies = spyUploads();
+
+    await upload.call(wasmContext(), {}, dir);
+
+    const map = spies.debugFiles.mock.calls[0]?.[0].difs[1];
+    expect(JSON.parse(map?.content.toString() ?? "{}").debugId).toBe(
+      WASM_DEBUG_ID,
+    );
+  });
+
+  test.each([
+    ["an age-suffixed debugId", { debugId: `${WASM_DEBUG_ID}-1` }],
+    [
+      "a stale debugId next to the right debug_id",
+      {
+        debugId: "ffffffff-ffff-ffff-ffff-ffffffffffff",
+        debug_id: WASM_DEBUG_ID,
+      },
+    ],
+    ["a debugId that is not an id", { debugId: "nope" }],
+  ])("upload: replaces %s with the module's id", async (_name, ids) => {
+    await writeWasmPair(true);
+    await writeFile(
+      join(dir, "app.wasm.map"),
+      JSON.stringify({ ...JSON.parse(WASM_SOURCE_MAP), ...ids }),
+    );
+    const spies = spyUploads();
+
+    await upload.call(wasmContext(), {}, dir);
+
+    const map = JSON.parse(
+      spies.debugFiles.mock.calls[0]?.[0].difs[1]?.content.toString() ?? "{}",
+    );
+    expect(map.debugId).toBe(WASM_DEBUG_ID);
+    if ("debug_id" in ids) {
+      expect(map.debug_id).toBe(WASM_DEBUG_ID);
+    }
   });
 
   test("upload: a module without a map is not a source map upload", async () => {

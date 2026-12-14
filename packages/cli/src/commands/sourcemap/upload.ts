@@ -583,13 +583,17 @@ export const uploadCommand = buildCommand({
       wasmModulesUploaded: wasm.modulesUploaded,
     });
 
-    if (wasm.failures.length > 0) {
+    const problems = [
+      ...wasm.skipped.map((m) => `${m.path} was not uploaded: ${m.reason}`),
+      ...wasm.failures.map(
+        (r) => `${r.name}: ${r.state}${r.detail ? ` (${r.detail})` : ""}`,
+      ),
+    ];
+    if (problems.length > 0) {
+      // A module that isn't uploaded can't be symbolicated, so CI must notice.
       this.process.exitCode = 1;
-      const details = wasm.failures
-        .map((r) => `${r.name}: ${r.state}${r.detail ? ` (${r.detail})` : ""}`)
-        .join("; ");
       return {
-        hint: `WebAssembly debug file upload failed: ${details}`,
+        hint: `WebAssembly upload incomplete: ${problems.join("; ")}`,
       };
     }
     return;
