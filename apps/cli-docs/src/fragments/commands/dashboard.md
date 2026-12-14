@@ -30,9 +30,10 @@ query. Widgets whose queries report no saved transformations show no extra outpu
 
 ## Annotations
 
-`dashboard view` fetches the annotations that overlap the dashboard's period:
-releases, outages, feature flag changes, and other events that could change the
-shape of the data. They are scoped to the dashboard's environment filter, the
+`dashboard view` fetches the annotations that overlap the dashboard's period. An
+annotation is an external event, not telemetry, that could change how much data
+Sentry receives, such as a release, an outage, or a feature flag change. It
+records that the event happened, not that it caused a change. They are scoped to the dashboard's environment filter, the
 datasets the widgets chart, and the global scope that applies to every chart.
 Pass `--no-annotations` to skip them.
 

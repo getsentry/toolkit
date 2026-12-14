@@ -125,7 +125,7 @@ export const DashboardViewOutputSchema = object({
         }),
       ),
       description(
-        "External events (deploys, outages, feature flags, releases) overlapping the dashboard's period, scoped to its environment filter and widgets' datasets, oldest first; omitted with --no-annotations or when the organization has no annotations feature",
+        "Annotations overlapping the dashboard's period, oldest first: external, non-telemetry events (deploys, outages, feature flags, releases) that could change how much data Sentry receives, not causes of a change. Scoped to its environment filter and widgets' datasets; omitted with --no-annotations or when the organization has no annotations feature",
       ),
     ),
   ),
