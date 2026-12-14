@@ -138,7 +138,7 @@ it("leaves registered tool spans alone", async () => {
   expect(span.attributes).toMatchObject({ "app.transport": "http" });
 });
 
-it("leaves the feedback tool's spans alone", async () => {
+it("sets session context on feedback tool calls", async () => {
   const span = await callToolSpan("submit_feedback_to_sentry_team", {
     task: "find slow endpoints",
     kind: "missing",
@@ -148,4 +148,5 @@ it("leaves the feedback tool's spans alone", async () => {
 
   expect(span.status).toBe("ok");
   expect(span.attributes["error.type"]).toBeUndefined();
+  expect(span.attributes).toMatchObject({ "app.transport": "http" });
 });

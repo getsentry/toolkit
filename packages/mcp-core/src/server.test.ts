@@ -1115,23 +1115,7 @@ describe("buildServer", () => {
           }),
         },
       });
-      const registeredTools = (
-        server as unknown as {
-          _registeredTools: Record<
-            string,
-            {
-              handler: (
-                params: Record<string, unknown>,
-                extra: unknown,
-              ) => Promise<unknown>;
-            }
-          >;
-        }
-      )._registeredTools;
-
-      const exampleTool = registeredTools["example_tool"];
-      assert(exampleTool, "example_tool was not registered");
-      await exampleTool.handler({}, {});
+      await callRegisteredTool(server, "example_tool", {});
 
       expect(setUser).toHaveBeenCalledWith({
         id: "user-123",
