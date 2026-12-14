@@ -71,6 +71,7 @@ const {
   mockGetWorkTreePrefix,
   mockGetCachedRepoProjects,
   mockSetCachedRepoProjects,
+  mockSaveRepositoryLinks,
 } = vi.hoisted(() => ({
   mockGetDefaultOrganization: vi.fn<typeof getDefaultOrganization>(() => null),
   mockGetDefaultProject: vi.fn<typeof getDefaultProject>(() => null),
@@ -131,6 +132,13 @@ const {
   mockSetCachedRepoProjects: vi.fn(() => {
     /* no-op */
   }),
+  mockSaveRepositoryLinks: vi.fn(async () => {
+    /* no-op */
+  }),
+}));
+
+vi.mock("../../src/lib/repository-link.js", () => ({
+  saveRepositoryLinks: mockSaveRepositoryLinks,
 }));
 
 vi.mock("../../src/lib/db/repo-project-cache.js", () => ({
@@ -251,6 +259,7 @@ function resetAllMocks() {
   mockGetWorkTreePrefix.mockReset();
   mockGetCachedRepoProjects.mockReset();
   mockSetCachedRepoProjects.mockReset();
+  mockSaveRepositoryLinks.mockClear();
 
   // Set sensible defaults
   mockGetDefaultOrganization.mockReturnValue(null);
@@ -806,6 +815,9 @@ describe("resolveOrgAndProject", () => {
     expect(result).not.toBeNull();
     expect(result?.org).toBe("dsn-org");
     expect(result?.project).toBe("dsn-project");
+    expect(mockSaveRepositoryLinks).toHaveBeenCalledWith("/test", [
+      expect.objectContaining({ org: "dsn-org", project: "dsn-project" }),
+    ]);
   });
 
   test("falls back to directory inference when DSN detection fails", async () => {
@@ -831,6 +843,7 @@ describe("resolveOrgAndProject", () => {
     expect(result).not.toBeNull();
     expect(result?.org).toBe("inferred-org");
     expect(result?.project).toBe("my-project");
+    expect(mockSaveRepositoryLinks).not.toHaveBeenCalled();
   });
 
   test("uses the strongest project linked to the git remote's repository", async () => {
@@ -996,6 +1009,10 @@ describe("resolveAllTargets", () => {
     expect(at(result.targets, 0).project).toBe("frontend");
     expect(at(result.targets, 1).org).toBe("my-org");
     expect(at(result.targets, 1).project).toBe("backend");
+    expect(mockSaveRepositoryLinks).toHaveBeenCalledWith(
+      "/test/monorepo",
+      result.targets,
+    );
   });
 
   test("deduplicates targets with same org+project", async () => {
@@ -1095,6 +1112,14 @@ describe("resolveAllTargets", () => {
       'Found 3 projects linked to repository "acme/web"',
     );
     expect(mockFindProjectsByPattern).not.toHaveBeenCalled();
+  });
+
+  test("does not save a project found from the repository as a link", async () => {
+    linkRepositoryToProjects();
+
+    await resolveAllTargets({ cwd: "/home/user/my-app" });
+
+    expect(mockSaveRepositoryLinks).not.toHaveBeenCalled();
   });
 
   test("caches the linked projects of every organization, strongest link first", async () => {
