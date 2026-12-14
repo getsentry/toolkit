@@ -34,6 +34,9 @@ const log = logger.withTag("repository-link");
 /** How long a checked project and repository pair is not checked again. */
 const REPOSITORY_LINK_RECHECK_MS = 7 * 24 * 60 * 60 * 1000;
 
+/** Client errors that can pass by themselves, so a later run tries again. */
+const RETRYABLE_CLIENT_STATUSES = new Set([401, 408, 429]);
+
 /** A project found from a DSN. */
 type DsnProject = {
   org: string;
@@ -96,7 +99,8 @@ export async function saveRepositoryLinks(
  *
  * @returns Whether the pair is settled: linked, already linked, or not
  *   linkable, such as without `project:write` (a 4xx). False after an error
- *   worth retrying on a later run.
+ *   worth retrying on a later run: a server or network error, an expired
+ *   login (401), a timeout (408), or a rate limit (429).
  */
 async function saveRepositoryLink(
   repoName: string,
@@ -125,7 +129,10 @@ async function saveRepositoryLink(
       error,
     );
     return (
-      error instanceof ApiError && error.status >= 400 && error.status < 500
+      error instanceof ApiError &&
+      error.status >= 400 &&
+      error.status < 500 &&
+      !RETRYABLE_CLIENT_STATUSES.has(error.status)
     );
   }
 }

@@ -31,7 +31,7 @@ import {
   getCachedRepoProjects,
   setCachedRepoProjects,
 } from "../../src/lib/db/repo-project-cache.js";
-import { ApiError } from "../../src/lib/errors.js";
+import { ApiError, RateLimitError } from "../../src/lib/errors.js";
 import { saveRepositoryLinks } from "../../src/lib/repository-link.js";
 import { useTestConfigDir } from "../helpers.js";
 
@@ -112,6 +112,16 @@ describe("saveRepositoryLinks", () => {
   test("tries again on the next run after a server error", async () => {
     mockFindSentryRepository.mockResolvedValue(repoWithProjects([]));
     mockLink.mockRejectedValueOnce(new ApiError("Server error", 500));
+
+    await saveRepositoryLinks("/repo", [WEB]);
+    await saveRepositoryLinks("/repo", [WEB]);
+
+    expect(mockLink).toHaveBeenCalledTimes(2);
+  });
+
+  test("tries again on the next run after a rate limit", async () => {
+    mockFindSentryRepository.mockResolvedValue(repoWithProjects([]));
+    mockLink.mockRejectedValueOnce(new RateLimitError("/repo/"));
 
     await saveRepositoryLinks("/repo", [WEB]);
     await saveRepositoryLinks("/repo", [WEB]);
