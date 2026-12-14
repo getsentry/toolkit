@@ -13284,7 +13284,7 @@
   {
     "name": "render_issue_chart",
     "title": "Render Issue Chart",
-    "description": "Chart a Sentry issue's events and affected users over time, like the graph on the issue page, or its events split by one attribute such as release into the 5 values with the most events. Returns every bucket of each series, and MCP Apps hosts show it as an interactive chart.",
+    "description": "Chart a Sentry issue's events and affected users over time, like the graph on the issue page, or its events split by one attribute such as release into the 5 values with the most events. Returns every bucket of each series and annotations in the range (external events, not telemetry, that could change how much data Sentry receives, such as releases), and MCP Apps hosts show it as an interactive chart.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -13349,6 +13349,11 @@
               "type": "null"
             }
           ]
+        },
+        "includeAnnotations": {
+          "default": true,
+          "description": "Mark annotations on the chart: external events, not telemetry, that could change how much data Sentry receives, such as releases or feature flag changes.",
+          "type": "boolean"
         },
         "fresh": {
           "description": "Bypass cached reads.",
@@ -13523,6 +13528,35 @@
               "type": "null"
             }
           ]
+        },
+        "annotations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "time": {
+                "type": "string",
+                "description": "When the event happened, or when it began for a range; can be before the first bucket."
+              },
+              "type": {
+                "type": "string",
+                "description": "Such as releases, feature_flag_change, or custom."
+              },
+              "title": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              }
+            },
+            "required": ["time", "type", "title", "description"],
+            "additionalProperties": false
+          },
+          "description": "Annotations in the range, oldest first. An annotation is an external event, not telemetry, that could change how much data Sentry receives, such as a release, feature flag change, inbound filter change, or outage. It records that the event happened, not that it caused a change in the chart. Empty when there are none, the organization does not have annotations, or `includeAnnotations` is false."
+        },
+        "annotationsTruncated": {
+          "type": "boolean",
+          "description": "True when the range has more annotations than listed; `annotations` holds the newest."
         }
       },
       "required": [
@@ -13542,7 +13576,9 @@
         "outsideRetention",
         "series",
         "peak",
-        "ingestion"
+        "ingestion",
+        "annotations",
+        "annotationsTruncated"
       ],
       "additionalProperties": false
     },
@@ -13553,7 +13589,7 @@
   {
     "name": "render_sentry_chart",
     "title": "Render Sentry Chart",
-    "description": "Chart a count, rate, duration, or other aggregate of Sentry errors, logs, spans, metrics, or profiles over time, optionally split by one attribute into the 5 values with the most events. Returns every bucket of each series, with each group's event count when split, and MCP Apps hosts show it as an interactive chart. To find individual events, use the dataset search tools.",
+    "description": "Chart a count, rate, duration, or other aggregate of Sentry errors, logs, spans, metrics, or profiles over time, optionally split by one attribute into the 5 values with the most events. Returns every bucket of each series, with each group's event count when split, and annotations in the range (external events, not telemetry, that could change how much data Sentry receives, such as releases), and MCP Apps hosts show it as an interactive chart. To find individual events, use the dataset search tools.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -13662,6 +13698,11 @@
               "type": "null"
             }
           ]
+        },
+        "includeAnnotations": {
+          "default": true,
+          "description": "Mark annotations on the chart: external events, not telemetry, that could change how much data Sentry receives, such as releases or feature flag changes.",
+          "type": "boolean"
         },
         "fresh": {
           "description": "Bypass cached reads.",
@@ -13837,6 +13878,35 @@
               "type": "null"
             }
           ]
+        },
+        "annotations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "time": {
+                "type": "string",
+                "description": "When the event happened, or when it began for a range; can be before the first bucket."
+              },
+              "type": {
+                "type": "string",
+                "description": "Such as releases, feature_flag_change, or custom."
+              },
+              "title": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              }
+            },
+            "required": ["time", "type", "title", "description"],
+            "additionalProperties": false
+          },
+          "description": "Annotations in the range, oldest first. An annotation is an external event, not telemetry, that could change how much data Sentry receives, such as a release, feature flag change, inbound filter change, or outage. It records that the event happened, not that it caused a change in the chart. Empty when there are none, the organization does not have annotations, or `includeAnnotations` is false."
+        },
+        "annotationsTruncated": {
+          "type": "boolean",
+          "description": "True when the range has more annotations than listed; `annotations` holds the newest."
         }
       },
       "required": [
@@ -13856,7 +13926,9 @@
         "outsideRetention",
         "series",
         "peak",
-        "ingestion"
+        "ingestion",
+        "annotations",
+        "annotationsTruncated"
       ],
       "additionalProperties": false
     },

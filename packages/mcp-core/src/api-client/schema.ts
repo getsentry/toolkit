@@ -2685,6 +2685,23 @@ export type EventsTimeSeriesResponse = z.infer<
   typeof EventsTimeSeriesResponseSchema
 >;
 
+/**
+ * One row of the timeseries-annotations list: an external event, not
+ * telemetry, that could change how much data Sentry receives, such as a
+ * release, a feature flag change, or an outage, with only the fields a chart
+ * shows. A range annotation starts at `startTimestamp`.
+ */
+export const TimeseriesAnnotationSchema = z.object({
+  startTimestamp: z.string(),
+  annotationType: z.string(),
+  title: z.string(),
+  description: z.string(),
+});
+
+export const TimeseriesAnnotationListSchema = z.array(
+  TimeseriesAnnotationSchema,
+);
+
 export const DroppedEventsBucketSchema = z
   .object({
     type: z.string(),
