@@ -37,16 +37,13 @@ const CATCH_ALL_NAMES = new Set([
 ]);
 
 /**
- * Catch-all commands allowed anyway. Each edits an alert rule, a widget, or
- * a client key, whose definition is many fields that a user changes
- * together. `dsn edit` takes them as flags or one `--settings` JSON file,
- * like the MCP `update_dsn` tool it replaces.
+ * Catch-all commands that predate the rule. Each edits an alert rule or a
+ * widget, whose definition is many fields that a user changes together.
  */
 const CATCH_ALL_EXCEPTIONS = new Set([
   "alert issues edit",
   "alert metrics edit",
   "dashboard widget edit",
-  "dsn edit",
 ]);
 
 /** Flags that predate the rule, as `<command> --<flag>`. */

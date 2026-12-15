@@ -26,9 +26,10 @@ const DsnKeyOutputFields = object({
 
 /**
  * A client key (DSN) as Sentry saved it, without the secret key or the
- * legacy secret DSN.
+ * legacy secret DSN: the JSON output of `dsn rename`, `dsn enable`,
+ * `dsn disable`, and `dsn loader`.
  */
-const DsnKeySchema = object({
+export const DsnKeyOutputSchema = object({
   id: sdkKey.id,
   name: sdkKey.name,
   isActive: sdkKey.isActive,
@@ -40,31 +41,31 @@ const DsnKeySchema = object({
 });
 
 /** A client key in `dsn` command output. */
-export type DsnKeyOutput = InferOutput<typeof DsnKeySchema>;
+export type DsnKeyOutput = InferOutput<typeof DsnKeyOutputSchema>;
 
 /**
- * JSON output of `dsn edit`: the key as Sentry saved it, and the changes
- * Sentry did not save, like `cli upgrade`'s `warnings`.
+ * JSON output of `dsn rate-limit`: the key as Sentry saved it, and the
+ * change Sentry did not save, like `cli upgrade`'s `warnings`.
  */
-export const DsnEditOutputSchema = object({
-  ...DsnKeySchema.entries,
+export const DsnRateLimitOutputSchema = object({
+  ...DsnKeyOutputSchema.entries,
   warnings: pipe(
     optional(array(string())),
     description(
-      "Requested changes Sentry did not save, such as a rate limit on a plan without DSN rate limits. Omitted when every change was saved.",
+      "The change Sentry did not save: a rate limit on a plan without DSN rate limits. Omitted when Sentry saved it.",
     ),
   ),
 });
 
-/** JSON output of `dsn edit`. */
-export type DsnEditOutput = InferOutput<typeof DsnEditOutputSchema>;
+/** JSON output of `dsn rate-limit`. */
+export type DsnRateLimitOutput = InferOutput<typeof DsnRateLimitOutputSchema>;
 
 /**
  * JSON output of `dsn create`: the created key, or with `--dry-run` the
  * target and the name it would get.
  */
 export const DsnCreateOutputSchema = object({
-  ...partial(DsnKeySchema).entries,
+  ...partial(DsnKeyOutputSchema).entries,
   org: DsnKeyOutputFields.entries.org,
   project: DsnKeyOutputFields.entries.project,
   dryRun: DryRunOutputField,

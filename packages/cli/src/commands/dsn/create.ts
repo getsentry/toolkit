@@ -10,20 +10,12 @@ import { DsnCreateOutputSchema } from "../../generated/output-schemas/dsn.js";
 import { createProjectDsn } from "../../lib/api/projects.js";
 import { sentry } from "../../lib/app-identity.js";
 import { buildCommand } from "../../lib/command.js";
-import { ORG_PROJECT_TARGET } from "../../lib/completion-target.js";
 import { formatDsnKey, toDsnKeyOutput } from "../../lib/formatters/dsn.js";
 import { renderMarkdown } from "../../lib/formatters/markdown.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
 import { DRY_RUN_ALIASES, DRY_RUN_FLAG } from "../../lib/mutate-command.js";
-import { logger } from "../../lib/logger.js";
-import {
-  type BoundArguments,
-  boundArguments,
-} from "../../lib/positional-parse.js";
-import { resolveProjectBoundTarget } from "../../lib/resolve-target.js";
-import { applySentryUrlContext } from "../../lib/sentry-url-parser.js";
 import type { DsnKeyOutput } from "../../output-schemas/dsn.js";
-import { type DsnKeyInput, parseDsnKeyInput } from "./arguments.js";
+import { type DsnKeyArguments, dsnKeyPositional } from "./arguments.js";
 
 const usageHint = () => sentry`dsn create <org>/<project>/<name>`;
 
@@ -36,11 +28,6 @@ type CreateResult =
       readonly project: string;
       readonly name: string;
     };
-
-/** The project to create the key in, and its name. */
-type CreateTarget = { org: string; project: string; name: string };
-
-type CreateArguments = BoundArguments<DsnKeyInput, CreateTarget>;
 
 type CreateFlags = {
   readonly "dry-run": boolean;
@@ -66,7 +53,8 @@ export const createCommand = buildCommand({
       "project the CLI detects. For a name with a slash, pass the project " +
       "first: `<org>/<project> 'EU/Prod'`.\n\n" +
       "`project create` already creates a DSN for a new project. Change the " +
-      "new key's settings with `dsn edit`.\n\n" +
+      "new key with `dsn rename`, `dsn disable`, `dsn rate-limit`, or " +
+      "`dsn loader`.\n\n" +
       "Needs the project:write scope.",
     examples: [
       {
@@ -92,27 +80,12 @@ export const createCommand = buildCommand({
     schema: DsnCreateOutputSchema,
   },
   parameters: {
-    positional: boundArguments({
+    positional: dsnKeyPositional({
+      command: "dsn create",
+      usageHint,
       placeholder: "org/project/name",
       brief: "[<org>/<project>/]<name> - Name of the new key",
-      kind: ORG_PROJECT_TARGET,
-      parse: (args) => parseDsnKeyInput(args, usageHint(), { dsn: false }),
-      resolve: async (input, context: SentryContext): Promise<CreateTarget> => {
-        if (input.baseUrl) {
-          applySentryUrlContext(input.baseUrl);
-        }
-        for (const warning of input.warnings) {
-          logger.warn(warning);
-        }
-        const { org, project } = await resolveProjectBoundTarget(
-          input.target,
-          context.cwd,
-          "dsn create",
-          { usageHint: usageHint() },
-        );
-        // A name that looks like a key ID is still a name here
-        return { org, project, name: input.key.name ?? input.key.id };
-      },
+      newKey: true,
     }),
     flags: {
       "dry-run": DRY_RUN_FLAG,
@@ -122,9 +95,11 @@ export const createCommand = buildCommand({
   async *func(
     this: SentryContext,
     flags: CreateFlags,
-    target: CreateArguments,
+    target: DsnKeyArguments<undefined>,
   ) {
-    const { org, project, name } = await target.resolved;
+    const { org, project, key: newKey } = await target.resolved;
+    // A name that looks like a key ID is still a name here
+    const name = newKey.name ?? newKey.id;
 
     if (flags["dry-run"]) {
       yield new CommandOutput<CreateResult>({
@@ -139,7 +114,7 @@ export const createCommand = buildCommand({
     const key = await createProjectDsn(org, project, name);
     yield new CommandOutput<CreateResult>(toDsnKeyOutput(key, org, project));
     return {
-      hint: `Change its settings with ${sentry`dsn edit ${org}/${project}/${key.id}`}`,
+      hint: `Set its rate limit with ${sentry`dsn rate-limit ${org}/${project}/${key.id} <count>/<seconds>`}`,
     };
   },
 });

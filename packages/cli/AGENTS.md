@@ -362,7 +362,7 @@ its exception lists hold commands that predate them and only shrink.
 - **One verb subcommand per action.** `issue assign`, `issue priority`,
   `issue resolve`, not `issue edit --assignee … --priority …`. A subcommand
   named `edit`, `update`, `set`, `change`, `modify`, or `patch` fails the
-  test; the alert-rule, widget, and `dsn edit` commands are the exceptions.
+  test; the alert-rule and widget `edit` commands are the exceptions.
 - **No required flags.** A value the command cannot run without is a
   positional: `issue assign <issue>... <assignee>`, `issue priority
   <issue>... <priority>`. Flags are optional add-ons (`--reason`, `--json`).

@@ -10,13 +10,9 @@
  * all.
  */
 
+import { readFile } from "node:fs/promises";
+import { text } from "node:stream/consumers";
 import type { SentryContext } from "../context.js";
-import { WIZARD_QUESTIONS } from "../generated/wizard-questions.js";
-import {
-  answersFromFlags,
-  readAnswersFile,
-  yesNoFlags,
-} from "../lib/answers-file.js";
 import { sentry } from "../lib/app-identity.js";
 import {
   type ParsedOrgProject,
@@ -45,9 +41,10 @@ import {
 } from "../lib/wizard/run.js";
 import {
   answerFlagBrief,
+  parseWizardAnswers,
   setWizardAnswers,
-  WIZARD_ANSWERS_FILE,
   WIZARD_YES_NO_IDS,
+  type WizardAnswers,
   type WizardFlagId,
 } from "../lib/wizard/utils/answers.js";
 import { topLevelBrief } from "../top-level-briefs.js";
@@ -67,7 +64,54 @@ type WizardFlags = {
  * from their prompts. Unset asks the question; `--<id>` answers yes and
  * `--no-<id>` answers no.
  */
-const answerFlags = yesNoFlags(WIZARD_YES_NO_IDS, answerFlagBrief);
+const answerFlags = Object.fromEntries(
+  WIZARD_YES_NO_IDS.map((name) => [
+    name,
+    {
+      kind: "boolean",
+      brief: answerFlagBrief(name),
+      optional: true,
+    } as const,
+  ]),
+) as Record<
+  WizardFlagId,
+  {
+    readonly kind: "boolean";
+    readonly brief: string;
+    readonly optional: true;
+  }
+>;
+
+/** The questions `flags` answer, leaving out the flags that are unset. */
+function answersFromFlags(flags: WizardFlags): WizardAnswers {
+  return Object.fromEntries(
+    WIZARD_YES_NO_IDS.flatMap((name) =>
+      flags[name] === undefined ? [] : [[name, flags[name]]],
+    ),
+  );
+}
+
+/**
+ * The answers in the `--answers` file at `path`, or on stdin for `-`.
+ *
+ * @throws {ValidationError} When the file can't be read or its answers
+ *   don't fit the questions
+ */
+async function readAnswersFile(
+  path: string,
+  stdin: NodeJS.ReadStream,
+): Promise<WizardAnswers> {
+  let content: string;
+  try {
+    content = path === "-" ? await text(stdin) : await readFile(path, "utf-8");
+  } catch (error) {
+    throw new ValidationError(
+      `Could not read the --answers file ${path}: ${(error as Error).message}`,
+      "answers",
+    );
+  }
+  return parseWizardAnswers(content);
+}
 
 /** Parsed `sentry wizard` arguments. */
 export type WizardInput = {
@@ -284,13 +328,8 @@ export const wizardCommand = buildCommand({
     const fromFile =
       flags.answers === undefined
         ? {}
-        : await readAnswersFile(
-            flags.answers,
-            this.stdin,
-            WIZARD_QUESTIONS,
-            WIZARD_ANSWERS_FILE,
-          );
-    setWizardAnswers(answersFromFlags(WIZARD_YES_NO_IDS, flags), fromFile);
+        : await readAnswersFile(flags.answers, this.stdin);
+    setWizardAnswers(answersFromFlags(flags), fromFile);
     try {
       await runWizard({
         integration,
