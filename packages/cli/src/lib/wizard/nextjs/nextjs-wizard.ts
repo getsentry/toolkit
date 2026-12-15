@@ -30,6 +30,7 @@ import {
   createNewConfigFile,
   ensurePackageIsInstalled,
   featureSelectionPrompt,
+  getInstalledPackageVersion,
   getOrAskForProjectData,
   getPackageDotJson,
   getPackageManager,
@@ -92,6 +93,7 @@ import {
   sdkSupportsDataCollection,
 } from "../utils/data-collection.js";
 import { debug } from "../utils/debug.js";
+import { getMajorVersion } from "../utils/semver.js";
 
 export function runNextjsWizard(options: WizardOptions) {
   return withTelemetry(
@@ -127,7 +129,11 @@ export async function runNextjsWizardWithTelemetry(
 
   await ensurePackageIsInstalled(packageJson, "next", "Next.js");
 
-  const nextVersion = getPackageVersion("next", packageJson);
+  // The installed version is the one `next build` runs. The declared range is
+  // the fallback: it can be wide (`>=14`) or not a version at all (`latest`).
+  const nextVersion =
+    getInstalledPackageVersion("next") ??
+    getPackageVersion("next", packageJson);
   Sentry.setTag("nextjs-version", getNextJsVersionBucket(nextVersion));
 
   if (!isNextJsVersionSupported(nextVersion)) {
@@ -1133,7 +1139,7 @@ function hasDirectoryPathFromRoot(dirnameOrDirs: string | string[]): boolean {
   return existsSync(dirPath) && lstatSync(dirPath).isDirectory();
 }
 
-async function createExamplePage(
+export async function createExamplePage(
   selfHosted: boolean,
   selectedProject: SentryProjectData,
   sentryUrl: string,
@@ -1253,6 +1259,18 @@ async function createExamplePage(
         ),
       )}.`,
     );
+
+    // Without a version, `connection()` is a guess that fails on Next.js 14
+    if (getMajorVersion(nextVersion) === undefined) {
+      clack.log.warn(
+        `${chalk.yellow("Could not detect your Next.js version.")}
+The example API route calls ${chalk.cyan(
+          "connection()",
+        )}, which requires Next.js 15 or newer. On Next.js 14, remove that call and add ${chalk.cyan(
+          'export const dynamic = "force-dynamic";',
+        )} at the top level of the route file`,
+      );
+    }
   } else if (pagesFolderLocation) {
     const examplePageContents = getSentryExamplePageContents({
       selfHosted,

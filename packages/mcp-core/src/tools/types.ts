@@ -154,6 +154,9 @@ export interface ToolConfig<
   title: string;
   description: ToolDescription;
   inputSchema: TSchema;
+  validateRawInput?: (
+    params: Readonly<Record<string, unknown>>,
+  ) => string | undefined;
   skills: Skill[]; // Which skill categories this tool belongs to
   includeInSkillDefinitions?: boolean; // Whether generated skill prompts advertise this tool
   requiredScopes: Scope[]; // LEGACY: Which API scopes needed (deprecated, for backward compatibility)

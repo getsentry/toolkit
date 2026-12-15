@@ -111,7 +111,7 @@ const ParamWidgetDisplayType = z.enum([
 const ParamWidgetType = z
   .enum(["error-events", "spans", "logs", "tracemetrics", "issue"])
   .describe(
-    "Dataset: spans for most widgets, error-events for errors, tracemetrics for metrics from search_metrics, issue for issue lists. Text widgets have none.",
+    `Dataset: spans for most widgets, error-events for errors, tracemetrics for metrics from search_metrics, issue for issue tables and for ${[...ISSUE_CHART_DISPLAY_TYPES].join("/")} charts of ${[...ISSUE_CHART_AGGREGATES].join(" or ")}. Text widgets have none.`,
   );
 
 const ParamWidgetLayout = z
@@ -150,7 +150,7 @@ const widgetFields = {
   groupBy: z
     .array(z.string().trim().min(1))
     .describe(
-      "Attributes or tags to group by, such as transaction or a custom attribute. An attribute does not need stored data yet.",
+      "Attributes or tags to group by, such as transaction or a custom attribute. An attribute does not need stored data yet. For an issue table, the columns to show, such as issue, title, assignee, events, users, lastSeen, or level.",
     ),
   query: z
     .string()
@@ -160,7 +160,7 @@ const widgetFields = {
   sort: z
     .string()
     .describe(
-      "Field or aggregate to sort by, `-` first for descending. With groupBy, defaults to the first aggregate, descending.",
+      `Field or aggregate to sort by, \`-\` first for descending. With groupBy, defaults to the first aggregate, descending. Issue tables sort by one of ${[...ISSUE_SORTS].join(", ")}, with no \`-\`.`,
     ),
   limit: z
     .number()
