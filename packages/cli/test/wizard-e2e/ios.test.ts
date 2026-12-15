@@ -7,7 +7,7 @@
  */
 
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { TEST_ARGS } from "./constants.js";
@@ -206,7 +206,11 @@ describe.runIf(process.platform === "darwin")("iOS", () => {
   let build: IosBuild | undefined;
 
   beforeAll(async () => {
-    ({ projectDir, cleanup } = createIsolatedTestEnv("ios-test-app"));
+    let tempDir: string;
+    ({ projectDir: tempDir, cleanup } = createIsolatedTestEnv("ios-test-app"));
+    // The wizard prints resolved paths, and macOS's temporary directory is
+    // under the `/var` -> `/private/var` link.
+    projectDir = realpathSync(tempDir);
     target = {
       dir: projectDir,
       project: "Project.xcodeproj",
