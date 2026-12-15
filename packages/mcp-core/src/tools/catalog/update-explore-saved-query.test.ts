@@ -301,6 +301,7 @@ it("rejects an update with no changes before reading the query", async () => {
 it.each([
   { changes: { name: "Renamed" } },
   { changes: { start: "2026-12-01T00:00:00Z" } },
+  { changes: { start: null, end: null } },
 ])(
   "requires a new range for an expired time range ($changes)",
   async ({ changes }) => {

@@ -55,7 +55,7 @@ export default defineTool({
     if (
       expired &&
       changes.statsPeriod == null &&
-      (changes.start === undefined || changes.end === undefined)
+      (changes.start == null || changes.end == null)
     ) {
       throw new UserInputError(
         "The saved time range has expired. Set statsPeriod, or both start and end, to replace it.",
