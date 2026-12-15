@@ -18,6 +18,10 @@ import {
 import { setTargetTagsAndAttributes } from "../../telem/scope";
 import type { ServerContext } from "../../types";
 import { CHART_UI_RESOURCE, uiToolMeta } from "../../ui-resources";
+import {
+  fetchChartAnnotations,
+  ParamIncludeAnnotations,
+} from "../support/chart/annotations";
 import { chartOutputSchema } from "../support/chart/schema";
 import {
   formatInterval,
@@ -88,7 +92,7 @@ export default defineTool({
   skills: ["inspect", "triage", "seer"],
   requiredScopes: ["event:read"],
   description:
-    "Chart a Sentry issue's events and affected users over time, like the graph on the issue page, or its events split by one attribute such as release into the 5 values with the most events. Returns every bucket of each series, and MCP Apps hosts show it as an interactive chart.",
+    "Chart a Sentry issue's events and affected users over time, like the graph on the issue page, or its events split by one attribute such as release into the 5 values with the most events. Returns every bucket of each series and annotations in the range (external events, not telemetry, that could change how much data Sentry receives, such as releases), and MCP Apps hosts show it as an interactive chart.",
   inputSchema: {
     organizationSlug: ParamOrganizationSlug.optional(),
     regionUrl: ParamRegionUrl.nullable().default(null),
@@ -118,6 +122,7 @@ export default defineTool({
       .describe(
         "Attribute to split events by, such as `release` or `environment`; plots its 5 values with the most events, without the Users series. Error issues only.",
       ),
+    includeAnnotations: ParamIncludeAnnotations,
   },
   annotations: {
     readOnlyHint: true,
@@ -158,18 +163,28 @@ export default defineTool({
       );
     }
     const query = `issue.id:${issue.id}`;
-    const response = await apiService.getEventsTimeSeries({
-      organizationSlug,
-      query,
-      yAxis: params.groupBy ? EVENTS : [EVENTS, USERS],
-      interval,
-      projectId: String(issue.project.id),
-      dataset,
-      ...timeParams,
-      topEvents: params.groupBy
-        ? { groupBy: params.groupBy, limit: MAX_CHART_SERIES }
-        : undefined,
-    });
+    const [response, annotations] = await Promise.all([
+      apiService.getEventsTimeSeries({
+        organizationSlug,
+        query,
+        yAxis: params.groupBy ? EVENTS : [EVENTS, USERS],
+        interval,
+        projectId: String(issue.project.id),
+        dataset,
+        ...timeParams,
+        topEvents: params.groupBy
+          ? { groupBy: params.groupBy, limit: MAX_CHART_SERIES }
+          : undefined,
+      }),
+      fetchChartAnnotations({
+        include: params.includeAnnotations,
+        apiService,
+        organizationSlug,
+        dataset,
+        projectId: Number(issue.project.id),
+        timeRange: timeParams,
+      }),
+    ]);
 
     const plotted: PlottedSeries[] = params.groupBy
       ? response.timeSeries
@@ -210,6 +225,7 @@ export default defineTool({
       url: url.toString(),
       ...toChart(plotted, params.groupBy ? undefined : "Events"),
       ingestion: toStructuredIngestion(response.meta?.ingestion),
+      ...annotations,
     });
   },
 });

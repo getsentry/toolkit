@@ -11,7 +11,7 @@ import {
   type WizardAnswers,
 } from "../../../../src/lib/wizard/utils/answers.js";
 import { getOrAskForProjectData } from "../../../../src/lib/wizard/utils/clack/index.js";
-import { clack } from "../../../../src/lib/wizard/utils/clack/prompts.js";
+import { terminal } from "../../../../src/lib/wizard/utils/clack/prompts.js";
 
 vi.mock("../../../../src/lib/wizard/utils/clack/index.js", async () => ({
   ...(await vi.importActual<object>(
@@ -71,7 +71,7 @@ describe("runReactNativeWizardWithTelemetry questions", () => {
     });
     // Answers "Have you successfully sent a test event?" at the end, which a
     // run asks only when stdin is a terminal.
-    vi.spyOn(clack, "confirm").mockResolvedValue(true);
+    vi.spyOn(terminal, "confirm").mockResolvedValue(true);
     // An App.js for Sentry.init, and no ios/ or android/ folder, so the run
     // patches no native files.
     projectDir = mkdtempSync(path.join(tmpdir(), "rn-wizard-questions-"));
@@ -92,7 +92,7 @@ describe("runReactNativeWizardWithTelemetry questions", () => {
   /** Answer the asked questions with `answers` (yes when unset); return the flags asked, in order. */
   function answerQuestions(answers: Partial<Record<Question, boolean>>) {
     const asked: Question[] = [];
-    vi.spyOn(clack, "select").mockImplementation(({ message }) => {
+    vi.spyOn(terminal, "select").mockImplementation(({ message }) => {
       const flag = QUESTIONS.find(
         (candidate) => message === answerFlagQuestion(candidate),
       );
@@ -148,7 +148,7 @@ describe("runReactNativeWizardWithTelemetry questions", () => {
   });
 
   it("offers Yes first for the User Feedback Widget, as the confirm it replaces did", async () => {
-    const select = vi.spyOn(clack, "select").mockResolvedValue(true);
+    const select = vi.spyOn(terminal, "select").mockResolvedValue(true);
 
     await run({ tracing: true, profiling: true, logs: true, replay: true });
 

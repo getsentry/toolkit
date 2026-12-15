@@ -90,6 +90,7 @@ import {
   confidenceEventsResponse,
   eventsTimeSeriesResponse,
 } from "./events-timeseries";
+import { timeseriesAnnotationsResponse } from "./timeseries-annotations";
 
 /** The `events` response for the spans dataset. */
 function eventsSpansResponse(url: URL): Response {
@@ -665,6 +666,11 @@ export const restHandlers: HttpHandler[] = buildHandlers([
     method: "get",
     path: "/api/0/organizations/sentry-mcp-evals/events-timeseries/",
     fetch: ({ request }) => eventsTimeSeriesResponse(request),
+  },
+  {
+    method: "get",
+    path: "/api/0/organizations/sentry-mcp-evals/timeseries-annotations/",
+    fetch: ({ request }) => timeseriesAnnotationsResponse(request),
   },
   {
     method: "get",

@@ -19,7 +19,7 @@ import { logger } from "../logger.js";
 import { storedCredentialIdentity } from "./identity-hash.js";
 import type { Database } from "./sqlite.js";
 
-export const CURRENT_SCHEMA_VERSION = 23;
+export const CURRENT_SCHEMA_VERSION = 24;
 
 /** Environment variable to disable auto-repair */
 const NO_AUTO_REPAIR_ENV = "SENTRY_CLI_NO_AUTO_REPAIR";
@@ -279,6 +279,20 @@ export const TABLE_SCHEMAS: Record<string, TableSchema> = {
    * falls back from. Cleared on logout (scoped to the current user's
    * permissions).
    */
+  repo_project_cache: {
+    columns: {
+      // Repository path from the git remote (`owner/repo`), lowercased
+      repo_name: { type: "TEXT", primaryKey: true },
+      // JSON array of the projects linked to the repository, with their
+      // orgs. An empty array records that the repository has none.
+      projects_json: { type: "TEXT", notNull: true },
+      cached_at: {
+        type: "INTEGER",
+        notNull: true,
+        default: "(unixepoch() * 1000)",
+      },
+    },
+  },
   issue_org_cache: {
     columns: {
       // Numeric issue group ID (e.g., "7413562541"). TEXT to sidestep the
@@ -1235,6 +1249,12 @@ export function runMigrations(db: Database): void {
       );
       db.exec(`DELETE FROM metadata WHERE ${cached}`);
     })();
+  }
+
+  // Migration 23 -> 24: Add repo_project_cache for the projects linked to
+  // a repository, used by repository-based project detection.
+  if (currentVersion < 24) {
+    db.exec(EXPECTED_TABLES["repo_project_cache"] as string);
   }
 
   if (currentVersion < CURRENT_SCHEMA_VERSION) {

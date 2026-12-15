@@ -14,8 +14,8 @@ import {
   answerFlagBrief,
   answerFlagQuestion,
   setWizardAnswers,
-  WIZARD_ANSWER_FLAG_NAMES,
   WIZARD_ANSWER_FLAGS,
+  type WizardAnswerFlag,
 } from "../../../../../src/lib/wizard/utils/answers.js";
 import { WizardExitError } from "../../../../../src/lib/errors.js";
 
@@ -771,15 +771,12 @@ describe("questions a flag answers", () => {
   });
 
   it.each([true, false])(
-    "--example-page and --example-component answer the example questions (%s)",
+    "--example answers both example questions (%s)",
     async (answer) => {
-      setWizardAnswers({
-        "example-page": answer,
-        "example-component": !answer,
-      });
+      setWizardAnswers({ example: answer });
 
       expect(await askShouldCreateExamplePage()).toBe(answer);
-      expect(await askShouldCreateExampleComponent()).toBe(!answer);
+      expect(await askShouldCreateExampleComponent()).toBe(answer);
       expect(clackMock.select).not.toHaveBeenCalled();
     },
   );
@@ -817,7 +814,7 @@ describe("questions a flag answers", () => {
     expect(spawn).not.toHaveBeenCalled();
   });
 
-  it.each(WIZARD_ANSWER_FLAG_NAMES)(
+  it.each(Object.keys(WIZARD_ANSWER_FLAGS) as WizardAnswerFlag[])(
     "--%s's help and prompt show the same question",
     (flag) => {
       const { label, question } = WIZARD_ANSWER_FLAGS[flag];

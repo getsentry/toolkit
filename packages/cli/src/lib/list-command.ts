@@ -26,6 +26,7 @@ import {
 } from "./command.js";
 import { ORG_PROJECT_TARGET, ORG_TARGET } from "./completion-target.js";
 import { disableOrgCache } from "./db/regions.js";
+import { disableRepoProjectCache } from "./db/repo-project-cache.js";
 import { disableDsnCache } from "./dsn/index.js";
 import { PluralSubcommandError } from "./errors.js";
 import { warning } from "./formatters/colors.js";
@@ -233,6 +234,7 @@ export function applyFreshFlag(flags: { readonly fresh: boolean }): void {
     disableResponseCache();
     disableDsnCache();
     disableOrgCache();
+    disableRepoProjectCache();
   }
 }
 

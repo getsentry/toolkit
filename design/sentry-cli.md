@@ -67,9 +67,20 @@ a terminal, with as little setup as the current project allows.
   dashboard, or organization named `help` is still found. Only when the
   normal command cannot succeed, or finds nothing named `help`, does the CLI
   show that command's help, with a tip to use `--help`.
-- A `sentry wizard` question that turns something on has a flag named after
-  it, the same in every wizard: `--replay` answers yes, `--no-replay` answers
-  no, and an unset flag leaves the question to the prompt.
+- Every `sentry wizard` question has an id, and the list of questions, their
+  flags, and their `--answers` keys come from the prompts' ids, not from a
+  list kept by hand. A yes/no question's flag is named after its id, the same
+  in every wizard: `--replay` answers yes, `--no-replay` answers no, and an
+  unset flag leaves the question to the prompt. `--answers` answers any
+  question from a JSON object keyed by id, whose JSON Schema
+  `sentry schema wizard answers` and the docs site publish. Questions that
+  mean the same in several wizards share one id, such as
+  `--continue-unsupported` and `--modify-config`, and the set of yes/no
+  flags only grows by an explicit exception.
+- A wizard asks only what it can't find out: an answer it can read from the
+  project, such as CI config files, isn't asked. A step only a person at a
+  terminal can do, such as pasting a snippet, isn't a question; without a
+  terminal, the wizard prints it as a follow-up instead of stopping.
 
 ## Gaps
 
@@ -77,9 +88,6 @@ a terminal, with as little setup as the current project allows.
   --query` and `sentry dashboard restore --revision`. The debug-file and
   React Native commands keep the required flags of the sentry-cli v3
   commands they mirror.
-
-- Most `sentry wizard` questions have no flag yet, such as the package
-  manager, the Next.js tunnel route, CI setup, and MCP setup.
 
 - `sentry dashboard view --refresh` keeps redrawing through a flag instead of
   its own command.
