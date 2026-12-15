@@ -123,7 +123,7 @@ catalog:
   # TypeScript with it import this package instead; `tsc` stays on TypeScript 7.
   "@typescript/typescript6": 6.0.2
   valibot: ^1.4.2
-  vite: ^6.4.5
+  vite: ^6.4.6
   # Vitest 5.1's mocker calls AsyncLocalStorage.disable(), which workerd does
   # not implement, so every mcp-cloudflare test that imports
   # @sentry/cloudflare fails to load under @cloudflare/vitest-plugin 1.4.12.
