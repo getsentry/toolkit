@@ -464,12 +464,12 @@ describe("explicit time-series searches", () => {
     {
       name: "incomplete buckets",
       ingestion: { status: "healthy", delaySeconds: 130.5 },
-      note: "1 of 3 buckets are incomplete",
+      note: "1 of 3 buckets are incomplete (see each bucket's `incompleteReason`).",
     },
     {
       name: "stalled ingestion",
       ingestion: { status: "stalled", completeThrough: timestamp + hour },
-      note: `Sentry ingestion is stalled, and data is complete only through ${new Date(timestamp + hour).toISOString()}. 1 of 3 buckets are incomplete`,
+      note: `Sentry ingestion is stalled, and data is complete only through ${new Date(timestamp + hour).toISOString()}. 1 of 3 buckets are incomplete (see each bucket's \`incompleteReason\`).`,
     },
   ])("warns about $name", async ({ ingestion, note }) => {
     mswServer.use(

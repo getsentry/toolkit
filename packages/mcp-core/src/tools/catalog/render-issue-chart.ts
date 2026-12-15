@@ -233,6 +233,7 @@ export default defineTool({
         chart.incomplete.length,
         chart.times.length,
         ingestion,
+        "`incomplete`",
       ),
     });
   },

@@ -36,6 +36,7 @@ import {
 import {
   incompleteNotes,
   ingestionSchema,
+  isPartialBucket,
   toStructuredIngestion,
 } from "../ingestion";
 import { type FlexibleEventData, isAggregateQuery } from "./utils";
@@ -547,10 +548,6 @@ export function buildStructuredTimeSeriesResult(params: {
 
   const ingestion = toStructuredIngestion(params.response.meta?.ingestion);
   const buckets = returned[0]?.values ?? [];
-  const incompleteCount = buckets.filter(
-    (bucket) =>
-      bucket.incomplete && bucket.incompleteReason !== "OUTSIDE_RETENTION",
-  ).length;
 
   return structuredResult({
     query: params.query,
@@ -581,7 +578,12 @@ export function buildStructuredTimeSeriesResult(params: {
                   : `Axis ${index + 1} (${yAxis}): ${lowConfidenceBucketCount} of ${bucketCount} buckets have low confidence (see \`lowConfidence\`). Sentry extrapolated them from too few sampled events, so a spike or dip in them may not be real. Say so when you describe them.`,
               ],
       ),
-      ...incompleteNotes(incompleteCount, buckets.length, ingestion),
+      ...incompleteNotes(
+        buckets.filter(isPartialBucket).length,
+        buckets.length,
+        ingestion,
+        "each bucket's `incompleteReason`",
+      ),
     ],
     resultType: "timeSeries",
     results: [],
