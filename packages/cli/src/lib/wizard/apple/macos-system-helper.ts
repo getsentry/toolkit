@@ -1,10 +1,92 @@
 /**
- * Read macOS developer paths the Xcode project manager resolves group paths
- * against: Xcode's developer directory, SDK roots, and derived data.
+ * Read macOS developer state the Apple wizards need: the developer directory,
+ * SDK roots, and build settings the Xcode project manager resolves group paths
+ * against, and the iOS simulators that can run tests.
  */
 
 import { execFileSync, execSync } from "node:child_process";
+import {
+  array,
+  boolean,
+  looseObject,
+  optional,
+  record,
+  safeParse,
+  string,
+} from "valibot";
 import { debug } from "../utils/debug.js";
+
+/** The part of `xcrun simctl list devices available --json` read here. */
+const SimctlDevicesSchema = looseObject({
+  devices: record(
+    string(),
+    array(
+      looseObject({
+        name: string(),
+        isAvailable: optional(boolean()),
+      }),
+    ),
+  ),
+});
+
+const IOS_RUNTIME_PREFIX = "com.apple.CoreSimulator.SimRuntime.iOS-";
+
+/**
+ * Version numbers of an iOS simulator runtime identifier, such as `[26, 0]`
+ * for `com.apple.CoreSimulator.SimRuntime.iOS-26-0`, or undefined for any
+ * other runtime (watchOS, tvOS, visionOS).
+ */
+function iosRuntimeVersion(runtime: string): number[] | undefined {
+  if (!runtime.startsWith(IOS_RUNTIME_PREFIX)) {
+    return;
+  }
+  const parts = runtime.slice(IOS_RUNTIME_PREFIX.length).split("-");
+  return parts.every((part) => /^\d+$/.test(part))
+    ? parts.map(Number)
+    : undefined;
+}
+
+/** Compare two version number lists, such as `[18, 10]` and `[18, 9]`. */
+function compareVersions(a: number[], b: number[]): number {
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const diff = (a[i] ?? 0) - (b[i] ?? 0);
+    if (diff !== 0) {
+      return diff;
+    }
+  }
+  return 0;
+}
+
+/**
+ * The first available iPhone of the newest iOS runtime in the output of
+ * `xcrun simctl list devices available --json`, or undefined when it lists
+ * none. A name with a comma is skipped: `-destination` splits on commas.
+ * Throws when the output is not JSON.
+ */
+function newestIPhoneSimulatorName(simctlJson: string): string | undefined {
+  const result = safeParse(SimctlDevicesSchema, JSON.parse(simctlJson));
+  if (!result.success) {
+    return;
+  }
+  let newest: { version: number[]; name: string } | undefined;
+  for (const [runtime, devices] of Object.entries(result.output.devices)) {
+    const version = iosRuntimeVersion(runtime);
+    const iPhone = devices.find(
+      (device) =>
+        device.isAvailable !== false &&
+        /^iPhone\b/.test(device.name) &&
+        !device.name.includes(","),
+    );
+    if (
+      version &&
+      iPhone &&
+      (!newest || compareVersions(version, newest.version) > 0)
+    ) {
+      newest = { version, name: iPhone.name };
+    }
+  }
+  return newest?.name;
+}
 
 export class MacOSSystemHelpers {
   static findSDKRootDirectoryPath(): string | undefined {
@@ -72,6 +154,29 @@ export class MacOSSystemHelpers {
     } catch (error) {
       debug(`Failed to read Xcode build settings: ${error as string}`);
       return undefined;
+    }
+  }
+
+  /**
+   * Name of an available iPhone simulator on the newest iOS runtime, from
+   * `xcrun simctl`, or undefined when there is none or `xcrun` fails. The
+   * first `simctl` call starts CoreSimulator, which can take a while.
+   */
+  static findAvailableIPhoneSimulatorName(): string | undefined {
+    try {
+      const output = execFileSync(
+        "xcrun",
+        ["simctl", "list", "devices", "available", "--json"],
+        {
+          encoding: "utf8",
+          stdio: ["ignore", "pipe", "ignore"],
+          timeout: 60_000,
+        },
+      );
+      return newestIPhoneSimulatorName(output);
+    } catch (error) {
+      debug(`Failed to list iOS simulators: ${String(error)}`);
+      return;
     }
   }
 }
