@@ -2805,14 +2805,7 @@ export const InboxEventSchema = z.object({
   summary: z.string(),
   isUnread: z.boolean(),
   dateAdded: z.string(),
-  // From the event's type-specific data. The rest of it holds internal IDs.
-  prUrls: z.array(z.string()).optional(),
-});
-
-export const InboxEventResponseSchema = InboxEventSchema.omit({
-  prUrls: true,
-}).extend({
-  data: z.object({ prUrls: z.array(z.string()).optional() }),
+  data: z.record(z.string(), z.unknown()),
 });
 
 export const InboxItemOutputSchema = z.object({

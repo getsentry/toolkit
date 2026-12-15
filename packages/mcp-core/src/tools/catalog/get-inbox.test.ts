@@ -114,6 +114,9 @@ it("keeps valid history events and the next cursor when Sentry returns a null ev
             "name": "Jane Doe",
             "type": "user",
           },
+          "data": {
+            "commentId": "555",
+          },
           "dateAdded": "2026-11-15T10:00:00Z",
           "id": "9001",
           "isUnread": true,
@@ -127,7 +130,7 @@ it("keeps valid history events and the next cursor when Sentry returns a null ev
   `);
 });
 
-it("returns PR links from an event's data and drops its internal IDs", async () => {
+it("preserves event data for PR reviews and mentions", async () => {
   const history = await get({ itemId: "101" });
   expect(history.structuredContent).toMatchInlineSnapshot(`
     {
@@ -138,12 +141,16 @@ it("returns PR links from an event's data and drops its internal IDs", async () 
             "name": "Sentry",
             "type": "system",
           },
+          "data": {
+            "activityId": "778",
+            "prUrls": [
+              "https://github.com/getsentry/sentry-mcp-evals/pull/42",
+            ],
+            "seerRunId": "31",
+          },
           "dateAdded": "2026-11-15T11:00:00Z",
           "id": "9002",
           "isUnread": true,
-          "prUrls": [
-            "https://github.com/getsentry/sentry-mcp-evals/pull/42",
-          ],
           "summary": "Seer opened a pull request for review",
           "type": "issue.pr_ready_for_review",
         },
@@ -152,6 +159,9 @@ it("returns PR links from an event's data and drops its internal IDs", async () 
             "id": "1",
             "name": "Jane Developer",
             "type": "user",
+          },
+          "data": {
+            "commentId": "555",
           },
           "dateAdded": "2026-11-15T10:00:00Z",
           "id": "9001",

@@ -1,6 +1,9 @@
 import { z } from "zod";
 import { ApiNotFoundError } from "../../api-client";
-import { InboxEventSchema, InboxItemOutputSchema } from "../../api-client/schema";
+import {
+  InboxEventSchema,
+  InboxItemOutputSchema,
+} from "../../api-client/schema";
 import { UserInputError } from "../../errors";
 import { apiServiceFromContext } from "../../internal/tool-helpers/api";
 import { defineTool } from "../../internal/tool-helpers/define";
