@@ -125,6 +125,12 @@ export function findAppBuildGradle(): Promise<string | undefined> {
 export const RN_SDK_PACKAGE = "@sentry/react-native";
 export const RN_SDK_SUPPORTED_RANGE = ">=6.12.0";
 /**
+ * First SDK version with `packages/core/Package.swift`
+ * (getsentry/sentry-react-native#6784), which an iOS project with SwiftPM
+ * autolinking needs to find Sentry.
+ */
+const RN_SDK_SWIFTPM_MIN_VERSION = "8.29.0";
+/**
  * First SDK version whose iOS build scripts and `sentry.gradle` point
  * sentry-cli at `.env.sentry-build-plugin` in the React Native root
  * (getsentry/sentry-react-native#4281).
@@ -206,6 +212,13 @@ Or setup using ${chalk.cyan(
     });
   }
 
+  // Before any file changes: the SDK range depends on how iOS links it.
+  const xcodeProjectPath = await traceStep("detect-swiftpm", () =>
+    findXcodeProject(),
+  );
+  const usesSwiftPM =
+    !!xcodeProjectPath && usesSwiftPMAutolinking(xcodeProjectPath);
+
   await installPackage({
     packageName: RN_SDK_PACKAGE,
     alreadyInstalled: hasPackageInstalled(RN_SDK_PACKAGE, packageJson),
@@ -220,8 +233,12 @@ Or setup using ${chalk.cyan(
       packageName: "Sentry React Native SDK",
       packageVersion: sdkVersion,
       packageId: RN_SDK_PACKAGE,
-      acceptableVersions: RN_SDK_SUPPORTED_RANGE,
-      note: `Please upgrade to ${RN_SDK_SUPPORTED_RANGE} to continue with the wizard in this project.`,
+      acceptableVersions: usesSwiftPM
+        ? `>=${RN_SDK_SWIFTPM_MIN_VERSION}`
+        : RN_SDK_SUPPORTED_RANGE,
+      note: usesSwiftPM
+        ? `The iOS project uses Swift Package Manager, which needs ${RN_SDK_PACKAGE} ${RN_SDK_SWIFTPM_MIN_VERSION} or later.\nOlder versions have no Package.swift, so the iOS build can't find Sentry.\nUpdate ${RN_SDK_PACKAGE} and run the wizard again.`
+        : `Please upgrade to ${RN_SDK_SUPPORTED_RANGE} to continue with the wizard in this project.`,
     });
   } else {
     const continueWithoutSdk = await abortIfCancelled(
