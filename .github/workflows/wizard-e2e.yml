@@ -160,9 +160,9 @@ jobs:
     needs: macos-changes
     if: needs.macos-changes.outputs.apple-snapshots == 'true'
     runs-on: macos-26
-    # The first green run took 7 minutes: 2.5 for the app's own tests before
-    # the wizard, and 2.5 for the export command's `xcodebuild test`.
-    timeout-minutes: 25
+    # The last green run took 9.5 minutes on a slow runner, 5 of them in the
+    # export command's `xcodebuild test`, including the simulator boot.
+    timeout-minutes: 30
     env:
       SENTRY_CLIENT_ID: test-client-id
       SENTRY_CLI_NO_TELEMETRY: "1"
