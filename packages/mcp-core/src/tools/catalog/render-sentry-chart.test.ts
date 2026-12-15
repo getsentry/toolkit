@@ -61,6 +61,9 @@ describe("render_sentry_chart", () => {
         ],
         "ingestion": null,
         "interval": "15m",
+        "notes": [
+          "1 of 4 buckets are incomplete (see \`incomplete\`). They hold partial data, so a low or zero value in them may not be a real drop.",
+        ],
         "outsideRetention": [],
         "peak": {
           "lowConfidence": false,
@@ -225,6 +228,41 @@ describe("render_sentry_chart", () => {
 
     expect(chart.series[0]?.lowConfidence).toEqual([1]);
     expect(chart.peak).toMatchObject({ value: 310, lowConfidence: true });
+  });
+
+  it("notes incomplete buckets and stalled ingestion", async () => {
+    mswServer.use(
+      http.get(TIMESERIES_URL, () =>
+        HttpResponse.json({
+          timeSeries: [
+            {
+              yAxis: "count()",
+              values: [40, 0].map((value, index) => ({
+                timestamp: 1757545200000 + index * 3600000,
+                value,
+                incomplete: index === 1,
+                ...(index === 1 && { incompleteReason: "INGESTION_PENDING" }),
+              })),
+              meta: { interval: 3600000, valueType: "integer" },
+            },
+          ],
+          meta: {
+            ingestion: { status: "stalled", completeThrough: 1757548800000 },
+          },
+        }),
+      ),
+    );
+
+    const chart = getStructuredContent<ChartResult>(
+      await renderSentryChart.handler(
+        { ...baseParams, dataset: "spans" },
+        context,
+      ),
+    );
+
+    expect(chart.notes).toEqual([
+      "Sentry ingestion is stalled, and data is complete only through 2025-09-11T00:00:00.000Z. 1 of 2 buckets are incomplete (see `incomplete`). They hold partial data, so a low or zero value in them may not be a real drop.",
+    ]);
   });
 
   // The errors dataset selects only the `groupBy` columns, so Sentry rejects

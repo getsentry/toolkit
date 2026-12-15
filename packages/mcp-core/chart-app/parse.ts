@@ -129,6 +129,7 @@ export function parseChartResult(value: unknown): ChartResult | null {
       ingestion: nullable(ingestion, c["ingestion"]),
       annotations: list(annotation, c["annotations"]),
       annotationsTruncated: bool(c["annotationsTruncated"]),
+      notes: list(str, c["notes"]),
     };
   } catch (error) {
     if (error instanceof Invalid) return null;

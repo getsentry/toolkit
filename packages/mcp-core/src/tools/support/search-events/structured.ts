@@ -33,7 +33,11 @@ import {
   MAX_TIME_SERIES_ROWS,
   type SearchResultHints,
 } from "./formatters";
-import { ingestionSchema, toStructuredIngestion } from "../ingestion";
+import {
+  incompleteNotes,
+  ingestionSchema,
+  toStructuredIngestion,
+} from "../ingestion";
 import { type FlexibleEventData, isAggregateQuery } from "./utils";
 
 export const timeRangeSchema = z.object({
@@ -541,6 +545,13 @@ export function buildStructuredTimeSeriesResult(params: {
     };
   });
 
+  const ingestion = toStructuredIngestion(params.response.meta?.ingestion);
+  const buckets = returned[0]?.values ?? [];
+  const incompleteCount = buckets.filter(
+    (bucket) =>
+      bucket.incomplete && bucket.incompleteReason !== "OUTSIDE_RETENTION",
+  ).length;
+
   return structuredResult({
     query: params.query,
     executedSearch: toExecutedSearch({
@@ -570,12 +581,13 @@ export function buildStructuredTimeSeriesResult(params: {
                   : `Axis ${index + 1} (${yAxis}): ${lowConfidenceBucketCount} of ${bucketCount} buckets have low confidence (see \`lowConfidence\`). Sentry extrapolated them from too few sampled events, so a spike or dip in them may not be real. Say so when you describe them.`,
               ],
       ),
+      ...incompleteNotes(incompleteCount, buckets.length, ingestion),
     ],
     resultType: "timeSeries",
     results: [],
     timeSeries: {
       requestedInterval: params.timeSeries.interval ?? null,
-      ingestion: toStructuredIngestion(params.response.meta?.ingestion),
+      ingestion,
       series,
     },
     suggestedActions: [],

@@ -1,5 +1,5 @@
 /**
- * Ingestion delay in structured time series results. Imports only zod, so the
+ * Ingestion delay and incomplete buckets in structured time series results. Imports only zod, so the
  * chart view can share it.
  */
 import { z } from "zod";
@@ -26,4 +26,21 @@ export function toStructuredIngestion(
             : new Date(ingestion.completeThrough).toISOString(),
       }
     : null;
+}
+
+/** Says how many buckets hold partial data, and whether ingestion is stalled. */
+export function incompleteNotes(
+  incompleteCount: number,
+  bucketCount: number,
+  ingestion: z.output<typeof ingestionSchema>,
+): string[] {
+  if (incompleteCount === 0) return [];
+  const through = ingestion?.completeThrough;
+  const stalled =
+    ingestion?.status === "stalled"
+      ? `Sentry ingestion is stalled${through ? `, and data is complete only through ${through}` : ""}. `
+      : "";
+  return [
+    `${stalled}${incompleteCount} of ${bucketCount} buckets are incomplete (see \`incomplete\`). They hold partial data, so a low or zero value in them may not be a real drop.`,
+  ];
 }
