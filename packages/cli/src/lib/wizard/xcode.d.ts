@@ -306,7 +306,7 @@ declare module "xcode" {
     runOnlyForDeploymentPostprocessing?: number;
   }
 
-  export class Project extends import("events").EventEmitter {
+  export class Project extends import("node:events").EventEmitter {
     hash: {
       project: {
         objects: PBXObjects;

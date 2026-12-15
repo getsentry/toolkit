@@ -125,6 +125,22 @@ export function isInsideGitWorkTree(cwd?: string): boolean {
 }
 
 /**
+ * Path of a directory inside its git work tree, such as `packages/web/`.
+ *
+ * @param cwd - Working directory
+ * @returns The path with a trailing slash, `""` at the root of the work
+ *   tree, or undefined outside a work tree
+ */
+export function getWorkTreePrefix(cwd?: string): string | undefined {
+  try {
+    return git(["rev-parse", "--show-prefix"], cwd);
+  } catch (error) {
+    log.debug("Could not read the path inside the git work tree", error);
+    return;
+  }
+}
+
+/**
  * Paths of files with uncommitted changes, and untracked files.
  *
  * Reads `git status --porcelain=v1 -z`, so paths come back verbatim, spaces

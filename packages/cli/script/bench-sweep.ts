@@ -132,7 +132,7 @@ function parseArgs(argv: readonly string[]): SweepArgs {
       case "-h":
       case "--help": {
         printHelp();
-        process.exit(0);
+        return process.exit(0);
       }
       default:
         throw new Error(`Unknown flag: ${arg}`);

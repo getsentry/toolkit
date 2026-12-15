@@ -690,47 +690,62 @@ YourCustomErrorComponent.getInitialProps = async (contextData${
 `;
 }
 
+/**
+ * Contents of a new `instrumentation.ts`.
+ *
+ * @param instrumentationHookLocation - Whether the file goes in the project root or `src/`
+ * @param includeEdge - Whether `register()` loads `sentry.edge.config`. Pass
+ *   `false` only when the project has no edge config file.
+ */
 export function getInstrumentationHookContent(
   instrumentationHookLocation: "src" | "root",
+  includeEdge = true,
 ) {
+  const importPrefix = instrumentationHookLocation === "root" ? "." : "..";
+  const edgeBranch = includeEdge
+    ? `
+
+  if (process.env.NEXT_RUNTIME === "edge") {
+    await import("${importPrefix}/sentry.edge.config");
+  }`
+    : "";
+
   return `import * as Sentry from "@sentry/nextjs";
 
 export async function register() {
   if (process.env.NEXT_RUNTIME === "nodejs") {
-    await import("${
-      instrumentationHookLocation === "root" ? "." : ".."
-    }/sentry.server.config");
-  }
-
-  if (process.env.NEXT_RUNTIME === "edge") {
-    await import("${
-      instrumentationHookLocation === "root" ? "." : ".."
-    }/sentry.edge.config");
-  }
+    await import("${importPrefix}/sentry.server.config");
+  }${edgeBranch}
 }
 
 export const onRequestError = Sentry.captureRequestError;
 `;
 }
 
+/**
+ * Copy-paste snippet for an existing `instrumentation.ts`. See
+ * {@link getInstrumentationHookContent} for `includeEdge`.
+ */
 export function getInstrumentationHookCopyPasteSnippet(
   instrumentationHookLocation: "src" | "root",
+  includeEdge = true,
 ) {
+  const importPrefix = instrumentationHookLocation === "root" ? "." : "..";
+  const edgeBranch = includeEdge
+    ? `
+
+  if (process.env.NEXT_RUNTIME === 'edge') {
+    await import('${importPrefix}/sentry.edge.config');
+  }`
+    : "";
+
   return makeCodeSnippet(true, (unchanged, plus) => {
     return unchanged(`${plus("import * as Sentry from '@sentry/nextjs';")}
 
 export ${plus("async")} function register() {
   ${plus(`if (process.env.NEXT_RUNTIME === 'nodejs') {
-    await import('${
-      instrumentationHookLocation === "root" ? "." : ".."
-    }/sentry.server.config');
-  }
-
-  if (process.env.NEXT_RUNTIME === 'edge') {
-    await import('${
-      instrumentationHookLocation === "root" ? "." : ".."
-    }/sentry.edge.config');
-  }`)}
+    await import('${importPrefix}/sentry.server.config');
+  }${edgeBranch}`)}
 }
 
 ${plus("export const onRequestError = Sentry.captureRequestError;")}
