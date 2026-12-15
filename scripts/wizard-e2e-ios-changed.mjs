@@ -33,6 +33,14 @@ export const MACOS_E2E_PATHS = {
     "packages/cli/test/wizard-e2e/global-setup.ts",
     "packages/cli/test/mocks/upload-store.ts",
   ],
+  // The test adds a second hosted test target with the unit tests' fixture.
+  "apple-snapshots": [
+    ...SHARED_PATHS,
+    "packages/cli/src/lib/wizard/apple/",
+    "packages/cli/test/wizard-e2e/apple-snapshots.test.ts",
+    "packages/cli/test/wizard-e2e/test-applications/apple-snapshots-test-app/",
+    "packages/cli/test/lib/wizard/apple/snapshots/hosted-test-target-fixture.ts",
+  ],
 };
 
 /** Whether any of `files` is one of `paths`. */
