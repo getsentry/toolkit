@@ -34,12 +34,6 @@ const WIZARD_COMMAND = ["wizard", "apple-snapshots"] as const;
 
 const SUCCESS = "Apple Snapshots setup complete.";
 
-/**
- * How long the wizard may take to list simulators: the
- * `MacOSSystemHelpers.findAvailableIPhoneSimulatorName()` timeout.
- */
-const SIMCTL_TIMEOUT = 60_000;
-
 /** The class of the snapshot test the wizard adds to `ProjectTests`. */
 const SNAPSHOT_TEST_CLASS = "ProjectTestsSnapshotTest";
 
@@ -195,6 +189,12 @@ describe.runIf(process.platform === "darwin")("Apple Snapshots", () => {
       project: "Project.xcodeproj",
       scheme: "Project",
     };
+    // The wizard lists simulators with `xcrun simctl`, and the first call on a
+    // fresh runner starts CoreSimulator, which can outlast the wizard's
+    // `simctl` timeout. Start it here, as a user's Mac that ran a simulator
+    // before already has.
+    availableSimulatorNames();
+
     // No step answers a question, so a question the wizard asks fails the run.
     const interaction = withEnv({ cwd: projectDir })
       .defineInteraction()
@@ -202,11 +202,7 @@ describe.runIf(process.platform === "darwin")("Apple Snapshots", () => {
         "Apple Snapshots setup will use https://github.com/getsentry/SnapshotPreviews 0.17.0+ and link SnapshottingTests to the hosted XCTest target and SnapshotPreferences to the selected app target.",
       )
       .expectOutput("Updated the Xcode project for SnapshotPreviews.")
-      // The wizard lists simulators with `xcrun simctl` before it prints the
-      // export command, which starts CoreSimulator on a fresh runner.
-      .expectOutput(`From ${projectDir}, export snapshots with:`, {
-        timeout: SIMCTL_TIMEOUT,
-      })
+      .expectOutput(`From ${projectDir}, export snapshots with:`)
       .expectOutput(
         "After SnapshotPreviews exports images, verify local upload with:",
       )
