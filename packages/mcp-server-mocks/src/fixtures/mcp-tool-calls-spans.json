@@ -1,0 +1,48 @@
+{
+  "data": [
+    {
+      "id": "toolcall0000003",
+      "trace": "aaaabbbbccccddddeeeeffff00001111",
+      "gen_ai.tool.name": "search_issues",
+      "mcp.tool.name": "search_issues",
+      "span.status": "ok",
+      "span.duration": 812.4,
+      "timestamp": "2025-04-12T10:29:52+00:00",
+      "project.name": "cloudflare-mcp"
+    },
+    {
+      "id": "toolcall0000002",
+      "trace": "aaaabbbbccccddddeeeeffff00001111",
+      "gen_ai.tool.name": null,
+      "mcp.tool.name": "search_issues",
+      "span.status": "invalid_argument",
+      "span.duration": 143.0,
+      "timestamp": "2025-04-12T10:29:31+00:00",
+      "project.name": "cloudflare-mcp"
+    },
+    {
+      "id": "toolcall0000001",
+      "trace": "9999888877776666555544443333aaaa",
+      "gen_ai.tool.name": "find_organizations",
+      "mcp.tool.name": "find_organizations",
+      "span.status": "unknown",
+      "span.duration": 95.0,
+      "timestamp": "2025-04-12T10:25:10+00:00",
+      "project.name": "cloudflare-mcp"
+    }
+  ],
+  "meta": {
+    "fields": {
+      "id": "string",
+      "trace": "string",
+      "gen_ai.tool.name": "string",
+      "mcp.tool.name": "string",
+      "span.status": "string",
+      "span.duration": "duration",
+      "timestamp": "date"
+    },
+    "units": {
+      "span.duration": "millisecond"
+    }
+  }
+}

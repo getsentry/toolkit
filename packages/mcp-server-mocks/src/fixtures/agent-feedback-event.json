@@ -1,0 +1,53 @@
+{
+  "id": "7c1f0e4b2a9d4e6f8b3c5d7e9f1a2b3c",
+  "groupID": "6507376999",
+  "eventID": "7c1f0e4b2a9d4e6f8b3c5d7e9f1a2b3c",
+  "projectID": "4509062593708032",
+  "size": 812,
+  "entries": [],
+  "dist": null,
+  "message": "",
+  "title": "Feedback",
+  "location": null,
+  "user": {
+    "id": "agent-user-1",
+    "email": "agent@example.com",
+    "username": "agent-user",
+    "ip_address": "192.0.2.10",
+    "name": null,
+    "geo": null
+  },
+  "contexts": {
+    "feedback": {
+      "type": "feedback",
+      "message": "search_issues returned a 400 for a valid query",
+      "contact_email": "agent@example.com",
+      "source": "mcp_agent"
+    },
+    "trace": {
+      "type": "trace",
+      "trace_id": "aaaabbbbccccddddeeeeffff00001111",
+      "span_id": "feedbacksubmit01",
+      "data": {
+        "mcp.session.id": "session-abc-123"
+      }
+    }
+  },
+  "sdk": null,
+  "context": {},
+  "packages": {},
+  "type": "generic",
+  "metadata": {
+    "title": "Feedback"
+  },
+  "tags": [
+    { "key": "level", "value": "info" },
+    { "key": "feedback.tool", "value": "search_issues" },
+    { "key": "mcp.session.id", "value": "session-abc-123" }
+  ],
+  "platform": "javascript",
+  "dateReceived": "2025-04-12T10:30:00.412000Z",
+  "dateCreated": "2025-04-12T10:30:00Z",
+  "errors": [],
+  "occurrence": null
+}

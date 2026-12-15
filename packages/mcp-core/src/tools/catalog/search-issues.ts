@@ -50,7 +50,7 @@ export default defineTool({
   title: "Search Issues",
   skills: ["inspect", "triage", "seer"], // Available in inspect, triage, and seer skills
   requiredScopes: ["event:read"],
-  description: `Search Sentry issues (grouped errors, crashes, and user feedback) and list them with status, occurrences, users impacted, assignee, and first and last seen. ${ISSUE_SEARCH_SYNTAX_POINTER} For individual events, counts, or aggregates, use search_errors, search_logs, or search_traces.`,
+  description: `Search Sentry issues (grouped errors, crashes, and feedback) and list them with status, occurrences, users impacted, assignee, and first and last seen. ${ISSUE_SEARCH_SYNTAX_POINTER} For individual events, counts, or aggregates, use search_errors, search_logs, or search_traces.`,
   inputSchema: {
     organizationSlug: ParamOrganizationSlug,
     query: z

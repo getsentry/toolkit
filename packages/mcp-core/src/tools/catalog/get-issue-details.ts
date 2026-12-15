@@ -69,6 +69,11 @@ import {
 import { logError, logIssue } from "../../telem/logging";
 import { setTargetTagsAndAttributes } from "../../telem/scope";
 import type { ServerContext } from "../../types";
+import {
+  type AgentFeedbackToolCalls,
+  agentFeedbackToolCallsSchema,
+  maybeFindAgentFeedbackToolCalls,
+} from "../support/agent-feedback-tool-calls";
 import { resolveCodeLocation } from "../support/code-location";
 import {
   buildIssueEventPayload,
@@ -215,6 +220,8 @@ export const getIssueDetailsOutputSchema = z.object({
       }),
     )
     .nullable(),
+  // omitted unless the event is agent feedback that names a tool
+  agentFeedbackToolCalls: agentFeedbackToolCallsSchema.optional(),
   suggestedActions: z.array(suggestedToolActionSchema),
   sideQuests: sideQuestsSchema,
 });
@@ -260,6 +267,7 @@ type IssueDetailsArgs = {
   relatedIssues?: RelatedIssues | undefined;
   projectSlug?: string | null | undefined;
   aiConversations?: AIConversationReference[] | undefined;
+  agentFeedbackToolCalls?: AgentFeedbackToolCalls | undefined;
   codeLocation?: CodeLocation | undefined;
   committers?: CommitterList | undefined;
   sourceMapDebug?: SourceMapDebug | undefined;
@@ -350,6 +358,7 @@ function buildIssueDetailsPayload({
   relatedIssues,
   projectSlug,
   aiConversations,
+  agentFeedbackToolCalls,
   codeLocation,
   committers,
   sourceMapDebug,
@@ -458,12 +467,14 @@ function buildIssueDetailsPayload({
           spanId: conversation.spanId ?? null,
         }))
       : null,
+    ...(agentFeedbackToolCalls && { agentFeedbackToolCalls }),
     suggestedActions: buildIssueSuggestedActions({
       organizationSlug,
       issue,
       event,
       apiService,
       aiConversations,
+      agentFeedbackToolCalls,
       hasRelatedIssues: (related?.issues.length ?? 0) > 0,
       otherThread: findOtherThread(eventPayload.threads),
       session,
@@ -496,9 +507,9 @@ function toCount(value: unknown): number | null {
 }
 
 /**
- * Follow-up calls, most specific first: a metric issue's monitor and query, the related
- * issues, the issue's chart, the agent conversations in the trace, the trace itself,
- * another thread's stacktrace, and the breadcrumbs.
+ * Follow-up calls, most specific first: the tool call an agent's feedback reports, a metric
+ * issue's monitor and query, the related issues, the issue's chart, the agent conversations
+ * in the trace, the trace itself, another thread's stacktrace, and the breadcrumbs.
  */
 function buildIssueSuggestedActions({
   organizationSlug,
@@ -506,6 +517,7 @@ function buildIssueSuggestedActions({
   event,
   apiService,
   aiConversations,
+  agentFeedbackToolCalls,
   hasRelatedIssues,
   otherThread,
   session,
@@ -515,12 +527,34 @@ function buildIssueSuggestedActions({
   event: Event;
   apiService: SentryApiService;
   aiConversations?: AIConversationReference[] | undefined;
+  agentFeedbackToolCalls?: AgentFeedbackToolCalls | undefined;
   hasRelatedIssues: boolean;
   otherThread: number | string | null;
   session: ToolSession;
 }): SuggestedToolAction[] {
   const candidates: Array<SuggestedToolAction | null> = [];
   const metricAlertContext = getMetricAlertContext(event);
+
+  // span attributes hold the call's arguments and result, which the report is about
+  const toolCall =
+    agentFeedbackToolCalls?.calls.find((call) => call.reported) ??
+    agentFeedbackToolCalls?.calls.find((call) => call.failed);
+  if (toolCall) {
+    candidates.push(
+      buildSuggestedToolAction({
+        toolName: "get_span_details",
+        arguments: {
+          organizationSlug,
+          traceId: toolCall.traceId,
+          spanId: toolCall.spanId,
+        },
+        reason: toolCall.reported
+          ? `Read the arguments and result of the ${toolCall.toolName ?? "tool"} call this feedback reports.`
+          : `Read the arguments and result of the failed ${toolCall.toolName ?? "tool"} call before this feedback.`,
+        ...session,
+      }),
+    );
+  }
 
   if (metricAlertContext) {
     const calls = getMetricAlertFollowUpCalls({
@@ -635,7 +669,7 @@ export default defineTool({
   skills: ["inspect", "triage", "seer"], // Available in inspect, triage, and seer skills
   requiredScopes: ["event:read"],
   description:
-    "Get the details of one Sentry issue, by issue ID, URL, or event ID: title, status, counts, the latest or a chosen event with its stacktrace, Seer root cause, suspect commit, linked tickets, and replays. Can also return installed package versions for one event. Use search_issues to list issues.",
+    "Get the details of one Sentry issue, by issue ID, URL, or event ID: title, status, counts, the latest or a chosen event with its stacktrace, Seer root cause, suspect commit, linked tickets, replays, and the tool calls behind an agent's feedback. Can also return installed package versions for one event. Use search_issues to list issues.",
   inputSchema: {
     organizationSlug: ParamOrganizationSlug.optional(),
     regionUrl: ParamRegionUrl.nullable().default(null),
@@ -700,6 +734,7 @@ export default defineTool({
           event,
           performanceTrace,
           aiConversations,
+          agentFeedbackToolCalls,
           codeLocation,
           committers,
           sourceMapDebug,
@@ -755,6 +790,7 @@ export default defineTool({
         relatedIssues,
         projectSlug: context.constraints.projectSlug,
         aiConversations,
+        agentFeedbackToolCalls,
         codeLocation,
         committers,
         sourceMapDebug,
@@ -812,6 +848,7 @@ export default defineTool({
         event,
         performanceTrace,
         aiConversations,
+        agentFeedbackToolCalls,
         codeLocation,
         committers,
         sourceMapDebug,
@@ -852,6 +889,7 @@ export default defineTool({
       relatedIssues,
       projectSlug: context.constraints.projectSlug,
       aiConversations,
+      agentFeedbackToolCalls,
       codeLocation,
       committers,
       sourceMapDebug,
@@ -875,6 +913,7 @@ async function fetchEventEnrichment({
 }): Promise<{
   performanceTrace: Trace | undefined;
   aiConversations: AIConversationReference[];
+  agentFeedbackToolCalls: AgentFeedbackToolCalls | undefined;
   codeLocation: CodeLocation | undefined;
   committers: CommitterList | undefined;
   sourceMapDebug: SourceMapDebug | undefined;
@@ -882,6 +921,7 @@ async function fetchEventEnrichment({
   const [
     performanceTrace,
     aiConversations,
+    agentFeedbackToolCalls,
     codeLocation,
     committers,
     sourceMapDebug,
@@ -894,6 +934,12 @@ async function fetchEventEnrichment({
     maybeFindAIConversationsForIssueEvent({
       apiService,
       organizationSlug,
+      event,
+    }),
+    maybeFindAgentFeedbackToolCalls({
+      apiService,
+      organizationSlug,
+      projectId: String(issue.project.id),
       event,
     }),
     resolveCodeLocation({
@@ -919,6 +965,7 @@ async function fetchEventEnrichment({
   return {
     performanceTrace,
     aiConversations,
+    agentFeedbackToolCalls,
     codeLocation,
     committers,
     sourceMapDebug,
