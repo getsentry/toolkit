@@ -81,6 +81,7 @@ export async function tryRevealAndGetManualInstructions(
 ): Promise<boolean> {
   const shouldTryReveal = await abortIfCancelled(
     clack.confirm({
+      id: "react-router-reveal",
       message: `Would you like to try running ${chalk.cyan(
         REACT_ROUTER_REVEAL_COMMAND,
       )} to generate entry files?`,

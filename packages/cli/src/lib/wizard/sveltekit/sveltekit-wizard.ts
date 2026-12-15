@@ -36,6 +36,7 @@ import {
   hasPackageInstalled,
 } from "../utils/package-json.js";
 import { NPM } from "../utils/package-manager.js";
+import { getMajorVersion } from "../utils/semver.js";
 import type { WizardOptions } from "../utils/types.js";
 import { offerProjectScopedMcpConfig } from "../utils/clack/mcp-config.js";
 import { createExamplePage } from "./sdk-example.js";
@@ -97,6 +98,7 @@ export async function runSvelteKitWizardWithTelemetry(
     );
     const shouldContinue = await abortIfCancelled(
       clack.select({
+        id: "continue-unsupported",
         message: "Do you want to continue anyway?",
         options: [
           {
@@ -135,6 +137,7 @@ without SvelteKit's builtin observability.`,
 
     const decision = await abortIfCancelled(
       clack.select({
+        id: "sveltekit-tracing",
         message: "Do you want to continue anyway?",
         options: [
           {
@@ -252,6 +255,7 @@ ${chalk.cyan("https://svelte.dev/docs/kit/observability")}`,
         },
         svelteConfig,
         setupForSvelteKitTracing,
+        getMajorVersion(kitVersion),
       ),
     );
   } catch (e: unknown) {

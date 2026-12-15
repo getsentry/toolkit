@@ -100,24 +100,26 @@ export function isNextJsVersionSupported(version: string | undefined): boolean {
  * `export const dynamic = "force-dynamic"` or the build evaluates (and fails on)
  * the throwing handler. Next.js 15+ ships `connection()` from `next/server`,
  * which also works on Next.js 16 with `cacheComponents`, where route segment
- * config is rejected. Unknown versions keep the previous `force-dynamic` behavior.
+ * config is rejected. Unknown versions get `connection()`: Next.js 14 is the
+ * only supported version that needs `force-dynamic`, and a `force-dynamic`
+ * route breaks the build on Next.js 16 with `cacheComponents`.
  */
 export function getExampleApiRouteDynamicStrategy(
   version: string | undefined,
 ): ExampleApiRouteDynamicStrategy {
   if (!version) {
-    return "force-dynamic";
+    return "connection";
   }
 
   try {
     const minVer = minVersion(version);
     if (!minVer) {
-      return "force-dynamic";
+      return "connection";
     }
     return major(minVer) >= 15 ? "connection" : "force-dynamic";
   } catch (error) {
     debug(error);
-    return "force-dynamic";
+    return "connection";
   }
 }
 

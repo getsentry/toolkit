@@ -2700,6 +2700,27 @@ describe("listIssues request", () => {
       "filtered",
     ]);
   });
+
+  it("keeps the filtered counts when asked for them", async () => {
+    let params = new URLSearchParams();
+    mswServer.use(
+      http.get(
+        "https://sentry.io/api/0/organizations/test-org/issues/",
+        ({ request }) => {
+          params = new URL(request.url).searchParams;
+          return HttpResponse.json([]);
+        },
+      ),
+    );
+
+    await new SentryApiService({ accessToken: "test-token" }).listIssues({
+      organizationSlug: "test-org",
+      query: "environment:production",
+      filteredCounts: true,
+    });
+
+    expect(params.getAll("collapse")).toEqual(["unhandled", "lifetime"]);
+  });
 });
 
 describe("host configuration", () => {

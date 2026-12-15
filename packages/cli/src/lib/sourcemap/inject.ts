@@ -18,12 +18,14 @@ import { CONCURRENCY_LIMIT } from "../scan/constants.js";
 import { walkFiles } from "../scan/index.js";
 import {
   hasDebugIdRegistration,
+  type InjectSkipReason,
   injectDebugId,
   injectInlineDebugId,
   readJsDebugId,
   readRegisteredDebugId,
   readSourcemapDebugId,
 } from "./debug-id.js";
+import { isHermesBytecode } from "./hermes.js";
 import {
   type DecodedInlineMap,
   isInlineSourcemapUrl,
@@ -59,8 +61,10 @@ export type InjectResult = {
   mapPath?: string | undefined;
   /** Whether injection changed the files (or would change them in dry-run mode). */
   injected: boolean;
-  /** The debug ID (injected or pre-existing). */
+  /** The debug ID (injected or pre-existing), or `""` when there is none. */
   debugId: string;
+  /** Set when the file was left without a debug ID, and why. */
+  skipReason?: InjectSkipReason | undefined;
   /**
    * The debug-ID-injected sourcemap content, as a Buffer. Populated only for
    * inline maps (which have no `.map` file on disk) so the upload path can
@@ -182,8 +186,13 @@ export async function injectDirectory(
         // Match the real run's ID precedence and runtime registration check.
         const jsBytes = await readFile(jsPath);
         const js = jsBytes.toString("utf-8");
-        const binary = isLikelyBinary(jsBytes);
+        const hermes = isHermesBytecode(jsBytes);
+        const binary = hermes || isLikelyBinary(jsBytes);
         const existing = await readPairDebugId(js, map);
+        const mapPath = map.kind === "external" ? map.mapPath : undefined;
+        if (hermes && !existing) {
+          return { jsPath, map, mapPath, ...hermesSkip() };
+        }
         // An ID the bundle only registers at runtime is reused; the file still
         // changes, since the comment and the map ID are written.
         const registered =
@@ -191,7 +200,7 @@ export async function injectDirectory(
         return {
           jsPath,
           map,
-          mapPath: map.kind === "external" ? map.mapPath : undefined,
+          mapPath,
           injected: !(
             existing &&
             (binary || hasDebugIdRegistration(js, existing))
@@ -215,6 +224,7 @@ export async function injectDirectory(
         mapPath,
         injected: r.wasInjected,
         debugId: r.debugId,
+        skipReason: r.skipReason,
       });
     } else {
       // oxlint-disable-next-line no-await-in-loop -- two bundles can reference one map file, so writes run one pair at a time
@@ -226,6 +236,7 @@ export async function injectDirectory(
         injected: r.wasInjected,
         debugId: r.debugId,
         injectedMapContent: r.injectedMapContent,
+        skipReason: r.skipReason,
       });
     }
   }
@@ -251,21 +262,37 @@ export async function readExistingDebugIds(
     async ({ jsPath, map }): Promise<InjectResult> => {
       const jsBytes = await readFile(jsPath);
       const js = jsBytes.toString("utf-8");
+      const hermes = isHermesBytecode(jsBytes);
       const existing = await readPairDebugId(js, map);
+      const mapPath = map.kind === "external" ? map.mapPath : undefined;
+      if (hermes && !existing) {
+        return { jsPath, map, mapPath, ...hermesSkip() };
+      }
       const registered =
-        existing || isLikelyBinary(jsBytes)
+        existing || hermes || isLikelyBinary(jsBytes)
           ? undefined
           : readRegisteredDebugId(js);
       return {
         jsPath,
         map,
-        mapPath: map.kind === "external" ? map.mapPath : undefined,
+        mapPath,
         injected: false,
         debugId: existing ?? registered ?? "",
       };
     },
     CONCURRENCY_LIMIT,
   );
+}
+
+/**
+ * Result fields for a Hermes bundle with no debug ID, which is never written
+ * (see {@link injectDebugId}).
+ */
+function hermesSkip(): Pick<
+  InjectResult,
+  "injected" | "debugId" | "skipReason"
+> {
+  return { injected: false, debugId: "", skipReason: "hermes_bytecode" };
 }
 
 /**

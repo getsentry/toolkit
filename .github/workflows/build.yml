@@ -4,11 +4,11 @@ on:
   push:
     branches:
       - main
-      - release/cli/**
+      - release/**
   workflow_dispatch:
 
 concurrency:
-  group: cli-build-${{ github.ref }}
+  group: build-${{ github.ref }}
   cancel-in-progress: false
 
 permissions:
@@ -21,8 +21,38 @@ env:
   NODE_VERSION_24: "24.22.1"
 
 jobs:
+  changes:
+    name: Select packages
+    # Picks the Craft workspaces this commit affects, and splits them into the
+    # CLI and npm libraries. See scripts/build-scope.mjs.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      cli: ${{ steps.scope.outputs.cli }}
+      libraries: ${{ steps.scope.outputs.libraries }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION_24 }}
+      - name: List affected workspaces
+        id: affected
+        uses: getsentry/craft/affected-workspaces@v3
+      - name: Select packages
+        id: scope
+        env:
+          WORKSPACES: ${{ steps.affected.outputs.workspaces }}
+        run: node scripts/build-scope.mjs
+
+  # Every CLI job needs this one, so its condition gates them all.
   nightly-version:
     name: Compute nightly version
+    needs: changes
+    if: needs.changes.outputs.cli == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -39,6 +69,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     environment: ${{ github.ref == 'refs/heads/main' && 'production' || startsWith(github.ref, 'refs/heads/release/cli/') && 'cli-release' || '' }}
+    env:
+      FOSSILIZE_SIGN: ${{ (github.ref_name == 'main' || startsWith(github.ref_name, 'release/cli/')) && 'y' || 'n' }}
     strategy:
       fail-fast: false
       matrix:
@@ -125,7 +157,6 @@ jobs:
         env:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           RELEASE_BUILD: "1"
-          FOSSILIZE_SIGN: ${{ (github.ref_name == 'main' || startsWith(github.ref_name, 'release/cli/')) && 'y' || 'n' }}
           APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: pnpm --filter sentry run build -- --target ${{ matrix.target }}
@@ -139,7 +170,7 @@ jobs:
           BINARY: packages/cli/dist-bin/sentry-${{ matrix.target }}
         run: node scripts/cli-binary-smoke.mjs
       - name: Verify code signature (darwin)
-        if: matrix.target == 'darwin-arm64' && github.event_name == 'push'
+        if: matrix.target == 'darwin-arm64' && env.FOSSILIZE_SIGN == 'y'
         shell: bash
         run: rcodesign verify packages/cli/dist-bin/sentry-darwin-arm64
       - name: Upload binary artifact
@@ -431,8 +462,13 @@ jobs:
 
   build-npm:
     name: Build npm Package
+    needs: nightly-version
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     environment: ${{ github.ref == 'refs/heads/main' && 'production' || startsWith(github.ref, 'refs/heads/release/cli/') && 'cli-release' || '' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -456,33 +492,10 @@ jobs:
       - name: Pack
         working-directory: packages/cli
         run: npm pack
-      - name: Upload npm artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: npm-package
-          path: packages/cli/*.tgz
-      # The same package under the v3 name, @sentry/cli. Packed after the
-      # upload above so npm-package holds only the sentry tarball.
+      # The same package under the v3 name, @sentry/cli.
       - name: Pack @sentry/cli
         working-directory: packages/cli
         run: pnpm run ts script/pack-npm-alias.ts
-      - name: Upload @sentry/cli npm artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: npm-package-sentry-cli
-          path: packages/cli/sentry-cli-*.tgz
-          if-no-files-found: error
-      # The CLI's optional WASM SQLite driver, for test-npm on Node.js 20.
-      # Craft does not publish this artifact; the package has its own release.
-      - name: Pack @sentry/cli-sqlite-wasm
-        working-directory: packages/cli-sqlite-wasm
-        run: npm pack
-      - name: Upload @sentry/cli-sqlite-wasm npm artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: npm-package-cli-sqlite-wasm
-          path: packages/cli-sqlite-wasm/*.tgz
-          if-no-files-found: error
       # Every CLI release also publishes @sentry/mcp-server at the same version.
       - name: Bundle mcp-server
         run: pnpm --filter @sentry/mcp-server run bundle
@@ -491,15 +504,91 @@ jobs:
       - name: Pack mcp-server
         working-directory: packages/mcp-server
         run: npm pack
-      - name: Upload mcp-server npm artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      # On release branches, signs every tarball so its npm provenance points
+      # at this repository's build instead of getsentry/publish. Craft
+      # attaches each <tarball>.sigstore when it publishes. The same major
+      # version as release.yml's getsentry/craft@v3.
+      - name: Attest npm packages
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/')
+        uses: getsentry/craft/attest-npm@v3
         with:
-          name: mcp-server-npm-package
-          path: packages/mcp-server/*.tgz
+          tarballs: |
+            packages/cli/*.tgz
+            packages/mcp-server/*.tgz
+      # Each artifact takes its tarball and, on release branches, its
+      # .sigstore bundle.
+      - parallel:
+          - name: Upload npm artifact
+            uses: actions/upload-artifact@v4
+            with:
+              name: npm-package
+              path: packages/cli/sentry-[0-9]*.tgz*
+              if-no-files-found: error
+          - name: Upload @sentry/cli npm artifact
+            uses: actions/upload-artifact@v4
+            with:
+              name: npm-package-sentry-cli
+              path: packages/cli/sentry-cli-*.tgz*
+              if-no-files-found: error
+          - name: Upload mcp-server npm artifact
+            uses: actions/upload-artifact@v4
+            with:
+              name: mcp-server-npm-package
+              path: packages/mcp-server/*.tgz*
+              if-no-files-found: error
+
+  build-libraries:
+    name: Build npm Libraries
+    needs: changes
+    if: needs.changes.outputs.libraries != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION_22 }}
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Pack
+        env:
+          LIBRARIES: ${{ needs.changes.outputs.libraries }}
+        run: node scripts/pack-npm-libraries.mjs npm-libraries
+      # Signs the tarballs on release branches, like build-npm.
+      - name: Attest npm packages
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/')
+        uses: getsentry/craft/attest-npm@v3
+        with:
+          tarballs: npm-libraries/*.tgz
+      - parallel:
+          # Craft's default artifact provider, which the libraries use, reads
+          # the artifact named after the commit.
+          - name: Upload npm libraries artifact
+            uses: actions/upload-artifact@v4
+            with:
+              name: ${{ github.sha }}
+              path: npm-libraries/*.tgz*
+              if-no-files-found: error
+          # The CLI's optional WASM SQLite driver, for test-npm. Built whenever
+          # the CLI is.
+          - name: Upload @sentry/cli-sqlite-wasm npm artifact
+            uses: actions/upload-artifact@v4
+            with:
+              name: npm-package-cli-sqlite-wasm
+              path: npm-libraries/sentry-cli-sqlite-wasm-*.tgz
+              if-no-files-found: ignore
 
   test-npm:
     name: Test npm Package (Node ${{ matrix.node }})
-    needs: build-npm
+    needs: [build-npm, build-libraries]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:

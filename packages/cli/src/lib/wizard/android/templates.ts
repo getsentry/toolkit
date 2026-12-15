@@ -4,30 +4,31 @@
 
 /**
  * The Sentry Android Gradle plugin version written when the release registry
- * can't be reached. 6.0.0 is the first release that applies with Android
- * Gradle plugin 9, which removed the `AppExtension` that 5.x reads.
+ * can't be reached: the latest release when this was set. It must be 6.23.0
+ * or later, the first that installs sentry-android 8.58.0, which reads the
+ * `io.sentry.data-collection.*` keys the wizard writes for it.
  */
-const FALLBACK_PLUGIN_VERSION = "6.0.0";
+export const FALLBACK_PLUGIN_VERSION = "6.29.0";
 
-export const pluginsBlock = (version = FALLBACK_PLUGIN_VERSION) => `
+export const pluginsBlock = (version: string) => `
 plugins {
     id 'io.sentry.android.gradle' version '${version}'
 }
 
 `;
 
-export const pluginsBlockKts = (version = FALLBACK_PLUGIN_VERSION) => `
+export const pluginsBlockKts = (version: string) => `
 plugins {
     id("io.sentry.android.gradle") version "${version}"
 }
 
 `;
 
-export const plugin = (version = FALLBACK_PLUGIN_VERSION) => `
+export const plugin = (version: string) => `
     id 'io.sentry.android.gradle' version '${version}'
 `;
 
-export const pluginKts = (version = FALLBACK_PLUGIN_VERSION) => `
+export const pluginKts = (version: string) => `
     id("io.sentry.android.gradle") version "${version}"
 `;
 

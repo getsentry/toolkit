@@ -259,6 +259,12 @@
     "context": {}
   },
   {
+    "key": "custom.service",
+    "name": "custom.service",
+    "attributeSource": {"source_type": "user"},
+    "context": {}
+  },
+  {
     "key": "kiosk.firmware",
     "name": "kiosk.firmware",
     "context": {

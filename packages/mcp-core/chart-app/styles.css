@@ -8,6 +8,7 @@
   --grid: var(--color-border-tertiary, #f0ecf3);
   --danger: var(--color-text-danger, #cf2126);
   --accent: #6c5fc7;
+  --annotation: #d1356f;
   --radius: var(--border-radius-md, 6px);
   font-family: var(
     --font-sans,
@@ -30,6 +31,7 @@
   --grid: var(--color-border-tertiary, #2f2838);
   --danger: var(--color-text-danger, #ff7f7f);
   --accent: #a796f0;
+  --annotation: #f77ea5;
 }
 
 * {
@@ -180,6 +182,19 @@ svg {
   stroke-dasharray: 2 3;
 }
 
+.annotation line {
+  stroke: var(--annotation);
+  stroke-dasharray: 4 3;
+}
+
+.annotation text {
+  fill: var(--annotation);
+  font-size: 10px;
+  paint-order: stroke;
+  stroke: var(--bg);
+  stroke-width: 3px;
+}
+
 .tooltip {
   position: absolute;
   pointer-events: none;
@@ -223,6 +238,22 @@ svg {
   gap: 4px 14px;
   margin-top: 6px;
   color: var(--muted);
+}
+
+.tooltip .annotation-row {
+  margin-top: 4px;
+  color: var(--muted);
+}
+
+.annotations {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.annotations ol {
+  margin: 4px 0 0;
+  padding-left: 22px;
 }
 
 .note {

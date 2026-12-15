@@ -30,6 +30,7 @@ import {
   createNewConfigFile,
   ensurePackageIsInstalled,
   featureSelectionPrompt,
+  getInstalledPackageVersion,
   getOrAskForProjectData,
   getPackageDotJson,
   getPackageManager,
@@ -92,6 +93,7 @@ import {
   sdkSupportsDataCollection,
 } from "../utils/data-collection.js";
 import { debug } from "../utils/debug.js";
+import { getMajorVersion } from "../utils/semver.js";
 
 export function runNextjsWizard(options: WizardOptions) {
   return withTelemetry(
@@ -127,7 +129,11 @@ export async function runNextjsWizardWithTelemetry(
 
   await ensurePackageIsInstalled(packageJson, "next", "Next.js");
 
-  const nextVersion = getPackageVersion("next", packageJson);
+  // The installed version is the one `next build` runs. The declared range is
+  // the fallback: it can be wide (`>=14`) or not a version at all (`latest`).
+  const nextVersion =
+    getInstalledPackageVersion("next") ??
+    getPackageVersion("next", packageJson);
   Sentry.setTag("nextjs-version", getNextJsVersionBucket(nextVersion));
 
   if (!isNextJsVersionSupported(nextVersion)) {
@@ -298,7 +304,8 @@ The wizard will import ${chalk.cyan(
       clack.rawOutput(getSimpleUnderscoreErrorCopyPasteSnippet());
 
       const shouldContinue = await abortIfCancelled(
-        clack.confirm({
+        clack.atTerminal.confirm({
+          followUp: `Change ${path.join(...pagesLocation, underscoreErrorPageFile)} as described above.`,
           message: `Did you modify your ${chalk.cyan(
             path.join(...pagesLocation, underscoreErrorPageFile),
           )} file as described above?`,
@@ -307,7 +314,7 @@ The wizard will import ${chalk.cyan(
         }),
       );
 
-      if (!shouldContinue) {
+      if (shouldContinue === false) {
         await abort();
       }
     } else {
@@ -324,7 +331,8 @@ The wizard will import ${chalk.cyan(
       );
 
       const shouldContinue = await abortIfCancelled(
-        clack.confirm({
+        clack.atTerminal.confirm({
+          followUp: `Add the code above to ${path.join(...pagesLocation, underscoreErrorPageFile)}.`,
           message: `Did you add the code to your ${chalk.cyan(
             path.join(...pagesLocation, underscoreErrorPageFile),
           )} file as described above?`,
@@ -333,7 +341,7 @@ The wizard will import ${chalk.cyan(
         }),
       );
 
-      if (!shouldContinue) {
+      if (shouldContinue === false) {
         await abort();
       }
     }
@@ -394,7 +402,8 @@ The wizard will import ${chalk.cyan(
       );
 
       const shouldContinue = await abortIfCancelled(
-        clack.confirm({
+        clack.atTerminal.confirm({
+          followUp: `Add the code above to ${path.join(...appDirLocation, globalErrorPageFile)}.`,
           message: `Did you add the code to your ${chalk.cyan(
             path.join(...appDirLocation, globalErrorPageFile),
           )} file as described above?`,
@@ -403,7 +412,7 @@ The wizard will import ${chalk.cyan(
         }),
       );
 
-      if (!shouldContinue) {
+      if (shouldContinue === false) {
         await abort();
       }
     }
@@ -435,7 +444,9 @@ The wizard will import ${chalk.cyan(
   const isLikelyUsingTurbopack = await checkIfLikelyIsUsingTurbopack();
   if (isLikelyUsingTurbopack || isLikelyUsingTurbopack === null) {
     await abortIfCancelled(
-      clack.select({
+      clack.atTerminal.select({
+        followUp:
+          "The Sentry SDK is only compatible with Turbopack on Next.js 15.4.1 or later.",
         message:
           "Warning: The Sentry SDK is only compatible with Turbopack on Next.js version 15.4.1 or later.",
         options: [
@@ -553,6 +564,7 @@ async function createOrMergeNextJsFiles(
 
         const overwriteExistingConfigs = await abortIfCancelled(
           clack.confirm({
+            id: "modify-config",
             message: `Found existing Sentry ${configVariant} config (${existingConfigs.join(
               ", ",
             )}). Overwrite ${existingConfigs.length > 1 ? "them" : "it"}?`,
@@ -898,6 +910,7 @@ async function createOrMergeNextJsFiles(
       if (probablyIncludesSdk) {
         const injectAnyhow = await abortIfCancelled(
           clack.confirm({
+            id: "modify-config",
             message: `${chalk.cyan(
               foundNextConfigFileFilename,
             )} already contains Sentry SDK configuration. Should the wizard modify it anyways?`,
@@ -942,6 +955,7 @@ async function createOrMergeNextJsFiles(
       if (probablyIncludesSdk) {
         const injectAnyhow = await abortIfCancelled(
           clack.confirm({
+            id: "modify-config",
             message: `${chalk.cyan(
               foundNextConfigFileFilename,
             )} already contains Sentry SDK configuration. Should the wizard modify it anyways?`,
@@ -1058,7 +1072,8 @@ async function createOrMergeNextJsFiles(
         );
 
         const shouldContinue = await abortIfCancelled(
-          clack.confirm({
+          clack.atTerminal.confirm({
+            followUp: `Add the snippet above to ${foundNextConfigFileFilename}.`,
             message: `Are you done putting the snippet above into ${chalk.cyan(
               foundNextConfigFileFilename,
             )}?`,
@@ -1067,7 +1082,7 @@ async function createOrMergeNextJsFiles(
           }),
         );
 
-        if (!shouldContinue) {
+        if (shouldContinue === false) {
           await abort();
         }
       }
@@ -1124,7 +1139,7 @@ function hasDirectoryPathFromRoot(dirnameOrDirs: string | string[]): boolean {
   return existsSync(dirPath) && lstatSync(dirPath).isDirectory();
 }
 
-async function createExamplePage(
+export async function createExamplePage(
   selfHosted: boolean,
   selectedProject: SentryProjectData,
   sentryUrl: string,
@@ -1244,6 +1259,18 @@ async function createExamplePage(
         ),
       )}.`,
     );
+
+    // Without a version, `connection()` is a guess that fails on Next.js 14
+    if (getMajorVersion(nextVersion) === undefined) {
+      clack.log.warn(
+        `${chalk.yellow("Could not detect your Next.js version.")}
+The example API route calls ${chalk.cyan(
+          "connection()",
+        )}, which requires Next.js 15 or newer. On Next.js 14, remove that call and add ${chalk.cyan(
+          'export const dynamic = "force-dynamic";',
+        )} at the top level of the route file`,
+      );
+    }
   } else if (pagesFolderLocation) {
     const examplePageContents = getSentryExamplePageContents({
       selfHosted,
@@ -1303,6 +1330,7 @@ async function askShouldSetTunnelRoute() {
   return await traceStep("ask-tunnelRoute-option", async (span) => {
     const shouldSetTunnelRoute = await abortIfCancelled(
       clack.select({
+        id: "tunnel-route",
         message:
           "Do you want to route Sentry requests in the browser through your Next.js server to avoid ad blockers?",
         options: [
