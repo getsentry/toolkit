@@ -1212,7 +1212,7 @@
                             }
                           },
                           "required": ["yAxes"],
-                          "additionalProperties": false
+                          "additionalProperties": {}
                         }
                       },
                       {
@@ -1252,7 +1252,7 @@
                               "type": "string"
                             }
                           },
-                          "additionalProperties": false
+                          "additionalProperties": {}
                         }
                       },
                       {
@@ -1273,14 +1273,19 @@
                           },
                           "type": {
                             "type": "string",
-                            "enum": ["counter", "gauge", "distribution"]
+                            "enum": [
+                              "counter",
+                              "gauge",
+                              "distribution",
+                              "histogram"
+                            ]
                           },
                           "unit": {
                             "type": ["string", "null"]
                           }
                         },
                         "required": ["name", "type"],
-                        "additionalProperties": false
+                        "additionalProperties": {}
                       },
                       {
                         "type": "null"
@@ -1292,7 +1297,7 @@
                   }
                 },
                 "required": ["mode"],
-                "additionalProperties": false
+                "additionalProperties": {}
               }
             },
             "statsPeriod": {
@@ -1347,14 +1352,19 @@
                           },
                           "type": {
                             "type": "string",
-                            "enum": ["counter", "gauge", "distribution"]
+                            "enum": [
+                              "counter",
+                              "gauge",
+                              "distribution",
+                              "histogram"
+                            ]
                           },
                           "unit": {
                             "type": ["string", "null"]
                           }
                         },
                         "required": ["name", "type"],
-                        "additionalProperties": false
+                        "additionalProperties": {}
                       },
                       {
                         "type": "null"
@@ -1363,7 +1373,7 @@
                   }
                 },
                 "required": ["query", "type"],
-                "additionalProperties": false
+                "additionalProperties": {}
               }
             },
             "agent": {
@@ -1458,15 +1468,7 @@
               "maxLength": 255
             },
             "dataset": {
-              "type": "string",
-              "enum": [
-                "spans",
-                "logs",
-                "metrics",
-                "segment_spans",
-                "replays",
-                "ai_conversations"
-              ]
+              "type": "string"
             },
             "query": {
               "minItems": 1,
@@ -1475,8 +1477,7 @@
                 "type": "object",
                 "properties": {
                   "mode": {
-                    "type": "string",
-                    "enum": ["samples", "aggregate"]
+                    "type": "string"
                   },
                   "query": {
                     "description": "Sentry search filter.",
@@ -1540,7 +1541,7 @@
                             }
                           },
                           "required": ["yAxes"],
-                          "additionalProperties": false
+                          "additionalProperties": {}
                         }
                       },
                       {
@@ -1580,7 +1581,7 @@
                               "type": "string"
                             }
                           },
-                          "additionalProperties": false
+                          "additionalProperties": {}
                         }
                       },
                       {
@@ -1600,15 +1601,14 @@
                             "type": "string"
                           },
                           "type": {
-                            "type": "string",
-                            "enum": ["counter", "gauge", "distribution"]
+                            "type": "string"
                           },
                           "unit": {
                             "type": ["string", "null"]
                           }
                         },
                         "required": ["name", "type"],
-                        "additionalProperties": false
+                        "additionalProperties": {}
                       },
                       {
                         "type": "null"
@@ -1620,7 +1620,7 @@
                   }
                 },
                 "required": ["mode"],
-                "additionalProperties": false
+                "additionalProperties": {}
               }
             },
             "statsPeriod": {
@@ -1662,8 +1662,7 @@
                     "type": "string"
                   },
                   "type": {
-                    "type": "string",
-                    "enum": ["spans", "logs", "metrics"]
+                    "type": "string"
                   },
                   "metric": {
                     "anyOf": [
@@ -1674,15 +1673,14 @@
                             "type": "string"
                           },
                           "type": {
-                            "type": "string",
-                            "enum": ["counter", "gauge", "distribution"]
+                            "type": "string"
                           },
                           "unit": {
                             "type": ["string", "null"]
                           }
                         },
                         "required": ["name", "type"],
-                        "additionalProperties": false
+                        "additionalProperties": {}
                       },
                       {
                         "type": "null"
@@ -1691,7 +1689,7 @@
                   }
                 },
                 "required": ["query", "type"],
-                "additionalProperties": false
+                "additionalProperties": {}
               }
             },
             "agent": {
@@ -1711,15 +1709,7 @@
               "type": ["boolean", "null"]
             },
             "queryPriority": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "enum": ["normal", "faster"]
-                },
-                {
-                  "type": "null"
-                }
-              ]
+              "type": ["string", "null"]
             },
             "id": {
               "type": "string"
@@ -8238,15 +8228,7 @@
               "maxLength": 255
             },
             "dataset": {
-              "type": "string",
-              "enum": [
-                "spans",
-                "logs",
-                "metrics",
-                "segment_spans",
-                "replays",
-                "ai_conversations"
-              ]
+              "type": "string"
             },
             "query": {
               "minItems": 1,
@@ -8255,8 +8237,7 @@
                 "type": "object",
                 "properties": {
                   "mode": {
-                    "type": "string",
-                    "enum": ["samples", "aggregate"]
+                    "type": "string"
                   },
                   "query": {
                     "description": "Sentry search filter.",
@@ -8320,7 +8301,7 @@
                             }
                           },
                           "required": ["yAxes"],
-                          "additionalProperties": false
+                          "additionalProperties": {}
                         }
                       },
                       {
@@ -8360,7 +8341,7 @@
                               "type": "string"
                             }
                           },
-                          "additionalProperties": false
+                          "additionalProperties": {}
                         }
                       },
                       {
@@ -8380,15 +8361,14 @@
                             "type": "string"
                           },
                           "type": {
-                            "type": "string",
-                            "enum": ["counter", "gauge", "distribution"]
+                            "type": "string"
                           },
                           "unit": {
                             "type": ["string", "null"]
                           }
                         },
                         "required": ["name", "type"],
-                        "additionalProperties": false
+                        "additionalProperties": {}
                       },
                       {
                         "type": "null"
@@ -8400,7 +8380,7 @@
                   }
                 },
                 "required": ["mode"],
-                "additionalProperties": false
+                "additionalProperties": {}
               }
             },
             "statsPeriod": {
@@ -8442,8 +8422,7 @@
                     "type": "string"
                   },
                   "type": {
-                    "type": "string",
-                    "enum": ["spans", "logs", "metrics"]
+                    "type": "string"
                   },
                   "metric": {
                     "anyOf": [
@@ -8454,15 +8433,14 @@
                             "type": "string"
                           },
                           "type": {
-                            "type": "string",
-                            "enum": ["counter", "gauge", "distribution"]
+                            "type": "string"
                           },
                           "unit": {
                             "type": ["string", "null"]
                           }
                         },
                         "required": ["name", "type"],
-                        "additionalProperties": false
+                        "additionalProperties": {}
                       },
                       {
                         "type": "null"
@@ -8471,7 +8449,7 @@
                   }
                 },
                 "required": ["query", "type"],
-                "additionalProperties": false
+                "additionalProperties": {}
               }
             },
             "agent": {
@@ -8491,15 +8469,7 @@
               "type": ["boolean", "null"]
             },
             "queryPriority": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "enum": ["normal", "faster"]
-                },
-                {
-                  "type": "null"
-                }
-              ]
+              "type": ["string", "null"]
             },
             "id": {
               "type": "string"
@@ -20406,7 +20376,7 @@
                             }
                           },
                           "required": ["yAxes"],
-                          "additionalProperties": false
+                          "additionalProperties": {}
                         }
                       },
                       {
@@ -20446,7 +20416,7 @@
                               "type": "string"
                             }
                           },
-                          "additionalProperties": false
+                          "additionalProperties": {}
                         }
                       },
                       {
@@ -20467,14 +20437,19 @@
                           },
                           "type": {
                             "type": "string",
-                            "enum": ["counter", "gauge", "distribution"]
+                            "enum": [
+                              "counter",
+                              "gauge",
+                              "distribution",
+                              "histogram"
+                            ]
                           },
                           "unit": {
                             "type": ["string", "null"]
                           }
                         },
                         "required": ["name", "type"],
-                        "additionalProperties": false
+                        "additionalProperties": {}
                       },
                       {
                         "type": "null"
@@ -20486,7 +20461,7 @@
                   }
                 },
                 "required": ["mode"],
-                "additionalProperties": false
+                "additionalProperties": {}
               }
             },
             "statsPeriod": {
@@ -20541,14 +20516,19 @@
                           },
                           "type": {
                             "type": "string",
-                            "enum": ["counter", "gauge", "distribution"]
+                            "enum": [
+                              "counter",
+                              "gauge",
+                              "distribution",
+                              "histogram"
+                            ]
                           },
                           "unit": {
                             "type": ["string", "null"]
                           }
                         },
                         "required": ["name", "type"],
-                        "additionalProperties": false
+                        "additionalProperties": {}
                       },
                       {
                         "type": "null"
@@ -20557,7 +20537,7 @@
                   }
                 },
                 "required": ["query", "type"],
-                "additionalProperties": false
+                "additionalProperties": {}
               }
             },
             "agent": {
@@ -20651,15 +20631,7 @@
               "maxLength": 255
             },
             "dataset": {
-              "type": "string",
-              "enum": [
-                "spans",
-                "logs",
-                "metrics",
-                "segment_spans",
-                "replays",
-                "ai_conversations"
-              ]
+              "type": "string"
             },
             "query": {
               "minItems": 1,
@@ -20668,8 +20640,7 @@
                 "type": "object",
                 "properties": {
                   "mode": {
-                    "type": "string",
-                    "enum": ["samples", "aggregate"]
+                    "type": "string"
                   },
                   "query": {
                     "description": "Sentry search filter.",
@@ -20733,7 +20704,7 @@
                             }
                           },
                           "required": ["yAxes"],
-                          "additionalProperties": false
+                          "additionalProperties": {}
                         }
                       },
                       {
@@ -20773,7 +20744,7 @@
                               "type": "string"
                             }
                           },
-                          "additionalProperties": false
+                          "additionalProperties": {}
                         }
                       },
                       {
@@ -20793,15 +20764,14 @@
                             "type": "string"
                           },
                           "type": {
-                            "type": "string",
-                            "enum": ["counter", "gauge", "distribution"]
+                            "type": "string"
                           },
                           "unit": {
                             "type": ["string", "null"]
                           }
                         },
                         "required": ["name", "type"],
-                        "additionalProperties": false
+                        "additionalProperties": {}
                       },
                       {
                         "type": "null"
@@ -20813,7 +20783,7 @@
                   }
                 },
                 "required": ["mode"],
-                "additionalProperties": false
+                "additionalProperties": {}
               }
             },
             "statsPeriod": {
@@ -20855,8 +20825,7 @@
                     "type": "string"
                   },
                   "type": {
-                    "type": "string",
-                    "enum": ["spans", "logs", "metrics"]
+                    "type": "string"
                   },
                   "metric": {
                     "anyOf": [
@@ -20867,15 +20836,14 @@
                             "type": "string"
                           },
                           "type": {
-                            "type": "string",
-                            "enum": ["counter", "gauge", "distribution"]
+                            "type": "string"
                           },
                           "unit": {
                             "type": ["string", "null"]
                           }
                         },
                         "required": ["name", "type"],
-                        "additionalProperties": false
+                        "additionalProperties": {}
                       },
                       {
                         "type": "null"
@@ -20884,7 +20852,7 @@
                   }
                 },
                 "required": ["query", "type"],
-                "additionalProperties": false
+                "additionalProperties": {}
               }
             },
             "agent": {
@@ -20904,15 +20872,7 @@
               "type": ["boolean", "null"]
             },
             "queryPriority": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "enum": ["normal", "faster"]
-                },
-                {
-                  "type": "null"
-                }
-              ]
+              "type": ["string", "null"]
             },
             "id": {
               "type": "string"

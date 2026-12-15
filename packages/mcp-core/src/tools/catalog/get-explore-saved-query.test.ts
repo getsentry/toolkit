@@ -80,7 +80,7 @@ it("retrieves a saved log visualization and provides its Saved Queries link", as
           },
         ],
         "queryPriority": "normal",
-        "savedQueriesUrl": "https://test-org.sentry.io/explore/saved-queries/?query=Error+logs",
+        "savedQueriesUrl": "https://test-org.sentry.io/explore/saved-queries/?query=name%3A%22Error+logs%22",
       },
     }
   `);

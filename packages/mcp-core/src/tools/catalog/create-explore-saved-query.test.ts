@@ -1,6 +1,6 @@
 import { mswServer, projectFixture } from "@sentry/mcp-server-mocks";
 import { HttpResponse, http } from "msw";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { z } from "zod";
 import { getServerContext } from "../../test-setup";
 import {
@@ -109,9 +109,23 @@ it("saves the metric identity and ordered visualization", async () => {
           },
         ],
         "queryPriority": "normal",
-        "savedQueriesUrl": "https://test-org.sentry.io/explore/saved-queries/?query=Orders",
+        "savedQueriesUrl": "https://test-org.sentry.io/explore/saved-queries/?query=name%3A%22Orders%22",
         "statsPeriod": "12h",
       },
     }
   `);
+});
+
+it("rejects a start without an end before saving", async () => {
+  const write = vi.fn(() => new HttpResponse(null, { status: 500 }));
+  mswServer.use(http.post(collectionUrl, write));
+  const { projects: _, statsPeriod: _period, ...definition } = spanDefinition;
+  const params = z.object(tool.inputSchema).parse({
+    organizationSlug,
+    definition: { ...definition, start: "2026-12-01T00:00:00Z" },
+  });
+  await expect(tool.handler(params, getServerContext())).rejects.toThrow(
+    "Set start and end together, or clear both with null.",
+  );
+  expect(write).not.toHaveBeenCalled();
 });

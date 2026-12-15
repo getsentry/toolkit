@@ -142,7 +142,7 @@ import type {
 } from "./dashboards/types";
 import { fetchEveryPage } from "./pagination";
 import {
-  type ExploreSavedQueryDefinition,
+  type ExploreSavedQueryWrite,
   exploreSavedQueryResponse,
 } from "./explore-saved-query";
 import { isLegacySpeedscopeProfile } from "./types";
@@ -1792,7 +1792,7 @@ export class SentryApiService {
 
   async saveExploreQuery(
     organizationSlug: string,
-    definition: ExploreSavedQueryDefinition,
+    definition: ExploreSavedQueryWrite,
     id?: string,
   ) {
     const path = id

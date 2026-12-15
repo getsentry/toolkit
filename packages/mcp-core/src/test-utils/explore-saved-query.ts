@@ -1,4 +1,7 @@
-import type { ExploreSavedQueryDefinition } from "../api-client/explore-saved-query";
+import type {
+  ExploreSavedQueryDefinition,
+  ExploreSavedQueryWrite,
+} from "../api-client/explore-saved-query";
 
 export const organizationSlug = "test-org";
 export const savedQueryId = "42";
@@ -33,7 +36,7 @@ export const spanDefinition = {
   ],
 } satisfies ExploreSavedQueryDefinition;
 
-export function savedQueryRecord(definition: ExploreSavedQueryDefinition) {
+export function savedQueryRecord(definition: ExploreSavedQueryWrite) {
   return {
     id: savedQueryId,
     expired: false,

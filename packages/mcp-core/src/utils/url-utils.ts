@@ -99,7 +99,16 @@ export function getExploreSavedQueriesUrl(
     "/explore/saved-queries/",
     protocol,
   );
-  const params = new URLSearchParams({ query: name });
+  // The page's search splits words and reads `key:value` as a filter, so match
+  // the name as one quoted value. The search can't escape a quote, so a name
+  // with quotes matches on its longest quote-free part.
+  const part = name
+    .split('"')
+    .map((segment) => segment.trim().replace(/\\+$/, ""))
+    .reduce((longest, segment) =>
+      segment.length > longest.length ? segment : longest,
+    );
+  const params = new URLSearchParams({ query: `name:"${part}"` });
   return `${base}?${params}`;
 }
 

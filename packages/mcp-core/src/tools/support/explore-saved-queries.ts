@@ -4,6 +4,7 @@ import {
   exploreSavedQueryDefinition,
   exploreSavedQueryResponse,
 } from "../../api-client/explore-saved-query";
+import { UserInputError } from "../../errors";
 import { apiServiceFromContext } from "../../internal/tool-helpers/api";
 import { structuredResult } from "../../internal/tool-helpers/results";
 import {
@@ -64,6 +65,21 @@ const savedQuerySchema = exploreSavedQueryResponse
         "Sentry's Saved Queries page filtered by the saved query name. Open the matching query there.",
       ),
   });
+
+/** Sentry stores a lone `start` or `end`, then can't serialize the query. */
+export function assertTimeRange({
+  start,
+  end,
+}: {
+  start?: string | null | undefined;
+  end?: string | null | undefined;
+}) {
+  if ((start == null) !== (end == null)) {
+    throw new UserInputError(
+      "Set start and end together, or clear both with null.",
+    );
+  }
+}
 
 export const savedQueryOutputSchema = z.object({
   savedQuery: savedQuerySchema,

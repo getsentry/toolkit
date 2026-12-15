@@ -133,7 +133,7 @@ it("saves, edits, reloads, and reruns the stored axes over MCP", async () => {
             },
           ],
           "queryPriority": "faster",
-          "savedQueriesUrl": "https://test-org.sentry.io/explore/saved-queries/?query=Checkout+p95",
+          "savedQueriesUrl": "https://test-org.sentry.io/explore/saved-queries/?query=name%3A%22Checkout+p95%22",
           "statsPeriod": "24h",
         },
       }
@@ -254,4 +254,126 @@ it("rejects a project change outside the scoped session before writing", async (
     ),
   ).rejects.toThrow("outside the active project constraint");
   expect(write).not.toHaveBeenCalled();
+});
+
+it("rejects moving another project's query into the scoped project", async () => {
+  const write = vi.fn(() => new HttpResponse(null, { status: 500 }));
+  mswServer.use(
+    http.get(detailUrl, () =>
+      HttpResponse.json(
+        savedQueryRecord({ ...spanDefinition, projects: [456] }),
+      ),
+    ),
+    http.get(checkoutProjectUrl, () =>
+      HttpResponse.json({ ...projectFixture, id: "123", slug: "checkout" }),
+    ),
+    http.put(detailUrl, write),
+  );
+  const params = z.object(tool.inputSchema).parse({
+    ...detailArgs,
+    changes: {
+      projectFilter: { scope: "selected", projectSlugs: ["checkout"] },
+    },
+  });
+  await expect(
+    tool.handler(
+      params,
+      getServerContext({
+        constraints: { organizationSlug, projectSlug: "checkout" },
+      }),
+    ),
+  ).rejects.toThrow("outside the active project constraint");
+  expect(write).not.toHaveBeenCalled();
+});
+
+it("rejects an update with no changes before reading the query", async () => {
+  const read = vi.fn(() => HttpResponse.json(savedQueryRecord(spanDefinition)));
+  mswServer.use(http.get(detailUrl, read));
+  const params = z
+    .object(tool.inputSchema)
+    .parse({ ...detailArgs, changes: {} });
+  await expect(tool.handler(params, getServerContext())).rejects.toThrow(
+    "Provide at least one field to update on the saved query.",
+  );
+  expect(read).not.toHaveBeenCalled();
+});
+
+it.each([
+  { changes: { name: "Renamed" } },
+  { changes: { start: "2026-12-01T00:00:00Z" } },
+])(
+  "requires a new start and end for an expired time range ($changes)",
+  async ({ changes }) => {
+    const write = vi.fn(() => new HttpResponse(null, { status: 500 }));
+    const { statsPeriod: _, ...absolute } = spanDefinition;
+    mswServer.use(
+      http.get(detailUrl, () =>
+        HttpResponse.json({
+          ...savedQueryRecord({
+            ...absolute,
+            start: "2024-01-01T00:00:00.000000Z",
+            end: "2024-01-02T00:00:00.000000Z",
+          }),
+          expired: true,
+        }),
+      ),
+      http.put(detailUrl, write),
+    );
+    const params = z.object(tool.inputSchema).parse({ ...detailArgs, changes });
+    await expect(tool.handler(params, getServerContext())).rejects.toThrow(
+      "The saved time range has expired.",
+    );
+    expect(write).not.toHaveBeenCalled();
+  },
+);
+
+it.each([
+  { changes: { start: "2026-12-01T00:00:00Z" } },
+  { changes: { end: "2026-12-02T00:00:00Z" } },
+])(
+  "rejects a start or end without the other ($changes)",
+  async ({ changes }) => {
+    const write = vi.fn(() => new HttpResponse(null, { status: 500 }));
+    mswServer.use(
+      http.get(detailUrl, () =>
+        HttpResponse.json(savedQueryRecord(spanDefinition)),
+      ),
+      http.put(detailUrl, write),
+    );
+    const params = z.object(tool.inputSchema).parse({ ...detailArgs, changes });
+    await expect(tool.handler(params, getServerContext())).rejects.toThrow(
+      "Set start and end together, or clear both with null.",
+    );
+    expect(write).not.toHaveBeenCalled();
+  },
+);
+
+it("keeps query keys and enum values it doesn't know when saving", async () => {
+  let submitted: unknown;
+  const query = [
+    {
+      mode: "aggregate",
+      query: "",
+      metric: { name: "latency", type: "exponential", unit: null },
+      aggregateField: [{ yAxes: ["p50(value)"], stackMode: "percent" }],
+      futureOption: true,
+    },
+  ];
+  const stored = { ...spanDefinition, dataset: "metrics", query };
+  mswServer.use(
+    http.get(detailUrl, () => HttpResponse.json(savedQueryRecord(stored))),
+    http.put(detailUrl, async ({ request }) => {
+      submitted = await request.json();
+      return HttpResponse.json({
+        ...savedQueryRecord(stored),
+        name: "Renamed",
+      });
+    }),
+  );
+  const params = z
+    .object(tool.inputSchema)
+    .parse({ ...detailArgs, changes: { name: "Renamed" } });
+  const result = await tool.handler(params, getServerContext());
+  expect(submitted).toMatchObject({ name: "Renamed", query });
+  expect(result.structuredContent.savedQuery.query).toEqual(query);
 });

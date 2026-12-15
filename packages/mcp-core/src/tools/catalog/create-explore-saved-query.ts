@@ -1,5 +1,6 @@
 import { defineTool } from "../../internal/tool-helpers/define";
 import {
+  assertTimeRange,
   resolveSavedQueryTarget,
   savedQueryDefinition,
   savedQueryOutputSchema,
@@ -27,6 +28,7 @@ export default defineTool({
       organizationSlug,
       definition: { projectFilter, ...definition },
     } = params;
+    assertTimeRange(definition);
     const {
       api,
       projectId,

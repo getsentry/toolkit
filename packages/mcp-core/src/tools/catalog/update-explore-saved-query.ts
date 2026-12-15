@@ -3,6 +3,7 @@ import { defineTool } from "../../internal/tool-helpers/define";
 import { withFreshRead } from "../../internal/fresh-reads";
 import { omitUndefined } from "../../internal/type-guards";
 import {
+  assertTimeRange,
   resolveSavedQueryTarget,
   savedQueryDefinition,
   savedQueryId,
@@ -57,6 +58,8 @@ export default defineTool({
       );
     }
 
+    const updated = { ...definition, ...changes };
+    assertTimeRange(updated);
     const projects = projectFilter
       ? await resolveProjectIds(projectFilter)
       : definition.projects;
@@ -64,7 +67,7 @@ export default defineTool({
     await resolveProjectFilter(projects);
     const savedQuery = await api.saveExploreQuery(
       organizationSlug,
-      { ...definition, ...changes, projects },
+      { ...updated, projects },
       id,
     );
     return savedQueryResult(
