@@ -8,11 +8,17 @@ import {
   ShieldAlert,
   X,
 } from "lucide-react";
-import { Fragment, type FormEvent, type ReactNode, useId } from "react";
+import { type FormEvent, type ReactNode, useId } from "react";
 import { useCopyToClipboard } from "@uidotdev/usehooks";
 import { cn } from "@/lib/utils.ts";
 import { Button } from "./ui/button.tsx";
 import { Input } from "./ui/input.tsx";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "./ui/tooltip.tsx";
 import {
   requestLoopbackAccess,
   useLoopbackPermission,
@@ -112,58 +118,61 @@ export function RecentReceivers({
       <h3 id={titleId} className="text-sm font-medium">
         Recent receivers
       </h3>
-      <ul className="divide-y overflow-hidden rounded-md border bg-background">
-        {recentReceivers.map((url) => {
-          const { host, protocol } = new URL(url);
-          return (
-            <li key={url} className="flex min-w-0 items-center">
-              <button
-                type="button"
-                disabled={disabled}
-                aria-label={`Connect to ${url}`}
-                onClick={() => onSelectRecent(url)}
-                className="flex min-h-11 min-w-0 flex-1 flex-col gap-0.5 px-3 py-2.5 text-left outline-none hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:pointer-events-none disabled:opacity-50"
-              >
-                <span className="flex min-w-0 items-center gap-1.5 text-sm font-medium">
-                  <span className="truncate">{host}</span>
-                  {protocol === "https:" ? (
-                    <Lock
-                      className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400"
-                      aria-hidden="true"
-                    />
-                  ) : null}
-                </span>
-                <span className="min-w-0 font-mono text-xs leading-5 wrap-break-word text-muted-foreground">
-                  <BreakableUrl url={url} />
-                </span>
-              </button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                title="Forget receiver"
-                aria-label={`Forget ${url}`}
-                onClick={() => onForgetRecent(url)}
-                className="h-auto min-h-11 w-11 shrink-0 self-stretch rounded-none text-muted-foreground hover:text-foreground sm:w-9"
-              >
-                <X className="size-3.5" aria-hidden="true" />
-              </Button>
-            </li>
-          );
-        })}
-      </ul>
+      <TooltipProvider delayDuration={300}>
+        <ul className="divide-y overflow-hidden rounded-md border bg-background">
+          {recentReceivers.map((url) => {
+            const { host, protocol } = new URL(url);
+            return (
+              <li key={url} className="flex min-w-0 items-center">
+                <button
+                  type="button"
+                  disabled={disabled}
+                  aria-label={`Connect to ${url}`}
+                  onClick={() => onSelectRecent(url)}
+                  className="flex min-h-11 min-w-0 flex-1 flex-col gap-0.5 px-3 py-2.5 text-left outline-none hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:pointer-events-none disabled:opacity-50"
+                >
+                  <span className="flex min-w-0 items-center gap-1.5 text-sm font-medium">
+                    <span className="truncate">{host}</span>
+                    {protocol === "https:" ? (
+                      <Lock
+                        className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400"
+                        aria-hidden="true"
+                      />
+                    ) : null}
+                  </span>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <span className="truncate font-mono text-xs leading-5 text-muted-foreground">
+                        {url}
+                      </span>
+                    </TooltipTrigger>
+                    <TooltipContent
+                      side="bottom"
+                      align="start"
+                      className="max-w-[min(90vw,32rem)] font-mono break-all"
+                    >
+                      {url}
+                    </TooltipContent>
+                  </Tooltip>
+                </button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  title="Forget receiver"
+                  aria-label={`Forget ${url}`}
+                  onClick={() => onForgetRecent(url)}
+                  className="h-auto min-h-11 w-11 shrink-0 self-stretch rounded-none text-muted-foreground hover:text-foreground sm:w-9"
+                >
+                  <X className="size-3.5" aria-hidden="true" />
+                </Button>
+              </li>
+            );
+          })}
+        </ul>
+      </TooltipProvider>
     </section>
   );
-}
-
-/** A full URL that wraps after its slashes and dots, not mid-word. */
-function BreakableUrl({ url }: { url: string }) {
-  return url.split(/(?<=[./])/).map((part, index) => (
-    <Fragment key={index}>
-      {index ? <wbr /> : null}
-      {part}
-    </Fragment>
-  ));
 }
 
 /**
