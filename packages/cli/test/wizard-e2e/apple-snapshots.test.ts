@@ -243,6 +243,7 @@ describe.runIf(process.platform === "darwin")("Apple Snapshots", () => {
       readdirSync(join(projectDir, "snapshot-images")).filter(
         (file) => file.endsWith(".png") && file.includes("ContentView"),
       ),
+      "PNGs of ContentView's preview in snapshot-images/",
     ).not.toHaveLength(0);
   });
 
