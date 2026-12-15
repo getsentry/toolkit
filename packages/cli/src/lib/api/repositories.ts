@@ -74,6 +74,7 @@ export async function listRepositoriesPaginated(
     perPage?: number | undefined;
     query?: string | undefined;
     expand?: string[] | undefined;
+    signal?: AbortSignal | undefined;
   } = {},
 ): Promise<PaginatedResponse<SentryRepository[]>> {
   const config = getOrgSdkConfig();
@@ -87,6 +88,7 @@ export async function listRepositoriesPaginated(
       query: options.query,
       expand: options.expand,
     }),
+    ...(options.signal && { signal: options.signal }),
   });
 
   const paginated = unwrapPaginatedResult<SentryRepository[]>(
@@ -186,6 +188,7 @@ const SLUG_SEPARATOR_RE = /[-_.]+/g;
  * repository.
  *
  * @param expand - Optional repository fields to expand, such as `projects`
+ * @param signal - Aborts the search
  * @returns The match, whether any search returned repositories, and the
  *   repositories that were returned (for "did you mean" hints)
  */
@@ -193,6 +196,7 @@ export async function findSentryRepository(
   orgSlug: string,
   localRepo: string,
   expand?: string[],
+  signal?: AbortSignal,
 ): Promise<{
   match?: SentryRepository;
   foundAnyRepos: boolean;
@@ -213,6 +217,7 @@ export async function findSentryRepository(
         perPage: API_MAX_PER_PAGE,
         query,
         expand,
+        signal,
       });
       if (result.data.length > 0) {
         foundAnyRepos = true;
@@ -275,12 +280,14 @@ export async function findRepositoryProjects(
  * @param orgSlug - Organization slug or ID
  * @param project - Project slug or ID
  * @param repositoryId - Sentry repository ID
+ * @param signal - Aborts the request
  * @throws {ApiError} When the request fails, such as without `project:write`
  */
 export async function linkProjectToRepository(
   orgSlug: string,
   project: string,
   repositoryId: string,
+  signal?: AbortSignal,
 ): Promise<void> {
   // A variable, not a literal: the generated request type predates `source`.
   const body = { repositoryId: Number(repositoryId), source: "cli" };
@@ -288,6 +295,7 @@ export async function linkProjectToRepository(
     ...getOrgSdkConfig(),
     path: { organization_id_or_slug: orgSlug, project_id_or_slug: project },
     body,
+    ...(signal && { signal }),
   });
   unwrapResult(result, "Failed to link the repository to the project");
 }
