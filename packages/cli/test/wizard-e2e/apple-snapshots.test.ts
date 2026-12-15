@@ -34,12 +34,6 @@ const WIZARD_COMMAND = ["wizard", "apple-snapshots"] as const;
 
 const SUCCESS = "Apple Snapshots setup complete.";
 
-/**
- * The simulator the wizard's export command names. The test runs the
- * command as printed, so the runner's Xcode must have it.
- */
-const SIMULATOR = "iPhone 17 Pro";
-
 /** The class of the snapshot test the wizard adds to `ProjectTests`. */
 const SNAPSHOT_TEST_CLASS = "ProjectTestsSnapshotTest";
 
@@ -71,8 +65,9 @@ function printedLines(stdout: string): string[] {
 }
 
 /**
- * The snapshot export command the wizard printed, without its `| xcpretty`
- * pipe, and the directory it says to run it from.
+ * The snapshot export command the wizard printed, exactly as printed: the
+ * lines after its heading up to the first one that doesn't continue with a
+ * trailing ` \`. Also the directory the heading says to run it from.
  */
 function printedExportCommand(stdout: string): {
   dir: string;
@@ -86,14 +81,21 @@ function printedExportCommand(stdout: string): {
   const dir = / {2}From (.+), export snapshots with:$/.exec(
     lines[fromIndex] ?? "",
   )?.[1];
-  const pipeIndex = lines.findIndex(
-    (line, index) => index > fromIndex && line === "  | xcpretty",
+  const lastIndex = lines.findIndex(
+    (line, index) => index > fromIndex && !line.endsWith(" \\"),
   );
-  expect(pipeIndex, "the command's | xcpretty line").not.toBe(-1);
-  const commandLines = lines.slice(fromIndex + 1, pipeIndex);
-  const last = commandLines.length - 1;
-  commandLines[last] = (commandLines[last] ?? "").replace(/ \\$/, "");
-  return { dir: dir ?? "", command: commandLines.join("\n") };
+  expect(lastIndex, "the command's last line").not.toBe(-1);
+  return {
+    dir: dir ?? "",
+    command: lines.slice(fromIndex + 1, lastIndex + 1).join("\n"),
+  };
+}
+
+/** The simulator name in the `-destination` of the printed export command. */
+function destinationSimulator(command: string): string | undefined {
+  return /-destination 'platform=iOS Simulator,name=([^']+)'/.exec(
+    command,
+  )?.[1];
 }
 
 /**
@@ -187,11 +189,6 @@ describe.runIf(process.platform === "darwin")("Apple Snapshots", () => {
       project: "Project.xcodeproj",
       scheme: "Project",
     };
-    expect(
-      availableSimulatorNames(),
-      "simulator of the wizard's export command",
-    ).toContain(SIMULATOR);
-
     // No step answers a question, so a question the wizard asks fails the run.
     const interaction = withEnv({ cwd: projectDir })
       .defineInteraction()
@@ -225,12 +222,22 @@ describe.runIf(process.platform === "darwin")("Apple Snapshots", () => {
     await checkIfSwiftPackagesResolve(target, { defaultDerivedData: true });
   });
 
+  test("the printed export command names an iPhone simulator the runner has", () => {
+    const simulator = destinationSimulator(
+      printedExportCommand(wizardStdout).command,
+    );
+    expect(simulator, "simulator of the export command").toMatch(/^iPhone\b/);
+    expect(availableSimulatorNames()).toContain(simulator);
+    expect(wizardStdout).not.toContain("No available iPhone simulator");
+  });
+
   test("the printed export command exports ContentView's preview", async () => {
     const { dir, command } = printedExportCommand(wizardStdout);
     expect(dir).toBe(projectDir);
     expect(command).toContain(
       `-only-testing:ProjectTests/${SNAPSHOT_TEST_CLASS}`,
     );
+    // runShellCommand fails the test unless the command exits with 0.
     await runShellCommand(dir, command, { logName: "snapshot-export.log" });
     expect(
       readdirSync(join(projectDir, "snapshot-images")).filter(
