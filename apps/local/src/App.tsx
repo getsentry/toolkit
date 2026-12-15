@@ -15,7 +15,13 @@ import { SdkInventory } from "./components/sdk-inventory.tsx";
 import { CliLogo } from "./components/cli-logo.tsx";
 import { useReceiverProbe } from "./lib/use-receiver-probe.ts";
 import { ReceiverDialog } from "./components/receiver-dialog.tsx";
-import { receiverAddress, hasStartupConnectionLink } from "./lib/connection.ts";
+import {
+  receiverAddress,
+  hasStartupConnectionLink,
+  readRecentReceivers,
+  rememberReceiver,
+  saveRecentReceivers,
+} from "./lib/connection.ts";
 import { SessionSwitcher } from "./components/session-switcher.tsx";
 import {
   type ViewerSession,
@@ -319,6 +325,8 @@ export default function App() {
     receiverAddress(streamUrl),
   );
   const receiverEndpointEdited = useRef(false);
+  const [recentReceivers, setRecentReceivers] = useState(readRecentReceivers);
+  useEffect(() => saveRecentReceivers(recentReceivers), [recentReceivers]);
   const [receiverError, setReceiverError] = useState<string>();
   const {
     isPending: isAddingReceiver,
@@ -813,6 +821,14 @@ export default function App() {
           ? streamUrl
           : draftEndpoint,
       ),
+    recentReceivers,
+    onSelectRecent: (url: string) => {
+      setDraftEndpoint(url);
+      receiverEndpointEdited.current = true;
+      connectReceiver(url);
+    },
+    onForgetRecent: (url: string) =>
+      setRecentReceivers((recent) => recent.filter((entry) => entry !== url)),
   };
 
   useEffect(() => {
@@ -968,6 +984,7 @@ export default function App() {
       setStreamOpenedAt(Date.now());
       setIsConnecting(false);
       setHasEstablishedConnection(true);
+      setRecentReceivers((recent) => rememberReceiver(recent, streamUrl));
       setConnection("connected");
       setConnectionError(undefined);
       setMessage(undefined);
