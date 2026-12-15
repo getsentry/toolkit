@@ -20,6 +20,9 @@ import updateAttribute from "./update-attribute.js";
 const CONTEXT_URL =
   "https://sentry.io/api/0/organizations/sentry-mcp-evals/trace-items/attributes/custom.tier/context/";
 
+const BRIEF_MESSAGE =
+  "If the `brief` is missing, ask the user to provide a brief description that you can use and then run update_attribute again with that brief.";
+
 type UpdateAttributeParams = Parameters<typeof updateAttribute.handler>[0];
 
 const params: UpdateAttributeParams = {
@@ -72,7 +75,10 @@ function mockSaveError(status: number, body?: unknown) {
 
 async function expectUserInputError(result: Promise<unknown>, message: string) {
   await expect(result).rejects.toBeInstanceOf(UserInputError);
-  await expect(result).rejects.toMatchObject({ message });
+  await expect(result).rejects.toMatchObject({
+    message,
+    name: "UserInputError",
+  });
 }
 
 function update(overrides: Partial<UpdateAttributeParams> = {}) {
@@ -353,7 +359,7 @@ describe("update_attribute", () => {
     ])("passes on Sentry's 400 message: %s", async (detail) => {
       mockSaveError(400, { detail });
 
-      await expectUserInputError(update(), detail);
+      await expectUserInputError(update(), `detail: ${detail} `);
     });
 
     it("asks for a description when Sentry needs one to create context", async () => {
@@ -372,7 +378,7 @@ describe("update_attribute", () => {
 
       await expectUserInputError(
         update({ brief: undefined }),
-        "Expected a list of items.",
+        "examples: Expected a list of items. ",
       );
     });
 
@@ -384,7 +390,7 @@ describe("update_attribute", () => {
 
       await expectUserInputError(
         update(),
-        "Ensure this field has no more than 280 characters.\nExpected a list of items. Not a valid string.",
+        `brief: Ensure this field has no more than 280 characters. ${BRIEF_MESSAGE}\nexamples: Expected a list of items. Not a valid string. `,
       );
     });
 

@@ -182,10 +182,9 @@ export default defineTool({
             Object.entries(fieldErrors.data)
               .map(
                 ([field, messages]) =>
-                  `${field === "details" ? `${field}: ` : ""}${typeof messages === "string" ? messages : messages.join(" ")}`,
+                  `${field === "details" ? "" : `${field}: `}${typeof messages === "string" ? messages : messages.join(" ")} ${field === "brief" ? "If the `brief` is missing, ask the user to provide a brief description that you can use and then run update_attribute again with that brief." : ""}`,
               )
-              .join("\n") +
-              "\nIf the `brief` is missing, ask the user to provide a brief description that you can use and then run update_attribute again with that brief.",
+              .join("\n"),
           );
         }
       }
