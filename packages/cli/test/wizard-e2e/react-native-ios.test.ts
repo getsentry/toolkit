@@ -66,7 +66,14 @@ describe.runIf(process.platform === "darwin")("React Native on iOS", () => {
   });
 
   test("builds with Xcode in Release", async () => {
-    build = await checkIfIosBuilds(projectDir);
+    build = await checkIfIosBuilds(
+      {
+        dir: join(projectDir, "ios"),
+        workspace: "ReactNativeTestApp.xcworkspace",
+        scheme: "ReactNativeTestApp",
+      },
+      { SENTRY_DISABLE_AUTO_UPLOAD: "true" },
+    );
   });
 
   // The SDK's scripts print these lines when SENTRY_DISABLE_AUTO_UPLOAD is
