@@ -210,8 +210,7 @@ describe("approval-dialog", () => {
 
       const html = await response.text();
 
-      expect(html).toContain('aria-label="Session scope"');
-      expect(html).toContain("Scoped to <strong>sentry</strong></p>");
+      expect(html).toContain("<legend>Access to <code>sentry</code></legend>");
     });
 
     it("should render project scope summary when provided", async () => {
@@ -230,7 +229,36 @@ describe("approval-dialog", () => {
       const html = await response.text();
 
       expect(html).toContain(
-        "Scoped to <strong>sentry</strong> / <strong>javascript</strong>",
+        "<legend>Access to <code>sentry/javascript</code></legend>",
+      );
+    });
+
+    it("shows the redirect host under the client name", async () => {
+      const response = await renderApprovalDialog({
+        account: TEST_ACCOUNT,
+        client: mockClient,
+        server: { name: "Sentry MCP" },
+        redirectUri: "http://localhost:33418/callback?x=<b>",
+        state: { oauthReqInfo: { clientId: "test-client" } },
+        cookieSecret: TEST_SECRET,
+      });
+      const html = await response.text();
+
+      expect(html).toContain('<p class="client-host">localhost</p>');
+      expect(html).not.toContain("33418");
+    });
+
+    it("says an unscoped session reaches all organizations", async () => {
+      const response = await renderApprovalDialog({
+        account: TEST_ACCOUNT,
+        client: mockClient,
+        server: { name: "Sentry MCP" },
+        state: { oauthReqInfo: { clientId: "test-client" } },
+        cookieSecret: TEST_SECRET,
+      });
+
+      expect(await response.text()).toContain(
+        "<legend>Access to all your organizations</legend>",
       );
     });
   });
@@ -294,7 +322,8 @@ describe("approval-dialog", () => {
       const html = await response.text();
 
       // Enter submits the first submit button of a form. The switch button
-      // belongs to its own form, so the consent form's first one is Approve.
+      // sits outside the consent form and submits its own, so the consent
+      // form's first one is Approve.
       const consentForm = html.slice(
         html.indexOf('aria-label="Authorization form"'),
         html.indexOf("</form>"),
@@ -303,7 +332,8 @@ describe("approval-dialog", () => {
         /<button type="submit"(?! form=)[^>]*>/,
       )?.[0];
       expect(firstSubmit).toContain('value="approve"');
-      expect(consentForm).toContain(
+      expect(consentForm).not.toContain('value="switch_account"');
+      expect(html).toContain(
         'form="switch-account" name="decision" value="switch_account"',
       );
       expect(html).toContain('<form id="switch-account" method="post"');

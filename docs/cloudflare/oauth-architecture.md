@@ -454,8 +454,9 @@ When upgrading the provider, port it and run
 `pnpm --filter @sentry/mcp-cloudflare exec vitest run src/server/oauth/resource-indicator.integration.test.ts`.
 
 When a constrained OAuth request includes `resource=/mcp/{org}` or
-`resource=/mcp/{org}/{project}`, the consent page surfaces that scope to the
-user as a "Scoped to {org} / {project}" line before permissions are granted.
+`resource=/mcp/{org}/{project}`, the consent page labels the permission list "Access to {org}/{project}" before
+permissions are granted. An unconstrained request reads "Access to all your
+organizations".
 
 Note: These describe the MCP OAuth server, not Sentry's OAuth endpoints.
 

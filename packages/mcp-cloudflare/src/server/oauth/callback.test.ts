@@ -778,15 +778,15 @@ describe("oauth callback routes", () => {
       expect(differentClient).toMatch(/value="triage" checked/);
     });
 
-    it("renders only the requested redirect URI when the client has several", async () => {
+    it("shows the host of the requested redirect URI when the client has several", async () => {
       const testEnv = createTestEnv();
       const oauthApp = createTestApp();
       const client = await testEnv.OAUTH_PROVIDER.createClient({
         clientName: "Test Client",
         redirectUris: [
           REDIRECT_URI,
-          "https://example.com/another-callback",
-          "https://example.com/fallback-callback",
+          "https://another.example.net/callback",
+          "https://fallback.example.org/callback",
         ],
         tokenEndpointAuthMethod: "none",
       });
@@ -797,23 +797,23 @@ describe("oauth callback routes", () => {
       });
       const html = await response.text();
 
-      expect(html).toContain(REDIRECT_URI);
-      expect(html).not.toContain("https://example.com/another-callback");
-      expect(html).not.toContain("https://example.com/fallback-callback");
-      expect(html).toContain(
-        "After approval, you will be redirected to <strong>example.com</strong>.",
-      );
+      expect(html).toContain('<p class="client-host">example.com</p>');
+      expect(html).not.toContain("another.example.net");
+      expect(html).not.toContain("fallback.example.org");
     });
 
     it.each([
-      ["http://localhost/mcp", null],
+      [
+        "http://localhost/mcp",
+        "<legend>Access to all your organizations</legend>",
+      ],
       [
         "http://localhost/mcp/test-org",
-        "Scoped to <strong>test-org</strong></p>",
+        "<legend>Access to <code>test-org</code></legend>",
       ],
       [
         "http://localhost/mcp/test-org/test-project",
-        "Scoped to <strong>test-org</strong> / <strong>test-project</strong>",
+        "<legend>Access to <code>test-org/test-project</code></legend>",
       ],
     ])("shows the session scope for resource %s", async (resource, summary) => {
       const testEnv = createTestEnv();
@@ -826,11 +826,7 @@ describe("oauth callback routes", () => {
       });
       const html = await response.text();
 
-      if (summary) {
-        expect(html).toContain(summary);
-      } else {
-        expect(html).not.toContain("Session scope");
-      }
+      expect(html).toContain(summary);
     });
 
     it("does not issue a grant until the user approves", async () => {

@@ -26,6 +26,9 @@ each session reaches only the Sentry data and tools that they chose.
 - The Sentry MCP consent screen shows which Sentry account a remote
   connection uses, and the user can switch to another account before
   granting anything.
+- The consent screen shows the host the grant goes to under the client name.
+  Any client can copy another's name, but the host shows who receives the
+  grant.
 
 ## Entry points
 
