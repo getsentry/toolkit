@@ -809,6 +809,8 @@ describe("resolveOrgAndProject", () => {
       projectName: "DSN Project",
       cachedAt: Date.now(),
     });
+    // Linking never settles here: resolution must not wait for it.
+    mockSaveRepositoryLinks.mockReturnValueOnce(new Promise(() => {}));
 
     const result = await resolveOrgAndProject({ cwd: "/test" });
 
@@ -1001,6 +1003,7 @@ describe("resolveAllTargets", () => {
     mockGetDsnSourceDescription
       .mockReturnValueOnce("packages/frontend/.env")
       .mockReturnValueOnce("packages/backend/.env");
+    mockSaveRepositoryLinks.mockReturnValueOnce(new Promise(() => {}));
 
     const result = await resolveAllTargets({ cwd: "/test/monorepo" });
 

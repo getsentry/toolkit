@@ -1715,7 +1715,8 @@ export async function resolveAllTargets(
 
       span.setAttribute("resolve.method", "dsn");
       const resolved = await resolveDetectedDsns(detection);
-      await saveRepositoryLinks(cwd, resolved.targets);
+      // Not awaited: linking runs alongside the command and never rejects.
+      void saveRepositoryLinks(cwd, resolved.targets);
       return resolved;
     },
     { "resolve.mode": "multi" },
@@ -1891,7 +1892,8 @@ export async function resolveOrgAndProject(
         const dsnResult = await resolveFromDsn(cwd);
         if (dsnResult) {
           span.setAttribute("resolve.method", "dsn");
-          await saveRepositoryLinks(cwd, [dsnResult]);
+          // Not awaited: linking runs alongside the command and never rejects.
+          void saveRepositoryLinks(cwd, [dsnResult]);
           return withTelemetryContext(dsnResult);
         }
       } catch {
