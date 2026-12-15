@@ -1,8 +1,10 @@
 /**
  * What `sentry_flutter` 10 needs from a project: Flutter 3.44 and Dart 3.12
- * (getsentry/sentry-dart#3784), and Android `minSdk` 26
- * (getsentry/sentry-dart#4049). The wizard reads the Flutter SDK that will run
- * `flutter pub get` and falls back to 9.x below it, so `pub get` resolves.
+ * (getsentry/sentry-dart#3784), and Android `minSdk` 24. The wizard reads the
+ * Flutter SDK that will run `flutter pub get` and falls back to 9.x below it,
+ * so `pub get` resolves. Flutter's own `flutter.minSdkVersion` is 24 on every
+ * Flutter that 10.x supports, so only an app that sets a lower number is
+ * warned.
  */
 
 import { existsSync, readFileSync } from "node:fs";
@@ -18,8 +20,13 @@ import { safeMinVersion } from "../utils/semver.js";
 const SENTRY_FLUTTER_10_MIN_FLUTTER = "3.44.0";
 /** The oldest Dart that `sentry_flutter` 10 supports. */
 const SENTRY_FLUTTER_10_MIN_DART = "3.12.0";
-/** The Android `minSdk` that `sentry_flutter` 10 requires. */
-const SENTRY_FLUTTER_10_MIN_ANDROID_SDK = 26;
+/**
+ * The Android `minSdk` that `sentry_flutter` 10.4.0 and later require. 10.0.0
+ * raised it to 26 (getsentry/sentry-dart#4049), and 10.4.0 lowered it back to
+ * 24 to match Flutter's default (getsentry/sentry-dart#4150). The wizard
+ * writes the latest 10.x, so 24 is what applies.
+ */
+const SENTRY_FLUTTER_10_MIN_ANDROID_SDK = 24;
 
 /**
  * The `sentry_flutter` 9.x the wizard adds for an older Flutter SDK, written
@@ -178,7 +185,7 @@ function readAndroidMinSdk(projectDir: string): AndroidMinSdk | undefined {
  * The `sentry_flutter` version to add to `pubspec.yaml`: `^9.30.2` when the
  * project's Flutter SDK is too old for 10.x, otherwise `latestVersionOrAny`,
  * the registry's `^<latest>` or `any`. Explains a 9.x pick, warns about an
- * Android `minSdk` below 26 for 10.x, and notes the requirements when the
+ * Android `minSdk` below 24 for 10.x, and notes the requirements when the
  * Flutter version can't be determined.
  */
 export async function chooseSentryFlutterVersion({
@@ -242,8 +249,9 @@ function describeVersions({ source, flutter, dart }: FlutterSdkVersions) {
 
 /**
  * Warn when the Android app sets a `minSdk` below what `sentry_flutter` 10
- * requires, and note the requirement when it uses Flutter's default or
- * the wizard can't read it. The build file stays as it is.
+ * requires, and note the requirement when the wizard can't read it. Flutter's
+ * default, `flutter.minSdkVersion`, is 24 on Flutter 3.44 and later, so it
+ * needs nothing. The build file stays as it is.
  */
 function warnAboutAndroidMinSdk(projectDir: string): void {
   const minSdk = readAndroidMinSdk(projectDir);
@@ -252,15 +260,16 @@ function warnAboutAndroidMinSdk(projectDir: string): void {
   }
   const required = SENTRY_FLUTTER_10_MIN_ANDROID_SDK;
   const { file, setting } = minSdk;
-  const fix = setting
-    ? setting.line.replace(setting.value, String(required))
-    : `minSdk = ${required}`;
   const numeric = setting && /^\d+$/.test(setting.value);
 
-  if (numeric && Number(setting.value) >= required) {
+  if (
+    setting?.value === "flutter.minSdkVersion" ||
+    (numeric && Number(setting.value) >= required)
+  ) {
     return;
   }
   if (numeric) {
+    const fix = setting.line.replace(setting.value, String(required));
     clack.log.warn(
       `${chalk.bold(
         "sentry_flutter",
@@ -272,19 +281,11 @@ function warnAboutAndroidMinSdk(projectDir: string): void {
     );
     return;
   }
-  const current =
-    setting?.value === "flutter.minSdkVersion"
-      ? `${chalk.cyan(file)} uses ${chalk.cyan(
-          "flutter.minSdkVersion",
-        )}, which is 24 as of Flutter 3.50. Set ${chalk.cyan(fix)} in ${chalk.cyan(
-          "defaultConfig",
-        )} to build for Android.`
-      : `Make sure the ${chalk.cyan("minSdk")} in ${chalk.cyan(
-          file,
-        )} is ${required} or higher.`;
   clack.log.info(
     `${chalk.bold("sentry_flutter")} 10 requires an Android ${chalk.cyan(
       "minSdk",
-    )} of ${required} or higher. ${current}`,
+    )} of ${required} or higher. Make sure the ${chalk.cyan(
+      "minSdk",
+    )} in ${chalk.cyan(file)} is ${required} or higher.`,
   );
 }

@@ -172,7 +172,7 @@ describe("chooseSentryFlutterVersion", () => {
       "Could not determine your Flutter version",
     );
     expect(messages("info")).toContain(
-      "requires Flutter 3.44 and Dart 3.12 or newer, and an Android minSdk of 26 or higher",
+      "requires Flutter 3.44 and Dart 3.12 or newer, and an Android minSdk of 24 or higher",
     );
     expect(messages("warn")).toBe("");
   });
@@ -183,9 +183,9 @@ describe("chooseSentryFlutterVersion", () => {
     });
 
     it.each([
-      ["build.gradle.kts", "minSdk = 21", "minSdk = 26"],
-      ["build.gradle", "minSdkVersion 23", "minSdkVersion 26"],
-      ["build.gradle.kts", "minSdkVersion(24)", "minSdkVersion(26)"],
+      ["build.gradle.kts", "minSdk = 21", "minSdk = 24"],
+      ["build.gradle", "minSdkVersion 21", "minSdkVersion 24"],
+      ["build.gradle.kts", "minSdkVersion(23)", "minSdkVersion(24)"],
     ])("warns when %s sets %s", async (file, minSdkLine, fix) => {
       writeAppGradle(file, minSdkLine);
 
@@ -196,15 +196,12 @@ describe("chooseSentryFlutterVersion", () => {
       expect(messages("warn")).toContain(fix);
     });
 
-    it("notes the requirement for flutter.minSdkVersion", async () => {
+    it("says nothing for flutter.minSdkVersion", async () => {
       writeAppGradle("build.gradle.kts", "minSdk = flutter.minSdkVersion");
 
       expect(await choose()).toBe("^10.8.0");
       expect(messages("warn")).toBe("");
-      expect(messages("info")).toContain(
-        "android/app/build.gradle.kts uses flutter.minSdkVersion",
-      );
-      expect(messages("info")).toContain("minSdk = 26");
+      expect(messages("info")).toBe("");
     });
 
     it("notes the requirement when minSdk can't be read", async () => {
@@ -212,12 +209,12 @@ describe("chooseSentryFlutterVersion", () => {
 
       await choose();
       expect(messages("info")).toContain(
-        "Make sure the minSdk in android/app/build.gradle is 26 or higher.",
+        "Make sure the minSdk in android/app/build.gradle is 24 or higher.",
       );
     });
 
-    it("says nothing when minSdk is 26 or higher", async () => {
-      writeAppGradle("build.gradle.kts", "minSdk = 26");
+    it("says nothing when minSdk is 24 or higher", async () => {
+      writeAppGradle("build.gradle.kts", "minSdk = 24");
 
       expect(await choose()).toBe("^10.8.0");
       expect(messages("warn")).toBe("");
