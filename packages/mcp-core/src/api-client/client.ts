@@ -3542,12 +3542,19 @@ export class SentryApiService {
       sortBy,
       limit = 10,
       statsPeriod = DEFAULT_SEARCH_ISSUES_PERIOD,
+      filteredCounts = false,
     }: {
       organizationSlug: string;
       projectId?: string | undefined;
       query?: string | null;
       sortBy?: "user" | "freq" | "date" | "new" | "recommended";
       limit?: number;
+      /**
+       * Also return each issue's `filtered` counts: events that match the
+       * query's event filters, such as `environment:`. Sentry runs the extra
+       * Snuba query only when the query has event filters.
+       */
+      filteredCounts?: boolean;
       /**
        * Controls the search time window - which issues are included in results.
        * Note: this is NOT the sparkline/stats period (that would be groupStatsPeriod).
@@ -3572,14 +3579,15 @@ export class SentryApiService {
         // only when the parameter is missing.
         query: query ?? "",
         project: projectId ? [projectId] : undefined,
-        // Skip the Snuba queries behind fields no caller reads: the
-        // unhandled flag and the `lifetime` and `filtered` counts. The
-        // top-level count, userCount, firstSeen, and lastSeen stay. Don't
-        // collapse `stats`: that drops those top-level fields too.
+        // Skip the Snuba queries behind fields the caller doesn't read: the
+        // unhandled flag, the `lifetime` counts, and the `filtered` counts
+        // unless asked for. The top-level count, userCount, firstSeen, and
+        // lastSeen stay. Don't collapse `stats`: that drops those top-level
+        // fields too.
         collapse: [
           "unhandled" as const,
           "lifetime" as const,
-          "filtered" as const,
+          ...(filteredCounts ? [] : ["filtered" as const]),
         ],
       }),
       throwOnError: true,
