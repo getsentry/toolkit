@@ -101,10 +101,16 @@ export function getExploreSavedQueriesUrl(
   );
   // The page's search splits words and reads `key:value` as a filter, so match
   // the name as one quoted value. The search can't escape a quote, so a name
-  // with quotes matches on its longest quote-free part.
+  // with quotes matches on its longest quote-free part. A trailing backslash
+  // would escape the closing quote, so drop it.
   const part = name
     .split('"')
-    .map((segment) => segment.trim().replace(/\\+$/, ""))
+    .map((segment) => {
+      const value = segment.trim();
+      let end = value.length;
+      while (end > 0 && value[end - 1] === "\\") end--;
+      return value.slice(0, end);
+    })
     .reduce((longest, segment) =>
       segment.length > longest.length ? segment : longest,
     );
