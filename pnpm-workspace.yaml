@@ -74,6 +74,7 @@ catalog:
   "@sentry/api": 3.38.0
   "@sentry/cloudflare": 11.27.0
   "@sentry/core": 11.27.0
+  "@sentry/mcp": 11.27.0
   "@sentry/node": 11.27.0
   "@sentry/react": 11.27.0
   "@sentry/roach": 0.4.0
@@ -153,6 +154,7 @@ minimumReleaseAgeExclude:
   - "@sentry/cloudflare@11.27.0"
   - "@sentry/core@11.27.0"
   - "@sentry/feedback@11.27.0"
+  - "@sentry/mcp@11.27.0"
   - "@sentry/node@11.27.0"
   - "@sentry/opentelemetry@11.27.0"
   - "@sentry/react@11.27.0"

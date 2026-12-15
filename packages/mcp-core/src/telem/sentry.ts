@@ -1,3 +1,4 @@
+import { mcpFeedbackIntegration } from "@sentry/mcp";
 import { isPlainObject } from "../internal/type-guards";
 
 interface ScrubPattern {
@@ -224,4 +225,29 @@ export function scrubSensitiveText(text: string): string {
     scrubbed = scrubbed.replace(pattern, replacement);
   }
   return scrubbed.replace(EMAIL_PATTERN, "[REDACTED_EMAIL]");
+}
+
+/**
+ * Name of the feedback tool `sentryMcpFeedbackIntegration` registers, kept from
+ * when it was a catalog tool so agents and plugin configs still find it.
+ */
+export const FEEDBACK_TOOL_NAME = "submit_feedback_to_sentry_team";
+
+/**
+ * Adds `submit_feedback_to_sentry_team` to every server
+ * `wrapMcpServerWithSentry` wraps, when Sentry has a DSN.
+ *
+ * Error hints are off: tool handlers return errors as formatted text, so the
+ * SDK filter cannot tell bugs from input errors. `formatErrorForUser` and
+ * `search_sentry_tools` add `feedbackHint` themselves.
+ */
+export function sentryMcpFeedbackIntegration() {
+  return mcpFeedbackIntegration({
+    name: FEEDBACK_TOOL_NAME,
+    serverName: "Sentry MCP",
+    description:
+      "Report friction with the Sentry MCP server to its maintainers (not the user's Sentry organization): a missing tool, a tool that failed or returned wrong data, a confusing tool, or an idea. Call it at most once per task, only when a Sentry MCP tool was missing, failed, or got in the way. Skip it if the task went fine or did not need Sentry; never use it to log progress or to test it. Do not include secrets or personal data.",
+    scrub: scrubSensitiveText,
+    errorHints: false,
+  });
 }
