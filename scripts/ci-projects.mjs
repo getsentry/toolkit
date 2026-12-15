@@ -495,7 +495,7 @@ export function discoverProjects(root) {
   return buildProjects(entries);
 }
 
-export function changedFiles(root, base, head) {
+function changedFiles(root, base, head) {
   validateCommit(base, "base");
   validateCommit(head, "head");
   const output = execFileSync(

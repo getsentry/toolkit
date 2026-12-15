@@ -23,8 +23,8 @@ env:
 jobs:
   changes:
     name: Select packages
-    # Picks the packages this commit changes, and the packages that depend on
-    # them. See scripts/build-scope.mjs.
+    # Picks the Craft workspaces this commit affects, and splits them into the
+    # CLI and npm libraries. See scripts/build-scope.mjs.
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -39,14 +39,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION_24 }}
-      # The same major version as release.yml's getsentry/craft@v3.
-      - name: Install Craft
-        run: npm install --global @sentry/craft@3 # zizmor: ignore[adhoc-packages]
+      - name: List affected workspaces
+        id: affected
+        uses: getsentry/craft/affected-workspaces@v3
       - name: Select packages
         id: scope
         env:
-          BEFORE_SHA: ${{ github.event.before }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          WORKSPACES: ${{ steps.affected.outputs.workspaces }}
         run: node scripts/build-scope.mjs
 
   # Every CLI job needs this one, so its condition gates them all.
