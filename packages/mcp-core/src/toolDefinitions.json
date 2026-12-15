@@ -666,7 +666,7 @@
                   "tracemetrics",
                   "issue"
                 ],
-                "description": "Dataset: spans for most widgets, error-events for errors, tracemetrics for metrics from search_metrics, issue for issue lists. Text widgets have none."
+                "description": "Dataset: spans for most widgets, error-events for errors, tracemetrics for metrics from search_metrics, issue for issue tables and for line/area/bar charts of count(new_issues) or count(resolved_issues). Text widgets have none."
               },
               "aggregates": {
                 "type": "array",
@@ -682,7 +682,7 @@
                   "type": "string",
                   "minLength": 1
                 },
-                "description": "Attributes or tags to group by, such as transaction or a custom attribute. An attribute does not need stored data yet."
+                "description": "Attributes or tags to group by, such as transaction or a custom attribute. An attribute does not need stored data yet. For an issue table, the columns to show, such as issue, title, assignee, events, users, lastSeen, or level."
               },
               "query": {
                 "type": "string",
@@ -690,7 +690,7 @@
               },
               "sort": {
                 "type": "string",
-                "description": "Field or aggregate to sort by, `-` first for descending. With groupBy, defaults to the first aggregate, descending."
+                "description": "Field or aggregate to sort by, `-` first for descending. With groupBy, defaults to the first aggregate, descending. Issue tables sort by one of date, new, trends, freq, user, with no `-`."
               },
               "limit": {
                 "type": "integer",
@@ -18563,7 +18563,7 @@
                   "tracemetrics",
                   "issue"
                 ],
-                "description": "Dataset: spans for most widgets, error-events for errors, tracemetrics for metrics from search_metrics, issue for issue lists. Text widgets have none."
+                "description": "Dataset: spans for most widgets, error-events for errors, tracemetrics for metrics from search_metrics, issue for issue tables and for line/area/bar charts of count(new_issues) or count(resolved_issues). Text widgets have none."
               },
               "aggregates": {
                 "type": "array",
@@ -18579,7 +18579,7 @@
                   "type": "string",
                   "minLength": 1
                 },
-                "description": "Attributes or tags to group by, such as transaction or a custom attribute. An attribute does not need stored data yet."
+                "description": "Attributes or tags to group by, such as transaction or a custom attribute. An attribute does not need stored data yet. For an issue table, the columns to show, such as issue, title, assignee, events, users, lastSeen, or level."
               },
               "query": {
                 "type": "string",
@@ -18587,7 +18587,7 @@
               },
               "sort": {
                 "type": "string",
-                "description": "Field or aggregate to sort by, `-` first for descending. With groupBy, defaults to the first aggregate, descending."
+                "description": "Field or aggregate to sort by, `-` first for descending. With groupBy, defaults to the first aggregate, descending. Issue tables sort by one of date, new, trends, freq, user, with no `-`."
               },
               "limit": {
                 "type": "integer",
@@ -18664,7 +18664,7 @@
                   "tracemetrics",
                   "issue"
                 ],
-                "description": "Dataset: spans for most widgets, error-events for errors, tracemetrics for metrics from search_metrics, issue for issue lists. Text widgets have none."
+                "description": "Dataset: spans for most widgets, error-events for errors, tracemetrics for metrics from search_metrics, issue for issue tables and for line/area/bar charts of count(new_issues) or count(resolved_issues). Text widgets have none."
               },
               "aggregates": {
                 "type": "array",
@@ -18680,7 +18680,7 @@
                   "type": "string",
                   "minLength": 1
                 },
-                "description": "Attributes or tags to group by, such as transaction or a custom attribute. An attribute does not need stored data yet."
+                "description": "Attributes or tags to group by, such as transaction or a custom attribute. An attribute does not need stored data yet. For an issue table, the columns to show, such as issue, title, assignee, events, users, lastSeen, or level."
               },
               "query": {
                 "type": "string",
@@ -18688,7 +18688,7 @@
               },
               "sort": {
                 "type": "string",
-                "description": "Field or aggregate to sort by, `-` first for descending. With groupBy, defaults to the first aggregate, descending."
+                "description": "Field or aggregate to sort by, `-` first for descending. With groupBy, defaults to the first aggregate, descending. Issue tables sort by one of date, new, trends, freq, user, with no `-`."
               },
               "limit": {
                 "type": "integer",
