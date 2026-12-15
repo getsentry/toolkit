@@ -30,8 +30,16 @@ import {
   watchFatMachO,
 } from "../../fixtures/dif/macho.js";
 import { setAuthToken } from "../../../src/lib/db/auth.js";
+import { setOrgRegions } from "../../../src/lib/db/regions.js";
 import { DEFAULT_SENTRY_URL } from "../../../src/lib/constants.js";
+import { ApiError } from "../../../src/lib/errors.js";
 import { mintSntrysToken, useTestConfigDir } from "../../helpers.js";
+import {
+  byteVector,
+  customSection,
+  fromHex,
+  wasmModule,
+} from "../../lib/wasm/helpers.js";
 
 vi.mock("node:os", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:os")>();
@@ -164,6 +172,31 @@ async function writeIl2cppFixture(): Promise<void> {
     "1000 10 42 0",
   ].join("\n");
   await writeFile(join(tempDir, "example.sym"), sym);
+}
+
+/** Debug id the scanner reports for the WASM fixture: its build id as a UUID. */
+const WASM_DEBUG_ID = "a1b2c3d4-e5f6-4788-99aa-bbccddeeff00";
+
+/** A minimal version 3 source map; the CLI uploads it without parsing it. */
+const WASM_SOURCE_MAP = JSON.stringify({
+  version: 3,
+  sources: ["app.c"],
+  names: [],
+  mappings: "AAAA",
+});
+
+/** Write `app.wasm`: a module that carries only a `build_id` section. */
+async function writeWasm(): Promise<void> {
+  const buildId = fromHex(WASM_DEBUG_ID.replaceAll("-", ""));
+  await writeFile(
+    join(tempDir, "app.wasm"),
+    wasmModule([customSection("build_id", byteVector(buildId))]),
+  );
+}
+
+/** Write `app.wasm.map` next to it, where Emscripten and dart2wasm put it. */
+async function writeWasmSourceMap(): Promise<void> {
+  await writeFile(join(tempDir, "app.wasm.map"), WASM_SOURCE_MAP);
 }
 
 /** Run `debug-files upload` and capture stdout + exit code. */
@@ -402,6 +435,213 @@ describe("sentry debug-files upload", () => {
       "--no-upload",
     ]);
     expect(exitCode).toBe(0);
+  });
+
+  // ── Target argument ──────────────────────────────────────────────
+
+  describe("[<org>/<project>] first argument", () => {
+    let savedCwd: string;
+
+    beforeEach(() => {
+      savedCwd = process.cwd();
+      delete process.env["SENTRY_ORG"];
+      delete process.env["SENTRY_PROJECT"];
+    });
+
+    afterEach(() => {
+      process.chdir(savedCwd);
+    });
+
+    /** `getProject`'s answer for `acme/<slug>`. */
+    function acmeProject(slug: string) {
+      return {
+        id: "42",
+        slug,
+        name: slug,
+        organization: { id: "1", slug: "acme", name: "Acme" },
+      } as Awaited<ReturnType<typeof apiClient.getProject>>;
+    }
+
+    function spyUpload() {
+      return vi
+        .spyOn(debugFilesApi, "uploadDebugFiles")
+        .mockResolvedValue([uploadedResult()]);
+    }
+
+    test("a missing <org>/<project> that names a project is the target", async () => {
+      await writeBreakpad();
+      const getProject = vi
+        .spyOn(apiClient, "getProject")
+        .mockResolvedValue(acmeProject("web"));
+      const upload = spyUpload();
+
+      const { exitCode } = await runUpload(["acme/web", tempDir]);
+      expect(getProject).toHaveBeenCalledWith("acme", "web");
+      expect(upload.mock.calls[0]?.[0]).toMatchObject({
+        org: "acme",
+        project: "web",
+      });
+      expect(upload.mock.calls[0]?.[0]?.difs).toHaveLength(1);
+      expect(exitCode).toBe(0);
+    });
+
+    test("a first argument read as the target is said on stderr, not stdout", async () => {
+      process.env["SENTRY_ORG"] = "acme";
+      await writeBreakpad();
+      vi.spyOn(apiClient, "getProject").mockResolvedValue(acmeProject("app"));
+      spyUpload();
+
+      const stderr = captureProcessStderr();
+      const { output, exitCode } = await runUpload(["app", tempDir, "--json"]);
+      expect(stderr()).toContain(
+        `Reading "app" as <project>; pass ./app for a path`,
+      );
+      expect(output).not.toContain("Reading");
+      expect(JSON.parse(output).filesUploaded).toBe(1);
+      expect(exitCode).toBe(0);
+    });
+
+    test("a DSN-style org in the target is looked up and uploaded to by its slug", async () => {
+      setOrgRegions([
+        { slug: "acme", regionUrl: DEFAULT_SENTRY_URL, orgId: "1081365" },
+      ]);
+      await writeBreakpad();
+      const getProject = vi
+        .spyOn(apiClient, "getProject")
+        .mockResolvedValue(acmeProject("web"));
+      const upload = spyUpload();
+
+      const { exitCode } = await runUpload(["o1081365/web", tempDir]);
+      expect(getProject).toHaveBeenCalledWith("acme", "web");
+      expect(upload.mock.calls[0]?.[0]).toMatchObject({
+        org: "acme",
+        project: "web",
+      });
+      expect(exitCode).toBe(0);
+    });
+
+    test("an existing directory named like <org>/<project> is a path", async () => {
+      process.env["SENTRY_ORG"] = "test-org";
+      process.env["SENTRY_PROJECT"] = "test-project";
+      await mkdir(join(tempDir, "acme", "web"), { recursive: true });
+      await writeBreakpad(join("acme", "web", "example.sym"));
+      process.chdir(tempDir);
+      const getProject = vi.spyOn(apiClient, "getProject");
+      const upload = spyUpload();
+
+      const { exitCode } = await runUpload(["acme/web"]);
+      expect(getProject).not.toHaveBeenCalled();
+      expect(upload.mock.calls[0]?.[0]).toMatchObject({
+        org: "test-org",
+        project: "test-project",
+      });
+      expect(upload.mock.calls[0]?.[0]?.difs).toHaveLength(1);
+      expect(exitCode).toBe(0);
+    });
+
+    test("a missing <org>/<project> that names no project fails with both readings", async () => {
+      await writeBreakpad();
+      vi.spyOn(apiClient, "getProject").mockRejectedValue(
+        new ApiError("Failed to get project", 404),
+      );
+      vi.spyOn(apiClient, "listProjects").mockResolvedValue([]);
+      const upload = spyUpload();
+
+      const stderr = captureProcessStderr();
+      const { error, exitCode } = await runUpload(["acme/web", tempDir]);
+      expect(error + stderr()).toContain(
+        `"acme/web" is not a file or directory, and doesn't match a Sentry project`,
+      );
+      expect(upload).not.toHaveBeenCalled();
+      expect(exitCode).not.toBe(0);
+    });
+
+    test.each([["acme/web"], ["web"]])(
+      "%s matching SENTRY_ORG/SENTRY_PROJECT needs no lookup",
+      async (target) => {
+        process.env["SENTRY_ORG"] = "acme";
+        process.env["SENTRY_PROJECT"] = "web";
+        await writeBreakpad();
+        const getProject = vi.spyOn(apiClient, "getProject");
+        const search = vi.spyOn(apiClient, "findProjectsBySlug");
+        const upload = spyUpload();
+
+        const { exitCode } = await runUpload([target, tempDir]);
+        expect(getProject).not.toHaveBeenCalled();
+        expect(search).not.toHaveBeenCalled();
+        expect(upload.mock.calls[0]?.[0]).toMatchObject({
+          org: "acme",
+          project: "web",
+        });
+        expect(exitCode).toBe(0);
+      },
+    );
+
+    test("a bare <project> takes its org from SENTRY_ORG instead of searching", async () => {
+      process.env["SENTRY_ORG"] = "acme";
+      await writeBreakpad();
+      const getProject = vi
+        .spyOn(apiClient, "getProject")
+        .mockResolvedValue(acmeProject("api"));
+      const search = vi.spyOn(apiClient, "findProjectsBySlug");
+      const upload = spyUpload();
+
+      const { exitCode } = await runUpload(["api", tempDir]);
+      expect(getProject).toHaveBeenCalledTimes(1);
+      expect(getProject).toHaveBeenCalledWith("acme", "api");
+      expect(search).not.toHaveBeenCalled();
+      expect(upload.mock.calls[0]?.[0]).toMatchObject({
+        org: "acme",
+        project: "api",
+      });
+      expect(exitCode).toBe(0);
+    });
+
+    test("a bare <project> is searched in every org without fuzzy matching", async () => {
+      await writeBreakpad();
+      const search = vi
+        .spyOn(apiClient, "findProjectsBySlug")
+        .mockResolvedValue({
+          projects: [],
+          orgs: [{ id: "1", slug: "acme", name: "Acme" }],
+        });
+      const list = vi.spyOn(apiClient, "listProjects");
+      const upload = spyUpload();
+
+      const stderr = captureProcessStderr();
+      const { error, exitCode } = await runUpload(["buidl", tempDir]);
+      expect(search).toHaveBeenCalledWith("buidl");
+      expect(list).not.toHaveBeenCalled();
+      expect(error + stderr()).toContain(
+        `"buidl" is not a file or directory, and doesn't match a Sentry project`,
+      );
+      expect(upload).not.toHaveBeenCalled();
+      expect(exitCode).not.toBe(0);
+    });
+
+    test("--no-upload takes the target without a lookup or credentials", async () => {
+      await writeBreakpad();
+      const getProject = vi.spyOn(apiClient, "getProject");
+
+      const { output, exitCode } = await runUpload([
+        "acme/web",
+        tempDir,
+        "--no-upload",
+        "--json",
+      ]);
+      expect(getProject).not.toHaveBeenCalled();
+      expect(JSON.parse(output).files).toHaveLength(1);
+      expect(exitCode).toBe(0);
+    });
+
+    test("a target with no paths says how it was read", async () => {
+      const stderr = captureProcessStderr();
+      const { error, exitCode } = await runUpload(["acme/web", "--no-upload"]);
+      expect(error + stderr()).toContain(
+        `"acme/web" is not a file or directory, so it was read as <org>/<project>.`,
+      );
+      expect(exitCode).not.toBe(0);
+    });
   });
 
   // ── Upload orchestration ─────────────────────────────────────────
@@ -1127,5 +1367,109 @@ describe("sentry debug-files upload", () => {
     expect(il2cpp).toBeDefined();
     expect(il2cpp?.debugId).toBe(KNOWN_DEBUG_ID);
     expect(il2cpp?.content).toBeInstanceOf(Buffer);
+  });
+
+  // WASM source maps
+
+  test("uploads a .wasm.map next to its .wasm with the module's debug id (dry-run)", async () => {
+    await writeWasm();
+    await writeWasmSourceMap();
+    const { output, exitCode } = await runUpload([
+      tempDir,
+      "--no-upload",
+      "--json",
+    ]);
+    expect(exitCode).toBe(0);
+    const files = JSON.parse(output).files as {
+      name: string;
+      debugId?: string;
+    }[];
+    expect(files).toEqual([
+      { name: "app.wasm", debugId: WASM_DEBUG_ID },
+      { name: "app.wasm.map", debugId: WASM_DEBUG_ID },
+    ]);
+  });
+
+  test("a .wasm without a source map uploads alone", async () => {
+    await writeWasm();
+    const { output } = await runUpload([tempDir, "--no-upload", "--json"]);
+    const files = JSON.parse(output).files as { name: string }[];
+    expect(files.map((f) => f.name)).toEqual(["app.wasm"]);
+  });
+
+  test("a .wasm inside a .zip uploads without a source map warning", async () => {
+    // Its path points inside the archive, so reading `<path>.map` fails with ENOTDIR.
+    const buildId = fromHex(WASM_DEBUG_ID.replaceAll("-", ""));
+    await writeFile(
+      join(tempDir, "build.zip"),
+      zipSync({
+        "app.wasm": wasmModule([
+          customSection("build_id", byteVector(buildId)),
+        ]),
+      }),
+    );
+    const stderr = captureProcessStderr();
+    const { output } = await runUpload([tempDir, "--no-upload", "--json"]);
+    const files = JSON.parse(output).files as { name: string }[];
+    expect(files.map((f) => f.name)).toEqual(["app.wasm"]);
+    expect(stderr()).not.toContain("source map");
+  });
+
+  test("an unreadable source map warns, and the module still uploads", async () => {
+    await writeWasm();
+    await mkdir(join(tempDir, "app.wasm.map"));
+    const stderr = captureProcessStderr();
+    const { output } = await runUpload([tempDir, "--no-upload", "--json"]);
+    const files = JSON.parse(output).files as { name: string }[];
+    expect(files.map((f) => f.name)).toEqual(["app.wasm"]);
+    expect(stderr()).toContain("Could not read WebAssembly source map");
+  });
+
+  test("a source map whose .wasm has no build id is not uploaded", async () => {
+    // The scanner drops a module with a nil debug id, so its map has nothing to pair with.
+    await writeFile(join(tempDir, "app.wasm"), wasmModule([]));
+    await writeWasmSourceMap();
+    const { output } = await runUpload([tempDir, "--no-upload", "--json"]);
+    expect(JSON.parse(output).files).toEqual([]);
+  });
+
+  test("threads the source map's bytes through to uploadDebugFiles", async () => {
+    process.env["SENTRY_ORG"] = "test-org";
+    process.env["SENTRY_PROJECT"] = "test-project";
+    await writeWasm();
+    await writeWasmSourceMap();
+    const spy = vi
+      .spyOn(debugFilesApi, "uploadDebugFiles")
+      .mockResolvedValue([]);
+
+    await runUpload([tempDir]);
+    expect(spy).toHaveBeenCalledTimes(1);
+    const difs = spy.mock.calls[0]?.[0]?.difs ?? [];
+    const map = difs.find((d) => d.name === "app.wasm.map");
+    expect(map?.debugId).toBe(WASM_DEBUG_ID);
+    expect(map?.content.toString("utf8")).toBe(WASM_SOURCE_MAP);
+  });
+
+  test("uploads the source map with its module to an <org>/<project> target", async () => {
+    // Matching SENTRY_ORG/SENTRY_PROJECT so the target needs no lookup.
+    process.env["SENTRY_ORG"] = "acme";
+    process.env["SENTRY_PROJECT"] = "web";
+    await writeWasm();
+    await writeWasmSourceMap();
+    const spy = vi
+      .spyOn(debugFilesApi, "uploadDebugFiles")
+      .mockResolvedValue([]);
+
+    const { exitCode } = await runUpload(["acme/web", tempDir]);
+    expect(exitCode).toBe(0);
+    expect(spy.mock.calls[0]?.[0]).toMatchObject({
+      org: "acme",
+      project: "web",
+    });
+    const difs = spy.mock.calls[0]?.[0]?.difs ?? [];
+    expect(difs.map((d) => [d.name, d.debugId])).toEqual([
+      ["app.wasm", WASM_DEBUG_ID],
+      ["app.wasm.map", WASM_DEBUG_ID],
+    ]);
   });
 });

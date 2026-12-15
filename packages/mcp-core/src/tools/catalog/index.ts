@@ -8,6 +8,9 @@ import findReleases from "./find-releases";
 import getReleaseDetails from "./get-release-details";
 import findDashboards from "./find-dashboards";
 import getDashboardDetails from "./get-dashboard-details";
+import createDashboard from "./create-dashboard";
+import updateDashboard from "./update-dashboard";
+import deleteDashboard from "./delete-dashboard";
 import findMonitors from "./find-monitors";
 import getMonitorDetails from "./get-monitor-details";
 import createMonitor from "./create-monitor";
@@ -74,9 +77,11 @@ import getSnapshotImage from "./get-snapshot-image";
 import getLatestBaseSnapshot from "./get-latest-base-snapshot";
 import getAgentConversationDetails from "./get-agent-conversation-details";
 import searchAgentConversations from "./search-agent-conversations";
+import searchAgentNames from "./search-agent-names";
 import addIssueNote from "./add-issue-note";
 import onboardingStatusUpdate from "./onboarding-status-update";
 import searchAttributes from "./search-attributes";
+import updateAttribute from "./update-attribute";
 import submitFeedbackToSentryTeam from "./submit-feedback-to-sentry-team";
 import { withFreshReadInput } from "../../internal/fresh-reads";
 import type { ToolConfig } from "../types";
@@ -140,6 +145,9 @@ const catalogTools = withFreshReadInputs({
   get_release_details: getReleaseDetails,
   find_dashboards: findDashboards,
   get_dashboard_details: getDashboardDetails,
+  create_dashboard: createDashboard,
+  update_dashboard: updateDashboard,
+  delete_dashboard: deleteDashboard,
   find_monitors: findMonitors,
   get_monitor_details: getMonitorDetails,
   create_monitor: createMonitor,
@@ -174,6 +182,7 @@ const catalogTools = withFreshReadInputs({
   link_issue: linkIssue,
   unlink_issue: unlinkIssue,
   search_attributes: searchAttributes,
+  update_attribute: updateAttribute,
   search_errors: searchErrors,
   search_logs: searchLogs,
   search_traces: searchTraces,
@@ -209,6 +218,7 @@ const catalogTools = withFreshReadInputs({
   get_agent_conversation_details: getAgentConversationDetails,
   get_ai_conversation_details: legacyGetAIConversationDetails,
   search_agent_conversations: searchAgentConversations,
+  search_agent_names: searchAgentNames,
   search_ai_conversations: legacySearchAIConversations,
   add_issue_note: addIssueNote,
   onboarding_status_update: onboardingStatusUpdate,

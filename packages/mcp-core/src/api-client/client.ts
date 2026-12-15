@@ -13,6 +13,7 @@ import {
   listOrganizationIssueExternalIssues,
   listOrganizationIssueIntegrations,
   listOrganizationIssues,
+  listOrganizationTimeseriesAnnotations,
   listProjectEventAttachments,
   listProjectMembers,
 } from "@sentry/api";
@@ -128,6 +129,16 @@ import {
   type TimeSeriesQuery,
 } from "../utils/time-series";
 import { getUserAgent } from "../version";
+import {
+  createDashboard,
+  deleteDashboard,
+  updateDashboard,
+} from "./dashboards/client";
+import type {
+  Dashboard,
+  DashboardListItem,
+  DashboardWrite,
+} from "./dashboards/types";
 import { fetchEveryPage } from "./pagination";
 import { isLegacySpeedscopeProfile } from "./types";
 import {
@@ -195,6 +206,7 @@ import {
   TeamListSchema,
   ProjectMemberListSchema,
   TeamSchema,
+  TimeseriesAnnotationListSchema,
   TraceMetaSchema,
   TraceSchema,
   TransactionProfileResponseSchema,
@@ -221,8 +233,6 @@ import type {
   ClientKeyList,
   CommitList,
   CommitterList,
-  Dashboard,
-  DashboardListItem,
   DeployList,
   Detector,
   Event,
@@ -416,6 +426,33 @@ export type TraceItemAttribute = {
   context?: TraceItemAttributeContext;
 };
 
+type TraceItemAttributeChangelogEntry = {
+  description?: string;
+  version: string;
+  prs?: number[];
+};
+
+type TraceItemAttributeDatasetStats = {
+  cardinality: number | null;
+  lastSeen: string | null;
+  modifiedCount?: number | null;
+};
+
+export type TraceItemAttributeDetails = {
+  attributeSource: TraceItemAttributeSource;
+  attributeType: TraceItemAttributeType;
+  changelog?: TraceItemAttributeChangelogEntry[];
+  context?: TraceItemAttributeContext;
+  datasets: TraceItemType[];
+  lastSeen?: string | null | undefined;
+  name: string;
+  stats: Partial<Record<TraceItemType, TraceItemAttributeDatasetStats>>;
+};
+
+export type TraceItemAttributeSavedContext = z.infer<
+  typeof TraceItemAttributeSavedContextSchema
+>;
+
 export type TraceItemAttributeValidationResult = {
   valid: boolean;
   type?: TraceItemAttributeType;
@@ -456,13 +493,13 @@ export type EventsValidationResult = {
   orderby: EventsAttributeValidationResult[];
 };
 
-const TraceItemAttributeTypeSchema = z.enum([
+export const TraceItemAttributeTypeSchema = z.enum([
   "string",
   "number",
   "boolean",
   "array",
 ]);
-const TraceItemAttributeSourceSchema = z.object({
+export const TraceItemAttributeSourceSchema = z.object({
   source_type: z.enum(["sentry", "user"]),
   is_transformed_alias: z.boolean().optional(),
 });
@@ -540,11 +577,14 @@ const EventsValidationResponseSchema = z
 
 const TraceItemAttributeContextSchema = z.object({
   isConvention: z.boolean().optional(),
+  isCustom: z.boolean().optional(),
   brief: z.string().optional(),
   isDeprecated: z.boolean().optional(),
   examples: z.array(z.union([z.string(), z.boolean(), z.number()])).optional(),
   replacementAttribute: z.string().optional(),
   details: z.array(z.string()).optional(),
+  isInOtel: z.boolean().optional(),
+  unit: z.string().optional(),
 });
 
 const TraceItemAttributeSchema = z
@@ -575,6 +615,73 @@ const TraceItemAttributeSchema = z
   );
 
 const TraceItemAttributeListSchema = z.array(TraceItemAttributeSchema);
+
+const TraceItemTypeSchema = z.enum(["spans", "logs", "tracemetrics"]);
+
+const TraceItemAttributeDatasetStatsSchema = z
+  .object({
+    cardinality: z.number().nullable(),
+    lastSeen: z.string().nullable(),
+    modifiedCount: z.number().nullable().optional(),
+  })
+  .transform(({ modifiedCount, ...stats }): TraceItemAttributeDatasetStats => ({
+    ...stats,
+    ...(modifiedCount !== undefined && { modifiedCount }),
+  }));
+
+const TraceItemAttributeChangelogEntrySchema = z
+  .object({
+    version: z.string(),
+    prs: z.array(z.number()).optional(),
+    description: z.string().optional(),
+  })
+  .transform(
+    ({ version, prs, description }): TraceItemAttributeChangelogEntry => ({
+      version,
+      ...(prs && { prs }),
+      ...(description !== undefined && { description }),
+    }),
+  );
+
+const TraceItemAttributeDetailsSchema = z
+  .object({
+    name: z.string(),
+    attributeType: TraceItemAttributeTypeSchema,
+    attributeSource: TraceItemAttributeSourceSchema,
+    datasets: z.array(TraceItemTypeSchema),
+    context: TraceItemAttributeContextSchema.optional(),
+    stats: z.partialRecord(
+      TraceItemTypeSchema,
+      TraceItemAttributeDatasetStatsSchema,
+    ),
+    lastSeen: z.string().nullable().optional(),
+    changelog: z.array(TraceItemAttributeChangelogEntrySchema).optional(),
+  })
+  .transform(
+    ({ context, changelog, ...details }): TraceItemAttributeDetails => ({
+      ...details,
+      ...(context && { context }),
+      ...(changelog && { changelog }),
+    }),
+  );
+
+/** Context a user saved for a custom attribute; `project` is null org-wide. */
+const TraceItemAttributeSavedContextSchema = z.object({
+  id: z.string(),
+  attributeKey: z.string(),
+  dataset: z.string().nullable(),
+  attributeType: z.string().nullable(),
+  project: z.string().nullable(),
+  brief: z.string().nullable(),
+  additionalContext: z.string().nullable(),
+  examples: z.array(z.string()),
+  dateCreated: z.string(),
+  dateUpdated: z.string(),
+});
+
+const TraceItemAttributeSavedContextListSchema = z.object({
+  contexts: z.array(TraceItemAttributeSavedContextSchema),
+});
 
 /**
  * Sentry API client service for interacting with Sentry's REST API.
@@ -929,6 +1036,7 @@ export class SentryApiService {
       statsPeriod?: string | undefined;
       start?: string | undefined;
       end?: string | undefined;
+      sort?: string | undefined;
     },
   ): string {
     return getAIConversationsUrlUtil(
@@ -1659,6 +1767,32 @@ export class SentryApiService {
       { organizationSlug, dashboardId },
       DashboardSchema,
     );
+  }
+
+  async createDashboard(
+    params: { organizationSlug: string; body: DashboardWrite },
+    opts?: RequestOptions,
+  ): Promise<Dashboard> {
+    return await createDashboard(this.target(opts?.host), params);
+  }
+
+  /** Replaces the widget list: existing widgets left out of `body.widgets` are deleted. */
+  async updateDashboard(
+    params: {
+      organizationSlug: string;
+      dashboardId: string;
+      body: DashboardWrite;
+    },
+    opts?: RequestOptions,
+  ): Promise<Dashboard> {
+    return await updateDashboard(this.target(opts?.host), params);
+  }
+
+  async deleteDashboard(
+    params: { organizationSlug: string; dashboardId: string },
+    opts?: RequestOptions,
+  ): Promise<void> {
+    await deleteDashboard(this.target(opts?.host), params);
   }
 
   /**
@@ -3066,6 +3200,156 @@ export class SentryApiService {
     return attributes.filter((attribute) => allowedTypes.has(attribute.type));
   }
 
+  /**
+   * Get one attribute's details across the trace item datasets it was found
+   * in: its context, per-dataset stats, and Sentry convention changelog.
+   *
+   * Throws `ApiNotFoundError` when the attribute isn't found, when there are
+   * no projects, or when the org lacks `organizations:attribute-management`.
+   *
+   * @param params Query parameters
+   * @param params.organizationSlug Organization identifier
+   * @param parmas.attributeName Name of the attribute to query for
+   * @param params.attributeType The data type of the attribute
+   * @param params.attributeSource Source of the attribute's defintion
+   * @param params.projectId Numeric project ID to filter attributes
+   * @param params.statsPeriod Time range for attribute statistics (e.g., "24h", "7d")
+   * @param params.start Start time for time range
+   * @param params.end End time for time range
+   * @param opts Request options
+   * @returns Attribute details with additional context data
+   */
+  async getTraceItemAttributeDetails(
+    {
+      organizationSlug,
+      attributeName,
+      attributeType,
+      attributeSource,
+      projectId,
+      statsPeriod,
+      start,
+      end,
+    }: {
+      organizationSlug: string;
+      attributeName: string;
+      attributeType: TraceItemAttributeType;
+      attributeSource: TraceItemAttributeSource;
+      projectId?: string | undefined;
+      statsPeriod?: string | undefined;
+      start?: string | undefined;
+      end?: string | undefined;
+    },
+    opts?: RequestOptions,
+  ): Promise<TraceItemAttributeDetails> {
+    const queryParams = new URLSearchParams();
+    queryParams.set("attributeName", attributeName);
+    queryParams.set("attributeType", attributeType);
+    queryParams.set("attributeSource", attributeSource.source_type);
+    if (projectId) {
+      queryParams.set("project", projectId);
+    }
+    applyTimeParams(queryParams, statsPeriod, start, end);
+
+    const url =
+      apiPath`/organizations/${organizationSlug}/trace-items/attributes/details/` +
+      `?${queryParams.toString()}`;
+
+    const body = await this.requestJSON(url, undefined, opts);
+    return TraceItemAttributeDetailsSchema.parse(body);
+  }
+
+  /**
+   * Create, update, or delete the context (a brief description, notes, and
+   * example values) saved for a custom attribute in one or more datasets,
+   * scoped to one project or the whole organization.
+   *
+   * Sentry saves every dataset or none. It answers 400 when any dataset is
+   * rejected: for Sentry-defined attributes and for attributes it hasn't seen
+   * in that dataset's stored data. It answers 404 when the org lacks the logs,
+   * explore, or trace metrics features.
+   *
+   * With `delete: true` it deletes the context from every dataset instead.
+   * Sentry doesn't check stored data for a delete and succeeds when there is
+   * no context to delete. Deleting a project's context makes the attribute
+   * fall back to any org-wide context.
+   *
+   * @param params Update parameters
+   * @param params.organizationSlug Organization identifier
+   * @param params.attributeKey The custom attribute's key
+   * @param params.datasets Trace item datasets to save or delete the same context in
+   * @param params.attributeType The attribute's stored type
+   * @param params.project Project ID or slug, or `-1` for the whole organization
+   * @param params.delete Delete the context instead of saving it
+   * @param params.brief Short description, at most 280 characters
+   * @param params.additionalContext Longer notes; `null` clears them, omit to keep them
+   * @param params.examples Example values; omit to keep the stored ones
+   * @param opts Request options
+   * @returns The saved context for each dataset, in the order sent; empty after a delete
+   */
+  async updateTraceItemAttributeContext(
+    params: {
+      organizationSlug: string;
+      attributeKey: string;
+      datasets: [TraceItemType, ...TraceItemType[]];
+      // Sentry only stores context for these types.
+      attributeType: Exclude<TraceItemAttributeType, "array">;
+      project: string;
+    } & (
+      | { delete: true }
+      | {
+          delete?: false | undefined;
+          brief?: string;
+          additionalContext?: string | null | undefined;
+          examples?: string[] | undefined;
+        }
+    ),
+    opts?: RequestOptions,
+  ): Promise<TraceItemAttributeSavedContext[]> {
+    const { organizationSlug, attributeKey, datasets, attributeType, project } =
+      params;
+    const contextPath = apiPath`/organizations/${organizationSlug}/trace-items/attributes/${attributeKey}/context/`;
+
+    if (params.delete) {
+      const queryParams = new URLSearchParams({ project, attributeType });
+      for (const dataset of datasets) queryParams.append("dataset", dataset);
+      await this.request(
+        `${contextPath}?${queryParams.toString()}`,
+        { method: "DELETE" },
+        opts,
+      );
+      return [];
+    }
+
+    const { brief, additionalContext, examples } = params;
+    // Always `datasets`, even for one, so Sentry always answers with a list.
+    // Sentry keeps the stored value of any optional field left out.
+    const updateData: {
+      datasets: TraceItemType[];
+      attributeType: string;
+      brief?: string;
+      additionalContext?: string | null;
+      examples?: string[];
+    } = { datasets, attributeType };
+    if (additionalContext !== undefined) {
+      updateData.additionalContext = additionalContext;
+    }
+    if (brief !== undefined) {
+      updateData.brief = brief;
+    }
+    if (examples !== undefined) updateData.examples = examples;
+
+    const queryParams = new URLSearchParams({ project });
+    const body = await this.requestJSON(
+      `${contextPath}?${queryParams.toString()}`,
+      {
+        method: "PUT",
+        body: JSON.stringify(updateData),
+      },
+      opts,
+    );
+    return TraceItemAttributeSavedContextListSchema.parse(body).contexts;
+  }
+
   async validateEvents(
     {
       organizationSlug,
@@ -3288,7 +3572,15 @@ export class SentryApiService {
         // only when the parameter is missing.
         query: query ?? "",
         project: projectId ? [projectId] : undefined,
-        collapse: ["unhandled" as const],
+        // Skip the Snuba queries behind fields no caller reads: the
+        // unhandled flag and the `lifetime` and `filtered` counts. The
+        // top-level count, userCount, firstSeen, and lastSeen stay. Don't
+        // collapse `stats`: that drops those top-level fields too.
+        collapse: [
+          "unhandled" as const,
+          "lifetime" as const,
+          "filtered" as const,
+        ],
       }),
       throwOnError: true,
     });
@@ -4626,6 +4918,64 @@ export class SentryApiService {
     return EventsTimeSeriesResponseSchema.parse(body);
   }
 
+  /**
+   * Lists the newest timeseries annotations that overlap a window, newest
+   * first. An annotation is an external event, not telemetry, that could
+   * change how much data Sentry receives, such as a release, a feature flag
+   * change, or an outage. Sentry 404s when the organization does not have the
+   * annotations feature.
+   *
+   * @param params.projectId Numeric project ID; `-1` for every project the
+   *   user can access. Org-wide and global annotations come back either way.
+   * @param params.scopes Annotation scopes to include, such as `errors` and
+   *   `global`
+   * @param params.limit Maximum rows (Sentry allows 1-100)
+   * @returns The rows, and a cursor when older rows exist
+   * @see https://github.com/getsentry/sentry/blob/master/src/sentry/timeseries_annotations/endpoints/organization_timeseries_annotation_endpoint.py
+   */
+  async listTimeseriesAnnotations(
+    {
+      organizationSlug,
+      projectId,
+      scopes,
+      limit,
+      statsPeriod,
+      start,
+      end,
+    }: {
+      organizationSlug: string;
+      projectId: number;
+      scopes: readonly string[];
+      limit: number;
+      statsPeriod?: string | undefined;
+      start?: string | undefined;
+      end?: string | undefined;
+    },
+    opts?: RequestOptions,
+  ) {
+    const { data, response } = await listOrganizationTimeseriesAnnotations({
+      client: this.sdkClient(
+        apiPath`/organizations/${organizationSlug}/timeseries-annotations/`,
+        opts?.host,
+      ),
+      path: { organization_id_or_slug: organizationSlug },
+      query: omitUndefined({
+        per_page: limit,
+        project: [projectId],
+        scope: [...scopes],
+        statsPeriod,
+        start,
+        end,
+        sort: "-timestamp" as const,
+      }),
+      throwOnError: true,
+    });
+    return {
+      annotations: TimeseriesAnnotationListSchema.parse(data),
+      nextCursor: nextPageCursor(response),
+    };
+  }
+
   async getDroppedEvents(
     {
       organizationSlug,
@@ -4879,6 +5229,7 @@ export class SentryApiService {
       statsPeriod,
       start,
       end,
+      sort,
       limit,
       cursor,
     }: {
@@ -4889,6 +5240,8 @@ export class SentryApiService {
       statsPeriod?: string | undefined;
       start?: string | undefined;
       end?: string | undefined;
+      /** A field from AI_CONVERSATIONS_SORT_FIELDS, `-` prefixed for descending. */
+      sort?: string | undefined;
       limit?: number;
       cursor?: string | undefined;
     },
@@ -4916,6 +5269,9 @@ export class SentryApiService {
       }
     }
     applyTimeParams(queryParams, statsPeriod, start, end);
+    if (sort) {
+      queryParams.set("sort", sort);
+    }
     if (limit !== undefined) {
       queryParams.set("per_page", String(limit));
     }

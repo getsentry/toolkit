@@ -65,6 +65,30 @@ const config = {};
 module.exports = withSentryConfig(mergeConfig(getDefaultConfig(__dirname), config));`);
     });
 
+    it("leaves a config the wizard already patched as it is, without asking", async () => {
+      const mod =
+        parseModule(`const {getDefaultConfig, mergeConfig} = require('@react-native/metro-config');
+
+const config = {};
+
+module.exports = mergeConfig(getDefaultConfig(__dirname), config);`);
+      expect(
+        await patchMetroWithSentryConfigInMemory(mod, "metro.config.js", true),
+      ).toBe(true);
+      const patched = generateCode(mod.$ast).code;
+
+      // No prompt is mocked: a question here would fail the test.
+      const secondRun = parseModule(patched);
+      expect(
+        await patchMetroWithSentryConfigInMemory(
+          secondRun,
+          "metro.config.js",
+          true,
+        ),
+      ).toBe(false);
+      expect(generateCode(secondRun.$ast).code).toBe(patched);
+    });
+
     it("patches react native 0.65 default metro config", async () => {
       const mod = parseModule(`/**
 * Metro configuration for React Native

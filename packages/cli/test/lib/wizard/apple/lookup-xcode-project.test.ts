@@ -124,6 +124,7 @@ describe("lookup-xcode-project", () => {
       expect(mocks.askForItemSelection).not.toHaveBeenCalledWith(
         ["App"],
         "Which target do you want to add Sentry to?",
+        "xcode-target",
       );
     });
 
@@ -143,6 +144,7 @@ describe("lookup-xcode-project", () => {
       expect(mocks.askForItemSelection).toHaveBeenCalledWith(
         ["First.xcodeproj", "Second.xcodeproj"],
         "Which project do you want to add Sentry to?",
+        "xcode-project",
       );
       expect(result).toEqual(
         expect.objectContaining({ projectPath: selectedPbxprojPath }),
@@ -191,6 +193,7 @@ describe("lookup-xcode-project", () => {
       expect(mocks.askForItemSelection).toHaveBeenCalledWith(
         ["App", "Widget"],
         "Which target do you want to add Sentry to?",
+        "xcode-target",
       );
       expect(result).toBe("Widget");
     });
@@ -209,6 +212,7 @@ describe("lookup-xcode-project", () => {
       expect(mocks.askForItemSelection).toHaveBeenCalledWith(
         ["AppTests", "AppUITests"],
         "Which test target should render SnapshotPreviews?",
+        "xcode-target",
       );
       expect(result).toBe("AppUITests");
     });

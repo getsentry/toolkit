@@ -27,6 +27,7 @@ import {
 } from "../../src/lib/errors.js";
 import {
   createTracedDatabase,
+  dropChunkModules,
   getSentryTracePropagationTargets,
   initSentry,
   isEbadfError,
@@ -614,6 +615,43 @@ describe("isEbadfError", () => {
 
   test("returns false for events without exceptions or contexts", () => {
     expect(isEbadfError({} as Sentry.ErrorEvent)).toBe(false);
+  });
+});
+
+describe("dropChunkModules", () => {
+  test("drops content-hashed chunk modules and keeps stable ones", () => {
+    const event: Sentry.ErrorEvent = {
+      type: undefined,
+      exception: {
+        values: [
+          {
+            stacktrace: {
+              frames: [
+                { module: "@sentry.cli.dist:chunk-YAYT2EDP" },
+                { module: "sentry.dist:chunk-WO4CZ5E5" },
+                { module: "chunk-TMTDOOET" },
+                { module: "sentry.dist:index" },
+                { module: "sentry.dist:lazy-telemetry" },
+                { module: "loader" },
+                { filename: "/dist/chunk-TMTDOOET.cjs" },
+              ],
+            },
+          },
+        ],
+      },
+    };
+
+    dropChunkModules(event);
+
+    expect(event.exception?.values?.[0]?.stacktrace?.frames).toEqual([
+      {},
+      {},
+      {},
+      { module: "sentry.dist:index" },
+      { module: "sentry.dist:lazy-telemetry" },
+      { module: "loader" },
+      { filename: "/dist/chunk-TMTDOOET.cjs" },
+    ]);
   });
 });
 

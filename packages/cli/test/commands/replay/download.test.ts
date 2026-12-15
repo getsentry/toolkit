@@ -36,6 +36,10 @@ vi.mock("../../../src/lib/resolve-target.js", async (importOriginal) => {
 
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as resolveTarget from "../../../src/lib/resolve-target.js";
+import {
+  isCacheDisabled,
+  resetCacheState,
+} from "../../../src/lib/response-cache.js";
 import type { ReplayDetails } from "../../../src/types/index.js";
 import { loadCommand } from "../../helpers.js";
 
@@ -119,14 +123,27 @@ describe("replay download", () => {
 
   afterEach(async () => {
     vi.restoreAllMocks();
+    resetCacheState();
     await rm(tmpDir, { recursive: true, force: true });
+  });
+
+  test("reads the replay past the response cache", async () => {
+    resolveReplaySpy.mockImplementation(async () => {
+      expect(isCacheDisabled()).toBe(true);
+      return sampleReplay();
+    });
+    const func = await loadCommand(downloadCommand);
+
+    await func.call(createContext().context, { force: false }, REPLAY_ID);
+
+    expect(resolveReplaySpy).toHaveBeenCalled();
   });
 
   test("writes a flat rrweb array to <replay-id>.rrweb.json in cwd", async () => {
     const harness = createContext();
     const func = await loadCommand(downloadCommand);
 
-    await func.call(harness.context, { fresh: false }, REPLAY_ID);
+    await func.call(harness.context, { force: false }, REPLAY_ID);
 
     const output = join(tmpDir, `${REPLAY_ID}.rrweb.json`);
     const events = await readEvents(output);
@@ -139,7 +156,7 @@ describe("replay download", () => {
   test("fetches every segment from the replay's own project", async () => {
     const func = await loadCommand(downloadCommand);
 
-    await func.call(createContext().context, { fresh: false }, REPLAY_ID);
+    await func.call(createContext().context, { force: false }, REPLAY_ID);
 
     // No expectedSegments hint: a stale count must not truncate the download
     expect(segmentsSpy).toHaveBeenCalledWith("test-org", "42", REPLAY_ID);
@@ -150,7 +167,7 @@ describe("replay download", () => {
 
     await func.call(
       createContext().context,
-      { fresh: false, output: "nested/dir/replay.json" },
+      { force: false, output: "nested/dir/replay.json" },
       REPLAY_ID,
     );
 
@@ -158,11 +175,21 @@ describe("replay download", () => {
     expect(events).toHaveLength(5);
   });
 
+  test("writes the rrweb JSON to stdout with --output -", async () => {
+    const harness = createContext();
+    const func = await loadCommand(downloadCommand);
+
+    await func.call(harness.context, { force: false, output: "-" }, REPLAY_ID);
+
+    const events: { type: number }[] = JSON.parse(harness.output());
+    expect(events.map((event) => event.type)).toEqual([4, 2, 5, 3, 3]);
+  });
+
   test("reports counts with --json", async () => {
     const harness = createContext();
     const func = await loadCommand(downloadCommand);
 
-    await func.call(harness.context, { fresh: false, json: true }, REPLAY_ID);
+    await func.call(harness.context, { force: false, json: true }, REPLAY_ID);
 
     expect(JSON.parse(harness.output())).toEqual({
       org: "test-org",
@@ -179,7 +206,7 @@ describe("replay download", () => {
 
     await func.call(
       createContext().context,
-      { fresh: false },
+      { force: false },
       `https://sentry.io/organizations/url-org/explore/replays/${REPLAY_ID}/`,
     );
 
@@ -196,7 +223,7 @@ describe("replay download", () => {
     ]);
     const func = await loadCommand(downloadCommand);
 
-    await func.call(createContext().context, { fresh: false }, REPLAY_ID);
+    await func.call(createContext().context, { force: false }, REPLAY_ID);
 
     const events = await readEvents(join(tmpDir, `${REPLAY_ID}.rrweb.json`));
     expect(events).toHaveLength(1);
@@ -209,7 +236,7 @@ describe("replay download", () => {
     const func = await loadCommand(downloadCommand);
 
     await expect(
-      func.call(createContext().context, { fresh: false }, REPLAY_ID),
+      func.call(createContext().context, { force: false }, REPLAY_ID),
     ).rejects.toThrow(ResolutionError);
     expect(segmentsSpy).not.toHaveBeenCalled();
   });
@@ -225,7 +252,7 @@ describe("replay download", () => {
     await expect(
       func.call(
         createContext().context,
-        { fresh: false },
+        { force: false },
         `test-org/other/${REPLAY_ID}`,
       ),
     ).rejects.toThrow(/is not in project 'other'/);
@@ -237,7 +264,7 @@ describe("replay download", () => {
     const func = await loadCommand(downloadCommand);
 
     await expect(
-      func.call(createContext().context, { fresh: false }, REPLAY_ID),
+      func.call(createContext().context, { force: false }, REPLAY_ID),
     ).rejects.toThrow(/has no recording to download/);
     await expect(
       readFile(join(tmpDir, `${REPLAY_ID}.rrweb.json`)),
@@ -249,7 +276,7 @@ describe("replay download", () => {
     const func = await loadCommand(downloadCommand);
 
     await expect(
-      func.call(createContext().context, { fresh: false }, REPLAY_ID),
+      func.call(createContext().context, { force: false }, REPLAY_ID),
     ).rejects.toThrow(/not found/);
   });
 
@@ -257,7 +284,7 @@ describe("replay download", () => {
     const func = await loadCommand(downloadCommand);
 
     const error = await func
-      .call(createContext().context, { fresh: false })
+      .call(createContext().context, { force: false })
       .catch((caught: unknown) => caught);
 
     // An argument error, as the CLI reports it, wrapping the parser's error

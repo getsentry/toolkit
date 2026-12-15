@@ -18,6 +18,7 @@ Guidelines for AI agents working in this codebase.
 
 - **DSN Auto-Detection** - Scans `.env` files and source code (any file type in `TEXT_EXTENSIONS`, `src/lib/scan/constants.ts`) to find Sentry DSNs
 - **Project Root Detection** - Walks up from CWD to find project boundaries using VCS, language, and build markers
+- **Linked Repository** - Fallback that uses the projects Sentry links to the git remote's repository
 - **Directory Name Inference** - Fallback project matching using bidirectional word boundary matching
 - **Multi-Region Support** - Automatic region detection with fan-out to regional APIs (us.sentry.io, de.sentry.io)
 - **Monorepo Support** - Generates short aliases for multiple projects
@@ -72,7 +73,7 @@ and Bun load. Its `engines` range keeps npm from installing it elsewhere, and
 
 When the `@sentry/api` SDK provides types for an API response, import them directly from `@sentry/api` instead of creating redundant Valibot schemas in `src/types/sentry.ts`.
 
-Call Sentry API routes through the generated `@sentry/api` operations. The `sentry-cli/no-manual-api-request` lint rule rejects `apiRequest*` and `customFetch` in `src/`. A route that has no generated operation, or a request to a non-API host, goes in the rule's `MANUAL_API_REQUEST_EXCEPTIONS` list with a one-line reason.
+Call Sentry API routes through the generated `@sentry/api` operations. The `sentry-cli/no-manual-api-request` lint rule rejects `apiRequest*` and `customFetch` in `src/`. A request to a host that isn't the Sentry API goes in the rule's `MANUAL_API_REQUEST_EXCEPTIONS` list as a whole file, with a one-line reason. The list's per-function entries are frozen and only shrink: when a Sentry API route has no generated operation, publish the endpoint in getsentry/sentry and use the `@sentry/api` operation from the next release.
 
 ## Rules: Use Node.js APIs
 
@@ -353,6 +354,27 @@ command. `test/lib/route-registry.test.ts` fails when a module in
 `src/lib/` reaches `app.ts`; the only exception is `sdk-invoke.ts`, the
 library-mode runner that executes the whole application.
 
+### Command Shape
+
+`test/lib/command-shape.test.ts` walks the route tree and enforces both rules;
+its exception lists hold commands that predate them and only shrink.
+
+- **One verb subcommand per action.** `issue assign`, `issue priority`,
+  `issue resolve`, not `issue edit --assignee … --priority …`. A subcommand
+  named `edit`, `update`, `set`, `change`, `modify`, or `patch` fails the
+  test; the alert-rule and widget `edit` commands are the exceptions.
+- **No required flags.** A value the command cannot run without is a
+  positional: `issue assign <issue>... <assignee>`, `issue priority
+  <issue>... <priority>`. Flags are optional add-ons (`--reason`, `--json`).
+  For issues followed by one value, use `issuesWithValuePositional` from
+  `src/commands/issue/positional.ts`.
+- **Magic identifiers start with `@`**: `@latest`, `@most_frequent`,
+  `@me`. The prefix keeps them apart from IDs and names, so `me` is still a
+  username. Reject an unknown `@` form instead of sending it on.
+- **Free text is unquoted words.** Take it with `textPositional` and join it
+  with `joinTextWords` from `src/lib/text-positional.ts` (`cli feedback`,
+  `docs query`, `issue comment <issue> <text...>`), so quoting is optional.
+
 ### Positional Arguments
 
 Required identifiers (trace IDs, span IDs) should be **positional args**, not
@@ -458,6 +480,20 @@ alerts) and `<org>/<rule-id-or-name>` (metric alerts) use
 files inside a tuple positional. Rule names may contain spaces, so they keep
 their own syntax instead of `ID_KINDS`. `func` takes an `AlertRuleArgument`
 and gets `{ ref, target }` from `await rule.resolved`.
+
+**Upload positionals:** a command that uploads files takes
+`[<org>/<project>] <path>...` from `uploadArguments({ brief, usageHint })` in
+`src/lib/upload-target.ts` (`debug-files upload`, `debug-files proguard
+upload`, `debug-files dart-symbol-map upload`, `sourcemap upload`, `build
+upload`, `snapshots upload`, `code-mappings upload`). The first argument is
+the target only when it is not on disk and is slug-shaped; when it resolves,
+the resolver logs one stderr line saying it was read as the target.
+A command that takes one path passes `single: { name, brief }`: a lone
+argument is then always the path (so a build output that doesn't exist yet
+is never read as a target), the path comes from `requireOnePath`, and the SDK
+call keeps the named `target` and path params. `func` takes an
+`UploadArguments`, reads the paths as `args.parsed.paths`, and awaits
+`args.resolved` only when it uploads, so a dry run makes no lookup.
 
 List commands take their target from `listTargetPositional()` in
 `src/lib/list-command.ts` (`LIST_TARGET_POSITIONAL`,
@@ -849,7 +885,7 @@ Use `"date"` for timestamp-based sort (not `"time"`). Export sort types from the
 
 All command docs and skill files are generated via `pnpm run generate:docs`. This runs automatically as part of `dev`, `build`, `typecheck`, and `test` scripts.
 
-- **One process**: the `generate:*` scripts (except `generate:grammar`, a plain Node script) call `script/generate.ts`, which runs the requested steps in one process so the route tree loads once. Phase 1 writes what the tree imports (API schema, grammars, output-schema field data, banner, the `sentry init` guide), runs those steps concurrently, and must not load the tree; its steps must not read each other's outputs. Phase 2 stubs the generated files the tree imports (`script/lib/route-tree-stubs.ts`), then runs each step's exported `emit()`. Scripts that load the tree without generating, such as `check-fragments`, leave those stubs behind, so `ensure-generated.mjs` treats a file that still holds its stub (`script/lib/route-tree-stub-files.mjs`) as missing. Phase-2 modules may import the tree statically, because the runner imports them only after the stubs exist. A new generator exports `emit()` and gets a step in `script/generate.ts`, with no stub code of its own. A phase-2 step may also declare `prepare`, which the runner calls as the run begins: `command-api` uses it to parse `src/` in a worker thread (`script/lib/command-api-analysis.ts`) during phase 1 and the tree load. The worker reads the API schema once the `schema` step finishes, and `command-api` runs last because its `emit` waits for that worker. In `package.json`, call the runner (`node --experimental-strip-types --import ./script/require-shim.mjs script/generate.ts <steps>`) rather than chaining `pnpm run generate:*`. `docs` names every step but `sdk`, including `schema`, so callers need not run `generate:schema` first.
+- **One process**: the `generate:*` scripts (except `generate:grammar`, a plain Node script) call `script/generate.ts`, which runs the requested steps in one process so the route tree loads once. Phase 1 writes what the tree imports (API schema, grammars, output-schema field data, banner, the `sentry init` guide, the wizard questions), runs those steps concurrently, and must not load the tree; its steps must not read each other's outputs. Phase 2 stubs the generated files the tree imports (`script/lib/route-tree-stubs.ts`), then runs each step's exported `emit()`. Scripts that load the tree without generating, such as `check-fragments`, leave those stubs behind, so `ensure-generated.mjs` treats a file that still holds its stub (`script/lib/route-tree-stub-files.mjs`) as missing. Phase-2 modules may import the tree statically, because the runner imports them only after the stubs exist. A new generator exports `emit()` and gets a step in `script/generate.ts`, with no stub code of its own. A phase-2 step may also declare `prepare`, which the runner calls as the run begins: `command-api` uses it to parse `src/` in a worker thread (`script/lib/command-api-analysis.ts`) during phase 1 and the tree load. The worker reads the API schema once the `schema` step finishes, and `command-api` runs last because its `emit` waits for that worker. In `package.json`, call the runner (`node --experimental-strip-types --import ./script/require-shim.mjs script/generate.ts <steps>`) rather than chaining `pnpm run generate:*`. `docs` names every step but `sdk`, including `schema`, so callers need not run `generate:schema` first.
 - **Skipped steps**: a phase-1 step with `files` in `script/generate.ts` runs only when the content hash of its inputs or outputs differs from its entry in `src/generated/.stamps.json` (`script/lib/step-stamp.ts`). When such a step starts reading a new file or package, add it to that step's inputs. `output-schemas` and the phase-2 steps have no stamp: their inputs are the source they import, which is no short list.
 
 - **Command docs** (`apps/cli-docs/src/content/docs/commands/*.md`) and the configuration page (`apps/cli-docs/src/content/docs/configuration.md`) are **gitignored** and generated from CLI metadata + hand-written fragments in `apps/cli-docs/src/fragments/` (paths live in `script/paths.ts`).
@@ -864,6 +900,16 @@ All command docs and skill files are generated via `pnpm run generate:docs`. Thi
 - Don't restate a value flag's `default` in its `brief`; help and docs already show it (`test/lib/flag-briefs.test.ts`).
 - `pnpm run check:doc-examples` also checks string-literal `sdk.run(…)` calls in TypeScript fences and `@example` JSDoc (`src/index.ts`). They are found by parsing with the TypeScript compiler (`script/sdk-run-calls.ts`); don't add regex-based source parsing.
 - Lists that mirror code (scanned DSN extensions, alias examples, destructive commands, detected agents, the `library-usage.md` `sdk.run()` sample built from `issue list` examples) are generated sections in `script/generate-docs-sections.ts`; add new mirrors there instead of hand-writing them.
+
+### Wizard Questions
+
+Every wizard prompt (`clack.confirm`, `clack.select`, `clack.multiselect`, `clack.text` from `src/lib/wizard/utils/clack/prompts.ts`) takes an `id`, which its type requires: kebab-case, named after what the question decides, such as `package-manager` or `tunnel-route`. The `wizard-questions` generator step (`script/lib/wizard-questions.ts`) lists every question from these ids, and `sentry wizard` builds a `--<id>`/`--no-<id>` flag for each yes/no question and its `--answers` checks from that list, so a new prompt needs no other registration.
+
+- Write the id as a string literal. A helper that asks for its callers, such as `askForItemSelection(items, message, id)`, takes the id as a parameter, and each call passes a literal.
+- One id is one question. Reuse an id only for a prompt asked in the same words, or for a yes/no question that several prompts word differently (`continue-unsupported`, `modify-config`), which goes in `WIZARD_ANSWER_FLAGS` (`src/lib/wizard/utils/answers.ts`) with its canonical wording. The generator rejects anything else.
+- Before adding a yes/no question, which adds a flag, reuse an id that means the same; infer the answer from the project with the prompt's `inferred` (as `uses-ci` does from CI config files); or, for a step only a person can do, such as pasting a snippet, ask with `clack.atTerminal`, which has no id and logs its `followUp` without a terminal. `test/lib/wizard/utils/answer-flags.test.ts` freezes the flags and lists the most similar questions when one is added.
+- Import prompts only from `clack` in `prompts.ts`: oxlint rejects `@clack/prompts` and `terminal` elsewhere in `src/lib/wizard/`, and `clack` leaves off clack's prompts that take no id, such as `password`.
+- A test that stands in for the person at the terminal stubs `terminal.select` (and the other prompts) from `prompts.ts`, not `clack.select`, so flags and `--answers` still answer. For a `clack.atTerminal` step, it stubs `terminal.attached` to return `true`, and the `@clack/prompts` prompt.
 
 ### Valibot Schemas for Validation
 
@@ -934,6 +980,7 @@ CliError (base, exitCode=1)
 ├── ContextError (exitCode=22 — missing context)
 ├── ResolutionError (exitCode=23 — value provided but not found)
 ├── ValidationError (exitCode=21 — input validation)
+│   └── PluralSubcommandError (a subcommand after a plural list alias)
 ├── DeviceFlowError (exitCode=51 — OAuth flow)
 ├── SeerError (exitCode=40–44 by reason — 'not_enabled' | 'no_budget' | 'ai_disabled' | 'out_of_credits' | 'daily_cap_exceeded' | 'scm_integration_required' | 'repos_not_linked')
 ├── TimeoutError (exitCode=31 — operation timed out)
@@ -1092,6 +1139,7 @@ Don't copy a pattern from a neighboring file without this check. The wizards wer
 | Hex ID validation/normalization | `src/lib/hex-id.ts` (`validateHexId`, `tryNormalizeHexId`, `normalizeHexId`) |
 | Relative time display | `src/lib/formatters/time-utils.ts` (`formatRelativeTime`) |
 | Absolute date/time display | `src/lib/formatters/time-utils.ts` (`formatLocalDateTime` and `formatLocalTime` for epoch ms or ISO strings, `formatUtcTimestamp`, `formatAxisTimestamp` for chart axes). `sentry-cli/no-inline-date-format` rejects `new Date(x).toLocale*String()` elsewhere in `src/`. |
+| Parsing a user-typed timestamp (flags, `--until`, `--period` bounds) | `src/lib/time-range.ts` (`parseTimestamp` as a flag's `parse`, which returns ISO 8601; `tryParseTimestamp` for epoch ms). Both take Unix seconds or milliseconds, ISO 8601 and RFC 2822, as sentry-cli v3 did. `sentry-cli/no-ad-hoc-timestamp-parse` rejects `Date.parse()` and `new Date(flags.…)` in `src/commands/`. |
 | Upload `--wait[=seconds]`, `--no-wait` and `--ignore-file` flags | `src/lib/upload-flags.ts` (`WAIT_FLAG`, `NO_WAIT_FLAG`, `IGNORE_FILE_FLAG`; `resolveUploadWait` waits in CI by default). `sentry-cli/use-shared-upload-flags` rejects an inline `wait`, `no-wait` or `ignore-file` flag in `src/commands/`; spread the constant to override only `brief`. |
 | Table/markdown output | `src/lib/formatters/` directory |
 | Pagination | `src/lib/db/pagination.ts`, `src/lib/list-command.ts` |

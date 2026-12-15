@@ -38,6 +38,7 @@ export function parseEventTimestamp(value: unknown): number | undefined {
   if (!ISO_DATE_RE.test(value)) {
     return;
   }
+  // oxlint-disable-next-line sentry-cli/no-ad-hoc-timestamp-parse -- SDK payload timestamps, not user input; keeps sub-millisecond fractions and must stay browser-safe
   const milliseconds = Date.parse(
     ISO_NAIVE_TIME_RE.test(value) ? `${value}Z` : value,
   );

@@ -4,6 +4,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import {
   type Span,
   captureException,
+  getActiveSpan,
   getClient,
   setUser,
   startSpan,
@@ -70,6 +71,7 @@ vi.mock("@sentry/core/server", () => ({
 function createMockSpan() {
   return {
     setAttribute: vi.fn(),
+    setAttributes: vi.fn(),
     setStatus: vi.fn(),
     recordException: vi.fn(),
   };
@@ -157,6 +159,7 @@ describe("buildServer", () => {
     vi.clearAllMocks();
     // No DSN by default, so submit_feedback_to_sentry_team stays hidden.
     vi.mocked(getClient).mockReturnValue(undefined);
+    vi.mocked(getActiveSpan).mockReturnValue(undefined);
     startedSpans = [];
     vi.mocked(startSpan).mockImplementation(
       <T>(
@@ -1043,6 +1046,52 @@ describe("buildServer", () => {
       // text to a model.
       expect(text).toBe('{"status":"ok","count":2}');
       expect(JSON.parse(text)).toEqual(payload);
+    });
+
+    it("records the UTF-8 byte size of the result text on the tool span", async () => {
+      const span = createMockSpan();
+      vi.mocked(getActiveSpan).mockReturnValue(span as unknown as Span);
+      const server = buildServer({
+        context: baseContext,
+        tools: {
+          text_tool: createMockTool("text_tool", {
+            // "é" is 2 bytes and "🙂" is 4 bytes in UTF-8.
+            handler: async () => [
+              { type: "text", text: "café" },
+              { type: "text", text: "🙂" },
+            ],
+          }),
+        },
+      });
+
+      await callRegisteredTool(server, "text_tool", {});
+
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        "gen_ai.tool.call.result.size",
+        9,
+      );
+    });
+
+    it("records the result size of a formatted tool error", async () => {
+      const span = createMockSpan();
+      vi.mocked(getActiveSpan).mockReturnValue(span as unknown as Span);
+      const server = buildServer({
+        context: baseContext,
+        tools: {
+          boom_tool: createMockTool("boom_tool", {
+            handler: async () => {
+              throw new UserInputError("nope");
+            },
+          }),
+        },
+      });
+
+      const result = await callRegisteredTool(server, "boom_tool", {});
+
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        "gen_ai.tool.call.result.size",
+        Buffer.byteLength(getTextContent(result), "utf8"),
+      );
     });
 
     it("sets user ID and IP address together for tool calls", async () => {
@@ -2056,6 +2105,9 @@ describe("buildServer", () => {
         ["update_alert_rule", ["project-management"]],
         ["create_alert_rule", ["project-management"]],
         ["delete_alert_rule", ["project-management"]],
+        ["create_dashboard", ["project-management"]],
+        ["update_dashboard", ["project-management"]],
+        ["delete_dashboard", ["project-management"]],
         ["create_metric_monitor", ["project-management"]],
         ["update_metric_monitor", ["project-management"]],
         ["delete_metric_monitor", ["project-management"]],

@@ -111,7 +111,7 @@ export function addCodeSnippetToProject(
   if (fileContent.includes(checkForSentryInit)) {
     //already initialized
     clack.log.info(
-      "Sentry is already initialized in your AppDelegate. Skipping adding the code snippet.",
+      `Sentry is already initialized in ${appDelegate}. Skipping adding the code snippet.`,
     );
     return true;
   }
@@ -153,11 +153,13 @@ export function addCodeSnippetToProject(
   if (newFileContent.indexOf(importStatement) < 0) {
     const firstImport = /^[ \t]*import +\w+.*$/m.exec(newFileContent);
     if (firstImport) {
+      // `firstImport` ends before its line's newline, so the new line starts
+      // with one and drops the statement's own.
       const importIndex = firstImport.index + firstImport[0].length;
       newFileContent =
         newFileContent.slice(0, importIndex) +
         "\n" +
-        importStatement +
+        importStatement.trimEnd() +
         newFileContent.slice(importIndex);
     } else {
       newFileContent = importStatement + newFileContent;
