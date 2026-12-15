@@ -314,7 +314,7 @@ android {
       expect(execute).toHaveBeenCalledWith("./gradlew");
     });
 
-    it("writes plugin 6.0.0, the first that applies with AGP 9, when the release registry can't be reached", async () => {
+    it("writes and reports the fallback plugin version when the release registry can't be reached", async () => {
       vi.mocked(fetchSdkVersion).mockResolvedValueOnce(undefined);
       const file = writeGradle(
         "build.gradle.kts",
@@ -323,10 +323,10 @@ android {
 
       await expect(
         addGradlePlugin(file, "my-org", "my-app"),
-      ).resolves.toMatchObject({ pluginAdded: true, addedVersion: undefined });
+      ).resolves.toMatchObject({ pluginAdded: true, addedVersion: "6.29.0" });
 
       expect(readFileSync(file, "utf8")).toContain(
-        'id("io.sentry.android.gradle") version "6.0.0"',
+        'id("io.sentry.android.gradle") version "6.29.0"',
       );
     });
 

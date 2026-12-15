@@ -69,6 +69,16 @@ function peak(value: unknown): NonNullable<ChartResult["peak"]> {
   };
 }
 
+function annotation(value: unknown): ChartResult["annotations"][number] {
+  const a = record(value);
+  return {
+    time: str(a["time"]),
+    type: str(a["type"]),
+    title: str(a["title"]),
+    description: str(a["description"]),
+  };
+}
+
 function ingestion(value: unknown): NonNullable<ChartResult["ingestion"]> {
   const i = record(value);
   return {
@@ -117,6 +127,8 @@ export function parseChartResult(value: unknown): ChartResult | null {
       series: list(series, c["series"]),
       peak: nullable(peak, c["peak"]),
       ingestion: nullable(ingestion, c["ingestion"]),
+      annotations: list(annotation, c["annotations"]),
+      annotationsTruncated: bool(c["annotationsTruncated"]),
     };
   } catch (error) {
     if (error instanceof Invalid) return null;

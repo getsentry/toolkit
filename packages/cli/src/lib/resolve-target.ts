@@ -83,6 +83,7 @@ import {
   withAuthGuard,
 } from "./errors.js";
 import { mapBounded } from "./fan-out.js";
+import { saveRepositoryLinks } from "./repository-link.js";
 import { fuzzyMatch } from "./fuzzy.js";
 import { getWorkTreePrefix, inferRepositoryName } from "./git.js";
 import { canShowSelectPrompt, selectWithFilter } from "./select-prompt.js";
@@ -1713,7 +1714,10 @@ export async function resolveAllTargets(
       }
 
       span.setAttribute("resolve.method", "dsn");
-      return await resolveDetectedDsns(detection);
+      const resolved = await resolveDetectedDsns(detection);
+      // Not awaited: linking runs alongside the command and never rejects.
+      void saveRepositoryLinks(cwd, resolved.targets);
+      return resolved;
     },
     { "resolve.mode": "multi" },
   );
@@ -1888,6 +1892,8 @@ export async function resolveOrgAndProject(
         const dsnResult = await resolveFromDsn(cwd);
         if (dsnResult) {
           span.setAttribute("resolve.method", "dsn");
+          // Not awaited: linking runs alongside the command and never rejects.
+          void saveRepositoryLinks(cwd, [dsnResult]);
           return withTelemetryContext(dsnResult);
         }
       } catch {

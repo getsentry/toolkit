@@ -8,7 +8,6 @@ const projects = buildProjects([
     path: "packages/cli",
     manifest: {
       name: "sentry",
-      dependencies: { "@sentry/http": "workspace:*" },
       optionalDependencies: { "@sentry/cli-sqlite-wasm": "workspace:*" },
     },
   },
@@ -17,60 +16,29 @@ const projects = buildProjects([
     manifest: { name: "@sentry/cli-sqlite-wasm" },
   },
   { path: "packages/http", manifest: { name: "@sentry/http" } },
-  {
-    path: "packages/mcp-server",
-    manifest: {
-      name: "@sentry/mcp-server",
-      sentryCi: { dependencies: ["sentry"] },
-    },
-  },
-  {
-    path: "packages/wizard",
-    manifest: {
-      name: "@sentry/wizard",
-      dependencies: { sentry: "workspace:*" },
-    },
-  },
+  { path: "packages/wizard", manifest: { name: "@sentry/wizard" } },
 ]);
-const workspaces = [
-  { path: "packages/cli", cli: true, includePaths: ["packages/mcp-server"] },
-  { path: "packages/cli-sqlite-wasm", cli: false, includePaths: [] },
-  { path: "packages/http", cli: false, includePaths: [] },
-  { path: "packages/wizard", cli: false, includePaths: [] },
-];
-const scope = (changedFiles) =>
-  buildScope({ projects, changedFiles, workspaces });
+const scope = (affected) =>
+  buildScope({ affected, cliPath: "packages/cli", projects });
 
-test("builds only the library whose files changed", () => {
-  assert.deepEqual(scope(["packages/wizard/package.json"]), {
+test("builds only the affected libraries", () => {
+  assert.deepEqual(scope(["packages/wizard"]), {
     cli: false,
     libraries: ["packages/wizard"],
   });
 });
 
-test("builds the consumers of a changed dependency", () => {
-  assert.deepEqual(scope(["packages/http/src/index.ts"]), {
+test("builds the CLI's optional dependency with the CLI", () => {
+  assert.deepEqual(scope(["packages/cli", "packages/wizard"]), {
     cli: true,
-    libraries: ["packages/cli-sqlite-wasm", "packages/http", "packages/wizard"],
+    libraries: ["packages/cli-sqlite-wasm", "packages/wizard"],
   });
-});
-
-test("builds the CLI for a package its release ships", () => {
-  assert.deepEqual(scope(["packages/mcp-server/package.json"]), {
+  assert.deepEqual(scope(["packages/cli", "packages/cli-sqlite-wasm"]), {
     cli: true,
     libraries: ["packages/cli-sqlite-wasm"],
   });
 });
 
-test("builds nothing for shared docs", () => {
-  assert.deepEqual(scope(["docs/README.md"]), { cli: false, libraries: [] });
-});
-
-test("builds everything for files outside every package", () => {
-  const everything = {
-    cli: true,
-    libraries: ["packages/cli-sqlite-wasm", "packages/http", "packages/wizard"],
-  };
-  assert.deepEqual(scope([".github/workflows/build.yml"]), everything);
-  assert.deepEqual(scope(null), everything);
+test("builds nothing when no workspace is affected", () => {
+  assert.deepEqual(scope([]), { cli: false, libraries: [] });
 });

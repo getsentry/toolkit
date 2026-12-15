@@ -271,6 +271,21 @@ describe("runAndroidWizard", () => {
       expect(readManifest()).not.toContain("send-default-pii");
     });
 
+    it("writes data-collection.user-info when the release registry can't be reached", async () => {
+      vi.mocked(fetchSdkVersion).mockResolvedValueOnce(undefined);
+      writeAppWithActivity();
+
+      await runAndroidWizard(OPTIONS);
+
+      expect(
+        readFileSync(path.join(projectDir, "app", "build.gradle"), "utf8"),
+      ).toContain("id 'io.sentry.android.gradle' version '6.29.0'");
+      expect(readManifest()).toContain(
+        '<meta-data android:name="io.sentry.data-collection.user-info" android:value="true" />',
+      );
+      expect(readManifest()).not.toContain("send-default-pii");
+    });
+
     it("writes send-default-pii when the project already has the plugin", async () => {
       writeAppWithActivity();
       const appFile = path.join(projectDir, "app", "build.gradle");

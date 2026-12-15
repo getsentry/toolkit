@@ -17,13 +17,19 @@ export default defineTool({
   experimental: true,
   includeInSkillDefinitions: false,
   description:
-    "Set the description, notes, and example values Sentry shows for a custom span, log, or metric attribute, for one project or the whole organization. Sentry-defined attributes can't be changed. Find the attribute's exact key, type and source with search_attributes first.",
+    "Set or delete the description, notes, and example values Sentry shows for a custom span, log, or metric attribute, for one project or the whole organization. Sentry-defined attributes can't be changed. Tags or attributes in other datasets cannot be changed using this tool. Find the attribute's exact key, type and source with search_attributes first.",
   inputSchema: {
     organizationSlug: ParamOrganizationSlug,
     regionUrl: ParamRegionUrl.nullable().default(null),
     projectSlug: ParamProjectSlugOrAll.describe(
       "The project to set the context in, or lowercase `all` for the whole organization.",
     ),
+    delete: z
+      .boolean()
+      .default(false)
+      .describe(
+        "Whether the context should be deleted (or all fields empty) or not",
+      ),
     // NOTE for future: remember to map `metrics` to `tracemetrics` when passing to endpoint
     datasets: z
       .array(z.enum(SEARCH_ATTRIBUTES_DATASETS))
@@ -41,6 +47,7 @@ export default defineTool({
       .trim()
       .min(1)
       .max(280)
+      .optional()
       .describe("A short description of what the attribute holds."),
     additionalContext: z
       .string()

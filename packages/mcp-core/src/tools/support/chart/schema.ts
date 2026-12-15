@@ -77,6 +77,29 @@ export const chartOutputSchema = z.object({
       "Highest bucket that is no longer receiving data; null for grouped charts.",
     ),
   ingestion: ingestionSchema,
+  annotations: z
+    .array(
+      z.object({
+        time: z
+          .string()
+          .describe(
+            "When the event happened, or when it began for a range; can be before the first bucket.",
+          ),
+        type: z
+          .string()
+          .describe("Such as releases, feature_flag_change, or custom."),
+        title: z.string(),
+        description: z.string(),
+      }),
+    )
+    .describe(
+      "Annotations in the range, oldest first. An annotation is an external event, not telemetry, that could change how much data Sentry receives, such as a release, feature flag change, inbound filter change, or outage. It records that the event happened, not that it caused a change in the chart. Empty when there are none, the organization does not have annotations, or `includeAnnotations` is false.",
+    ),
+  annotationsTruncated: z
+    .boolean()
+    .describe(
+      "True when the range has more annotations than listed; `annotations` holds the newest.",
+    ),
 });
 
 export type ChartResult = z.output<typeof chartOutputSchema>;
