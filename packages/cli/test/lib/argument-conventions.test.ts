@@ -378,13 +378,13 @@ const ID_COMMANDS: readonly IdCommand[] = [
     read: (parsed) => {
       const input = parsed as {
         target: ParsedTarget;
-        keyId: string;
+        key: { id: string } | { name: string };
         warnings: readonly string[];
         baseUrl?: string;
       };
       return {
         target: describeTarget(input.target),
-        ids: [input.keyId],
+        ids: ["id" in input.key ? input.key.id : input.key.name],
         warnings: input.warnings,
         ...(input.baseUrl ? { baseUrl: input.baseUrl } : {}),
       };

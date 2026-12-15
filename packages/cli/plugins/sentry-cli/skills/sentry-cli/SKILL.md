@@ -616,8 +616,8 @@ Search and query current Sentry documentation
 Manage Sentry DSNs
 
 - `sentry dsn list [<org/project>]` — List DSNs
-- `sentry dsn create [<org/project>]` — Create a DSN
-- `sentry dsn edit <org/project/key-id...>` — Edit a DSN
+- `sentry dsn create <org/project/name...>` — Create a DSN
+- `sentry dsn edit <org/project/key...>` — Edit a DSN
 
 → Full flags and examples: `references/dsn.md`
 

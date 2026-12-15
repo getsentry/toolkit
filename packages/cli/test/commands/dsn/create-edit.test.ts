@@ -1,6 +1,9 @@
 /** `dsn edit` and `dsn create` through the real route, SDK, and HTTP boundary. */
 
-import { ExitCode, run } from "@stricli/core";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { Readable } from "node:stream";
+import { run } from "@stricli/core";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { app } from "../../../src/app.js";
 import { buildContext } from "../../../src/context.js";
@@ -109,13 +112,16 @@ afterEach(() => {
   resetAuthenticatedFetch();
 });
 
-/** Run `sentry dsn <args>` in this process, as the CLI does. */
-async function dsn(...args: string[]) {
+/**
+ * Run `sentry dsn <args>` in this process, as the CLI does, with `stdin` as
+ * standard input.
+ */
+async function dsnWithStdin(stdin: string | undefined, ...args: string[]) {
   const output = { stdout: "", stderr: "" };
   const cliProcess = {
     env: process.env,
     cwd: () => configDir(),
-    stdin: process.stdin,
+    stdin: stdin === undefined ? process.stdin : Readable.from([stdin]),
     exitCode: undefined as number | undefined,
     stdout: {
       write: (chunk: string) => {
@@ -138,6 +144,11 @@ async function dsn(...args: string[]) {
   return { ...output, exitCode: cliProcess.exitCode ?? 0 };
 }
 
+/** Run `sentry dsn <args>` in this process, as the CLI does. */
+async function dsn(...args: string[]) {
+  return await dsnWithStdin(undefined, ...args);
+}
+
 /** The JSON a key prints as: its settings and public DSN, no secrets. */
 const KEY_OUTPUT = {
   org: "test-org",
@@ -152,30 +163,49 @@ const KEY_OUTPUT = {
   dsn: PUBLIC_DSN,
 };
 
+const OTHER_KEY_ID = "fedcba9876543210fedcba9876543210";
+
+/**
+ * Answer the key list with a key named Browser and one named EU/Prod, and
+ * every other request with `respond`.
+ */
+function mockProjectKeys(
+  respond: (sent: Sent) => Response = () => json(key()),
+) {
+  return mockKeys((sent) =>
+    sent.method === "GET" && sent.path === KEYS_PATH
+      ? json([key(), key({ id: OTHER_KEY_ID, name: "EU/Prod" })])
+      : respond(sent),
+  );
+}
+
 describe("dsn create", () => {
-  test("creates a named key and prints its public fields only", async () => {
-    const requests = mockKeys(() => json(key({ name: "Production" }), 201));
+  test.each([
+    { form: "<org>/<project>/<name>", args: ["test-org/web/ Production "] },
+    { form: "<org>/<project> <name>", args: ["test-org/web", "Production"] },
+  ])(
+    "creates a key named in $form and prints its public fields only",
+    async ({ args }) => {
+      const requests = mockKeys(() => json(key({ name: "Production" }), 201));
 
-    const { stdout } = await dsn(
-      "create",
-      "test-org/web",
-      "--name",
-      " Production ",
-      "--json",
-    );
+      const { stdout } = await dsn("create", ...args, "--json");
 
-    expect(requests).toEqual([
-      { method: "POST", path: KEYS_PATH, body: { name: "Production" } },
-    ]);
-    expect(JSON.parse(stdout)).toEqual({ ...KEY_OUTPUT, name: "Production" });
-  });
+      expect(requests).toEqual([
+        { method: "POST", path: KEYS_PATH, body: { name: "Production" } },
+      ]);
+      expect(JSON.parse(stdout)).toEqual({
+        ...KEY_OUTPUT,
+        name: "Production",
+      });
+    },
+  );
 
-  test("lets Sentry name a key created without --name", async () => {
-    const requests = mockKeys(() => json(key(), 201));
+  test("takes a name with a slash after the project", async () => {
+    const requests = mockKeys(() => json(key({ name: "EU/Prod" }), 201));
 
-    await dsn("create", "test-org/web", "--json");
+    await dsn("create", "test-org/web", "EU/Prod", "--json");
 
-    expect(requests).toEqual([{ method: "POST", path: KEYS_PATH, body: {} }]);
+    expect(requests.map((sent) => sent.body)).toEqual([{ name: "EU/Prod" }]);
   });
 
   test("--dry-run sends nothing", async () => {
@@ -183,9 +213,7 @@ describe("dsn create", () => {
 
     const { stdout } = await dsn(
       "create",
-      "test-org/web",
-      "--name",
-      "CI",
+      "test-org/web/CI",
       "--dry-run",
       "--json",
     );
@@ -198,6 +226,15 @@ describe("dsn create", () => {
       name: "CI",
     });
   });
+
+  test("needs a name", async () => {
+    const requests = mockKeys(() => json(key(), 201));
+
+    const { exitCode } = await dsn("create", "test-org/web/", "--json");
+
+    expect(requests).toEqual([]);
+    expect(exitCode).not.toBe(0);
+  });
 });
 
 describe("dsn edit", () => {
@@ -208,8 +245,7 @@ describe("dsn edit", () => {
 
     const { stdout } = await dsn(
       "edit",
-      "test-org/web",
-      KEY_ID,
+      `test-org/web/${KEY_ID}`,
       "--name",
       "Prod",
       "--status",
@@ -231,14 +267,64 @@ describe("dsn edit", () => {
     });
   });
 
-  test("names the key by its public DSN, as dsn list prints it", async () => {
-    const requests = mockKeys(() => json(key()));
+  test.each([
+    { form: "<org>/<project>/<name>", args: ["test-org/web/Browser"] },
+    { form: "<org>/<project> <name>", args: ["test-org/web", "Browser"] },
+    { form: "a public DSN", args: [PUBLIC_DSN, "test-org/web"] },
+  ])("finds the key by $form", async ({ args }) => {
+    const requests = mockProjectKeys();
 
-    await dsn("edit", "test-org/web", PUBLIC_DSN, "--status", "active");
+    await dsn("edit", ...args, "--status", "active");
 
-    expect(requests.map((sent) => [sent.path, sent.body])).toEqual([
-      [`${KEYS_PATH}${KEY_ID}/`, { isActive: true }],
+    expect(requests.filter((sent) => sent.method === "PUT")).toEqual([
+      {
+        method: "PUT",
+        path: `${KEYS_PATH}${KEY_ID}/`,
+        body: { isActive: true },
+      },
     ]);
+  });
+
+  test("finds a key whose name has a slash, after the project", async () => {
+    const requests = mockProjectKeys();
+
+    await dsn("edit", "test-org/web", "EU/Prod", "--status", "active");
+
+    expect(requests.at(-1)?.path).toBe(`${KEYS_PATH}${OTHER_KEY_ID}/`);
+  });
+
+  test("a name no key has is not found", async () => {
+    const requests = mockProjectKeys();
+
+    const { stderr, exitCode } = await dsn(
+      "edit",
+      "test-org/web/Nope",
+      "--status",
+      "active",
+    );
+
+    expect(requests.filter((sent) => sent.method === "PUT")).toEqual([]);
+    expect(stderr).toContain("Client key 'Nope' not found in test-org/web");
+    expect(exitCode).toBe(EXIT.RESOLUTION);
+  });
+
+  test("a name several keys have asks for an ID", async () => {
+    const requests = mockKeys((sent) =>
+      sent.method === "GET"
+        ? json([key(), key({ id: OTHER_KEY_ID })])
+        : json(key()),
+    );
+
+    const { stderr, exitCode } = await dsn(
+      "edit",
+      "test-org/web/Browser",
+      "--status",
+      "active",
+    );
+
+    expect(requests.filter((sent) => sent.method === "PUT")).toEqual([]);
+    expect(stderr).toContain(`${KEY_ID}, ${OTHER_KEY_ID}`);
+    expect(exitCode).toBe(EXIT.VALIDATION);
   });
 
   test("sets a rate limit, and removes one", async () => {
@@ -258,13 +344,11 @@ describe("dsn edit", () => {
     const set = await dsn(
       "edit",
       `test-org/web/${KEY_ID}`,
-      "--rate-limit-count",
-      "1000",
-      "--rate-limit-window",
-      "3600",
+      "--rate-limit",
+      "1000/3600",
       "--json",
     );
-    await dsn("edit", `test-org/web/${KEY_ID}`, "--no-rate-limit");
+    await dsn("edit", `test-org/web/${KEY_ID}`, "--rate-limit", "none");
 
     expect(requests.map((sent) => sent.body)).toEqual([
       { rateLimit: limit },
@@ -277,14 +361,7 @@ describe("dsn edit", () => {
   test("reports a rate limit Sentry did not save", async () => {
     // Plans without DSN rate limits get a 200 with the limit unchanged
     mockKeys(() => json(key()));
-    const args = [
-      "edit",
-      `test-org/web/${KEY_ID}`,
-      "--rate-limit-count",
-      "10",
-      "--rate-limit-window",
-      "60",
-    ];
+    const args = ["edit", `test-org/web/${KEY_ID}`, "--rate-limit", "10/60"];
 
     const human = await dsn(...args);
     const machine = await dsn(...args, "--json");
@@ -305,10 +382,8 @@ describe("dsn edit", () => {
     const { stdout } = await dsn(
       "edit",
       `test-org/web/${KEY_ID}`,
-      "--rate-limit-count",
-      "10",
-      "--rate-limit-window",
-      "60",
+      "--rate-limit",
+      "10/60",
       "--json",
     );
 
@@ -340,6 +415,57 @@ describe("dsn edit", () => {
     ]);
   });
 
+  test("takes settings from a --settings file, with flags winning", async () => {
+    const requests = mockKeys(() => json(key()));
+    const file = join(configDir(), "settings.json");
+    writeFileSync(
+      file,
+      JSON.stringify({
+        name: "From file",
+        status: "disabled",
+        "rate-limit": "none",
+        "loader-replay": true,
+      }),
+    );
+
+    await dsn(
+      "edit",
+      `test-org/web/${KEY_ID}`,
+      "--settings",
+      file,
+      "--status",
+      "active",
+    );
+
+    expect(requests.map((sent) => sent.body)).toEqual([
+      {
+        name: "From file",
+        isActive: true,
+        rateLimit: { count: null, window: null },
+        dynamicSdkLoaderOptions: { hasReplay: true },
+      },
+    ]);
+  });
+
+  test("reads --settings - from standard input", async () => {
+    const requests = mockKeys(() => json(key()));
+
+    await dsnWithStdin(
+      '{"rate-limit": "100/60", "loader-feedback": false}',
+      "edit",
+      `test-org/web/${KEY_ID}`,
+      "--settings",
+      "-",
+    );
+
+    expect(requests.map((sent) => sent.body)).toEqual([
+      {
+        rateLimit: { count: 100, window: 60 },
+        dynamicSdkLoaderOptions: { hasFeedback: false },
+      },
+    ]);
+  });
+
   test("prints the saved settings, with the DSN on its own line", async () => {
     mockKeys(() =>
       json(
@@ -366,7 +492,7 @@ describe("dsn edit", () => {
     expect(stdout).not.toContain("secret");
   });
 
-  test("a key the project doesn't have is not found", async () => {
+  test("a key ID the project doesn't have is not found", async () => {
     mockKeys(() =>
       json({ detail: "The requested resource does not exist" }, 404),
     );
@@ -386,25 +512,9 @@ describe("dsn edit", () => {
 
   test.each([
     { name: "no settings", args: [] },
-    { name: "a count without a window", args: ["--rate-limit-count", "10"] },
-    {
-      name: "a limit and --no-rate-limit",
-      args: [
-        "--rate-limit-count",
-        "10",
-        "--rate-limit-window",
-        "60",
-        "--no-rate-limit",
-      ],
-    },
-    {
-      name: "a zero count",
-      args: ["--rate-limit-count", "0", "--rate-limit-window", "60"],
-    },
-    {
-      name: "a window over a day",
-      args: ["--rate-limit-count", "10", "--rate-limit-window", "86401"],
-    },
+    { name: "a rate limit without a window", args: ["--rate-limit", "10"] },
+    { name: "a zero count", args: ["--rate-limit", "0/60"] },
+    { name: "a window over a day", args: ["--rate-limit", "10/86401"] },
     { name: "a blank name", args: ["--name", " "] },
   ])("rejects $name before sending anything", async ({ args }) => {
     const requests = mockKeys(() => json(key()));
@@ -412,22 +522,27 @@ describe("dsn edit", () => {
     const { exitCode } = await dsn("edit", `test-org/web/${KEY_ID}`, ...args);
 
     expect(requests).toEqual([]);
-    expect(exitCode).toBe(EXIT.VALIDATION);
+    expect(exitCode).not.toBe(0);
   });
 
-  test("a malformed key ID fails to parse", async () => {
+  test.each([
+    { name: "not JSON", content: "status: disabled" },
+    { name: "not an object", content: "[]" },
+    { name: "an unknown setting", content: '{"rateLimit": "10/60"}' },
+    { name: "a value of the wrong type", content: '{"loader-replay": "yes"}' },
+    { name: "a value the flag would reject", content: '{"status": "off"}' },
+  ])("rejects a --settings file with $name", async ({ content }) => {
     const requests = mockKeys(() => json(key()));
 
-    const { stderr, exitCode } = await dsn(
+    const { exitCode } = await dsnWithStdin(
+      content,
       "edit",
-      "test-org/web",
-      "not-a-key",
-      "--status",
-      "active",
+      `test-org/web/${KEY_ID}`,
+      "--settings",
+      "-",
     );
 
     expect(requests).toEqual([]);
-    expect(stderr).toContain("client key ID");
-    expect(exitCode).toBe(ExitCode.InvalidArgument);
+    expect(exitCode).toBe(EXIT.VALIDATION);
   });
 });

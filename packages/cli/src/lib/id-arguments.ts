@@ -285,9 +285,16 @@ export const ID_KINDS = {
     fromUrl: () => undefined,
     orgScoped: true,
   },
-  // A client key's ID is its public key, the user part of its DSN. Keys
-  // have no URL in Sentry and no search
-  dsnKey: hexKind("Client key ID", null, () => undefined),
+  // A client key's ID is its public key, the user part of its DSN, or its
+  // name. Keys have no URL in Sentry
+  dsnKey: {
+    label: "Client key ID",
+    isId: (value) => tryNormalizeHexId(value) !== undefined,
+    mayBeId: () => false,
+    validate: (value) => validateHexId(value, "client key ID"),
+    fromUrl: () => undefined,
+    names: true,
+  },
   // A numeric ID, or a token's name, which may hold spaces and slashes
   token: {
     label: "Token ID",

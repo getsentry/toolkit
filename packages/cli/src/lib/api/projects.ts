@@ -868,18 +868,17 @@ export async function getProjectKeys(
 }
 
 /**
- * Create a client key (DSN) for a project. Sentry names the key after its
- * public key when no name is given.
+ * Create a client key (DSN) for a project.
  *
  * @param orgSlug - Organization slug
  * @param projectSlug - Project slug
- * @param name - Key name, or `undefined` for Sentry's default
+ * @param name - Key name
  * @returns The created key
  */
 export async function createProjectDsn(
   orgSlug: string,
   projectSlug: string,
-  name: string | undefined,
+  name: string,
 ): Promise<SdkProjectKey> {
   const result = await createProjectKey({
     ...getOrgSdkConfig(),
@@ -887,7 +886,7 @@ export async function createProjectDsn(
       organization_id_or_slug: orgSlug,
       project_id_or_slug: projectSlug,
     },
-    body: omitUndefined({ name }),
+    body: { name },
   });
   return unwrapResult<SdkProjectKey>(result, "Failed to create DSN");
 }

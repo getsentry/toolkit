@@ -10,18 +10,22 @@ import { DsnCreateOutputSchema } from "../../generated/output-schemas/dsn.js";
 import { createProjectDsn } from "../../lib/api/projects.js";
 import { sentry } from "../../lib/app-identity.js";
 import { buildCommand } from "../../lib/command.js";
-import { parseText } from "../../lib/completion-target.js";
+import { ORG_PROJECT_TARGET } from "../../lib/completion-target.js";
 import { formatDsnKey, toDsnKeyOutput } from "../../lib/formatters/dsn.js";
 import { renderMarkdown } from "../../lib/formatters/markdown.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
-import { PROJECT_TARGET_BRIEF } from "../../lib/list-command.js";
 import { DRY_RUN_ALIASES, DRY_RUN_FLAG } from "../../lib/mutate-command.js";
-import { omitUndefined } from "../../lib/omit-undefined.js";
+import { logger } from "../../lib/logger.js";
 import {
-  type ProjectBoundTarget,
-  projectBoundTarget,
-} from "../../lib/target-positional.js";
+  type BoundArguments,
+  boundArguments,
+} from "../../lib/positional-parse.js";
+import { resolveProjectBoundTarget } from "../../lib/resolve-target.js";
+import { applySentryUrlContext } from "../../lib/sentry-url-parser.js";
 import type { DsnKeyOutput } from "../../output-schemas/dsn.js";
+import { type DsnKeyInput, parseDsnKeyInput } from "./arguments.js";
+
+const usageHint = () => sentry`dsn create <org>/<project>/<name>`;
 
 /** JSON output: the created key, or the `--dry-run` preview. */
 type CreateResult =
@@ -30,11 +34,15 @@ type CreateResult =
       readonly dryRun: true;
       readonly org: string;
       readonly project: string;
-      readonly name?: string;
+      readonly name: string;
     };
 
+/** The project to create the key in, and its name. */
+type CreateTarget = { org: string; project: string; name: string };
+
+type CreateArguments = BoundArguments<DsnKeyInput, CreateTarget>;
+
 type CreateFlags = {
-  readonly name?: string;
   readonly "dry-run": boolean;
   readonly json: boolean;
   readonly fields?: string[];
@@ -42,9 +50,8 @@ type CreateFlags = {
 
 function formatDsnCreated(result: CreateResult): string {
   if (result.dryRun) {
-    const name = result.name ? ` ${inlineCode(result.name)}` : "";
     return renderMarkdown(
-      `Would create DSN${name} in **${text(`${result.org}/${result.project}`)}**. (dry run)`,
+      `Would create DSN ${inlineCode(result.name)} in **${text(`${result.org}/${result.project}`)}**. (dry run)`,
     );
   }
   return formatDsnKey(result, "DSN created");
@@ -55,26 +62,28 @@ export const createCommand = buildCommand({
     brief: "Create a DSN",
     fullDescription:
       "Create a client key (DSN) for an existing project, such as a separate key " +
-      "for production. Sentry names the key after its public key when --name is " +
-      "not given.\n\n" +
-      "`project create` already creates a DSN for a new project.\n\n" +
+      "for production: `<org>/<project>/<name>`, or `<name>` alone in a " +
+      "project the CLI detects. For a name with a slash, pass the project " +
+      "first: `<org>/<project> 'EU/Prod'`.\n\n" +
+      "`project create` already creates a DSN for a new project. Change the " +
+      "new key's settings with `dsn edit`.\n\n" +
       "Needs the project:write scope.",
     examples: [
       {
-        description: "Create a named DSN for a project",
-        run: "dsn create my-org/my-project --name Production",
+        description: "Create a DSN named Production for a project",
+        run: "dsn create my-org/my-project/Production",
       },
       {
         description: "Create a DSN for the detected project",
-        run: "dsn create --name Staging",
+        run: "dsn create Staging",
       },
       {
         description: "Print the new DSN only",
-        run: "dsn create my-org/my-project --name CI --json --fields dsn",
+        run: "dsn create my-org/my-project/CI --json --fields dsn",
       },
       {
         description: "Preview without creating",
-        run: "dsn create my-org/my-project --name Production --dry-run",
+        run: "dsn create my-org/my-project/Production --dry-run",
       },
     ],
   },
@@ -83,24 +92,29 @@ export const createCommand = buildCommand({
     schema: DsnCreateOutputSchema,
   },
   parameters: {
-    positional: {
-      kind: "tuple",
-      parameters: [
-        {
-          placeholder: "org/project",
-          brief: PROJECT_TARGET_BRIEF,
-          parse: projectBoundTarget,
-          optional: true,
-        },
-      ],
-    },
-    flags: {
-      name: {
-        kind: "parsed",
-        parse: parseText,
-        optional: true,
-        brief: "Key name, such as Production (up to 64 characters)",
+    positional: boundArguments({
+      placeholder: "org/project/name",
+      brief: "[<org>/<project>/]<name> - Name of the new key",
+      kind: ORG_PROJECT_TARGET,
+      parse: (args) => parseDsnKeyInput(args, usageHint(), { dsn: false }),
+      resolve: async (input, context: SentryContext): Promise<CreateTarget> => {
+        if (input.baseUrl) {
+          applySentryUrlContext(input.baseUrl);
+        }
+        for (const warning of input.warnings) {
+          logger.warn(warning);
+        }
+        const { org, project } = await resolveProjectBoundTarget(
+          input.target,
+          context.cwd,
+          "dsn create",
+          { usageHint: usageHint() },
+        );
+        // A name that looks like a key ID is still a name here
+        return { org, project, name: input.key.name ?? input.key.id };
       },
+    }),
+    flags: {
       "dry-run": DRY_RUN_FLAG,
     },
     aliases: { ...DRY_RUN_ALIASES },
@@ -108,23 +122,24 @@ export const createCommand = buildCommand({
   async *func(
     this: SentryContext,
     flags: CreateFlags,
-    target: ProjectBoundTarget,
+    target: CreateArguments,
   ) {
-    const { org, project } = await target.resolved;
-    // Sentry names a key with a blank name after its public key too
-    const name = flags.name?.trim() || undefined;
+    const { org, project, name } = await target.resolved;
 
     if (flags["dry-run"]) {
-      yield new CommandOutput<CreateResult>(
-        omitUndefined({ dryRun: true as const, org, project, name }),
-      );
+      yield new CommandOutput<CreateResult>({
+        dryRun: true as const,
+        org,
+        project,
+        name,
+      });
       return { hint: "Dry run — no DSN was created." };
     }
 
     const key = await createProjectDsn(org, project, name);
     yield new CommandOutput<CreateResult>(toDsnKeyOutput(key, org, project));
     return {
-      hint: `Change its settings with ${sentry`dsn edit ${org}/${project} ${key.id}`}`,
+      hint: `Change its settings with ${sentry`dsn edit ${org}/${project}/${key.id}`}`,
     };
   },
 });

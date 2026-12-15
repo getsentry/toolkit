@@ -48,7 +48,7 @@ sentry dsn list my-org/ --limit 10 -c prev
 sentry dsn list my-org/my-project --json --fields name,dsn,isActive
 ```
 
-### `sentry dsn create [<org/project>]`
+### `sentry dsn create <org/project/name...>`
 
 Create a DSN
 
@@ -56,10 +56,9 @@ Create a DSN
 
 | Argument | Description |
 |----------|-------------|
-| `[<org/project>]` | &lt;org&gt;/&lt;project&gt; or &lt;project&gt; (search) |
+| `<org/project/name...>` | [&lt;org&gt;/&lt;project&gt;/]&lt;name&gt; - Name of the new key |
 
 **Flags:**
-- `--name <value> - Key name, such as Production (up to 64 characters)`
 - `-n, --dry-run - Show what would happen without making changes`
 
 **JSON Fields** (use `--json --fields` to select specific fields):
@@ -81,20 +80,20 @@ Create a DSN
 **Examples:**
 
 ```bash
-# Create a named DSN for a project
-sentry dsn create my-org/my-project --name Production
+# Create a DSN named Production for a project
+sentry dsn create my-org/my-project/Production
 
 # Create a DSN for the detected project
-sentry dsn create --name Staging
+sentry dsn create Staging
 
 # Print the new DSN only
-sentry dsn create my-org/my-project --name CI --json --fields dsn
+sentry dsn create my-org/my-project/CI --json --fields dsn
 
 # Preview without creating
-sentry dsn create my-org/my-project --name Production --dry-run
+sentry dsn create my-org/my-project/Production --dry-run
 ```
 
-### `sentry dsn edit <org/project/key-id...>`
+### `sentry dsn edit <org/project/key...>`
 
 Edit a DSN
 
@@ -102,20 +101,19 @@ Edit a DSN
 
 | Argument | Description |
 |----------|-------------|
-| `<org/project/key-id...>` | [&lt;org&gt;/&lt;project&gt;] &lt;key-id&gt; or &lt;dsn&gt; - Key ID or public DSN |
+| `<org/project/key...>` | [&lt;org&gt;/&lt;project&gt;/]&lt;key-id-or-name&gt; or &lt;dsn&gt; - Key ID, name, or public DSN |
 
 **Flags:**
 - `--name <value> - New key name (up to 64 characters)`
 - `--status <value> - Key status: active accepts events, disabled rejects them`
-- `--rate-limit-count <value> - Events accepted per window (with --rate-limit-window)`
-- `--rate-limit-window <value> - Rate limit window in seconds, up to 86400 (with --rate-limit-count)`
-- `--no-rate-limit - Remove the rate limit`
+- `--rate-limit <value> - Events accepted per window, such as 1000/3600 (window up to 86400 seconds), or none to remove the limit`
 - `--loader-sdk-version <value> - JavaScript SDK version the Loader Script serves, such as latest or 10.x`
 - `--loader-performance - Loader Script: tracing (performance monitoring)`
 - `--loader-replay - Loader Script: Session Replay`
 - `--loader-debug - Loader Script: debug bundle with SDK logging`
 - `--loader-feedback - Loader Script: User Feedback`
 - `--loader-logs-and-metrics - Loader Script: logs and metrics (SDK 10.0.0 or later)`
+- `--settings <value> - JSON file of settings keyed by flag name, such as {"status": "disabled"} ("-" reads standard input)`
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
@@ -136,20 +134,23 @@ Edit a DSN
 **Examples:**
 
 ```bash
-# Rename a key
-sentry dsn edit my-org/my-project 0123456789abcdef0123456789abcdef --name Production
+# Rename a key, naming it by its current name
+sentry dsn edit my-org/my-project/Default --name Production
 
 # Disable a key, naming it by its DSN
 sentry dsn edit my-org/my-project https://0123456789abcdef0123456789abcdef@o1.ingest.sentry.io/42 --status disabled
 
 # Accept at most 1000 events per hour
-sentry dsn edit my-org/my-project 0123456789abcdef0123456789abcdef --rate-limit-count 1000 --rate-limit-window 3600
+sentry dsn edit my-org/my-project/0123456789abcdef0123456789abcdef --rate-limit 1000/3600
 
 # Remove the rate limit
-sentry dsn edit my-org/my-project 0123456789abcdef0123456789abcdef --no-rate-limit
+sentry dsn edit my-org/my-project/Production --rate-limit none
 
 # Turn on Session Replay and turn off debug in the Loader Script
-sentry dsn edit my-org/my-project 0123456789abcdef0123456789abcdef --loader-replay --no-loader-debug
+sentry dsn edit my-org/my-project/Production --loader-replay --no-loader-debug
+
+# Apply settings from standard input
+echo '{"status": "active", "loader-feedback": true}' | sentry dsn edit my-org/my-project/Production --settings -
 ```
 
 All commands also support `--json`, `--fields`, `--help`, `--log-level`, and `--verbose` flags.
