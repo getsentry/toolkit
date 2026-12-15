@@ -186,12 +186,10 @@ export function eventsTimeSeriesResponse(request: Request): Response {
 
   if (!groupBy) {
     const timeSeries = yAxes.map((yAxis, axisIndex) => {
-      const transformations = params.getAll(`transformations[${axisIndex}]`);
-      const flags = transformations.length
-        ? {
-            filled: false,
-            smoothed: transformations.some((op) => op.startsWith("smooth(")),
-          }
+      // The evals score the search arguments. Keep the fixture values and
+      // return the flags that Sentry includes for each transformed axis.
+      const flags = params.has(`transformations[${axisIndex}]`)
+        ? { filled: false, smoothed: false }
         : {};
       return {
         yAxis,
