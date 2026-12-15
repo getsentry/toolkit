@@ -169,12 +169,13 @@ GitHub cannot fill a choice from `.craft.yml`, so
 workspaces in `.craft.yml` differ.
 
 `build.yml` builds the packages Craft releases, on `main` and on every release
-branch. Its `changes` job runs `scripts/build-scope.mjs`, which picks the
-packages the commit changes and every workspace package that depends on them,
-the same way `scripts/ci-projects.mjs` picks projects for pull requests. A
-push compares against the branch's previous head, and a new release branch
-against `main`. A file outside every package, other than under `docs/`, a
-manual run, or a force push builds everything.
+branch. Its `changes` job runs `getsentry/craft/affected-workspaces`, which
+picks the Craft workspaces whose changelog would list the commit and every
+workspace that depends on a package it changes. A push compares against the
+branch's previous head, and a new release branch against `main`. A file
+outside every package, such as under `docs/` or `.github/`, a manual run, or a
+force push builds everything. `scripts/build-scope.mjs` then splits the picked
+workspaces into the CLI and npm libraries.
 
 The CLI ships platform binaries, a Homebrew formula, the docs site, and
 `@sentry/mcp-server` along with its npm package, and sets its own artifact
