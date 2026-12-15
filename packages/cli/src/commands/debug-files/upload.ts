@@ -58,9 +58,10 @@ import {
   createUploadProgressReporter,
   logFoundDebugFiles,
 } from "../../lib/dif/upload-progress.js";
-import { appendDebugFile } from "../../lib/dif/wasm-sourcemap.js";
+import { debugFileUploads } from "../../lib/dif/wasm-sourcemap.js";
 import { choiceParser, parseText } from "../../lib/completion-target.js";
 import { ContextError } from "../../lib/errors.js";
+import { mapBounded } from "../../lib/fan-out.js";
 import {
   colorTag,
   mdKvTable,
@@ -69,6 +70,7 @@ import {
 import { CommandOutput } from "../../lib/formatters/output.js";
 import { getAuthToken } from "../../lib/db/auth.js";
 import { logger } from "../../lib/logger.js";
+import { CONCURRENCY_LIMIT } from "../../lib/scan/constants.js";
 import {
   type ResolvedTarget,
   resolveTargetSlugs,
@@ -328,9 +330,14 @@ async function buildDifList(
   options: { includeSources: boolean; il2cppMapping: boolean },
 ): Promise<DebugFileUpload[]> {
   const { includeSources, il2cppMapping } = options;
+  const uploads = await mapBounded(
+    prepared,
+    debugFileUploads,
+    CONCURRENCY_LIMIT,
+  );
   const difs: DebugFileUpload[] = [];
-  for (const file of prepared) {
-    appendDebugFile(difs, file);
+  for (const [index, file] of prepared.entries()) {
+    difs.push(...(uploads[index] ?? []));
 
     if (!(il2cppMapping || includeSources)) {
       continue;

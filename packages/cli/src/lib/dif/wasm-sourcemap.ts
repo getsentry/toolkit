@@ -8,7 +8,7 @@
  * through this module, so the pairing rule lives in one place.
  */
 
-import { existsSync, readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
 import type { DebugFileUpload } from "../api/debug-files.js";
 import { logger } from "../logger.js";
@@ -27,31 +27,31 @@ export function wasmSourceMapPath(modulePath: string): string {
 }
 
 /**
- * Append a prepared debug file to the upload list, followed by its source map
- * when it is a WebAssembly module.
+ * The uploads for a prepared debug file: the file itself, followed by its
+ * source map when it is a WebAssembly module that has one.
  *
  * Both `debug-files upload` and `sourcemap upload` build their lists with
  * this, so a module is sent the same way by either command.
  *
- * @param difs - Upload list to append to
  * @param file - A prepared debug file
+ * @returns The file's upload, then its source map's, if any
  */
-export function appendDebugFile(
-  difs: DebugFileUpload[],
+export async function debugFileUploads(
   file: PreparedDif,
-): void {
-  difs.push({
+): Promise<DebugFileUpload[]> {
+  const upload: DebugFileUpload = {
     name: basename(file.path),
     debugId: file.debugId,
     ...(file.codeId ? { codeId: file.codeId } : {}),
     ...(file.shaderGroup ? { shaderGroup: file.shaderGroup } : {}),
     content: file.content,
-  });
-  appendWasmSourceMap(difs, file);
+  };
+  const sourceMap = await readWasmSourceMap(file);
+  return sourceMap ? [upload, sourceMap] : [upload];
 }
 
 /**
- * Append the source map next to a WebAssembly module as a separate DIF
+ * Read the source map next to a WebAssembly module, as a separate DIF
  * carrying the module's debug id.
  *
  * Sentry detects the format from the JSON content and pairs the map with the
@@ -64,31 +64,39 @@ export function appendDebugFile(
  * the uploaded copy always carries the module's id (see {@link withDebugId});
  * the file on disk is not changed.
  *
- * @param difs - Upload list to append to
  * @param file - A prepared debug file; anything but a wasm module is ignored
+ * @returns The map's upload, or `undefined` when there is none to send
  */
-function appendWasmSourceMap(difs: DebugFileUpload[], file: PreparedDif): void {
+async function readWasmSourceMap(
+  file: PreparedDif,
+): Promise<DebugFileUpload | undefined> {
   if (!file.objects.some((object) => object.fileFormat === "wasm")) {
     return;
   }
   const mapPath = wasmSourceMapPath(file.path);
-  if (!existsSync(mapPath)) {
-    return;
-  }
   let content: Buffer<ArrayBuffer>;
   try {
-    content = readFileSync(mapPath);
+    content = await readFile(mapPath);
   } catch (err) {
-    log.warn(`Could not read WebAssembly source map ${mapPath}, skipping`, err);
+    const code = (err as NodeJS.ErrnoException).code;
+    // ENOTDIR: a module from a `.zip` has a path inside the archive file.
+    if (code === "ENOENT" || code === "ENOTDIR") {
+      log.debug(`No WebAssembly source map at ${mapPath}`);
+    } else {
+      log.warn(
+        `Could not read WebAssembly source map ${mapPath}, skipping`,
+        err,
+      );
+    }
     return;
   }
-  difs.push({
+  return {
     name: basename(mapPath),
     debugId: file.debugId,
     content: file.debugId
       ? withDebugId(content, file.debugId, mapPath)
       : content,
-  });
+  };
 }
 
 /**

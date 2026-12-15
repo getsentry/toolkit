@@ -28,7 +28,7 @@ import {
 } from "../api/debug-files.js";
 import { sentry } from "../app-identity.js";
 import { buildDifFilters, prepareDifs } from "../dif/scan.js";
-import { appendDebugFile, wasmSourceMapPath } from "../dif/wasm-sourcemap.js";
+import { debugFileUploads, wasmSourceMapPath } from "../dif/wasm-sourcemap.js";
 import { mapBounded } from "../fan-out.js";
 import { isRegularFile, replaceFileContents } from "../fs-utils.js";
 import { logger } from "../logger.js";
@@ -222,10 +222,9 @@ export async function prepareWasmUploads(
     buildDifFilters({ types: ["wasm"] }),
     { scanZips: false },
   );
-  const difs: DebugFileUpload[] = [];
-  for (const file of prepared) {
-    appendDebugFile(difs, file);
-  }
+  const difs = (
+    await mapBounded(prepared, debugFileUploads, CONCURRENCY_LIMIT)
+  ).flat();
   return { difs, prepared: new Set(prepared.map((file) => file.path)) };
 }
 
