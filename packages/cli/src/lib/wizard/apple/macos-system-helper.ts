@@ -159,7 +159,8 @@ export class MacOSSystemHelpers {
 
   /**
    * Name of an available iPhone simulator on the newest iOS runtime, from
-   * `xcrun simctl`, or undefined when there is none or `xcrun` fails.
+   * `xcrun simctl`, or undefined when there is none or `xcrun` fails. The
+   * first `simctl` call starts CoreSimulator, which can take a while.
    */
   static findAvailableIPhoneSimulatorName(): string | undefined {
     try {
@@ -169,7 +170,7 @@ export class MacOSSystemHelpers {
         {
           encoding: "utf8",
           stdio: ["ignore", "pipe", "ignore"],
-          timeout: 30_000,
+          timeout: 60_000,
         },
       );
       return newestIPhoneSimulatorName(output);
