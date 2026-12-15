@@ -127,7 +127,8 @@ jobs:
     needs: macos-changes
     if: needs.macos-changes.outputs.ios == 'true'
     runs-on: macos-26
-    timeout-minutes: 35
+    # The first green run took 4 minutes, 100 s of it resolving sentry-cocoa.
+    timeout-minutes: 15
     env:
       SENTRY_CLIENT_ID: test-client-id
       SENTRY_CLI_NO_TELEMETRY: "1"
