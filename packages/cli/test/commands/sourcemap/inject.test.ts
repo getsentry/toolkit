@@ -15,7 +15,8 @@ import { useEnvSandbox, useTestConfigDir } from "../../helpers.js";
 import type { Writer } from "../../../src/types/index.js";
 
 type InjectFuncArgs = {
-  ext?: string;
+  ext?: string[];
+  json?: boolean;
   "dry-run"?: boolean;
   "allow-empty"?: boolean;
 };
@@ -131,5 +132,68 @@ describe("sourcemap inject --ignore-file", () => {
     expect(await readFile(join(dir, "keep.js"), "utf8")).toMatch(debugIdLine);
     expect(await readFile(join(dir, "a.js"), "utf8")).not.toMatch(debugIdLine);
     expect(await readFile(join(dir, "b.js"), "utf8")).not.toMatch(debugIdLine);
+  });
+});
+
+describe("sourcemap inject — Hermes bytecode without a debug ID", () => {
+  useTestConfigDir("sentry-inject-hermes-");
+
+  let dir: string;
+  let bundle: string;
+  let func: CmdFunc;
+  // The Hermes magic bytes, then the bytecode version.
+  const bytecode = Buffer.from("c61fbc03c103191f60000000", "hex");
+  const map = '{"version":3,"sources":["a.js"],"names":[],"mappings":"AAAA"}';
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "sentry-inject-hermes-"));
+    bundle = join(dir, "index.android.bundle");
+    await writeFile(bundle, bytecode);
+    await writeFile(`${bundle}.map`, map);
+    func = (await injectCommand.loader()) as unknown as CmdFunc;
+  });
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  test.each([
+    { name: "inject", dryRun: false },
+    { name: "inject --dry-run", dryRun: true },
+  ])("$name reports the bundle as skipped", async ({ dryRun }) => {
+    const ctx = makeContext();
+    await func.call(ctx, { ext: ["bundle"], "dry-run": dryRun }, dir);
+
+    const out = ctx.stdout.write.mock.calls.join("");
+    expect(out).toMatch(/Files modified\W+0/);
+    expect(out).toMatch(/Files skipped\W+1/);
+    expect(out).toContain(
+      `${bundle} → skipped: Hermes bytecode without a debug ID`,
+    );
+    expect(ctx.stderr.write.mock.calls.join("")).toContain(
+      "The CLI can't add a debug ID to Hermes bytecode. Configure the " +
+        "Sentry React Native Metro plugin to add one before Hermes compiles " +
+        "the bundle.",
+    );
+    expect(await readFile(bundle)).toEqual(bytecode);
+    expect(await readFile(`${bundle}.map`, "utf8")).toBe(map);
+  });
+
+  test("--json gives the skip reason", async () => {
+    const ctx = makeContext();
+    await func.call(ctx, { ext: ["bundle"], json: true }, dir);
+
+    expect(JSON.parse(ctx.stdout.write.mock.calls.join(""))).toMatchObject({
+      modified: 0,
+      skipped: 1,
+      files: [
+        {
+          jsPath: bundle,
+          injected: false,
+          debugId: "",
+          skipReason: "hermes_bytecode",
+        },
+      ],
+    });
   });
 });

@@ -1617,6 +1617,7 @@ describe("isServerRunning", () => {
             code: "ECONNREFUSED",
           }),
         ],
+        // oxlint-disable-next-line unicorn/error-message -- Node gives this AggregateError an empty message
         "",
       ),
       { code: "ECONNREFUSED" },

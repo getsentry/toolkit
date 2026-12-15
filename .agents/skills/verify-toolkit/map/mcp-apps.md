@@ -13,6 +13,7 @@ the host theme, and calls the tool again through the host. The goals are in
 - `view-listing` A session that cannot call `render_sentry_chart` lists no resources and no resources capability. Proof: `test` with `pnpm --filter @sentry/mcp-core exec vitest run src/server.ui-resources.test.ts`.
 - `view-renders` Mounted through the ext-apps AppBridge, which also checks the view's hand-written MCP Apps bridge against the reference host, the view draws the series, shows a tooltip on hover, and hides its empty state. Proof: `drive`.
 - `view-theme` The view follows the host's light or dark theme. Proof: `drive`.
+- `annotations` The view draws a numbered dashed line for each annotation in the result, such as a release, and lists them in the same order, numbered the same way, under the chart. Proof: `drive`.
 - `range-roundtrip` The range picker calls `render_sentry_chart` through the host with the new period and redraws without remounting. Proof: `drive`.
 - `model-context` After a range change, the view sends `ui/update-model-context` with a text summary of the new range and the chart, plus the tool arguments that reproduce it. Proof: `drive`.
 - `fullscreen` In a host that offers fullscreen, the view's Fullscreen button asks for it with `ui/request-display-mode`, the chart grows to fill the host's size, and Exit fullscreen returns it to its inline height. Proof: `drive`.
@@ -39,7 +40,7 @@ Preconditions:
 - Launch from `../SKILL.md` has run on this checkout, and `$VERIFY_RUN` is set.
 - A Chromium build for playwright-core is installed. If the script cannot launch it, run `pnpm --filter @sentry/mcp-core exec playwright-core install chromium-headless-shell`.
 
-- **Every `drive` claim: act as the host.** Run `node .agents/skills/verify-toolkit/scripts/mcp-apps-host.mjs --out "$VERIFY_RUN/mcp-apps"`. It starts the mock server, calls the tool, reads the view, and mounts it in headless Chromium inside a host page that uses `AppBridge`. Every line it prints, also in `checks.txt`, is `PASS`. Its grouped call is `p95(span.duration)` by `release` over 7 days at 1h, and its issue call is `render_issue_chart` for `PERF-N1-001`. The screenshots `chart-light.png`, `chart-dark.png`, `chart-range-7d.png`, `chart-fullscreen.png`, `chart-issue.png`, and `chart-grouped-dark.png` show each state. `host-log.json` holds the view's `tools/call`, `ui/update-model-context`, `ui/request-display-mode`, and `ui/open-link` requests to the host.
+- **Every `drive` claim: act as the host.** Run `node .agents/skills/verify-toolkit/scripts/mcp-apps-host.mjs --out "$VERIFY_RUN/mcp-apps"`. It starts the mock server, calls the tool, reads the view, and mounts it in headless Chromium inside a host page that uses `AppBridge`. Every line it prints, also in `checks.txt`, is `PASS`. Its grouped call is `p95(span.duration)` by `release` over 7 days at 1h, and its issue call is `render_issue_chart` for `PERF-N1-001`. The screenshots `chart-light.png`, `chart-dark.png`, `chart-annotations.png`, `chart-range-7d.png`, `chart-fullscreen.png`, `chart-issue.png`, and `chart-grouped-dark.png` show each state. `host-log.json` holds the view's `tools/call`, `ui/update-model-context`, `ui/request-display-mode`, and `ui/open-link` requests to the host.
 
 ## Gotchas
 
