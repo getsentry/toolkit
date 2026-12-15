@@ -1434,6 +1434,22 @@ describe("buildBodyFromInput", () => {
       buildBodyFromInput("/nonexistent/path/file.json", mockStdin),
     ).rejects.toBeInstanceOf(ValidationError);
   });
+
+  test("suggests --data when the value is inline JSON", async () => {
+    const mockStdin = createMockStdin("");
+
+    await expect(
+      buildBodyFromInput('{"status":"ignored"}', mockStdin),
+    ).rejects.toThrow("Use --data/-d to send inline JSON");
+  });
+
+  test("does not suggest --data for a missing file path", async () => {
+    const mockStdin = createMockStdin("");
+
+    await expect(
+      buildBodyFromInput("/nonexistent/path/file.json", mockStdin),
+    ).rejects.toThrow(/^File not found: \/nonexistent\/path\/file\.json$/);
+  });
 });
 
 // --data/-d and JSON auto-detection (CLI-AF)

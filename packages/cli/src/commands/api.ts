@@ -1009,7 +1009,16 @@ export async function buildBodyFromInput(
       () => false,
     );
     if (!exists) {
-      throw new ValidationError(`File not found: ${inputPath}`, "input");
+      // Agents often pass inline JSON to --input instead of --data (CLI-1JY).
+      const firstChar = inputPath.trimStart()[0];
+      const looksLikeJson = firstChar === "{" || firstChar === "[";
+      throw new ValidationError(
+        looksLikeJson
+          ? `File not found: ${inputPath}\n\n` +
+              "--input expects a file path. Use --data/-d to send inline JSON."
+          : `File not found: ${inputPath}`,
+        "input",
+      );
     }
     content = await readFile(inputPath, "utf-8");
   }
