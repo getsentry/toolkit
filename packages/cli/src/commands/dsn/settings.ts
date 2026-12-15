@@ -1,21 +1,29 @@
 /**
  * The settings `dsn edit` changes, given as flags or in its `--settings`
- * file.
+ * file, through the answers helpers `sentry wizard` uses for `--answers`
+ * (`lib/answers-file.ts`).
  *
- * {@link DSN_SETTINGS} lists every setting once, by id. From it:
+ * {@link VALUE_SETTINGS} and {@link LOADER_SETTINGS} list every setting
+ * once, by id. From them:
  *
  * - Each setting gets a flag named after its id. A value setting takes the
- *   value (`--status disabled`); a yes/no setting is a boolean flag, where
- *   `--loader-replay` turns it on and `--no-loader-replay` turns it off.
+ *   value (`--status disabled`); a Loader Script setting is a yes/no flag,
+ *   where `--loader-replay` turns it on and `--no-loader-replay` turns it
+ *   off.
  * - `--settings <file>` (`-` reads stdin) sets any of them: a JSON object
  *   keyed by setting id, whose values are what the flags take, such as
  *   `{"status": "disabled", "rate-limit": "1000/3600", "loader-replay": true}`.
  *
- * A flag wins over the file, as with the wizard's `--answers`.
+ * A flag wins over the file.
  */
 
-import { readFile } from "node:fs/promises";
-import { text } from "node:stream/consumers";
+import {
+  type AnswerSpec,
+  type AnswersFileOptions,
+  answersFromFlags,
+  readAnswersFile,
+  yesNoFlags,
+} from "../../lib/answers-file.js";
 import type { ProjectDsnUpdate } from "../../lib/api/projects.js";
 import {
   choiceParser,
@@ -109,12 +117,8 @@ const parseName = textParser((value: string): string => {
   return name;
 });
 
-/**
- * Every `dsn edit` setting, in the order `--help` lists them. A value
- * setting has a `parse`; a yes/no setting turns a Loader Script option on
- * or off.
- */
-const DSN_SETTINGS = {
+/** The settings that take a value, in the order `--help` lists them. */
+const VALUE_SETTINGS = {
   name: {
     parse: parseName,
     placeholder: "name",
@@ -137,6 +141,10 @@ const DSN_SETTINGS = {
     brief:
       "JavaScript SDK version the Loader Script serves, such as latest or 10.x",
   },
+} as const;
+
+/** The Loader Script options, each turned on or off, and what it sets. */
+const LOADER_SETTINGS = {
   "loader-performance": {
     option: "hasPerformance",
     brief: "Loader Script: tracing (performance monitoring)",
@@ -159,72 +167,53 @@ const DSN_SETTINGS = {
   },
 } as const;
 
-type SettingId = keyof typeof DSN_SETTINGS;
+type ValueSetting = keyof typeof VALUE_SETTINGS;
+type LoaderSetting = keyof typeof LOADER_SETTINGS;
 
-/** The settings that take a value, and the type each parses to. */
-type ValueSettings = {
-  readonly [
-    Id in SettingId as (typeof DSN_SETTINGS)[Id] extends {
-      readonly parse: unknown;
-    }
-      ? Id
-      : never
-  ]: (typeof DSN_SETTINGS)[Id] extends {
-    readonly parse: (value: string) => infer T;
-  }
-    ? T
-    : never;
-};
-
-/** The yes/no settings. */
-type LoaderSetting = Exclude<SettingId, keyof ValueSettings>;
+const VALUE_IDS = Object.keys(VALUE_SETTINGS) as ValueSetting[];
+const LOADER_IDS = Object.keys(LOADER_SETTINGS) as LoaderSetting[];
 
 /** Settings to change; an omitted one stays as it is. */
-export type DsnSettings = Partial<ValueSettings> &
-  Partial<Record<LoaderSetting, boolean>>;
+export type DsnSettings = {
+  readonly [Id in ValueSetting]?: ReturnType<
+    (typeof VALUE_SETTINGS)[Id]["parse"]
+  >;
+} & Partial<Record<LoaderSetting, boolean>>;
 
-/** Ids of every setting, for messages. */
-const SETTING_IDS = Object.keys(DSN_SETTINGS) as SettingId[];
-
-function isValueSetting(id: SettingId): id is keyof ValueSettings {
-  return "parse" in DSN_SETTINGS[id];
-}
+/** A value setting's flag, which takes the text its `parse` reads. */
+type ValueFlag<Id extends ValueSetting> = {
+  readonly kind: "parsed";
+  readonly parse: (typeof VALUE_SETTINGS)[Id]["parse"];
+  readonly placeholder: string;
+  readonly optional: true;
+  readonly brief: string;
+};
 
 /** One flag per setting, named after its id. */
-export const DSN_SETTING_FLAGS = Object.fromEntries(
-  SETTING_IDS.map((id) => {
-    const spec = DSN_SETTINGS[id];
-    return [
+export const DSN_SETTING_FLAGS = {
+  ...(Object.fromEntries(
+    VALUE_IDS.map((id) => [
       id,
-      "parse" in spec
-        ? {
-            kind: "parsed",
-            parse: spec.parse,
-            placeholder: spec.placeholder,
-            optional: true,
-            brief: spec.brief,
-          }
-        : { kind: "boolean", optional: true, brief: spec.brief },
-    ];
-  }),
-) as {
-  readonly [Id in keyof ValueSettings]: {
-    readonly kind: "parsed";
-    readonly parse: (value: string) => ValueSettings[Id];
-    readonly placeholder: string;
-    readonly optional: true;
-    readonly brief: string;
-  };
-} & Readonly<
-  Record<
-    LoaderSetting,
-    {
-      readonly kind: "boolean";
-      readonly optional: true;
-      readonly brief: string;
-    }
-  >
->;
+      { kind: "parsed", optional: true, ...VALUE_SETTINGS[id] },
+    ]),
+  ) as { readonly [Id in ValueSetting]: ValueFlag<Id> }),
+  ...yesNoFlags(LOADER_IDS, (id) => LOADER_SETTINGS[id].brief),
+};
+
+/** What the `--settings` file may hold: text for a value, or true/false. */
+const SETTING_SPECS: Record<string, AnswerSpec> = Object.fromEntries([
+  ...VALUE_IDS.map((id) => [id, { answer: "text" }] as const),
+  ...LOADER_IDS.map((id) => [id, { answer: "boolean" }] as const),
+]);
+
+/** How `dsn edit` names its `--settings` file and setting ids. */
+const SETTINGS_FILE: AnswersFileOptions = {
+  flag: "settings",
+  keyNoun: 'setting, such as {"status": "disabled"}',
+  unknownKey: (id) =>
+    `Unknown setting '${id}' in the --settings file. Settings: ${[...VALUE_IDS, ...LOADER_IDS].join(", ")}.`,
+  answerTo: (id) => `The --settings file's "${id}"`,
+};
 
 /** The `--settings` flag. */
 export const SETTINGS_FILE_FLAG = {
@@ -237,87 +226,37 @@ export const SETTINGS_FILE_FLAG = {
 } as const;
 
 /** The settings among `flags`, leaving out the flags that are unset. */
-export function settingsFromFlags(
-  flags: Readonly<Record<string, unknown>>,
-): DsnSettings {
-  return Object.fromEntries(
-    SETTING_IDS.flatMap((id) =>
-      flags[id] === undefined ? [] : [[id, flags[id]]],
-    ),
+export function settingsFromFlags(flags: DsnSettings): DsnSettings {
+  return answersFromFlags<ValueSetting | LoaderSetting>(
+    [...VALUE_IDS, ...LOADER_IDS],
+    flags,
   ) as DsnSettings;
 }
 
 /**
- * Parse a `--settings` file: a JSON object keyed by setting id.
+ * The settings in the `--settings` file at `path`, or on stdin for `-`,
+ * each value read as its flag reads it.
  *
- * @throws {ValidationError} For text that isn't a JSON object, an unknown
- *   setting, or a value the setting's flag would not take
- */
-export function parseDsnSettings(content: string): DsnSettings {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(content);
-  } catch (error) {
-    throw new ValidationError(
-      `The --settings file is not valid JSON: ${(error as Error).message}`,
-      "settings",
-    );
-  }
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    throw new ValidationError(
-      'The --settings file must hold a JSON object keyed by setting, such as {"status": "disabled"}.',
-      "settings",
-    );
-  }
-  const settings: Record<string, unknown> = {};
-  for (const [id, value] of Object.entries(parsed)) {
-    if (!(id in DSN_SETTINGS)) {
-      throw new ValidationError(
-        `Unknown setting '${id}' in the --settings file. Settings: ${SETTING_IDS.join(", ")}.`,
-        "settings",
-      );
-    }
-    const settingId = id as SettingId;
-    if (isValueSetting(settingId)) {
-      if (typeof value !== "string") {
-        throw new ValidationError(
-          `The --settings file's '${id}' must be a string, as --${id} takes it.`,
-          "settings",
-        );
-      }
-      settings[id] = DSN_SETTINGS[settingId].parse(value);
-    } else {
-      if (typeof value !== "boolean") {
-        throw new ValidationError(
-          `The --settings file's '${id}' must be true or false.`,
-          "settings",
-        );
-      }
-      settings[id] = value;
-    }
-  }
-  return settings;
-}
-
-/**
- * The settings in the `--settings` file at `path`, or on stdin for `-`.
- *
- * @throws {ValidationError} When the file can't be read or parsed
+ * @throws {ValidationError} When the file can't be read, isn't a JSON
+ *   object of known settings, or has a value the setting's flag rejects
  */
 export async function readDsnSettingsFile(
   path: string,
   stdin: NodeJS.ReadStream,
 ): Promise<DsnSettings> {
-  let content: string;
-  try {
-    content = path === "-" ? await text(stdin) : await readFile(path, "utf-8");
-  } catch (error) {
-    throw new ValidationError(
-      `Could not read the --settings file ${path}: ${(error as Error).message}`,
-      "settings",
-    );
-  }
-  return parseDsnSettings(content);
+  const answers = await readAnswersFile(
+    path,
+    stdin,
+    SETTING_SPECS,
+    SETTINGS_FILE,
+  );
+  return Object.fromEntries(
+    Object.entries(answers).map(([id, value]) =>
+      Object.hasOwn(VALUE_SETTINGS, id)
+        ? [id, VALUE_SETTINGS[id as ValueSetting].parse(value as string)]
+        : [id, value],
+    ),
+  ) as DsnSettings;
 }
 
 /**
@@ -328,13 +267,11 @@ export async function readDsnSettingsFile(
 export function toDsnUpdate(settings: DsnSettings): ProjectDsnUpdate {
   // Sentry merges these into the key's current Loader Script options
   const loader = Object.fromEntries(
-    SETTING_IDS.flatMap((id) => {
-      const spec = DSN_SETTINGS[id];
-      const value = settings[id as LoaderSetting];
-      return "option" in spec && value !== undefined
-        ? [[spec.option, value]]
-        : [];
-    }),
+    LOADER_IDS.flatMap((id) =>
+      settings[id] === undefined
+        ? []
+        : [[LOADER_SETTINGS[id].option, settings[id]]],
+    ),
   );
   const rateLimit = settings["rate-limit"];
   const status = settings.status;

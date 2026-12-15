@@ -22,6 +22,11 @@
 
 import { stripVTControlCharacters } from "node:util";
 import chalk from "chalk";
+import {
+  type AnswersFileOptions,
+  isPrimitive,
+  parseAnswers,
+} from "../../answers-file.js";
 import { sentry } from "../../app-identity.js";
 import { ValidationError } from "../../errors.js";
 import { WIZARD_QUESTIONS } from "../../../generated/wizard-questions.js";
@@ -239,11 +244,6 @@ export function howToAnswer(id: string): string {
     : `answer "${id}" in an --answers file`;
 }
 
-/** Whether `value` can be written in JSON as it is: an option value or answer. */
-function isPrimitive(value: unknown): value is string | number | boolean {
-  return ["string", "number", "boolean"].includes(typeof value);
-}
-
 /** An option of a select or multiselect prompt. */
 type PromptOption = { value: unknown; label?: string };
 
@@ -387,6 +387,15 @@ export function givenAnswer(
   return { value: returned, line };
 }
 
+/** How `sentry wizard` names its `--answers` file and question ids. */
+export const WIZARD_ANSWERS_FILE: AnswersFileOptions = {
+  flag: "answers",
+  keyNoun: "question id",
+  unknownKey: (id) =>
+    `The --answers file answers "${id}", which no wizard asks. The wizard docs list the question ids, and ${sentry`wizard --help`} the yes/no ones.`,
+  answerTo: (id) => `The answer to "${id}"`,
+};
+
 /**
  * Check the answers of an `--answers` file against the questions the
  * wizards ask, before a flow starts and changes anything. An option's value
@@ -398,60 +407,5 @@ export function givenAnswer(
  *   wizard asks, or an answer of the wrong type for its question
  */
 export function parseWizardAnswers(text: string): WizardAnswers {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text);
-  } catch (error) {
-    throw new ValidationError(
-      `The --answers file is not valid JSON: ${(error as Error).message}`,
-      "answers",
-    );
-  }
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    throw new ValidationError(
-      "The --answers file must hold a JSON object keyed by question id.",
-      "answers",
-    );
-  }
-  for (const [id, value] of Object.entries(parsed)) {
-    // Names the file's JSON Schema, for editors.
-    if (id === "$schema") {
-      continue;
-    }
-    const question = questionOf(id);
-    if (!question) {
-      throw new ValidationError(
-        `The --answers file answers "${id}", which no wizard asks. The wizard docs list the question ids, and ${sentry`wizard --help`} the yes/no ones.`,
-        "answers",
-      );
-    }
-    const { answer, values } = question;
-    const fits = (pick: unknown) =>
-      values === undefined
-        ? isPrimitive(pick)
-        : isPrimitive(pick) && values.includes(pick);
-    const ok =
-      answer === "boolean"
-        ? typeof value === "boolean"
-        : answer === "text"
-          ? typeof value === "string"
-          : answer === "choices"
-            ? Array.isArray(value) && value.every(fits)
-            : fits(value);
-    if (!ok) {
-      const expected =
-        answer === "boolean"
-          ? "true or false"
-          : answer === "text"
-            ? "text"
-            : values
-              ? `${answer === "choices" ? "a list of" : "one of"}: ${values.map((v) => JSON.stringify(v)).join(", ")}`
-              : answer === "choices"
-                ? "a list of options"
-                : "an option";
-      throw badAnswer(id, `must be ${expected}`);
-    }
-  }
-  const { $schema: _schema, ...answered } = parsed as Record<string, unknown>;
-  return answered;
+  return parseAnswers(text, WIZARD_QUESTIONS, WIZARD_ANSWERS_FILE);
 }
