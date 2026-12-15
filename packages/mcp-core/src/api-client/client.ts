@@ -287,6 +287,7 @@ import type {
   User,
   UserReportList,
 } from "./types";
+import type { TraceItemEndpointDataset } from "../tools/catalog/update-attribute";
 
 // TODO: this is shared - so ideally, for safety, it uses @sentry/core, but currently
 // logger isnt exposed (or rather, it is, but its not the right logger)
@@ -3288,7 +3289,7 @@ export class SentryApiService {
     params: {
       organizationSlug: string;
       attributeKey: string;
-      datasets: [TraceItemType, ...TraceItemType[]];
+      datasets: [TraceItemEndpointDataset, ...TraceItemEndpointDataset[]];
       // Sentry only stores context for these types.
       attributeType: Exclude<TraceItemAttributeType, "array">;
       project: string;
@@ -3322,7 +3323,7 @@ export class SentryApiService {
     // Always `datasets`, even for one, so Sentry always answers with a list.
     // Sentry keeps the stored value of any optional field left out.
     const updateData: {
-      datasets: TraceItemType[];
+      datasets: TraceItemEndpointDataset[];
       attributeType: string;
       brief?: string;
       additionalContext?: string | null;
