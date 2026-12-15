@@ -17,11 +17,11 @@ describe("update_attribute", () => {
           organizationSlug: "sentry-mcp-evals",
           regionUrl: null,
           projectSlug: "cloudflare-mcp",
-          dataset: "spans",
+          datasets: ["spans"],
           attributeKey: "checkout.payment_processor",
           attributeType: "string",
-          attributeSource: "sentry",
           brief: "The payment processor that handled the checkout.",
+          delete: false,
         },
         getServerContext(),
       )

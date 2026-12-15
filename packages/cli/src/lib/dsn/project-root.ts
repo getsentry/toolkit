@@ -68,7 +68,7 @@ const VCS_MARKERS = [
 ] as const;
 
 /** CI/CD markers - definitive repo root */
-const CI_MARKERS = [
+export const CI_MARKERS = [
   ".github",
   ".gitlab-ci.yml",
   ".circleci",

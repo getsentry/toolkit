@@ -46,6 +46,7 @@ import {
   MalformedAuthTokenError,
   OutputError,
   PORT_HELD_BY_DAEMON_FIELD,
+  HANDOFF_CODE_FIELD,
   HANDOFF_SIGN_IN_FIELD,
   PORT_IN_USE_FIELD,
   ResolutionError,
@@ -456,6 +457,17 @@ describe("classifySilenced", () => {
         new ValidationError(
           "Sentry handoff sign-in failed.",
           HANDOFF_SIGN_IN_FIELD,
+        ),
+      ),
+    ).toBe("user_validation");
+  });
+
+  test("silences a malformed handoff code (CLI-66E)", () => {
+    expect(
+      classifySilenced(
+        new ValidationError(
+          "Sentry agent handoff failed. The handoff code is malformed.",
+          HANDOFF_CODE_FIELD,
         ),
       ),
     ).toBe("user_validation");

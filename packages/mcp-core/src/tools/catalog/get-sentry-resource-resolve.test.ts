@@ -415,6 +415,18 @@ describe("resolveResourceParams", () => {
       });
     });
 
+    it("parses alert URL", () => {
+      expect(
+        resolveResourceParams({
+          url: "https://my-org.sentry.io/monitors/alerts/852660/",
+        }),
+      ).toEqual<ResolvedResourceParams>({
+        type: "alert",
+        organizationSlug: "my-org",
+        alertRuleId: "852660",
+      });
+    });
+
     it("parses release URL", () => {
       expect(
         resolveResourceParams({
