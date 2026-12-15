@@ -27,10 +27,7 @@
     "trace": {
       "type": "trace",
       "trace_id": "aaaabbbbccccddddeeeeffff00001111",
-      "span_id": "feedbacksubmit01",
-      "data": {
-        "mcp.session.id": "session-abc-123"
-      }
+      "span_id": "feedbac000000001"
     }
   },
   "sdk": null,
@@ -42,8 +39,7 @@
   },
   "tags": [
     { "key": "level", "value": "info" },
-    { "key": "feedback.tool", "value": "search_issues" },
-    { "key": "mcp.session.id", "value": "session-abc-123" }
+    { "key": "feedback.tool", "value": "search_issues" }
   ],
   "platform": "javascript",
   "dateReceived": "2025-04-12T10:30:00.412000Z",

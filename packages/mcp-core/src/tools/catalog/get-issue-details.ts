@@ -220,7 +220,6 @@ export const getIssueDetailsOutputSchema = z.object({
       }),
     )
     .nullable(),
-  // omitted unless the event is agent feedback that names a tool
   agentFeedbackToolCalls: agentFeedbackToolCallsSchema.optional(),
   suggestedActions: z.array(suggestedToolActionSchema),
   sideQuests: sideQuestsSchema,
@@ -535,22 +534,26 @@ function buildIssueSuggestedActions({
   const candidates: Array<SuggestedToolAction | null> = [];
   const metricAlertContext = getMetricAlertContext(event);
 
-  // span attributes hold the call's arguments and result, which the report is about
-  const toolCall =
-    agentFeedbackToolCalls?.calls.find((call) => call.reported) ??
-    agentFeedbackToolCalls?.calls.find((call) => call.failed);
-  if (toolCall) {
+  const reportedCall = agentFeedbackToolCalls?.calls.find(
+    (call) => call.reported,
+  );
+  if (agentFeedbackToolCalls && reportedCall) {
     candidates.push(
       buildSuggestedToolAction({
         toolName: "get_span_details",
         arguments: {
           organizationSlug,
-          traceId: toolCall.traceId,
-          spanId: toolCall.spanId,
+          traceId: reportedCall.traceId,
+          spanId: reportedCall.spanId,
+          toolCall: {
+            projectSlug: issue.project.slug,
+            timestamp: reportedCall.timestamp,
+            ...(agentFeedbackToolCalls.routingHint && {
+              routingHint: agentFeedbackToolCalls.routingHint,
+            }),
+          },
         },
-        reason: toolCall.reported
-          ? `Read the arguments and result of the ${toolCall.toolName ?? "tool"} call this feedback reports.`
-          : `Read the arguments and result of the failed ${toolCall.toolName ?? "tool"} call before this feedback.`,
+        reason: `Read the recorded arguments and result of the ${agentFeedbackToolCalls.reportedTool} call this feedback reports.`,
         ...session,
       }),
     );

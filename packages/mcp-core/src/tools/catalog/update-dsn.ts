@@ -100,7 +100,7 @@ export default defineTool({
       .optional(),
     loaderHasFeedback: z
       .boolean()
-      .describe("Loader Script: enable the Feedback widget.")
+      .describe("Loader Script: enable User Feedback.")
       .optional(),
     loaderHasLogsAndMetrics: z
       .boolean()

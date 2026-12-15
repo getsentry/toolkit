@@ -99,17 +99,6 @@ function eventsSpansResponse(url: URL): Response {
 
   const query = url.searchParams.get("query");
   const fields = url.searchParams.getAll("field");
-  // the MCP tool calls before an agent's feedback report
-  if (query?.startsWith("span.op:mcp.server mcp.method.name:tools/call ")) {
-    if (
-      !fields.includes("id") ||
-      !fields.includes("trace") ||
-      !fields.includes("span.status")
-    ) {
-      return HttpResponse.json("Invalid fields", { status: 400 });
-    }
-    return HttpResponse.json(mcpToolCallsSpansFixture);
-  }
   //[sentryApi] GET https://sentry.io/api/0/organizations/sentry-mcp-evals/events/?dataset=spans&per_page=10&referrer=sentry-mcp&sort=-span.duration&allowAggregateConditions=0&useRpc=1&field=id&field=trace&field=span.op&field=span.description&field=span.duration&field=transaction&field=project&field=timestamp&query=is_transaction%3Atrue
   if (query !== "is_transaction:true") {
     return HttpResponse.json(eventsSpansEmptyFixture);

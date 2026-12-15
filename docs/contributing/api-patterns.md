@@ -28,6 +28,16 @@ pagination behavior, feature-gate handling, and test fixtures.
 notes endpoints and can differ from the activity `id`. For comment creation
 responses, use `commentId ?? id`. Both `source` and `commentId` may be absent or null.
 
+### Agent feedback tool calls
+
+For agent feedback with a `feedback.tool` tag, `get_issue_details` searches
+the issue's project for calls to that tool in the preceding ten minutes.
+It matches by MCP session, user ID, email, or a real trace ID, in that order.
+The suggested `get_span_details` call carries the project, span timestamp,
+and any routing hint from the search. It reads the recorded arguments and
+result from the project trace item endpoint. The organization trace waterfall
+omits these attributes by default.
+
 ### Client Creation
 
 ```typescript

@@ -291,7 +291,7 @@ export function createCspEvent(
 
 /**
  * Create a FeedbackIssue with optional overrides.
- * Represents a feedback submission from the Feedback widget.
+ * Represents a user feedback submission from the User Feedback Widget.
  *
  * @param overrides - Partial issue properties to override
  * @returns A complete FeedbackIssue object
@@ -315,7 +315,7 @@ export function createFeedbackIssue(
 
 /**
  * Create a feedback event an MCP agent sent about a tool, with optional overrides.
- * It names the tool in the `feedback.tool` tag and carries the MCP session ID.
+ * It names the tool in the `feedback.tool` tag.
  *
  * @param overrides - Partial event properties to override
  * @returns A complete GenericEvent object

@@ -1768,6 +1768,15 @@ export const TraceMetaSchema = z
     span_count_map: meta.span_count_map ?? meta.spansCountMap ?? {},
   }));
 
+const spanAttributeValue = z.union([z.string(), z.number(), z.boolean()]);
+export const SpanAttributesSchema = z.array(
+  z.object({
+    name: z.string(),
+    rawName: z.string().optional(),
+    value: z.union([spanAttributeValue, z.array(spanAttributeValue)]),
+  }),
+);
+
 /**
  * Schema for individual spans within a trace.
  *

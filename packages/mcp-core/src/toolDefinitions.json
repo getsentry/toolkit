@@ -9451,24 +9451,27 @@
               },
               "required": ["key", "value"],
               "additionalProperties": false,
-              "description": "What the calls were matched on: the MCP session, else the user, else the trace."
+              "description": "What the calls were matched on."
+            },
+            "routingHint": {
+              "type": "string"
             },
             "calls": {
               "type": "array",
               "items": {
                 "type": "object",
                 "properties": {
-                  "toolName": {
-                    "type": ["string", "null"]
-                  },
                   "status": {
                     "type": ["string", "null"]
                   },
                   "durationMs": {
                     "type": ["number", "null"]
                   },
+                  "timestamp": {
+                    "type": "string"
+                  },
                   "secondsBeforeReport": {
-                    "type": ["number", "null"]
+                    "type": "number"
                   },
                   "traceId": {
                     "type": "string"
@@ -9481,13 +9484,13 @@
                   },
                   "reported": {
                     "type": "boolean",
-                    "description": "The call the report is about: the first failed call of the reported tool, else its latest call."
+                    "description": "The call the report is about: the first failed call, else the latest one."
                   }
                 },
                 "required": [
-                  "toolName",
                   "status",
                   "durationMs",
+                  "timestamp",
                   "secondsBeforeReport",
                   "traceId",
                   "spanId",
@@ -9500,7 +9503,7 @@
           },
           "required": ["reportedTool", "scope", "calls"],
           "additionalProperties": false,
-          "description": "MCP tool calls in the 10 minutes before an agent's feedback report, newest first, up to 25. Pass a call's traceId and spanId to get_span_details for its arguments and result."
+          "description": "Calls to the reported tool in the 10 minutes before an agent's feedback report, newest first, up to 25."
         },
         "suggestedActions": {
           "type": "array",
@@ -12679,6 +12682,25 @@
           "type": "string",
           "minLength": 1,
           "description": "A span ID in the trace."
+        },
+        "toolCall": {
+          "description": "Use the toolCall from get_issue_details to fetch only the recorded MCP arguments and result.",
+          "type": "object",
+          "properties": {
+            "projectSlug": {
+              "type": "string",
+              "description": "The project slug. In `org/project` notation, the part after the slash."
+            },
+            "timestamp": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+            },
+            "routingHint": {
+              "type": "string"
+            }
+          },
+          "required": ["projectSlug", "timestamp"]
         },
         "fresh": {
           "description": "Bypass cached reads.",
@@ -15932,7 +15954,7 @@
   {
     "name": "search_issues",
     "title": "Search Issues",
-    "description": "Search Sentry issues (grouped errors, crashes, and feedback) and list them with status, occurrences, users impacted, assignee, and first and last seen. The query uses Sentry issue search syntax (https://docs.sentry.io/concepts/search/), with no OR or parentheses, and runs as written; a rejected search suggests a fix. For individual events, counts, or aggregates, use search_errors, search_logs, or search_traces.",
+    "description": "Search Sentry issues (grouped errors, crashes, and user feedback) and list them with status, occurrences, users impacted, assignee, and first and last seen. The query uses Sentry issue search syntax (https://docs.sentry.io/concepts/search/), with no OR or parentheses, and runs as written; a rejected search suggests a fix. For individual events, counts, or aggregates, use search_errors, search_logs, or search_traces.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -19005,7 +19027,7 @@
         },
         "loaderHasFeedback": {
           "type": "boolean",
-          "description": "Loader Script: enable the Feedback widget."
+          "description": "Loader Script: enable User Feedback."
         },
         "loaderHasLogsAndMetrics": {
           "type": "boolean",

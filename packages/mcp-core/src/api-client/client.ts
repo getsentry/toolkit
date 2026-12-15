@@ -15,6 +15,7 @@ import {
   listOrganizationIssues,
   listProjectEventAttachments,
   listProjectMembers,
+  retrieveProjectTraceItem,
 } from "@sentry/api";
 import { operations } from "@sentry/api/operations";
 import {
@@ -205,6 +206,7 @@ import {
   TeamListSchema,
   ProjectMemberListSchema,
   TeamSchema,
+  SpanAttributesSchema,
   TraceMetaSchema,
   TraceSchema,
   TransactionProfileResponseSchema,
@@ -5015,6 +5017,46 @@ export class SentryApiService {
     opts?: RequestOptions,
   ): Promise<TraceMeta> {
     return await getTraceMeta(this.target(opts?.host), params, TraceMetaSchema);
+  }
+
+  /** The trace waterfall omits the per-argument attributes of an MCP call. */
+  async getSpanAttributes(
+    {
+      organizationSlug,
+      projectSlug,
+      traceId,
+      spanId,
+      timestamp,
+      routingHint,
+    }: {
+      organizationSlug: string;
+      projectSlug: string;
+      traceId: string;
+      spanId: string;
+      timestamp: string;
+      routingHint?: string | undefined;
+    },
+    opts?: RequestOptions,
+  ) {
+    const { data } = await retrieveProjectTraceItem({
+      client: this.sdkClient(
+        apiPath`/projects/${organizationSlug}/${projectSlug}/trace-items/${spanId}/`,
+        opts?.host,
+      ),
+      path: {
+        organization_id_or_slug: organizationSlug,
+        project_id_or_slug: projectSlug,
+        item_id: spanId,
+      },
+      query: omitUndefined({
+        trace_id: traceId,
+        item_type: "spans" as const,
+        timestamp,
+        routing_hint: routingHint,
+      }),
+      throwOnError: true,
+    });
+    return SpanAttributesSchema.parse(data.attributes);
   }
 
   /**

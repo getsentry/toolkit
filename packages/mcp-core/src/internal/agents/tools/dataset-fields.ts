@@ -357,7 +357,7 @@ export function getCommonPatterns(dataset: string) {
       },
       {
         pattern: "issue.category:feedback",
-        description: "Feedback issues",
+        description: "User feedback issues",
       },
       {
         pattern: "firstSeen:-24h",

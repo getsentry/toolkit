@@ -169,3 +169,65 @@ describe("get_span_details", () => {
     `);
   });
 });
+
+describe("get_span_details for a reported MCP call", () => {
+  const params = {
+    organizationSlug: "sentry-mcp-evals",
+    traceId: "aaaabbbbccccddddeeeeffff00001111",
+    spanId: "cafe000000000002",
+    regionUrl: "https://us.sentry.io",
+    toolCall: { projectSlug: "mcp-server", timestamp: "2025-04-12T10:29:31Z" },
+  };
+  const context = { constraints: {}, accessToken: "access-token", userId: "1" };
+
+  it("prefers GenAI payloads and scrubs credentials before rendering", async () => {
+    mswServer.use(
+      http.get(
+        "https://us.sentry.io/api/0/projects/sentry-mcp-evals/mcp-server/trace-items/cafe000000000002/",
+        () =>
+          HttpResponse.json({
+            itemId: params.spanId,
+            timestamp: params.toolCall.timestamp,
+            attributes: [
+              {
+                name: "gen_ai.tool.call.arguments",
+                type: "str",
+                value: '{"query":"is:unresolved"}',
+              },
+              {
+                name: "gen_ai.tool.call.result",
+                type: "str",
+                value: "Bearer example-token",
+              },
+              {
+                name: "mcp.request.argument.query",
+                type: "str",
+                value: "ignored",
+              },
+              {
+                name: "mcp.tool.result.content",
+                type: "str",
+                value: "ignored",
+              },
+            ],
+            links: null,
+            meta: {},
+          }),
+      ),
+    );
+    const result = await getSpanDetails.handler(params, context);
+    expect(result).toContain('{"query":"is:unresolved"}');
+    expect(result).toContain("Bearer [REDACTED_TOKEN]");
+    expect(result).not.toContain("ignored");
+    expect(result).not.toContain("example-token");
+  });
+
+  it("rejects a tool call outside the active project", async () => {
+    await expect(
+      getSpanDetails.handler(params, {
+        ...context,
+        constraints: { projectSlug: "other-project" },
+      }),
+    ).rejects.toThrow("outside the active project constraint");
+  });
+});
