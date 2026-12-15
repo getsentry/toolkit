@@ -661,49 +661,37 @@ export type IosBuild = {
   appPath: string;
 };
 
-/** How many lines of a failed `xcodebuild` log {@link runXcodebuild} prints. */
+/** How many lines of a failed command's log {@link runLogged} prints. */
 const XCODEBUILD_LOG_TAIL_LINES = 150;
 
 /**
- * Time for one `xcodebuild` run: below the suite's 15-minute test timeout,
- * so a run that hangs still prints the end of its log.
+ * Time for one `xcodebuild` run, or a command that runs one: below the
+ * suite's 15-minute test timeout, so a run that hangs still prints the end
+ * of its log.
  */
 const XCODEBUILD_TIMEOUT = 840_000;
 
 /**
- * Run `xcodebuild` on `target` with `args`, writing its output to
- * `build/<logName>`, check that it exits with exit code 0, and return the
- * output. Every run uses the same DerivedData in `build/`, so a build reuses
- * the packages an earlier run resolved. When it fails, it logs the end of
- * the output.
+ * Run `command` with `args` in `cwd`, writing its output to `logPath`, check
+ * that it exits with exit code 0, and return the output. When it fails or
+ * runs longer than {@link XCODEBUILD_TIMEOUT}, it logs the end of the output
+ * first.
  */
-async function runXcodebuild(
-  target: XcodeBuildTarget,
+async function runLogged(
+  command: string,
   args: readonly string[],
-  { logName, env }: { logName: string; env: NodeJS.ProcessEnv },
+  {
+    cwd,
+    env,
+    logPath,
+  }: { cwd: string; env: NodeJS.ProcessEnv; logPath: string },
 ): Promise<string> {
-  const buildDir = join(target.dir, "build");
-  mkdirSync(buildDir, { recursive: true });
-  const logPath = join(buildDir, logName);
   const logFd = openSync(logPath, "w");
-  const child = spawn(
-    "xcodebuild",
-    [
-      ...(target.workspace === undefined
-        ? ["-project", target.project]
-        : ["-workspace", target.workspace]),
-      "-scheme",
-      target.scheme,
-      "-derivedDataPath",
-      join(buildDir, "DerivedData"),
-      ...args,
-    ],
-    {
-      cwd: target.dir,
-      env: { ...cleanEnv(), ...env },
-      stdio: ["ignore", logFd, logFd],
-    },
-  );
+  const child = spawn(command, args, {
+    cwd,
+    env,
+    stdio: ["ignore", logFd, logFd],
+  });
   closeSync(logFd);
   const exited = new Promise<string>((resolveExit, rejectExit) => {
     child.once("error", rejectExit);
@@ -730,24 +718,88 @@ async function runXcodebuild(
       .slice(-XCODEBUILD_LOG_TAIL_LINES)
       .join("\n");
     log.error(
-      `xcodebuild: ${result}. Last ${XCODEBUILD_LOG_TAIL_LINES} lines of its log:\n${tail}`,
+      `${command}: ${result}. Last ${XCODEBUILD_LOG_TAIL_LINES} lines of its log:\n${tail}`,
     );
   }
-  expect(result, "xcodebuild").toBe("exit code 0");
+  expect(result, command).toBe("exit code 0");
   return output;
+}
+
+/**
+ * Run `xcodebuild` on `target` with `args`, writing its output to
+ * `build/<logName>`, check that it exits with exit code 0, and return the
+ * output. Every run uses the same DerivedData in `build/`, so a build reuses
+ * the packages an earlier run resolved, unless `defaultDerivedData` leaves
+ * `-derivedDataPath` out, as a command a user copies does.
+ */
+async function runXcodebuild(
+  target: XcodeBuildTarget,
+  args: readonly string[],
+  {
+    logName,
+    env,
+    defaultDerivedData = false,
+  }: { logName: string; env: NodeJS.ProcessEnv; defaultDerivedData?: boolean },
+): Promise<string> {
+  const buildDir = join(target.dir, "build");
+  mkdirSync(buildDir, { recursive: true });
+  return await runLogged(
+    "xcodebuild",
+    [
+      ...(target.workspace === undefined
+        ? ["-project", target.project]
+        : ["-workspace", target.workspace]),
+      "-scheme",
+      target.scheme,
+      ...(defaultDerivedData
+        ? []
+        : ["-derivedDataPath", join(buildDir, "DerivedData")]),
+      ...args,
+    ],
+    {
+      cwd: target.dir,
+      env: { ...cleanEnv(), ...env },
+      logPath: join(buildDir, logName),
+    },
+  );
 }
 
 /**
  * Check that `xcodebuild -resolvePackageDependencies` resolves the Swift
  * packages of `target`, so that {@link checkIfIosBuilds} times the build
- * alone. The log goes to `build/xcodebuild-resolve.log`.
+ * alone. With `defaultDerivedData`, it resolves them into Xcode's default
+ * DerivedData instead of `build/`, for a later command that has no
+ * `-derivedDataPath`. The log goes to `build/xcodebuild-resolve.log`.
  */
 export async function checkIfSwiftPackagesResolve(
   target: XcodeBuildTarget,
+  { defaultDerivedData = false }: { defaultDerivedData?: boolean } = {},
 ): Promise<void> {
   await runXcodebuild(target, ["-resolvePackageDependencies"], {
     logName: "xcodebuild-resolve.log",
     env: {},
+    defaultDerivedData,
+  });
+}
+
+/**
+ * Check that the shell command `command`, such as one the wizard printed for
+ * the user to run, exits with exit code 0 when `/bin/sh` runs it in `dir`,
+ * and return its output. It gets this process's environment without Sentry
+ * variables, and `PWD` set to `dir`. The log goes to `dir/build/<logName>`,
+ * which the app's `.gitignore` must ignore.
+ */
+export async function runShellCommand(
+  dir: string,
+  command: string,
+  { logName }: { logName: string },
+): Promise<string> {
+  const buildDir = join(dir, "build");
+  mkdirSync(buildDir, { recursive: true });
+  return await runLogged("/bin/sh", ["-c", command], {
+    cwd: dir,
+    env: { ...cleanEnv(), PWD: dir },
+    logPath: join(buildDir, logName),
   });
 }
 
@@ -786,6 +838,63 @@ export async function checkIfIosBuilds(
       `${target.scheme}.app`,
     ),
   };
+}
+
+/** An object of a `project.pbxproj`, as `plutil` converts it to JSON. */
+export type PbxObject = { isa: string } & Record<string, unknown>;
+
+/**
+ * `Project.xcodeproj/project.pbxproj` of the app in `projectDir`, parsed by
+ * Apple's `plutil`, so only on macOS.
+ */
+export function readPbxproj(projectDir: string): {
+  objects: PbxObjects;
+  rootObject: string;
+} {
+  return JSON.parse(
+    execFileSync(
+      "plutil",
+      [
+        "-convert",
+        "json",
+        "-o",
+        "-",
+        join(projectDir, "Project.xcodeproj/project.pbxproj"),
+      ],
+      { encoding: "utf-8" },
+    ),
+  ) as { objects: PbxObjects; rootObject: string };
+}
+
+/** The objects of a `project.pbxproj`, by id. */
+export type PbxObjects = Record<string, PbxObject>;
+
+/** The object with `id`; fails when there is none. */
+export function objectWithId(objects: PbxObjects, id: unknown): PbxObject {
+  const object = objects[String(id)];
+  if (!object) {
+    throw new Error(`project.pbxproj has no object ${String(id)}`);
+  }
+  return object;
+}
+
+/** The ids in the list `value`, such as a target's `buildPhases`. */
+export function idList(value: unknown): string[] {
+  return Array.isArray(value) ? value.map(String) : [];
+}
+
+/** The ids of the objects with `isa` and, if set, `name`. */
+export function idsOf(
+  objects: PbxObjects,
+  isa: string,
+  name?: string,
+): string[] {
+  return Object.entries(objects)
+    .filter(
+      ([, object]) =>
+        object.isa === isa && (name === undefined || object["name"] === name),
+    )
+    .map(([id]) => id);
 }
 
 /** A `sentry` command that {@link installSentryShim} put on a `PATH`. */

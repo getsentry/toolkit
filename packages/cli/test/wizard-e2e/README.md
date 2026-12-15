@@ -44,6 +44,18 @@ runs the CLI under test first on the build's `PATH`, so the "Upload Debug
 Symbols to Sentry" phase uploads the app's dSYM to the mock Sentry API instead
 of downloading `sentry` from npm. It then runs the wizard again and checks
 that nothing changed.
+The Apple Snapshots test (`apple-snapshots.test.ts`) also runs only on macOS,
+with Xcode 16 or later and the iPhone 17 Pro simulator, which the export
+command the wizard prints names. `apple-snapshots-test-app/` is
+`ios-test-app/` plus a `#Preview` of `ContentView` and a hosted unit-test
+target, `ProjectTests`, in the shared `Project` scheme. The test runs `sentry
+wizard apple-snapshots` without a terminal, which needs no Sentry project. It
+resolves the SnapshotPreviews package and runs the export command the wizard
+printed, without its `| xcpretty` pipe, in the app's directory, and checks
+that a PNG of the `ContentView` preview lands in `snapshot-images/`. The
+printed `sentry snapshots upload` command is only checked, not run. It then
+runs the wizard again, and on a copy with a second hosted test target checks
+that a run stops and asks for `--hosted-test-target` until it gets one.
 
 - `SENTRY_WIZARD_E2E_DEBUG=true` streams the wizard's output.
 - `SENTRY_WIZARD_E2E_KEEP_TEMP=true` keeps the temporary app directories.
@@ -52,14 +64,17 @@ that nothing changed.
 job per test file on pull requests that change the wizard or these tests, and
 on manual dispatch. Add a new test file to its matrix.
 
-`react-native-ios.test.ts` and `ios.test.ts` each have their own macOS job
-instead, pinned to one Xcode version. macOS runners are slow and expensive, so
-on pull requests and pushes each runs only when its own files change: the
-wizard's shared code, `utils.ts` or `wizard-e2e.yml` for both, plus the React
-Native wizard, `react-native-ios.test.ts` and `react-native-test-app/` for
-`react-native-ios`, or the Apple wizard, `ios.test.ts`, `ios-test-app/`,
-`global-setup.ts` and `../mocks/upload-store.ts` for `ios`. A manual dispatch
-always runs both. `scripts/wizard-e2e-ios-changed.mjs` lists each job's paths;
+`react-native-ios.test.ts`, `ios.test.ts` and `apple-snapshots.test.ts` each
+have their own macOS job instead, pinned to one Xcode version. macOS runners
+are slow and expensive, so on pull requests and pushes each runs only when its
+own files change: the wizard's shared code, `utils.ts` or `wizard-e2e.yml` for
+all of them, plus the React Native wizard, `react-native-ios.test.ts` and
+`react-native-test-app/` for `react-native-ios`; the Apple wizard,
+`ios.test.ts`, `ios-test-app/`, `global-setup.ts` and
+`../mocks/upload-store.ts` for `ios`; or the Apple wizard,
+`apple-snapshots.test.ts`, `apple-snapshots-test-app/` and the unit tests'
+`hosted-test-target-fixture.ts` for `apple-snapshots`. A manual dispatch
+always runs all of them. `scripts/wizard-e2e-ios-changed.mjs` lists each job's paths;
 a new macOS job gets its own list there.
 
 ## Writing tests

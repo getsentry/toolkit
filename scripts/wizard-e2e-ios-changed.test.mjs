@@ -26,9 +26,13 @@ const SHARED = [
   ".github/workflows/wizard-e2e.yml",
 ];
 
-test("runs both jobs for the wizard's shared code", () => {
+test("runs every job for the wizard's shared code", () => {
   for (const file of SHARED) {
-    assert.deepEqual(jobsFor([file]), { "react-native-ios": true, ios: true });
+    assert.deepEqual(jobsFor([file]), {
+      "react-native-ios": true,
+      ios: true,
+      "apple-snapshots": true,
+    });
   }
 });
 
@@ -38,19 +42,53 @@ test("runs only react-native-ios for the React Native wizard, its test, and app"
     "packages/cli/test/wizard-e2e/react-native-ios.test.ts",
     "packages/cli/test/wizard-e2e/test-applications/react-native-test-app/ios/Podfile",
   ]) {
-    assert.deepEqual(jobsFor([file]), { "react-native-ios": true, ios: false });
+    assert.deepEqual(jobsFor([file]), {
+      "react-native-ios": true,
+      ios: false,
+      "apple-snapshots": false,
+    });
   }
 });
 
-test("runs only ios for the Apple wizard, its test, app, and upload mock", () => {
+test("runs ios and apple-snapshots for the Apple wizard", () => {
   for (const file of [
     "packages/cli/src/lib/wizard/apple/templates.ts",
+    "packages/cli/src/lib/wizard/apple/snapshots/apple-snapshots-wizard.ts",
+  ]) {
+    assert.deepEqual(jobsFor([file]), {
+      "react-native-ios": false,
+      ios: true,
+      "apple-snapshots": true,
+    });
+  }
+});
+
+test("runs only ios for its test, app, and upload mock", () => {
+  for (const file of [
     "packages/cli/test/wizard-e2e/ios.test.ts",
     "packages/cli/test/wizard-e2e/test-applications/ios-test-app/Sources/MainApp.swift",
     "packages/cli/test/wizard-e2e/global-setup.ts",
     "packages/cli/test/mocks/upload-store.ts",
   ]) {
-    assert.deepEqual(jobsFor([file]), { "react-native-ios": false, ios: true });
+    assert.deepEqual(jobsFor([file]), {
+      "react-native-ios": false,
+      ios: true,
+      "apple-snapshots": false,
+    });
+  }
+});
+
+test("runs only apple-snapshots for its test, app, and target fixture", () => {
+  for (const file of [
+    "packages/cli/test/wizard-e2e/apple-snapshots.test.ts",
+    "packages/cli/test/wizard-e2e/test-applications/apple-snapshots-test-app/ProjectTests/ProjectTests.swift",
+    "packages/cli/test/lib/wizard/apple/snapshots/hosted-test-target-fixture.ts",
+  ]) {
+    assert.deepEqual(jobsFor([file]), {
+      "react-native-ios": false,
+      ios: false,
+      "apple-snapshots": true,
+    });
   }
 });
 
@@ -64,8 +102,9 @@ test("skips other wizards, tests, and apps", () => {
       "packages/cli/test/wizard-e2e/test-applications/ios-test-app-2/Project.swift",
       "packages/cli/test/wizard-e2e/utils.ts.orig",
       "packages/cli/test/mocks/routes.ts",
+      "packages/cli/test/lib/wizard/apple/snapshots/snapshot-test-file.test.ts",
     ]),
-    { "react-native-ios": false, ios: false },
+    { "react-native-ios": false, ios: false, "apple-snapshots": false },
   );
 });
 

@@ -18,8 +18,12 @@ import {
   createIsolatedTestEnv,
   getUploadedDebugFiles,
   getWizardCommand,
+  idList,
+  idsOf,
   installSentryShim,
   type IosBuild,
+  objectWithId,
+  readPbxproj,
   type SentryShim,
   withEnv,
   type XcodeBuildTarget,
@@ -39,56 +43,6 @@ const IOS_ANSWER_FLAGS = [
 ] as const;
 
 const SUCCESS = "Sentry was successfully added to your project!";
-
-/** An object of a `project.pbxproj`, as `plutil` converts it to JSON. */
-type PbxObject = { isa: string } & Record<string, unknown>;
-
-/** `project.pbxproj` of the app, parsed by Apple's `plutil`. */
-function readPbxproj(projectDir: string): {
-  objects: PbxObjects;
-  rootObject: string;
-} {
-  return JSON.parse(
-    execFileSync(
-      "plutil",
-      [
-        "-convert",
-        "json",
-        "-o",
-        "-",
-        join(projectDir, "Project.xcodeproj/project.pbxproj"),
-      ],
-      { encoding: "utf-8" },
-    ),
-  ) as { objects: PbxObjects; rootObject: string };
-}
-
-/** The objects of a `project.pbxproj`, by id. */
-type PbxObjects = Record<string, PbxObject>;
-
-/** The object with `id`; fails when there is none. */
-function objectWithId(objects: PbxObjects, id: unknown): PbxObject {
-  const object = objects[String(id)];
-  if (!object) {
-    throw new Error(`project.pbxproj has no object ${String(id)}`);
-  }
-  return object;
-}
-
-/** The ids in the list `value`, such as a target's `buildPhases`. */
-function idList(value: unknown): string[] {
-  return Array.isArray(value) ? value.map(String) : [];
-}
-
-/** The ids of the objects with `isa` and, if set, `name`. */
-function idsOf(objects: PbxObjects, isa: string, name?: string): string[] {
-  return Object.entries(objects)
-    .filter(
-      ([, object]) =>
-        object.isa === isa && (name === undefined || object["name"] === name),
-    )
-    .map(([id]) => id);
-}
 
 /**
  * Check what the wizard sets up in `project.pbxproj` and `MainApp.swift`,
