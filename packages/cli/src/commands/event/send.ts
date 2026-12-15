@@ -36,6 +36,7 @@ import {
   parseRelease,
   parseText,
 } from "../../lib/completion-target.js";
+import { parseTimestamp } from "../../lib/time-range.js";
 import { ConfigError, ValidationError } from "../../lib/errors.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
 import { logger } from "../../lib/logger.js";
@@ -296,7 +297,7 @@ built entirely from the file contents.
       },
       timestamp: {
         kind: "parsed",
-        parse: parseText,
+        parse: parseTimestamp,
         brief: "Event timestamp (Unix epoch, ISO 8601, or RFC 2822)",
         optional: true,
       },

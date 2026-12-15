@@ -195,6 +195,83 @@ sentry issue tags FRONT-ABC browser.name --json
 sentry issue tags FRONT-ABC release --json --fields key,totalValues,topValues
 ```
 
+### `sentry issue activity <issue>`
+
+Show the activity feed and comments of an issue
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `<issue>` | Issue: @latest, @most_frequent, &lt;org&gt;/ID, &lt;org&gt;/&lt;project&gt;#ID, &lt;project&gt;-suffix, ID, suffix, or quoted search text |
+
+**Flags:**
+- `-n, --limit <value> - Number of entries (1-100) - (default: "25")`
+- `--comments - List only the comments on the issue`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `org` | string | Organization slug |
+| `issueId` | string | Numeric issue ID |
+| `shortId` | string | Issue short ID |
+| `permalink` | string \| null | Issue URL |
+| `activity` | array | Entries, newest first. Each has id, type, author, dateCreated, commentId, and text, plus the fields its type sets: assignee, version, ignore, commit, pullRequest, pullRequestUrls, unmerge, externalIssue, age, or afterDays. Only comments (type note) with --comments |
+
+**Examples:**
+
+```bash
+# Show the recent activity of an issue
+sentry issue activity CLI-G5
+
+# Show only the comments
+sentry issue activity CLI-G5 --comments
+
+# Show more entries, as JSON
+sentry issue activity CLI-G5 --limit 100 --json
+```
+
+### `sentry issue user-reports <issue>`
+
+List the feedback users left on an issue's events
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `<issue>` | Issue: @latest, @most_frequent, &lt;org&gt;/ID, &lt;org&gt;/&lt;project&gt;#ID, &lt;project&gt;-suffix, ID, suffix, or quoted search text |
+
+**Flags:**
+- `-n, --limit <value> - Number of reports (1-100) - (default: "25")`
+- `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
+- `-c, --cursor <value> - Navigate pages: "next", "prev", "first" (or raw cursor string)`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | string | User report ID |
+| `eventId` | string \| null | ID of the event the report is attached to |
+| `name` | string \| null | Name the reporter entered, or the event user's; null when Sentry only has an email or username |
+| `email` | string \| null | Email on the report, or the event user's |
+| `comments` | string | What the user said happened |
+| `dateCreated` | string \| null | When the report was sent (ISO 8601) |
+| `user` | object \| null | The user on the linked event; null when it has none |
+
+**Examples:**
+
+```bash
+# List the user reports on an issue
+sentry issue user-reports CLI-G5
+
+# Fetch the next page
+sentry issue user-reports CLI-G5 -c next
+
+# Output as JSON
+sentry issue user-reports CLI-G5 --json
+```
+
 ### `sentry issue explain <issue...>`
 
 Analyze one or more issues using Seer AI
@@ -206,8 +283,8 @@ Analyze one or more issues using Seer AI
 | `<issue...>` | One or more issue IDs, or quoted search text |
 
 **Flags:**
-- `--force - Force new analysis even if one exists`
-- `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
+- `-f, --force - Force new analysis even if one exists`
+- `--instruction <value> - Extra guidance for Seer, sent with the step this command starts`
 
 **Examples:**
 
@@ -230,6 +307,9 @@ sentry issue explain FRONT-ABC BACK-2
 # Force a fresh analysis
 sentry issue explain 123456789 --force
 
+# Start a fresh analysis with extra guidance for Seer
+sentry issue explain 123456789 --force --instruction "Focus on the payment retry path"
+
 # Output root causes as JSON
 sentry issue explain 123456789 --json
 ```
@@ -245,8 +325,8 @@ Generate a solution plan using Seer AI
 | `<issue>` | Issue: @latest, @most_frequent, &lt;org&gt;/ID, &lt;org&gt;/&lt;project&gt;#ID, &lt;project&gt;-suffix, ID, suffix, or quoted search text |
 
 **Flags:**
-- `--force - Force new plan even if one exists`
-- `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
+- `-f, --force - Force new plan even if one exists`
+- `--instruction <value> - Extra guidance for Seer, sent with the step this command starts`
 
 **Examples:**
 
@@ -262,6 +342,9 @@ sentry issue plan my-org/MYPROJECT-ABC
 
 # Force a fresh plan even if one already exists
 sentry issue plan 123456789 --force
+
+# Create a new plan with extra guidance for Seer
+sentry issue plan 123456789 --force --instruction "Keep the public API unchanged"
 ```
 
 ### `sentry issue view <issue...>`
@@ -363,6 +446,7 @@ Mark one or more issues as resolved
 
 **Flags:**
 - `-i, --in <value> - Resolve in a release, next release, or commit ('<version>' | '@next' | '@commit' | '@commit:<repo>@<sha>')`
+- `--reason <value> - Comment to post on the activity of each issue that changed`
 
 **Examples:**
 
@@ -390,6 +474,9 @@ sentry issue resolve CLI-G5 CLI-G6 CLI-G7 --in 0.26.1
 
 # Resolve an issue in an explicit organization
 sentry issue resolve my-org/CLI-G5
+
+# Resolve and say why in a comment on the issue
+sentry issue resolve CLI-G5 --reason "Fixed by the retry change in #123"
 ```
 
 ### `sentry issue unresolve <issue...>`
@@ -401,6 +488,9 @@ Reopen one or more resolved issues
 | Argument | Description |
 |----------|-------------|
 | `<issue...>` | One or more issue IDs, or quoted search text |
+
+**Flags:**
+- `--reason <value> - Comment to post on the activity of each issue that changed`
 
 **Examples:**
 
@@ -416,6 +506,9 @@ sentry issue reopen CLI-G5
 
 # Reopen an issue in an explicit organization
 sentry issue unresolve my-org/CLI-G5
+
+# Reopen and say why in a comment on the issue
+sentry issue reopen CLI-G5 --reason "Still happening on 2.4.0"
 ```
 
 ### `sentry issue archive <issue...>`
@@ -430,6 +523,7 @@ Archive (ignore) one or more issues
 
 **Flags:**
 - `-u, --until <value> - Condition for unarchival: forever, auto (or escalating), 30m, 10x, 10u, 10x/5m, etc.`
+- `--reason <value> - Comment to post on the activity of each issue that changed`
 
 **Examples:**
 
@@ -469,6 +563,120 @@ sentry issue archive CLI-G5 --until 10events/2hours
 
 # `ignore` is an alias for `archive`
 sentry issue ignore CLI-G5 --until auto
+
+# Archive and say why in a comment on the issue
+sentry issue archive CLI-G5 --reason "Expected during the migration"
+```
+
+### `sentry issue assign <issue assignee...>`
+
+Assign one or more issues to a user or team
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `<issue assignee...>` | One or more issue IDs, or quoted search text, then the assignee: @me, a username or email, user:&lt;id&gt;, team:&lt;id&gt;, or team:&lt;name&gt; |
+
+**Flags:**
+- `--reason <value> - Comment to post on the activity of each issue that changed`
+
+**Examples:**
+
+```bash
+# Assign an issue to yourself
+sentry issue assign CLI-G5 @me
+
+# Assign several issues to a teammate by email
+sentry issue assign CLI-G5 CLI-G6 jane@example.com
+
+# Assign an issue to a team
+sentry issue assign CLI-G5 team:123
+
+# Assign and say why in a comment on the issue
+sentry issue assign CLI-G5 @me --reason "Taking this one during on-call"
+```
+
+### `sentry issue unassign <issue...>`
+
+Clear the assignee of one or more issues
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `<issue...>` | One or more issue IDs, or quoted search text |
+
+**Flags:**
+- `--reason <value> - Comment to post on the activity of each issue that changed`
+
+**Examples:**
+
+```bash
+# Unassign an issue
+sentry issue unassign CLI-G5
+
+# Unassign several issues
+sentry issue unassign CLI-G5 CLI-G6
+```
+
+### `sentry issue priority <issue priority...>`
+
+Set the priority of one or more issues
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `<issue priority...>` | One or more issue IDs, or quoted search text, then the priority: high, medium, low |
+
+**Flags:**
+- `--reason <value> - Comment to post on the activity of each issue that changed`
+
+**Examples:**
+
+```bash
+# Raise an issue to high priority
+sentry issue priority CLI-G5 high
+
+# Lower several issues
+sentry issue priority CLI-G5 CLI-G6 low
+
+# Set the priority and say why in a comment on the issue
+sentry issue priority CLI-G5 high --reason "Blocks checkout"
+```
+
+### `sentry issue comment <issue text...>`
+
+Add a comment to an issue
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `<issue text...>` | An issue ID, or quoted search text, then the comment, posted as is |
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `org` | string | Organization slug |
+| `issueId` | string | Numeric issue ID |
+| `shortId` | string | Issue short ID |
+| `permalink` | string \| null | Issue URL |
+| `note` | object | The posted note, in the issue's activity feed |
+
+**Examples:**
+
+```bash
+# Record a finding on an issue
+sentry issue comment CLI-G5 "Started after the 2.4.0 deploy"
+
+# Comment on the most recent issue, without quotes
+sentry issue comment @latest Looking into this
+
+# Get the posted note as JSON
+sentry issue comment CLI-G5 "Fixed in #123" --json
 ```
 
 ### `sentry issue merge <issue...>`

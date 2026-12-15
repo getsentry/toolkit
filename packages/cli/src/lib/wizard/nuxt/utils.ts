@@ -42,7 +42,7 @@ export async function isNuxtV4(
     // Not fatal: when the config can't be parsed, ask instead.
     debug(error);
     return await abortIfCancelled(
-      clack.confirm({ message: "Are you using Nuxt version 4?" }),
+      clack.confirm({ id: "nuxt-4", message: "Are you using Nuxt version 4?" }),
     );
   }
 

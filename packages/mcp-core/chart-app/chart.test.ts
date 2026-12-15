@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { scaleFraction, shortLabel, valueScale } from "./chart";
+import {
+  annotationBuckets,
+  scaleFraction,
+  shortLabel,
+  valueScale,
+} from "./chart";
 
 function plotted(values: number[]) {
   const scale = valueScale(values);
@@ -63,5 +68,36 @@ describe("shortLabel", () => {
     ],
   ])("shortens %s", (_, label, expected) => {
     expect(shortLabel(label)).toBe(expected);
+  });
+});
+
+describe("annotationBuckets", () => {
+  const times = [
+    "2025-09-10T23:00:00.000Z",
+    "2025-09-10T23:15:00.000Z",
+    "2025-09-10T23:30:00.000Z",
+  ].map((time) => Date.parse(time));
+  const at = (time: string) => ({
+    time,
+    type: "custom",
+    title: "",
+    description: "",
+  });
+
+  it.each([
+    ["the bucket it falls in", "2025-09-10T23:20:00.000Z", 1],
+    ["a bucket it starts", "2025-09-10T23:30:00.000Z", 2],
+    [
+      "the first bucket, when it began before the chart",
+      "2025-09-10T22:00:00.000Z",
+      0,
+    ],
+    [
+      "the last bucket, when it is after its start",
+      "2025-09-10T23:44:00.000Z",
+      2,
+    ],
+  ])("puts an annotation in %s", (_, time, bucket) => {
+    expect(annotationBuckets(times, [at(time)])).toEqual([bucket]);
   });
 });

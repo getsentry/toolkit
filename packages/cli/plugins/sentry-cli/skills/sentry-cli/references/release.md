@@ -224,7 +224,7 @@ Finalize a release
 | `<org/version>` | [&lt;org&gt;/]&lt;version&gt; - Release version to finalize |
 
 **Flags:**
-- `--released <value> - Custom release timestamp (ISO 8601). Defaults to now.`
+- `--released <value> - Custom release timestamp (ISO 8601 or Unix timestamp). Defaults to now.`
 - `--url <value> - URL for the release`
 - `-n, --dry-run - Show what would happen without making changes`
 
@@ -431,8 +431,8 @@ Create a deploy for a release
 
 **Flags:**
 - `--url <value> - URL for the deploy`
-- `--started <value> - Deploy start time (ISO 8601)`
-- `--finished <value> - Deploy finish time (ISO 8601)`
+- `--started <value> - Deploy start time (ISO 8601 or Unix timestamp)`
+- `--finished <value> - Deploy finish time (ISO 8601 or Unix timestamp)`
 - `-t, --time <value> - Deploy duration in seconds (sets started = now - time, finished = now)`
 - `-n, --dry-run - Show what would happen without making changes`
 

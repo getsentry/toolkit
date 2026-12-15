@@ -14,6 +14,7 @@ import {
   type HostContext,
 } from "./bridge";
 import {
+  annotationType,
   CHART_HEIGHT,
   drawChart,
   formatCount,
@@ -65,6 +66,10 @@ fullscreenButton.type = "button";
 const stats = el("div", "stats");
 const chartBox = el("div", "chart");
 const legend = el("div", "legend");
+const annotations = el("details", "annotations");
+const annotationsSummary = el("summary");
+const annotationList = el("ol");
+annotations.append(annotationsSummary, annotationList);
 const note = el("div", "note");
 const state = el("div", "state", "Loading chart…");
 const rangeButtons = RANGES.map((range) => {
@@ -82,7 +87,7 @@ const controls = el("div", "controls");
 controls.append(ranges, openButton, fullscreenButton);
 header.append(heading, controls);
 const main = el("main");
-main.append(header, stats, chartBox, legend, note, state);
+main.append(header, stats, chartBox, legend, annotations, note, state);
 document.body.appendChild(main);
 
 function rangeLabel(chart: ChartResult): string {
@@ -144,6 +149,7 @@ function render(): void {
     if (view.kind === "waiting") state.hidden = false;
     stats.replaceChildren();
     legend.replaceChildren();
+    annotations.hidden = true;
     chartBox.replaceChildren();
     note.textContent = "";
     return;
@@ -198,6 +204,22 @@ function render(): void {
           item.append(swatch, `${shortLabel(series.label)}${count}`);
           return item;
         })),
+  );
+
+  // Numbered as on the chart; the description shows on hover.
+  const count = chart.annotations.length;
+  annotations.hidden = !hasData || count === 0;
+  annotationsSummary.textContent = `${count} ${count === 1 ? "annotation" : "annotations"}${chart.annotationsTruncated ? `, newest ${count} shown` : ""}`;
+  annotationList.replaceChildren(
+    ...chart.annotations.map((annotation) => {
+      const item = el(
+        "li",
+        undefined,
+        `${formatTooltipTime(Date.parse(annotation.time), format)} · ${annotationType(annotation.type)} · ${annotation.title}`,
+      );
+      item.title = annotation.description;
+      return item;
+    }),
   );
 
   const filling = chart.incomplete.length > 0;
@@ -271,6 +293,13 @@ function modelContext(chart: ChartResult, args: Record<string, unknown>) {
         : `${series.label} (${formatCount(series.count)} events)`,
     );
     lines.push(`Groups: ${groups.join("; ")}.`);
+  }
+  if (chart.annotations.length > 0) {
+    lines.push(
+      `Annotations: ${chart.annotations
+        .map((a) => `${a.time} ${a.type} ${a.title}`)
+        .join("; ")}${chart.annotationsTruncated ? " (newest only)" : ""}.`,
+    );
   }
   lines.push(
     `To query this range again, call ${chart.tool} with ${JSON.stringify(args)}.`,

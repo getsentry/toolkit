@@ -86,7 +86,39 @@ import uptimeChecksFixture from "./fixtures/uptime-checks.json" with { type: "js
 import uptimeMonitorFixture from "./fixtures/uptime-monitor.json" with { type: "json" };
 import userFixture from "./fixtures/user.json" with { type: "json" };
 import { issueFixture2 } from "./payloads";
-import { eventsTimeSeriesResponse } from "./events-timeseries";
+import {
+  confidenceEventsResponse,
+  eventsTimeSeriesResponse,
+} from "./events-timeseries";
+import { timeseriesAnnotationsResponse } from "./timeseries-annotations";
+
+/** The `events` response for the spans dataset. */
+function eventsSpansResponse(url: URL): Response {
+  const confidenceResponse = confidenceEventsResponse(url);
+  if (confidenceResponse) return confidenceResponse;
+
+  const query = url.searchParams.get("query");
+  const fields = url.searchParams.getAll("field");
+  //[sentryApi] GET https://sentry.io/api/0/organizations/sentry-mcp-evals/events/?dataset=spans&per_page=10&referrer=sentry-mcp&sort=-span.duration&allowAggregateConditions=0&useRpc=1&field=id&field=trace&field=span.op&field=span.description&field=span.duration&field=transaction&field=project&field=timestamp&query=is_transaction%3Atrue
+  if (query !== "is_transaction:true") {
+    return HttpResponse.json(eventsSpansEmptyFixture);
+  }
+
+  if (url.searchParams.get("useRpc") !== "1") {
+    return HttpResponse.json("Invalid useRpc", { status: 400 });
+  }
+
+  if (
+    !fields.includes("id") ||
+    !fields.includes("trace") ||
+    !fields.includes("span.op") ||
+    !fields.includes("span.description") ||
+    !fields.includes("span.duration")
+  ) {
+    return HttpResponse.json("Invalid fields", { status: 400 });
+  }
+  return HttpResponse.json(eventsSpansFixture);
+}
 
 /**
  * Builds MSW handlers for both SaaS and self-hosted Sentry instances.
@@ -637,6 +669,26 @@ export const restHandlers: HttpHandler[] = buildHandlers([
   },
   {
     method: "get",
+    path: "/api/0/organizations/sentry-mcp-evals/events-dropped/",
+    fetch: ({ request }) =>
+      HttpResponse.json({
+        meta: {
+          dataset: new URL(request.url).searchParams.get("dataset") ?? "logs",
+          start: 0,
+          end: 0,
+          interval: 0,
+        },
+        droppedEvents: [],
+        acceptedEvents: [],
+      }),
+  },
+  {
+    method: "get",
+    path: "/api/0/organizations/sentry-mcp-evals/timeseries-annotations/",
+    fetch: ({ request }) => timeseriesAnnotationsResponse(request),
+  },
+  {
+    method: "get",
     path: "/api/0/organizations/sentry-mcp-evals/events/",
     fetch: async ({ request }) => {
       const url = new URL(request.url);
@@ -645,25 +697,7 @@ export const restHandlers: HttpHandler[] = buildHandlers([
       const fields = url.searchParams.getAll("field");
 
       if (dataset === "spans") {
-        //[sentryApi] GET https://sentry.io/api/0/organizations/sentry-mcp-evals/events/?dataset=spans&per_page=10&referrer=sentry-mcp&sort=-span.duration&allowAggregateConditions=0&useRpc=1&field=id&field=trace&field=span.op&field=span.description&field=span.duration&field=transaction&field=project&field=timestamp&query=is_transaction%3Atrue
-        if (query !== "is_transaction:true") {
-          return HttpResponse.json(eventsSpansEmptyFixture);
-        }
-
-        if (url.searchParams.get("useRpc") !== "1") {
-          return HttpResponse.json("Invalid useRpc", { status: 400 });
-        }
-
-        if (
-          !fields.includes("id") ||
-          !fields.includes("trace") ||
-          !fields.includes("span.op") ||
-          !fields.includes("span.description") ||
-          !fields.includes("span.duration")
-        ) {
-          return HttpResponse.json("Invalid fields", { status: 400 });
-        }
-        return HttpResponse.json(eventsSpansFixture);
+        return eventsSpansResponse(url);
       }
       if (dataset === "errors") {
         //https://sentry.io/api/0/organizations/sentry-mcp-evals/events/?dataset=errors&per_page=10&referrer=sentry-mcp&sort=-count&statsPeriod=1w&field=issue&field=title&field=project&field=last_seen%28%29&field=count%28%29&query=

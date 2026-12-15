@@ -6,7 +6,13 @@ import {
 import { markPersistedDefaultUrl } from "../../src/lib/constants.js";
 import { getAuthConfig, setAuthToken } from "../../src/lib/db/auth.js";
 import { setDefaultUrl } from "../../src/lib/db/defaults.js";
-import { formatError } from "../../src/lib/errors.js";
+import { classifySilenced } from "../../src/lib/error-reporting.js";
+import {
+  ApiError,
+  formatError,
+  HANDOFF_CODE_FIELD,
+  ValidationError,
+} from "../../src/lib/errors.js";
 import { setEnv } from "../../src/lib/env.js";
 import {
   registerLoginTrustAnchor,
@@ -191,6 +197,62 @@ describe("agent handoff exchange", () => {
 
     expect(formatError(caught)).toContain(detail);
     expect(formatError(caught)).not.toContain(handoffCode);
+  });
+
+  test("throws a silenced ValidationError for a malformed code (CLI-66E)", async () => {
+    setEnv({});
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        Response.json(
+          {
+            detail: {
+              code: "agent-handoff-malformed",
+              message:
+                "The handoff code is malformed. Check that the full code was copied.",
+              extra: {},
+            },
+          },
+          { status: 400 },
+        ),
+      ),
+    );
+
+    const caught = await exchangeAgentHandoff(handoffCode).catch(
+      (error: unknown) => error,
+    );
+
+    expect(caught).toBeInstanceOf(ValidationError);
+    expect((caught as ValidationError).field).toBe(HANDOFF_CODE_FIELD);
+    expect(formatError(caught)).toContain(
+      "Check that the full code was copied.",
+    );
+    expect(classifySilenced(caught)).toBe("user_validation");
+  });
+
+  test.each([
+    [
+      "a body Sentry couldn't parse",
+      Response.json(
+        { detail: "JSON parse error - Expecting value" },
+        { status: 400 },
+      ),
+    ],
+    [
+      "a proxy error page",
+      new Response("<html>Bad Request</html>", { status: 400 }),
+    ],
+  ])("keeps reporting any other 400, such as %s", async (_name, response) => {
+    setEnv({});
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response));
+
+    const caught = await exchangeAgentHandoff(handoffCode).catch(
+      (error: unknown) => error,
+    );
+
+    expect(caught).toBeInstanceOf(ApiError);
+    expect((caught as ApiError).status).toBe(400);
+    expect(classifySilenced(caught)).toBeNull();
   });
 
   test("surfaces structured error detail from the backend", async () => {

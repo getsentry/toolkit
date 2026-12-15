@@ -33,6 +33,22 @@ export function validateOpenHost(requested: boolean, host: string): void {
   }
 }
 
+/**
+ * Reject `--session` with a non-loopback `--host` before the caller starts the
+ * Local daemon. Sessions live in the daemon, which listens only on loopback.
+ */
+export function validateSessionHost(
+  session: string | undefined,
+  host: string,
+): void {
+  if (session !== undefined && !isLoopbackHost(host)) {
+    throw new ValidationError(
+      "--session requires a loopback --host (localhost, 127.0.0.1, or ::1). Sessions run in the Local daemon, which listens only on loopback. Drop --session to listen on another host.",
+      HOST_NOT_LOOPBACK_FIELD,
+    );
+  }
+}
+
 /** Format an HTTP origin, including the brackets required for IPv6 URLs. */
 export function formatLocalServerUrl(host: string, port: number): string {
   const normalized = normalizeLocalHostname(host);
