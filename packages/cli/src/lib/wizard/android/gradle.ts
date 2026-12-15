@@ -13,6 +13,7 @@ import path from "node:path";
 import { lt, valid } from "semver";
 import { abortIfCancelled, askForItemSelection } from "../utils/clack/index.js";
 import {
+  FALLBACK_PLUGIN_VERSION,
   plugin,
   pluginKts,
   pluginsBlock,
@@ -241,11 +242,10 @@ export async function selectAppFile(
  * What {@link addGradlePlugin} did. `gradleCheck` is how the `./gradlew` run
  * that verifies the edited build went: `skipped` when the wizard did not run
  * it, because the plugin was already there or could not be added.
- * `addedVersion` is the plugin version the wizard wrote in this run:
- * `undefined` when it wrote none, because the project already had the plugin
- * (whose version the wizard doesn't read) or the file can't be written, and
- * when the release registry couldn't be reached and the template's default
- * version was written.
+ * `addedVersion` is the plugin version the wizard wrote in this run, the
+ * registry's latest or {@link FALLBACK_PLUGIN_VERSION}: `undefined` when it
+ * wrote none, because the project already had the plugin (whose version the
+ * wizard doesn't read) or the file can't be written.
  */
 export type GradlePluginResult = { addedVersion: string | undefined } & (
   | { pluginAdded: false; gradleCheck: "skipped" }
@@ -307,9 +307,9 @@ export async function addGradlePlugin(
     };
   }
 
-  const pluginVersion = await fetchSdkVersion(
-    "sentry.java.android.gradle-plugin",
-  );
+  const pluginVersion =
+    (await fetchSdkVersion("sentry.java.android.gradle-plugin")) ??
+    FALLBACK_PLUGIN_VERSION;
   const pluginsBlockMatch = /plugins\s*{[^{}]*}/.exec(gradleScript);
   let newGradleScript;
   if (!pluginsBlockMatch) {
