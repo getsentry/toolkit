@@ -7,16 +7,16 @@ import * as Sentry from "@sentry/cloudflare";
 import { logWarn } from "@sentry/mcp-core/telem/logging";
 import { type Context, Hono } from "hono";
 import { SCOPES } from "../../../constants";
-import {
-  getRememberedSkillsForClient,
-  parseRedirectApproval,
-  renderApprovalDialog,
-} from "../../lib/approval-dialog";
+import { parseRedirectApproval } from "../../lib/approval-dialog";
 import { resolveClientFamilyFromName } from "../../lib/client-family";
 import { redirectUriHasUserInfo } from "../../lib/html-utils";
 import { isRegisteredRedirectUri } from "../../lib/redirect-uri";
 import type { Env } from "../../types";
 import { classifyClientMetadataFailure } from "../client-metadata-failure";
+import {
+  type AuthRequestWithSkills,
+  completeApprovedAuthorization,
+} from "../complete";
 import { SENTRY_AUTH_URL } from "../constants";
 import {
   ACCESS_DENIED_DESCRIPTION,
@@ -28,37 +28,37 @@ import {
   promptRequestsAccountSelection,
   validateResourceParameter,
 } from "../helpers";
-import { parseResourceMcpConstraints } from "../resource-scope";
 import { type OAuthState, signState } from "../state";
 import {
   CLIENT_REGISTRATION_METHOD_ATTRIBUTE,
   getClientRegistrationMethodTelemetry,
 } from "../telemetry";
 
-/**
- * Extended AuthRequest that includes skills and resource parameter
- */
-interface AuthRequestWithSkills extends AuthRequest {
-  skills?: unknown;
-  resource?: string;
-}
-
 // Long enough to sign in, sign up for Sentry, and approve consent on Sentry.
 const UPSTREAM_STATE_TTL_MS = 30 * 60 * 1000;
 
+/**
+ * Sends the browser to sign in on Sentry. The callback renders the consent
+ * screen once Sentry says who the user is.
+ */
 async function redirectToUpstream(
   env: Env,
   request: Request,
-  // Only serialized into the upstream state when no override is given.
-  oauthReqInfo: object,
-  headers: HeadersInit = {},
-  stateOverride?: string,
+  oauthReqInfo: AuthRequestWithSkills,
   {
     forcePrompt = false,
     idpHint,
   }: { forcePrompt?: boolean; idpHint?: string | undefined } = {},
 ) {
-  const responseHeaders = new Headers(headers);
+  const now = Date.now();
+  const payload: OAuthState = {
+    req: oauthReqInfo as unknown as Record<string, unknown>,
+    iat: now,
+    exp: now + UPSTREAM_STATE_TTL_MS,
+  };
+  const signedState = await signState(payload, env.COOKIE_SECRET);
+
+  const responseHeaders = new Headers();
   responseHeaders.set(
     "location",
     getUpstreamAuthorizeUrl({
@@ -69,7 +69,7 @@ async function redirectToUpstream(
       scope: Object.keys(SCOPES).join(" "),
       client_id: env.SENTRY_CLIENT_ID,
       redirect_uri: new URL("/oauth/callback", request.url).href,
-      state: stateOverride ?? btoa(JSON.stringify(oauthReqInfo)),
+      state: signedState,
       force_prompt: forcePrompt,
       idp_hint: idpHint,
     }),
@@ -260,76 +260,34 @@ export default new Hono<{ Bindings: Env }>()
       ...oauthReqInfoWithoutResource,
       ...(resourceParam ? { resource: resourceParam } : {}),
     };
-    const approvalScope = parseResourceMcpConstraints(resourceParam);
 
-    // XXX(dcramer): we want to confirm permissions on each time
-    // so you can always choose new ones
-    // This shouldn't be highly visible to users, as clients should use refresh tokens
-    // behind the scenes.
-    //
-    // because we share a clientId with the upstream provider, we need to ensure that the
-    // downstream client has been approved by the end-user (e.g. for a new client)
-    // https://github.com/modelcontextprotocol/modelcontextprotocol/discussions/265
-    // const isApproved = await clientIdAlreadyApproved(
-    //   c.req.raw,
-    //   clientId,
-    //   c.env.COOKIE_SECRET,
-    // );
-    // if (isApproved) {
-    //   return redirectToUpstream(c.env, c.req.raw, oauthReqInfo);
-    // }
-
-    const client = await c.env.OAUTH_PROVIDER.lookupClient(clientId);
-    const defaultSkills = await getRememberedSkillsForClient(
-      c.req.raw.headers.get("Cookie"),
-      clientId,
-      c.env.COOKIE_SECRET,
-    );
-    const response = await renderApprovalDialog(c.req.raw, {
-      client,
-      server: {
-        name: "Sentry MCP",
-      },
-      scope: approvalScope,
-      redirectUri: oauthReqInfoWithResource.redirectUri,
-      state: {
-        oauthReqInfo: oauthReqInfoWithResource,
+    const idpHint = parseIdpHint(requestUrl.searchParams.getAll("idp_hint"));
+    return await redirectToUpstream(
+      c.env,
+      c.req.raw,
+      oauthReqInfoWithResource,
+      {
         // Clients such as Copilot CLI send an OIDC `prompt` to add another
-        // account. Kept in the signed form state, outside the auth request.
-        forcePrompt: promptRequestsAccountSelection(
-          requestUrl.searchParams.get("prompt"),
-        ),
-        idpHint: parseIdpHint(requestUrl.searchParams.getAll("idp_hint")),
+        // account, and a hinted sign-in always ends on Sentry's consent screen,
+        // so the user sees which account and org they are connecting.
+        forcePrompt:
+          promptRequestsAccountSelection(
+            requestUrl.searchParams.get("prompt"),
+          ) || idpHint !== undefined,
+        idpHint,
       },
-      cookieSecret: c.env.COOKIE_SECRET,
-      defaultSkills,
-    });
-
-    const registrationMethodTelemetry =
-      getClientRegistrationMethodTelemetry(clientId);
-    Sentry.getActiveSpan()?.setAttribute(
-      CLIENT_REGISTRATION_METHOD_ATTRIBUTE,
-      registrationMethodTelemetry[CLIENT_REGISTRATION_METHOD_ATTRIBUTE],
     );
-    Sentry.metrics.count("app.oauth.consent_prompted", 1, {
-      attributes: {
-        "app.client.family": resolveClientFamilyFromName(client?.clientName),
-        ...registrationMethodTelemetry,
-      },
-    });
-
-    return response;
   })
 
   /**
-   * OAuth Authorization Endpoint (POST /oauth/authorize)
+   * Consent decision (POST /oauth/authorize)
    *
-   * Approve redirects to Sentry. Deny redirects the MCP client with
-   * `error=access_denied`.
+   * The callback renders the consent screen after Sentry sign-in. Approve
+   * issues the MCP grant with the sealed upstream token. Deny redirects the
+   * MCP client with `error=access_denied`. Switch account signs in on Sentry
+   * again with its account prompt.
    */
   .post("/", async (c) => {
-    // Validates form submission and extracts state. Approve also sets cookies
-    // so the next consent prompt can remember this client and its skills.
     let result: Awaited<ReturnType<typeof parseRedirectApproval>>;
     try {
       result = await parseRedirectApproval(c.req.raw, c.env.COOKIE_SECRET);
@@ -342,21 +300,15 @@ export default new Hono<{ Bindings: Env }>()
     }
 
     const { state, headers, skills, decision } = result;
-
-    // Store the selected skills in the OAuth request info
-    // This will be passed through to the callback via the state parameter
-    const oauthReqWithSkills = {
-      ...state.oauthReqInfo,
-      skills,
-    };
+    const oauthReqInfo = state.oauthReqInfo as unknown as AuthRequestWithSkills;
 
     // Reject redirect URIs with userinfo components
-    if (redirectUriHasUserInfo(oauthReqWithSkills.redirectUri)) {
+    if (redirectUriHasUserInfo(oauthReqInfo.redirectUri)) {
       logWarn("Rejected redirect URI with userinfo component", {
         loggerScope: ["cloudflare", "oauth", "authorize"],
         extra: {
-          clientId: oauthReqWithSkills.clientId,
-          redirectUri: oauthReqWithSkills.redirectUri,
+          clientId: oauthReqInfo.clientId,
+          redirectUri: oauthReqInfo.redirectUri,
         },
       });
       return c.text("Invalid redirect URI", 400);
@@ -365,19 +317,17 @@ export default new Hono<{ Bindings: Env }>()
     // Validate redirectUri first to prevent open redirects from error responses
     let client = null;
     try {
-      client = await c.env.OAUTH_PROVIDER.lookupClient(
-        oauthReqWithSkills.clientId,
-      );
+      client = await c.env.OAUTH_PROVIDER.lookupClient(oauthReqInfo.clientId);
       const uriIsAllowed = isRegisteredRedirectUri(
-        oauthReqWithSkills.redirectUri,
+        oauthReqInfo.redirectUri,
         client?.redirectUris,
       );
       if (!uriIsAllowed) {
         logWarn("Redirect URI not registered for client", {
           loggerScope: ["cloudflare", "oauth", "authorize"],
           extra: {
-            clientId: oauthReqWithSkills.clientId,
-            redirectUri: oauthReqWithSkills.redirectUri,
+            clientId: oauthReqInfo.clientId,
+            redirectUri: oauthReqInfo.redirectUri,
             registeredUris: client?.redirectUris,
             clientName: client?.clientName,
           },
@@ -394,16 +344,16 @@ export default new Hono<{ Bindings: Env }>()
 
     if (decision === "deny") {
       return createAuthorizationErrorRedirect(
-        oauthReqWithSkills.redirectUri,
+        oauthReqInfo.redirectUri,
         "access_denied",
         ACCESS_DENIED_DESCRIPTION,
-        oauthReqWithSkills.state,
+        oauthReqInfo.state,
         getAuthorizationServerIssuer(c.req.url),
       );
     }
 
     // Validate resource parameter (RFC 8707)
-    const resourceFromState = oauthReqWithSkills.resource;
+    const resourceFromState = oauthReqInfo.resource;
     if (
       resourceFromState !== undefined &&
       !validateResourceParameter(resourceFromState, c.req.url)
@@ -412,50 +362,51 @@ export default new Hono<{ Bindings: Env }>()
         loggerScope: ["cloudflare", "oauth", "authorize"],
         extra: {
           resource: resourceFromState,
-          clientId: oauthReqWithSkills.clientId,
+          clientId: oauthReqInfo.clientId,
         },
       });
 
       return createResourceValidationError(
-        oauthReqWithSkills.redirectUri,
-        oauthReqWithSkills.state,
+        oauthReqInfo.redirectUri,
+        oauthReqInfo.state,
         c.req.url,
       );
     }
 
-    const now = Date.now();
-    const payload: OAuthState = {
-      req: oauthReqWithSkills,
-      iat: now,
-      exp: now + UPSTREAM_STATE_TTL_MS,
-    };
-    const signedState = await signState(payload, c.env.COOKIE_SECRET);
-
     const registrationMethodTelemetry = getClientRegistrationMethodTelemetry(
-      oauthReqWithSkills.clientId,
+      oauthReqInfo.clientId,
     );
     Sentry.getActiveSpan()?.setAttribute(
       CLIENT_REGISTRATION_METHOD_ATTRIBUTE,
       registrationMethodTelemetry[CLIENT_REGISTRATION_METHOD_ATTRIBUTE],
     );
+    const clientFamily = resolveClientFamilyFromName(client?.clientName);
+
+    if (decision === "switch_account") {
+      Sentry.metrics.count("app.oauth.account_switched", 1, {
+        attributes: {
+          "app.client.family": clientFamily,
+          ...registrationMethodTelemetry,
+        },
+      });
+      return await redirectToUpstream(c.env, c.req.raw, oauthReqInfo, {
+        forcePrompt: true,
+      });
+    }
+
     Sentry.metrics.count("app.oauth.consent_granted", 1, {
       attributes: {
-        "app.client.family": resolveClientFamilyFromName(client?.clientName),
+        "app.client.family": clientFamily,
         ...registrationMethodTelemetry,
       },
     });
 
-    return await redirectToUpstream(
-      c.env,
-      c.req.raw,
-      oauthReqWithSkills,
+    return await completeApprovedAuthorization({
+      env: c.env,
+      request: c.req.raw,
+      oauthReqInfo: { ...oauthReqInfo, skills },
+      upstream: state.upstream,
+      clientName: client?.clientName,
       headers,
-      signedState,
-      {
-        // A hinted sign-in always ends on Sentry's consent screen, so the
-        // user sees which account and org they are connecting.
-        forcePrompt: state.forcePrompt === true || state.idpHint !== undefined,
-        idpHint: state.idpHint,
-      },
-    );
+    });
   });

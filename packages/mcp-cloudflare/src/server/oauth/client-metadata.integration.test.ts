@@ -124,13 +124,15 @@ describe("pre-registered client metadata integration", () => {
     ).rejects.toThrow("Failed to fetch client metadata: HTTP 403");
 
     // Exercise production wiring as well as the provider's authorization helpers.
-    const consent = await handler.fetch(
+    const signIn = await handler.fetch(
       createAuthorizationRequest(),
       workerEnv,
       createExecutionContext(),
     );
-    expect(consent.status).toBe(200);
-    expect(await consent.text()).toContain("Codex");
+    expect(signIn.status).toBe(302);
+    expect(signIn.headers.get("location")).toMatch(
+      /^https:\/\/[^/]+\/oauth\/authorize\/\?/,
+    );
 
     const authorization = await createAuthorizationCode(createOAuthApi());
     const exchange = await exchangeCode(authorization);

@@ -86,11 +86,11 @@ components.
 
 ### `app.oauth.callback_completed` (counter)
 
-Fired on a successful `/oauth/callback`. Pairs with `grant_revoked` to derive per-user session lifetime.
+Fired when the user approves the consent screen and the MCP grant is issued (`POST /oauth/authorize`, after the Sentry callback). Pairs with `grant_revoked` to derive per-user session lifetime. `app.oauth.consent_prompted` fires when the callback renders the consent screen, and `app.oauth.account_switched` when the user picks **Switch account** on it.
 
 Attributes:
 
-- `app.client.family` — resolved from the DCR-registered `client_name` (not the browser User-Agent, which is always a browser string on this endpoint)
+- `app.client.family` — resolved from the registered `client_name` (not the browser User-Agent, which is always a browser string on this endpoint)
 - `app.client.registration.method` — `cimd` | `dcr` | `unknown`, classified from the OAuth `client_id` (HTTPS URL => CIMD; opaque id => DCR)
 - `user.id`
 

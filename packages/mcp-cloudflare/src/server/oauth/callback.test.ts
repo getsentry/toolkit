@@ -9,7 +9,7 @@ import handler from "../index";
 import mcpHandler from "../lib/mcp-handler";
 import type { Env } from "../types";
 import oauthRoute from "./index";
-import { type OAuthState, signState } from "./state";
+import { type OAuthState, signState, verifyAndParseState } from "./state";
 
 const { exchangeCodeForAccessToken, logError, logIssue, logWarn } = vi.hoisted(
   () => ({
@@ -89,7 +89,6 @@ async function createClient(testEnv: Env, name = "Test Client") {
 async function createSignedCallbackState(
   clientId: string,
   resource?: string,
-  skills: string[] = ["inspect"],
   overrides: { req?: Record<string, unknown>; exp?: number } = {},
 ): Promise<string> {
   const now = Date.now();
@@ -99,7 +98,6 @@ async function createSignedCallbackState(
       redirectUri: REDIRECT_URI,
       responseType: "code",
       scope: ["org:read"],
-      skills,
       codeChallenge: PKCE_CODE_CHALLENGE,
       codeChallengeMethod: "S256",
       ...(resource ? { resource } : {}),
@@ -112,45 +110,38 @@ async function createSignedCallbackState(
   return await signState(payload, COOKIE_SECRET);
 }
 
-async function approveClient(
+/** Returns the sealed state embedded in the consent form. */
+function extractConsentState(html: string): string {
+  const state = html.match(/name="state" value="([^"]+)"/)?.[1];
+  assert(state, "consent form should include a sealed state");
+  return state;
+}
+
+/** Submits the consent screen that the callback rendered. */
+async function submitConsent(
   oauthApp: ReturnType<typeof createTestApp>,
   testEnv: Env,
-  clientId: string,
-  resource?: string,
+  consentResponse: Response,
+  {
+    decision = "approve",
+    skills = ["inspect"],
+  }: { decision?: string; skills?: string[] } = {},
 ) {
-  const approvalState = await signState(
-    {
-      req: {
-        oauthReqInfo: {
-          clientId,
-          redirectUri: REDIRECT_URI,
-          responseType: "code",
-          scope: ["org:read"],
-          ...(resource ? { resource } : {}),
-        },
-      },
-      iat: Date.now(),
-      exp: Date.now() + 10 * 60 * 1000,
-    },
-    COOKIE_SECRET,
-  );
+  expect(consentResponse.status).toBe(200);
   const formData = new FormData();
-  formData.append("state", approvalState);
-  formData.append("skill", "inspect");
+  formData.append("state", extractConsentState(await consentResponse.text()));
+  formData.append("decision", decision);
+  for (const skill of skills) {
+    formData.append("skill", skill);
+  }
 
-  const response = await oauthApp.fetch(
+  return await oauthApp.fetch(
     new Request("http://localhost/oauth/authorize", {
       method: "POST",
       body: formData,
     }),
     testEnv,
   );
-
-  expect(response.status).toBe(302);
-
-  const cookie = response.headers.get("Set-Cookie")?.split(";")[0];
-  assert(cookie, "approval response should set the approval cookie");
-  return cookie;
 }
 
 async function callCallback(
@@ -158,8 +149,8 @@ async function callCallback(
   testEnv: Env,
   options: {
     state: string;
-    cookie?: string;
     code?: string;
+    cookie?: string;
     error?: string;
     errorDescription?: string;
   },
@@ -245,11 +236,15 @@ describe("oauth callback routes", () => {
       {
         access_token: "sentry-access-token",
         refresh_token: "sentry-refresh-token",
+        token_type: "bearer",
         expires_in: 3600,
+        expires_at: new Date(Date.now() + 3600_000).toISOString(),
         user: {
           id: "user-123",
           name: "Test User",
+          email: "test@example.com",
         },
+        scope: "org:read",
       },
       null,
     ]);
@@ -282,35 +277,6 @@ describe("oauth callback routes", () => {
         tokenEndpointAuthMethod: "none",
       });
 
-      const approvalState = await signState(
-        {
-          req: {
-            oauthReqInfo: {
-              clientId: client.clientId,
-              redirectUri: loopbackRedirectUri,
-              responseType: "code",
-              scope: ["org:read"],
-            },
-          },
-          iat: Date.now(),
-          exp: Date.now() + 10 * 60 * 1000,
-        },
-        COOKIE_SECRET,
-      );
-      const formData = new FormData();
-      formData.append("state", approvalState);
-      formData.append("skill", "inspect");
-      const approval = await oauthApp.fetch(
-        new Request("http://localhost/oauth/authorize", {
-          method: "POST",
-          body: formData,
-        }),
-        testEnv,
-      );
-      expect(approval.status).toBe(302);
-      const cookie = approval.headers.get("Set-Cookie")?.split(";")[0];
-      assert(cookie, "approval response should set the approval cookie");
-
       const now = Date.now();
       const state = await signState(
         {
@@ -319,7 +285,6 @@ describe("oauth callback routes", () => {
             redirectUri: loopbackRedirectUri,
             responseType: "code",
             scope: ["org:read"],
-            skills: ["inspect"],
             codeChallenge: PKCE_CODE_CHALLENGE,
             codeChallengeMethod: "S256",
           },
@@ -329,11 +294,11 @@ describe("oauth callback routes", () => {
         COOKIE_SECRET,
       );
 
-      const response = await callCallback(oauthApp, testEnv, {
+      const consent = await callCallback(oauthApp, testEnv, {
         state,
-        cookie,
         code: "test-code",
       });
+      const response = await submitConsent(oauthApp, testEnv, consent);
 
       expect(response.status).toBe(302);
     });
@@ -342,17 +307,14 @@ describe("oauth callback routes", () => {
       const testEnv = createTestEnv();
       const oauthApp = createTestApp();
       const client = await createClient(testEnv);
-      const cookie = await approveClient(oauthApp, testEnv, client.clientId);
       const state = await createSignedCallbackState(
         client.clientId,
-        undefined,
         undefined,
         { req: { state: CLIENT_STATE } },
       );
 
       const response = await callCallback(oauthApp, testEnv, {
         state,
-        cookie,
         error: "access_denied",
         errorDescription: "<script>upstream text</script>",
       });
@@ -388,17 +350,14 @@ describe("oauth callback routes", () => {
         const testEnv = createTestEnv();
         const oauthApp = createTestApp();
         const client = await createClient(testEnv);
-        const cookie = await approveClient(oauthApp, testEnv, client.clientId);
         const state = await createSignedCallbackState(
           client.clientId,
-          undefined,
           undefined,
           { req: { state: CLIENT_STATE } },
         );
 
         const response = await callCallback(oauthApp, testEnv, {
           state,
-          cookie,
           error: upstreamError,
           errorDescription: "upstream text",
         });
@@ -426,12 +385,10 @@ describe("oauth callback routes", () => {
       const testEnv = createTestEnv();
       const oauthApp = createTestApp();
       const client = await createClient(testEnv);
-      const cookie = await approveClient(oauthApp, testEnv, client.clientId);
       const state = await createSignedCallbackState(client.clientId);
 
       const response = await callCallback(oauthApp, testEnv, {
         state,
-        cookie,
         error: "access_denied",
       });
 
@@ -445,17 +402,14 @@ describe("oauth callback routes", () => {
       const testEnv = createTestEnv();
       const oauthApp = createTestApp();
       const client = await createClient(testEnv);
-      const cookie = await approveClient(oauthApp, testEnv, client.clientId);
       const state = await createSignedCallbackState(
         client.clientId,
-        undefined,
         undefined,
         { req: { state: CLIENT_STATE }, exp: Date.now() - 1000 },
       );
 
       const response = await callCallback(oauthApp, testEnv, {
         state,
-        cookie,
         error: "access_denied",
       });
 
@@ -468,10 +422,8 @@ describe("oauth callback routes", () => {
       const testEnv = createTestEnv();
       const oauthApp = createTestApp();
       const client = await createClient(testEnv);
-      const cookie = await approveClient(oauthApp, testEnv, client.clientId);
       const signedState = await createSignedCallbackState(
         client.clientId,
-        undefined,
         undefined,
         { req: { state: CLIENT_STATE } },
       );
@@ -485,7 +437,6 @@ describe("oauth callback routes", () => {
 
       const response = await callCallback(oauthApp, testEnv, {
         state: tamperedState,
-        cookie,
         error: "access_denied",
       });
 
@@ -494,37 +445,12 @@ describe("oauth callback routes", () => {
       expect(await response.text()).toBe("Invalid state");
     });
 
-    it("does not redirect an upstream error without an approved client cookie", async () => {
-      const testEnv = createTestEnv();
-      const oauthApp = createTestApp();
-      const client = await createClient(testEnv);
-      const state = await createSignedCallbackState(
-        client.clientId,
-        undefined,
-        undefined,
-        { req: { state: CLIENT_STATE } },
-      );
-
-      const response = await callCallback(oauthApp, testEnv, {
-        state,
-        error: "access_denied",
-      });
-
-      expect(response.status).toBe(403);
-      expect(response.headers.get("location")).toBeNull();
-      expect(await response.text()).toBe(
-        "Authorization failed: Client not approved",
-      );
-    });
-
     it("never redirects an upstream error to an unregistered redirect URI", async () => {
       const testEnv = createTestEnv();
       const oauthApp = createTestApp();
       const client = await createClient(testEnv);
-      const cookie = await approveClient(oauthApp, testEnv, client.clientId);
       const state = await createSignedCallbackState(
         client.clientId,
-        undefined,
         undefined,
         {
           req: {
@@ -536,7 +462,6 @@ describe("oauth callback routes", () => {
 
       const response = await callCallback(oauthApp, testEnv, {
         state,
-        cookie,
         error: "access_denied",
       });
 
@@ -551,12 +476,10 @@ describe("oauth callback routes", () => {
       const testEnv = createTestEnv();
       const oauthApp = createTestApp();
       const client = await createClient(testEnv);
-      const cookie = await approveClient(oauthApp, testEnv, client.clientId);
       const state = await createSignedCallbackState(client.clientId);
 
       const response = await callCallback(oauthApp, testEnv, {
         state,
-        cookie,
       });
 
       const body = await response.text();
@@ -565,56 +488,18 @@ describe("oauth callback routes", () => {
       expect(exchangeCodeForAccessToken).not.toHaveBeenCalled();
     });
 
-    it("rejects callback without approved client cookie", async () => {
+    it("rejects an approval with only a legacy preprod skill", async () => {
       const testEnv = createTestEnv();
       const oauthApp = createTestApp();
       const client = await createClient(testEnv);
       const state = await createSignedCallbackState(client.clientId);
 
-      const response = await callCallback(oauthApp, testEnv, {
+      const consent = await callCallback(oauthApp, testEnv, {
         state,
         code: "test-code",
       });
-
-      expect(response.status).toBe(403);
-      expect(await response.text()).toBe(
-        "Authorization failed: Client not approved",
-      );
-    });
-
-    it("rejects callback with invalid client approval cookie", async () => {
-      const testEnv = createTestEnv();
-      const oauthApp = createTestApp();
-      const client = await createClient(testEnv);
-      const state = await createSignedCallbackState(client.clientId);
-
-      const response = await callCallback(oauthApp, testEnv, {
-        state,
-        code: "test-code",
-        cookie: "mcp-approved-clients=invalid-cookie-value",
-      });
-
-      expect(response.status).toBe(403);
-      expect(await response.text()).toBe(
-        "Authorization failed: Client not approved",
-      );
-    });
-
-    it("rejects callback with legacy preprod skill selection", async () => {
-      const testEnv = createTestEnv();
-      const oauthApp = createTestApp();
-      const client = await createClient(testEnv);
-      const cookie = await approveClient(oauthApp, testEnv, client.clientId);
-      const state = await createSignedCallbackState(
-        client.clientId,
-        undefined,
-        ["preprod"],
-      );
-
-      const response = await callCallback(oauthApp, testEnv, {
-        state,
-        code: "test-code",
-        cookie,
+      const response = await submitConsent(oauthApp, testEnv, consent, {
+        skills: ["preprod"],
       });
 
       expect(response.status).toBe(400);
@@ -623,35 +508,10 @@ describe("oauth callback routes", () => {
       );
     });
 
-    it("rejects callback with cookie for different client", async () => {
-      const testEnv = createTestEnv();
-      const oauthApp = createTestApp();
-      const approvedClient = await createClient(testEnv, "Approved Client");
-      const otherClient = await createClient(testEnv, "Other Client");
-      const cookie = await approveClient(
-        oauthApp,
-        testEnv,
-        approvedClient.clientId,
-      );
-      const state = await createSignedCallbackState(otherClient.clientId);
-
-      const response = await callCallback(oauthApp, testEnv, {
-        state,
-        code: "test-code",
-        cookie,
-      });
-
-      expect(response.status).toBe(403);
-      expect(await response.text()).toBe(
-        "Authorization failed: Client not approved",
-      );
-    });
-
     it("rejects callback when state signature is tampered", async () => {
       const testEnv = createTestEnv();
       const oauthApp = createTestApp();
       const client = await createClient(testEnv);
-      const cookie = await approveClient(oauthApp, testEnv, client.clientId);
       const signedState = await createSignedCallbackState(client.clientId);
       const [signature, payload] = signedState.split(".");
       assert(
@@ -664,7 +524,6 @@ describe("oauth callback routes", () => {
       const response = await callCallback(oauthApp, testEnv, {
         state: tamperedState,
         code: "test-code",
-        cookie,
       });
 
       expect(response.status).toBe(400);
@@ -681,19 +540,13 @@ describe("oauth callback routes", () => {
       const testEnv = createTestEnv();
       const oauthApp = createTestApp();
       const client = await createClient(testEnv);
-      const cookie = await approveClient(
-        oauthApp,
-        testEnv,
-        client.clientId,
-        resource,
-      );
       const state = await createSignedCallbackState(client.clientId, resource);
 
-      const response = await callCallback(oauthApp, testEnv, {
+      const consent = await callCallback(oauthApp, testEnv, {
         state,
         code: "test-code",
-        cookie,
       });
+      const response = await submitConsent(oauthApp, testEnv, consent);
 
       expect(response.status).toBe(302);
       expect(response.headers.get("location")).toContain(REDIRECT_URI);
@@ -703,26 +556,20 @@ describe("oauth callback routes", () => {
       ).toBe("http://localhost");
     });
 
-    it("completes callback, exchanges the code, and uses the resulting token at /mcp", async () => {
+    it("completes consent after the callback and uses the resulting token at /mcp", async () => {
       const testEnv = createTestEnv();
       const oauthApp = createTestApp();
       const client = await createClient(testEnv);
-      const cookie = await approveClient(
-        oauthApp,
-        testEnv,
-        client.clientId,
-        "http://localhost/mcp",
-      );
       const state = await createSignedCallbackState(
         client.clientId,
         "http://localhost/mcp",
       );
 
-      const callbackResponse = await callCallback(oauthApp, testEnv, {
+      const consent = await callCallback(oauthApp, testEnv, {
         state,
         code: "test-code",
-        cookie,
       });
+      const callbackResponse = await submitConsent(oauthApp, testEnv, consent);
 
       expect(callbackResponse.status).toBe(302);
 
@@ -789,14 +636,13 @@ describe("oauth callback routes", () => {
       );
       const oauthApp = createTestApp();
       const client = await createClient(testEnv);
-      const cookie = await approveClient(oauthApp, testEnv, client.clientId);
       const state = await createSignedCallbackState(client.clientId);
 
-      const callbackResponse = await callCallback(oauthApp, testEnv, {
+      const consent = await callCallback(oauthApp, testEnv, {
         state,
         code: "test-code",
-        cookie,
       });
+      const callbackResponse = await submitConsent(oauthApp, testEnv, consent);
 
       expect(callbackResponse.status).toBe(302);
       expect(completeAuthorization).toHaveBeenCalledOnce();
@@ -815,52 +661,22 @@ describe("oauth callback routes", () => {
       expect(props["grantedScopes"]).not.toEqual(props["upstreamScopes"]);
     });
 
-    it("omits upstreamScopes when Sentry's token response has no scope", async () => {
-      const testEnv = createTestEnv();
-      const completeAuthorization = vi.spyOn(
-        testEnv.OAUTH_PROVIDER,
-        "completeAuthorization",
-      );
-      const oauthApp = createTestApp();
-      const client = await createClient(testEnv);
-      const cookie = await approveClient(oauthApp, testEnv, client.clientId);
-      const state = await createSignedCallbackState(client.clientId);
-
-      const callbackResponse = await callCallback(oauthApp, testEnv, {
-        state,
-        code: "test-code",
-        cookie,
-      });
-
-      expect(callbackResponse.status).toBe(302);
-      const call = completeAuthorization.mock.calls[0];
-      assert(call, "completeAuthorization should have been called");
-      const props = call[0].props as Record<string, unknown>;
-      expect(props["upstreamScopes"]).toBeUndefined();
-    });
-
-    it("completes callback for a scoped resource, exchanges the code, and uses the token at the same scoped /mcp path", async () => {
+    it("completes consent for a scoped resource and uses the token at the same scoped /mcp path", async () => {
       const scopedResource =
         "http://localhost/mcp/sentry-mcp-evals/cloudflare-mcp";
       const testEnv = createTestEnv();
       const oauthApp = createTestApp();
       const client = await createClient(testEnv);
-      const cookie = await approveClient(
-        oauthApp,
-        testEnv,
-        client.clientId,
-        scopedResource,
-      );
       const state = await createSignedCallbackState(
         client.clientId,
         scopedResource,
       );
 
-      const callbackResponse = await callCallback(oauthApp, testEnv, {
+      const consent = await callCallback(oauthApp, testEnv, {
         state,
         code: "test-code",
-        cookie,
       });
+      const callbackResponse = await submitConsent(oauthApp, testEnv, consent);
 
       expect(callbackResponse.status).toBe(302);
 
@@ -903,6 +719,206 @@ describe("oauth callback routes", () => {
       expect(body.result?.protocolVersion).toBeDefined();
     });
 
+    it("renders the consent screen with the account Sentry signed in", async () => {
+      const testEnv = createTestEnv();
+      const oauthApp = createTestApp();
+      const client = await createClient(testEnv);
+      const state = await createSignedCallbackState(client.clientId);
+
+      const response = await callCallback(oauthApp, testEnv, {
+        state,
+        code: "test-code",
+      });
+
+      expect(response.status).toBe(200);
+      expect(response.headers.get("Cache-Control")).toBe("no-store");
+      const html = await response.text();
+      expect(html).toContain('<span class="account-name">Test User</span>');
+      expect(html).toContain("test@example.com");
+      expect(html).toContain('action="/oauth/authorize"');
+      expect(html).not.toContain("sentry-access-token");
+      expect(exchangeCodeForAccessToken).toHaveBeenCalledOnce();
+    });
+
+    it("preselects the skills this client was last approved with", async () => {
+      const testEnv = createTestEnv();
+      const oauthApp = createTestApp();
+      const client = await createClient(testEnv);
+      const otherClient = await createClient(testEnv, "Other Client");
+      const firstConsent = await callCallback(oauthApp, testEnv, {
+        state: await createSignedCallbackState(client.clientId),
+        code: "test-code",
+      });
+      const approval = await submitConsent(oauthApp, testEnv, firstConsent, {
+        skills: ["triage", "project-management"],
+      });
+      const cookie = approval.headers.get("Set-Cookie")?.split(";")[0];
+      assert(cookie, "approval should remember the selected skills");
+      expect(cookie).toMatch(/^mcp-skill-preferences=/);
+
+      const sameClient = await (
+        await callCallback(oauthApp, testEnv, {
+          state: await createSignedCallbackState(client.clientId),
+          code: "test-code",
+          cookie,
+        })
+      ).text();
+      const differentClient = await (
+        await callCallback(oauthApp, testEnv, {
+          state: await createSignedCallbackState(otherClient.clientId),
+          code: "test-code",
+          cookie,
+        })
+      ).text();
+
+      expect(sameClient).toMatch(/value="triage" checked/);
+      expect(sameClient).toMatch(/value="project-management" checked/);
+      expect(sameClient).not.toMatch(/value="inspect" checked/);
+      expect(differentClient).toMatch(/value="inspect" checked/);
+      expect(differentClient).toMatch(/value="triage" checked/);
+    });
+
+    it("renders only the requested redirect URI when the client has several", async () => {
+      const testEnv = createTestEnv();
+      const oauthApp = createTestApp();
+      const client = await testEnv.OAUTH_PROVIDER.createClient({
+        clientName: "Test Client",
+        redirectUris: [
+          REDIRECT_URI,
+          "https://example.com/another-callback",
+          "https://example.com/fallback-callback",
+        ],
+        tokenEndpointAuthMethod: "none",
+      });
+
+      const response = await callCallback(oauthApp, testEnv, {
+        state: await createSignedCallbackState(client.clientId),
+        code: "test-code",
+      });
+      const html = await response.text();
+
+      expect(html).toContain(REDIRECT_URI);
+      expect(html).not.toContain("https://example.com/another-callback");
+      expect(html).not.toContain("https://example.com/fallback-callback");
+      expect(html).toContain(
+        "After approval, you will be redirected to <strong>example.com</strong>.",
+      );
+    });
+
+    it.each([
+      ["http://localhost/mcp", null],
+      [
+        "http://localhost/mcp/test-org",
+        "Scoped to <strong>test-org</strong></p>",
+      ],
+      [
+        "http://localhost/mcp/test-org/test-project",
+        "Scoped to <strong>test-org</strong> / <strong>test-project</strong>",
+      ],
+    ])("shows the session scope for resource %s", async (resource, summary) => {
+      const testEnv = createTestEnv();
+      const oauthApp = createTestApp();
+      const client = await createClient(testEnv);
+
+      const response = await callCallback(oauthApp, testEnv, {
+        state: await createSignedCallbackState(client.clientId, resource),
+        code: "test-code",
+      });
+      const html = await response.text();
+
+      if (summary) {
+        expect(html).toContain(summary);
+      } else {
+        expect(html).not.toContain("Session scope");
+      }
+    });
+
+    it("does not issue a grant until the user approves", async () => {
+      const testEnv = createTestEnv();
+      const completeAuthorization = vi.spyOn(
+        testEnv.OAUTH_PROVIDER,
+        "completeAuthorization",
+      );
+      const oauthApp = createTestApp();
+      const client = await createClient(testEnv);
+      const state = await createSignedCallbackState(client.clientId);
+
+      await callCallback(oauthApp, testEnv, { state, code: "test-code" });
+
+      expect(completeAuthorization).not.toHaveBeenCalled();
+    });
+
+    it("sends switch account back to Sentry with its account prompt", async () => {
+      const testEnv = createTestEnv();
+      const completeAuthorization = vi.spyOn(
+        testEnv.OAUTH_PROVIDER,
+        "completeAuthorization",
+      );
+      const oauthApp = createTestApp();
+      const client = await createClient(testEnv);
+      const state = await createSignedCallbackState(
+        client.clientId,
+        "http://localhost/mcp/test-org",
+        { req: { state: CLIENT_STATE } },
+      );
+
+      const consent = await callCallback(oauthApp, testEnv, {
+        state,
+        code: "test-code",
+      });
+      const response = await submitConsent(oauthApp, testEnv, consent, {
+        decision: "switch_account",
+      });
+
+      expect(response.status).toBe(302);
+      expect(response.headers.get("Set-Cookie")).toBeNull();
+      const location = new URL(response.headers.get("location")!);
+      expect(`${location.origin}${location.pathname}`).toBe(
+        "https://sentry.io/oauth/authorize/",
+      );
+      expect(location.searchParams.get("force_prompt")).toBe("1");
+      expect(location.searchParams.get("scope")).toBe(
+        Object.keys(SCOPES).join(" "),
+      );
+      const upstreamState = await verifyAndParseState(
+        location.searchParams.get("state")!,
+        COOKIE_SECRET,
+      );
+      expect(upstreamState.req).toMatchObject({
+        clientId: client.clientId,
+        redirectUri: REDIRECT_URI,
+        state: CLIENT_STATE,
+        resource: "http://localhost/mcp/test-org",
+      });
+      expect(upstreamState.req).not.toHaveProperty("upstream");
+      expect(completeAuthorization).not.toHaveBeenCalled();
+    });
+
+    it("redirects cancel to the client with access_denied", async () => {
+      const testEnv = createTestEnv();
+      const oauthApp = createTestApp();
+      const client = await createClient(testEnv);
+      const state = await createSignedCallbackState(
+        client.clientId,
+        undefined,
+        { req: { state: CLIENT_STATE } },
+      );
+
+      const consent = await callCallback(oauthApp, testEnv, {
+        state,
+        code: "test-code",
+      });
+      const response = await submitConsent(oauthApp, testEnv, consent, {
+        decision: "deny",
+      });
+
+      expect(response.status).toBe(302);
+      const location = new URL(response.headers.get("location")!);
+      expect(location.searchParams.get("error")).toBe("access_denied");
+      expect(location.searchParams.get("state")).toBe(CLIENT_STATE);
+      expect(response.headers.get("Set-Cookie")).toBeNull();
+    });
+
     it.each([
       "http://localhost/",
       "https://attacker.com/mcp",
@@ -912,13 +928,11 @@ describe("oauth callback routes", () => {
       const testEnv = createTestEnv();
       const oauthApp = createTestApp();
       const client = await createClient(testEnv);
-      const cookie = await approveClient(oauthApp, testEnv, client.clientId);
       const state = await createSignedCallbackState(client.clientId, resource);
 
       const response = await callCallback(oauthApp, testEnv, {
         state,
         code: "test-code",
-        cookie,
       });
 
       expect(response.status).toBe(400);

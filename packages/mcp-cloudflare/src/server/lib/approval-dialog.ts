@@ -1,15 +1,11 @@
 import type { ClientInfo } from "@cloudflare/workers-oauth-provider";
 import skillDefinitions from "@sentry/mcp-core/skillDefinitions";
-import { logError, logIssue, logWarn } from "@sentry/mcp-core/telem/logging";
-import {
-  type OAuthState,
-  signState,
-  verifyAndParseState,
-} from "../oauth/state";
+import { logError, logWarn } from "@sentry/mcp-core/telem/logging";
+import { TokenResponseSchema } from "../oauth/constants";
+import { type OAuthState, openSealedState, sealState } from "../oauth/state";
 import { z } from "zod";
 import { getUrlHost, sanitizeHrefUrl, sanitizeHtml } from "./html-utils";
 
-const COOKIE_NAME = "mcp-approved-clients";
 export const SKILL_PREFERENCES_COOKIE_NAME = "mcp-skill-preferences";
 const ONE_YEAR_IN_SECONDS = 31536000;
 const MAX_SKILL_PREFERENCE_CLIENTS = 10;
@@ -173,50 +169,6 @@ async function createSignedCookieValue(
   return `${signature}.${btoa(payload)}`;
 }
 
-/**
- * Parses the signed cookie and verifies its integrity.
- * @param cookieHeader - The value of the Cookie header from the request.
- * @param secret - The secret key used for signing.
- * @returns A promise resolving to the list of approved client IDs if the cookie is valid, otherwise null.
- */
-async function getApprovedClientsFromCookie(
-  cookieHeader: string | null,
-  secret: string,
-): Promise<string[] | null> {
-  const payload = await getSignedCookiePayload(
-    cookieHeader,
-    COOKIE_NAME,
-    secret,
-  );
-  if (!payload) return null;
-
-  try {
-    const parsed: unknown = JSON.parse(payload);
-    if (!Array.isArray(parsed)) {
-      logWarn("Approval cookie payload is not an array", {
-        loggerScope: ["cloudflare", "approval-dialog"],
-      });
-      return null; // Payload isn't an array
-    }
-    // Ensure all elements are strings
-    const approvedClients: unknown[] = parsed;
-    if (
-      !approvedClients.every((item): item is string => typeof item === "string")
-    ) {
-      logWarn("Approval cookie payload contains non-string elements", {
-        loggerScope: ["cloudflare", "approval-dialog"],
-      });
-      return null;
-    }
-    return approvedClients;
-  } catch (e) {
-    logIssue(
-      new Error(`Error parsing cookie payload: ${String(e)}`, { cause: e }),
-    );
-    return null; // JSON parsing failed
-  }
-}
-
 function filterApprovableSkillIds(input: unknown): string[] {
   if (!Array.isArray(input)) return [];
 
@@ -330,30 +282,6 @@ async function createSkillPreferencesSetCookie(
 }
 
 /**
- * Checks if a given client ID has already been approved by the user,
- * based on a signed cookie.
- *
- * @param request - The incoming Request object to read cookies from.
- * @param clientId - The OAuth client ID to check approval for.
- * @param cookieSecret - The secret key used to sign/verify the approval cookie.
- * @returns A promise resolving to true if the client ID is in the list of approved clients in a valid cookie, false otherwise.
- */
-export async function clientIdAlreadyApproved(
-  request: Request,
-  clientId: string,
-  cookieSecret: string,
-): Promise<boolean> {
-  if (!clientId) return false;
-  const cookieHeader = request.headers.get("Cookie");
-  const approvedClients = await getApprovedClientsFromCookie(
-    cookieHeader,
-    cookieSecret,
-  );
-
-  return approvedClients?.includes(clientId) ?? false;
-}
-
-/**
  * Configuration for the approval dialog
  */
 export interface ApprovalDialogOptions {
@@ -377,6 +305,14 @@ export interface ApprovalDialogOptions {
     projectSlug: string | null;
   } | null;
   /**
+   * The Sentry account that signed in on Sentry for this authorization.
+   */
+  account: {
+    name: string | null;
+    email?: string | null | undefined;
+    id: string;
+  };
+  /**
    * The specific redirect URI selected for this authorization request.
    */
   redirectUri?: string | null;
@@ -386,7 +322,7 @@ export interface ApprovalDialogOptions {
    */
   state: Record<string, unknown>;
   /**
-   * HMAC secret key for signing state parameters
+   * Secret key for sealing state parameters
    */
   cookieSecret: string;
   /**
@@ -397,10 +333,11 @@ export interface ApprovalDialogOptions {
 }
 
 /**
- * Encodes and signs arbitrary data to a HMAC-signed compact string.
+ * Encrypts arbitrary data for the consent form. The state carries the
+ * upstream Sentry token, so the browser must not be able to read it.
  * @param data - The data to encode (will be stringified).
- * @param secret - HMAC secret key for signing.
- * @returns A HMAC-signed compact string (signature.base64payload).
+ * @param secret - Secret key the sealing key is derived from.
+ * @returns A sealed compact string (iv.ciphertext).
  */
 async function encodeState(
   data: Record<string, unknown>,
@@ -413,7 +350,7 @@ async function encodeState(
       iat: now,
       exp: now + 10 * 60 * 1000, // 10 minute expiry
     };
-    return await signState(payload, secret);
+    return await sealState(payload, secret);
   } catch (error) {
     logError(error, {
       loggerScope: ["cloudflare", "approval-dialog"],
@@ -426,28 +363,28 @@ async function encodeState(
 }
 
 /**
- * Decodes and verifies a HMAC-signed string back to its original data.
- * @param encoded - The HMAC-signed compact string.
- * @param secret - HMAC secret key for verification.
+ * Decrypts and verifies sealed consent form state.
+ * @param encoded - The sealed compact string.
+ * @param secret - Secret key the sealing key is derived from.
  * @returns The original data.
- * @throws Error if signature is invalid or state has expired.
+ * @throws Error if decryption fails or state has expired.
  */
 async function decodeState(
   encoded: string,
   secret: string,
 ): Promise<Record<string, unknown>> {
   try {
-    const parsed = await verifyAndParseState(encoded, secret);
+    const parsed = await openSealedState(encoded, secret);
     return parsed.req;
   } catch (error) {
     logError(error, {
       loggerScope: ["cloudflare", "approval-dialog"],
       extra: {
         message:
-          "Error decoding approval dialog state - signature verification failed or expired",
+          "Error decoding approval dialog state - decryption failed or expired",
       },
     });
-    throw new Error("Could not decode state - invalid signature or expired");
+    throw new Error("Could not decode state - invalid or expired");
   }
 }
 
@@ -456,16 +393,21 @@ async function decodeState(
  * The dialog displays information about the client and server
  * and includes a form to submit approval
  *
- * @param request - The HTTP request
  * @param options - Configuration for the approval dialog
  * @returns A Response containing the HTML approval dialog
  */
 export async function renderApprovalDialog(
-  request: Request,
   options: ApprovalDialogOptions,
 ): Promise<Response> {
-  const { client, scope, redirectUri, state, cookieSecret, defaultSkills } =
-    options;
+  const {
+    client,
+    account,
+    scope,
+    redirectUri,
+    state,
+    cookieSecret,
+    defaultSkills,
+  } = options;
   const defaultSkillIds =
     defaultSkills === undefined
       ? new Set(APPROVABLE_SKILLS.map((skill) => skill.id))
@@ -546,6 +488,32 @@ export async function renderApprovalDialog(
           }</p>
         </section>`
     : "";
+
+  const accountName = account.name?.trim() || account.email?.trim() || null;
+  const accountDetail =
+    account.email && account.email.trim() !== accountName
+      ? account.email.trim()
+      : null;
+  const accountTitle = sanitizeHtml(accountName ?? `User ${account.id}`);
+  const accountInitial = sanitizeHtml((accountName?.[0] ?? "?").toUpperCase());
+  // Switching restarts sign-in on Sentry with its account prompt, so the user
+  // can pick another account before anything is granted. The button submits
+  // its own form, so pressing Enter in the consent form still approves.
+  const accountHtml = `
+        <section class="account" aria-label="Sentry account">
+          <span class="account-avatar" aria-hidden="true">${accountInitial}</span>
+          <span class="account-who">
+            <span class="account-name">${accountTitle}</span>${
+              accountDetail
+                ? `
+            <span class="account-email">${sanitizeHtml(accountDetail)}</span>`
+                : ""
+            }
+          </span>
+          <button type="submit" form="switch-account" name="decision" value="switch_account" class="icon-button" aria-label="Switch Sentry account" title="Switch account">
+            <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h11l-3-3"/><path d="M16 13H5l3 3"/></svg>
+          </button>
+        </section>`;
 
   const linkAttrs = 'target="_blank" rel="noopener noreferrer"';
   const policyHtml =
@@ -786,6 +754,65 @@ export async function renderApprovalDialog(
 
       .button-secondary:hover { background: rgba(255, 255, 255, 0.1); }
 
+      .account {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        margin-top: 1.25rem;
+        padding: 0.75rem 0.875rem;
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        border-radius: var(--radius);
+        background: rgba(255, 255, 255, 0.03);
+      }
+
+      .account-avatar {
+        display: grid;
+        flex: none;
+        place-items: center;
+        width: 2rem;
+        height: 2rem;
+        border-radius: 999px;
+        background: rgba(196, 181, 253, 0.18);
+        color: var(--accent);
+        font-weight: 600;
+      }
+
+      .account-who {
+        display: flex;
+        flex: 1;
+        flex-direction: column;
+        min-width: 0;
+      }
+
+      .account-name {
+        color: var(--text);
+        font-weight: 500;
+      }
+
+      .account-email {
+        overflow: hidden;
+        color: var(--text-subtle);
+        font-size: 0.8125rem;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .icon-button {
+        display: grid;
+        flex: none;
+        place-items: center;
+        width: 2.25rem;
+        height: 2.25rem;
+        border: 1px solid rgba(255, 255, 255, 0.15);
+        border-radius: var(--radius);
+        background: rgba(255, 255, 255, 0.05);
+        color: var(--text);
+        cursor: pointer;
+      }
+
+      .icon-button svg { width: 1.125rem; height: 1.125rem; }
+      .icon-button:hover { background: rgba(255, 255, 255, 0.1); color: var(--accent); }
+
       .redirect {
         margin-top: 1.25rem;
         color: var(--text-muted);
@@ -831,19 +858,23 @@ export async function renderApprovalDialog(
 
       <h1>${clientUri ? `<a href="${clientUri}" ${linkAttrs}>${clientName}</a>` : `<strong>${clientName}</strong>`} wants to access your Sentry account</h1>
       ${scopeHtml}
-      <form method="post" action="${new URL(request.url).pathname}" aria-label="Authorization form">
+      <form method="post" action="/oauth/authorize" aria-label="Authorization form">
         <input type="hidden" name="state" value="${encodedState}">
 
         <fieldset aria-label="Permissions">
           <div class="skills">${skillsHtml}
           </div>
         </fieldset>
+        ${accountHtml}
 
         <div class="actions">
           <button type="submit" name="decision" value="approve" class="button button-primary">Approve</button>
           <button type="submit" name="decision" value="deny" class="button button-secondary">Cancel</button>
         </div>
         ${redirectWarningsHtml}${policyHtml}
+      </form>
+      <form id="switch-account" method="post" action="/oauth/authorize" hidden>
+        <input type="hidden" name="state" value="${encodedState}">
       </form>
     </main>
   </body>
@@ -870,12 +901,14 @@ const ApprovedAuthRequestSchema = z.looseObject({
 
 const ApprovalStateSchema = z.looseObject({
   oauthReqInfo: ApprovedAuthRequestSchema,
-  forcePrompt: z.boolean().optional(),
-  idpHint: z.string().optional(),
+  // The token Sentry issued in the callback, held until the user decides.
+  upstream: TokenResponseSchema,
 });
 
-/** The signed state the consent form passes back on submission. */
+/** The sealed state the consent form passes back on submission. */
 export type ApprovalState = z.infer<typeof ApprovalStateSchema>;
+
+export type ApprovalDecision = "approve" | "deny" | "switch_account";
 
 /**
  * Result of parsing an approval or denial from the consent form.
@@ -883,19 +916,20 @@ export type ApprovalState = z.infer<typeof ApprovalStateSchema>;
 export interface ParsedApprovalResult {
   /** The original state object passed through the form. */
   state: ApprovalState;
-  /** Headers to set on approval. Empty when authorization is denied. */
+  /** Headers to set on approval. Empty unless approved. */
   headers: Headers;
-  /** Selected skills. Empty when authorization is denied. */
+  /** Selected skills. Empty unless approved. */
   skills: string[];
-  /** Whether the user approved or denied authorization. */
-  decision: "approve" | "deny";
+  /** Approve, deny, or sign in on Sentry again with another account. */
+  decision: ApprovalDecision;
 }
 
 /**
- * Parses the consent form and signs approval cookies only when approved.
+ * Parses the consent form and signs the skill preferences cookie only when
+ * approved.
  *
  * @param request - The incoming POST Request object containing the form data.
- * @param cookieSecret - The secret key used to sign the approval cookie.
+ * @param cookieSecret - The secret key for the sealed state and the cookie.
  * @returns The parsed consent decision, state, skills, and response headers.
  * @throws If the request method is not POST, form data is invalid, or state is missing.
  */
@@ -910,7 +944,7 @@ export async function parseRedirectApproval(
   let state: ApprovalState;
   let clientId: string;
   let skills: string[];
-  let decision: "approve" | "deny";
+  let decision: ApprovalDecision;
 
   try {
     const formData = await request.formData();
@@ -921,9 +955,9 @@ export async function parseRedirectApproval(
       throw new Error("Missing or invalid 'state' in form data.");
     }
     if (
-      formDecision !== null &&
       formDecision !== "approve" &&
-      formDecision !== "deny"
+      formDecision !== "deny" &&
+      formDecision !== "switch_account"
     ) {
       throw new Error("Invalid approval decision.");
     }
@@ -940,9 +974,7 @@ export async function parseRedirectApproval(
 
     // Extract skill selections from checkboxes - collect all 'skill' field values
     skills = filterApprovableSkillIds(formData.getAll("skill"));
-    // Forms opened before this field existed submit no decision; those were
-    // approval-only forms, so preserve their original behavior.
-    decision = formDecision === "deny" ? "deny" : "approve";
+    decision = formDecision;
   } catch (error) {
     logError(error, {
       loggerScope: ["cloudflare", "approval-dialog"],
@@ -955,29 +987,11 @@ export async function parseRedirectApproval(
     );
   }
 
-  if (decision === "deny") {
+  if (decision !== "approve") {
     return { decision, state, headers: new Headers(), skills: [] };
   }
 
-  // Get existing approved clients
-  const cookieHeader = request.headers.get("Cookie");
-  const existingApprovedClients =
-    (await getApprovedClientsFromCookie(cookieHeader, cookieSecret)) || [];
-
-  // Add the newly approved client ID (avoid duplicates)
-  const updatedApprovedClients = [
-    ...new Set([...existingApprovedClients, clientId]),
-  ];
-
-  // Sign the updated approval list
-  const payload = JSON.stringify(updatedApprovedClients);
-  const newCookieValue = await createSignedCookieValue(payload, cookieSecret);
-
   const headers = new Headers();
-  headers.append(
-    "Set-Cookie",
-    `${COOKIE_NAME}=${newCookieValue}; HttpOnly; Secure; Path=/; SameSite=Lax; Max-Age=${ONE_YEAR_IN_SECONDS}`,
-  );
   headers.append(
     "Set-Cookie",
     await createSkillPreferencesSetCookie(

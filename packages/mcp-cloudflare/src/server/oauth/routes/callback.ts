@@ -1,20 +1,17 @@
-import type { AuthRequest } from "@cloudflare/workers-oauth-provider";
+import type { ClientInfo } from "@cloudflare/workers-oauth-provider";
 import * as Sentry from "@sentry/cloudflare";
-import { getScopesForSkills, parseSkills } from "@sentry/mcp-core/skills";
 import { logIssue, logWarn } from "@sentry/mcp-core/telem/logging";
 import { Hono } from "hono";
-import { clientIdAlreadyApproved } from "../../lib/approval-dialog";
-import { resolveClientFamilyFromName } from "../../lib/client-family";
 import {
-  CLIENT_REGISTRATION_METHOD_ATTRIBUTE,
-  getClientRegistrationMethodTelemetry,
-} from "../telemetry";
+  getRememberedSkillsForClient,
+  renderApprovalDialog,
+} from "../../lib/approval-dialog";
+import { resolveClientFamilyFromName } from "../../lib/client-family";
 import { isRegisteredRedirectUri } from "../../lib/redirect-uri";
-import type { Env, WorkerProps } from "../../types";
-import { setSentryUserFromRequest } from "../../utils/sentry-user";
+import type { Env } from "../../types";
+import type { AuthRequestWithSkills } from "../complete";
 import { SENTRY_TOKEN_URL } from "../constants";
 import {
-  appendAuthorizationResponseIss,
   createAuthorizationErrorRedirect,
   createOAuthFailureResponse,
   exchangeCodeForAccessToken,
@@ -25,50 +22,18 @@ import {
 } from "../helpers";
 import { parseResourceMcpConstraints } from "../resource-scope";
 import { type OAuthState, verifyAndParseState } from "../state";
-
-/**
- * Extended AuthRequest that includes skills and resource parameter
- */
-interface AuthRequestWithSkills extends AuthRequest {
-  skills?: unknown; // Skill-based authorization system
-  resource?: string;
-}
-
-function getUpstreamTokenExpiryTimestamp(payload: {
-  expires_at: string;
-  expires_in: number;
-}): number {
-  const parsed = new Date(payload.expires_at).getTime();
-  return Number.isFinite(parsed)
-    ? parsed
-    : Date.now() + payload.expires_in * 1000;
-}
-
-/**
- * Parse the space-delimited `scope` from Sentry's token response (RFC 6749
- * §5.1) into a sorted list. Returns undefined when Sentry omitted it so we
- * don't record an empty list that looks like "no scopes granted".
- */
-function parseUpstreamScopes(scope: string | undefined): string[] | undefined {
-  if (typeof scope !== "string") {
-    return undefined;
-  }
-  return [...new Set(scope.split(/\s+/).filter(Boolean))].sort();
-}
-
-function getUpstreamUserLabel(payload: {
-  user: { name: string | null; email?: string | null | undefined; id: string };
-}): string {
-  return payload.user.name ?? payload.user.email ?? payload.user.id;
-}
+import {
+  CLIENT_REGISTRATION_METHOD_ATTRIBUTE,
+  getClientRegistrationMethodTelemetry,
+} from "../telemetry";
 
 /**
  * OAuth Callback Endpoint (GET /oauth/callback)
  *
- * This route handles the callback from Sentry after user authentication.
- * It exchanges the temporary code for an access token, then stores some
- * user metadata & the auth token as part of the 'props' on the token passed
- * down to the client. It ends by redirecting the client back to _its_ callback URL
+ * This route handles the callback from Sentry after the user signs in. It
+ * exchanges the temporary code for a Sentry token, then renders the consent
+ * screen with the signed-in account. The token stays sealed in the consent
+ * form until the user approves (POST /oauth/authorize) or switches accounts.
  */
 // Export Hono app for /callback endpoint
 export default new Hono<{ Bindings: Env }>().get("/", async (c) => {
@@ -131,25 +96,10 @@ export default new Hono<{ Bindings: Env }>().get("/", async (c) => {
     return c.text("Authorization failed: Invalid resource parameter", 400);
   }
 
-  // because we share a clientId with the upstream provider, we need to ensure that the
-  // downstream client has been approved by the end-user (e.g. for a new client)
-  // https://github.com/modelcontextprotocol/modelcontextprotocol/discussions/265
-  const isApproved = await clientIdAlreadyApproved(
-    c.req.raw,
-    oauthReqInfo.clientId,
-    c.env.COOKIE_SECRET,
-  );
-  if (!isApproved) {
-    return c.text("Authorization failed: Client not approved", 403);
-  }
-
   // Validate redirectUri is registered for this client
-  let registeredClientName: string | undefined;
+  let client: ClientInfo | null;
   try {
-    const client = await c.env.OAUTH_PROVIDER.lookupClient(
-      oauthReqInfo.clientId,
-    );
-    registeredClientName = client?.clientName;
+    client = await c.env.OAUTH_PROVIDER.lookupClient(oauthReqInfo.clientId);
     const uriIsAllowed = isRegisteredRedirectUri(
       oauthReqInfo.redirectUri,
       client?.redirectUris,
@@ -161,7 +111,7 @@ export default new Hono<{ Bindings: Env }>().get("/", async (c) => {
           clientId: oauthReqInfo.clientId,
           redirectUri: oauthReqInfo.redirectUri,
           registeredUris: client?.redirectUris,
-          clientName: registeredClientName,
+          clientName: client?.clientName,
         },
       });
       return c.text("Authorization failed: Invalid redirect URL", 400);
@@ -211,7 +161,7 @@ export default new Hono<{ Bindings: Env }>().get("/", async (c) => {
       logWarn(logMessage, logOptions);
     }
 
-    // State, client approval, and the redirect URI are all validated above,
+    // State and the redirect URI are both validated above,
     // so relay the error to the client per RFC 6749 §4.1.2.1 with its
     // original state instead of rendering a page the client never sees.
     const clientError = getClientAuthorizationError(oauthError);
@@ -260,105 +210,29 @@ export default new Hono<{ Bindings: Env }>().get("/", async (c) => {
   });
   if (errResponse) return errResponse;
 
-  // Parse and validate granted skills first
-  const { valid: validSkills, invalid: invalidSkills } = parseSkills(
-    oauthReqInfo.skills,
+  const defaultSkills = await getRememberedSkillsForClient(
+    c.req.header("Cookie") ?? null,
+    oauthReqInfo.clientId,
+    c.env.COOKIE_SECRET,
   );
-
-  // Log warning for any invalid skill names
-  if (invalidSkills.length > 0) {
-    logWarn("OAuth callback received invalid skill names", {
-      loggerScope: ["cloudflare", "oauth", "callback"],
-      extra: {
-        clientId: oauthReqInfo.clientId,
-        invalidSkills,
-      },
-    });
-  }
-
-  // Validate that at least one valid skill is granted
-  if (validSkills.size === 0) {
-    logWarn("OAuth authorization rejected: No valid skills selected", {
-      loggerScope: ["cloudflare", "oauth", "callback"],
-      extra: {
-        clientId: oauthReqInfo.clientId,
-        receivedSkills: oauthReqInfo.skills,
-      },
-    });
-    return c.text(
-      "Authorization failed: You must select at least one valid permission to continue.",
-      400,
-    );
-  }
-
-  // Calculate Sentry API scopes from validated skills
-  const grantedScopes = await getScopesForSkills(validSkills);
-
-  // Convert valid skills Set to array for OAuth props
-  const grantedSkills = [...validSkills];
-
-  const resource = oauthReqInfo.resource;
-  const resourceScope = parseResourceMcpConstraints(
-    typeof resource === "string" ? resource : undefined,
-  );
-  const constraintOrganizationSlug = resourceScope?.organizationSlug ?? null;
-  const constraintProjectSlug = resourceScope?.projectSlug ?? null;
-
-  // Return back to the MCP client a new token
-  const accessTokenExpiresAt = getUpstreamTokenExpiryTimestamp(payload);
-  const sessionStartedAt = Date.now();
-  const userLabel = getUpstreamUserLabel(payload);
-
-  const { redirectTo } = await c.env.OAUTH_PROVIDER.completeAuthorization({
-    request: oauthReqInfo,
-    userId: payload.user.id,
-    metadata: {
-      label: userLabel,
+  const response = await renderApprovalDialog({
+    client,
+    account: payload.user,
+    server: {
+      name: "Sentry MCP",
     },
-    scope: oauthReqInfo.scope,
-    // Default revokes every existing grant for (userId, clientId), which
-    // cascades a sign-out to every other concurrent session of the same
-    // user — common when Claude Code processes share DCR credentials
-    // across project folders. Our props don't drift between re-auths in a
-    // way that would require server-forced single-grant semantics, so
-    // allow concurrent grants instead. See issue #924.
-    revokeExistingGrants: false,
-    // Props are available via ExecutionContext.props in the MCP handler
-    props: {
-      // OAuth standard fields
-      id: payload.user.id,
-
-      // Sentry-specific fields
-      accessToken: payload.access_token,
-      refreshToken: payload.refresh_token,
-      // Cache upstream expiry so future refresh grants can avoid
-      // unnecessary upstream refresh calls when still valid
-      accessTokenExpiresAt,
-      sessionStartedAt,
-      upstreamExpiresAt: accessTokenExpiresAt,
-      clientId: oauthReqInfo.clientId,
-      clientName: registeredClientName,
-      scope: oauthReqInfo.scope.join(" "),
-      // Scopes derived from skills - for backward compatibility with old MCP clients
-      // that don't support grantedSkills and only understand grantedScopes
-      grantedScopes: [...grantedScopes],
-      // Scopes Sentry actually granted on the upstream token (from the token
-      // response), which can differ from the skill-derived grantedScopes
-      upstreamScopes: parseUpstreamScopes(payload.scope),
-      grantedSkills, // Primary authorization method
-
-      constraintOrganizationSlug,
-      constraintProjectSlug,
-
-      // Note: sentryHost and mcpUrl come from env, not OAuth props
-    } as WorkerProps,
+    scope: parseResourceMcpConstraints(oauthReqInfo.resource),
+    redirectUri: oauthReqInfo.redirectUri,
+    state: {
+      oauthReqInfo,
+      upstream: payload,
+    },
+    cookieSecret: c.env.COOKIE_SECRET,
+    defaultSkills,
   });
+  // The page carries a sealed upstream token; keep it out of every cache.
+  response.headers.set("Cache-Control", "no-store");
 
-  setSentryUserFromRequest(c.req.raw, payload.user.id);
-  // /oauth/callback is browser-navigated, so the User-Agent is the user's
-  // browser, not the MCP client. Derive client family from the DCR-registered
-  // client_name (resolved above).
-  const clientFamily = resolveClientFamilyFromName(registeredClientName);
   const registrationMethodTelemetry = getClientRegistrationMethodTelemetry(
     oauthReqInfo.clientId,
   );
@@ -366,25 +240,12 @@ export default new Hono<{ Bindings: Env }>().get("/", async (c) => {
     CLIENT_REGISTRATION_METHOD_ATTRIBUTE,
     registrationMethodTelemetry[CLIENT_REGISTRATION_METHOD_ATTRIBUTE],
   );
-  Sentry.metrics.count("app.oauth.callback_completed", 1, {
+  Sentry.metrics.count("app.oauth.consent_prompted", 1, {
     attributes: {
-      "app.client.family": clientFamily,
+      "app.client.family": resolveClientFamilyFromName(client?.clientName),
       ...registrationMethodTelemetry,
     },
   });
-  for (const skill of grantedSkills) {
-    Sentry.metrics.count("app.consent.skill_granted", 1, {
-      attributes: {
-        "app.consent.skill": skill,
-        "app.client.family": clientFamily,
-      },
-    });
-  }
 
-  // RFC 9207: workers-oauth-provider does not emit `iss` on authorization
-  // responses. Append the canonical origin-level issuer so clients that
-  // validate `iss` against PRM/root AS metadata can mix-up-protect the code.
-  const issuer = getAuthorizationServerIssuer(c.req.url);
-  // Use manual redirect instead of Response.redirect() to allow middleware to add headers
-  return c.redirect(appendAuthorizationResponseIss(redirectTo, issuer));
+  return response;
 });
