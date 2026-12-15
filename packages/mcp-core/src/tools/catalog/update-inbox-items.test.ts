@@ -102,17 +102,3 @@ it("asks for a selection when neither itemIds nor all is set", async () => {
     new UserInputError("Pass either itemIds or all: true."),
   );
 });
-
-it("names the missing scope when Sentry denies an Inbox change", async () => {
-  mswServer.use(
-    http.put(url, () =>
-      HttpResponse.json(
-        { detail: "You do not have permission to perform this action." },
-        { status: 403 },
-      ),
-    ),
-  );
-  await expect(update({ action: "archive", itemIds: ["101"] })).rejects.toThrow(
-    "Changing your Inbox needs the inbox:write scope.",
-  );
-});

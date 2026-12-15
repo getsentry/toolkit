@@ -2805,7 +2805,16 @@ export const InboxEventSchema = z.object({
   summary: z.string(),
   isUnread: z.boolean(),
   dateAdded: z.string(),
-  data: z.record(z.string(), z.unknown()),
+  // Fields of Sentry's InboxEventDataResponse union. Unknown keys are dropped.
+  data: z.object({
+    activityId: z.string().optional(),
+    assignmentSource: z.string().nullable().optional(),
+    blockId: z.string().nullable().optional(),
+    commentId: z.string().optional(),
+    generation: z.number().int().optional(),
+    prUrls: z.array(z.string()).optional(),
+    seerRunId: z.string().optional(),
+  }),
 });
 
 export const InboxItemOutputSchema = z.object({

@@ -23,7 +23,6 @@ import { operations } from "@sentry/api/operations";
 import {
   API_BASE_PATH,
   ApiNotFoundError,
-  ApiPermissionError,
   apiPath,
   type ApiClientCore,
   type ApiTarget,
@@ -5184,15 +5183,6 @@ export class SentryApiService {
           error.detail,
           error.responseBody,
         );
-      }
-      // Inbox checks its own inbox:read and inbox:write scopes and answers a
-      // token without them with DRF's generic 403.
-      if (
-        error instanceof ApiPermissionError &&
-        !error.isInsufficientScopeError()
-      ) {
-        const scope = init?.method ? "inbox:write" : "inbox:read";
-        error.message += `\n${init?.method ? "Changing" : "Reading"} your Inbox needs the ${scope} scope. Retrying with the same token will not help: reconnect Sentry with this scope.`;
       }
       throw error;
     }

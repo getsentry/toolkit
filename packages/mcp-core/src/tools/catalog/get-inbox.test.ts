@@ -86,7 +86,7 @@ it("lists filtered items", async () => {
   });
 });
 
-it("keeps valid history events and the next cursor when Sentry returns a null event", async () => {
+it("drops null events and unknown event data, and keeps the next cursor", async () => {
   const eventsUrl = `${url}101/events/`;
   mswServer.use(
     http.get(eventsUrl, ({ request }) => {
@@ -95,7 +95,14 @@ it("keeps valid history events and the next cursor when Sentry returns a null ev
         per_page: "10",
       });
       return HttpResponse.json(
-        [null, { ...event, actor: { ...event.actor, avatar: null } }],
+        [
+          null,
+          {
+            ...event,
+            actor: { ...event.actor, avatar: null },
+            data: { ...event.data, unknownField: "dropped" },
+          },
+        ],
         {
           headers: {
             Link: `<${eventsUrl}?cursor=after>; rel="next"; results="true"; cursor="after"`,
@@ -174,20 +181,6 @@ it("preserves event data for PR reviews and mentions", async () => {
       "nextCursor": null,
     }
   `);
-});
-
-it("names the missing scope when Sentry denies Inbox access", async () => {
-  mswServer.use(
-    http.get(url, () =>
-      HttpResponse.json(
-        { detail: "You do not have permission to perform this action." },
-        { status: 403 },
-      ),
-    ),
-  );
-  await expect(get({})).rejects.toThrow(
-    "Reading your Inbox needs the inbox:read scope.",
-  );
 });
 
 it.each([{ isRead: false }, { excludeRecipients: ["team"] }])(
