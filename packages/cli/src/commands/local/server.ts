@@ -84,6 +84,7 @@ import {
   getLocalUiConnectionUrl,
   openLocalUiIfRequested,
   validateOpenHost,
+  validateSessionHost,
 } from "./ui.js";
 
 import {
@@ -1406,9 +1407,12 @@ export const serverCommand = buildCommand({
     },
   },
   auth: false,
+  // A receiver sends nothing to Sentry, so a `.sentryclirc` URL is never used.
+  skipRcUrlCheck: true,
   // oxlint-disable-next-line require-yield -- The command contract requires an async generator even when it yields no output.
   async *func(this: SentryContext, flags: LocalFlags) {
     validateOpenHost(flags.open, flags.host);
+    validateSessionHost(flags.session, flags.host);
     validateAllowedOriginsScope(flags["allowed-origin"], flags.session);
     const activeFilters = new Set(flags.filter);
     const url = formatLocalServerUrl(flags.host, flags.port);

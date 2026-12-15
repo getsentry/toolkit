@@ -6,9 +6,13 @@
  * system binaries required. The same WASM code path parses Mach-O/ELF/PE/PDB.
  */
 
-import { describe, expect, test } from "vitest";
+import { DebugSession, ObjectFile } from "@sentry/symbolic";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { reportCliError } from "../../../src/lib/error-reporting.js";
 import {
+  createIl2cppLineMapping,
   createSourceBundle,
+  extractEmbeddedPpdb,
   listSources,
   parseDebugFile,
   peekFormat,
@@ -20,6 +24,10 @@ import {
   WATCH_ARM64_DEBUG_ID,
   watchFatMachO,
 } from "../../fixtures/dif/macho.js";
+
+vi.mock("../../../src/lib/error-reporting.js", () => ({
+  reportCliError: vi.fn(),
+}));
 
 /** A minimal, valid Breakpad symbol file with a known debug id + code id. */
 const BREAKPAD_FIXTURE = [
@@ -212,6 +220,57 @@ describe("listSources", () => {
 
   test("throws on unrecognized data", () => {
     expect(() => listSources(toBytes("not an object file"))).toThrow();
+  });
+});
+
+describe("WASM handle cleanup", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.clearAllMocks();
+  });
+
+  // Each ObjectFile and DebugSession keeps the file's bytes alive in WASM
+  // memory. Finalizers never run inside the synchronous source-bundle loop of
+  // `debug-files upload`, so a handle left for them to free pins every file
+  // until the 4 GiB WASM heap runs out (`RuntimeError: unreachable`).
+  const fat = () => new Uint8Array(watchFatMachO());
+  const cases: [string, () => unknown][] = [
+    ["parseDebugFile", () => parseDebugFile(fat())],
+    ["splitDebugFile", () => splitDebugFile(fat())],
+    ["extractEmbeddedPpdb", () => extractEmbeddedPpdb(fat())],
+    ["createSourceBundle", () => createSourceBundle(fat(), "x", () => null)],
+    [
+      "createIl2cppLineMapping",
+      () => createIl2cppLineMapping(fat(), () => null),
+    ],
+    ["listSources", () => listSources(fat())],
+  ];
+
+  test.each(cases)("%s frees every object it reads", (_name, run) => {
+    const free = vi.spyOn(ObjectFile.prototype, "free");
+    run();
+    expect(free).toHaveBeenCalledTimes(2);
+  });
+
+  test("reports the first handle that fails to free, and frees the rest", () => {
+    const failure = new Error("module trapped");
+    const free = vi
+      .spyOn(ObjectFile.prototype, "free")
+      .mockImplementation(() => {
+        throw failure;
+      });
+    parseDebugFile(fat());
+    expect(free).toHaveBeenCalledTimes(2);
+    expect(reportCliError).toHaveBeenCalledTimes(1);
+    expect(reportCliError).toHaveBeenCalledWith(failure, {
+      tags: { "dif.step": "free-handle" },
+    });
+  });
+
+  test("listSources frees each debug session", () => {
+    const free = vi.spyOn(DebugSession.prototype, "free");
+    listSources(fat());
+    expect(free).toHaveBeenCalledTimes(2);
   });
 });
 

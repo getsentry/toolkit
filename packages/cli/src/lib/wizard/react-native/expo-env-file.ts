@@ -6,7 +6,7 @@
 import { clack } from "../utils/clack/prompts.js";
 import { reportCliError } from "../../error-reporting.js";
 import chalk from "chalk";
-import fs from "fs";
+import fs from "node:fs";
 import { Sentry } from "../telemetry.js";
 import { type RNCliSetupConfigContent } from "./react-native-wizard.js";
 import { addToGitignore } from "./git.js";

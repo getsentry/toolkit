@@ -3,7 +3,6 @@ import type {
   RateLimit,
   WorkerVersionMetadata,
 } from "@cloudflare/workers-types";
-import type { OAuthScopeConfig } from "../constants";
 
 /**
  * Props passed through OAuth and available via ExecutionContext.props
@@ -58,7 +57,7 @@ export type WorkerProps = {
   // Note: sentryHost and mcpUrl come from env, not OAuth props
 };
 
-export interface Env extends OAuthScopeConfig {
+export interface Env {
   NODE_ENV: string;
   ASSETS: Fetcher;
   OAUTH_KV: KVNamespace;
@@ -68,6 +67,7 @@ export interface Env extends OAuthScopeConfig {
   SENTRY_CLIENT_SECRET: string;
   SENTRY_ENVIRONMENT?: string;
   SENTRY_DSN?: string;
+  SENTRY_HOST?: string;
   /** @deprecated Prefer OPENROUTER_API_KEY for hosted MCP AI features. */
   OPENAI_API_KEY?: string;
   OPENROUTER_API_KEY?: string;

@@ -15,6 +15,7 @@ import {
   renderMarkdown,
 } from "../../lib/formatters/markdown.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
+import type { InjectSkipReason } from "../../lib/sourcemap/debug-id.js";
 import {
   EXT_FLAG,
   IGNORE_FILE_FLAG,
@@ -38,6 +39,11 @@ type InjectCommandResult = {
   files: InjectResult[];
 };
 
+/** Human-readable text for each {@link InjectSkipReason}. */
+const SKIP_REASONS: Record<InjectSkipReason, string> = {
+  hermes_bytecode: "Hermes bytecode without a debug ID",
+};
+
 /** Format human-readable output for inject results. */
 function formatInjectResult(data: InjectCommandResult): string {
   const lines: string[] = [];
@@ -52,9 +58,10 @@ function formatInjectResult(data: InjectCommandResult): string {
     lines.push("");
     for (const file of data.files) {
       const status = file.injected ? "✓" : "–";
-      lines.push(
-        `${status} ${file.jsPath} → ${colorTag("muted", file.debugId)}`,
-      );
+      const detail = file.skipReason
+        ? `skipped: ${SKIP_REASONS[file.skipReason]}`
+        : file.debugId;
+      lines.push(`${status} ${file.jsPath} → ${colorTag("muted", detail)}`);
     }
   }
 
@@ -68,7 +75,10 @@ export const injectCommand = buildCommand({
       "Scans a directory for .js/.mjs/.cjs files and their companion .map files, " +
       "then injects Sentry debug IDs for reliable sourcemap resolution.\n\n" +
       "Existing debug IDs are preserved; missing runtime registration snippets are added.\n" +
-      "Files that already register their debug ID at runtime are left unchanged.\n\n" +
+      "Files that already register their debug ID at runtime are left unchanged.\n" +
+      "Hermes bytecode bundles are never modified; one without a debug ID is " +
+      "skipped. The Sentry React Native Metro plugin adds the debug ID before " +
+      "Hermes compiles the bundle.\n\n" +
       "Exits with an error if zero JS + sourcemap pairs are discovered " +
       "(typical cause: bundler not emitting .map files). Pass " +
       "--allow-empty to suppress this check for directories that may " +
@@ -177,11 +187,19 @@ export const injectCommand = buildCommand({
       files: results,
     });
 
-    if (modified > 0) {
-      return {
-        hint: `Run \`${sentry`sourcemap upload`}\` to upload the injected files to Sentry`,
-      };
+    const hints: string[] = [];
+    if (results.some((r) => r.skipReason === "hermes_bytecode")) {
+      hints.push(
+        "The CLI can't add a debug ID to Hermes bytecode. Configure the " +
+          "Sentry React Native Metro plugin to add one before Hermes " +
+          "compiles the bundle.",
+      );
     }
-    return {};
+    if (modified > 0) {
+      hints.push(
+        `Run \`${sentry`sourcemap upload`}\` to upload the injected files to Sentry`,
+      );
+    }
+    return hints.length > 0 ? { hint: hints.join("\n") } : {};
   },
 });

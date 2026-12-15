@@ -31,6 +31,7 @@ let sourcemap: string;
 
 function createContext() {
   const writes: string[] = [];
+  const errors: string[] = [];
   return {
     context: {
       stdout: {
@@ -41,14 +42,36 @@ function createContext() {
           return true;
         },
       },
-      stderr: { write: () => true },
+      stderr: {
+        write: (data: string | Uint8Array) => {
+          errors.push(
+            typeof data === "string" ? data : new TextDecoder().decode(data),
+          );
+          return true;
+        },
+      },
       cwd: tmpDir,
       env: {} as NodeJS.ProcessEnv,
       process: { ...process, exitCode: undefined } as typeof process,
     },
     output: () => writes.join(""),
+    /** What the command wrote to its stderr, such as the hint. */
+    errors: () => errors.join(""),
   };
 }
+
+/** Capture what the logger writes to `process.stderr` until mocks reset. */
+function captureProcessStderr(): () => string {
+  let captured = "";
+  vi.spyOn(process.stderr, "write").mockImplementation((chunk) => {
+    captured += String(chunk);
+    return true;
+  });
+  return () => captured;
+}
+
+/** The Hermes magic bytes, then the bytecode version. */
+const HERMES_BYTECODE = Buffer.from("c61fbc03c103191f60000000", "hex");
 
 describe("react-native gradle", () => {
   let uploadSpy: MockInstance<(typeof sourcemaps)["uploadSourcemaps"]>;
@@ -176,6 +199,98 @@ describe("react-native gradle", () => {
     expect(at(uploadSpy.mock.calls, 3)[0]).toMatchObject({
       wait: true,
       maxWaitMs: Number.POSITIVE_INFINITY,
+    });
+  });
+
+  describe("Hermes bytecode bundle", () => {
+    const hermesMap = JSON.stringify({
+      version: 3,
+      sources: ["index.js"],
+      names: [],
+      mappings: "AAAA",
+    });
+
+    beforeEach(async () => {
+      await writeFile(bundle, HERMES_BYTECODE);
+      await writeFile(sourcemap, hermesMap);
+    });
+
+    // getsentry/toolkit#3212: the snippet made the bytecode invalid, and the
+    // Android Release app crashed on launch.
+    test("without a debug ID: uploads both files unchanged, without one, and warns", async () => {
+      const stderr = captureProcessStderr();
+      const { context, output, errors } = createContext();
+      const func = await loadCommand(gradleCommand);
+      await func.call(context, {
+        bundle,
+        sourcemap,
+        release: "1.0.0",
+        dist: ["1000"],
+      });
+
+      expect(uploadSpy).toHaveBeenCalledTimes(1);
+      const opts = at(uploadSpy.mock.calls, 0)[0];
+      expect(opts).toMatchObject({ release: "1.0.0", dist: "1000" });
+      expect(opts.files.map((f) => [f.type, f.url, f.debugId])).toEqual([
+        ["minified_source", "~/index.android.bundle", undefined],
+        ["source_map", "~/index.android.bundle.map", undefined],
+      ]);
+      expect(await readFile(bundle)).toEqual(HERMES_BYTECODE);
+      expect(await readFile(sourcemap, "utf-8")).toBe(hermesMap);
+      expect(stderr()).toContain(
+        `No debug ID found in Hermes bundle ${bundle} or its sourcemap; ` +
+          "uploading without one. Ensure the Sentry React Native Metro " +
+          "plugin is configured.",
+      );
+      expect(output()).not.toContain("Debug ID");
+      expect(errors()).toContain(
+        "Uploaded 1 artifact set(s) without a debug ID.",
+      );
+    });
+
+    test("without a debug ID or a release: still uploads, and warns nothing can match", async () => {
+      const stderr = captureProcessStderr();
+      const func = await loadCommand(gradleCommand);
+      await func.call(createContext().context, { bundle, sourcemap });
+
+      expect(uploadSpy).toHaveBeenCalledTimes(1);
+      const opts = at(uploadSpy.mock.calls, 0)[0];
+      expect(opts.release).toBeUndefined();
+      expect(opts.files.map((f) => f.debugId)).toEqual([undefined, undefined]);
+      expect(await readFile(bundle)).toEqual(HERMES_BYTECODE);
+      expect(await readFile(sourcemap, "utf-8")).toBe(hermesMap);
+      expect(stderr()).toContain(
+        `No debug ID found in Hermes bundle ${bundle} or its sourcemap and ` +
+          "no release given; Sentry can't match this upload to any event. " +
+          "Configure the Sentry React Native Metro plugin, or pass --release.",
+      );
+    });
+
+    test("without a debug ID: JSON output has no debugId", async () => {
+      captureProcessStderr();
+      const { context, output } = createContext();
+      const func = await loadCommand(gradleCommand);
+      await func.call(context, { bundle, sourcemap, json: true });
+
+      const json = JSON.parse(output());
+      expect(json).toEqual({ bundle, sourcemap, uploads: 1 });
+    });
+
+    test("with a debug ID in the sourcemap: uploads with it, files untouched", async () => {
+      const id = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+      const map = JSON.stringify({ ...JSON.parse(hermesMap), debugId: id });
+      await writeFile(sourcemap, map);
+      const stderr = captureProcessStderr();
+      const { context, errors } = createContext();
+      const func = await loadCommand(gradleCommand);
+      await func.call(context, { bundle, sourcemap });
+
+      const opts = at(uploadSpy.mock.calls, 0)[0];
+      expect(opts.files.map((f) => f.debugId)).toEqual([id, id]);
+      expect(await readFile(bundle)).toEqual(HERMES_BYTECODE);
+      expect(await readFile(sourcemap, "utf-8")).toBe(map);
+      expect(stderr()).not.toContain("No debug ID found");
+      expect(errors()).toContain(`with debug ID ${id}`);
     });
   });
 

@@ -27,7 +27,7 @@ export function injectCodeSnippet({
   );
   const codeAdded = traceStep("Add code snippet", () => {
     const files = project.getSourceFilesForTarget(target);
-    if (files === undefined || files.length == 0) {
+    if (files === undefined || files.length === 0) {
       debug("No files found for target: " + target);
       Sentry.setTag("snippet-candidate-files-not-found", true);
       return false;

@@ -18,13 +18,22 @@ const _require = createRequire(import.meta.url);
 const log = logger.withTag("db");
 
 import { migrateFromJson } from "./migration.js";
-import { nullDatabase, readOnlyView } from "./read-only.js";
+import {
+  nullDatabase,
+  readOnlyView,
+  writeFailingDatabase,
+} from "./read-only.js";
 import {
   createResilientDatabase,
   isReadonlyHandlingSilenced,
 } from "./resilient.js";
 import { initSchema, runMigrations } from "./schema.js";
-import { Database, type DatabaseHandle, resolveDriver } from "./sqlite.js";
+import {
+  Database,
+  type DatabaseHandle,
+  MissingSqliteDriverError,
+  resolveDriver,
+} from "./sqlite.js";
 
 export {
   CONFIG_DIR_ENV_VAR,
@@ -135,6 +144,10 @@ function setDbPermissions(): void {
  * a read-only config directory, a corrupt file), this warns and uses an
  * in-memory database for the rest of the process, so the command still runs.
  *
+ * Without a SQLite driver there is no database at all: reads miss, cache
+ * writes are dropped, and other writes throw {@link MissingSqliteDriverError},
+ * so commands that don't need to save anything still run.
+ *
  * An invocation with persistence off gets a read-only view instead (see
  * {@link getReadOnlyDatabase}).
  */
@@ -142,7 +155,14 @@ export function getDatabase(): DatabaseHandle {
   if (isPersistenceDisabled()) {
     return getReadOnlyDatabase();
   }
-  return getSharedDatabase({ fallback: true });
+  try {
+    return getSharedDatabase({ fallback: true });
+  } catch (error) {
+    if (error instanceof MissingSqliteDriverError) {
+      return writeFailingDatabase(error);
+    }
+    throw error;
+  }
 }
 
 /**
@@ -329,6 +349,8 @@ export function getRawDatabase(): Database {
   if (isPersistenceDisabled()) {
     throw new Error("The local database is off for this invocation");
   }
+  // Throws MissingSqliteDriverError when there's no driver.
+  resolveDriver();
   if (!rawDb) {
     // Ensure database is initialized
     getDatabase();

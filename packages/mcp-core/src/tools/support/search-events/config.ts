@@ -117,7 +117,7 @@ LOGS TEXT MATCHING (LOGS DATASET ONLY):
 - NEVER quote a regex: message:"//...//" is a literal string match, not a regex
 - The pattern ends at the first // followed by a space, ) or the end of the query. Spaces, parentheses, and a // followed by anything else (https?://host) are fine unquoted; write \\/\\/ for a literal // followed by a space or )
 - Regex uses RE2 syntax (no lookarounds or backreferences), matches anywhere unless anchored, and is case sensitive; prefix the pattern with (?i) to ignore case
-- Patterns are limited to 64 characters (an escape like \\d counts as one), so keep them short: leave out \\b unless the request needs it, and match either case with (?i)[0-9a-f] rather than [0-9a-fA-F]
+- Patterns are limited to 256 characters (an escape like \\d counts as one)
 - Regex only works on string attributes in the logs dataset. NEVER write key://pattern// for errors, spans, metrics, or any other dataset: they match //...// literally and return nothing. Approximate the shape with wildcards there, e.g. message:"*retry*failed*"
 
 MATHEMATICAL QUERY PATTERNS:
@@ -484,12 +484,11 @@ export const DATASET_FIELDS = {
     "sum_if(`query`,value,metric.name,metric.type,metric.unit)":
       "Conditional aggregate. First argument is a backtick-wrapped search filter, then the same metric arguments as the base function, e.g. sum_if(`environment:production`,value,request_count,counter,-). Same form for avg_if, min_if, max_if, count_if, p50_if through p99_if, per_second_if, and per_minute_if",
   },
+  // Only columns of the profiles dataset in getsentry/sentry
+  // (src/sentry/search/events/datasets/profiles.py); the events API rejects
+  // any other field with a 400.
   profiles: {
     "profile.id": "Transaction profile ID for a specific captured profile",
-    "profiler.id":
-      "Continuous profiler session ID for chunk-based profile captures",
-    "thread.id":
-      "Thread ID associated with a continuous profile result when available",
     timestamp: "When the profile was captured",
     transaction: "Transaction name associated with the profile when available",
     trace: "Trace ID linked to the profiled transaction",
@@ -505,10 +504,6 @@ export const DATASET_FIELDS = {
       "Total profile duration in nanoseconds for a captured profile",
     "transaction.duration":
       "Transaction duration represented by the profile in nanoseconds",
-    "precise.start_ts":
-      "Continuous profile precise start timestamp when available",
-    "precise.finish_ts":
-      "Continuous profile precise finish timestamp when available",
     "count()": "Count of matching profiles",
     "last_seen()": "Most recent timestamp of the matching profile group",
     "p50()": "Median profile duration for the selected grouping",
@@ -939,22 +934,6 @@ export const DATASET_EXAMPLES: Record<
       },
     },
     {
-      description: "continuous profiles for a profiler session",
-      output: {
-        query: "profiler.id:041bde57b9844e36b8b7e5734efae5f7",
-        fields: [
-          "project",
-          "profiler.id",
-          "thread.id",
-          "timestamp",
-          "precise.start_ts",
-          "precise.finish_ts",
-          "release",
-        ],
-        sort: "-timestamp",
-      },
-    },
-    {
       description: "profiles grouped by environment",
       output: {
         query: "",
@@ -1027,16 +1006,12 @@ export const RECOMMENDED_FIELDS = {
     basic: [
       "project",
       "profile.id",
-      "profiler.id",
-      "thread.id",
       "timestamp",
       "transaction",
       "transaction.duration",
       "release",
       "environment",
       "trace",
-      "precise.start_ts",
-      "precise.finish_ts",
     ],
     description:
       "Core profiling information including profile identifiers, transaction context, timing, and trace linkage",

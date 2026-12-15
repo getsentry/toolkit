@@ -1,3 +1,4 @@
+import { SCOPES } from "../constants";
 import { SUPPORTED_PROMPT_VALUES } from "./oauth/constants";
 
 const OAUTH_METADATA_PREFIX = "/.well-known/oauth-authorization-server";
@@ -34,7 +35,6 @@ function createAuthorizationEndpoint(
 
 export function createScopedAuthorizationServerMetadataResponse(
   requestUrl: URL,
-  scopes: string[],
 ): Response {
   const resourcePath = getResourcePath(requestUrl);
   const resourceUrl = getResourceUrl(requestUrl, resourcePath);
@@ -57,7 +57,7 @@ export function createScopedAuthorizationServerMetadataResponse(
     // path-scoped, while authorization responses use the canonical origin-level
     // issuer advertised by RFC 9728 PRM and root AS metadata. RFC 9207 requires
     // the metadata issuer and response `iss` to be identical.
-    scopes_supported: scopes,
+    scopes_supported: Object.keys(SCOPES),
     response_types_supported: ["code"],
     response_modes_supported: ["query"],
     grant_types_supported: ["authorization_code", "refresh_token"],

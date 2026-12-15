@@ -13,6 +13,9 @@ const form = {
   isConnecting: false,
   onConnect: vi.fn(),
   onEndpointChange: vi.fn(),
+  recentReceivers: [],
+  onSelectRecent: vi.fn(),
+  onForgetRecent: vi.fn(),
 };
 test("first run copies a capture command and can connect to a running receiver", () => {
   const writeText = vi.fn().mockResolvedValue(undefined);
@@ -25,11 +28,20 @@ test("first run copies a capture command and can connect to a running receiver",
     screen.getByRole("heading", { name: "Capture a local session" }),
   ).not.toBeNull();
   fireEvent.click(
+    screen.getByRole("button", { name: "Copy npx local run command" }),
+  );
+  expect(writeText).toHaveBeenCalledWith(
+    "npx sentry@latest local run --session web --open",
+  );
+  fireEvent.click(
     screen.getByRole("button", { name: "Copy local run command" }),
   );
   expect(writeText).toHaveBeenCalledWith(
     "sentry local run --session web --open",
   );
+  expect(
+    screen.getByRole("link", { name: "Sentry CLI" }).getAttribute("href"),
+  ).toBe("https://cli.sentry.dev/");
   expect(
     screen.getByRole("heading", { name: "Connect to a running app" }),
   ).not.toBeNull();
@@ -53,7 +65,7 @@ test("switching receivers preserves the current feed and does not show onboardin
   ).not.toBeNull();
   expect(screen.getByText(/current feed stays open/)).not.toBeNull();
   expect(
-    screen.queryByRole("button", { name: "Copy local run command" }),
+    screen.queryByRole("button", { name: /local run command/ }),
   ).toBeNull();
 });
 
@@ -81,4 +93,51 @@ test("no permission card once access is allowed", () => {
   vi.spyOn(loopback, "useLoopbackPermission").mockReturnValue("granted");
   render(<ConnectionLanding {...form} phase="editing" />);
   expect(screen.queryByText(/local network access/)).toBeNull();
+});
+
+test("recent receivers connect or forget with one click", () => {
+  const onSelectRecent = vi.fn();
+  const onForgetRecent = vi.fn();
+  const remote = "https://app.dev.example/stream";
+  render(
+    <ConnectionLanding
+      {...form}
+      recentReceivers={[remote, "http://localhost:8969/stream"]}
+      onSelectRecent={onSelectRecent}
+      onForgetRecent={onForgetRecent}
+      phase="editing"
+    />,
+  );
+  expect(
+    screen.getByRole("region", { name: "Recent receivers" }),
+  ).not.toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: `Connect to ${remote}` }));
+  expect(onSelectRecent).toHaveBeenCalledWith(remote);
+  fireEvent.click(screen.getByRole("button", { name: `Forget ${remote}` }));
+  expect(onForgetRecent).toHaveBeenCalledWith(remote);
+});
+
+test("no recent receivers section until one is saved", () => {
+  render(<ConnectionLanding {...form} phase="editing" />);
+  expect(screen.queryByRole("region", { name: "Recent receivers" })).toBeNull();
+});
+
+test("Switch receiver lists recent receivers under the form", () => {
+  const onSelectRecent = vi.fn();
+  render(
+    <ReceiverDialog
+      {...form}
+      recentReceivers={["https://app.dev.example/stream"]}
+      onSelectRecent={onSelectRecent}
+      open
+      onOpenChange={vi.fn()}
+      triggerRef={{ current: null }}
+    />,
+  );
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: "Connect to https://app.dev.example/stream",
+    }),
+  );
+  expect(onSelectRecent).toHaveBeenCalledWith("https://app.dev.example/stream");
 });

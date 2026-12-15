@@ -28,6 +28,8 @@ import { viewCommand as dashboardViewCommand } from "../../src/commands/dashboar
 import { addCommand as widgetAddCommand } from "../../src/commands/dashboard/widget/add.js";
 import { deleteCommand as widgetDeleteCommand } from "../../src/commands/dashboard/widget/delete.js";
 import { editCommand as widgetEditCommand } from "../../src/commands/dashboard/widget/edit.js";
+import { downloadCommand as eventAttachmentDownloadCommand } from "../../src/commands/event/attachment/download.js";
+import { listCommand as eventAttachmentListCommand } from "../../src/commands/event/attachment/list.js";
 import { listCommand as eventListCommand } from "../../src/commands/event/list.js";
 import { viewCommand as eventViewCommand } from "../../src/commands/event/view.js";
 import { resolveCommand as feedbackResolveCommand } from "../../src/commands/feedback/resolve.js";
@@ -35,7 +37,13 @@ import { spamCommand as feedbackSpamCommand } from "../../src/commands/feedback/
 import { unresolveCommand as feedbackUnresolveCommand } from "../../src/commands/feedback/unresolve.js";
 import { viewCommand as feedbackViewCommand } from "../../src/commands/feedback/view.js";
 import { deleteCommand as integrationDeleteCommand } from "../../src/commands/integration/delete.js";
+import { activityCommand as issueActivityCommand } from "../../src/commands/issue/activity.js";
 import { archiveCommand } from "../../src/commands/issue/archive.js";
+import {
+  assignCommand as issueAssignCommand,
+  unassignCommand as issueUnassignCommand,
+} from "../../src/commands/issue/assign.js";
+import { commentCommand as issueCommentCommand } from "../../src/commands/issue/comment.js";
 import { eventsCommand as issueEventsCommand } from "../../src/commands/issue/events.js";
 import { explainCommand as issueExplainCommand } from "../../src/commands/issue/explain.js";
 import { linkCommand as issueLinkCommand } from "../../src/commands/issue/link.js";
@@ -45,6 +53,8 @@ import { resolveCommand as issueResolveCommand } from "../../src/commands/issue/
 import { tagsCommand as issueTagsCommand } from "../../src/commands/issue/tags.js";
 import { unlinkCommand as issueUnlinkCommand } from "../../src/commands/issue/unlink.js";
 import { unresolveCommand as issueUnresolveCommand } from "../../src/commands/issue/unresolve.js";
+import { priorityCommand as issuePriorityCommand } from "../../src/commands/issue/priority.js";
+import { userReportsCommand as issueUserReportsCommand } from "../../src/commands/issue/user-reports.js";
 import { viewCommand as issueViewCommand } from "../../src/commands/issue/view.js";
 import { listCommand as logListCommand } from "../../src/commands/log/list.js";
 import { viewCommand as logViewCommand } from "../../src/commands/log/view.js";
@@ -81,6 +91,7 @@ import * as sentryUrlParser from "../../src/lib/sentry-url-parser.js";
 const ID = "aaaa1111bbbb2222cccc3333dddd4444";
 const ID2 = "bbbb2222cccc3333dddd4444eeee5555";
 const SPAN_ID = "aaaa1111bbbb2222";
+const ATTACHMENT_ID = "42";
 const SERVER = "https://sentry.example.com";
 const TRACE_URL = `${SERVER}/organizations/acme/explore/traces/trace/${ID}/`;
 const REPLAY_URL = `${SERVER}/organizations/acme/explore/replays/${ID}/`;
@@ -158,6 +169,26 @@ function readReplay(input: {
   return {
     target: describeTarget(input.target),
     ids: [input.replayId],
+    warnings: input.warnings,
+    ...(input.baseUrl ? { baseUrl: input.baseUrl } : {}),
+  };
+}
+
+/** An event parsed by `event attachment list` and `download`. */
+type EventInput = {
+  readonly eventId: string;
+  readonly target: ParsedTarget;
+  readonly warnings: readonly string[];
+  readonly baseUrl?: string;
+};
+
+function readEvent(
+  input: EventInput,
+  extraIds: readonly string[] = [],
+): Reading {
+  return {
+    target: describeTarget(input.target),
+    ids: [input.eventId, ...extraIds],
     warnings: input.warnings,
     ...(input.baseUrl ? { baseUrl: input.baseUrl } : {}),
   };
@@ -297,6 +328,30 @@ const ID_COMMANDS: readonly IdCommand[] = [
     separateTarget: true,
   },
   {
+    name: "event attachment list",
+    command: eventAttachmentListCommand,
+    read: (parsed) => readEvent(parsed as EventInput),
+    slashTarget: "project",
+    multiple: false,
+    optional: false,
+    url: EVENT_URL,
+    separateTarget: true,
+  },
+  {
+    name: "event attachment download",
+    command: eventAttachmentDownloadCommand,
+    read: (parsed) => {
+      const input = parsed as { event: EventInput; attachmentId: string };
+      return readEvent(input.event, [input.attachmentId]);
+    },
+    slashTarget: "project",
+    multiple: false,
+    optional: false,
+    url: EVENT_URL,
+    trailing: [ATTACHMENT_ID],
+    separateTarget: true,
+  },
+  {
     name: "replay view",
     command: replayViewCommand,
     read: (parsed) => readReplay(parsed as Parameters<typeof readReplay>[0]),
@@ -428,7 +483,7 @@ describe.each(ID_COMMANDS)("$name", (entry) => {
         expect(reading.ids).toEqual([ID, ID2, ...(entry.trailing ?? [])]);
         expect(reading.warnings).toEqual([]);
       } else {
-        expect(reading.ids).toEqual([ID]);
+        expect(reading.ids).toEqual(idsOf(entry, ID));
         expect(reading.warnings).toEqual([expect.stringMatching(EXTRA)]);
       }
     },
@@ -486,14 +541,38 @@ describe.each(ID_COMMANDS)("$name", (entry) => {
   );
 });
 
+/**
+ * How a command takes its issues when other arguments follow them: the
+ * arguments every input gets after the issues, and where its parse puts
+ * the issues.
+ */
+type IssueShape = {
+  readonly trailing: readonly string[];
+  readonly issuesOf: (parsed: unknown) => unknown;
+};
+
+/** `issue comment <issue> <text...>` */
+const COMMENT_SHAPE: IssueShape = {
+  trailing: ["Started", "after", "the", "deploy"],
+  issuesOf: (parsed) => (parsed as { issue: unknown }).issue,
+};
+
+/** `<issue>... <value>`, such as `issue assign CLI-1 @me` */
+const ISSUES_WITH_VALUE_SHAPE = (value: string): IssueShape => ({
+  trailing: [value],
+  issuesOf: (parsed) => (parsed as { issues: unknown }).issues,
+});
+
+type IssueCommand = readonly [string, unknown, IssueShape?];
+
 /** Commands that take one issue, through `issuePositional` or alike. */
-const ISSUE_COMMANDS: readonly [
-  readonly [string, unknown],
-  ...(readonly [string, unknown])[],
-] = [
+const ISSUE_COMMANDS: readonly [IssueCommand, ...IssueCommand[]] = [
   ["issue events", issueEventsCommand],
   ["issue plan", issuePlanCommand],
   ["issue tags", issueTagsCommand],
+  ["issue activity", issueActivityCommand],
+  ["issue user-reports", issueUserReportsCommand],
+  ["issue comment", issueCommentCommand, COMMENT_SHAPE],
   ["issue link", issueLinkCommand],
   ["issue unlink", issueUnlinkCommand],
   ["event list", eventListCommand],
@@ -516,11 +595,29 @@ const ISSUE_INPUTS = [
   "login timeout",
 ];
 
-/** The issue argument a command parsed, from its first positional. */
-function parseIssue(command: unknown, input: string) {
-  const [bound] = bind(command, [input]);
+/** What a command parsed from its first positional, and its issues. */
+function bindIssues(
+  command: unknown,
+  inputs: readonly string[],
+  // `test.each` widens a table's optional column to `unknown`
+  shapeColumn?: unknown,
+) {
+  const shape = shapeColumn as IssueShape | undefined;
+  const [bound] = bind(command, [...inputs, ...(shape?.trailing ?? [])]);
   expect(bound).toBeInstanceOf(BoundPositional);
-  return bound as BoundPositional<unknown, unknown>;
+  const positional = bound as BoundPositional<unknown, unknown>;
+  return {
+    // A getter: reading `resolved` starts the resolver
+    get resolved() {
+      return positional.resolved;
+    },
+    parsed: shape ? shape.issuesOf(positional.parsed) : positional.parsed,
+  };
+}
+
+/** The issue argument a command parsed, from its first positional. */
+function parseIssue(command: unknown, input: string, shape?: unknown) {
+  return bindIssues(command, [input], shape);
 }
 
 describe("issue arguments", () => {
@@ -528,13 +625,18 @@ describe("issue arguments", () => {
 
   test.each(
     ISSUE_INPUTS.flatMap((input) =>
-      others.map(([name, command]) => [input, name, command] as const),
+      others.map(
+        ([name, command, shape]) => [input, name, command, shape] as const,
+      ),
     ),
-  )("%s reads the same in %s as in issue events", (input, _name, command) => {
-    expect(parseIssue(command, input).parsed).toEqual(
-      parseIssue(reference, input).parsed,
-    );
-  });
+  )(
+    "%s reads the same in %s as in issue events",
+    (input, _name, command, shape) => {
+      expect(parseIssue(command, input, shape).parsed).toEqual(
+        parseIssue(reference, input).parsed,
+      );
+    },
+  );
 
   test("text with spaces is a search", () => {
     expect(parseIssue(reference, "login timeout").parsed).toMatchObject({
@@ -544,10 +646,11 @@ describe("issue arguments", () => {
 
   test.each(ISSUE_COMMANDS)(
     "%s applies a pasted issue URL's server on resolve, not parse",
-    async (_name, command) => {
+    async (_name, command, shape) => {
       const bound = parseIssue(
         command,
         `${SERVER}/organizations/acme/issues/123456/`,
+        shape,
       );
       expect(bound.parsed).toMatchObject({ baseUrl: SERVER });
       expect(applyUrl).not.toHaveBeenCalled();
@@ -562,46 +665,49 @@ describe("issue arguments", () => {
  * Commands that take several issues, through `issuesPositional`: each in
  * any form the single-issue commands take.
  */
-const MULTI_ISSUE_COMMANDS: readonly (readonly [string, unknown])[] = [
+const MULTI_ISSUE_COMMANDS: readonly IssueCommand[] = [
   ["issue view", issueViewCommand],
   ["issue explain", issueExplainCommand],
   ["issue merge", issueMergeCommand],
   ["issue resolve", issueResolveCommand],
   ["issue unresolve", issueUnresolveCommand],
   ["issue archive", archiveCommand],
+  ["issue assign", issueAssignCommand, ISSUES_WITH_VALUE_SHAPE("@me")],
+  ["issue unassign", issueUnassignCommand],
+  ["issue priority", issuePriorityCommand, ISSUES_WITH_VALUE_SHAPE("high")],
 ];
 
-/** The issues a multi-issue command parsed. */
-function parseIssues(command: unknown, args: readonly string[]) {
-  const [bound] = bind(command, args);
-  expect(bound).toBeInstanceOf(BoundPositional);
-  return (bound as BoundPositional<readonly { text: string }[], unknown>)
-    .parsed;
-}
+describe.each(MULTI_ISSUE_COMMANDS)("%s", (name, command, shape) => {
+  /** The issues the command parsed. */
+  const parseIssues = (args: readonly string[]) =>
+    bindIssues(command, args, shape).parsed as readonly { text: string }[];
 
-describe.each(MULTI_ISSUE_COMMANDS)("%s", (name, command) => {
   const [[, reference]] = ISSUE_COMMANDS;
 
   test("reads each issue as issue events does", () => {
-    expect(parseIssues(command, ISSUE_INPUTS)).toEqual(
+    expect(parseIssues(ISSUE_INPUTS)).toEqual(
       ISSUE_INPUTS.map((input) => parseIssue(reference, input).parsed),
     );
   });
 
   test("splits IDs pasted into one argument", () => {
-    expect(
-      parseIssues(command, ["CLI-1\nCLI-2 CLI-3"]).map(({ text }) => text),
-    ).toEqual(["CLI-1", "CLI-2", "CLI-3"]);
+    expect(parseIssues(["CLI-1\nCLI-2 CLI-3"]).map(({ text }) => text)).toEqual(
+      ["CLI-1", "CLI-2", "CLI-3"],
+    );
   });
 
   test("takes search text next to IDs", () => {
     expect(
-      parseIssues(command, ["login timeout", "CLI-1"]).map(({ text }) => text),
+      parseIssues(["login timeout", "CLI-1"]).map(({ text }) => text),
     ).toEqual(["login timeout", "CLI-1"]);
   });
 
   test("a malformed issue fails to parse, before the command runs", () => {
-    const error = parseError(command, ["CLI-1", "my-org/"]);
+    const error = parseError(command, [
+      "CLI-1",
+      "my-org/",
+      ...((shape as IssueShape | undefined)?.trailing ?? []),
+    ]);
     expect(error).toBeInstanceOf(ArgumentParseError);
   });
 
@@ -622,7 +728,7 @@ describe.each(MULTI_ISSUE_COMMANDS)("%s", (name, command) => {
 const ISSUE_HELP_COMMANDS = [
   ...ISSUE_COMMANDS.filter(([name]) => !name.startsWith("feedback ")),
   ...MULTI_ISSUE_COMMANDS,
-];
+].map(([name, command]) => [name, command] as const);
 
 describe.each(ISSUE_HELP_COMMANDS)("%s --help", (name, command) => {
   const { fullDescription, positionals } = buildCommandInfo(

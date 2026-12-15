@@ -29,7 +29,7 @@ import {
 import * as Sentry from "@sentry/node";
 import { type GenericSchema, safeParse } from "valibot";
 
-import { extractRequiredScopes, SENTRY_SCOPES } from "../api-scope.js";
+import { extractRequiredScopes, leastPrivilegedScope } from "../api-scope.js";
 import { getUrlLoginCommand, sentry } from "../app-identity.js";
 import {
   type CredentialContext,
@@ -154,10 +154,7 @@ function acceptedScopeLines(acceptedScopes: string[]): string[] {
       );
       return lines;
     }
-    // Sentry lists accepted scopes alphabetically, so `admin` comes before
-    // `write`. SENTRY_SCOPES orders each namespace read, write, admin, so its
-    // first match is the least privileged scope `auth refresh` accepts.
-    const extra = SENTRY_SCOPES.find((s) => acceptedScopes.includes(s));
+    const extra = leastPrivilegedScope(acceptedScopes);
     if (extra) {
       lines.push(
         `Log in again with the default scopes plus ${extra}: ${sentry`auth refresh --scope ${[...OAUTH_SCOPES, extra].join(",")}`}`,

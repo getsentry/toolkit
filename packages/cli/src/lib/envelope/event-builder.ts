@@ -26,6 +26,7 @@ export type SendEventFlags = {
   extra?: string[];
   user?: string[];
   fingerprint?: string[];
+  /** ISO 8601, as `parseTimestamp` returns it. */
   timestamp?: string;
   logfile?: string;
   "with-categories"?: boolean;
@@ -90,33 +91,6 @@ export function parseUserFields(pairs: string[]): User {
     }
   }
   return user;
-}
-
-/**
- * Parse a timestamp string into a Unix epoch float (seconds).
- *
- * Accepts: Unix integer/float, ISO 8601, RFC 2822.
- * Returns undefined for falsy input (caller uses Date.now()).
- * Throws ValidationError for non-empty strings that cannot be parsed.
- */
-function parseTimestamp(ts: string | undefined): number | undefined {
-  if (!ts || ts.trim().length === 0) {
-    return;
-  }
-  // Unix numeric
-  const num = Number(ts);
-  if (Number.isFinite(num)) {
-    return num;
-  }
-  // ISO / RFC 2822
-  const parsed = Date.parse(ts);
-  if (!Number.isNaN(parsed)) {
-    return parsed / 1000;
-  }
-  throw new ValidationError(
-    `Invalid --timestamp value: '${ts}'. Use a Unix epoch number, ISO 8601, or RFC 2822 date.`,
-    "timestamp",
-  );
 }
 
 /** Maximum number of breadcrumbs to attach from a logfile. */
@@ -200,7 +174,9 @@ export async function buildEventFromFlags(
     event_id: uuid4(),
     level: (flags.level ?? "error") as SeverityLevel,
     platform: flags.platform ?? "other",
-    timestamp: parseTimestamp(flags.timestamp) ?? Date.now() / 1000,
+    timestamp: flags.timestamp
+      ? Date.parse(flags.timestamp) / 1000
+      : Date.now() / 1000,
     release: flags.release,
     dist: flags.dist,
     environment: flags.env,

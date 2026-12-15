@@ -22,7 +22,11 @@ import {
   sourceContextKts,
 } from "../../../../src/lib/wizard/android/templates.js";
 import { execute } from "../../../../src/lib/wizard/utils/bash.js";
-import { clack } from "../../../../src/lib/wizard/utils/clack/prompts.js";
+import { fetchSdkVersion } from "../../../../src/lib/wizard/utils/release-registry.js";
+import {
+  clack,
+  terminal,
+} from "../../../../src/lib/wizard/utils/clack/prompts.js";
 
 vi.mock("../../../../src/lib/error-reporting.js", () => ({
   reportCliError: vi.fn(),
@@ -81,7 +85,9 @@ android-library = { id = "com.android.library", version.ref = "agp" }
 
     function mockPrompts() {
       return {
-        text: vi.spyOn(clack, "text").mockResolvedValue("custom/build.gradle"),
+        text: vi
+          .spyOn(terminal, "text")
+          .mockResolvedValue("custom/build.gradle"),
         select: vi
           .spyOn(clack, "select")
           .mockImplementation(async (opts) => opts.options[1]?.value),
@@ -306,6 +312,22 @@ android {
           sourceContextKts("my-org", "my-app"),
       );
       expect(execute).toHaveBeenCalledWith("./gradlew");
+    });
+
+    it("writes and reports the fallback plugin version when the release registry can't be reached", async () => {
+      vi.mocked(fetchSdkVersion).mockResolvedValueOnce(undefined);
+      const file = writeGradle(
+        "build.gradle.kts",
+        `plugins {\n    id("com.android.application")\n}\n`,
+      );
+
+      await expect(
+        addGradlePlugin(file, "my-org", "my-app"),
+      ).resolves.toMatchObject({ pluginAdded: true, addedVersion: "6.29.0" });
+
+      expect(readFileSync(file, "utf8")).toContain(
+        'id("io.sentry.android.gradle") version "6.29.0"',
+      );
     });
 
     it("verifies with gradlew.bat on Windows", async () => {

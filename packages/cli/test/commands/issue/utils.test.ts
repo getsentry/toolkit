@@ -1513,6 +1513,58 @@ describe("ensureRootCauseAnalysis", () => {
     expect(triggerCalled).toBe(true);
   });
 
+  test("sends --instruction with the analysis it starts", async () => {
+    const postBodies: unknown[] = [];
+
+    globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const req = new Request(input, init);
+      if (req.url.includes("/autofix/") && req.method === "POST") {
+        postBodies.push(await req.json());
+        return Response.json({ sentry_run_id: "run-1" });
+      }
+      return Response.json({
+        autofix:
+          postBodies.length > 0
+            ? { run_id: 12_345, status: "COMPLETED", steps: [] }
+            : null,
+      });
+    };
+
+    await ensureRootCauseAnalysis({
+      org: "test-org",
+      issueId: "123456789",
+      json: true,
+      instruction: "Focus on the retry path",
+    });
+
+    expect(postBodies).toEqual([
+      expect.objectContaining({
+        step: "root_cause",
+        user_context: "Focus on the retry path",
+      }),
+    ]);
+  });
+
+  test("keeps a completed analysis when --instruction comes without --force", async () => {
+    let posted = false;
+    globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      posted ||= new Request(input, init).method === "POST";
+      return Response.json({
+        autofix: { run_id: 12_345, status: "COMPLETED", steps: [] },
+      });
+    };
+
+    const result = await ensureRootCauseAnalysis({
+      org: "test-org",
+      issueId: "123456789",
+      json: true,
+      instruction: "Focus on the retry path",
+    });
+
+    expect(result.status).toBe("COMPLETED");
+    expect(posted).toBe(false);
+  });
+
   test("retries when existing analysis has ERROR status", async () => {
     let triggerCalled = false;
 

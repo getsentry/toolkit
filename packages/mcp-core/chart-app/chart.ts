@@ -1,10 +1,10 @@
 /**
  * Draws a chart tool result as SVG: one area (or line, when there
  * are several series) per series, a y grid, time labels, a hatched band over
- * buckets that are still filling, and a hover tooltip. A bucket with no data
- * is a gap, not 0, and a bucket with data on neither side is a dot. Values
- * come from an untrusted tool result, so text only ever goes in through
- * textContent.
+ * buckets that are still filling, a numbered dashed line at each annotation,
+ * and a hover tooltip. A bucket with no data is a gap, not 0, and a bucket
+ * with data on neither side is a dot. Values come from an untrusted tool
+ * result, so text only ever goes in through textContent.
  */
 import type { ChartResult } from "../src/tools/support/chart/schema";
 
@@ -140,6 +140,27 @@ export function valueScale(values: readonly number[]): ValueScale {
 /** Where `value` sits in `scale`: 0 at the bottom of the plot, 1 at the top. */
 export function scaleFraction(scale: ValueScale, value: number): number {
   return (value - scale.bottom) / (scale.top - scale.bottom);
+}
+
+/** An annotation type as words: `feature_flag_change` → `feature flag change`. */
+export function annotationType(type: string): string {
+  return type.replaceAll("_", " ");
+}
+
+/**
+ * The bucket of each annotation: the last one that starts at or before it,
+ * or the first bucket for one that began before the chart.
+ */
+export function annotationBuckets(
+  times: readonly number[],
+  annotations: ChartResult["annotations"],
+): number[] {
+  return annotations.map(({ time }) => {
+    const at = Date.parse(time);
+    let bucket = 0;
+    for (const [i, start] of times.entries()) if (start <= at) bucket = i;
+    return bucket;
+  });
 }
 
 /** Renders the chart into `container`, replacing what was there. */
@@ -308,6 +329,43 @@ export function drawChart(
     }
   }
 
+  // Annotations, numbered as in the list under the chart. One that began
+  // before the chart sits at its left edge. Marks closer than a label's
+  // width share one line, labeled with their range, such as 2–3.
+  const buckets = annotationBuckets(times, chart.annotations);
+  const marks: { x: number; from: number; to: number }[] = [];
+  for (const [n, annotation] of chart.annotations.entries()) {
+    const at = Date.parse(annotation.time);
+    if (Number.isNaN(at)) continue;
+    const ax = x(Math.min(Math.max(at, first), last));
+    const previous = marks.at(-1);
+    if (previous && ax - previous.x < 16) previous.to = n + 1;
+    else marks.push({ x: ax, from: n + 1, to: n + 1 });
+  }
+  for (const { x: ax, from, to } of marks) {
+    const mark = svg("g", { class: "annotation" }, root);
+    svg(
+      "line",
+      { x1: ax, x2: ax, y1: MARGIN.top, y2: MARGIN.top + plotHeight },
+      mark,
+    );
+    const label = svg(
+      "text",
+      {
+        x: ax,
+        y: MARGIN.top + 10,
+        "text-anchor":
+          ax > width - MARGIN.right - 16
+            ? "end"
+            : ax < MARGIN.left + 16
+              ? "start"
+              : "middle",
+      },
+      mark,
+    );
+    label.textContent = from === to ? String(from) : `${from}–${to}`;
+  }
+
   const crosshair = svg(
     "line",
     {
@@ -376,7 +434,14 @@ export function drawChart(
       row.append(swatch, label, shown);
       return row;
     });
-    tooltip.replaceChildren(timeRow, ...rows);
+    const notes = chart.annotations.flatMap((annotation, n) => {
+      if (buckets[n] !== index) return [];
+      const row = document.createElement("div");
+      row.className = "annotation-row";
+      row.textContent = `${n + 1}. ${annotationType(annotation.type)}: ${annotation.title}`;
+      return [row];
+    });
+    tooltip.replaceChildren(timeRow, ...rows, ...notes);
     tooltip.hidden = false;
     // The tooltip is HTML, so convert viewBox units to CSS pixels. They
     // differ when the container is narrower than the minimum viewBox width.

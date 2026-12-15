@@ -792,6 +792,7 @@ export function getAIConversationsUrl(
     statsPeriod?: string | undefined;
     start?: string | undefined;
     end?: string | undefined;
+    sort?: string | undefined;
   } = {},
   protocol: SentryProtocol = "https",
 ): string {
@@ -816,6 +817,9 @@ export function getAIConversationsUrl(
     urlParams.set("end", options.end);
   } else if (options.statsPeriod) {
     urlParams.set("statsPeriod", options.statsPeriod);
+  }
+  if (options.sort) {
+    urlParams.set("sort", options.sort);
   }
   const baseUrl = getSentryWebBaseUrl(
     host,

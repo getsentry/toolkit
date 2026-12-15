@@ -1,46 +1,17 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import app from "./app";
+
+const { logIssue } = vi.hoisted(() => ({ logIssue: vi.fn() }));
+
+vi.mock("@sentry/mcp-core/telem/logging", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@sentry/mcp-core/telem/logging")>()),
+  logIssue,
+}));
 
 // RFC 5737 TEST-NET-1 address; required by the IP-extraction middleware
 const TEST_HEADERS = { "CF-Connecting-IP": "192.0.2.1" } as const;
 
-const EXPECTED_OAUTH_SCOPES = [
-  "org:read",
-  "project:write",
-  "team:write",
-  "event:write",
-  "alerts:write",
-  "saved_query:read",
-  "saved_query:write",
-];
-
 describe("app", () => {
-  it.each([
-    "/.well-known/oauth-protected-resource/mcp",
-    "/.well-known/oauth-authorization-server/mcp",
-  ])(
-    "advertises the older scope set for a custom upstream at %s",
-    async (path) => {
-      const response = await app.request(
-        path,
-        { headers: TEST_HEADERS },
-        {
-          SENTRY_HOST: "sentry.example.com",
-        },
-      );
-      expect(response.status).toBe(200);
-      await expect(response.json()).resolves.toMatchObject({
-        scopes_supported: [
-          "org:read",
-          "project:write",
-          "team:write",
-          "event:write",
-          "alerts:write",
-        ],
-      });
-    },
-  );
-
   describe("GET /", () => {
     it("should return markdown when Accept includes text/markdown", async () => {
       const res = await app.request("https://mcp.sentry.dev/", {
@@ -133,6 +104,23 @@ describe("app", () => {
     });
   });
 
+  describe("cross-site form POST", () => {
+    it("returns the csrf 403 without reporting an issue", async () => {
+      const res = await app.request("https://mcp.sentry.dev/token", {
+        method: "POST",
+        headers: {
+          ...TEST_HEADERS,
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+        body: "grant_type=refresh_token",
+      });
+
+      expect(res.status).toBe(403);
+      expect(await res.text()).toBe("Forbidden");
+      expect(logIssue).not.toHaveBeenCalled();
+    });
+  });
+
   describe("GET /sse", () => {
     it("should return deprecation message with 410 status", async () => {
       const res = await app.request("/sse", {
@@ -175,7 +163,17 @@ describe("app", () => {
       expect(json).toEqual({
         resource: "http://localhost/mcp",
         authorization_servers: ["http://localhost"],
-        scopes_supported: EXPECTED_OAUTH_SCOPES,
+        scopes_supported: [
+          "org:read",
+          "project:write",
+          "team:write",
+          "event:write",
+          "alerts:write",
+          "dashboard:read",
+          "dashboard:write",
+          "saved_query:read",
+          "saved_query:write",
+        ],
         bearer_methods_supported: ["header"],
       });
     });
@@ -192,7 +190,17 @@ describe("app", () => {
       expect(json).toEqual({
         resource: "https://mcp.sentry.dev/mcp",
         authorization_servers: ["https://mcp.sentry.dev"],
-        scopes_supported: EXPECTED_OAUTH_SCOPES,
+        scopes_supported: [
+          "org:read",
+          "project:write",
+          "team:write",
+          "event:write",
+          "alerts:write",
+          "dashboard:read",
+          "dashboard:write",
+          "saved_query:read",
+          "saved_query:write",
+        ],
         bearer_methods_supported: ["header"],
       });
     });
@@ -209,7 +217,17 @@ describe("app", () => {
       expect(json).toEqual({
         resource: "https://mcp.sentry.dev/mcp/sentry/mcp-server",
         authorization_servers: ["https://mcp.sentry.dev"],
-        scopes_supported: EXPECTED_OAUTH_SCOPES,
+        scopes_supported: [
+          "org:read",
+          "project:write",
+          "team:write",
+          "event:write",
+          "alerts:write",
+          "dashboard:read",
+          "dashboard:write",
+          "saved_query:read",
+          "saved_query:write",
+        ],
         bearer_methods_supported: ["header"],
       });
     });
@@ -226,7 +244,17 @@ describe("app", () => {
       expect(json).toEqual({
         resource: "https://mcp.sentry.dev/mcp/sentry",
         authorization_servers: ["https://mcp.sentry.dev"],
-        scopes_supported: EXPECTED_OAUTH_SCOPES,
+        scopes_supported: [
+          "org:read",
+          "project:write",
+          "team:write",
+          "event:write",
+          "alerts:write",
+          "dashboard:read",
+          "dashboard:write",
+          "saved_query:read",
+          "saved_query:write",
+        ],
         bearer_methods_supported: ["header"],
       });
     });
@@ -243,7 +271,17 @@ describe("app", () => {
       expect(json).toEqual({
         resource: "https://mcp.sentry.dev/mcp/sentry/mcp-server?experimental=1",
         authorization_servers: ["https://mcp.sentry.dev"],
-        scopes_supported: EXPECTED_OAUTH_SCOPES,
+        scopes_supported: [
+          "org:read",
+          "project:write",
+          "team:write",
+          "event:write",
+          "alerts:write",
+          "dashboard:read",
+          "dashboard:write",
+          "saved_query:read",
+          "saved_query:write",
+        ],
         bearer_methods_supported: ["header"],
       });
     });
@@ -263,7 +301,17 @@ describe("app", () => {
       expect(json).toEqual({
         resource: "https://mcp.sentry.dev/mcp?utm_source=plugin",
         authorization_servers: ["https://mcp.sentry.dev"],
-        scopes_supported: EXPECTED_OAUTH_SCOPES,
+        scopes_supported: [
+          "org:read",
+          "project:write",
+          "team:write",
+          "event:write",
+          "alerts:write",
+          "dashboard:read",
+          "dashboard:write",
+          "saved_query:read",
+          "saved_query:write",
+        ],
         bearer_methods_supported: ["header"],
       });
     });
@@ -286,7 +334,17 @@ describe("app", () => {
         token_endpoint: "https://mcp.sentry.dev/oauth/token",
         registration_endpoint: "https://mcp.sentry.dev/oauth/register",
         client_id_metadata_document_supported: true,
-        scopes_supported: EXPECTED_OAUTH_SCOPES,
+        scopes_supported: [
+          "org:read",
+          "project:write",
+          "team:write",
+          "event:write",
+          "alerts:write",
+          "dashboard:read",
+          "dashboard:write",
+          "saved_query:read",
+          "saved_query:write",
+        ],
         response_types_supported: ["code"],
         response_modes_supported: ["query"],
         grant_types_supported: ["authorization_code", "refresh_token"],

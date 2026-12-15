@@ -149,6 +149,8 @@ describe("worker entrypoint", () => {
         "team:write",
         "event:write",
         "alerts:write",
+        "dashboard:read",
+        "dashboard:write",
         "saved_query:read",
         "saved_query:write",
       ],

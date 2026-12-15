@@ -33,7 +33,7 @@ vi.mock("../../../src/lib/api-client.js", () => ({
   triggerSolutionPlanning: vi.fn(async () => ({})),
 }));
 
-const PLAN_FLAGS = { json: false, force: false, fresh: false } as const;
+const PLAN_FLAGS = { json: false, force: false } as const;
 
 function sampleCause(id: number, description: string): RootCause {
   return { id, description };
@@ -117,7 +117,12 @@ describe("issue plan waiting-for-user-response", () => {
       "Generate a solution plan for it?",
       expect.objectContaining({ type: "confirm" }),
     );
-    expect(triggerSolutionPlanning).toHaveBeenCalledWith("test-org", "1", 42);
+    expect(triggerSolutionPlanning).toHaveBeenCalledWith(
+      "test-org",
+      "1",
+      42,
+      undefined,
+    );
     expect(solutionSpy).toHaveBeenCalled();
   });
 
@@ -298,8 +303,31 @@ describe("issue plan after root cause analysis", () => {
     const context = createMockContext();
     await runPlan(context);
 
-    expect(triggerSolutionPlanning).toHaveBeenCalledWith("test-org", "1", 42);
+    expect(triggerSolutionPlanning).toHaveBeenCalledWith(
+      "test-org",
+      "1",
+      42,
+      undefined,
+    );
     expect(pollSpy).toHaveBeenCalled();
+  });
+
+  test("sends --instruction with the solution step it starts", async () => {
+    pollSpy.mockResolvedValue({ status: "COMPLETED", run_id: 42, steps: [] });
+
+    const func = await loadCommand(planCommand);
+    await func.call(
+      createMockContext(),
+      { ...PLAN_FLAGS, instruction: "Keep the API unchanged" },
+      "IOS-1",
+    );
+
+    expect(triggerSolutionPlanning).toHaveBeenCalledWith(
+      "test-org",
+      "1",
+      42,
+      "Keep the API unchanged",
+    );
   });
 
   test("shows the changed files and PR of a completed single run", async () => {
