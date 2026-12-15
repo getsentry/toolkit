@@ -66,11 +66,16 @@ const savedQuerySchema = exploreSavedQueryResponse
       ),
   });
 
-/** Sentry stores a lone `start` or `end`, then can't serialize the query. */
+/**
+ * Sentry stores any combination, but can't serialize a lone `start` or `end`,
+ * and Explore ignores `start` and `end` whenever `statsPeriod` is set.
+ */
 export function assertTimeRange({
+  statsPeriod,
   start,
   end,
 }: {
+  statsPeriod?: string | null | undefined;
   start?: string | null | undefined;
   end?: string | null | undefined;
 }) {
@@ -78,6 +83,9 @@ export function assertTimeRange({
     throw new UserInputError(
       "Set start and end together, or clear both with null.",
     );
+  }
+  if (statsPeriod != null && start != null) {
+    throw new UserInputError("Set either statsPeriod or start and end.");
   }
 }
 

@@ -1135,7 +1135,6 @@
                 "spans",
                 "logs",
                 "metrics",
-                "segment_spans",
                 "replays",
                 "ai_conversations"
               ]
@@ -1171,6 +1170,7 @@
                     "type": ["string", "null"]
                   },
                   "groupby": {
+                    "description": "Legacy. Explore restores groupings from aggregateField; use that instead.",
                     "anyOf": [
                       {
                         "type": "array",
@@ -1184,6 +1184,7 @@
                     ]
                   },
                   "visualize": {
+                    "description": "Legacy. Explore restores charts from aggregateField; use that instead.",
                     "anyOf": [
                       {
                         "type": "array",
@@ -1301,15 +1302,15 @@
               }
             },
             "statsPeriod": {
-              "description": "Relative time range, such as 24h. Use null to clear.",
+              "description": "Relative time range, such as 24h. Replaces start and end. Use null to clear.",
               "type": ["string", "null"]
             },
             "start": {
-              "description": "Absolute start time in ISO 8601. Set with end.",
+              "description": "Absolute start time in ISO 8601. Set with end; replaces statsPeriod.",
               "type": ["string", "null"]
             },
             "end": {
-              "description": "Absolute end time in ISO 8601. Set with start.",
+              "description": "Absolute end time in ISO 8601. Set with start; replaces statsPeriod.",
               "type": ["string", "null"]
             },
             "interval": {
@@ -1500,6 +1501,7 @@
                     "type": ["string", "null"]
                   },
                   "groupby": {
+                    "description": "Legacy. Explore restores groupings from aggregateField; use that instead.",
                     "anyOf": [
                       {
                         "type": "array",
@@ -1513,6 +1515,7 @@
                     ]
                   },
                   "visualize": {
+                    "description": "Legacy. Explore restores charts from aggregateField; use that instead.",
                     "anyOf": [
                       {
                         "type": "array",
@@ -1624,15 +1627,15 @@
               }
             },
             "statsPeriod": {
-              "description": "Relative time range, such as 24h. Use null to clear.",
+              "description": "Relative time range, such as 24h. Replaces start and end. Use null to clear.",
               "type": ["string", "null"]
             },
             "start": {
-              "description": "Absolute start time in ISO 8601. Set with end.",
+              "description": "Absolute start time in ISO 8601. Set with end; replaces statsPeriod.",
               "type": ["string", "null"]
             },
             "end": {
-              "description": "Absolute end time in ISO 8601. Set with start.",
+              "description": "Absolute end time in ISO 8601. Set with start; replaces statsPeriod.",
               "type": ["string", "null"]
             },
             "interval": {
@@ -8260,6 +8263,7 @@
                     "type": ["string", "null"]
                   },
                   "groupby": {
+                    "description": "Legacy. Explore restores groupings from aggregateField; use that instead.",
                     "anyOf": [
                       {
                         "type": "array",
@@ -8273,6 +8277,7 @@
                     ]
                   },
                   "visualize": {
+                    "description": "Legacy. Explore restores charts from aggregateField; use that instead.",
                     "anyOf": [
                       {
                         "type": "array",
@@ -8384,15 +8389,15 @@
               }
             },
             "statsPeriod": {
-              "description": "Relative time range, such as 24h. Use null to clear.",
+              "description": "Relative time range, such as 24h. Replaces start and end. Use null to clear.",
               "type": ["string", "null"]
             },
             "start": {
-              "description": "Absolute start time in ISO 8601. Set with end.",
+              "description": "Absolute start time in ISO 8601. Set with end; replaces statsPeriod.",
               "type": ["string", "null"]
             },
             "end": {
-              "description": "Absolute end time in ISO 8601. Set with start.",
+              "description": "Absolute end time in ISO 8601. Set with start; replaces statsPeriod.",
               "type": ["string", "null"]
             },
             "interval": {
@@ -20299,7 +20304,6 @@
                 "spans",
                 "logs",
                 "metrics",
-                "segment_spans",
                 "replays",
                 "ai_conversations"
               ]
@@ -20335,6 +20339,7 @@
                     "type": ["string", "null"]
                   },
                   "groupby": {
+                    "description": "Legacy. Explore restores groupings from aggregateField; use that instead.",
                     "anyOf": [
                       {
                         "type": "array",
@@ -20348,6 +20353,7 @@
                     ]
                   },
                   "visualize": {
+                    "description": "Legacy. Explore restores charts from aggregateField; use that instead.",
                     "anyOf": [
                       {
                         "type": "array",
@@ -20465,15 +20471,15 @@
               }
             },
             "statsPeriod": {
-              "description": "Relative time range, such as 24h. Use null to clear.",
+              "description": "Relative time range, such as 24h. Replaces start and end. Use null to clear.",
               "type": ["string", "null"]
             },
             "start": {
-              "description": "Absolute start time in ISO 8601. Set with end.",
+              "description": "Absolute start time in ISO 8601. Set with end; replaces statsPeriod.",
               "type": ["string", "null"]
             },
             "end": {
-              "description": "Absolute end time in ISO 8601. Set with start.",
+              "description": "Absolute end time in ISO 8601. Set with start; replaces statsPeriod.",
               "type": ["string", "null"]
             },
             "interval": {
@@ -20663,6 +20669,7 @@
                     "type": ["string", "null"]
                   },
                   "groupby": {
+                    "description": "Legacy. Explore restores groupings from aggregateField; use that instead.",
                     "anyOf": [
                       {
                         "type": "array",
@@ -20676,6 +20683,7 @@
                     ]
                   },
                   "visualize": {
+                    "description": "Legacy. Explore restores charts from aggregateField; use that instead.",
                     "anyOf": [
                       {
                         "type": "array",
@@ -20787,15 +20795,15 @@
               }
             },
             "statsPeriod": {
-              "description": "Relative time range, such as 24h. Use null to clear.",
+              "description": "Relative time range, such as 24h. Replaces start and end. Use null to clear.",
               "type": ["string", "null"]
             },
             "start": {
-              "description": "Absolute start time in ISO 8601. Set with end.",
+              "description": "Absolute start time in ISO 8601. Set with end; replaces statsPeriod.",
               "type": ["string", "null"]
             },
             "end": {
-              "description": "Absolute end time in ISO 8601. Set with start.",
+              "description": "Absolute end time in ISO 8601. Set with start; replaces statsPeriod.",
               "type": ["string", "null"]
             },
             "interval": {

@@ -302,7 +302,7 @@ it.each([
   { changes: { name: "Renamed" } },
   { changes: { start: "2026-12-01T00:00:00Z" } },
 ])(
-  "requires a new start and end for an expired time range ($changes)",
+  "requires a new range for an expired time range ($changes)",
   async ({ changes }) => {
     const write = vi.fn(() => new HttpResponse(null, { status: 500 }));
     const { statsPeriod: _, ...absolute } = spanDefinition;
@@ -376,4 +376,88 @@ it("keeps query keys and enum values it doesn't know when saving", async () => {
   const result = await tool.handler(params, getServerContext());
   expect(submitted).toMatchObject({ name: "Renamed", query });
   expect(result.structuredContent.savedQuery.query).toEqual(query);
+});
+
+it.each([
+  {
+    name: "an absolute range replaces the saved statsPeriod",
+    saved: {},
+    changes: { start: "2026-12-01T00:00:00Z", end: "2026-12-02T00:00:00Z" },
+    expected: {
+      statsPeriod: null,
+      start: "2026-12-01T00:00:00Z",
+      end: "2026-12-02T00:00:00Z",
+    },
+  },
+  {
+    name: "a statsPeriod replaces an expired absolute range",
+    saved: {
+      statsPeriod: undefined,
+      start: "2024-01-01T00:00:00.000000Z",
+      end: "2024-01-02T00:00:00.000000Z",
+    },
+    expired: true,
+    changes: { statsPeriod: "7d" },
+    expected: { statsPeriod: "7d", start: null, end: null },
+  },
+])("$name", async ({ saved, expired = false, changes, expected }) => {
+  let submitted: unknown;
+  const stored = { ...spanDefinition, ...saved };
+  mswServer.use(
+    http.get(detailUrl, () =>
+      HttpResponse.json({ ...savedQueryRecord(stored), expired }),
+    ),
+    http.get(`https://sentry.io/api/0/projects/${organizationSlug}/123/`, () =>
+      HttpResponse.json({ ...projectFixture, id: 123, slug: "checkout" }),
+    ),
+    http.put(detailUrl, async ({ request }) => {
+      submitted = await request.json();
+      return HttpResponse.json(savedQueryRecord(stored));
+    }),
+  );
+  const params = z.object(tool.inputSchema).parse({ ...detailArgs, changes });
+  await tool.handler(params, getServerContext());
+  expect(submitted).toMatchObject(expected);
+});
+
+it("rejects a statsPeriod together with start and end", async () => {
+  const write = vi.fn(() => new HttpResponse(null, { status: 500 }));
+  mswServer.use(
+    http.get(detailUrl, () =>
+      HttpResponse.json(savedQueryRecord(spanDefinition)),
+    ),
+    http.put(detailUrl, write),
+  );
+  const params = z.object(tool.inputSchema).parse({
+    ...detailArgs,
+    changes: {
+      statsPeriod: "7d",
+      start: "2026-12-01T00:00:00Z",
+      end: "2026-12-02T00:00:00Z",
+    },
+  });
+  await expect(tool.handler(params, getServerContext())).rejects.toThrow(
+    "Set either statsPeriod or start and end.",
+  );
+  expect(write).not.toHaveBeenCalled();
+});
+
+it("moves a segment_spans query to spans when saving", async () => {
+  let submitted: unknown;
+  const stored = { ...spanDefinition, dataset: "segment_spans" };
+  mswServer.use(
+    http.get(detailUrl, () => HttpResponse.json(savedQueryRecord(stored))),
+    http.get(`https://sentry.io/api/0/projects/${organizationSlug}/123/`, () =>
+      HttpResponse.json({ ...projectFixture, id: 123, slug: "checkout" }),
+    ),
+    http.put(detailUrl, async ({ request }) => {
+      submitted = await request.json();
+      return HttpResponse.json(savedQueryRecord(stored));
+    }),
+  );
+  const params = z
+    .object(tool.inputSchema)
+    .parse({ ...detailArgs, changes: { name: "Renamed" } });
+  await tool.handler(params, getServerContext());
+  expect(submitted).toMatchObject({ dataset: "spans" });
 });

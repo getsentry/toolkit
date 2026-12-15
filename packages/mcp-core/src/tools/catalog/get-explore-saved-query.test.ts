@@ -1,13 +1,15 @@
-import { mswServer } from "@sentry/mcp-server-mocks";
+import { mswServer, projectFixture } from "@sentry/mcp-server-mocks";
 import { HttpResponse, http } from "msw";
 import { expect, it } from "vitest";
 import { z } from "zod";
 import { getServerContext } from "../../test-setup";
 import {
+  checkoutProjectUrl,
   detailUrl,
   organizationSlug,
   savedQueryId,
   savedQueryRecord,
+  spanDefinition,
 } from "../../test-utils/explore-saved-query";
 import tool from "./get-explore-saved-query";
 
@@ -84,4 +86,53 @@ it("retrieves a saved log visualization and provides its Saved Queries link", as
       },
     }
   `);
+});
+
+it("rejects another project's query in a scoped session", async () => {
+  mswServer.use(
+    http.get(detailUrl, () =>
+      HttpResponse.json(
+        savedQueryRecord({ ...spanDefinition, projects: [456] }),
+      ),
+    ),
+    http.get(checkoutProjectUrl, () =>
+      HttpResponse.json({ ...projectFixture, id: "123", slug: "checkout" }),
+    ),
+  );
+  const params = z
+    .object(tool.inputSchema)
+    .parse({ organizationSlug, savedQueryId });
+  await expect(
+    tool.handler(
+      params,
+      getServerContext({
+        constraints: { organizationSlug, projectSlug: "checkout" },
+      }),
+    ),
+  ).rejects.toThrow("outside the active project constraint");
+});
+
+it("reads aggregate fields Sentry accepts but this tool doesn't send", async () => {
+  const query = [
+    {
+      mode: "aggregate",
+      query: "",
+      aggregateField: [
+        { yAxes: ["count()"] },
+        { groupBy: "span.op", chartType: 1 },
+      ],
+    },
+  ];
+  mswServer.use(
+    http.get(detailUrl, () =>
+      HttpResponse.json(
+        savedQueryRecord({ ...spanDefinition, projects: [], query }),
+      ),
+    ),
+  );
+  const params = z
+    .object(tool.inputSchema)
+    .parse({ organizationSlug, savedQueryId });
+  const result = await tool.handler(params, getServerContext());
+  expect(result.structuredContent.savedQuery.query).toEqual(query);
 });

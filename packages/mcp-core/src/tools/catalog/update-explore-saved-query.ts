@@ -52,13 +52,31 @@ export default defineTool({
       api.getExploreSavedQuery(organizationSlug, id),
     );
     assertProjectScope(definition.projects);
-    if (expired && (changes.start === undefined || changes.end === undefined)) {
+    if (
+      expired &&
+      changes.statsPeriod == null &&
+      (changes.start === undefined || changes.end === undefined)
+    ) {
       throw new UserInputError(
-        "The saved time range has expired. Set both start and end to replace it, or clear both with null and set statsPeriod.",
+        "The saved time range has expired. Set statsPeriod, or both start and end, to replace it.",
       );
     }
 
-    const updated = { ...definition, ...changes };
+    // A new range of one kind replaces the saved range of the other kind.
+    const replacedRange =
+      changes.statsPeriod != null
+        ? { start: null, end: null }
+        : changes.start != null || changes.end != null
+          ? { statsPeriod: null }
+          : {};
+    const updated = {
+      ...definition,
+      // Sentry's UI moves segment_spans queries to spans when it saves them.
+      dataset:
+        definition.dataset === "segment_spans" ? "spans" : definition.dataset,
+      ...replacedRange,
+      ...changes,
+    };
     assertTimeRange(updated);
     const projects = projectFilter
       ? await resolveProjectIds(projectFilter)
