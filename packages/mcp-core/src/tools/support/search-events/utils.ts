@@ -139,15 +139,26 @@ const ISSUE_SEARCH_MIXED_CASE_KEYS = new Set([
   "userCount",
 ]);
 
+/** Every token, flattening parenthesized groups. */
+function* leafTokens(
+  tokens: readonly ParseResultToken[],
+): Generator<ParseResultToken> {
+  for (const token of tokens) {
+    if (token.type === Token.LOGIC_GROUP) {
+      yield* leafTokens(token.inner);
+    } else {
+      yield token;
+    }
+  }
+}
+
 /** Every filter token, including those inside parenthesized groups. */
 function* filterTokens(
   tokens: readonly ParseResultToken[],
 ): Generator<FilterToken> {
-  for (const token of tokens) {
+  for (const token of leafTokens(tokens)) {
     if (token.type === Token.FILTER) {
       yield token;
-    } else if (token.type === Token.LOGIC_GROUP) {
-      yield* filterTokens(token.inner);
     }
   }
 }
@@ -383,6 +394,50 @@ export function formatLiteralTextQueryNote(
     return null;
   }
   return `\`query\` ran as written, so Sentry searched for its words as literal text and found nothing. Retry with Sentry search syntax, such as \`${syntaxExample}\`, and use \`period\` for the time range.`;
+}
+
+// A quoted phrase with a leading `-`, such as `-"timed out"`.
+const DASH_NEGATED_PHRASE_PATTERN = /(?:^|\s)-("(?:[^"\\]|\\.)*")/;
+
+/**
+ * Note for a query that negates with `-`, which Sentry search reads as part
+ * of the term: `-key:value` filters on a key named `-key`, and `-"phrase"`
+ * joins the free text that Sentry matches as one literal phrase. Sentry
+ * negates with `!` (`negation` in getsentry/sentry's `event_search.py`).
+ *
+ * `textKey` is the key that bare words match on the dataset, when a
+ * `!textKey:"phrase"` filter excludes the same text.
+ */
+export function formatDashNegationNote(
+  query: string | undefined,
+  textKey?: string,
+): string | null {
+  const trimmedQuery = query?.trim().replace(LINE_BREAK_PATTERN, " ");
+  const tokens = trimmedQuery ? parseSearch(trimmedQuery) : null;
+  if (!tokens) {
+    return null;
+  }
+
+  let filter: string | undefined;
+  let phrase: string | undefined;
+  for (const token of leafTokens(tokens)) {
+    if (token.type === Token.FILTER && token.key.text.startsWith("-")) {
+      filter ??= token.text;
+    } else if (token.type === Token.FREE_TEXT) {
+      phrase ??= DASH_NEGATED_PHRASE_PATTERN.exec(token.text)?.[1];
+    }
+  }
+  if (!filter && !phrase) {
+    return null;
+  }
+
+  const fixes = [
+    ...(filter ? [`\`!${filter.slice(1)}\` for \`${filter}\``] : []),
+    ...(phrase
+      ? [`\`!${textKey ?? "key"}:${phrase}\` for \`-${phrase}\``]
+      : []),
+  ];
+  return `\`query\` negates with \`-\`, which Sentry search reads as part of the term: \`-key:value\` filters on a key named \`-key\`, and \`-"text"\` matches that literal text. Negate with \`!\` instead, such as ${fixes.join(" and ")}.`;
 }
 
 export function readRegexFilterValue(
