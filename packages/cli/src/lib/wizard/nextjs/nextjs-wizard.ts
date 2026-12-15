@@ -1257,9 +1257,9 @@ export async function createExamplePage(
         `${chalk.yellow("Could not detect your Next.js version.")}
 The example API route calls ${chalk.cyan(
           "connection()",
-        )}, which requires Next.js 15 or newer. On Next.js 14, replace that call with ${chalk.cyan(
+        )}, which requires Next.js 15 or newer. On Next.js 14, remove that call and add ${chalk.cyan(
           'export const dynamic = "force-dynamic";',
-        )}`,
+        )} at the top level of the route file`,
       );
     }
   } else if (pagesFolderLocation) {
