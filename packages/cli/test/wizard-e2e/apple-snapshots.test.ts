@@ -11,6 +11,7 @@
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
+import { stripVTControlCharacters } from "node:util";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { snapshotTestTemplate } from "../../src/lib/wizard/apple/snapshots/snapshot-test-file.js";
 import { XcodeProject } from "../../src/lib/wizard/apple/xcode-manager.js";
@@ -60,9 +61,14 @@ function availableSimulatorNames(): string[] {
     .map((device) => device.name);
 }
 
-/** The lines of the wizard's output, without the gutter clack prints. */
+/**
+ * The lines of the wizard's output, without colors (CI forces them on) and
+ * the gutter clack prints.
+ */
 function printedLines(stdout: string): string[] {
-  return stdout.split("\n").map((line) => line.replace(/^│ {2}/, ""));
+  return stripVTControlCharacters(stdout)
+    .split("\n")
+    .map((line) => line.replace(/^│ {2}/, ""));
 }
 
 /**
