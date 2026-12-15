@@ -27,11 +27,13 @@ import {
   openSync,
   readFileSync,
   rmSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { delimiter, join, resolve } from "node:path";
 import { expect, inject } from "vitest";
 import { logger } from "../../src/lib/logger.js";
+import { shellQuote } from "../../src/lib/utils.js";
 import type { WizardIntegration } from "../../src/lib/wizard/run.js";
 import { BUNDLE_BIN_PATH } from "../e2e/bundle-setup.js";
 import { TEST_ARGS } from "./constants.js";
@@ -634,59 +636,71 @@ export async function checkIfAndroidBuilds(projectDir: string): Promise<void> {
   expect(await runner.waitForStatusCode(0, { timeout: 600_000 })).toBe(true);
 }
 
+/**
+ * The Xcode project an `xcodebuild` helper builds: a workspace (such as
+ * CocoaPods') or a project, and the scheme, whose app is named like it.
+ */
+export type XcodeBuildTarget = {
+  /**
+   * Directory `xcodebuild` runs in. DerivedData and the logs go to its
+   * `build/`, which the app's `.gitignore` must ignore.
+   */
+  dir: string;
+  /** Scheme to build. */
+  scheme: string;
+} & (
+  | { /** `.xcworkspace` in `dir`. */ workspace: string; project?: never }
+  | { /** `.xcodeproj` in `dir`. */ project: string; workspace?: never }
+);
+
 /** What {@link checkIfIosBuilds} built. */
 export type IosBuild = {
   /** `xcodebuild`'s output, including the output of the build phases. */
   log: string;
-  /** The built `.app`. */
+  /** The built `.app`; its dSYM, when built, is next to it. */
   appPath: string;
 };
 
-/** How many lines of a failed `xcodebuild` log {@link checkIfIosBuilds} prints. */
+/** How many lines of a failed `xcodebuild` log {@link runXcodebuild} prints. */
 const XCODEBUILD_LOG_TAIL_LINES = 150;
 
 /**
- * Time for the Release build: below the suite's 15-minute test timeout, so a
- * build that hangs still prints the end of its log.
+ * Time for one `xcodebuild` run: below the suite's 15-minute test timeout,
+ * so a run that hangs still prints the end of its log.
  */
 const XCODEBUILD_TIMEOUT = 840_000;
 
 /**
- * Check that `xcodebuild` builds the React Native app in `projectDir` in
- * Release for the iOS Simulator, and return its log and the built app. Run
- * `pod install` first.
- *
- * It builds only this machine's architecture, without code signing, and sets
- * `SENTRY_DISABLE_AUTO_UPLOAD=true`, so the Sentry build phases upload
- * nothing. DerivedData and the log go to `ios/build/`, which the app's
- * `.gitignore` ignores. When the build fails, it logs the end of the log.
+ * Run `xcodebuild` on `target` with `args`, writing its output to
+ * `build/<logName>`, check that it exits with exit code 0, and return the
+ * output. Every run uses the same DerivedData in `build/`, so a build reuses
+ * the packages an earlier run resolved. When it fails, it logs the end of
+ * the output.
  */
-export async function checkIfIosBuilds(projectDir: string): Promise<IosBuild> {
-  const iosDir = join(projectDir, "ios");
-  const buildDir = join(iosDir, "build");
+async function runXcodebuild(
+  target: XcodeBuildTarget,
+  args: readonly string[],
+  { logName, env }: { logName: string; env: NodeJS.ProcessEnv },
+): Promise<string> {
+  const buildDir = join(target.dir, "build");
   mkdirSync(buildDir, { recursive: true });
-  const logPath = join(buildDir, "xcodebuild.log");
+  const logPath = join(buildDir, logName);
   const logFd = openSync(logPath, "w");
   const child = spawn(
     "xcodebuild",
     [
-      "-workspace",
-      "ReactNativeTestApp.xcworkspace",
+      ...(target.workspace === undefined
+        ? ["-project", target.project]
+        : ["-workspace", target.workspace]),
       "-scheme",
-      "ReactNativeTestApp",
-      "-configuration",
-      "Release",
-      "-destination",
-      "generic/platform=iOS Simulator",
+      target.scheme,
       "-derivedDataPath",
       join(buildDir, "DerivedData"),
-      `ARCHS=${process.arch === "arm64" ? "arm64" : "x86_64"}`,
-      "CODE_SIGNING_ALLOWED=NO",
-      "build",
+      ...args,
     ],
     {
-      cwd: iosDir,
-      env: { ...cleanEnv(), SENTRY_DISABLE_AUTO_UPLOAD: "true" },
+      cwd: target.dir,
+      env: { ...cleanEnv(), ...env },
       stdio: ["ignore", logFd, logFd],
     },
   );
@@ -720,13 +734,112 @@ export async function checkIfIosBuilds(projectDir: string): Promise<IosBuild> {
     );
   }
   expect(result, "xcodebuild").toBe("exit code 0");
+  return output;
+}
+
+/**
+ * Check that `xcodebuild -resolvePackageDependencies` resolves the Swift
+ * packages of `target`, so that {@link checkIfIosBuilds} times the build
+ * alone. The log goes to `build/xcodebuild-resolve.log`.
+ */
+export async function checkIfSwiftPackagesResolve(
+  target: XcodeBuildTarget,
+): Promise<void> {
+  await runXcodebuild(target, ["-resolvePackageDependencies"], {
+    logName: "xcodebuild-resolve.log",
+    env: {},
+  });
+}
+
+/**
+ * Check that `xcodebuild` builds `target` in Release for the iOS Simulator,
+ * and return its log and the built app. Run `pod install` first for a
+ * CocoaPods workspace. It resolves Swift packages it hasn't yet.
+ *
+ * It builds only this machine's architecture, without code signing. The
+ * build phases get this process's environment without Sentry variables,
+ * plus `env`, such as `SENTRY_DISABLE_AUTO_UPLOAD=true` to upload nothing.
+ * The log goes to `build/xcodebuild.log`.
+ */
+export async function checkIfIosBuilds(
+  target: XcodeBuildTarget,
+  env: NodeJS.ProcessEnv = {},
+): Promise<IosBuild> {
+  const output = await runXcodebuild(
+    target,
+    [
+      "-configuration",
+      "Release",
+      "-destination",
+      "generic/platform=iOS Simulator",
+      `ARCHS=${process.arch === "arm64" ? "arm64" : "x86_64"}`,
+      "CODE_SIGNING_ALLOWED=NO",
+      "build",
+    ],
+    { logName: "xcodebuild.log", env },
+  );
   return {
     log: output,
     appPath: join(
-      buildDir,
-      "DerivedData/Build/Products/Release-iphonesimulator/ReactNativeTestApp.app",
+      target.dir,
+      "build/DerivedData/Build/Products/Release-iphonesimulator",
+      `${target.scheme}.app`,
     ),
   };
+}
+
+/** A `sentry` command that {@link installSentryShim} put on a `PATH`. */
+export type SentryShim = {
+  /**
+   * Environment of a process that runs `sentry`, such as a build phase: the
+   * shim's directory first on the `PATH`, and the mock Sentry API's URL and
+   * login token, as a wizard run gets.
+   */
+  env: NodeJS.ProcessEnv;
+  /** Arguments of each `sentry` run so far, one run per line. */
+  calls: () => string[];
+};
+
+/**
+ * Put a `sentry` in `dir` that runs the CLI under test, so a build phase that
+ * runs `sentry` uses it rather than downloading `sentry` from npm. It records
+ * each run's arguments, so a test can check that it ran: a build phase may
+ * put other directories before it on the `PATH`.
+ */
+export function installSentryShim(dir: string): SentryShim {
+  mkdirSync(dir, { recursive: true });
+  const callsPath = join(dir, "sentry-calls.log");
+  writeFileSync(callsPath, "");
+  const command = getCliCommand().map(shellQuote).join(" ");
+  writeFileSync(
+    join(dir, "sentry"),
+    `#!/bin/sh\nset -eu\nprintf '%s\\n' "$*" >> ${shellQuote(callsPath)}\nexec ${command} "$@"\n`,
+    { mode: 0o755 },
+  );
+  return {
+    env: {
+      ...wizardEnv(),
+      PATH: [dir, process.env["PATH"]].filter(Boolean).join(delimiter),
+    },
+    calls: () => readFileSync(callsPath, "utf-8").split("\n").filter(Boolean),
+  };
+}
+
+/**
+ * The debug files with `debugId` that the mock Sentry API received, by the
+ * name they were uploaded with.
+ */
+export async function getUploadedDebugFiles(
+  debugId: string,
+): Promise<string[]> {
+  const url = new URL(inject("difLookupPath"), inject("sentryUrl"));
+  url.searchParams.set("debug_id", debugId);
+  const response = await fetch(url, {
+    headers: { Authorization: `Bearer ${TEST_ARGS.LOGIN_TOKEN}` },
+  });
+  expect(response.status, "debug file search").toBe(200);
+  const difs = (await response.json()) as { objectName: string }[];
+  return difs.map((dif) => dif.objectName);
 }
 
 /**
