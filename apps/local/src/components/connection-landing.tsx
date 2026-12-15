@@ -2,12 +2,13 @@ import {
   Check,
   Copy,
   LoaderCircle,
+  Lock,
   Radio,
   RotateCw,
   ShieldAlert,
   X,
 } from "lucide-react";
-import { type FormEvent, type ReactNode, useId } from "react";
+import { Fragment, type FormEvent, type ReactNode, useId } from "react";
 import { useCopyToClipboard } from "@uidotdev/usehooks";
 import { cn } from "@/lib/utils.ts";
 import { Button } from "./ui/button.tsx";
@@ -111,25 +112,28 @@ export function RecentReceivers({
       <h3 id={titleId} className="text-sm font-medium">
         Recent receivers
       </h3>
-      <ul className="space-y-1.5">
+      <ul className="divide-y overflow-hidden rounded-md border bg-background">
         {recentReceivers.map((url) => {
-          const { host, pathname, protocol } = new URL(url);
+          const isSecure = new URL(url).protocol === "https:";
           return (
-            <li
-              key={url}
-              className="group relative flex min-w-0 items-center rounded-lg border bg-background transition-colors hover:border-primary/40 hover:bg-muted/40 has-focus-visible:border-primary/40"
-            >
+            <li key={url} className="flex min-w-0 items-center">
               <button
                 type="button"
                 disabled={disabled}
-                title={url}
                 aria-label={`Connect to ${url}`}
                 onClick={() => onSelectRecent(url)}
-                className="flex min-h-14 min-w-0 flex-1 flex-col justify-center gap-0.5 rounded-lg py-2 pr-1 pl-3.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+                className="flex min-h-11 min-w-0 flex-1 items-center gap-2 px-3 py-2.5 text-left outline-none hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:pointer-events-none disabled:opacity-50"
               >
-                <span className="truncate text-sm font-medium">{host}</span>
-                <span className="truncate text-xs text-muted-foreground">
-                  {protocol.slice(0, -1)} · {pathname}
+                <span className="flex size-3.5 shrink-0 items-center justify-center">
+                  {isSecure ? (
+                    <Lock
+                      className="size-3.5 text-muted-foreground"
+                      aria-hidden="true"
+                    />
+                  ) : null}
+                </span>
+                <span className="min-w-0 font-mono text-xs leading-5 wrap-break-word">
+                  <BreakableUrl url={url} />
                 </span>
               </button>
               <Button
@@ -139,9 +143,9 @@ export function RecentReceivers({
                 title="Forget receiver"
                 aria-label={`Forget ${url}`}
                 onClick={() => onForgetRecent(url)}
-                className="mr-1.5 size-10 shrink-0 text-muted-foreground hover:text-foreground sm:size-8 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:focus-visible:opacity-100"
+                className="h-auto min-h-11 w-11 shrink-0 self-stretch rounded-none text-muted-foreground hover:text-foreground sm:w-9"
               >
-                <X className="size-4" aria-hidden="true" />
+                <X className="size-3.5" aria-hidden="true" />
               </Button>
             </li>
           );
@@ -149,6 +153,16 @@ export function RecentReceivers({
       </ul>
     </section>
   );
+}
+
+/** A full URL that wraps after its slashes and dots, not mid-word. */
+function BreakableUrl({ url }: { url: string }) {
+  return url.split(/(?<=[./])/).map((part, index) => (
+    <Fragment key={index}>
+      {index ? <wbr /> : null}
+      {part}
+    </Fragment>
+  ));
 }
 
 /**
@@ -308,7 +322,7 @@ export function ConnectionLanding({
           </LandingStep>
         </div>
         {hasRecent ? (
-          <aside className="border-t bg-muted/30 p-5 sm:p-7 lg:w-84 lg:shrink-0 lg:border-t-0 lg:border-l">
+          <aside className="border-t bg-muted/30 p-5 sm:p-7 lg:w-96 lg:shrink-0 lg:border-t-0 lg:border-l">
             <RecentReceivers
               recentReceivers={recentReceivers}
               onSelectRecent={onSelectRecent}
