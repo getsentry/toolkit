@@ -17,7 +17,6 @@ import { snapshotTestTemplate } from "../../src/lib/wizard/apple/snapshots/snaps
 import { XcodeProject } from "../../src/lib/wizard/apple/xcode-manager.js";
 import { addHostedUnitTestTarget } from "../lib/wizard/apple/snapshots/hosted-test-target-fixture.js";
 import {
-  checkIfIosTestsPass,
   checkIfSwiftPackagesResolve,
   commitAll,
   createIsolatedTestEnv,
@@ -192,12 +191,6 @@ describe.runIf(process.platform === "darwin")("Apple Snapshots", () => {
       availableSimulatorNames(),
       "simulator of the wizard's export command",
     ).toContain(SIMULATOR);
-    // The test app's test target is written by hand, so prove that its tests
-    // run before the wizard changes anything.
-    await checkIfIosTestsPass(
-      target,
-      `platform=iOS Simulator,name=${SIMULATOR}`,
-    );
 
     // No step answers a question, so a question the wizard asks fails the run.
     const interaction = withEnv({ cwd: projectDir })

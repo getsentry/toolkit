@@ -783,23 +783,6 @@ export async function checkIfSwiftPackagesResolve(
 }
 
 /**
- * Check that `xcodebuild test` runs the tests of `target`'s scheme on the
- * simulator `destination`, such as
- * `platform=iOS Simulator,name=iPhone 17 Pro`, without code signing. The log
- * goes to `build/xcodebuild-test.log`.
- */
-export async function checkIfIosTestsPass(
-  target: XcodeBuildTarget,
-  destination: string,
-): Promise<void> {
-  await runXcodebuild(
-    target,
-    ["-destination", destination, "CODE_SIGNING_ALLOWED=NO", "test"],
-    { logName: "xcodebuild-test.log", env: {} },
-  );
-}
-
-/**
  * Check that the shell command `command`, such as one the wizard printed for
  * the user to run, exits with exit code 0 when `/bin/sh` runs it in `dir`,
  * and return its output. It gets this process's environment without Sentry

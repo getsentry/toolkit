@@ -48,9 +48,8 @@ The Apple Snapshots test (`apple-snapshots.test.ts`) also runs only on macOS,
 with Xcode 16 or later and the iPhone 17 Pro simulator, which the export
 command the wizard prints names. `apple-snapshots-test-app/` is
 `ios-test-app/` plus a `#Preview` of `ContentView` and a hosted unit-test
-target, `ProjectTests`, in the shared `Project` scheme. The test first runs
-`xcodebuild test` on the unmodified app, then runs `sentry wizard
-apple-snapshots` without a terminal, which needs no Sentry project. It
+target, `ProjectTests`, in the shared `Project` scheme. The test runs `sentry
+wizard apple-snapshots` without a terminal, which needs no Sentry project. It
 resolves the SnapshotPreviews package and runs the export command the wizard
 printed, without its `| xcpretty` pipe, in the app's directory, and checks
 that a PNG of the `ContentView` preview lands in `snapshot-images/`. The
