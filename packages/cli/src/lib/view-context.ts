@@ -1,12 +1,17 @@
 /**
- * Context that `issue view` adds to an issue: the Seer analysis, Sentry App
- * links, suspect commit, code location, and agent conversations.
+ * Context that JSON `--fields` can add: the issue's Seer analysis and Sentry
+ * App links (`issue view`), and an event's suspect commit, code location, and
+ * agent conversations (`event view`).
  *
- * Every lookup is best-effort and gets {@link CONTEXT_TIMEOUT_MS}. A failed or
- * slow one is logged at debug level and left out, so the issue itself still
- * prints about as fast as it did without the context.
+ * A lookup runs only when `--fields` names its field, so plain views make no
+ * extra requests. Each one is best-effort and gets {@link CONTEXT_TIMEOUT_MS};
+ * a failed or slow one is logged at debug level and its field is `null` or
+ * `[]`.
  */
 
+import type { InferOutput } from "valibot";
+import type { EventViewOutputFields } from "../output-schemas/event.js";
+import type { IssueViewOutputFields } from "../output-schemas/issue.js";
 import {
   type EventCommitters,
   getAutofixState,
@@ -14,36 +19,62 @@ import {
   getStacktraceLink,
   listAppIssueLinks,
   listSpans,
-} from "../../lib/api-client.js";
-import { extractEntry } from "../../lib/formatters/human.js";
-import type { SingleIssueViewData } from "../../lib/formatters/issue.js";
-import { logger } from "../../lib/logger.js";
-import { TRACE_ID_RE } from "../../lib/trace-id.js";
+} from "./api-client.js";
+import { extractEntry } from "./formatters/human.js";
+import { logger } from "./logger.js";
+import { omitUndefined } from "./omit-undefined.js";
+import { tryParseTimestamp } from "./time-range.js";
+import { TRACE_ID_RE } from "./trace-id.js";
 import {
   type AutofixState,
   extractRootCauses,
   extractSolution,
-} from "../../types/seer.js";
-import type { SentryEvent, StackFrame } from "../../types/index.js";
-import { tryParseTimestamp } from "../../lib/time-range.js";
+} from "../types/seer.js";
+import type { SentryEvent, StackFrame } from "../types/index.js";
 
-const log = logger.withTag("issue.view");
+const log = logger.withTag("view-context");
 
 /** Context that depends only on the issue. */
-export type IssueContext = Pick<SingleIssueViewData, "seer" | "externalIssues">;
+export type IssueContext = Pick<
+  InferOutput<typeof IssueViewOutputFields>,
+  "seer" | "externalIssues"
+>;
 
-/** Context that depends on the shown event. */
+/** Context that depends on one event. */
 export type EventContext = Pick<
-  SingleIssueViewData,
+  InferOutput<typeof EventViewOutputFields>,
   "suspectCommit" | "codeLocation" | "agentConversations"
 >;
 
-/** Context for an issue whose event could not be fetched. */
-export const EMPTY_EVENT_CONTEXT: EventContext = {
-  suspectCommit: null,
-  codeLocation: null,
-  agentConversations: [],
-};
+type Seer = NonNullable<IssueContext["seer"]>;
+type SuspectCommit = NonNullable<EventContext["suspectCommit"]>;
+type CodeLocation = NonNullable<EventContext["codeLocation"]>;
+type AgentConversation = NonNullable<
+  EventContext["agentConversations"]
+>[number];
+
+/**
+ * Whether `--fields` names `field` or one of its subfields, such as
+ * `seer.rootCause`.
+ */
+function isRequested(
+  fields: readonly string[] | undefined,
+  field: string,
+): boolean {
+  return (
+    fields?.some((name) => name === field || name.startsWith(`${field}.`)) ??
+    false
+  );
+}
+
+/** Run `lookup` when `fields` names `field`; otherwise leave the field out. */
+function ifRequested<T>(
+  fields: readonly string[] | undefined,
+  field: string,
+  lookup: () => Promise<T>,
+): Promise<T> | undefined {
+  return isRequested(fields, field) ? lookup() : undefined;
+}
 
 /** Conversations listed per event; enough to find one without a trace fetch. */
 const MAX_AGENT_CONVERSATIONS = 3;
@@ -70,8 +101,8 @@ async function bestEffort<T>(
   } catch (error) {
     log.debug(
       controller.signal.aborted
-        ? `Timed out fetching ${label} for issue`
-        : `Failed to fetch ${label} for issue`,
+        ? `Timed out fetching ${label}`
+        : `Failed to fetch ${label}`,
       error,
     );
     return fallback;
@@ -80,9 +111,7 @@ async function bestEffort<T>(
   }
 }
 
-function toSeerSummary(
-  state: AutofixState | null,
-): SingleIssueViewData["seer"] {
+function toSeerSummary(state: AutofixState | null): Seer | null {
   if (!state) {
     return null;
   }
@@ -96,38 +125,43 @@ function toSeerSummary(
 }
 
 /**
- * Fetch the issue's existing Seer analysis and Sentry App links.
- * Never starts a Seer run.
+ * Fetch the issue's existing Seer analysis and Sentry App links that `fields`
+ * names; the others are left out. Never starts a Seer run.
+ *
+ * @param fields - The JSON `--fields`; `undefined` fetches nothing
  */
 export async function fetchIssueContext(
   orgSlug: string,
   issueId: string,
+  fields: readonly string[] | undefined,
 ): Promise<IssueContext> {
   const [seer, externalIssues] = await Promise.all([
-    bestEffort(
-      "Seer analysis",
-      async (signal) =>
-        toSeerSummary(await getAutofixState(orgSlug, issueId, signal)),
-      null,
+    ifRequested(fields, "seer", () =>
+      bestEffort(
+        "Seer analysis",
+        async (signal) =>
+          toSeerSummary(await getAutofixState(orgSlug, issueId, signal)),
+        null,
+      ),
     ),
-    bestEffort(
-      "external issues",
-      async (signal) =>
-        (await listAppIssueLinks(orgSlug, issueId, signal)).map((link) => ({
-          serviceType: link.serviceType,
-          displayName: link.displayName,
-          webUrl: link.webUrl,
-        })),
-      [],
+    ifRequested(fields, "externalIssues", () =>
+      bestEffort(
+        "external issues",
+        async (signal) =>
+          (await listAppIssueLinks(orgSlug, issueId, signal)).map((link) => ({
+            serviceType: link.serviceType,
+            displayName: link.displayName,
+            webUrl: link.webUrl,
+          })),
+        [],
+      ),
     ),
   ]);
-  return { seer, externalIssues };
+  return omitUndefined({ seer, externalIssues });
 }
 
 /** The endpoint returns the issue's suspect commit grouped by author. */
-function toSuspectCommit(
-  committers: EventCommitters,
-): SingleIssueViewData["suspectCommit"] {
+function toSuspectCommit(committers: EventCommitters): SuspectCommit | null {
   const [committer] = committers;
   const [commit] = committer?.commits ?? [];
   if (!(committer && commit)) {
@@ -169,7 +203,7 @@ async function resolveCodeLocation(
   project: string,
   event: SentryEvent,
   signal: AbortSignal,
-): Promise<SingleIssueViewData["codeLocation"]> {
+): Promise<CodeLocation | null> {
   const frame = findRelevantFrame(event);
   const path = nonEmpty(frame?.filename) ?? nonEmpty(frame?.absPath);
   if (!(frame && path)) {
@@ -225,7 +259,7 @@ async function findAgentConversations(
   orgSlug: string,
   event: SentryEvent,
   signal: AbortSignal,
-): Promise<SingleIssueViewData["agentConversations"]> {
+): Promise<AgentConversation[]> {
   const traceId = event.contexts?.trace?.trace_id;
   if (!(traceId && TRACE_ID_RE.test(traceId))) {
     return [];
@@ -261,37 +295,51 @@ async function findAgentConversations(
 }
 
 /**
- * Fetch the suspect commit, code location, and agent conversations of the
- * shown event.
+ * Fetch the suspect commit, code location, and agent conversations of an event
+ * that `fields` names; the others are left out.
+ *
+ * @param fields - The JSON `--fields`; `undefined` fetches nothing
  */
 export async function fetchEventContext(
   orgSlug: string,
   event: SentryEvent,
+  fields: readonly string[] | undefined,
 ): Promise<EventContext> {
   const project = nonEmpty(event.projectID);
   const [suspectCommit, codeLocation, agentConversations] = await Promise.all([
-    project
-      ? bestEffort(
-          "suspect commits",
-          async (signal) =>
-            toSuspectCommit(
-              await getEventCommitters(orgSlug, project, event.eventID, signal),
-            ),
-          null,
-        )
-      : null,
-    project
-      ? bestEffort(
-          "code location",
-          (signal) => resolveCodeLocation(orgSlug, project, event, signal),
-          null,
-        )
-      : null,
-    bestEffort(
-      "agent conversations",
-      (signal) => findAgentConversations(orgSlug, event, signal),
-      [],
+    ifRequested(fields, "suspectCommit", async () =>
+      project
+        ? await bestEffort(
+            "suspect commits",
+            async (signal) =>
+              toSuspectCommit(
+                await getEventCommitters(
+                  orgSlug,
+                  project,
+                  event.eventID,
+                  signal,
+                ),
+              ),
+            null,
+          )
+        : null,
+    ),
+    ifRequested(fields, "codeLocation", async () =>
+      project
+        ? await bestEffort(
+            "code location",
+            (signal) => resolveCodeLocation(orgSlug, project, event, signal),
+            null,
+          )
+        : null,
+    ),
+    ifRequested(fields, "agentConversations", () =>
+      bestEffort(
+        "agent conversations",
+        (signal) => findAgentConversations(orgSlug, event, signal),
+        [],
+      ),
     ),
   ]);
-  return { suspectCommit, codeLocation, agentConversations };
+  return omitUndefined({ suspectCommit, codeLocation, agentConversations });
 }

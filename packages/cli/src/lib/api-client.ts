@@ -70,7 +70,6 @@ export {
   findEventAcrossOrgs,
   getEvent,
   getEventAttachment,
-  getIssueEvent,
   getLatestEvent,
   listEventAttachments,
   listIssueEvents,

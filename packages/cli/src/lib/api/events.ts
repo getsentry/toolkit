@@ -36,17 +36,15 @@ import { listOrganizations } from "./organizations.js";
 import { omitUndefined } from "../omit-undefined.js";
 
 /**
- * Get one event of an issue, or its latest event.
+ * Get the latest event for an issue.
  * Uses region-aware routing for multi-region support.
  *
  * @param orgSlug - Organization slug (required for multi-region routing)
  * @param issueId - Issue ID (numeric)
- * @param eventId - Event ID, or `latest`
  */
-export async function getIssueEvent(
+export async function getLatestEvent(
   orgSlug: string,
   issueId: string,
-  eventId: string,
 ): Promise<SentryEvent> {
   const config = getOrgSdkConfig();
 
@@ -55,27 +53,11 @@ export async function getIssueEvent(
     path: {
       organization_id_or_slug: orgSlug,
       issue_id: issueId,
-      event_id: eventId,
+      event_id: "latest",
     },
   });
 
-  return unwrapResult<SentryEvent>(
-    result,
-    eventId === "latest" ? "Failed to get latest event" : "Failed to get event",
-  );
-}
-
-/**
- * Get the latest event for an issue.
- *
- * @param orgSlug - Organization slug (required for multi-region routing)
- * @param issueId - Issue ID (numeric)
- */
-export function getLatestEvent(
-  orgSlug: string,
-  issueId: string,
-): Promise<SentryEvent> {
-  return getIssueEvent(orgSlug, issueId, "latest");
+  return unwrapResult<SentryEvent>(result, "Failed to get latest event");
 }
 
 /**

@@ -27,12 +27,6 @@ function sampleView(overrides: Partial<SentryIssue> = {}) {
     event: null,
     replayIds: [] as string[],
     trace: null,
-    seer: null,
-    suspectCommit: null,
-    codeLocation: null,
-    externalIssues: [],
-    agentConversations: [],
-    packages: null,
   };
 }
 

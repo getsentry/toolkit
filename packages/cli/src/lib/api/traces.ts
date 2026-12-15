@@ -777,9 +777,8 @@ type ListSpansOptions = {
    * `project` query param instead of `project:<slug>` search syntax, avoiding
    * "not actively selected" errors (same class of bug as #1317 / #312).
    */
-  projectId?:
-    | number
-    | undefined /** Aborts the request, including its retries */;
+  projectId?: number | undefined;
+  /** Aborts the request, including its retries */
   signal?: AbortSignal | undefined;
 };
 

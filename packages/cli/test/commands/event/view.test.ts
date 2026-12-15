@@ -12,6 +12,7 @@ import {
   beforeEach,
   describe,
   expect,
+  onTestFinished,
   test,
   vi,
   type MockInstance,
@@ -1257,6 +1258,93 @@ describe("viewCommand.func", () => {
         download: attachmentDownloadUrl,
       }),
     ]);
+  });
+
+  test("adds only the context that --fields names", async () => {
+    getEventSpy.mockResolvedValue({ ...sampleEvent, projectID: "42" });
+    getSpanTreeLinesSpy.mockResolvedValue({
+      lines: [],
+      spans: null,
+      traceId: null,
+      success: false,
+    });
+    const committers = vi
+      .spyOn(apiClient, "getEventCommitters")
+      .mockResolvedValue([
+        {
+          author: { name: "Jane Doe" },
+          commits: [{ id: "0123456789abcdef", message: "Cache lookups" }],
+        },
+      ]);
+    const stacktraceLink = vi.spyOn(apiClient, "getStacktraceLink");
+    const spans = vi.spyOn(apiClient, "listSpans");
+    onTestFinished(() => {
+      committers.mockRestore();
+      stacktraceLink.mockRestore();
+      spans.mockRestore();
+    });
+
+    const { context, stdoutWrite } = createMockContext();
+    const func = await loadCommand(viewCommand);
+    await func.call(
+      context,
+      {
+        json: true,
+        web: false,
+        spans: 0,
+        fields: ["eventID", "suspectCommit"],
+      },
+      "test-org/test-proj",
+      VALID_EVENT_ID,
+    );
+
+    const parsed = JSON.parse(
+      stdoutWrite.mock.calls.map((call) => call[0]).join(""),
+    );
+    expect(parsed).toEqual({
+      eventID: VALID_EVENT_ID,
+      suspectCommit: {
+        id: "0123456789abcdef",
+        message: "Cache lookups",
+        author: "Jane Doe",
+        suspectCommitType: null,
+      },
+    });
+    expect(committers).toHaveBeenCalledWith(
+      "test-org",
+      "42",
+      VALID_EVENT_ID,
+      expect.any(AbortSignal),
+    );
+    expect(stacktraceLink).not.toHaveBeenCalled();
+    expect(spans).not.toHaveBeenCalled();
+  });
+
+  test("looks up no context without --fields", async () => {
+    getEventSpy.mockResolvedValue({ ...sampleEvent, projectID: "42" });
+    getSpanTreeLinesSpy.mockResolvedValue({
+      lines: [],
+      spans: null,
+      traceId: null,
+      success: false,
+    });
+    const committers = vi.spyOn(apiClient, "getEventCommitters");
+    onTestFinished(() => committers.mockRestore());
+
+    const { context, stdoutWrite } = createMockContext();
+    const func = await loadCommand(viewCommand);
+    await func.call(
+      context,
+      { json: true, web: false, spans: 0 },
+      "test-org/test-proj",
+      VALID_EVENT_ID,
+    );
+
+    const parsed = JSON.parse(
+      stdoutWrite.mock.calls.map((call) => call[0]).join(""),
+    );
+    expect(committers).not.toHaveBeenCalled();
+    expect(parsed).not.toHaveProperty("suspectCommit");
   });
 
   test("hints the attachment download command", async () => {

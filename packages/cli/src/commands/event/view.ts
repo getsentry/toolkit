@@ -85,6 +85,11 @@ import {
 } from "../../lib/sentry-url-parser.js";
 import { buildEventSearchUrl } from "../../lib/sentry-web-urls.js";
 import { getSpanTreeLines } from "../../lib/span-tree.js";
+import {
+  type EventContext,
+  fetchEventContext,
+} from "../../lib/view-context.js";
+import { omitUndefined } from "../../lib/omit-undefined.js";
 import { setOrgProjectContext } from "../../lib/telemetry.js";
 import type { InferOutput } from "valibot";
 import type { SentryEvent } from "../../types/index.js";
@@ -110,7 +115,8 @@ type EventViewFields = InferOutput<typeof EventViewOutputFields>;
  * fields JSON output adds to the event.
  */
 type SingleEventViewData = Pick<EventViewFields, "trace"> &
-  Partial<Pick<EventViewFields, "attachments">> & {
+  Partial<Pick<EventViewFields, "attachments">> &
+  EventContext & {
     event: SentryEvent;
     /** Pre-formatted span tree lines for human output (not serialized) */
     spanTreeLines?: string[] | undefined;
@@ -189,6 +195,11 @@ export function jsonTransformEventView(data: EventViewData, fields?: string[]) {
       ...eventStacksJson(
         entry.stacks ?? selectEventStacks(entry.event, undefined),
       ),
+      ...omitUndefined({
+        suspectCommit: entry.suspectCommit,
+        codeLocation: entry.codeLocation,
+        agentConversations: entry.agentConversations,
+      }),
     };
     return filterFieldsIfSet({ ...entry.event, ...fieldsOut }, fields);
   };
@@ -862,6 +873,24 @@ async function buildSingleEventViewData(
 }
 
 /**
+ * Add the context that JSON `--fields` names to an event's view data.
+ *
+ * @param fields - The JSON `--fields`; `undefined` adds nothing
+ */
+async function withRequestedContext(
+  data: SingleEventViewData,
+  fields: readonly string[] | undefined,
+): Promise<SingleEventViewData> {
+  if (!data.org) {
+    return data;
+  }
+  return {
+    ...data,
+    ...(await fetchEventContext(data.org, data.event, fields)),
+  };
+}
+
+/**
  * Add the thread stack traces to an event's view data.
  *
  * @param thread - The --thread value; undefined for the default thread
@@ -1404,11 +1433,18 @@ export const viewCommand = buildCommand({
       "or exact name, such as one that did not crash, or every thread with --thread @all.\n" +
       "A --thread that matches no thread or several is an error that lists the threads.\n\n" +
       "Attachment metadata (id, name, size, mimetype, download URL) is included when available.\n" +
-      "Download one with 'sentry event attachment download'.",
+      "Download one with 'sentry event attachment download'.\n\n" +
+      "With --json, naming suspectCommit, codeLocation, or agentConversations in --fields\n" +
+      "adds the commit Sentry suspects, the repository file of the most relevant in-app\n" +
+      "frame, or agent conversations in the event's trace. They are fetched only when named.",
     examples: [
       {
         description: "View an event",
         run: "event view abc123def456abc123def456abc12345",
+      },
+      {
+        description: "Get the suspect commit and code location as JSON",
+        run: "event view abc123def456abc123def456abc12345 --json --fields eventID,suspectCommit,codeLocation",
       },
       {
         description: "View a specific event using an issue short ID",
@@ -1495,6 +1531,7 @@ export const viewCommand = buildCommand({
   async *func(this: SentryContext, flags: ViewFlags, args: EventViewArguments) {
     applyFreshFlag(flags);
     const { cwd } = this;
+    const contextFields = flags.json ? flags.fields : undefined;
 
     const log = logger.withTag("event.view");
     const {
@@ -1529,8 +1566,12 @@ export const viewCommand = buildCommand({
         );
         return;
       }
+      const shortcutData = await withRequestedContext(
+        issueShortcut.data,
+        contextFields,
+      );
       yield new CommandOutput({
-        events: [withEventStacks(issueShortcut.data, flags.thread)],
+        events: [withEventStacks(shortcutData, flags.thread)],
         requestedCount: 1,
       });
       return {
@@ -1576,13 +1617,17 @@ export const viewCommand = buildCommand({
 
     // Build view data for each event in parallel
     const viewDataEntries = await Promise.all(
-      fetchedEvents.map((resolved) =>
-        buildSingleEventViewData(
-          resolved.org,
-          resolved.event,
-          flags.spans,
-          resolved.project,
-        ),
+      fetchedEvents.map(
+        async (resolved) =>
+          await withRequestedContext(
+            await buildSingleEventViewData(
+              resolved.org,
+              resolved.event,
+              flags.spans,
+              resolved.project,
+            ),
+            contextFields,
+          ),
       ),
     );
 
