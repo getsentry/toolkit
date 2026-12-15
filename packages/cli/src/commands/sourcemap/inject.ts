@@ -190,8 +190,9 @@ export const injectCommand = buildCommand({
     const hints: string[] = [];
     if (results.some((r) => r.skipReason === "hermes_bytecode")) {
       hints.push(
-        "Hermes bytecode can't take a debug ID. Configure the Sentry React " +
-          "Native Metro plugin to add one before Hermes compiles the bundle.",
+        "The CLI can't add a debug ID to Hermes bytecode. Configure the " +
+          "Sentry React Native Metro plugin to add one before Hermes " +
+          "compiles the bundle.",
       );
     }
     if (modified > 0) {

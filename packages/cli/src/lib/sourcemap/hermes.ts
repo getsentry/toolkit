@@ -23,15 +23,31 @@ export function isHermesBytecode(bytes: Uint8Array): boolean {
 
 /**
  * Warning for a React Native bundle uploaded without a debug ID. Events can
- * then match it only by release and distribution.
+ * then match it only by release and distribution, and with no release, not at
+ * all.
  *
- * @param hermesBundle - Path of the Hermes bundle whose sourcemap was also
- *   searched. Omit it when only the sourcemap was (`react-native xcode`).
+ * @param hermes - The Hermes bundle whose sourcemap was also searched, and the
+ *   release it uploads to. Omit it when only the sourcemap was searched
+ *   (`react-native xcode`).
  */
-export function missingDebugIdWarning(hermesBundle?: string): string {
-  const where = hermesBundle
-    ? `Hermes bundle ${hermesBundle} or its sourcemap`
-    : "the sourcemap";
+export function missingDebugIdWarning(hermes?: {
+  bundle: string;
+  release: string | undefined;
+}): string {
+  if (!hermes) {
+    return (
+      "No debug ID found in the sourcemap; uploading without one. " +
+      "Ensure the Sentry React Native Metro plugin is configured."
+    );
+  }
+  const where = `Hermes bundle ${hermes.bundle} or its sourcemap`;
+  if (!hermes.release) {
+    return (
+      `No debug ID found in ${where} and no release given; Sentry can't ` +
+      "match this upload to any event. Configure the Sentry React Native " +
+      "Metro plugin, or pass --release."
+    );
+  }
   return (
     `No debug ID found in ${where}; uploading without one. ` +
     "Ensure the Sentry React Native Metro plugin is configured."

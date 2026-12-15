@@ -146,7 +146,8 @@ export const gradleCommand = buildCommand({
       "convention.\n\n" +
       "A Hermes bytecode bundle is never modified. It uploads with the debug " +
       "ID the Sentry React Native Metro plugin added, or without one, so " +
-      "events match it by release and distribution.\n\n" +
+      "events match it by release and distribution. Without `--release`, " +
+      "nothing can match it.\n\n" +
       "Without `--release`, files are matched by debug ID. With `--release`, " +
       "they are also uploaded for each `--dist`.\n\n" +
       "In CI, the command waits up to five minutes for Sentry to finish " +
@@ -220,7 +221,9 @@ export const gradleCommand = buildCommand({
     const injected = await injectDebugId(bundlePath, sourcemapPath);
     const debugId = injected.debugId || undefined;
     if (injected.skipReason === "hermes_bytecode") {
-      log.warn(missingDebugIdWarning(bundlePath));
+      log.warn(
+        missingDebugIdWarning({ bundle: bundlePath, release: flags.release }),
+      );
     }
     const files = buildArtifacts(bundlePath, sourcemapPath, debugId);
     // Gradle runs this from the project root (as sentry-cli assumed).

@@ -1552,15 +1552,37 @@ describe("sourcemap upload command — Hermes bytecode", () => {
     return () => captured;
   }
 
+  const withRelease = (b: string) =>
+    `No debug ID found in Hermes bundle ${b} or its sourcemap; ` +
+    "uploading without one. Ensure the Sentry React Native Metro plugin is " +
+    "configured.";
+  const withoutRelease = (b: string) =>
+    `No debug ID found in Hermes bundle ${b} or its sourcemap and no ` +
+    "release given; Sentry can't match this upload to any event. Configure " +
+    "the Sentry React Native Metro plugin, or pass --release.";
+
   // getsentry/toolkit#3212. Without a release, as with `--no-rewrite` before
-  // this fix, the files still upload.
+  // this fix, the files still upload, and the warning says nothing can match.
   test.each([
-    { name: "no release", flags: {} },
-    { name: "a release and dist", flags: { release: "1.0.0", dist: "42" } },
-    { name: "--no-rewrite", flags: { "no-rewrite": true } },
+    { name: "no release", flags: {}, warning: withoutRelease },
+    {
+      name: "a release and dist",
+      flags: { release: "1.0.0", dist: "42" },
+      warning: withRelease,
+    },
+    {
+      name: "--no-rewrite",
+      flags: { "no-rewrite": true },
+      warning: withoutRelease,
+    },
+    {
+      name: "--no-rewrite and a release",
+      flags: { "no-rewrite": true, release: "1.0.0" },
+      warning: withRelease,
+    },
   ])(
     "without a debug ID ($name): uploads both files unchanged, without one, and warns",
-    async ({ flags }) => {
+    async ({ flags, warning }) => {
       const map = JSON.stringify(plainMap);
       await writeFile(bundle, bytecode);
       await writeFile(`${bundle}.map`, map);
@@ -1581,10 +1603,9 @@ describe("sourcemap upload command — Hermes bytecode", () => {
         ["minified_source", "~/index.android.bundle", undefined],
         ["source_map", "~/index.android.bundle.map", undefined],
       ]);
-      expect(stderr()).toContain(
-        `No debug ID found in Hermes bundle ${bundle} or its sourcemap; ` +
-          "uploading without one. Ensure the Sentry React Native Metro " +
-          "plugin is configured.",
+      expect(stderr()).toContain(warning(bundle));
+      expect(stderr()).not.toContain(
+        (warning === withRelease ? withoutRelease : withRelease)(bundle),
       );
       expect(await readFile(bundle)).toEqual(bytecode);
       expect(await readFile(`${bundle}.map`, "utf-8")).toBe(map);

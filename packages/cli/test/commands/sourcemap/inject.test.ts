@@ -171,7 +171,9 @@ describe("sourcemap inject — Hermes bytecode without a debug ID", () => {
       `${bundle} → skipped: Hermes bytecode without a debug ID`,
     );
     expect(ctx.stderr.write.mock.calls.join("")).toContain(
-      "Sentry React Native Metro plugin",
+      "The CLI can't add a debug ID to Hermes bytecode. Configure the " +
+        "Sentry React Native Metro plugin to add one before Hermes compiles " +
+        "the bundle.",
     );
     expect(await readFile(bundle)).toEqual(bytecode);
     expect(await readFile(`${bundle}.map`, "utf8")).toBe(map);

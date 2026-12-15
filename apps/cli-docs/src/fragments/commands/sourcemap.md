@@ -20,7 +20,8 @@ would make the app crash on launch. Their debug ID comes from the Sentry React
 Native Metro plugin, which adds it before Hermes compiles the bundle. Without
 one, `inject` skips the bundle and reports why, and `upload` uploads the bundle
 and its sourcemap without a debug ID and warns. Events then match them by
-release and dist only.
+release and dist only. Without `--release` nothing can match the upload, and
+the warning says so.
 
 ## Target
 
@@ -104,7 +105,7 @@ arguments after the flags.
 - A Hermes bytecode bundle is never modified. It uploads with the debug ID the
   Sentry React Native Metro plugin added, or, like `sourcemap react-native
   xcode`, without one and with a warning. Events then match it by release and
-  dist only.
+  dist only, and without `--release` nothing can match it.
 - In CI the commands wait up to five minutes for the server to finish
   processing the upload and exit non-zero if it fails; elsewhere they exit once
   Sentry accepts the upload. `--wait` or `--no-wait` overrides that,

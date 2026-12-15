@@ -250,7 +250,8 @@ export const uploadCommand = buildCommand({
       "debug-ID-based matching.\n\n" +
       "Automatically injects missing debug IDs and runtime registration snippets, preserving existing IDs.\n" +
       "Hermes bytecode bundles are never modified; one without a debug ID is " +
-      "uploaded without one, so events match it by release and dist.\n" +
+      "uploaded without one, so events match it by release and dist (and " +
+      "nothing matches it without --release).\n" +
       `${uploadTargetDescription(true)}\n\n` +
       "Exits with an error if zero JS + sourcemap pairs are discovered " +
       "(typical cause: bundler not emitting .map files). Pass " +
@@ -471,7 +472,9 @@ export const uploadCommand = buildCommand({
 
     for (const r of results) {
       if (r.skipReason === "hermes_bytecode") {
-        log.warn(missingDebugIdWarning(r.jsPath));
+        log.warn(
+          missingDebugIdWarning({ bundle: r.jsPath, release: flags.release }),
+        );
       }
     }
 

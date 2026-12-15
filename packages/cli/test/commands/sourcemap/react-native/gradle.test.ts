@@ -248,8 +248,8 @@ describe("react-native gradle", () => {
       );
     });
 
-    test("without a debug ID or a release: still uploads", async () => {
-      captureProcessStderr();
+    test("without a debug ID or a release: still uploads, and warns nothing can match", async () => {
+      const stderr = captureProcessStderr();
       const func = await loadCommand(gradleCommand);
       await func.call(createContext().context, { bundle, sourcemap });
 
@@ -259,6 +259,11 @@ describe("react-native gradle", () => {
       expect(opts.files.map((f) => f.debugId)).toEqual([undefined, undefined]);
       expect(await readFile(bundle)).toEqual(HERMES_BYTECODE);
       expect(await readFile(sourcemap, "utf-8")).toBe(hermesMap);
+      expect(stderr()).toContain(
+        `No debug ID found in Hermes bundle ${bundle} or its sourcemap and ` +
+          "no release given; Sentry can't match this upload to any event. " +
+          "Configure the Sentry React Native Metro plugin, or pass --release.",
+      );
     });
 
     test("without a debug ID: JSON output has no debugId", async () => {
