@@ -285,11 +285,9 @@ describe.runIf(process.platform === "darwin")("iOS", () => {
       commitAll(projectDir);
       const interaction = withEnv({ cwd: projectDir })
         .defineInteraction()
+        .expectOutput('Target "Project" already has the Sentry upload script')
         .expectOutput(
-          'Updated existing Sentry upload script for "Project" build phase',
-        )
-        .expectOutput(
-          "Sentry is already initialized in your AppDelegate. Skipping adding the code snippet.",
+          `Sentry is already initialized in ${join(projectDir, "Sources/MainApp.swift")}. Skipping adding the code snippet.`,
         )
         .expectOutput(SUCCESS);
       secondExitCode = await interaction.run([
