@@ -45,17 +45,18 @@ Symbols to Sentry" phase uploads the app's dSYM to the mock Sentry API instead
 of downloading `sentry` from npm. It then runs the wizard again and checks
 that nothing changed.
 The Apple Snapshots test (`apple-snapshots.test.ts`) also runs only on macOS,
-with Xcode 16 or later and the iPhone 17 Pro simulator, which the export
-command the wizard prints names. `apple-snapshots-test-app/` is
-`ios-test-app/` plus a `#Preview` of `ContentView` and a hosted unit-test
-target, `ProjectTests`, in the shared `Project` scheme. The test runs `sentry
-wizard apple-snapshots` without a terminal, which needs no Sentry project. It
-resolves the SnapshotPreviews package and runs the export command the wizard
-printed, without its `| xcpretty` pipe, in the app's directory, and checks
-that a PNG of the `ContentView` preview lands in `snapshot-images/`. The
-printed `sentry snapshots upload` command is only checked, not run. It then
-runs the wizard again, and on a copy with a second hosted test target checks
-that a run stops and asks for `--hosted-test-target` until it gets one.
+with Xcode 16 or later and an iPhone simulator. The export command the wizard
+prints names an available iPhone, and the test checks that the runner has it.
+`apple-snapshots-test-app/` is `ios-test-app/` plus a `#Preview` of
+`ContentView` and a hosted unit-test target, `ProjectTests`, in the shared
+`Project` scheme. The test runs `sentry wizard apple-snapshots` without a
+terminal, which needs no Sentry project. It resolves the SnapshotPreviews
+package and runs the export command the wizard printed, exactly as printed, in
+the app's directory, and checks that it exits with exit code 0 and that a PNG
+of the `ContentView` preview lands in `snapshot-images/`. The printed `sentry
+snapshots upload` command is only checked, not run. It then runs the wizard
+again, and on a copy with a second hosted test target checks that a run stops
+and asks for `--hosted-test-target` until it gets one.
 
 - `SENTRY_WIZARD_E2E_DEBUG=true` streams the wizard's output.
 - `SENTRY_WIZARD_E2E_KEEP_TEMP=true` keeps the temporary app directories.
