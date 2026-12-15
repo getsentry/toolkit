@@ -5,7 +5,7 @@
  * Ported from sentry-wizard's `src/flutter`.
  */
 
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import chalk from "chalk";
 import { Sentry, traceStep, withTelemetry } from "../telemetry.js";
@@ -19,6 +19,7 @@ import {
 } from "../utils/clack/index.js";
 import { offerProjectScopedMcpConfig } from "../utils/clack/mcp-config.js";
 import { clack } from "../utils/clack/prompts.js";
+import { debug } from "../utils/debug.js";
 import { findFilesWithName } from "../utils/files.js";
 import { fixLineEndings } from "../utils/line-endings.js";
 import { fetchSdkVersion } from "../utils/release-registry.js";
@@ -28,7 +29,9 @@ import {
   hasWebPlatform,
   patchMain,
   patchPubspec,
+  SENTRY_FLUTTER_DEPENDENCY,
 } from "./code-tools.js";
+import { chooseSentryFlutterVersion } from "./sdk-requirements.js";
 import {
   dartSymbolMapPath,
   initSnippetColored,
@@ -90,8 +93,21 @@ async function runFlutterWizardWithTelemetry(
     )} file.`,
   );
 
-  const flutterVersion = await fetchSdkVersion("sentry.dart.flutter");
-  const flutterVersionOrAny = flutterVersion ? `^${flutterVersion}` : "any";
+  const latestFlutterVersion = await fetchSdkVersion("sentry.dart.flutter");
+  const latestFlutterVersionOrAny = latestFlutterVersion
+    ? `^${latestFlutterVersion}`
+    : "any";
+  const pubspec = readPubspec(pubspecFile);
+  // The Flutter SDK only decides the version when the wizard adds sentry_flutter.
+  const flutterVersionOrAny = SENTRY_FLUTTER_DEPENDENCY.test(pubspec)
+    ? latestFlutterVersionOrAny
+    : await traceStep("Check Flutter SDK version", () =>
+        chooseSentryFlutterVersion({
+          projectDir,
+          pubspec,
+          latestVersionOrAny: latestFlutterVersionOrAny,
+        }),
+      );
 
   const pluginVersion = await fetchSdkVersion("sentry.dart.plugin");
   const pluginVersionOrAny = pluginVersion ? `^${pluginVersion}` : "any";
@@ -213,4 +229,17 @@ Set the ${chalk.cyan(
     - Performance Monitoring: https://docs.sentry.io/platforms/dart/guides/flutter/performance/
     - Integrations: https://docs.sentry.io/platforms/dart/guides/flutter/integrations/
   `);
+}
+
+/**
+ * `pubspec.yaml`'s content, or `""` when it can't be read: `patchPubspec`
+ * reports that failure when it writes the file.
+ */
+function readPubspec(pubspecFile: string): string {
+  try {
+    return readFileSync(pubspecFile, "utf8");
+  } catch (error) {
+    debug("Could not read pubspec.yaml.", error);
+    return "";
+  }
 }

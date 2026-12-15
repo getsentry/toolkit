@@ -2937,6 +2937,26 @@ describe("suspect commits", () => {
       }
     },
   );
+
+  it("does not report a committers lookup that the call's cancellation aborted", async () => {
+    mockEvent();
+    const logIssue = vi.spyOn(logging, "logIssue").mockReturnValue(undefined);
+    const controller = new AbortController();
+    mswServer.use(
+      http.get(committersUrl, () => {
+        // The MCP SDK aborts a call's signal when the client closes the
+        // connection, with an error as the reason.
+        controller.abort(new Error("Connection closed"));
+        return new Promise<never>(() => {});
+      }),
+    );
+
+    await getIssueDetails
+      .handler(params, { ...baseContext, signal: controller.signal })
+      .catch(() => undefined);
+
+    expect(logIssue).not.toHaveBeenCalled();
+  });
 });
 
 describe("selected event package versions", () => {

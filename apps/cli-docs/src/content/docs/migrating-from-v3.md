@@ -309,6 +309,18 @@ are the exception: their v3 names still work for now, hidden from `--help`, so
 build scripts that call them keep running. They may be removed later, so switch
 to the new names.
 
+Upload commands take the org and project as an optional first argument, as
+other v4 commands do, instead of `-o` and `-p`: `sourcemap upload`,
+`debug-files upload`, `debug-files proguard upload`,
+`debug-files dart-symbol-map upload`, `build upload`, `snapshots upload` and
+`code-mappings upload`. `sentry-cli upload-dif -o my-org -p my-project ./build`
+becomes `sentry debug-files upload my-org/my-project ./build`, and v4 runs the
+v3 line that way. A first argument that is an existing file or directory is
+always a path, and so is a lone argument of a command that takes one path,
+such as `sourcemap upload dist`. Without a target, `SENTRY_ORG`,
+`SENTRY_PROJECT`, and the rest of the [configuration](#configuration) pick the
+project, as before.
+
 `debug-files upload`, `sourcemap react-native gradle` and `sourcemap react-native xcode` take the
 same `--wait[=seconds]` as `sourcemap upload`: replace v3's `--wait-for 600`
 with `--wait=600`; `--wait=0` waits with no limit. The value must be attached
@@ -606,6 +618,20 @@ Two behavioral differences to be aware of:
   `--wait-for` (use `--wait=<seconds>`), `--no-sourcemap-reference`, `--debug-id-reference`,
   `--bundle`, `--bundle-sourcemap`, `--strict`. `sourcemap inject` also drops
   `--release`. Run `sentry sourcemap upload --help` for the current set.
+- **`.jsbundle` and `.bundle` are no longer uploaded by default:** v3's
+  `sourcemaps upload` also picked up these React Native bundles. v4 looks only
+  for `.js`, `.cjs`, and `.mjs` files with a sourcemap, and skips the others
+  without a warning if it finds any of those. The defaults of `sourcemap inject`
+  didn't change. The React Native SDK's iOS, Android, and Expo uploads aren't
+  affected. If you upload a directory of bundles yourself, pass the extensions:
+
+  ```bash
+  sentry sourcemap upload ./dist --ext .js,.cjs,.mjs,.jsbundle,.bundle
+  ```
+
+  For Hermes bundles, also pass `--no-rewrite`. Bytecode can't hold a debug ID,
+  so the CLI uses the one in the sourcemap, which the Sentry Metro plugin adds
+  and `copy-debugid.js` copies to the Hermes sourcemap.
 - **Strip flags also rename uploaded files:** as in v3, `--strip-prefix` and
   `--strip-common-prefix` strip the `sources` paths inside each uploaded
   sourcemap (the files on disk are left as they are), for example

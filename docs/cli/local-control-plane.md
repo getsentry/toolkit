@@ -212,8 +212,11 @@ changes; the dialog shows its resolved Light or Dark appearance. An explicit
 Light or Dark choice overrides it until System is selected again.
 Settings also remains accessible from the connection landing without an active receiver.
 
-On narrow screens, the event or trace list stacks above its inspector. Mobile
-capture actions open the same Settings and Switch receiver dialogs as the sidebar.
+On phones (under 640 pixels), the list fills the screen and an item's detail
+opens in a bottom drawer. From 640 to 767 pixels, the list stacks above its
+inspector. Below 768 pixels the sidebar is replaced by the ☰ navigation menu and
+the **Capture actions** (⋮) menu, which open the same Settings and Switch
+receiver dialogs as the sidebar.
 Desktop list panes start at 40% of the workspace and stay between 256 and 640
 pixels. They can be resized with a pointer or the separator’s arrow keys; Home
 and End choose the bounds. Widths persist in this browser. Narrow workspaces keep
@@ -224,9 +227,17 @@ the stacked layout to preserve readable inspectors.
 The viewer connects on load only when its URL carries a connection link, such
 as the `?url=` link that `local run` prints or the fragment that `--open` uses.
 A plain visit or reload shows the connection screen with
-`http://localhost:8969/stream` filled in and waits for **Connect**. The viewer
-saves no receivers, sessions, or discovery links in browser storage: every
-run's session URLs are new, so a saved one would only go stale.
+`http://localhost:8969/stream` filled in and waits for **Connect**.
+
+**Recent receivers** lists the last five receivers the viewer connected to,
+newest first, from `localStorage`. On the connect screen it sits to the right
+of the form on wide screens and below it on phones. **Switch receiver** always
+shows it below the form. Click one to
+connect, or the X to forget it. A daemon session is saved as its daemon's
+`/stream`, because session IDs change every run. Remote URLs with a query
+string are not saved, since the query may carry a token. The viewer never
+connects to a saved receiver on its own, and saves no sessions or discovery
+links.
 
 **Switch receiver** opens a modal over the current feed. Close it with its close
 button, Escape, or an outside click; focus returns to its trigger. The background
@@ -234,14 +245,24 @@ is blocked while Switch receiver or Settings is open. Both dialogs scroll within
 the viewport. Switching receivers checks its stream before replacing a healthy
 feed. A failed or cancelled attempt keeps the existing connection and events.
 
-The capture header keeps the selected session and project, capture state, receiver
-connectivity, and last received time together. **Capturing** means the receiver
+The capture header keeps the selected session and project, receiver, and last
+received time together. The capture state sits at the bottom of the sidebar,
+above Switch receiver and Settings, with a pulsing green dot while capturing; a
+collapsed sidebar shows only the dot. Below 768 pixels it sits at the bottom of
+the ☰ navigation menu. Receiver connectivity shows in the header only while it
+connects, reconnects, or has a problem.
+**Capturing** means the receiver
 accepts events; it does not indicate whether a wrapped app process is running.
 **Saved capture** means ingestion has stopped. When the receiver supplies its
 original expiry time, the header shows **Saved until** with that deadline. Older
 receivers do not imply a new three-hour countdown when the viewer opens.
 
-The **Capture actions** menu labels each action by its scope:
+Capture actions sit at the right of the capture header as icon buttons with
+tooltips. On narrow screens they are in the **Capture actions** (⋮) menu, which
+opens from the bottom. On phones, an event's detail, the session picker,
+filters, sort, columns, and dialogs open from the bottom too. Every
+capture shows the same actions in the same order; one that does not apply stays
+in place, greyed out, and says why. Each one is labeled by its scope:
 
 - **Clear view** removes displayed events, filters, and selection from this tab.
   It leaves receiver history and capture running. **Reload capture** restores

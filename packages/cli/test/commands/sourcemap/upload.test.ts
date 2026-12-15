@@ -14,6 +14,8 @@ import { injectCommand } from "../../../src/commands/sourcemap/inject.js";
 import { uploadCommand } from "../../../src/commands/sourcemap/upload.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as sourcemapsApi from "../../../src/lib/api/sourcemaps.js";
+// oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
+import * as apiClient from "../../../src/lib/api-client.js";
 import { setAuthToken } from "../../../src/lib/db/auth.js";
 import { setOrgRegion } from "../../../src/lib/db/regions.js";
 import { buildRouteMap } from "../../../src/lib/route-map.js";
@@ -282,6 +284,7 @@ describe("sourcemap upload command — --allow-empty behavior", () => {
   });
 
   afterEach(async () => {
+    vi.restoreAllMocks();
     await rm(dir, { recursive: true, force: true });
     for (const [k, v] of Object.entries(savedEnv)) {
       if (v === undefined) {
@@ -361,6 +364,50 @@ describe("sourcemap upload command — --allow-empty behavior", () => {
     expect(ctx.stderr.write.mock.calls.join("")).toContain(
       `Directory '${missing}' does not exist`,
     );
+  });
+
+  test("a lone missing slug-shaped directory with --allow-empty stays the path", async () => {
+    // `dist` could be a <project>, but a lone argument is always the path, so
+    // a bundler plugin's missing output is skipped, not looked up
+    const getProject = vi.spyOn(apiClient, "getProject");
+    const ctx = makeContext();
+    const savedCwd = process.cwd();
+    process.chdir(dir);
+    try {
+      await func.call(ctx, { "allow-empty": true }, "dist");
+    } finally {
+      process.chdir(savedCwd);
+    }
+    expect(getProject).not.toHaveBeenCalled();
+    expect(ctx.stderr.write.mock.calls.join("")).toContain(
+      "Directory 'dist' does not exist",
+    );
+  });
+
+  test("an <org>/<project> first argument is the target", async () => {
+    await mkdir(join(dir, "_astro"));
+    await writeFile(join(dir, "_astro", "app.js"), "console.log(1)\n");
+    await writeFile(
+      join(dir, "_astro", "app.js.map"),
+      JSON.stringify({ version: 3, sources: [], names: [], mappings: "" }),
+    );
+    const getProject = vi
+      .spyOn(apiClient, "getProject")
+      .mockResolvedValue({ id: "42", slug: "web", name: "web" });
+    const uploadSpy = vi
+      .spyOn(sourcemapsApi, "uploadSourcemaps")
+      .mockResolvedValue(undefined);
+    const withTarget = func as unknown as (
+      this: unknown,
+      flags: UploadFuncArgs,
+      ...args: string[]
+    ) => Promise<unknown>;
+    await withTarget.call(makeContext(), {}, "acme/web", dir);
+    expect(getProject).toHaveBeenCalledWith("acme", "web");
+    expect(uploadSpy.mock.calls[0]?.[0]).toMatchObject({
+      org: "acme",
+      project: "web",
+    });
   });
 
   test("path that is a file with --allow-empty: still throws", async () => {
@@ -1461,6 +1508,145 @@ describe("sourcemap upload command — --allow-empty behavior", () => {
   });
 });
 
+describe("sourcemap upload command — Hermes bytecode", () => {
+  let dir: string;
+  let bundle: string;
+  let func: CmdFunc<UploadFuncArgs>;
+  let savedEnv: Record<string, string | undefined>;
+  // The Hermes magic bytes, then the bytecode version.
+  const bytecode = Buffer.from("c61fbc03c103191f60000000", "hex");
+  const hermesId = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+  const plainMap = { version: 3, sources: ["a.js"], names: [], mappings: "" };
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "sentry-upload-hermes-"));
+    bundle = join(dir, "index.android.bundle");
+    savedEnv = {
+      SENTRY_ORG: process.env["SENTRY_ORG"],
+      SENTRY_PROJECT: process.env["SENTRY_PROJECT"],
+    };
+    process.env["SENTRY_ORG"] = "test-org";
+    process.env["SENTRY_PROJECT"] = "test-project";
+    func = (await uploadCommand.loader()) as unknown as CmdFunc<UploadFuncArgs>;
+  });
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await rm(dir, { recursive: true, force: true });
+    for (const [k, v] of Object.entries(savedEnv)) {
+      if (v === undefined) {
+        delete process.env[k];
+      } else {
+        process.env[k] = v;
+      }
+    }
+  });
+
+  /** Capture what the logger writes to `process.stderr` until mocks reset. */
+  function captureProcessStderr(): () => string {
+    let captured = "";
+    vi.spyOn(process.stderr, "write").mockImplementation((chunk) => {
+      captured += String(chunk);
+      return true;
+    });
+    return () => captured;
+  }
+
+  const withRelease = (b: string) =>
+    `No debug ID found in Hermes bundle ${b} or its sourcemap; ` +
+    "uploading without one. Ensure the Sentry React Native Metro plugin is " +
+    "configured.";
+  const withoutRelease = (b: string) =>
+    `No debug ID found in Hermes bundle ${b} or its sourcemap and no ` +
+    "release given; Sentry can't match this upload to any event. Configure " +
+    "the Sentry React Native Metro plugin, or pass --release.";
+
+  // getsentry/toolkit#3212. Without a release, as with `--no-rewrite` before
+  // this fix, the files still upload, and the warning says nothing can match.
+  test.each([
+    { name: "no release", flags: {}, warning: withoutRelease },
+    {
+      name: "a release and dist",
+      flags: { release: "1.0.0", dist: "42" },
+      warning: withRelease,
+    },
+    {
+      name: "--no-rewrite",
+      flags: { "no-rewrite": true },
+      warning: withoutRelease,
+    },
+    {
+      name: "--no-rewrite and a release",
+      flags: { "no-rewrite": true, release: "1.0.0" },
+      warning: withRelease,
+    },
+  ])(
+    "without a debug ID ($name): uploads both files unchanged, without one, and warns",
+    async ({ flags, warning }) => {
+      const map = JSON.stringify(plainMap);
+      await writeFile(bundle, bytecode);
+      await writeFile(`${bundle}.map`, map);
+      const uploadSpy = vi
+        .spyOn(sourcemapsApi, "uploadSourcemaps")
+        .mockResolvedValue(undefined);
+      const stderr = captureProcessStderr();
+
+      await func.call(makeContext(), { ext: ["bundle"], ...flags }, dir);
+
+      expect(uploadSpy).toHaveBeenCalledTimes(1);
+      const opts = uploadSpy.mock.calls[0]?.[0];
+      expect(opts).toMatchObject({
+        release: "release" in flags ? flags.release : undefined,
+        dist: "dist" in flags ? flags.dist : undefined,
+      });
+      expect(opts?.files.map((f) => [f.type, f.url, f.debugId])).toEqual([
+        ["minified_source", "~/index.android.bundle", undefined],
+        ["source_map", "~/index.android.bundle.map", undefined],
+      ]);
+      expect(stderr()).toContain(warning(bundle));
+      expect(stderr()).not.toContain(
+        (warning === withRelease ? withoutRelease : withRelease)(bundle),
+      );
+      expect(await readFile(bundle)).toEqual(bytecode);
+      expect(await readFile(`${bundle}.map`, "utf-8")).toBe(map);
+    },
+  );
+
+  test("with a debug ID in the map: uploads with it, files untouched", async () => {
+    const map = JSON.stringify({ ...plainMap, debugId: hermesId });
+    await writeFile(bundle, bytecode);
+    await writeFile(`${bundle}.map`, map);
+    const uploadSpy = vi
+      .spyOn(sourcemapsApi, "uploadSourcemaps")
+      .mockResolvedValue(undefined);
+    const stderr = captureProcessStderr();
+
+    await func.call(makeContext(), { ext: ["bundle"] }, dir);
+
+    const files = uploadSpy.mock.calls[0]?.[0]?.files ?? [];
+    expect(files.map((f) => f.debugId)).toEqual([hermesId, hermesId]);
+    expect(stderr()).not.toContain("No debug ID found");
+    expect(await readFile(bundle)).toEqual(bytecode);
+    expect(await readFile(`${bundle}.map`, "utf-8")).toBe(map);
+  });
+
+  test("a .bundle file that is plain JavaScript still gets the snippet", async () => {
+    await writeFile(bundle, "console.log(1)\n");
+    await writeFile(`${bundle}.map`, JSON.stringify(plainMap));
+    const uploadSpy = vi
+      .spyOn(sourcemapsApi, "uploadSourcemaps")
+      .mockResolvedValue(undefined);
+
+    await func.call(makeContext(), { ext: ["bundle"] }, dir);
+
+    const debugId = uploadSpy.mock.calls[0]?.[0]?.files[0]?.debugId;
+    expect(debugId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(await readFile(bundle, "utf-8")).toContain(
+      getDebugIdSnippet(debugId ?? ""),
+    );
+  });
+});
+
 describe("sourcemap upload command — waiting for processing", () => {
   useTestConfigDir("sourcemap-upload-wait-");
 
@@ -1677,18 +1863,26 @@ describe("sourcemap upload command — waiting for processing", () => {
     );
 
     test.each([
-      // A spaced value is not the limit: `600` becomes an extra positional.
+      // A spaced value is not the limit: `600` is read as a <project>
+      // target, and no project matches it.
       [["--wait", "600"]],
       [["--wait=ten"]],
     ])("%o fails without uploading", async (flags) => {
       const uploadSpy = vi
         .spyOn(sourcemapsApi, "uploadSourcemaps")
         .mockResolvedValue(undefined);
+      vi.spyOn(apiClient, "getProject").mockRejectedValue(
+        new ApiError("Failed to get project", 404),
+      );
+      vi.spyOn(apiClient, "findProjectsBySlug").mockResolvedValue({
+        projects: [],
+        orgs: [],
+      });
       try {
         await run(app, ["upload", ...flags, dir], makeRunContext({}) as never);
         expect(uploadSpy).not.toHaveBeenCalled();
       } finally {
-        uploadSpy.mockRestore();
+        vi.restoreAllMocks();
       }
     });
   });

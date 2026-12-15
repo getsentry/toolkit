@@ -1,5 +1,5 @@
 /**
- * sentry build upload <paths...>
+ * sentry build upload [<org>/<project>] <paths...>
  *
  * Upload mobile builds to Sentry for preprod size analysis. Each build is
  * normalized into a deterministic wrapper ZIP and uploaded via the
@@ -42,7 +42,7 @@ import {
   parseVcsRef,
   textParser,
 } from "../../lib/completion-target.js";
-import { ContextError, ValidationError } from "../../lib/errors.js";
+import { ValidationError } from "../../lib/errors.js";
 import {
   colorTag,
   mdKvTable,
@@ -50,12 +50,16 @@ import {
 } from "../../lib/formatters/markdown.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
 import { logger } from "../../lib/logger.js";
-import { resolveOrgAndProject } from "../../lib/resolve-target.js";
 import { sentry } from "../../lib/app-identity.js";
+import {
+  type UploadArguments,
+  uploadArguments,
+  uploadTargetDescription,
+} from "../../lib/upload-target.js";
 
 const log = logger.withTag("build.upload");
 
-const usageHint = () => sentry`build upload <path>`;
+const usageHint = () => sentry`build upload [<org>/<project>] <path>...`;
 
 /** Parse `--pr-number` as a non-negative integer. */
 function parsePrNumber(value: string): number {
@@ -190,7 +194,8 @@ export const uploadCommand = buildCommand({
       "extractions, upload the original catalogs unchanged. " +
       "This feature only works with Sentry SaaS.\n\n" +
       "Use --dsym to attach debug symbols to a single IPA upload. Each value " +
-      "may be a .dSYM bundle, a directory of bundles, or a ZIP archive.",
+      "may be a .dSYM bundle, a directory of bundles, or a ZIP archive.\n\n" +
+      uploadTargetDescription(),
     examples: [
       {
         description: "Upload an Android build",
@@ -226,15 +231,10 @@ export const uploadCommand = buildCommand({
     human: formatUploadResult,
   },
   parameters: {
-    positional: {
-      kind: "array",
-      parameter: {
-        brief:
-          "Path(s) to the build(s) to upload (APK, AAB, IPA, or XCArchive)",
-        parse: parseFilePath,
-        placeholder: "path",
-      },
-    },
+    positional: uploadArguments({
+      brief: "[<org>/<project>] <build>... (APK, AAB, IPA, or XCArchive)",
+      usageHint,
+    }),
     flags: {
       "build-configuration": {
         kind: "parsed",
@@ -330,7 +330,8 @@ export const uploadCommand = buildCommand({
       },
     },
   },
-  async *func(this: SentryContext, flags: UploadFlags, ...paths: string[]) {
+  async *func(this: SentryContext, flags: UploadFlags, args: UploadArguments) {
+    const { paths } = args.parsed;
     if (paths.length === 0) {
       throw new ValidationError("At least one build path is required", "path");
     }
@@ -341,14 +342,7 @@ export const uploadCommand = buildCommand({
       );
     }
 
-    const resolved = await resolveOrgAndProject({
-      cwd: this.cwd,
-      usageHint: usageHint(),
-    });
-    if (!resolved) {
-      throw new ContextError("Organization and project", usageHint());
-    }
-    const { org, project } = resolved;
+    const { org, project } = await args.resolved;
 
     if (flags["force-git-metadata"] && flags["no-git-metadata"]) {
       throw new ValidationError(

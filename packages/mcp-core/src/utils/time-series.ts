@@ -18,7 +18,7 @@ const intervalParam = z
   .describe("Bucket size such as 5m or 1h. Omit to let Sentry choose.");
 
 const TIME_SERIES_DESCRIPTION =
-  "Return an ungrouped time series of these aggregates over the time range instead of rows, run as written with the query. Omit fields and sort.";
+  "Return an ungrouped time series of these aggregates over the time range instead of rows, run as written with the query. Omit fields and sort. Set the bucket size with timeSeries.interval, such as 1h.";
 
 /** `timeSeries` input for datasets that support fill and smooth. */
 export function buildTransformedTimeSeriesParam(

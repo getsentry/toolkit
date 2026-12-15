@@ -265,7 +265,7 @@ function feedbackUrl(event: SentryEvent | null): string | undefined {
   if (typeof contextUrl === "string" && contextUrl) {
     return contextUrl;
   }
-  return event?.tags?.find((tag) => tag.key === "url")?.value;
+  return event?.tags?.find((tag) => tag.key === "url")?.value ?? undefined;
 }
 
 function linkedEventId(data: FeedbackViewResult): string | undefined {
