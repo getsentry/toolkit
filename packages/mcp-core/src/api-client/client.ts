@@ -82,7 +82,6 @@ import {
   updateAgenticOnboardingStatus,
   updateClientKey,
   type UpdateClientKeyParams,
-  updateProject,
   updateUptimeMonitor,
   type UptimeMonitorFields,
   visitReplayRecordingSegments,
@@ -1895,20 +1894,39 @@ export class SentryApiService {
       name,
       slug,
       platform,
+      subjectPrefix,
     }: {
       organizationSlug: string;
       projectSlug: string;
       name?: string | null;
       slug?: string | null;
       platform?: string | null;
+      subjectPrefix?: string | null;
     },
     opts?: RequestOptions,
   ): Promise<Project> {
-    return await updateProject(
-      this.target(opts?.host),
-      omitUndefined({ organizationSlug, projectSlug, name, slug, platform }),
-      ProjectSchema,
+    const data: {
+      name?: string;
+      slug?: string;
+      platform?: string;
+      subjectPrefix?: string;
+    } = {};
+    if (name) data.name = name;
+    if (slug) data.slug = slug;
+    if (platform) data.platform = platform;
+    if (subjectPrefix !== undefined && subjectPrefix !== null) {
+      data.subjectPrefix = subjectPrefix;
+    }
+
+    const response = await this.requestJSON(
+      apiPath`/projects/${organizationSlug}/${projectSlug}/`,
+      {
+        method: "PUT",
+        body: JSON.stringify(data),
+      },
+      opts,
     );
+    return ProjectSchema.parse(response);
   }
 
   async listRepos(
