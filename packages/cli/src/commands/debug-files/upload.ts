@@ -25,6 +25,7 @@
 
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import type { SentryContext } from "../../context.js";
@@ -58,6 +59,7 @@ import {
 } from "../../lib/dif/upload-progress.js";
 import { choiceParser, parseText } from "../../lib/completion-target.js";
 import { ContextError } from "../../lib/errors.js";
+import { mapBounded } from "../../lib/fan-out.js";
 import {
   colorTag,
   mdKvTable,
@@ -66,6 +68,7 @@ import {
 import { CommandOutput } from "../../lib/formatters/output.js";
 import { getAuthToken } from "../../lib/db/auth.js";
 import { logger } from "../../lib/logger.js";
+import { CONCURRENCY_LIMIT } from "../../lib/scan/constants.js";
 import {
   type ResolvedTarget,
   resolveTargetSlugs,
@@ -282,7 +285,7 @@ function appendIl2cppMapping(difs: DebugFileUpload[], file: PreparedDif): void {
 }
 
 /**
- * Append the source map next to a WebAssembly module as a separate DIF
+ * Read the source map next to a WebAssembly module, as a separate DIF
  * carrying the module's debug id.
  *
  * Emscripten (`-gsource-map`) and dart2wasm write the map as
@@ -292,23 +295,33 @@ function appendIl2cppMapping(difs: DebugFileUpload[], file: PreparedDif): void {
  * only prepares modules that have one. A module scanned from inside a `.zip`
  * has no file next to it, so no map is found. An unreadable map is skipped
  * with a warning so it never aborts the upload of the module itself.
+ *
+ * @returns The map's DIF, or `undefined` when the file is not a wasm module
+ *   or has no map next to it
  */
-function appendWasmSourceMap(difs: DebugFileUpload[], file: PreparedDif): void {
+async function readWasmSourceMap(
+  file: PreparedDif,
+): Promise<DebugFileUpload | undefined> {
   if (!file.objects.some((object) => object.fileFormat === "wasm")) {
     return;
   }
   const mapPath = `${file.path}.map`;
-  if (!existsSync(mapPath)) {
-    return;
-  }
-  let content: Buffer<ArrayBuffer>;
   try {
-    content = readFileSync(mapPath);
+    const content = await readFile(mapPath);
+    return { name: basename(mapPath), debugId: file.debugId, content };
   } catch (err) {
-    log.warn(`Could not read WebAssembly source map ${mapPath}, skipping`, err);
+    const code = (err as NodeJS.ErrnoException).code;
+    // ENOTDIR: a module from a `.zip` has a path inside the archive file.
+    if (code === "ENOENT" || code === "ENOTDIR") {
+      log.debug(`No WebAssembly source map at ${mapPath}`);
+    } else {
+      log.warn(
+        `Could not read WebAssembly source map ${mapPath}, skipping`,
+        err,
+      );
+    }
     return;
   }
-  difs.push({ name: basename(mapPath), debugId: file.debugId, content });
 }
 
 /**
@@ -326,13 +339,18 @@ function appendWasmSourceMap(difs: DebugFileUpload[], file: PreparedDif): void {
  * debug info; files not present locally are skipped. A bundle is only added
  * when it contains at least one source file.
  */
-function buildDifList(
+async function buildDifList(
   prepared: PreparedDif[],
   options: { includeSources: boolean; il2cppMapping: boolean },
-): DebugFileUpload[] {
+): Promise<DebugFileUpload[]> {
   const { includeSources, il2cppMapping } = options;
+  const wasmSourceMaps = await mapBounded(
+    prepared,
+    readWasmSourceMap,
+    CONCURRENCY_LIMIT,
+  );
   const difs: DebugFileUpload[] = [];
-  for (const file of prepared) {
+  for (const [index, file] of prepared.entries()) {
     difs.push({
       name: basename(file.path),
       debugId: file.debugId,
@@ -341,7 +359,10 @@ function buildDifList(
       content: file.content,
     });
 
-    appendWasmSourceMap(difs, file);
+    const wasmSourceMap = wasmSourceMaps[index];
+    if (wasmSourceMap) {
+      difs.push(wasmSourceMap);
+    }
 
     if (il2cppMapping) {
       appendIl2cppMapping(difs, file);
@@ -831,7 +852,7 @@ export const uploadCommand = buildCommand({
       },
     );
     const difs = dedupeDifs(
-      buildDifList(prepared, {
+      await buildDifList(prepared, {
         includeSources: Boolean(flags["include-sources"]),
         il2cppMapping: Boolean(flags["il2cpp-mapping"]),
       }),

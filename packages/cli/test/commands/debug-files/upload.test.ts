@@ -1397,6 +1397,34 @@ describe("sentry debug-files upload", () => {
     expect(files.map((f) => f.name)).toEqual(["app.wasm"]);
   });
 
+  test("a .wasm inside a .zip uploads without a source map warning", async () => {
+    // Its path points inside the archive, so reading `<path>.map` fails with ENOTDIR.
+    const buildId = fromHex(WASM_DEBUG_ID.replaceAll("-", ""));
+    await writeFile(
+      join(tempDir, "build.zip"),
+      zipSync({
+        "app.wasm": wasmModule([
+          customSection("build_id", byteVector(buildId)),
+        ]),
+      }),
+    );
+    const stderr = captureProcessStderr();
+    const { output } = await runUpload([tempDir, "--no-upload", "--json"]);
+    const files = JSON.parse(output).files as { name: string }[];
+    expect(files.map((f) => f.name)).toEqual(["app.wasm"]);
+    expect(stderr()).not.toContain("source map");
+  });
+
+  test("an unreadable source map warns, and the module still uploads", async () => {
+    await writeWasm();
+    await mkdir(join(tempDir, "app.wasm.map"));
+    const stderr = captureProcessStderr();
+    const { output } = await runUpload([tempDir, "--no-upload", "--json"]);
+    const files = JSON.parse(output).files as { name: string }[];
+    expect(files.map((f) => f.name)).toEqual(["app.wasm"]);
+    expect(stderr()).toContain("Could not read WebAssembly source map");
+  });
+
   test("a source map whose .wasm has no build id is not uploaded", async () => {
     // The scanner drops a module with a nil debug id, so its map has nothing to pair with.
     await writeFile(join(tempDir, "app.wasm"), wasmModule([]));
