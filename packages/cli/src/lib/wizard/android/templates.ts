@@ -73,10 +73,22 @@ const attachmentLines = [
   '<meta-data android:name="io.sentry.attach-view-hierarchy" android:value="true" />',
 ];
 
+/**
+ * WebView tracing, which Sentry Android Gradle plugin 6.29.0 turns on by
+ * default for sentry-android 8.67.0 and later, propagates traces only to the
+ * hosts listed here. The wizard can't know the app's hosts, so the option is
+ * written commented out, which every SDK version ignores.
+ */
+const webViewTracingLines = [
+  "<!-- to connect traces with web content in WebViews, list the hosts they load (comma-separated) -->",
+  '<!-- <meta-data android:name="io.sentry.webview-tracing.allowed-hosts" android:value="example.com" /> -->',
+];
+
 const tracingLines = [
   "",
   "<!-- enable the performance API by setting a sample-rate, adjust in production env -->",
   '<meta-data android:name="io.sentry.traces.sample-rate" android:value="1.0" />',
+  ...webViewTracingLines,
 ];
 
 const profilingLines = [

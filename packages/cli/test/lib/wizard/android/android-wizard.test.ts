@@ -531,6 +531,7 @@ describe("runAndroidWizard", () => {
       expect(output()).toContain(PROFILING_SKIPPED);
       expect(readManifest()).toContain("io.sentry.dsn");
       expect(readManifest()).not.toContain("io.sentry.traces.");
+      expect(readManifest()).not.toContain("io.sentry.webview-tracing.");
       expect(setTag).toHaveBeenCalledWith("enable-tracing", false);
       expect(setTag).toHaveBeenCalledWith("enable-profiling", false);
     });
@@ -551,6 +552,9 @@ describe("runAndroidWizard", () => {
       );
       expect(readManifest()).toContain(
         '<meta-data android:name="io.sentry.traces.user-interaction.enable" android:value="true" />',
+      );
+      expect(readManifest()).toContain(
+        '<!-- <meta-data android:name="io.sentry.webview-tracing.allowed-hosts" android:value="example.com" /> -->',
       );
       expect(readManifest()).not.toContain("io.sentry.traces.profiling");
       expect(setTag).toHaveBeenCalledWith("enable-tracing", true);

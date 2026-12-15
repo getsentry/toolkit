@@ -49,6 +49,8 @@ describe("manifest", () => {
     "",
     "    <!-- enable the performance API by setting a sample-rate, adjust in production env -->",
     '    <meta-data android:name="io.sentry.traces.sample-rate" android:value="1.0" />',
+    "    <!-- to connect traces with web content in WebViews, list the hosts they load (comma-separated) -->",
+    '    <!-- <meta-data android:name="io.sentry.webview-tracing.allowed-hosts" android:value="example.com" /> -->',
   ];
   const profiling = [
     "    <!-- Enables Profiling while sampled traces are active. -->",
