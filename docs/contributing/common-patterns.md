@@ -135,6 +135,29 @@ if (params.issueUrl) {
 }
 ```
 
+## Organization Feature Flags
+
+To check whether an organization has a Sentry feature, such as
+`attribute-management`, call `getOrganizationFeatures` from
+`packages/mcp-core/src/internal/tool-helpers/organization-features.ts`. It
+returns the flags, or null when Sentry can't list them, and logs a failed
+lookup under the `loggerScope` you pass. Decide what null means at the call
+site: treat it as off when the tool needs the feature, and as unknown when the
+feature only changes the output.
+
+```typescript
+const features = await getOrganizationFeatures({
+  apiService,
+  organizationSlug,
+  loggerScope: ["tools", "search-attributes", "attribute-details"],
+});
+const hasDetails = features?.includes("attribute-management") ?? false;
+```
+
+Sentry lists only the organization features registered with `api_expose=True`,
+evaluated for the calling user. A flag registered without it never appears, so
+it reads as off for everyone.
+
 ## TypeScript Helpers
 
 ### Generic Type Utilities
