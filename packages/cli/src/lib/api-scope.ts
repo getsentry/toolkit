@@ -10,46 +10,44 @@
  * added later. Empty result → callers fall back to their defaults.
  */
 
+import { SENTRY_SCOPES as API_SCOPES, type SentryScope } from "@sentry/api";
+
+const OIDC_SCOPES = new Set<SentryScope>(["openid", "profile", "email"]);
+
 /**
- * Canonical Sentry scopes, mirrored from getsentry/sentry
- * `src/sentry/conf/server.py` SENTRY_SCOPES. Excludes OIDC scopes
- * (`openid`/`profile`/`email`) and internal-only `org:superuser`.
+ * Sentry's token scopes from `@sentry/api`, sorted, without the OIDC scopes
+ * (`openid`/`profile`/`email`), which hold no API access.
  *
  * Exported so `auth login --scope` can complete scope values and warn about
  * ones it doesn't know. It still requests an unknown scope, so a new Sentry
- * scope works before it is added here.
+ * scope works before `@sentry/api` lists it.
  */
-export const SENTRY_SCOPES = [
-  "org:read",
-  "org:write",
-  "org:admin",
-  "org:integrations",
-  "org:ci",
-  "org:tokens",
-  "member:invite",
-  "member:read",
-  "member:write",
-  "member:admin",
-  "team:read",
-  "team:write",
-  "team:admin",
-  "project:read",
-  "project:write",
-  "project:admin",
-  "project:releases",
-  "project:distribution",
-  "event:read",
-  "event:write",
-  "event:admin",
-  "alerts:read",
-  "alerts:write",
-  "user_preference:read",
-  "user_preference:write",
-  "saved_query:read",
-  "saved_query:write",
-  "dashboard:read",
-  "dashboard:write",
-] as const;
+export const SENTRY_SCOPES: readonly SentryScope[] = API_SCOPES.filter(
+  (scope) => !OIDC_SCOPES.has(scope),
+);
+
+const KNOWN_SCOPES = new Set<string>(SENTRY_SCOPES);
+
+// Actions not listed here, such as `invite` or `releases`, rank between read
+// and write.
+const ACTION_RANK: Record<string, number> = { read: 0, write: 2, admin: 3 };
+
+function actionRank(scope: string): number {
+  return ACTION_RANK[scope.slice(scope.indexOf(":") + 1)] ?? 1;
+}
+
+/**
+ * Pick the least privileged known scope, such as `event:read` from
+ * `event:admin, event:read, event:write`. Sentry lists accepted scopes
+ * alphabetically, so `admin` comes before `read` and `write`.
+ */
+export function leastPrivilegedScope(
+  scopes: readonly string[],
+): string | undefined {
+  return scopes
+    .filter((scope) => KNOWN_SCOPES.has(scope))
+    .sort((a, b) => actionRank(a) - actionRank(b))[0];
+}
 
 // Explicit alternation (not `<ns>:<action>` product) rejects nonexistent
 // combinations like `release:write` or `alerts:admin`. `:` is not a

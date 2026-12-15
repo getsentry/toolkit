@@ -66,7 +66,7 @@ const EDGE_RUNTIME_REGEX =
 /**
  * Decides whether the wizard should create `sentry.edge.config`.
  *
- * @param nextVersion - Declared `next` version range from package.json
+ * @param nextVersion - Installed `next` version, or the range declared in package.json
  * @param cwd - Project root
  */
 export async function getEdgeConfigDecision(

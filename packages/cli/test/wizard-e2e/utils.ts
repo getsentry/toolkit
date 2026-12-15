@@ -19,17 +19,21 @@ import {
   spawnSync,
 } from "node:child_process";
 import {
+  closeSync,
   cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readFileSync,
   rmSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { delimiter, join, resolve } from "node:path";
 import { expect, inject } from "vitest";
 import { logger } from "../../src/lib/logger.js";
+import { shellQuote } from "../../src/lib/utils.js";
 import type { WizardIntegration } from "../../src/lib/wizard/run.js";
 import { BUNDLE_BIN_PATH } from "../e2e/bundle-setup.js";
 import { TEST_ARGS } from "./constants.js";
@@ -79,6 +83,21 @@ export function getWizardCommand(integration: WizardIntegration): string[] {
     integration,
   ];
 }
+
+/**
+ * Answers to every question the React Native wizard asks, except the package
+ * manager and, on macOS, `pod install`. It skips `pod install` off macOS, and
+ * "Have you successfully sent a test event?" because stdin isn't a terminal.
+ */
+export const REACT_NATIVE_ANSWER_FLAGS = [
+  "--tracing",
+  "--profiling",
+  "--logs",
+  "--replay",
+  "--feedback",
+  "--run-formatters",
+  "--no-mcp",
+] as const;
 
 /**
  * This process's environment without Sentry and npm script variables, for
@@ -618,6 +637,321 @@ export async function checkIfAndroidBuilds(projectDir: string): Promise<void> {
 }
 
 /**
+ * The Xcode project an `xcodebuild` helper builds: a workspace (such as
+ * CocoaPods') or a project, and the scheme, whose app is named like it.
+ */
+export type XcodeBuildTarget = {
+  /**
+   * Directory `xcodebuild` runs in. DerivedData and the logs go to its
+   * `build/`, which the app's `.gitignore` must ignore.
+   */
+  dir: string;
+  /** Scheme to build. */
+  scheme: string;
+} & (
+  | { /** `.xcworkspace` in `dir`. */ workspace: string; project?: never }
+  | { /** `.xcodeproj` in `dir`. */ project: string; workspace?: never }
+);
+
+/** What {@link checkIfIosBuilds} built. */
+export type IosBuild = {
+  /** `xcodebuild`'s output, including the output of the build phases. */
+  log: string;
+  /** The built `.app`; its dSYM, when built, is next to it. */
+  appPath: string;
+};
+
+/** How many lines of a failed command's log {@link runLogged} prints. */
+const XCODEBUILD_LOG_TAIL_LINES = 150;
+
+/**
+ * Time for one `xcodebuild` run, or a command that runs one: below the
+ * suite's 15-minute test timeout, so a run that hangs still prints the end
+ * of its log.
+ */
+const XCODEBUILD_TIMEOUT = 840_000;
+
+/**
+ * Run `command` with `args` in `cwd`, writing its output to `logPath`, check
+ * that it exits with exit code 0, and return the output. When it fails or
+ * runs longer than {@link XCODEBUILD_TIMEOUT}, it logs the end of the output
+ * first.
+ */
+async function runLogged(
+  command: string,
+  args: readonly string[],
+  {
+    cwd,
+    env,
+    logPath,
+  }: { cwd: string; env: NodeJS.ProcessEnv; logPath: string },
+): Promise<string> {
+  const logFd = openSync(logPath, "w");
+  const child = spawn(command, args, {
+    cwd,
+    env,
+    stdio: ["ignore", logFd, logFd],
+  });
+  closeSync(logFd);
+  const exited = new Promise<string>((resolveExit, rejectExit) => {
+    child.once("error", rejectExit);
+    child.once("exit", (code, signal) =>
+      resolveExit(code === null ? `killed by ${signal}` : `exit code ${code}`),
+    );
+  });
+  let result: string;
+  try {
+    result = await withTimeout(
+      exited,
+      XCODEBUILD_TIMEOUT,
+      `did not finish in ${XCODEBUILD_TIMEOUT} ms`,
+    );
+  } catch (error) {
+    result = error instanceof Error ? error.message : String(error);
+  } finally {
+    child.kill("SIGKILL");
+  }
+  const output = readFileSync(logPath, "utf-8");
+  if (result !== "exit code 0") {
+    const tail = output
+      .split("\n")
+      .slice(-XCODEBUILD_LOG_TAIL_LINES)
+      .join("\n");
+    log.error(
+      `${command}: ${result}. Last ${XCODEBUILD_LOG_TAIL_LINES} lines of its log:\n${tail}`,
+    );
+  }
+  expect(result, command).toBe("exit code 0");
+  return output;
+}
+
+/**
+ * Run `xcodebuild` on `target` with `args`, writing its output to
+ * `build/<logName>`, check that it exits with exit code 0, and return the
+ * output. Every run uses the same DerivedData in `build/`, so a build reuses
+ * the packages an earlier run resolved, unless `defaultDerivedData` leaves
+ * `-derivedDataPath` out, as a command a user copies does.
+ */
+async function runXcodebuild(
+  target: XcodeBuildTarget,
+  args: readonly string[],
+  {
+    logName,
+    env,
+    defaultDerivedData = false,
+  }: { logName: string; env: NodeJS.ProcessEnv; defaultDerivedData?: boolean },
+): Promise<string> {
+  const buildDir = join(target.dir, "build");
+  mkdirSync(buildDir, { recursive: true });
+  return await runLogged(
+    "xcodebuild",
+    [
+      ...(target.workspace === undefined
+        ? ["-project", target.project]
+        : ["-workspace", target.workspace]),
+      "-scheme",
+      target.scheme,
+      ...(defaultDerivedData
+        ? []
+        : ["-derivedDataPath", join(buildDir, "DerivedData")]),
+      ...args,
+    ],
+    {
+      cwd: target.dir,
+      env: { ...cleanEnv(), ...env },
+      logPath: join(buildDir, logName),
+    },
+  );
+}
+
+/**
+ * Check that `xcodebuild -resolvePackageDependencies` resolves the Swift
+ * packages of `target`, so that {@link checkIfIosBuilds} times the build
+ * alone. With `defaultDerivedData`, it resolves them into Xcode's default
+ * DerivedData instead of `build/`, for a later command that has no
+ * `-derivedDataPath`. The log goes to `build/xcodebuild-resolve.log`.
+ */
+export async function checkIfSwiftPackagesResolve(
+  target: XcodeBuildTarget,
+  { defaultDerivedData = false }: { defaultDerivedData?: boolean } = {},
+): Promise<void> {
+  await runXcodebuild(target, ["-resolvePackageDependencies"], {
+    logName: "xcodebuild-resolve.log",
+    env: {},
+    defaultDerivedData,
+  });
+}
+
+/**
+ * Check that the shell command `command`, such as one the wizard printed for
+ * the user to run, exits with exit code 0 when `/bin/sh` runs it in `dir`,
+ * and return its output. It gets this process's environment without Sentry
+ * variables, and `PWD` set to `dir`. The log goes to `dir/build/<logName>`,
+ * which the app's `.gitignore` must ignore.
+ */
+export async function runShellCommand(
+  dir: string,
+  command: string,
+  { logName }: { logName: string },
+): Promise<string> {
+  const buildDir = join(dir, "build");
+  mkdirSync(buildDir, { recursive: true });
+  return await runLogged("/bin/sh", ["-c", command], {
+    cwd: dir,
+    env: { ...cleanEnv(), PWD: dir },
+    logPath: join(buildDir, logName),
+  });
+}
+
+/**
+ * Check that `xcodebuild` builds `target` in Release for the iOS Simulator,
+ * and return its log and the built app. Run `pod install` first for a
+ * CocoaPods workspace. It resolves Swift packages it hasn't yet.
+ *
+ * It builds only this machine's architecture, without code signing. The
+ * build phases get this process's environment without Sentry variables,
+ * plus `env`, such as `SENTRY_DISABLE_AUTO_UPLOAD=true` to upload nothing.
+ * The log goes to `build/xcodebuild.log`.
+ */
+export async function checkIfIosBuilds(
+  target: XcodeBuildTarget,
+  env: NodeJS.ProcessEnv = {},
+): Promise<IosBuild> {
+  const output = await runXcodebuild(
+    target,
+    [
+      "-configuration",
+      "Release",
+      "-destination",
+      "generic/platform=iOS Simulator",
+      `ARCHS=${process.arch === "arm64" ? "arm64" : "x86_64"}`,
+      "CODE_SIGNING_ALLOWED=NO",
+      "build",
+    ],
+    { logName: "xcodebuild.log", env },
+  );
+  return {
+    log: output,
+    appPath: join(
+      target.dir,
+      "build/DerivedData/Build/Products/Release-iphonesimulator",
+      `${target.scheme}.app`,
+    ),
+  };
+}
+
+/** An object of a `project.pbxproj`, as `plutil` converts it to JSON. */
+export type PbxObject = { isa: string } & Record<string, unknown>;
+
+/**
+ * `Project.xcodeproj/project.pbxproj` of the app in `projectDir`, parsed by
+ * Apple's `plutil`, so only on macOS.
+ */
+export function readPbxproj(projectDir: string): {
+  objects: PbxObjects;
+  rootObject: string;
+} {
+  return JSON.parse(
+    execFileSync(
+      "plutil",
+      [
+        "-convert",
+        "json",
+        "-o",
+        "-",
+        join(projectDir, "Project.xcodeproj/project.pbxproj"),
+      ],
+      { encoding: "utf-8" },
+    ),
+  ) as { objects: PbxObjects; rootObject: string };
+}
+
+/** The objects of a `project.pbxproj`, by id. */
+export type PbxObjects = Record<string, PbxObject>;
+
+/** The object with `id`; fails when there is none. */
+export function objectWithId(objects: PbxObjects, id: unknown): PbxObject {
+  const object = objects[String(id)];
+  if (!object) {
+    throw new Error(`project.pbxproj has no object ${String(id)}`);
+  }
+  return object;
+}
+
+/** The ids in the list `value`, such as a target's `buildPhases`. */
+export function idList(value: unknown): string[] {
+  return Array.isArray(value) ? value.map(String) : [];
+}
+
+/** The ids of the objects with `isa` and, if set, `name`. */
+export function idsOf(
+  objects: PbxObjects,
+  isa: string,
+  name?: string,
+): string[] {
+  return Object.entries(objects)
+    .filter(
+      ([, object]) =>
+        object.isa === isa && (name === undefined || object["name"] === name),
+    )
+    .map(([id]) => id);
+}
+
+/** A `sentry` command that {@link installSentryShim} put on a `PATH`. */
+export type SentryShim = {
+  /**
+   * Environment of a process that runs `sentry`, such as a build phase: the
+   * shim's directory first on the `PATH`, and the mock Sentry API's URL and
+   * login token, as a wizard run gets.
+   */
+  env: NodeJS.ProcessEnv;
+  /** Arguments of each `sentry` run so far, one run per line. */
+  calls: () => string[];
+};
+
+/**
+ * Put a `sentry` in `dir` that runs the CLI under test, so a build phase that
+ * runs `sentry` uses it rather than downloading `sentry` from npm. It records
+ * each run's arguments, so a test can check that it ran: a build phase may
+ * put other directories before it on the `PATH`.
+ */
+export function installSentryShim(dir: string): SentryShim {
+  mkdirSync(dir, { recursive: true });
+  const callsPath = join(dir, "sentry-calls.log");
+  writeFileSync(callsPath, "");
+  const command = getCliCommand().map(shellQuote).join(" ");
+  writeFileSync(
+    join(dir, "sentry"),
+    `#!/bin/sh\nset -eu\nprintf '%s\\n' "$*" >> ${shellQuote(callsPath)}\nexec ${command} "$@"\n`,
+    { mode: 0o755 },
+  );
+  return {
+    env: {
+      ...wizardEnv(),
+      PATH: [dir, process.env["PATH"]].filter(Boolean).join(delimiter),
+    },
+    calls: () => readFileSync(callsPath, "utf-8").split("\n").filter(Boolean),
+  };
+}
+
+/**
+ * The debug files with `debugId` that the mock Sentry API received, by the
+ * name they were uploaded with.
+ */
+export async function getUploadedDebugFiles(
+  debugId: string,
+): Promise<string[]> {
+  const url = new URL(inject("difLookupPath"), inject("sentryUrl"));
+  url.searchParams.set("debug_id", debugId);
+  const response = await fetch(url, {
+    headers: { Authorization: `Bearer ${TEST_ARGS.LOGIN_TOKEN}` },
+  });
+  expect(response.status, "debug file search").toBe(200);
+  const difs = (await response.json()) as { objectName: string }[];
+  return difs.map((dif) => dif.objectName);
+}
+
+/**
  * Check that `flutter build web` builds the Flutter app in `projectDir`. It
  * runs `flutter pub get` first, so it also resolves the packages the wizard
  * added.
@@ -627,6 +961,21 @@ export async function checkIfFlutterBuilds(projectDir: string): Promise<void> {
     cwd: projectDir,
   });
   expect(await runner.waitForStatusCode(0, { timeout: 300_000 })).toBe(true);
+}
+
+/**
+ * Check that `npx tsc --noEmit` type-checks the app in `projectDir`, with
+ * `args` added, such as `--types` when its tsconfig names type packages the
+ * app doesn't install.
+ */
+export async function checkIfTypeChecks(
+  projectDir: string,
+  args: readonly string[] = [],
+): Promise<void> {
+  const runner = new ProcessRunner("npx", ["tsc", "--noEmit", ...args], {
+    cwd: projectDir,
+  });
+  expect(await runner.waitForStatusCode(0, { timeout: 120_000 })).toBe(true);
 }
 
 /** Check that `npm run lint` succeeds. */

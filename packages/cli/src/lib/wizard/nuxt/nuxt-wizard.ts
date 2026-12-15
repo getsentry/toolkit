@@ -95,6 +95,7 @@ async function runNuxtWizardWithTelemetry(
     );
     const shouldContinue = await abortIfCancelled(
       clack.select({
+        id: "continue-unsupported",
         message: "Do you want to continue anyway?",
         options: [
           {

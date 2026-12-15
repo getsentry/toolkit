@@ -875,6 +875,15 @@ export const IssueSchema = z
     lastSeen: z.string().datetime().nullable(),
     count: z.union([z.string(), z.number()]),
     userCount: z.union([z.string(), z.number()]),
+    // Counts for the events that match the query's event filters, such as
+    // `environment:` in the query string. Null when the query has none.
+    filtered: z
+      .object({
+        count: z.union([z.string(), z.number()]),
+        userCount: z.union([z.string(), z.number()]),
+      })
+      .nullable()
+      .optional(),
     permalink: z.string().url(),
     project: ProjectSchema,
     platform: z.string().nullable().optional(),
@@ -2684,6 +2693,23 @@ export const EventsTimeSeriesResponseSchema = z
 export type EventsTimeSeriesResponse = z.infer<
   typeof EventsTimeSeriesResponseSchema
 >;
+
+/**
+ * One row of the timeseries-annotations list: an external event, not
+ * telemetry, that could change how much data Sentry receives, such as a
+ * release, a feature flag change, or an outage, with only the fields a chart
+ * shows. A range annotation starts at `startTimestamp`.
+ */
+export const TimeseriesAnnotationSchema = z.object({
+  startTimestamp: z.string(),
+  annotationType: z.string(),
+  title: z.string(),
+  description: z.string(),
+});
+
+export const TimeseriesAnnotationListSchema = z.array(
+  TimeseriesAnnotationSchema,
+);
 
 export const DroppedEventsBucketSchema = z
   .object({

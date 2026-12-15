@@ -13,6 +13,7 @@ import {
   listOrganizationIssueExternalIssues,
   listOrganizationIssueIntegrations,
   listOrganizationIssues,
+  listOrganizationTimeseriesAnnotations,
   listProjectEventAttachments,
   listProjectMembers,
 } from "@sentry/api";
@@ -205,6 +206,7 @@ import {
   TeamListSchema,
   ProjectMemberListSchema,
   TeamSchema,
+  TimeseriesAnnotationListSchema,
   TraceMetaSchema,
   TraceSchema,
   TransactionProfileResponseSchema,
@@ -3296,7 +3298,7 @@ export class SentryApiService {
       | { delete: true }
       | {
           delete?: false | undefined;
-          brief: string;
+          brief?: string;
           additionalContext?: string | null | undefined;
           examples?: string[] | undefined;
         }
@@ -3324,12 +3326,15 @@ export class SentryApiService {
     const updateData: {
       datasets: TraceItemType[];
       attributeType: string;
-      brief: string;
+      brief?: string;
       additionalContext?: string | null;
       examples?: string[];
-    } = { datasets, attributeType, brief };
+    } = { datasets, attributeType };
     if (additionalContext !== undefined) {
       updateData.additionalContext = additionalContext;
+    }
+    if (brief !== undefined) {
+      updateData.brief = brief;
     }
     if (examples !== undefined) updateData.examples = examples;
 
@@ -3537,12 +3542,19 @@ export class SentryApiService {
       sortBy,
       limit = 10,
       statsPeriod = DEFAULT_SEARCH_ISSUES_PERIOD,
+      filteredCounts = false,
     }: {
       organizationSlug: string;
       projectId?: string | undefined;
       query?: string | null;
       sortBy?: "user" | "freq" | "date" | "new" | "recommended";
       limit?: number;
+      /**
+       * Also return each issue's `filtered` counts: events that match the
+       * query's event filters, such as `environment:`. Sentry runs the extra
+       * Snuba query only when the query has event filters.
+       */
+      filteredCounts?: boolean;
       /**
        * Controls the search time window - which issues are included in results.
        * Note: this is NOT the sparkline/stats period (that would be groupStatsPeriod).
@@ -3567,14 +3579,15 @@ export class SentryApiService {
         // only when the parameter is missing.
         query: query ?? "",
         project: projectId ? [projectId] : undefined,
-        // Skip the Snuba queries behind fields no caller reads: the
-        // unhandled flag and the `lifetime` and `filtered` counts. The
-        // top-level count, userCount, firstSeen, and lastSeen stay. Don't
-        // collapse `stats`: that drops those top-level fields too.
+        // Skip the Snuba queries behind fields the caller doesn't read: the
+        // unhandled flag, the `lifetime` counts, and the `filtered` counts
+        // unless asked for. The top-level count, userCount, firstSeen, and
+        // lastSeen stay. Don't collapse `stats`: that drops those top-level
+        // fields too.
         collapse: [
           "unhandled" as const,
           "lifetime" as const,
-          "filtered" as const,
+          ...(filteredCounts ? [] : ["filtered" as const]),
         ],
       }),
       throwOnError: true,
@@ -4911,6 +4924,64 @@ export class SentryApiService {
       `?${queryParams.toString()}`;
     const body = await this.requestJSON(apiUrl, undefined, opts);
     return EventsTimeSeriesResponseSchema.parse(body);
+  }
+
+  /**
+   * Lists the newest timeseries annotations that overlap a window, newest
+   * first. An annotation is an external event, not telemetry, that could
+   * change how much data Sentry receives, such as a release, a feature flag
+   * change, or an outage. Sentry 404s when the organization does not have the
+   * annotations feature.
+   *
+   * @param params.projectId Numeric project ID; `-1` for every project the
+   *   user can access. Org-wide and global annotations come back either way.
+   * @param params.scopes Annotation scopes to include, such as `errors` and
+   *   `global`
+   * @param params.limit Maximum rows (Sentry allows 1-100)
+   * @returns The rows, and a cursor when older rows exist
+   * @see https://github.com/getsentry/sentry/blob/master/src/sentry/timeseries_annotations/endpoints/organization_timeseries_annotation_endpoint.py
+   */
+  async listTimeseriesAnnotations(
+    {
+      organizationSlug,
+      projectId,
+      scopes,
+      limit,
+      statsPeriod,
+      start,
+      end,
+    }: {
+      organizationSlug: string;
+      projectId: number;
+      scopes: readonly string[];
+      limit: number;
+      statsPeriod?: string | undefined;
+      start?: string | undefined;
+      end?: string | undefined;
+    },
+    opts?: RequestOptions,
+  ) {
+    const { data, response } = await listOrganizationTimeseriesAnnotations({
+      client: this.sdkClient(
+        apiPath`/organizations/${organizationSlug}/timeseries-annotations/`,
+        opts?.host,
+      ),
+      path: { organization_id_or_slug: organizationSlug },
+      query: omitUndefined({
+        per_page: limit,
+        project: [projectId],
+        scope: [...scopes],
+        statsPeriod,
+        start,
+        end,
+        sort: "-timestamp" as const,
+      }),
+      throwOnError: true,
+    });
+    return {
+      annotations: TimeseriesAnnotationListSchema.parse(data),
+      nextCursor: nextPageCursor(response),
+    };
   }
 
   async getDroppedEvents(

@@ -765,6 +765,13 @@ export const COMMAND_NOT_FOUND_FIELD = "command.not_found";
 export const HANDOFF_SIGN_IN_FIELD = "handoff.sign_in";
 
 /**
+ * `ValidationError` field for an agent handoff code that Sentry rejected as
+ * malformed (HTTP 400), usually because the user copied only part of the
+ * prompt (CLI-66E). Error reporting silences it.
+ */
+export const HANDOFF_CODE_FIELD = "handoff.code";
+
+/**
  * `ValidationError` field for an `issue resolve` that Sentry rejected because
  * of the user's `--in` value or the issue type, such as no releases for
  * `--in @next` or a commit Sentry doesn't know (CLI-48K). Error reporting

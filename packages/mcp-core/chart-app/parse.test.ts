@@ -44,6 +44,15 @@ const chart = {
     delaySeconds: null,
     completeThrough: "2025-09-10T23:30:00.000Z",
   },
+  annotations: [
+    {
+      time: "2025-09-10T23:20:00.000Z",
+      type: "releases",
+      title: "frontend@1.2.0",
+      description: "",
+    },
+  ],
+  annotationsTruncated: false,
 };
 
 type Mutation = [string, (value: typeof chart) => unknown];
@@ -76,6 +85,15 @@ const invalid: Mutation[] = [
     }),
   ],
   ["no ingestion", ({ ingestion: _, ...rest }) => rest],
+  ["no annotations", ({ annotations: _, ...rest }) => rest],
+  [
+    "an annotation without a title",
+    (c) => ({ ...c, annotations: [{ ...c.annotations[0], title: undefined }] }),
+  ],
+  [
+    "a string annotationsTruncated",
+    (c) => ({ ...c, annotationsTruncated: "false" }),
+  ],
   ["a tool that is not a chart tool", (c) => ({ ...c, tool: "update_issue" })],
   [
     "a string delaySeconds",

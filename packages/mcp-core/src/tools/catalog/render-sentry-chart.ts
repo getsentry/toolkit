@@ -14,6 +14,10 @@ import { setTargetTagsAndAttributes } from "../../telem/scope";
 import type { ServerContext } from "../../types";
 import { CHART_UI_RESOURCE, uiToolMeta } from "../../ui-resources";
 import { PUBLIC_EVENTS_DATASETS } from "../../utils/events-datasets";
+import {
+  fetchChartAnnotations,
+  ParamIncludeAnnotations,
+} from "../support/chart/annotations";
 import { chartOutputSchema } from "../support/chart/schema";
 import {
   filtersToIssues,
@@ -72,7 +76,7 @@ export default defineTool({
   skills: ["inspect", "triage", "seer"],
   requiredScopes: ["event:read"],
   description:
-    "Chart a count, rate, duration, or other aggregate of Sentry errors, logs, spans, metrics, or profiles over time, optionally split by one attribute into the 5 values with the most events. Returns every bucket of each series, with each group's event count when split, and MCP Apps hosts show it as an interactive chart. To find individual events, use the dataset search tools.",
+    "Chart a count, rate, duration, or other aggregate of Sentry errors, logs, spans, metrics, or profiles over time, optionally split by one attribute into the 5 values with the most events. Returns every bucket of each series, with each group's event count when split, and annotations in the range (external events, not telemetry, that could change how much data Sentry receives, such as releases), and MCP Apps hosts show it as an interactive chart. To find individual events, use the dataset search tools.",
   inputSchema: {
     organizationSlug: ParamOrganizationSlug,
     regionUrl: ParamRegionUrl.nullable().default(null),
@@ -134,6 +138,7 @@ export default defineTool({
       .describe(
         "Chart heading, such as `Checkout errors`; defaults to the aggregate. Leave out the time range: the chart shows it, and the user can change it.",
       ),
+    includeAnnotations: ParamIncludeAnnotations,
   },
   annotations: {
     readOnlyHint: true,
@@ -183,22 +188,32 @@ export default defineTool({
     const rankBy = countYAxis ?? params.yAxis;
     const linkAggregates =
       rankBy === params.yAxis ? [params.yAxis] : [params.yAxis, rankBy];
-    const response = await apiService.getEventsTimeSeries({
-      organizationSlug,
-      query: params.query,
-      yAxis: params.yAxis,
-      interval: params.interval ?? undefined,
-      projectId,
-      dataset: params.dataset,
-      ...timeParams,
-      topEvents: params.groupBy
-        ? {
-            groupBy: params.groupBy,
-            limit: MAX_CHART_SERIES,
-            rankBy: countYAxis ?? undefined,
-          }
-        : undefined,
-    });
+    const [response, annotations] = await Promise.all([
+      apiService.getEventsTimeSeries({
+        organizationSlug,
+        query: params.query,
+        yAxis: params.yAxis,
+        interval: params.interval ?? undefined,
+        projectId,
+        dataset: params.dataset,
+        ...timeParams,
+        topEvents: params.groupBy
+          ? {
+              groupBy: params.groupBy,
+              limit: MAX_CHART_SERIES,
+              rankBy: countYAxis ?? undefined,
+            }
+          : undefined,
+      }),
+      fetchChartAnnotations({
+        include: params.includeAnnotations,
+        apiService,
+        organizationSlug,
+        dataset: params.dataset,
+        projectId: Number(projectId),
+        timeRange: timeParams,
+      }),
+    ]);
 
     const meta = response.timeSeries.find(
       (entry) => entry.yAxis === params.yAxis,
@@ -242,6 +257,7 @@ export default defineTool({
       ),
       ...toChart(plottedSeries(response, params.yAxis, countYAxis)),
       ingestion: toStructuredIngestion(response.meta?.ingestion),
+      ...annotations,
     });
   },
 });

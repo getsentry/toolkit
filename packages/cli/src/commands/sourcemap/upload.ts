@@ -22,6 +22,8 @@ import { buildCommand } from "../../lib/command.js";
 import { parseRelease, parseText } from "../../lib/completion-target.js";
 import { mdKvTable, renderMarkdown } from "../../lib/formatters/markdown.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
+import { logger } from "../../lib/logger.js";
+import { missingDebugIdWarning } from "../../lib/sourcemap/hermes.js";
 import {
   assertDirectoryReadable,
   buildEmptyDiscoveryError,
@@ -50,6 +52,8 @@ import {
   uploadTargetDescription,
 } from "../../lib/upload-target.js";
 import { sentry } from "../../lib/app-identity.js";
+
+const log = logger.withTag("sourcemap.upload");
 
 /** Result type for the upload command. */
 type UploadCommandResult = {
@@ -245,6 +249,9 @@ export const uploadCommand = buildCommand({
       "Upload JavaScript sourcemaps and source files to Sentry using " +
       "debug-ID-based matching.\n\n" +
       "Automatically injects missing debug IDs and runtime registration snippets, preserving existing IDs.\n" +
+      "Hermes bytecode bundles are never modified; one without a debug ID is " +
+      "uploaded without one, so events match it by release and dist (and " +
+      "nothing matches it without --release).\n" +
       `${uploadTargetDescription(true)}\n\n` +
       "Exits with an error if zero JS + sourcemap pairs are discovered " +
       "(typical cause: bundler not emitting .map files). Pass " +
@@ -462,6 +469,14 @@ export const uploadCommand = buildCommand({
           ignoreMatcher,
           include: target.include,
         });
+
+    for (const r of results) {
+      if (r.skipReason === "hermes_bytecode") {
+        log.warn(
+          missingDebugIdWarning({ bundle: r.jsPath, release: flags.release }),
+        );
+      }
+    }
 
     const urlPrefix = flags["url-prefix"] ?? "~/";
 

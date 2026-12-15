@@ -41,7 +41,8 @@ export async function configureAngularSourcemapGenerationFlow(): Promise<void> {
   clack.rawOutput(angularJsonTemplate);
 
   await abortIfCancelled(
-    clack.select({
+    clack.atTerminal.select({
+      followUp: "Check that your Angular build writes .js.map files.",
       message: `Verify that you are generating source maps when building your Angular app.`,
       options: [
         {

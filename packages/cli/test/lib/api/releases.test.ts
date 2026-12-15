@@ -151,6 +151,24 @@ describe("getRelease", () => {
     expect(release.id).toBe(1);
   });
 
+  test("asks for health and adoption stages with the 1 that Sentry reads", async () => {
+    let url: URL | undefined;
+    globalThis.fetch = mockFetch(async (input, init) => {
+      url = new URL(new Request(input, init).url);
+      return Response.json(SAMPLE_RELEASE);
+    });
+
+    await getRelease("test-org", "1.0.0", {
+      health: true,
+      adoptionStages: true,
+      healthStatsPeriod: "7d",
+    });
+
+    expect(url?.searchParams.get("health")).toBe("1");
+    expect(url?.searchParams.get("adoptionStages")).toBe("1");
+    expect(url?.searchParams.get("healthStatsPeriod")).toBe("7d");
+  });
+
   test("rejects a 200 response missing version with ApiError", async () => {
     globalThis.fetch = mockFetch(async () =>
       Response.json({}, { status: 200 }),
