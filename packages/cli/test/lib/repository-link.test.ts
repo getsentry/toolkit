@@ -31,6 +31,7 @@ import {
   getCachedRepoProjects,
   setCachedRepoProjects,
 } from "../../src/lib/db/repo-project-cache.js";
+import { abortBackgroundRequests } from "../../src/lib/background-requests.js";
 import { ApiError, RateLimitError } from "../../src/lib/errors.js";
 import { saveRepositoryLinks } from "../../src/lib/repository-link.js";
 import { useTestConfigDir } from "../helpers.js";
@@ -65,10 +66,18 @@ describe("saveRepositoryLinks", () => {
 
     await saveRepositoryLinks("/repo", [WEB]);
 
-    expect(mockFindSentryRepository).toHaveBeenCalledWith("acme", "acme/web", [
-      "projects",
-    ]);
-    expect(mockLink).toHaveBeenCalledWith("acme", "web", "77");
+    expect(mockFindSentryRepository).toHaveBeenCalledWith(
+      "acme",
+      "acme/web",
+      ["projects"],
+      expect.any(AbortSignal),
+    );
+    expect(mockLink).toHaveBeenCalledWith(
+      "acme",
+      "web",
+      "77",
+      expect.any(AbortSignal),
+    );
   });
 
   test("clears the cached repository lookup after linking", async () => {
@@ -124,6 +133,24 @@ describe("saveRepositoryLinks", () => {
     mockLink.mockRejectedValueOnce(new RateLimitError("/repo/"));
 
     await saveRepositoryLinks("/repo", [WEB]);
+    await saveRepositoryLinks("/repo", [WEB]);
+
+    expect(mockLink).toHaveBeenCalledTimes(2);
+  });
+
+  test("aborts when the command finishes, and tries again on the next run", async () => {
+    mockFindSentryRepository.mockResolvedValue(repoWithProjects([]));
+    mockLink.mockImplementationOnce(
+      (_org: string, _project: string, _repo: string, signal: AbortSignal) =>
+        new Promise((_resolve, reject) => {
+          signal.addEventListener("abort", () => reject(new Error("aborted")));
+        }),
+    );
+
+    const pending = saveRepositoryLinks("/repo", [WEB]);
+    await vi.waitFor(() => expect(mockLink).toHaveBeenCalledTimes(1));
+    abortBackgroundRequests();
+    await pending;
     await saveRepositoryLinks("/repo", [WEB]);
 
     expect(mockLink).toHaveBeenCalledTimes(2);

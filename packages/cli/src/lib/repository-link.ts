@@ -8,9 +8,11 @@
  * and other Sentry features use the link. Guesses, such as a project found
  * from the directory name, are never saved.
  *
- * Callers don't await it, so it runs alongside the command. Each project and
- * repository pair is checked at most once a week, and every failure is
- * skipped quietly, so a command never fails or waits because of it.
+ * Callers don't await it, so it runs alongside the command, and its
+ * requests are aborted when the command finishes (see
+ * `background-requests.ts`), so the process never stays up for it. Each
+ * project and repository pair is checked at most once a week, and every
+ * failure or abort is skipped quietly and tried again on a later run.
  *
  * @module
  */
@@ -19,6 +21,7 @@ import {
   findSentryRepository,
   linkProjectToRepository,
 } from "./api/repositories.js";
+import { getBackgroundSignal } from "./background-requests.js";
 import { getDatabase } from "./db/index.js";
 import { ApiError } from "./errors.js";
 import { clearRepoProjectCache } from "./db/repo-project-cache.js";
@@ -83,9 +86,10 @@ export async function saveRepositoryLinks(
         REPOSITORY_LINK_RECHECK_MS,
     );
 
+    const signal = getBackgroundSignal();
     await Promise.all(
       due.map(async (p) => {
-        if (await saveRepositoryLink(repo.name, p)) {
+        if (await saveRepositoryLink(repo.name, p, signal)) {
           setMetadata(db, { [keyOf(p)]: String(Date.now()) }, "cache_metadata");
         }
       }),
@@ -107,9 +111,15 @@ export async function saveRepositoryLinks(
 async function saveRepositoryLink(
   repoName: string,
   p: DsnProject,
+  signal: AbortSignal,
 ): Promise<boolean> {
   try {
-    const { match } = await findSentryRepository(p.org, repoName, ["projects"]);
+    const { match } = await findSentryRepository(
+      p.org,
+      repoName,
+      ["projects"],
+      signal,
+    );
     if (!match) {
       return true;
     }
@@ -121,7 +131,7 @@ async function saveRepositoryLink(
     if (isLinked) {
       return true;
     }
-    await linkProjectToRepository(p.org, p.project, match.id);
+    await linkProjectToRepository(p.org, p.project, match.id, signal);
     clearRepoProjectCache();
     log.debug(`Linked '${p.org}/${p.project}' to repository "${repoName}"`);
     return true;
