@@ -202,7 +202,12 @@ const TRACE_ITEM_ATTRIBUTES_WITH_CONTEXT_BY_DATASET: Record<
     name: string;
     attributeType: string;
     attributeSource: { source_type: string };
-    context?: { isDeprecated?: boolean; replacementAttribute?: string };
+    context?: {
+      brief?: string;
+      examples?: string[];
+      isDeprecated?: boolean;
+      replacementAttribute?: string;
+    };
   }[]
 > = {
   spans: [
@@ -267,6 +272,14 @@ type ClientKeyUpdateBody = {
     hasFeedback?: boolean;
     hasLogsAndMetrics?: boolean;
   };
+};
+
+type AttributeContextUpdateBody = {
+  datasets: (keyof typeof TRACE_ITEM_ATTRIBUTES_WITH_CONTEXT_BY_DATASET)[];
+  attributeType: string;
+  brief?: string;
+  additionalContext?: string | null;
+  examples?: string[];
 };
 
 function buildMockIgnoredStatusDetails(
@@ -1442,6 +1455,89 @@ export const restHandlers: HttpHandler[] = buildHandlers([
           ],
         }),
       });
+    },
+  },
+  {
+    // Saves context only for user-defined attributes the dataset has seen,
+    // and saves none if any dataset is rejected. A user-defined attribute's
+    // fixture context stands in for its stored context.
+    method: "put",
+    path: "/api/0/organizations/sentry-mcp-evals/trace-items/attributes/:key/context/",
+    fetch: async ({ request, params }) => {
+      const key = String(params["key"]);
+      const project = new URL(request.url).searchParams.get("project");
+      const body = (await request.json()) as AttributeContextUpdateBody;
+      const datasets = [...new Set(body.datasets)];
+
+      const attributes = [];
+      for (const dataset of datasets) {
+        const named = TRACE_ITEM_ATTRIBUTES_WITH_CONTEXT_BY_DATASET[
+          dataset
+        ].filter(
+          (attribute) => attribute.key === key || attribute.name === key,
+        );
+        if (
+          named.some(
+            ({ attributeSource }) => attributeSource.source_type !== "user",
+          )
+        ) {
+          return HttpResponse.json(
+            {
+              detail: `\`${key}\` is a reserved sentry attribute in ${dataset}, therefore its context cannot be changed.`,
+            },
+            { status: 400 },
+          );
+        }
+        const attribute = named.find(
+          ({ attributeType }) => attributeType === body.attributeType,
+        );
+        if (!attribute) {
+          return HttpResponse.json(
+            { detail: `Attribute \`${key}\` was not found in ${dataset}.` },
+            { status: 400 },
+          );
+        }
+        attributes.push({
+          dataset,
+          stored: attribute.context?.brief ? attribute.context : null,
+        });
+      }
+
+      const created = attributes.filter(({ stored }) => !stored);
+      const [firstCreated] = created.map(({ dataset }) => dataset).sort();
+      if (firstCreated && body.brief === undefined) {
+        return HttpResponse.json(
+          {
+            brief: [
+              `A brief is required to create context for ${firstCreated}.`,
+            ],
+          },
+          { status: 400 },
+        );
+      }
+
+      return HttpResponse.json(
+        {
+          contexts: attributes.map(({ dataset, stored }, index) => ({
+            id: String(index + 1),
+            attributeKey: key,
+            dataset,
+            attributeType: body.attributeType,
+            project: project === "-1" ? null : "4509109104082945",
+            brief: body.brief ?? stored?.brief ?? null,
+            additionalContext:
+              body.additionalContext === undefined
+                ? null
+                : body.additionalContext || null,
+            examples: body.examples ?? stored?.examples ?? [],
+            dateCreated: stored
+              ? "2025-07-01T12:00:00+00:00"
+              : "2025-07-15T09:30:00.000001+00:00",
+            dateUpdated: "2025-07-15T09:30:00.000004+00:00",
+          })),
+        },
+        { status: created.length > 0 ? 201 : 200 },
+      );
     },
   },
   {
