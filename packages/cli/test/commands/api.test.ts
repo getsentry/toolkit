@@ -1435,12 +1435,36 @@ describe("buildBodyFromInput", () => {
     ).rejects.toBeInstanceOf(ValidationError);
   });
 
-  test("suggests --data when the value is inline JSON", async () => {
+  test("sends inline JSON as the body with a warning", async () => {
+    const mockStdin = createMockStdin("");
+    let stderrOutput = "";
+    const originalWrite = process.stderr.write;
+    process.stderr.write = (chunk: string | Uint8Array) => {
+      stderrOutput +=
+        typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk);
+      return true;
+    };
+    try {
+      const result = await buildBodyFromInput(
+        '{"status":"ignored","substatus":"archived_forever"}',
+        mockStdin,
+      );
+      expect(result).toEqual({
+        status: "ignored",
+        substatus: "archived_forever",
+      });
+    } finally {
+      process.stderr.write = originalWrite;
+    }
+    expect(stderrOutput).toContain("Use --data/-d for inline JSON");
+  });
+
+  test("suggests --data when the value is invalid inline JSON", async () => {
     const mockStdin = createMockStdin("");
 
-    await expect(
-      buildBodyFromInput('{"status":"ignored"}', mockStdin),
-    ).rejects.toThrow("Use --data/-d to send inline JSON");
+    await expect(buildBodyFromInput('{"status":', mockStdin)).rejects.toThrow(
+      "Use --data/-d to send inline JSON",
+    );
   });
 
   test("does not suggest --data for a missing file path", async () => {
