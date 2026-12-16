@@ -87,7 +87,7 @@ describeEval("search-attributes-list", {
       expected: {
         resultType: "list",
         best: null,
-        allAttributeKeys: (keys: string[]) => keys.length === 38,
+        allAttributeKeys: (keys: string[]) => keys.length === 41,
       },
     },
     {
@@ -95,7 +95,7 @@ describeEval("search-attributes-list", {
       expected: {
         resultType: "list",
         best: null,
-        allAttributeKeys: (keys: string[]) => keys.length === 20,
+        allAttributeKeys: (keys: string[]) => keys.length === 21,
       },
     },
     {
