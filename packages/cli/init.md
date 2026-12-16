@@ -176,7 +176,28 @@ add.
 
 ## 6. Install and configure the SDKs
 
-For each SDK and integration from step 3, read its docs page and follow it:
+For an app whose framework `sentry wizard` covers, run the wizard instead of
+editing its files yourself. It is tested against each framework, and it also
+sets up source map or debug symbol uploads. It covers Next.js, Nuxt, Remix,
+React Router, SvelteKit, Angular, Cloudflare, React Native, Flutter, iOS, and
+Android. Read its questions with `sentry schema wizard answers`, and answer
+them in a JSON file: the features from step 5 (`tracing`, `logs`, `replay`,
+...), and the rest the way the user would. Then run it in the app's
+directory, with the project from step 4, and close its input so it never
+waits on a prompt:
+
+```bash
+cd apps/web
+sentry wizard my-org/my-project nextjs --answers answers.json < /dev/null
+```
+
+If it stops on a question you didn't answer, it prints the question's id. Add
+the answer and run it again. When it's done, read back every file it changed,
+and apply the rules below that it doesn't, such as the production sample
+rate and data collection.
+
+For every other app, and for each integration from step 3, read the docs page
+and follow it:
 
 ```bash
 sentry docs "How do I set up Sentry in <framework> on <runtime>?"
@@ -209,7 +230,7 @@ sentry docs "How do I add the <library> integration in <framework>?"
   code runs, such as the framework's environment, and tell the user which
   rates you chose.
 - Match the project's code style, and don't change code unrelated to Sentry.
-- Don't run `npx @sentry/wizard`; it is interactive and expects a human.
+- Run the wizard as `sentry wizard`, not `npx @sentry/wizard`.
 
 A few setups need more than an init call. The docs cover them; check that
 you didn't skip them:
