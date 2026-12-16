@@ -7,6 +7,7 @@
  * on `uploadDebugFiles`.
  */
 
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
@@ -239,6 +240,15 @@ async function runUpload(
 
   await run(app, ["debug-files", "upload", ...args], mockContext);
   return { output, error, exitCode: mockContext.process.exitCode };
+}
+
+/** Read an uploaded file's bytes, from memory or from disk. */
+function readDifContentOf(
+  dif: debugFilesApi.DebugFileUpload | undefined,
+): Promise<Buffer<ArrayBuffer>> {
+  return dif
+    ? debugFilesApi.readDifContent(dif.content)
+    : Promise.resolve(Buffer.alloc(0));
 }
 
 /** Capture what the logger writes to `process.stderr` until mocks reset. */
@@ -719,7 +729,12 @@ describe("sentry debug-files upload", () => {
     expect(callArgs?.project).toBe("test-project");
     expect(callArgs?.difs).toHaveLength(1);
     expect(callArgs?.difs[0]?.debugId).toBe(KNOWN_DEBUG_ID);
-    expect(callArgs?.difs[0]?.content).toBeInstanceOf(Buffer);
+    // The scan leaves a whole file on disk; the upload reads it back.
+    expect(callArgs?.difs[0]?.content).toEqual({
+      path: join(tempDir, "example.sym"),
+      size: BREAKPAD_FIXTURE.length,
+      sha1: createHash("sha1").update(BREAKPAD_FIXTURE).digest("hex"),
+    });
     // The server options fetched for the scan gate are threaded through so
     // uploadDebugFiles does not re-fetch them.
     expect(callArgs?.serverOptions).toBeDefined();
@@ -759,7 +774,7 @@ describe("sentry debug-files upload", () => {
     expect(difs).toHaveLength(1);
     expect(difs?.[0]?.debugId).toBe(debugId);
     expect(
-      difLib.parseDebugFile(difs?.[0]?.content ?? Buffer.alloc(0)),
+      difLib.parseDebugFile(await readDifContentOf(difs?.[0])),
     ).toMatchObject({
       fileFormat: "sourcebundle",
       objects: [{ debugId, hasSources: true }],
@@ -1360,7 +1375,8 @@ describe("sentry debug-files upload", () => {
     ]);
     // Sentry's assemble step accepts one object per file.
     for (const dif of difs) {
-      const { objects } = difLib.parseDebugFile(new Uint8Array(dif.content));
+      // oxlint-disable-next-line no-await-in-loop -- reads each slice in turn
+      const { objects } = difLib.parseDebugFile(await readDifContentOf(dif));
       expect(objects.map((o) => o.debugId)).toEqual([dif.debugId]);
     }
   });
@@ -1376,9 +1392,7 @@ describe("sentry debug-files upload", () => {
     await runUpload(["--id", WATCH_ARM64_32_DEBUG_ID, tempDir]);
     const difs = spy.mock.calls[0]?.[0]?.difs ?? [];
     expect(difs).toHaveLength(1);
-    const { objects } = difLib.parseDebugFile(
-      new Uint8Array(difs[0]?.content ?? []),
-    );
+    const { objects } = difLib.parseDebugFile(await readDifContentOf(difs[0]));
     expect(objects.map((o) => o.debugId)).toEqual([WATCH_ARM64_32_DEBUG_ID]);
   });
 
@@ -1500,7 +1514,9 @@ describe("sentry debug-files upload", () => {
     const difs = spy.mock.calls[0]?.[0]?.difs ?? [];
     const map = difs.find((d) => d.name === "app.wasm.map");
     expect(map?.debugId).toBe(WASM_DEBUG_ID);
-    expect(map?.content.toString("utf8")).toBe(WASM_SOURCE_MAP);
+    expect((await readDifContentOf(map)).toString("utf8")).toBe(
+      WASM_SOURCE_MAP,
+    );
   });
 
   test("uploads the source map with its module to an <org>/<project> target", async () => {
