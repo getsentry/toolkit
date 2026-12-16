@@ -169,8 +169,10 @@ describe("Local daemon ownership", () => {
     expect(results.filter((result) => "release" in result)).toHaveLength(1);
     expect(results.filter((result) => "error" in result)).toHaveLength(1);
     expect(await fs.readFile(owner, "utf8")).toBe(String(process.pid));
-    for (const result of results)
-      if ("release" in result) await result.release();
+    const [release] = results.flatMap((result) =>
+      "release" in result ? [result.release] : [],
+    );
+    await release?.();
   });
 
   test("preserves ownership when a short arbitration guard was interrupted", async () => {

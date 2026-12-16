@@ -17,6 +17,7 @@ describeEval("create-dashboard", {
               organizationSlug: FIXTURES.organizationSlug,
               regionUrl: "https://us.sentry.io",
               title: "Checkout Health",
+              intent: "permanent",
               widgets: [
                 {
                   title: "Errors",
