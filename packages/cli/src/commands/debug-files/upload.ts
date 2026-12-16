@@ -41,6 +41,7 @@ import {
   uploadDebugFiles,
 } from "../../lib/api/debug-files.js";
 import { buildCommand } from "../../lib/command.js";
+import { reportCliError } from "../../lib/error-reporting.js";
 import {
   createIl2cppLineMapping,
   createSourceBundle,
@@ -257,8 +258,9 @@ function readSourceFile(sourcePath: string): Uint8Array | null {
  * append it as a separate `il2cpp` DIF carrying the file's debug id.
  *
  * The generated C++ source files the object references are read from disk;
- * files not present locally are skipped. Failures (or a file with no IL2CPP
- * data) are swallowed (logged at debug level) so they never abort the upload.
+ * files not present locally are skipped. A failure is warned about (see
+ * {@link warnSkippedCompanion}) and never aborts the upload; a file with no
+ * IL2CPP data is skipped silently.
  */
 function appendIl2cppMapping(difs: DebugFileUpload[], file: PreparedDif): void {
   let result: ReturnType<typeof createIl2cppLineMapping>;
@@ -269,7 +271,7 @@ function appendIl2cppMapping(difs: DebugFileUpload[], file: PreparedDif): void {
       file.debugId,
     );
   } catch (err) {
-    log.debug(`Could not compute IL2CPP line mapping for ${file.path}`, err);
+    warnSkippedCompanion("IL2CPP line mapping", "il2cpp-mapping", file, err);
     return;
   }
   if (!result) {
@@ -282,6 +284,27 @@ function appendIl2cppMapping(difs: DebugFileUpload[], file: PreparedDif): void {
     debugId: result.debugId,
     content: Buffer.from(result.mapping),
   });
+}
+
+/**
+ * Warn that a file's source bundle or IL2CPP line mapping was not built, so
+ * the file uploads without it.
+ *
+ * A `WebAssembly.RuntimeError` is a trap in the DIF parser, such as its 4 GiB
+ * WASM heap running out on a very large file. That is our bug, not a bad
+ * input, so it is also reported to Sentry.
+ */
+function warnSkippedCompanion(
+  what: string,
+  step: string,
+  file: PreparedDif,
+  err: unknown,
+): void {
+  log.warn(`Could not build the ${what} for ${file.path}, skipping it`, err);
+  // Matched by name: @types/node 22 does not declare `WebAssembly`.
+  if (err instanceof Error && err.name === "RuntimeError") {
+    reportCliError(err, { tags: { "dif.step": step } });
+  }
 }
 
 /**
@@ -381,7 +404,7 @@ async function buildDifList(
         { collectIl2cppSources: il2cppMapping },
       );
     } catch (err) {
-      log.debug(`Could not build source bundle for ${file.path}`, err);
+      warnSkippedCompanion("source bundle", "source-bundle", file, err);
       continue;
     }
 

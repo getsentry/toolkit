@@ -22,7 +22,10 @@ import * as apiClient from "../../../src/lib/api-client.js";
 import * as chunkUpload from "../../../src/lib/api/chunk-upload.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as debugFilesApi from "../../../src/lib/api/debug-files.js";
-import { parseDebugFile } from "../../../src/lib/dif/index.js";
+// oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
+import * as difLib from "../../../src/lib/dif/index.js";
+// oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
+import * as errorReporting from "../../../src/lib/error-reporting.js";
 import { buildJvmBundle } from "../../../src/lib/jvm-bundle.js";
 import {
   WATCH_ARM64_32_DEBUG_ID,
@@ -378,6 +381,54 @@ describe("sentry debug-files upload", () => {
     expect(parsed.files.length).toBeGreaterThanOrEqual(1);
   });
 
+  test("a source bundle that fails to build is warned about, not reported", async () => {
+    await writeBreakpad();
+    vi.spyOn(difLib, "createSourceBundle").mockImplementation(() => {
+      throw new Error("malformed object");
+    });
+    const report = vi.spyOn(errorReporting, "reportCliError");
+    const stderr = captureProcessStderr();
+    const { output, exitCode } = await runUpload([
+      tempDir,
+      "--no-upload",
+      "--include-sources",
+      "--json",
+    ]);
+    expect(exitCode).toBe(0);
+    expect(JSON.parse(output).files).toHaveLength(1);
+    expect(stderr()).toContain(
+      `Could not build the source bundle for ${join(tempDir, "example.sym")}, skipping it`,
+    );
+    expect(report).not.toHaveBeenCalled();
+  });
+
+  test("a DIF parser trap while building a source bundle is warned about and reported", async () => {
+    await writeBreakpad();
+    // What a WASM trap throws: a `WebAssembly.RuntimeError`, which
+    // @types/node 22 does not declare.
+    const trap = Object.assign(new Error("unreachable"), {
+      name: "RuntimeError",
+    });
+    vi.spyOn(difLib, "createSourceBundle").mockImplementation(() => {
+      throw trap;
+    });
+    const report = vi
+      .spyOn(errorReporting, "reportCliError")
+      .mockImplementation(() => undefined);
+    const stderr = captureProcessStderr();
+    const { exitCode } = await runUpload([
+      tempDir,
+      "--no-upload",
+      "--include-sources",
+      "--json",
+    ]);
+    expect(exitCode).toBe(0);
+    expect(stderr()).toContain("Could not build the source bundle for");
+    expect(report).toHaveBeenCalledWith(trap, {
+      tags: { "dif.step": "source-bundle" },
+    });
+  });
+
   test("--type elf excludes a breakpad file", async () => {
     await writeBreakpad();
     const { output } = await runUpload([
@@ -707,12 +758,12 @@ describe("sentry debug-files upload", () => {
     const difs = spy.mock.calls[0]?.[0].difs;
     expect(difs).toHaveLength(1);
     expect(difs?.[0]?.debugId).toBe(debugId);
-    expect(parseDebugFile(difs?.[0]?.content ?? Buffer.alloc(0))).toMatchObject(
-      {
-        fileFormat: "sourcebundle",
-        objects: [{ debugId, hasSources: true }],
-      },
-    );
+    expect(
+      difLib.parseDebugFile(difs?.[0]?.content ?? Buffer.alloc(0)),
+    ).toMatchObject({
+      fileFormat: "sourcebundle",
+      objects: [{ debugId, hasSources: true }],
+    });
     expect(exitCode).toBe(0);
   });
 
@@ -1309,7 +1360,7 @@ describe("sentry debug-files upload", () => {
     ]);
     // Sentry's assemble step accepts one object per file.
     for (const dif of difs) {
-      const { objects } = parseDebugFile(new Uint8Array(dif.content));
+      const { objects } = difLib.parseDebugFile(new Uint8Array(dif.content));
       expect(objects.map((o) => o.debugId)).toEqual([dif.debugId]);
     }
   });
@@ -1325,7 +1376,9 @@ describe("sentry debug-files upload", () => {
     await runUpload(["--id", WATCH_ARM64_32_DEBUG_ID, tempDir]);
     const difs = spy.mock.calls[0]?.[0]?.difs ?? [];
     expect(difs).toHaveLength(1);
-    const { objects } = parseDebugFile(new Uint8Array(difs[0]?.content ?? []));
+    const { objects } = difLib.parseDebugFile(
+      new Uint8Array(difs[0]?.content ?? []),
+    );
     expect(objects.map((o) => o.debugId)).toEqual([WATCH_ARM64_32_DEBUG_ID]);
   });
 
