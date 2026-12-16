@@ -38,9 +38,11 @@ import {
   type DebugFileUpload,
   type DebugFileUploadResult,
   type DebugFilesUploadProgress,
+  readDifContent,
   uploadDebugFiles,
 } from "../../lib/api/debug-files.js";
 import { buildCommand } from "../../lib/command.js";
+import { reportCliError } from "../../lib/error-reporting.js";
 import {
   createIl2cppLineMapping,
   createSourceBundle,
@@ -235,7 +237,9 @@ async function withTargetSlugs(
 
 /** Build a stable dedupe key from a file's debug id and content hash. */
 function difKey(dif: DebugFileUpload): string {
-  const hash = createHash("sha1").update(dif.content).digest("hex");
+  const hash = Buffer.isBuffer(dif.content)
+    ? createHash("sha1").update(dif.content).digest("hex")
+    : dif.content.sha1;
   return `${dif.debugId ?? ""}:${hash}`;
 }
 
@@ -257,19 +261,20 @@ function readSourceFile(sourcePath: string): Uint8Array | null {
  * append it as a separate `il2cpp` DIF carrying the file's debug id.
  *
  * The generated C++ source files the object references are read from disk;
- * files not present locally are skipped. Failures (or a file with no IL2CPP
- * data) are swallowed (logged at debug level) so they never abort the upload.
+ * files not present locally are skipped. A failure is warned about (see
+ * {@link warnSkippedCompanion}) and never aborts the upload; a file with no
+ * IL2CPP data is skipped silently.
  */
-function appendIl2cppMapping(difs: DebugFileUpload[], file: PreparedDif): void {
+function appendIl2cppMapping(
+  difs: DebugFileUpload[],
+  file: PreparedDif,
+  data: Uint8Array,
+): void {
   let result: ReturnType<typeof createIl2cppLineMapping>;
   try {
-    result = createIl2cppLineMapping(
-      new Uint8Array(file.content),
-      readSourceFile,
-      file.debugId,
-    );
+    result = createIl2cppLineMapping(data, readSourceFile, file.debugId);
   } catch (err) {
-    log.debug(`Could not compute IL2CPP line mapping for ${file.path}`, err);
+    warnSkippedCompanion("IL2CPP line mapping", "il2cpp-mapping", file, err);
     return;
   }
   if (!result) {
@@ -282,6 +287,27 @@ function appendIl2cppMapping(difs: DebugFileUpload[], file: PreparedDif): void {
     debugId: result.debugId,
     content: Buffer.from(result.mapping),
   });
+}
+
+/**
+ * Warn that a file's source bundle or IL2CPP line mapping was not built, so
+ * the file uploads without it.
+ *
+ * A `WebAssembly.RuntimeError` is a trap in the DIF parser, such as its 4 GiB
+ * WASM heap running out on a very large file. That is our bug, not a bad
+ * input, so it is also reported to Sentry.
+ */
+function warnSkippedCompanion(
+  what: string,
+  step: string,
+  file: PreparedDif,
+  err: unknown,
+): void {
+  log.warn(`Could not build the ${what} for ${file.path}, skipping it`, err);
+  // Matched by name: @types/node 22 does not declare `WebAssembly`.
+  if (err instanceof Error && err.name === "RuntimeError") {
+    reportCliError(err, { tags: { "dif.step": step } });
+  }
 }
 
 /**
@@ -364,8 +390,26 @@ async function buildDifList(
       difs.push(wasmSourceMap);
     }
 
+    if (!(il2cppMapping || includeSources)) {
+      continue;
+    }
+
+    // The scan left whole files on disk; read this one back, so only one
+    // file's bytes are in memory at a time.
+    let data: Buffer<ArrayBuffer>;
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- one file's bytes in memory at a time
+      data = await readDifContent(file.content);
+    } catch (err) {
+      log.warn(
+        `Could not read ${file.path} again, skipping its source bundle and IL2CPP line mapping`,
+        err,
+      );
+      continue;
+    }
+
     if (il2cppMapping) {
-      appendIl2cppMapping(difs, file);
+      appendIl2cppMapping(difs, file, data);
     }
 
     if (!includeSources) {
@@ -374,14 +418,11 @@ async function buildDifList(
 
     let result: ReturnType<typeof createSourceBundle>;
     try {
-      result = createSourceBundle(
-        new Uint8Array(file.content),
-        basename(file.path),
-        readSourceFile,
-        { collectIl2cppSources: il2cppMapping },
-      );
+      result = createSourceBundle(data, basename(file.path), readSourceFile, {
+        collectIl2cppSources: il2cppMapping,
+      });
     } catch (err) {
-      log.debug(`Could not build source bundle for ${file.path}`, err);
+      warnSkippedCompanion("source bundle", "source-bundle", file, err);
       continue;
     }
 

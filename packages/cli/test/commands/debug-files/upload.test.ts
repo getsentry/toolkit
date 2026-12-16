@@ -7,6 +7,7 @@
  * on `uploadDebugFiles`.
  */
 
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
@@ -22,7 +23,10 @@ import * as apiClient from "../../../src/lib/api-client.js";
 import * as chunkUpload from "../../../src/lib/api/chunk-upload.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as debugFilesApi from "../../../src/lib/api/debug-files.js";
-import { parseDebugFile } from "../../../src/lib/dif/index.js";
+// oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
+import * as difLib from "../../../src/lib/dif/index.js";
+// oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
+import * as errorReporting from "../../../src/lib/error-reporting.js";
 import { buildJvmBundle } from "../../../src/lib/jvm-bundle.js";
 import {
   WATCH_ARM64_32_DEBUG_ID,
@@ -238,6 +242,15 @@ async function runUpload(
   return { output, error, exitCode: mockContext.process.exitCode };
 }
 
+/** Read an uploaded file's bytes, from memory or from disk. */
+function readDifContentOf(
+  dif: debugFilesApi.DebugFileUpload | undefined,
+): Promise<Buffer<ArrayBuffer>> {
+  return dif
+    ? debugFilesApi.readDifContent(dif.content)
+    : Promise.resolve(Buffer.alloc(0));
+}
+
 /** Capture what the logger writes to `process.stderr` until mocks reset. */
 function captureProcessStderr(): () => string {
   let captured = "";
@@ -376,6 +389,54 @@ describe("sentry debug-files upload", () => {
     // The main DIF is always present; the bundle is only added when
     // createSourceBundle returns one or more files.
     expect(parsed.files.length).toBeGreaterThanOrEqual(1);
+  });
+
+  test("a source bundle that fails to build is warned about, not reported", async () => {
+    await writeBreakpad();
+    vi.spyOn(difLib, "createSourceBundle").mockImplementation(() => {
+      throw new Error("malformed object");
+    });
+    const report = vi.spyOn(errorReporting, "reportCliError");
+    const stderr = captureProcessStderr();
+    const { output, exitCode } = await runUpload([
+      tempDir,
+      "--no-upload",
+      "--include-sources",
+      "--json",
+    ]);
+    expect(exitCode).toBe(0);
+    expect(JSON.parse(output).files).toHaveLength(1);
+    expect(stderr()).toContain(
+      `Could not build the source bundle for ${join(tempDir, "example.sym")}, skipping it`,
+    );
+    expect(report).not.toHaveBeenCalled();
+  });
+
+  test("a DIF parser trap while building a source bundle is warned about and reported", async () => {
+    await writeBreakpad();
+    // What a WASM trap throws: a `WebAssembly.RuntimeError`, which
+    // @types/node 22 does not declare.
+    const trap = Object.assign(new Error("unreachable"), {
+      name: "RuntimeError",
+    });
+    vi.spyOn(difLib, "createSourceBundle").mockImplementation(() => {
+      throw trap;
+    });
+    const report = vi
+      .spyOn(errorReporting, "reportCliError")
+      .mockImplementation(() => undefined);
+    const stderr = captureProcessStderr();
+    const { exitCode } = await runUpload([
+      tempDir,
+      "--no-upload",
+      "--include-sources",
+      "--json",
+    ]);
+    expect(exitCode).toBe(0);
+    expect(stderr()).toContain("Could not build the source bundle for");
+    expect(report).toHaveBeenCalledWith(trap, {
+      tags: { "dif.step": "source-bundle" },
+    });
   });
 
   test("--type elf excludes a breakpad file", async () => {
@@ -668,7 +729,12 @@ describe("sentry debug-files upload", () => {
     expect(callArgs?.project).toBe("test-project");
     expect(callArgs?.difs).toHaveLength(1);
     expect(callArgs?.difs[0]?.debugId).toBe(KNOWN_DEBUG_ID);
-    expect(callArgs?.difs[0]?.content).toBeInstanceOf(Buffer);
+    // The scan leaves a whole file on disk; the upload reads it back.
+    expect(callArgs?.difs[0]?.content).toEqual({
+      path: join(tempDir, "example.sym"),
+      size: BREAKPAD_FIXTURE.length,
+      sha1: createHash("sha1").update(BREAKPAD_FIXTURE).digest("hex"),
+    });
     // The server options fetched for the scan gate are threaded through so
     // uploadDebugFiles does not re-fetch them.
     expect(callArgs?.serverOptions).toBeDefined();
@@ -707,12 +773,12 @@ describe("sentry debug-files upload", () => {
     const difs = spy.mock.calls[0]?.[0].difs;
     expect(difs).toHaveLength(1);
     expect(difs?.[0]?.debugId).toBe(debugId);
-    expect(parseDebugFile(difs?.[0]?.content ?? Buffer.alloc(0))).toMatchObject(
-      {
-        fileFormat: "sourcebundle",
-        objects: [{ debugId, hasSources: true }],
-      },
-    );
+    expect(
+      difLib.parseDebugFile(await readDifContentOf(difs?.[0])),
+    ).toMatchObject({
+      fileFormat: "sourcebundle",
+      objects: [{ debugId, hasSources: true }],
+    });
     expect(exitCode).toBe(0);
   });
 
@@ -1309,7 +1375,8 @@ describe("sentry debug-files upload", () => {
     ]);
     // Sentry's assemble step accepts one object per file.
     for (const dif of difs) {
-      const { objects } = parseDebugFile(new Uint8Array(dif.content));
+      // oxlint-disable-next-line no-await-in-loop -- reads each slice in turn
+      const { objects } = difLib.parseDebugFile(await readDifContentOf(dif));
       expect(objects.map((o) => o.debugId)).toEqual([dif.debugId]);
     }
   });
@@ -1325,7 +1392,7 @@ describe("sentry debug-files upload", () => {
     await runUpload(["--id", WATCH_ARM64_32_DEBUG_ID, tempDir]);
     const difs = spy.mock.calls[0]?.[0]?.difs ?? [];
     expect(difs).toHaveLength(1);
-    const { objects } = parseDebugFile(new Uint8Array(difs[0]?.content ?? []));
+    const { objects } = difLib.parseDebugFile(await readDifContentOf(difs[0]));
     expect(objects.map((o) => o.debugId)).toEqual([WATCH_ARM64_32_DEBUG_ID]);
   });
 
@@ -1447,7 +1514,9 @@ describe("sentry debug-files upload", () => {
     const difs = spy.mock.calls[0]?.[0]?.difs ?? [];
     const map = difs.find((d) => d.name === "app.wasm.map");
     expect(map?.debugId).toBe(WASM_DEBUG_ID);
-    expect(map?.content.toString("utf8")).toBe(WASM_SOURCE_MAP);
+    expect((await readDifContentOf(map)).toString("utf8")).toBe(
+      WASM_SOURCE_MAP,
+    );
   });
 
   test("uploads the source map with its module to an <org>/<project> target", async () => {

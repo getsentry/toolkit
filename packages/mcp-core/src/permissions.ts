@@ -27,7 +27,9 @@ export type Scope =
   | "event:admin" // Delete issues (includes write and read)
   | "alerts:read" // Read alert rules
   | "alerts:write" // Create/update/delete alert rules (includes read)
-  | "project:releases"; // Access release endpoints
+  | "project:releases" // Access release endpoints
+  | "saved_query:read"
+  | "saved_query:write";
 
 /**
  * Scope hierarchy - higher scopes include lower ones
@@ -64,6 +66,8 @@ const SCOPE_HIERARCHY: Record<Scope, Set<Scope>> = {
 
   // Special scopes
   "project:releases": new Set(["project:releases"]),
+  "saved_query:read": new Set(["saved_query:read"]),
+  "saved_query:write": new Set(["saved_query:write"]),
 };
 
 /**
@@ -121,6 +125,8 @@ export const SCOPE_DESCRIPTIONS: Record<Scope, string> = {
   "alerts:read": "View alert rules",
   "alerts:write": "Create, modify, and delete alert rules",
   "project:releases": "Access release information",
+  "saved_query:read": "View saved queries",
+  "saved_query:write": "Create and update saved queries",
 };
 
 /**
