@@ -111,7 +111,7 @@
     "@sentry/node": "catalog:",
     "@sentry/search-syntax": "catalog:",
     "@sentry/sqlish": "^1.0.1",
-    "@sentry/symbolic": "14.0.0-alpha.5",
+    "@sentry/symbolic": "14.0.0-alpha.8",
     "@sentry/toolkit-core": "workspace:*",
     "@stricli/auto-complete": "^1.2.8",
     "@stricli/core": "1.2.8",
