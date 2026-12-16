@@ -5,7 +5,7 @@
     "description": "Read-only access to core Sentry data: issues, events, traces, replays, releases, saved Explore queries, cron monitors, uptime monitors, metric monitors, profiles, documentation, and project metadata",
     "defaultEnabled": true,
     "order": 1,
-    "toolCount": 53,
+    "toolCount": 54,
     "tools": [
       {
         "name": "find_alert_rules",
@@ -21,6 +21,11 @@
         "name": "find_dropped_events",
         "description": "Find events Sentry dropped before storing them (SDK sampling, filters, rate limits, quota, spike protection), as dropped and accepted volume over time by outcome and reason. Each drop is tagged intentional (sampling, filters) or unintentional (quota, abuse). Use it to explain flat, low, or missing data that searches, charts, and dashboards cannot show; no drops means the data is complete.",
         "requiredScopes": ["event:read"]
+      },
+      {
+        "name": "find_inbox_items",
+        "description": "List the user's Sentry inbox: issues and investigations where they or their team were assigned or mentioned, a Seer pull request is ready for review, or an investigation finished. Returns each item's title, issue short ID, latest activity, and read state. Start here when asked what needs attention or what to work on next in Sentry.",
+        "requiredScopes": ["inbox:read"]
       },
       {
         "name": "find_metric_monitors",
@@ -436,12 +441,17 @@
     "description": "Resolve, assign, and update issues",
     "defaultEnabled": false,
     "order": 4,
-    "toolCount": 29,
+    "toolCount": 30,
     "tools": [
       {
         "name": "add_issue_note",
         "description": "Add a comment (note) to a Sentry issue's activity feed, visible to the whole team. Use it to record findings or decisions; never post secrets or credentials.",
         "requiredScopes": ["event:write"]
+      },
+      {
+        "name": "find_inbox_items",
+        "description": "List the user's Sentry inbox: issues and investigations where they or their team were assigned or mentioned, a Seer pull request is ready for review, or an investigation finished. Returns each item's title, issue short ID, latest activity, and read state. Start here when asked what needs attention or what to work on next in Sentry.",
+        "requiredScopes": ["inbox:read"]
       },
       {
         "name": "find_organizations",

@@ -1,0 +1,123 @@
+[
+  {
+    "id": "101",
+    "subject": {
+      "id": "6507376925",
+      "type": "issue",
+      "title": "Error: Tool list_organizations is already registered",
+      "metadata": {
+        "shortId": "CLOUDFLARE-MCP-41",
+        "project": { "id": "4509062593708032", "slug": "cloudflare-mcp" }
+      }
+    },
+    "url": "https://sentry-mcp-evals.sentry.io/inbox/issue/6507376925/#activity-9001",
+    "subtitle": "Jane Developer mentioned you in a comment",
+    "eventTypes": ["issue.user_assigned", "issue.user_mentioned"],
+    "eventCount": 2,
+    "unreadEventCount": 1,
+    "latestEvent": {
+      "id": "5001",
+      "type": "issue.user_mentioned",
+      "actor": { "type": "user", "id": "42", "name": "Jane Developer", "avatar": null },
+      "data": { "commentId": "9001" },
+      "summary": "Jane Developer mentioned you in a comment",
+      "isUnread": true,
+      "dateAdded": "2025-04-15T09:30:00Z"
+    },
+    "isUnread": true,
+    "isArchived": false,
+    "lastActivityAt": "2025-04-15T09:30:00Z",
+    "lastReadAt": "2025-04-14T18:00:00Z"
+  },
+  {
+    "id": "102",
+    "subject": {
+      "id": "7890123456",
+      "type": "issue",
+      "title": "N+1 Query: SELECT * FROM users WHERE id = %s",
+      "metadata": {
+        "shortId": "PERF-N1-001",
+        "project": { "id": "4509062593708032", "slug": "cloudflare-mcp" }
+      }
+    },
+    "url": "https://sentry-mcp-evals.sentry.io/inbox/issue/7890123456/#activity-9002",
+    "subtitle": "Seer opened a pull request for you to review",
+    "eventTypes": ["issue.user_pr_ready_for_review"],
+    "eventCount": 1,
+    "unreadEventCount": 1,
+    "latestEvent": {
+      "id": "5002",
+      "type": "issue.user_pr_ready_for_review",
+      "actor": { "type": "system", "id": null, "name": "Sentry", "avatar": null },
+      "data": {
+        "activityId": "9002",
+        "prUrls": ["https://github.com/getsentry/sentry-mcp/pull/1234"],
+        "seerRunId": "77"
+      },
+      "summary": "Seer opened a pull request for you to review",
+      "isUnread": true,
+      "dateAdded": "2025-04-15T08:00:00Z"
+    },
+    "isUnread": true,
+    "isArchived": false,
+    "lastActivityAt": "2025-04-15T08:00:00Z",
+    "lastReadAt": null
+  },
+  {
+    "id": "103",
+    "subject": {
+      "id": "314",
+      "type": "notebook",
+      "title": "Checkout latency spike after the 4.2 deploy",
+      "metadata": {}
+    },
+    "url": "https://sentry-mcp-evals.sentry.io/inbox/notebook/314/",
+    "subtitle": "Seer finished the investigation",
+    "eventTypes": ["notebook.participant_added", "notebook.completed"],
+    "eventCount": 2,
+    "unreadEventCount": 0,
+    "latestEvent": {
+      "id": "5003",
+      "type": "notebook.completed",
+      "actor": { "type": "system", "id": null, "name": "Sentry", "avatar": null },
+      "data": { "seerRunId": "78", "generation": 1 },
+      "summary": "Seer finished the investigation",
+      "isUnread": false,
+      "dateAdded": "2025-04-14T16:00:00Z"
+    },
+    "isUnread": false,
+    "isArchived": false,
+    "lastActivityAt": "2025-04-14T16:00:00Z",
+    "lastReadAt": "2025-04-14T17:00:00Z"
+  },
+  {
+    "id": "104",
+    "subject": {
+      "id": "6507376931",
+      "type": "issue",
+      "title": "Error: Tool list_projects is already registered",
+      "metadata": {
+        "shortId": "CLOUDFLARE-MCP-42",
+        "project": { "id": "4509062593708032", "slug": "cloudflare-mcp" }
+      }
+    },
+    "url": "https://sentry-mcp-evals.sentry.io/inbox/issue/6507376931/",
+    "subtitle": "Jane Developer assigned this issue to you",
+    "eventTypes": ["issue.user_assigned"],
+    "eventCount": 1,
+    "unreadEventCount": 0,
+    "latestEvent": {
+      "id": "5004",
+      "type": "issue.user_assigned",
+      "actor": { "type": "user", "id": "42", "name": "Jane Developer", "avatar": null },
+      "data": { "activityId": "9004" },
+      "summary": "Jane Developer assigned this issue to you",
+      "isUnread": false,
+      "dateAdded": "2025-04-13T11:00:00Z"
+    },
+    "isUnread": false,
+    "isArchived": true,
+    "lastActivityAt": "2025-04-13T11:00:00Z",
+    "lastReadAt": "2025-04-13T12:00:00Z"
+  }
+]

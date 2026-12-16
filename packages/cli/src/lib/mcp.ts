@@ -451,6 +451,7 @@ export async function serveMcp(
     await serveMcpStdio(config, {
       accessToken: token,
       credentialRouter: router,
+      storedLogin: true,
       env,
     });
     return;
@@ -486,6 +487,7 @@ export async function serveMcp(
           });
           return refreshed.token;
         })),
+    storedLogin: router !== undefined,
     env,
   });
 }

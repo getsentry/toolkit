@@ -169,6 +169,8 @@ describe("serveMcp credential wiring", () => {
     // through the router.
     expect(options.credentialRouter).toBeDefined();
     expect(options.refreshAccessToken).toBeUndefined();
+    // Tools can name `auth refresh --scope` for a scope the login lacks.
+    expect(options.storedLogin).toBe(true);
   });
 
   test("serves SENTRY_AUTH_TOKEN over a stored login", async () => {
@@ -179,8 +181,10 @@ describe("serveMcp credential wiring", () => {
 
     const { options } = await start([]);
     expect(options.accessToken).toBe("env-token");
-    // The env token is the only credential: no routing to stored logins.
+    // The env token is the only credential: no routing to stored logins,
+    // and `auth refresh --scope` can't give it a scope.
     expect(options.credentialRouter).toBeUndefined();
+    expect(options.storedLogin).toBe(false);
     // Refreshes stay on the env token, and the process env is left alone.
     await expect(options.refreshAccessToken?.()).resolves.toBe("env-token");
     expect(process.env["SENTRY_FORCE_ENV_TOKEN"]).toBeUndefined();

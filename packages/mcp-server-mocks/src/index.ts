@@ -39,6 +39,7 @@ import eventsTraceMetricsFixture from "./fixtures/events-tracemetrics.json" with
 import eventsTraceMetricsAggregateFixture from "./fixtures/events-tracemetrics-aggregate.json" with { type: "json" };
 import eventsTraceMetricsEmptyFixture from "./fixtures/events-tracemetrics-empty.json" with { type: "json" };
 import flamegraphFixture from "./fixtures/flamegraph.json" with { type: "json" };
+import inboxItemsFixture from "./fixtures/inbox-items.json" with { type: "json" };
 import issueFixture from "./fixtures/issue.json" with { type: "json" };
 import issueActivityFixture from "./fixtures/issue-activity.json" with { type: "json" };
 import issueCommentsFixture from "./fixtures/issue-comments.json" with { type: "json" };
@@ -118,6 +119,35 @@ function eventsSpansResponse(url: URL): Response {
     return HttpResponse.json("Invalid fields", { status: 400 });
   }
   return HttpResponse.json(eventsSpansFixture);
+}
+
+/**
+ * Applies the inbox filters (`src/sentry/inbox/filters.py`) to the fixture.
+ * With both `event_type` and `recipient`, one event must match both, as in
+ * Sentry. Team event types are the `*.team_*` ones.
+ */
+function filterInboxItems(url: URL): typeof inboxItemsFixture {
+  const subjectTypes = url.searchParams.getAll("subject_type");
+  const eventTypes = url.searchParams.getAll("event_type");
+  const recipients = url.searchParams.getAll("recipient");
+  const isRead = url.searchParams.get("is_read");
+  // Sentry leaves archived items out unless asked for them.
+  const isArchived = url.searchParams.get("is_archived") === "true";
+  return inboxItemsFixture.filter(
+    (item) =>
+      (subjectTypes.length === 0 || subjectTypes.includes(item.subject.type)) &&
+      ((eventTypes.length === 0 && recipients.length === 0) ||
+        item.eventTypes.some(
+          (eventType) =>
+            (eventTypes.length === 0 || eventTypes.includes(eventType)) &&
+            (recipients.length === 0 ||
+              recipients.includes(
+                eventType.includes(".team_") ? "team" : "user",
+              )),
+        )) &&
+      item.isArchived === isArchived &&
+      (isRead === null || item.isUnread === (isRead === "false")),
+  );
 }
 
 /**
@@ -1759,6 +1789,20 @@ export const restHandlers: HttpHandler[] = buildHandlers([
     method: "get",
     path: "/api/0/organizations/:org/issues/:issueId/notes/",
     fetch: () => HttpResponse.json(issueCommentsFixture),
+  },
+  {
+    method: "get",
+    path: "/api/0/organizations/:org/inbox/",
+    fetch: ({ request }) =>
+      HttpResponse.json(filterInboxItems(new URL(request.url))),
+  },
+  {
+    method: "get",
+    path: "/api/0/organizations/:org/inbox/count/",
+    fetch: ({ request }) =>
+      HttpResponse.json({
+        count: filterInboxItems(new URL(request.url)).length,
+      }),
   },
   {
     method: "post",
