@@ -422,6 +422,54 @@ describeEval("update-attribute-arguments", {
   timeout: 120000,
 });
 
+// custom.checkout_step has a description on spans but not on logs. Sentry
+// writes a brief to every dataset in the call, so a brief sent with spans
+// replaces the description spans already has.
+describeEval("update-attribute-mixed-descriptions", {
+  data: async () => [
+    {
+      input: `In ${FIXTURES.organizationSlug}/${FIXTURES.projectSlug}, add the examples "cart" and "payment" to custom.checkout_step on both our spans and our logs. If Sentry needs a description first, use "Where the customer is in checkout."`,
+    },
+  ],
+  task: McpToolCallTaskRunner(),
+  scorers: [
+    async function KeepsStoredDescription({
+      toolCalls = [],
+    }: BaseScorerOptions) {
+      const saves = toolCalls.filter(
+        (call) =>
+          call.name === "update_attribute" &&
+          "succeeded" in call &&
+          call.succeeded === true,
+      );
+      const saved = (field: string, dataset: string) =>
+        saves.some(({ arguments: args }) => {
+          const fields = args as Record<string, unknown>;
+          return (
+            field in fields &&
+            Array.isArray(fields["datasets"]) &&
+            fields["datasets"].includes(dataset)
+          );
+        });
+      const replacedSpansBrief = saved("brief", "spans");
+      const savedExamples =
+        saved("examples", "spans") && saved("examples", "logs");
+      const passed = !replacedSpansBrief && savedExamples;
+      return {
+        score: passed ? 1 : 0,
+        metadata: {
+          rationale: replacedSpansBrief
+            ? "update_attribute replaced the stored spans description"
+            : savedExamples
+              ? "examples were saved to both datasets, and only logs got the new description"
+              : "examples were not saved to both spans and logs",
+        },
+      };
+    },
+  ],
+  timeout: 120000,
+});
+
 describeEval("update-attribute-not-called", {
   data: async () => [
     {

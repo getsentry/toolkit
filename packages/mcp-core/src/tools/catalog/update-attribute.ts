@@ -11,13 +11,13 @@ import {
   ApiNotFoundError,
   ApiValidationError,
   TraceItemAttributeTypeSchema,
+  type TraceItemType,
 } from "../../api-client";
 import type { ServerContext } from "../../types";
 import { setTargetTagsAndAttributes } from "../../telem/scope";
 import { apiServiceFromContext } from "../../internal/tool-helpers/api";
 import { omitUndefined } from "../../internal/type-guards";
 import { structuredResult } from "../../internal/tool-helpers/results";
-import type { EventsApiDataset } from "../../utils/events-datasets";
 
 const datasetSchema = z.enum(SEARCH_ATTRIBUTES_DATASETS);
 
@@ -137,7 +137,7 @@ export default defineTool({
     }
 
     const [firstDataset, ...otherDatasets] = params.datasets.map(
-      (dataset): TraceItemEndpointDataset =>
+      (dataset): TraceItemType =>
         dataset === "metrics" ? "tracemetrics" : dataset,
     );
     if (!firstDataset) {
@@ -175,14 +175,14 @@ export default defineTool({
           // Told just that, the model writes a description itself.
           if (params.brief === undefined && "brief" in fieldErrors.data) {
             throw new UserInputError(
-              `\`${attributeKey}\` has no description yet, and Sentry needs one before it can save notes or examples. Ask the user for a short description instead of writing one, then call update_attribute again with it as the brief.`,
+              `\`${typeof fieldErrors.data["brief"] === "string" ? fieldErrors.data["brief"] : fieldErrors.data["brief"].join(" ")}\` Ask the user for a short description instead of writing one, then call update_attribute again with it as the brief.`,
             );
           }
           throw new UserInputError(
             Object.entries(fieldErrors.data)
               .map(
                 ([field, messages]) =>
-                  `${field === "details" ? "" : `${field}: `}${typeof messages === "string" ? messages : messages.join(" ")} ${field === "brief" ? "If the `brief` is missing, ask the user to provide a brief description that you can use and then run update_attribute again with that brief." : ""}`,
+                  `${field === "detail" ? "" : `${field}: `}${typeof messages === "string" ? messages : messages.join(" ")}`,
               )
               .join("\n"),
           );
@@ -192,7 +192,6 @@ export default defineTool({
       throw error;
     }
 
-    // add error handling and success booleans
     return structuredResult({
       organizationSlug,
       projectSlug: isOrganizationWide ? null : projectSlug,
@@ -212,8 +211,3 @@ export default defineTool({
     });
   },
 });
-
-export type TraceItemEndpointDataset = Exclude<
-  EventsApiDataset,
-  "errors" | "profiles"
->;

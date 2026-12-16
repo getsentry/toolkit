@@ -20,8 +20,8 @@ import updateAttribute from "./update-attribute.js";
 const CONTEXT_URL =
   "https://sentry.io/api/0/organizations/sentry-mcp-evals/trace-items/attributes/custom.tier/context/";
 
-const BRIEF_MESSAGE =
-  "If the `brief` is missing, ask the user to provide a brief description that you can use and then run update_attribute again with that brief.";
+const ASK_FOR_BRIEF =
+  "Ask the user for a short description instead of writing one, then call update_attribute again with it as the brief.";
 
 type UpdateAttributeParams = Parameters<typeof updateAttribute.handler>[0];
 
@@ -359,18 +359,52 @@ describe("update_attribute", () => {
     ])("passes on Sentry's 400 message: %s", async (detail) => {
       mockSaveError(400, { detail });
 
-      await expectUserInputError(update(), `detail: ${detail} `);
+      await expectUserInputError(update(), detail);
     });
 
-    it("asks for a description when Sentry needs one to create context", async () => {
-      mockSaveError(400, {
-        brief: ["A brief is required to create context for spans."],
-      });
+    it.each([
+      ["a list", ["A brief is required to create context for spans."]],
+      ["a string", "A brief is required to create context for spans."],
+    ])(
+      "asks for a description when Sentry needs one to create context, given as %s",
+      async (_case, brief) => {
+        mockSaveError(400, { brief });
+
+        await expectUserInputError(
+          update({ brief: undefined, examples: ["free"] }),
+          `\`A brief is required to create context for spans.\` ${ASK_FOR_BRIEF}`,
+        );
+      },
+    );
+
+    it("keeps the dataset Sentry names when only one of several datasets needs a description", async () => {
+      mswServer.use(
+        http.put(CONTEXT_URL, async ({ request }) => {
+          requests.push({
+            url: new URL(request.url),
+            body: await request.json(),
+          });
+          return HttpResponse.json(
+            { brief: ["A brief is required to create context for logs."] },
+            { status: 400 },
+          );
+        }),
+      );
 
       await expectUserInputError(
-        update({ brief: undefined, examples: ["free"] }),
-        "`custom.tier` has no description yet, and Sentry needs one before it can save notes or examples. Ask the user for a short description instead of writing one, then call update_attribute again with it as the brief.",
+        update({
+          brief: undefined,
+          datasets: ["spans", "logs"],
+          examples: ["free"],
+        }),
+        `\`A brief is required to create context for logs.\` ${ASK_FOR_BRIEF}`,
       );
+      expect(requests).toHaveLength(1);
+      expect(requests[0]?.body).toEqual({
+        datasets: ["spans", "logs"],
+        attributeType: "string",
+        examples: ["free"],
+      });
     });
 
     it("passes on a field error for another field when no brief was sent", async () => {
@@ -378,7 +412,7 @@ describe("update_attribute", () => {
 
       await expectUserInputError(
         update({ brief: undefined }),
-        "examples: Expected a list of items. ",
+        "examples: Expected a list of items.",
       );
     });
 
@@ -390,7 +424,7 @@ describe("update_attribute", () => {
 
       await expectUserInputError(
         update(),
-        `brief: Ensure this field has no more than 280 characters. ${BRIEF_MESSAGE}\nexamples: Expected a list of items. Not a valid string. `,
+        "brief: Ensure this field has no more than 280 characters.\nexamples: Expected a list of items. Not a valid string.",
       );
     });
 

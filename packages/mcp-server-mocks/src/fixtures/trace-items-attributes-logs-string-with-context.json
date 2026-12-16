@@ -95,6 +95,12 @@
     "context": {}
   },
   {
+    "key": "custom.checkout_step",
+    "name": "custom.checkout_step",
+    "attributeSource": { "source_type": "user" },
+    "context": {}
+  },
+  {
     "key": "code.filepath",
     "name": "code.filepath",
     "context": {
