@@ -4,7 +4,7 @@ import type {
   TraceItemAttributeSource,
   TraceItemAttributeType,
 } from "../../../api-client";
-import { logWarn } from "../../../telem/logging";
+import { getOrganizationFeatures } from "../../../internal/tool-helpers/organization-features";
 
 export async function fetchAttributeDetails(
   apiService: SentryApiService,
@@ -39,17 +39,10 @@ export async function hasAttributeDetailsFeature(
   apiService: SentryApiService,
   organizationSlug: string,
 ): Promise<boolean> {
-  try {
-    const organization = await apiService.getOrganization(organizationSlug, {
-      includeFeatureFlags: true,
-      detailed: false,
-    });
-    return organization.features?.includes("attribute-management") ?? false;
-  } catch (error) {
-    logWarn(error, {
-      loggerScope: ["tools", "search-attributes", "attribute-details"],
-      extra: { action: "get_organization_features" },
-    });
-    return false;
-  }
+  const features = await getOrganizationFeatures({
+    apiService,
+    organizationSlug,
+    loggerScope: ["tools", "search-attributes", "attribute-details"],
+  });
+  return features?.includes("attribute-management") ?? false;
 }
