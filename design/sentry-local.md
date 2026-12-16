@@ -82,7 +82,9 @@ account.
   another segment sent, from any run in the session. Events and traces
   inside one service are not enough, so agents that set up several services
   can tell connected traces from separate ones
-  (`sentry-local#verify-session-trace`).
+  (`sentry-local#verify-session-trace`). One service that starts a separate
+  transaction under its own span also passes, because segments don't name
+  the process that sent them.
 
 ## Gaps
 

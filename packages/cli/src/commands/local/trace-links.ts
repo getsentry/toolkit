@@ -180,6 +180,11 @@ export type TraceLinkTracker = {
  * Track spans across envelopes, in any order, until one segment's parent span
  * has arrived too. The two ends can come from different envelopes,
  * processes, and SDKs, and a parent can arrive before or after its child.
+ *
+ * Known false positive: one service that starts a separate transaction under
+ * one of its own spans, such as with `forceTransaction`, also links two
+ * segments. Accepted because it is rare, and spans name only their segment,
+ * not the process that sent them, so segments can't tell the two apart.
  */
 export function createTraceLinkTracker(): TraceLinkTracker {
   const spans = new Map<string, TraceLinkSpan>();
