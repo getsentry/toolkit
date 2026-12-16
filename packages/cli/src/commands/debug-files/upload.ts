@@ -38,6 +38,7 @@ import {
   type DebugFileUpload,
   type DebugFileUploadResult,
   type DebugFilesUploadProgress,
+  readDifContent,
   uploadDebugFiles,
 } from "../../lib/api/debug-files.js";
 import { buildCommand } from "../../lib/command.js";
@@ -236,7 +237,9 @@ async function withTargetSlugs(
 
 /** Build a stable dedupe key from a file's debug id and content hash. */
 function difKey(dif: DebugFileUpload): string {
-  const hash = createHash("sha1").update(dif.content).digest("hex");
+  const hash = Buffer.isBuffer(dif.content)
+    ? createHash("sha1").update(dif.content).digest("hex")
+    : dif.content.sha1;
   return `${dif.debugId ?? ""}:${hash}`;
 }
 
@@ -262,14 +265,14 @@ function readSourceFile(sourcePath: string): Uint8Array | null {
  * {@link warnSkippedCompanion}) and never aborts the upload; a file with no
  * IL2CPP data is skipped silently.
  */
-function appendIl2cppMapping(difs: DebugFileUpload[], file: PreparedDif): void {
+function appendIl2cppMapping(
+  difs: DebugFileUpload[],
+  file: PreparedDif,
+  data: Uint8Array,
+): void {
   let result: ReturnType<typeof createIl2cppLineMapping>;
   try {
-    result = createIl2cppLineMapping(
-      new Uint8Array(file.content),
-      readSourceFile,
-      file.debugId,
-    );
+    result = createIl2cppLineMapping(data, readSourceFile, file.debugId);
   } catch (err) {
     warnSkippedCompanion("IL2CPP line mapping", "il2cpp-mapping", file, err);
     return;
@@ -387,8 +390,26 @@ async function buildDifList(
       difs.push(wasmSourceMap);
     }
 
+    if (!(il2cppMapping || includeSources)) {
+      continue;
+    }
+
+    // The scan left whole files on disk; read this one back, so only one
+    // file's bytes are in memory at a time.
+    let data: Buffer<ArrayBuffer>;
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- one file's bytes in memory at a time
+      data = await readDifContent(file.content);
+    } catch (err) {
+      log.warn(
+        `Could not read ${file.path} again, skipping its source bundle and IL2CPP line mapping`,
+        err,
+      );
+      continue;
+    }
+
     if (il2cppMapping) {
-      appendIl2cppMapping(difs, file);
+      appendIl2cppMapping(difs, file, data);
     }
 
     if (!includeSources) {
@@ -397,12 +418,9 @@ async function buildDifList(
 
     let result: ReturnType<typeof createSourceBundle>;
     try {
-      result = createSourceBundle(
-        new Uint8Array(file.content),
-        basename(file.path),
-        readSourceFile,
-        { collectIl2cppSources: il2cppMapping },
-      );
+      result = createSourceBundle(data, basename(file.path), readSourceFile, {
+        collectIl2cppSources: il2cppMapping,
+      });
     } catch (err) {
       warnSkippedCompanion("source bundle", "source-bundle", file, err);
       continue;
