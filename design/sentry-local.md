@@ -22,7 +22,8 @@ account.
 
 - `sentry local run`, which wraps an app, and `sentry local serve`, which
   starts a receiver and tails its events.
-- `sentry local run --verify`, which checks that an app's SDK sends events.
+- `sentry local run --verify`, which checks that an app's SDK sends events,
+  and with `--session`, that a trace crosses the services in the session.
 - `--session <name>` on `run` and `serve`, and the `sentry local session`,
   `sentry local event`, and `sentry local envelope` commands that query a
   session.
@@ -74,8 +75,14 @@ account.
   Captured output adds at most one envelope per second.
 - A `sentry local` command started by a capturing run neither records nor
   prints captured output, so output never loops back into itself.
-- `--verify` succeeds only when the app sends an event
+- Without `--session`, `--verify` succeeds only when the app sends an event
   (`sentry-local#verify-receives`, `sentry-local#verify-no-event`).
+- With `--session`, `--verify` succeeds only when the session holds a trace
+  in which one service continued another's: a segment whose parent span
+  another segment sent, from any run in the session. Events and traces
+  inside one service are not enough, so agents that set up several services
+  can tell connected traces from separate ones
+  (`sentry-local#verify-session-trace`).
 
 ## Gaps
 

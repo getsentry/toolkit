@@ -71,6 +71,12 @@ With `--capture-output`, `local run` records each line your app writes to standa
 
 A Cloudflare Worker sends nothing until it handles a request, so send one to it while `--verify` waits.
 
+### Check that a trace crosses services with `--verify --session`
+
+With `--session <name>`, `--verify` checks that your services are connected instead: it exits 0 once the session holds a trace in which one service continued another's, such as an API request whose parent span is the browser's `fetch`. A transaction or segment span counts when its parent span arrived from another segment, from any run in the session. Run each service with the same session name, as in the examples above, and send a request that crosses them. Each run stops its app once the trace arrives.
+
+Events and traces inside one service don't count. If the timeout passes first (30 seconds, or `--timeout <seconds>`), the error says what arrived: no spans, a segment whose parent span never reached the session (the calling service doesn't send to it), or traces that never cross. To connect a browser to an API, see **Features that need a DSN** under [SDK setup](#sdk-setup).
+
 ## SDK setup
 
 **Node.js and Python servers.** Nothing to do. They read `SENTRY_SPOTLIGHT`.

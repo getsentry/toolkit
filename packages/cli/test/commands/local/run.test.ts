@@ -298,27 +298,6 @@ describe("sentry local run", () => {
     });
   });
 
-  test("rejects --session with --verify before starting a receiver", async () => {
-    const func = (await runCommand.loader()) as unknown as RunFunc;
-
-    await expect(
-      func.call(
-        makeContext(),
-        {
-          port: 0,
-          host: "localhost",
-          verify: true,
-          timeout: 0,
-          session: "verification",
-        },
-        "true",
-      ),
-    ).rejects.toMatchObject({
-      field: "session",
-      message: "--session cannot be used with --verify.",
-    });
-  });
-
   test("rejects a non-loopback --open host before starting a receiver", async () => {
     const func = (await runCommand.loader()) as unknown as RunFunc;
 
@@ -607,6 +586,140 @@ describe("sentry local run", () => {
       ]);
       release.mockRejectedValue(new Error("daemon went away"));
       await expect(result).rejects.toBeInstanceOf(CliError);
+    });
+
+    describe("and --verify", () => {
+      const traceId = "4c79f60c11214eb38604f4ae0781bfb2";
+
+      /** A transaction envelope with a root span and optional child spans. */
+      function transaction(
+        sdk: string,
+        name: string,
+        root: { span_id: string; parent_span_id?: string },
+        spans: Record<string, unknown>[] = [],
+      ) {
+        return [
+          { sdk: { name: sdk } },
+          [
+            [
+              { type: "transaction" },
+              {
+                transaction: name,
+                contexts: { trace: { trace_id: traceId, ...root } },
+                spans: spans.map((span) => ({ trace_id: traceId, ...span })),
+              },
+            ],
+          ],
+        ] as const;
+      }
+
+      const browser = transaction(
+        "sentry.javascript.react",
+        "/checkout",
+        { span_id: "a39103452fcf4abc" },
+        [
+          {
+            span_id: "b2c3d4e5f6a7b8c9",
+            parent_span_id: "a39103452fcf4abc",
+            description: "GET http://localhost:8000/api/cart",
+          },
+        ],
+      );
+
+      /** Have the session stream send `envelopes` after `delayMs`. */
+      function streamEnvelopes(
+        envelopes: readonly (readonly unknown[])[],
+        delayMs = 0,
+      ) {
+        vi.spyOn(serverModule, "consumeSSE").mockImplementation(
+          async ({ onEnvelope, signal }) => {
+            await new Promise((resolve) => setTimeout(resolve, delayMs));
+            for (const envelope of envelopes) {
+              onEnvelope?.(envelope as never);
+            }
+            await new Promise((resolve) =>
+              signal.addEventListener("abort", resolve, { once: true }),
+            );
+          },
+        );
+      }
+
+      const longRunningApp = [
+        process.execPath,
+        "-e",
+        "setInterval(() => {}, 1000)",
+      ];
+
+      test("passes once a service continues another's trace, and stops the app", async () => {
+        streamEnvelopes(
+          [
+            browser,
+            transaction("sentry.python", "GET /api/cart", {
+              span_id: "c3d4e5f6a7b8c9d0",
+              parent_span_id: "b2c3d4e5f6a7b8c9",
+            }),
+          ],
+          200,
+        );
+        const { info, release, result } = await runInSession(
+          longRunningApp,
+          false,
+          { verify: true, timeout: 20 },
+        );
+        await result;
+        expect(spawnCapture.child?.signalCode).toBe("SIGTERM");
+        expect(info.mock.calls.map((c) => String(c[0]))).toContainEqual(
+          "Setup verified — trace 4c79f60c links GET http://localhost:8000/api/cart (sentry.javascript.react) to GET /api/cart (sentry.python)",
+        );
+        expect(release).toHaveBeenCalledWith(session, {
+          discardIfEmpty: false,
+        });
+      });
+
+      test("fails when traces arrive but none crosses two services", async () => {
+        streamEnvelopes([
+          browser,
+          transaction("sentry.python", "GET /api/cart", {
+            span_id: "c3d4e5f6a7b8c9d0",
+          }),
+        ]);
+        const { result } = await runInSession(longRunningApp, false, {
+          verify: true,
+          timeout: 1,
+        });
+        await expect(result).rejects.toThrow(VerifyFailedError);
+        await expect(result).rejects.toThrow(
+          "Verification timed out after 1s: spans from 1 trace arrived in session web, but no service continued another's trace",
+        );
+      });
+
+      test("names the missing caller when a parent span never arrives", async () => {
+        streamEnvelopes([
+          transaction("sentry.python", "GET /api/cart", {
+            span_id: "c3d4e5f6a7b8c9d0",
+            parent_span_id: "b2c3d4e5f6a7b8c9",
+          }),
+        ]);
+        const { result } = await runInSession(longRunningApp, false, {
+          verify: true,
+          timeout: 1,
+        });
+        await expect(result).rejects.toThrow(
+          "a segment continues a trace whose parent span never arrived",
+        );
+      });
+
+      test("fails when the app exits before any trace arrives", async () => {
+        streamEnvelopes([]);
+        const { result } = await runInSession(
+          [process.execPath, "-e", ""],
+          false,
+          { verify: true },
+        );
+        await expect(result).rejects.toThrow(
+          "Process exited before a trace linked two services: no spans arrived in session web",
+        );
+      });
     });
 
     test("discards the empty session when the app cannot start", async () => {

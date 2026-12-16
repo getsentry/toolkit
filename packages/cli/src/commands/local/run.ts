@@ -104,6 +104,13 @@ import {
   OPTIONAL_MAX_ENVELOPES_FLAG,
 } from "./retention-buffer.js";
 import {
+  createTraceLinkTracker,
+  type TraceLink,
+  type TraceLinkEnvelope,
+  type TraceLinkSpan,
+  type TraceLinkTracker,
+} from "./trace-links.js";
+import {
   createOutputCapture,
   insideOutputCapture,
   type OutputCapture,
@@ -313,12 +320,14 @@ function forwardChildOutput(child: ChildProcess, useJson: boolean): void {
  */
 function attachToExistingServer({
   activeFilters,
+  onEnvelope,
   showAttributes,
   streamUrl,
   url,
   useJson,
 }: {
   activeFilters: ReadonlySet<FilterValue>;
+  onEnvelope?: ((envelope: TraceLinkEnvelope) => void) | undefined;
   showAttributes: boolean;
   streamUrl?: string;
   url: string;
@@ -332,6 +341,7 @@ function attachToExistingServer({
     signal: ac.signal,
     useJson,
     showAttributes,
+    onEnvelope,
   }).catch((err: unknown) => {
     if (!ac.signal.aborted) {
       logger.debug(
@@ -712,6 +722,14 @@ export const runCommand = buildCommand({
         ],
       },
       {
+        description:
+          "Check that a trace crosses two services: run each in one session, then send a request that crosses them",
+        run: [
+          "local run --session my-app --verify --timeout 120 -- npm run dev",
+          "local run --session my-app --verify --timeout 120 -- python manage.py runserver",
+        ],
+      },
+      {
         description: "Run your app and open the Sentry Local UI",
         run: "local run --open -- npm run dev",
       },
@@ -759,7 +777,7 @@ export const runCommand = buildCommand({
       verify: {
         kind: "boolean",
         brief:
-          "Wait for the app's first event (of the --filter types, if set), then exit",
+          "Wait for the app's first event (of the --filter types, if set), or with --session for a trace that links two services, then exit",
         default: false,
       },
       timeout: {
@@ -818,12 +836,6 @@ export const runCommand = buildCommand({
     if (flags.open && flags.verify) {
       throw new ValidationError("--open cannot be used with --verify.", "open");
     }
-    if (flags.session !== undefined && flags.verify) {
-      throw new ValidationError(
-        "--session cannot be used with --verify.",
-        "session",
-      );
-    }
     validateAllowedOriginsScope(flags["allowed-origin"], flags.session);
     validateOpenHost(flags.open, flags.host);
     validateSessionHost(flags.session, flags.host);
@@ -834,7 +846,7 @@ export const runCommand = buildCommand({
       this.cwd,
     );
 
-    if (flags.verify) {
+    if (flags.verify && flags.session === undefined) {
       yield* runWithVerify(args, flags, this.cwd, commandSource);
       return;
     }
@@ -849,6 +861,28 @@ export const runCommand = buildCommand({
 
     const useJson = flags.format === "json";
     const activeFilters = new Set(flags.filter);
+    // With --verify, a session run waits for a trace that links two
+    // services, from any run in the session, then stops the app.
+    const traceLinks = flags.verify ? createTraceLinkTracker() : undefined;
+    const verifyState: {
+      link?: TraceLink | undefined;
+      stop?: () => void;
+    } = {};
+    const onEnvelope = traceLinks
+      ? (envelope: TraceLinkEnvelope) => {
+          if (verifyState.link) {
+            return;
+          }
+          verifyState.link = traceLinks.add(envelope);
+          if (verifyState.link) {
+            verifyState.stop?.();
+          }
+        }
+      : undefined;
+    const timeout =
+      flags.verify && flags.timeout === 0
+        ? DEFAULT_VERIFY_TIMEOUT_S
+        : flags.timeout;
     // Gives back the run's lease. With discardIfEmpty, an empty session that
     // this run created is removed instead of retained. A failure here must not
     // hide why the run stopped; the daemon also drops the lease when the
@@ -887,6 +921,7 @@ export const runCommand = buildCommand({
           try {
             return attachToExistingServer({
               activeFilters,
+              onEnvelope,
               showAttributes: flags.attributes,
               streamUrl: leasedStreamUrl(session),
               url: new URL(session.streamUrl).origin,
@@ -1000,7 +1035,21 @@ export const runCommand = buildCommand({
       throw spawnFailureError(wrangler.args[0] ?? "", err, this.cwd);
     }
 
-    const interruptState = { interrupted: false, timedOut: false };
+    const interruptState = {
+      interrupted: false,
+      timedOut: false,
+      verified: false,
+    };
+    verifyState.stop = () => {
+      if (interruptState.interrupted || interruptState.timedOut) {
+        return;
+      }
+      interruptState.verified = true;
+      void gracefulKill(child, ownGroup);
+    };
+    if (verifyState.link) {
+      verifyState.stop();
+    }
     const interrupts = interruptForwarder(child, ownGroup);
     const onSigint = () => {
       interruptState.interrupted = true;
@@ -1025,17 +1074,19 @@ export const runCommand = buildCommand({
     }
 
     let timeoutId: ReturnType<typeof setTimeout> | undefined;
-    if (flags.timeout > 0) {
+    if (timeout > 0) {
       timeoutId = setTimeout(() => {
         // The user already stopped the app, so it is shutting down: let it
         // finish and keep its exit code.
-        if (interruptState.interrupted) {
+        if (interruptState.interrupted || interruptState.verified) {
           return;
         }
-        logger.info(`Stopping after ${flags.timeout}s (--timeout)…`);
+        if (!flags.verify) {
+          logger.info(`Stopping after ${timeout}s (--timeout)…`);
+        }
         interruptState.timedOut = true;
         void gracefulKill(child, ownGroup);
-      }, flags.timeout * 1000);
+      }, timeout * 1000);
     }
 
     let exit: ChildExit;
@@ -1067,7 +1118,12 @@ export const runCommand = buildCommand({
       // running. Stop what is left once the user asked the app to stop, with
       // the signal handlers still installed so a second signal reaches the
       // group instead of killing the CLI mid-cleanup.
-      if (ownGroup && (interruptState.interrupted || interruptState.timedOut)) {
+      if (
+        ownGroup &&
+        (interruptState.interrupted ||
+          interruptState.timedOut ||
+          interruptState.verified)
+      ) {
         await gracefulKill(child, ownGroup);
       }
       interrupts.dispose();
@@ -1087,16 +1143,26 @@ export const runCommand = buildCommand({
       await releaseSession(spawnFailed);
     }
 
-    // How the app ends once --timeout stops it depends on the app (0, 143,
-    // 137, ...), so report the timeout itself.
-    if (interruptState.timedOut) {
-      logger.info(`Stopped after ${flags.timeout}s (--timeout)`);
-      this.process.exitCode = EXIT.RUN_TIMEOUT;
-      return;
-    }
     const exitCode = exit.signal
       ? signalExitCode(exit.signal)
       : (exit.code ?? EXIT.GENERAL);
+    if (traceLinks && !interruptState.interrupted) {
+      reportTraceVerification({
+        link: verifyState.link,
+        traceLinks,
+        timeout: interruptState.timedOut ? timeout : undefined,
+        exitCode,
+        session: flags.session || basename(this.cwd),
+      });
+      return;
+    }
+    // How the app ends once --timeout stops it depends on the app (0, 143,
+    // 137, ...), so report the timeout itself.
+    if (interruptState.timedOut) {
+      logger.info(`Stopped after ${timeout}s (--timeout)`);
+      this.process.exitCode = EXIT.RUN_TIMEOUT;
+      return;
+    }
     if (exitCode === 0) {
       return;
     }
@@ -1175,6 +1241,61 @@ function interruptForwarder(
 
 /** Default timeout for --verify when no explicit --timeout is given. */
 const DEFAULT_VERIFY_TIMEOUT_S = 30;
+
+/** One end of a trace link, for the terminal: `GET /api (sentry.python)`. */
+function describeLinkSpan({ name, sdk }: TraceLinkSpan): string {
+  const label = sanitize(name ?? "a span").trim();
+  return sdk ? `${label} (${sanitize(sdk).trim()})` : label;
+}
+
+/**
+ * Report how `local run --session --verify` ended: it passes only once a
+ * trace links two services, and otherwise says what arrived instead.
+ *
+ * @param timeout - The verify timeout in seconds, when it ran out
+ * @param exitCode - The app's exit code, when it exited on its own
+ */
+function reportTraceVerification({
+  link,
+  traceLinks,
+  timeout,
+  exitCode,
+  session,
+}: {
+  link: TraceLink | undefined;
+  traceLinks: TraceLinkTracker;
+  timeout: number | undefined;
+  exitCode: number;
+  session: string;
+}): void {
+  if (link) {
+    logger.info(
+      `Setup verified — trace ${link.traceId.slice(0, 8)} links ${describeLinkSpan(link.parent)} to ${describeLinkSpan(link.child)}`,
+    );
+    return;
+  }
+  if (timeout === undefined && exitCode !== 0) {
+    throw new VerifyFailedError(
+      `Process crashed with code ${exitCode}`,
+      exitCode,
+    );
+  }
+  const orphans = traceLinks.orphanCount();
+  const traces = traceLinks.traceCount();
+  let note: string;
+  if (orphans > 0) {
+    note = `${orphans === 1 ? "a segment continues a trace whose parent span" : `${orphans} segments continue traces whose parent spans`} never arrived, so the service that sent the request doesn't send its spans to session ${session}. Run it with --session ${session} too; in a browser, set tunnel to the prefixed SENTRY_SPOTLIGHT variable`;
+  } else if (traces > 0) {
+    note = `spans from ${traces === 1 ? "1 trace" : `${traces} traces`} arrived in session ${session}, but no service continued another's trace. Add the API's origin to the browser's tracePropagationTargets and allow the sentry-trace and baggage headers in the API's CORS settings`;
+  } else {
+    note = `no spans arrived in session ${session}. Turn on tracing in each service, run each one with --session ${session}, and send a request that crosses them`;
+  }
+  throw new VerifyFailedError(
+    timeout === undefined
+      ? `Process exited before a trace linked two services: ${note}`
+      : `Verification timed out after ${timeout}s: ${note}`,
+  );
+}
 
 /** Grace period before escalating SIGTERM to SIGKILL. */
 const KILL_GRACE_MS = 5000;
