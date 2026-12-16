@@ -150,8 +150,7 @@
     ],
     "deny": []
   },
-  "enableAllProjectMcpServers": true,
-  "enabledMcpjsonServers": ["sentry"],
+  "enabledMcpjsonServers": ["sentry", "sentry-dev"],
   "enabledPlugins": {
     "dex@dex": true,
     "sentry-skills@sentry-skills": true,
