@@ -346,21 +346,21 @@ request, and look for the data with `sentry trace list my-org/my-project` or
 unless the user wants to keep it.
 
 When you set up two or more services that call each other, also verify
-that one trace crosses them. Start each service under `sentry local run`
-with the same `--session` name and `--verify`: start all but the last in the
-background, and the last in the foreground.
+that one trace crosses them. Start them in one `sentry local run`, one
+quoted command each, with `--verify`:
 
 ```bash
-sentry local run --session my-app --verify --timeout 120 -- npm run dev
-sentry local run --session my-app --verify --timeout 120 -- python manage.py runserver
+sentry local run --verify --timeout 120 -- 'npm run dev' 'python manage.py runserver'
 ```
 
 Then send a request that crosses them: load a page that calls the API, or
-ask the user to, or call the service that calls the other one. Each run
-exits 0 once the session holds a trace in which one service's span is the
-parent of another's, and stops its app. Separate traces that each look fine
-fail the check. If the runs time out, the error says what arrived instead
-and what to fix from step 7. A local run can't show what production adds,
+ask the user to, or call the service that calls the other one. The run
+exits 0 once a trace arrives in which one service's span is the parent of
+another's, and stops the services. Separate traces that each look fine
+fail the check. If it times out, the error says what arrived instead and
+what to fix from step 7. For a service that has to start on its own, such
+as in a container, run each service with `--verify` and the same
+`--session <name>` instead. A local run can't show what production adds,
 such as a gateway or CDN that drops the trace headers; say so in your
 report.
 

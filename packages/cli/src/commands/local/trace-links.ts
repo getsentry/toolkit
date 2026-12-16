@@ -1,7 +1,7 @@
 /**
- * Trace links between services, for `local run --session --verify`: a
- * segment (a transaction, or a streamed segment span) whose parent span is in
- * another segment. That is what a service that continues another service's
+ * Trace links between services, for `local run --verify` with several
+ * commands or `--session`: a segment (a transaction, or a streamed segment
+ * span) whose parent span is in another segment. That is what a service that continues another service's
  * trace sends, such as a backend request started by a browser `fetch`.
  *
  * Dependency-free, like `span-segments.ts`, which it reads streamed span

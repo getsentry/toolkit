@@ -71,11 +71,17 @@ With `--capture-output`, `local run` records each line your app writes to standa
 
 A Cloudflare Worker sends nothing until it handles a request, so send one to it while `--verify` waits.
 
-### Check that a trace crosses services with `--verify --session`
+### Start several apps
 
-With `--session <name>`, `--verify` checks that your services are connected instead: it exits 0 once the session holds a trace in which one service continued another's, such as an API request whose parent span is the browser's `fetch`. A transaction or segment span counts when its parent span arrived from another segment, from any run in the session. Run each service with the same session name, as in the examples above, and send a request that crosses them. Each run stops its app once the trace arrives.
+Pass two or more quoted commands to start them together, as in `sentry local run -- 'npm run dev' 'python manage.py runserver'`. Each runs through the shell (`sh -c`, or `cmd.exe /c` on Windows), so `cd web && npm run dev` works, and each gets the same variables and sends to the same local server. The run ends when the first command exits and stops the others, with that command's exit code. A run is read this way only when every argument after `--` contains a space; anything else is one command and its arguments, as before. Wrangler's `--var` is added only to a single command.
 
-Events and traces inside one service don't count. If the timeout passes first (30 seconds, or `--timeout <seconds>`), the error says what arrived: no spans, a segment whose parent span never reached the session (the calling service doesn't send to it), or traces that never cross. To connect a browser to an API, see **Features that need a DSN** under [SDK setup](#sdk-setup).
+### Check that a trace crosses services
+
+With several commands, or with `--session <name>`, `--verify` checks that your services are connected instead of waiting for the first event: it exits 0 once a trace arrives in which one service continued another's, such as an API request whose parent span is the browser's `fetch`, and stops the apps. A transaction or segment span counts when its parent span arrived from another segment. Start the services together, as in the examples above, and send a request that crosses them.
+
+For services that start separately, such as in another terminal or a container, run each one with `--verify` and the same `--session` name. Each run checks every service in the session, and stops its own app once the trace arrives.
+
+Events and traces inside one service don't count. If the timeout passes first (30 seconds, or `--timeout <seconds>`), the error says what arrived: no spans, a segment whose parent span never arrived (the calling service doesn't send here), or traces that never cross. To connect a browser to an API, see **Features that need a DSN** under [SDK setup](#sdk-setup).
 
 ## SDK setup
 

@@ -21,6 +21,7 @@ import {
   needsSessionDsn,
   runCommand,
   shutdownServer,
+  splitAppCommands,
 } from "../../../src/commands/local/run.js";
 import {
   buildApp,
@@ -2029,6 +2030,127 @@ function makeParsedRunContext() {
     stdin: process.stdin,
   } as unknown as SentryContext & { process: { exitCode?: number } };
 }
+
+describe("sentry local run with several commands", () => {
+  const traceId = "4c79f60c11214eb38604f4ae0781bfb2";
+
+  /**
+   * A script that sends one transaction to SENTRY_SPOTLIGHT, then keeps
+   * running until it is stopped; returns its shell command.
+   */
+  async function app(name: string, payload: object): Promise<string> {
+    const script = join(tmpDir, `${name}.cjs`);
+    const body = [
+      JSON.stringify({ sdk: { name } }),
+      JSON.stringify({ type: "transaction" }),
+      JSON.stringify(payload),
+    ].join("\n");
+    await writeFile(
+      script,
+      `fetch(process.env.SENTRY_SPOTLIGHT, { method: "POST", headers: { "Content-Type": "application/x-sentry-envelope" }, body: ${JSON.stringify(body)} });
+setInterval(() => {}, 1000);
+`,
+    );
+    return `"${process.execPath}" "${script}"`;
+  }
+
+  const browser = () =>
+    app("sentry.javascript.react", {
+      transaction: "/checkout",
+      contexts: { trace: { trace_id: traceId, span_id: "a39103452fcf4abc" } },
+      spans: [
+        {
+          trace_id: traceId,
+          span_id: "b2c3d4e5f6a7b8c9",
+          parent_span_id: "a39103452fcf4abc",
+          description: "GET http://localhost:8000/api/cart",
+        },
+      ],
+    });
+
+  const api = (parentSpanId?: string) =>
+    app("sentry.python", {
+      transaction: "GET /api/cart",
+      contexts: {
+        trace: {
+          trace_id: traceId,
+          span_id: "c3d4e5f6a7b8c9d0",
+          ...(parentSpanId ? { parent_span_id: parentSpanId } : {}),
+        },
+      },
+    });
+
+  test("--verify passes once one app continues another's trace, and stops them all", async () => {
+    const info = vi.spyOn(logger, "info").mockImplementation(() => {});
+    try {
+      const func = (await runCommand.loader()) as unknown as RunFunc;
+      await func.call(
+        makeContext(),
+        { port: 0, host: "127.0.0.1", verify: true, timeout: 20 },
+        "--",
+        await browser(),
+        await api("b2c3d4e5f6a7b8c9"),
+      );
+      expect(info.mock.calls.map((c) => String(c[0]))).toContainEqual(
+        "Setup verified — trace 4c79f60c links GET http://localhost:8000/api/cart (sentry.javascript.react) to GET /api/cart (sentry.python)",
+      );
+    } finally {
+      info.mockRestore();
+    }
+  }, 30_000);
+
+  test("--verify fails when the apps send traces that never cross", async () => {
+    vi.spyOn(logger, "info").mockImplementation(() => {});
+    try {
+      const func = (await runCommand.loader()) as unknown as RunFunc;
+      await expect(
+        func.call(
+          makeContext(),
+          { port: 0, host: "127.0.0.1", verify: true, timeout: 2 },
+          await browser(),
+          await api(),
+        ),
+      ).rejects.toThrow(
+        "Verification timed out after 2s: spans from 1 trace arrived, but no service continued another's trace",
+      );
+    } finally {
+      vi.restoreAllMocks();
+    }
+  }, 30_000);
+
+  test("stops the other apps when one exits, with its exit code", async () => {
+    vi.spyOn(logger, "info").mockImplementation(() => {});
+    try {
+      const func = (await runCommand.loader()) as unknown as RunFunc;
+      await expect(
+        func.call(
+          makeContext(),
+          { port: 0, host: "127.0.0.1", verify: false, timeout: 20 },
+          await browser(),
+          `"${process.execPath}" -e "process.exit(3)"`,
+        ),
+      ).rejects.toMatchObject({ exitCode: 3 });
+    } finally {
+      vi.restoreAllMocks();
+    }
+  }, 30_000);
+});
+
+describe("splitAppCommands", () => {
+  test("reads two or more arguments with spaces as shell commands", () => {
+    expect(
+      splitAppCommands(["npm run dev", "python manage.py runserver"]),
+    ).toEqual(["npm run dev", "python manage.py runserver"]);
+  });
+
+  test.each([
+    [["npm", "run", "dev"]],
+    [["node", "-e", "process.exit(0)"]],
+    [["npm run dev"]],
+  ])("keeps %j as one command's argv", (args) => {
+    expect(splitAppCommands(args)).toBeUndefined();
+  });
+});
 
 describe("sentry local run --verify receiver", () => {
   useTestConfigDir("local-run-verify-");
