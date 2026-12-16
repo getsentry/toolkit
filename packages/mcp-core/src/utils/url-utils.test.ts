@@ -3,6 +3,7 @@ import {
   extractConversationIdFromSearchQuery,
   getAIConversationUrl,
   getEventsExplorerUrl,
+  getExploreSavedQueriesUrl,
   getInvestigationUrl,
   getIssuesSearchUrl,
   getIssueUrl,
@@ -635,5 +636,22 @@ describe("url-utils", () => {
         "https://my-org.sentry.io/monitors/12345/",
       );
     });
+  });
+});
+
+describe("getExploreSavedQueriesUrl", () => {
+  it.each([
+    ["Errors and latency", 'name:"Errors and latency"'],
+    ["http.server:p95", 'name:"http.server:p95"'],
+    ['Checkout "fast" path', 'name:"Checkout"'],
+    ["C:\\temp\\", 'name:"C:\\temp"'],
+  ])("searches for %j as one quoted name", (name, query) => {
+    const url = new URL(
+      getExploreSavedQueriesUrl("sentry.io", "test-org", name, "https"),
+    );
+    expect(url.origin + url.pathname).toBe(
+      "https://test-org.sentry.io/explore/saved-queries/",
+    );
+    expect(url.searchParams.get("query")).toBe(query);
   });
 });

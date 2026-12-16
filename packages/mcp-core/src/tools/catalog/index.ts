@@ -11,6 +11,9 @@ import getDashboardDetails from "./get-dashboard-details";
 import createDashboard from "./create-dashboard";
 import updateDashboard from "./update-dashboard";
 import deleteDashboard from "./delete-dashboard";
+import createExploreSavedQuery from "./create-explore-saved-query";
+import getExploreSavedQuery from "./get-explore-saved-query";
+import updateExploreSavedQuery from "./update-explore-saved-query";
 import findMonitors from "./find-monitors";
 import getMonitorDetails from "./get-monitor-details";
 import createMonitor from "./create-monitor";
@@ -148,6 +151,9 @@ const catalogTools = withFreshReadInputs({
   create_dashboard: createDashboard,
   update_dashboard: updateDashboard,
   delete_dashboard: deleteDashboard,
+  create_explore_saved_query: createExploreSavedQuery,
+  get_explore_saved_query: getExploreSavedQuery,
+  update_explore_saved_query: updateExploreSavedQuery,
   find_monitors: findMonitors,
   get_monitor_details: getMonitorDetails,
   create_monitor: createMonitor,
