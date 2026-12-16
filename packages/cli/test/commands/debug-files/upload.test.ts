@@ -1514,7 +1514,9 @@ describe("sentry debug-files upload", () => {
     const difs = spy.mock.calls[0]?.[0]?.difs ?? [];
     const map = difs.find((d) => d.name === "app.wasm.map");
     expect(map?.debugId).toBe(WASM_DEBUG_ID);
-    expect(map?.content.toString("utf8")).toBe(WASM_SOURCE_MAP);
+    expect((await readDifContentOf(map)).toString("utf8")).toBe(
+      WASM_SOURCE_MAP,
+    );
   });
 
   test("uploads the source map with its module to an <org>/<project> target", async () => {
