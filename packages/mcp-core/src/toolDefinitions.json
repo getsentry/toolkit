@@ -628,6 +628,11 @@
           "maxLength": 255,
           "description": "Dashboard title. Sentry appends a number when the title is taken."
         },
+        "intent": {
+          "type": "string",
+          "enum": ["ephemeral", "permanent"],
+          "description": "`ephemeral` for a throwaway dashboard that answers a one-off question or investigation. `permanent` for one the user will keep and come back to, such as for ongoing monitoring."
+        },
         "widgets": {
           "default": [],
           "maxItems": 30,
@@ -752,7 +757,7 @@
           "pattern": "^\\d+[mhdw]$"
         }
       },
-      "required": ["organizationSlug", "title"]
+      "required": ["organizationSlug", "title", "intent"]
     },
     "outputSchema": {
       "type": "object",
