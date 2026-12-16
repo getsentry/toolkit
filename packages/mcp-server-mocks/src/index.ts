@@ -530,6 +530,39 @@ export const restHandlers: HttpHandler[] = buildHandlers([
     },
   },
   {
+    method: "post",
+    path: "/api/0/organizations/sentry-mcp-evals/dashboards/",
+    // Echoes the posted dashboard back the way Sentry saves it.
+    fetch: async ({ request }) => {
+      const body = await readJsonBody(request);
+      const widgets = Array.isArray(body["widgets"]) ? body["widgets"] : [];
+      return HttpResponse.json(
+        {
+          ...dashboardDetailsFixture,
+          id: "400",
+          title: body["title"],
+          widgets: widgets.map((widget: Record<string, unknown>, index) => ({
+            ...widget,
+            id: String(500 + index),
+            queries: (Array.isArray(widget["queries"])
+              ? widget["queries"]
+              : []
+            ).map((query: Record<string, unknown>) => ({
+              ...query,
+              id: String(600 + index),
+            })),
+          })),
+          projects: body["projects"] ?? [],
+          environment: body["environment"] ?? [],
+          period: body["period"] ?? null,
+          filters: {},
+          isFavorited: false,
+        },
+        { status: 201 },
+      );
+    },
+  },
+  {
     method: "get",
     path: "/api/0/organizations/sentry-mcp-evals/dashboards/101/",
     fetch: () => HttpResponse.json(dashboardDetailsFixture),
