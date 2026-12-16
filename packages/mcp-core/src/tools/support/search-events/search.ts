@@ -14,6 +14,11 @@ import { UserInputError } from "../../../errors";
 import { hasAgentProvider } from "../../../internal/agents/provider-factory";
 import { apiServiceFromContext } from "../../../internal/tool-helpers/api";
 import {
+  buildSearchSideQuests,
+  hasSearchSideQuests,
+  type SearchSideQuests,
+} from "../../../internal/search-side-quests";
+import {
   ParamOrganizationSlug,
   ParamPeriod,
   ParamProjectSlug,
@@ -47,6 +52,7 @@ import {
   TRACE_METRICS_SAMPLE_IDENTITY_FIELDS,
 } from "./config";
 import { buildDroppedEventsNote } from "./dropped-events-note";
+import { tryListProjects } from "./project-list";
 import { EVENT_QUERY_DESCRIPTION } from "./search-syntax";
 import { getFieldRecoveryHints } from "./field-hints";
 import {
@@ -597,6 +603,11 @@ export async function runSearchEvents(
     regionUrl: params.regionUrl ?? undefined,
   });
   const organizationSlug = params.organizationSlug;
+  const toolSession = {
+    experimentalMode: context.experimentalMode ?? false,
+    availableToolNames: context.availableToolNames,
+    directToolNames: context.directToolNames,
+  };
 
   setTargetTagsAndAttributes(params);
 
@@ -628,16 +639,29 @@ export async function runSearchEvents(
   // Without a project, Sentry only searches projects whose teams the user
   // belongs to, and rejects the search when there are none. `-1` searches
   // every project the user can access, as the UI's "All Projects" does.
-  const projectId = projectSlug
-    ? String(
-        (
-          await apiService.getProject({
-            organizationSlug,
-            projectSlugOrId: projectSlug,
-          })
-        ).id,
-      )
-    : "-1";
+  const project = projectSlug
+    ? await apiService.getProject({
+        organizationSlug,
+        projectSlugOrId: projectSlug,
+      })
+    : null;
+  const projectId = project ? String(project.id) : "-1";
+
+  const getSideQuests = async (): Promise<SearchSideQuests> => {
+    if (!structured || !hasSearchSideQuests(inputDataset)) {
+      return { neverSent: false };
+    }
+    const searched = project
+      ? { projects: [project], hasMore: false }
+      : await tryListProjects(context, organizationSlug, params.regionUrl);
+    return searched
+      ? await buildSearchSideQuests(
+          { dataset: inputDataset, ...searched },
+          organizationSlug,
+          toolSession,
+        )
+      : { neverSent: false };
+  };
 
   // The request runs exactly as written. When Sentry rejects it or nothing
   // matches, the agent only suggests a fix, which the caller can choose to
@@ -862,6 +886,7 @@ export async function runSearchEvents(
     const pointsWithData = series.timeSeries
       .flatMap((s) => s.values)
       .filter((point) => point.value != null && point.value !== 0).length;
+    const { sideQuests } = pointsWithData === 0 ? await getSideQuests() : {};
     const returnedInterval = series.timeSeries[0]?.meta.interval;
     const statsUrl = apiService.getEventsExplorerUrl(
       organizationSlug,
@@ -885,6 +910,7 @@ export async function runSearchEvents(
     );
     return buildStructuredTimeSeriesResult({
       dataset,
+      sideQuests,
       response: series,
       timeSeries: explicitTimeSeries,
       query: timeSeriesQuery,
@@ -1035,7 +1061,18 @@ export async function runSearchEvents(
     "gen_ai.tool.call.result.count",
     eventData.length,
   );
-  if (eventData.length === 0) {
+  // Without a group-by, an aggregate that matches nothing is one row of zeros.
+  const foundNothing =
+    eventData.length === 0 ||
+    (groupByFields.length === 0 &&
+      aggregateFunctions.length > 0 &&
+      eventData.every((row) =>
+        aggregateFunctions.every((name) => name in row && !row[name]),
+      ));
+  const { sideQuests, neverSent = false } = foundNothing
+    ? await getSideQuests()
+    : {};
+  if (eventData.length === 0 && !neverSent) {
     await suggestForEmptyResult();
   }
 
@@ -1088,13 +1125,9 @@ export async function runSearchEvents(
       requestFields: finalRequestFields,
       executedSearch: formatParams.executedSearch,
       notes: notesFor(eventData.length),
-      session: {
-        apiService,
-        organizationSlug,
-        experimentalMode: formatParams.experimentalMode,
-        availableToolNames: context.availableToolNames,
-        directToolNames: context.directToolNames,
-      },
+      sideQuests,
+      neverSent,
+      session: { apiService, organizationSlug, ...toolSession },
     });
   }
 
