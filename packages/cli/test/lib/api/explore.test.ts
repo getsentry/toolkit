@@ -117,16 +117,16 @@ describe("queryEvents", () => {
     expect(new URL(capturedUrl).searchParams.has("project")).toBe(false);
   });
 
-  test("repeats each trace query param, omitting empty ones", async () => {
+  test("repeats each cross event query param, omitting empty ones", async () => {
     mockOk({ data: [], meta: { fields: {} } });
 
     await queryEvents("my-org", {
       fields: ["title"],
       dataset: "spans",
-      traceQueries: {
-        span: ["span.op:db", "span.duration:>1s"],
-        log: [],
-        metric: ["metric.name:checkout.failed"],
+      crossEventQueries: {
+        spans: ["span.op:db", "span.duration:>1s"],
+        logs: [],
+        metrics: ["metric.name:checkout.failed"],
       },
     });
 
@@ -489,14 +489,14 @@ describe("queryEventsTimeSeries", () => {
     expect(url.searchParams.has("topEvents")).toBe(false);
   });
 
-  test("sends the trace queries", async () => {
+  test("sends the cross event queries", async () => {
     mockResponse({ timeSeries: [] });
 
     await queryEventsTimeSeries("timeseries-org", {
       fields: ["count()"],
       dataset: "logs",
       interval: "1h",
-      traceQueries: { span: ["span.op:db"], log: ["severity:error"] },
+      crossEventQueries: { spans: ["span.op:db"], logs: ["severity:error"] },
     });
 
     const url = new URL(at(requests, 0).url);

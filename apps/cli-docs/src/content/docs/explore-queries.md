@@ -99,22 +99,23 @@ sentry metric explore my-org/cli/cache.hit_rate --agg avg -F release
 You can also use the raw tracemetrics format in `--field`, with a plain target:
 `aggregation(value,metric_name,metric_type,unit)`.
 
-## Trace queries
+## Cross event queries
 
-`sentry span explore`, `sentry log explore`, and `sentry metric explore` take
-`--span-query`, `--log-query`, and `--metric-query`. Each keeps only the results
-whose trace also has a span, log, or metric sample matching its query, in Sentry
-search syntax. Each flag is repeatable, and a trace must match every one. They
-filter the table and the chart, and aggregate conditions such as `count():>10`
-don't work in them. `sentry event explore` and `sentry replay explore` don't take
-them, because Sentry doesn't filter errors or replays by trace.
+`sentry span explore` takes `--cross-query`, like the cross event queries on the
+Explore Traces page. It keeps only the results whose trace also has a span,
+log, or metric matching a query in Sentry search syntax, given as
+`<dataset>:<query>` with `spans`, `logs`, or `metrics` before the first colon:
+`--cross-query logs:severity:error`. The flag is repeatable, and a trace must
+match every one. It filters the table and the chart, and aggregate conditions
+such as `count():>10` don't work in it. The other commands don't take it, since
+the Explore page has cross event queries only for spans.
 
 ```bash
 # Slow endpoints whose traces also logged an error
-sentry span explore my-org/cli -F transaction -F "p95(span.duration)" -q is_transaction:true --log-query severity:error
+sentry span explore my-org/cli -F transaction -F "p95(span.duration)" -q is_transaction:true --cross-query logs:severity:error
 
-# Error logs from traces with a slow database span
-sentry log explore my-org/cli -F message -F "count()" -q severity:error --span-query "span.op:db span.duration:>1s"
+# Database spans from traces with a failed checkout metric
+sentry span explore my-org/cli -F span.description -F "count()" -q span.op:db --cross-query "metrics:metric.name:checkout.failed"
 ```
 
 ## Rejected expressions

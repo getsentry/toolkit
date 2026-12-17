@@ -2558,26 +2558,23 @@ describe("sentry <noun> explore", () => {
       expect.arrayContaining(["metric", "agg", "time-series"]),
     );
     expect(flagsOf(replayExploreCommand)).not.toContain("time-series");
-    const traceQueryFlags = ["span-query", "log-query", "metric-query"];
+    for (const command of [spanExploreCommand, exploreCommand]) {
+      expect(flagsOf(command)).toContain("cross-query");
+    }
     for (const command of [
-      spanExploreCommand,
+      eventExploreCommand,
       logExploreCommand,
       metricExploreCommand,
-      exploreCommand,
+      replayExploreCommand,
     ]) {
-      expect(flagsOf(command)).toEqual(expect.arrayContaining(traceQueryFlags));
-    }
-    for (const command of [eventExploreCommand, replayExploreCommand]) {
-      for (const flag of traceQueryFlags) {
-        expect(flagsOf(command)).not.toContain(flag);
-      }
+      expect(flagsOf(command)).not.toContain("cross-query");
     }
     expect(flagsOf(exploreCommand)).toEqual(
       expect.arrayContaining(["dataset", "metric", "agg", "time-series"]),
     );
   });
 
-  test("span explore filters the table and the chart by trace queries", async () => {
+  test("span explore filters the table and the chart by cross event queries", async () => {
     queryEventsSpy.mockResolvedValue({
       data: MOCK_EVENTS_RESPONSE,
       nextCursor: "page-2",
@@ -2589,49 +2586,73 @@ describe("sentry <noun> explore", () => {
       "span.op",
       "-F",
       "count()",
-      "--span-query",
-      "span.op:db",
-      "--span-query",
-      "span.duration:>1s",
-      "--log-query",
-      "severity:error",
+      "--cross-query",
+      "spans:span.op:db",
+      "--cross-query",
+      "spans:span.duration:>1s",
+      "--cross-query",
+      "logs:severity:error",
     ]);
 
     expect(result.exitCode).toBe(0);
-    const traceQueries = {
-      span: ["span.op:db", "span.duration:>1s"],
-      log: ["severity:error"],
-      metric: undefined,
+    const crossEventQueries = {
+      spans: ["span.op:db", "span.duration:>1s"],
+      logs: ["severity:error"],
+      metrics: [],
     };
     expect(queryEventsSpy).toHaveBeenCalledWith(
       "test-org",
-      expect.objectContaining({ traceQueries }),
+      expect.objectContaining({ crossEventQueries }),
     );
     expect(queryEventsTimeSeriesSpy).toHaveBeenCalledWith(
       "test-org",
-      expect.objectContaining({ traceQueries }),
+      expect.objectContaining({ crossEventQueries }),
     );
     expect(result.getStdout()).toMatch(
-      /Next: sentry span explore .*--span-query 'span\.op:db' --span-query 'span\.duration:>1s' --log-query 'severity:error'/,
+      /Next: sentry span explore .*--cross-query 'spans:span\.op:db' --cross-query 'spans:span\.duration:>1s' --cross-query 'logs:severity:error'/,
     );
   });
 
   test.each([
+    { value: "traces:trace:abc", message: "Unknown dataset 'traces'" },
+    { value: "severity", message: "Unknown dataset 'severity'" },
+    { value: "logs:", message: "has no query after 'logs:'" },
+  ])(
+    "span explore rejects --cross-query $value",
+    async ({ value, message }) => {
+      const result = await runNounArgs("span", spanExploreCommand, [
+        "test-org/",
+        "--cross-query",
+        value,
+      ]);
+
+      expect(result.exitCode).not.toBe(0);
+      expect(result.getStderr()).toContain(message);
+      expect(queryEventsSpy).not.toHaveBeenCalled();
+    },
+  );
+
+  test.each([
     { flags: { dataset: "errors" }, name: "errors" },
     { flags: { dataset: "replays" }, name: "replays" },
-  ])("sentry explore rejects trace queries on $name", async ({ flags }) => {
-    const { context } = createContext();
+    { flags: { dataset: "logs" }, name: "logs" },
+    { flags: { metric: "llm.token_usage" }, name: "metrics" },
+  ])(
+    "sentry explore rejects cross event queries on $name",
+    async ({ flags }) => {
+      const { context } = createContext();
 
-    await expect(
-      func.call(
-        context,
-        { ...DEFAULT_FLAGS, ...flags, "span-query": ["span.op:db"] },
-        "test-org/",
-      ),
-    ).rejects.toThrow(/--span-query works with sentry span explore/);
-    expect(queryEventsSpy).not.toHaveBeenCalled();
-    expect(listReplaysSpy).not.toHaveBeenCalled();
-  });
+      await expect(
+        func.call(
+          context,
+          { ...DEFAULT_FLAGS, ...flags, "cross-query": ["spans:span.op:db"] },
+          "test-org/",
+        ),
+      ).rejects.toThrow(/--cross-query works with sentry span explore/);
+      expect(queryEventsSpy).not.toHaveBeenCalled();
+      expect(listReplaysSpy).not.toHaveBeenCalled();
+    },
+  );
 
   test("span explore rejects --dataset", async () => {
     const result = await runNounArgs("span", spanExploreCommand, [

@@ -29,9 +29,6 @@ Query aggregate metric data
 - `-e, --environment <value>... - Environment filter (repeatable, comma-separated)`
 - `-n, --limit <value> - Number of table rows (1-1000, default: 25); the chart shows up to 10 groups (default: 9)`
 - `-b, --time-series <value> - Chart bucket size (default: auto, e.g., 15m)`
-- `--span-query <value>... - Only results from traces with a span matching this query (repeatable)`
-- `--log-query <value>... - Only results from traces with a log matching this query (repeatable)`
-- `--metric-query <value>... - Only results from traces with a metric sample matching this query (repeatable)`
 - `-t, --period <value> - Time range: "7d", "2024-01-01..2024-02-01", ">=2024-01-01" - (default: "24h")`
 - `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
 - `-c, --cursor <value> - Navigate pages: "next", "prev", "first" (or raw cursor string)`

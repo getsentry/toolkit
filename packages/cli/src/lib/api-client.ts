@@ -72,6 +72,7 @@ export {
   resolveEventInOrg,
 } from "./api/events.js";
 export type {
+  CrossEventQueries,
   EventsTimeSeriesResponse,
   ExploreTimeSeriesQueryOptions,
   MetricMeta,

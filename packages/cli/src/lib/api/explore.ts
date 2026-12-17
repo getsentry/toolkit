@@ -65,28 +65,29 @@ export type ExploreQueryOptions = {
   /** Absolute end datetime (ISO-8601). Mutually exclusive with statsPeriod. */
   end?: string | undefined;
   /** Keep only results from traces that also match these queries. */
-  traceQueries?: TraceQueries | undefined;
+  crossEventQueries?: CrossEventQueries | undefined;
 };
 
 /**
- * Queries on other datasets that a result's trace must also match, each
- * repeatable: a trace matches every query. Sentry applies them to the RPC
- * datasets (spans, logs, metrics) and ignores them on errors.
+ * Cross event queries, as the Explore page calls them: queries on spans,
+ * logs, or metrics that a result's trace must also match, each repeatable.
+ * A trace matches every query. Sentry applies them to the RPC datasets
+ * (spans, logs, metrics) and ignores them on errors.
  */
-export type TraceQueries = {
-  span?: readonly string[] | undefined;
-  log?: readonly string[] | undefined;
-  metric?: readonly string[] | undefined;
+export type CrossEventQueries = {
+  spans?: readonly string[] | undefined;
+  logs?: readonly string[] | undefined;
+  metrics?: readonly string[] | undefined;
 };
 
 /** The `spanQuery`, `logQuery` and `metricQuery` params of `queries`. */
-function traceQueryParams(queries: TraceQueries | undefined) {
+function crossEventQueryParams(queries: CrossEventQueries | undefined) {
   const list = (values: readonly string[] | undefined) =>
     values?.length ? [...values] : undefined;
   return {
-    spanQuery: list(queries?.span),
-    logQuery: list(queries?.log),
-    metricQuery: list(queries?.metric),
+    spanQuery: list(queries?.spans),
+    logQuery: list(queries?.logs),
+    metricQuery: list(queries?.metrics),
   };
 }
 
@@ -104,7 +105,7 @@ export type ExploreTimeSeriesQueryOptions = Pick<
   | "statsPeriod"
   | "start"
   | "end"
-  | "traceQueries"
+  | "crossEventQueries"
 > & {
   /** Bucket width as a duration, such as `5m`. Must be valid for the requested range. */
   interval: string;
@@ -204,7 +205,7 @@ export async function queryEventsTimeSeries(
           : (options.statsPeriod ?? "24h"),
       start: options.start,
       end: options.end,
-      ...traceQueryParams(options.traceQueries),
+      ...crossEventQueryParams(options.crossEventQueries),
       ...(options.groupBy !== undefined &&
         options.groupBy.length > 0 &&
         buildTopEventsParams({
@@ -257,7 +258,7 @@ async function fetchEventsPage(
       start: options.start,
       end: options.end,
       cursor: options.cursor,
-      ...traceQueryParams(options.traceQueries),
+      ...crossEventQueryParams(options.crossEventQueries),
     }),
   });
   const page = unwrapPaginatedResult<unknown>(result, "Failed to query events");
