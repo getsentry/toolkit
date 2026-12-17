@@ -10,6 +10,7 @@ import type { MetricMeta } from "./api/explore.js";
 import { sentry } from "./app-identity.js";
 import { ResolutionError } from "./errors.js";
 import { fuzzyMatch } from "./fuzzy.js";
+import { shellQuote } from "./utils.js";
 
 /** Valid tracemetrics aggregation functions. */
 export const VALID_AGGS = new Set([
@@ -51,7 +52,7 @@ export function resolveMetricField(
     throw new ResolutionError(
       `Aggregation '${agg}'`,
       `not recognized. Valid aggregations: ${[...VALID_AGGS].join(", ")}`,
-      sentry`metric explore my-org/ -m ${metricName} --agg sum`,
+      sentry`metric explore my-org/ ${shellQuote(metricName)} --agg sum`,
     );
   }
 
@@ -67,7 +68,7 @@ export function resolveMetricField(
     throw new ResolutionError(
       `Metric '${metricName}'`,
       "not found in this project",
-      sentry`metric explore my-org/ -m ${metricName} --period 7d`,
+      sentry`metric explore my-org/ ${shellQuote(metricName)} --period 7d`,
       suggestions.length > 0
         ? [`Similar metrics: ${suggestions.join(", ")}`]
         : ["Use a wider --period to search for older metrics"],

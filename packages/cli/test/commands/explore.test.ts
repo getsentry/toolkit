@@ -1109,8 +1109,7 @@ describe("sentry explore", () => {
       {
         name: "metrics without an aggregate",
         args: ["--time-series", "auto", "--dataset", "metrics"],
-        error:
-          "The metrics dataset requires --metric or explicit --field flags",
+        error: "Metrics need a metric name or explicit --field aggregates",
       },
     ])("rejects $name before querying the API", async ({ args, error }) => {
       const result = await runExploreArgs(["test-org/", ...args]);
@@ -1829,7 +1828,7 @@ describe("sentry explore", () => {
       );
     });
 
-    test("requires --metric or --field for metrics dataset", async () => {
+    test("requires a metric or --field for metrics dataset", async () => {
       resolveTargetSpy.mockResolvedValue({ org: "test-org" });
       const { context } = createContext();
 
@@ -1841,7 +1840,7 @@ describe("sentry explore", () => {
 
       await expect(promise).rejects.toThrow(ValidationError);
       await expect(promise).rejects.toThrow(
-        /requires --metric or explicit --field/,
+        /need a metric name or explicit --field aggregates/,
       );
     });
 
@@ -2367,22 +2366,172 @@ describe("sentry <noun> explore", () => {
     expect(queryEventsSpy).toHaveBeenCalledOnce();
   });
 
-  test("metric explore resolves --metric on the metrics dataset", async () => {
-    const result = await runNounArgs("metric", metricExploreCommand, [
-      "test-org/",
-      "-m",
-      "llm.token_usage",
-      "--json",
-    ]);
+  describe("metric explore takes the metric as its positional", () => {
+    const SUM_TOKENS = "sum(value,llm.token_usage,distribution,none)";
 
-    expect(result.exitCode).toBe(0);
-    expect(queryEventsSpy).toHaveBeenCalledWith(
-      "test-org",
-      expect.objectContaining({
-        dataset: "tracemetrics",
-        fields: ["sum(value,llm.token_usage,distribution,none)"],
-      }),
-    );
+    test.each([
+      { args: ["test-org/llm.token_usage"], target: { type: "org-all" } },
+      {
+        args: ["test-org/cli/llm.token_usage"],
+        target: { type: "explicit", project: "cli" },
+      },
+      {
+        args: ["test-org/cli", "llm.token_usage"],
+        target: { type: "explicit", project: "cli" },
+      },
+      { args: ["test-org/", "llm.token_usage"], target: { type: "org-all" } },
+      { args: ["llm.token_usage"], target: { type: "auto-detect" } },
+      // Hidden, kept so existing scripts run
+      {
+        args: ["test-org/", "-m", "llm.token_usage"],
+        target: { type: "org-all" },
+      },
+    ])("$args", async ({ args, target }) => {
+      const result = await runNounArgs("metric", metricExploreCommand, [
+        ...args,
+        "--json",
+      ]);
+
+      expect(result.exitCode).toBe(0);
+      expect(resolveTargetSpy).toHaveBeenCalledWith(
+        expect.objectContaining(target),
+        expect.any(String),
+        "metric explore",
+        expect.any(String),
+      );
+      expect(queryEventsSpy).toHaveBeenCalledWith(
+        "test-org",
+        expect.objectContaining({
+          dataset: "tracemetrics",
+          fields: [SUM_TOKENS],
+        }),
+      );
+    });
+
+    test.each([
+      { args: ["button_click"], target: { type: "auto-detect" } },
+      { args: ["test-org/", "button_click"], target: { type: "org-all" } },
+    ])("a name without a dot: $args", async ({ args, target }) => {
+      queryMetricsMetaSpy.mockResolvedValue([
+        { name: "button_click", type: "counter", unit: "none" },
+      ]);
+
+      const result = await runNounArgs("metric", metricExploreCommand, [
+        ...args,
+        "--json",
+      ]);
+
+      expect(result.exitCode).toBe(0);
+      expect(resolveTargetSpy).toHaveBeenCalledWith(
+        expect.objectContaining(target),
+        expect.any(String),
+        "metric explore",
+        expect.any(String),
+      );
+      expect(queryEventsSpy).toHaveBeenCalledWith(
+        "test-org",
+        expect.objectContaining({
+          fields: ["sum(value,button_click,counter,none)"],
+        }),
+      );
+    });
+
+    test.each([
+      { flags: ["-F", SUM_TOKENS], fields: [SUM_TOKENS] },
+      { flags: ["-m", "llm.token_usage"], fields: [SUM_TOKENS] },
+    ])("a bare word names a project with $flags", async ({ flags, fields }) => {
+      resolveTargetSpy.mockResolvedValue({ org: "test-org", project: "cli" });
+
+      const result = await runNounArgs("metric", metricExploreCommand, [
+        "cli",
+        ...flags,
+        "--json",
+      ]);
+
+      expect(result.exitCode).toBe(0);
+      expect(resolveTargetSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "project-search",
+          projectSlug: "cli",
+        }),
+        expect.any(String),
+        "metric explore",
+        expect.any(String),
+      );
+      expect(queryEventsSpy).toHaveBeenCalledWith(
+        "test-org",
+        expect.objectContaining({ fields }),
+      );
+    });
+
+    test("a target alone takes raw aggregates", async () => {
+      resolveTargetSpy.mockResolvedValue({ org: "test-org", project: "cli" });
+
+      const result = await runNounArgs("metric", metricExploreCommand, [
+        "test-org/cli",
+        "-F",
+        SUM_TOKENS,
+        "--json",
+      ]);
+
+      expect(result.exitCode).toBe(0);
+      expect(resolveTargetSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ type: "explicit", project: "cli" }),
+        expect.any(String),
+        "metric explore",
+        expect.any(String),
+      );
+      expect(queryMetricsMetaSpy).not.toHaveBeenCalled();
+    });
+
+    test("fails when the argument and --metric both name a metric", async () => {
+      const result = await runNounArgs("metric", metricExploreCommand, [
+        "test-org/llm.token_usage",
+        "-m",
+        "cache.hit_rate",
+      ]);
+
+      expect(result.exitCode).not.toBe(0);
+      expect(result.getStderr()).toContain("Pass the metric once");
+      expect(queryEventsSpy).not.toHaveBeenCalled();
+    });
+
+    test("fails without a metric or raw aggregates", async () => {
+      const result = await runNounArgs("metric", metricExploreCommand, [
+        "test-org/",
+      ]);
+
+      expect(result.exitCode).not.toBe(0);
+      expect(result.getStderr()).toContain(
+        "Metrics need a metric name or explicit --field aggregates",
+      );
+    });
+
+    test("pagination hints name the metric after the target", async () => {
+      queryEventsSpy.mockResolvedValue({
+        data: MOCK_EVENTS_RESPONSE,
+        nextCursor: "0:25:0",
+      });
+
+      const result = await runNounArgs("metric", metricExploreCommand, [
+        "test-org/cache.hit_rate",
+        "--agg",
+        "avg",
+      ]);
+
+      expect(result.exitCode).toBe(0);
+      expect(result.getStdout() + result.getStderr()).toContain(
+        "sentry metric explore test-org/ 'cache.hit_rate' -c next --agg avg",
+      );
+    });
+
+    test("--metric is hidden", () => {
+      const flags = metricExploreCommand.parameters.flags as Record<
+        string,
+        { hidden?: boolean }
+      >;
+      expect(flags["metric"]?.hidden).toBe(true);
+    });
   });
 
   test("replay explore lists replays", async () => {

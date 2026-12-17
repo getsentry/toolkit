@@ -726,7 +726,7 @@ View, stream, and query Sentry logs
 
 Query Sentry metrics
 
-- `sentry metric explore [<target>]` — Query aggregate metric data
+- `sentry metric explore <org/project/metric...>` — Query aggregate metric data
 
 → Full flags and examples: `references/metric.md`
 

@@ -83,9 +83,20 @@ Graphics do not change `--json` or `--fields`.
 
 ## Metrics
 
-`sentry metric explore` takes `--metric` (`-m`) to query a metric by name. The CLI
-auto-resolves the metric's type and unit, and `--agg` picks the aggregation (`sum`
-by default). You can also use the raw tracemetrics format in `--field`:
+`sentry metric explore` takes the metric's name after the target, in the same
+notation as an ID: `my-org/llm.token_usage`, `my-org/cli/llm.token_usage`, or
+`my-org/cli llm.token_usage`. A bare word is the metric name, with the org and
+project auto-detected. Only a name with a dot can share an argument with the
+target, since no org or project slug has one, so a name such as `button_click`
+goes after a separate target: `my-org/ button_click`. The CLI auto-resolves the
+metric's type and unit, and `--agg` picks the aggregation (`sum` by default).
+
+```bash
+sentry metric explore my-org/llm.token_usage --period 7d
+sentry metric explore my-org/cli/cache.hit_rate --agg avg -F release
+```
+
+You can also use the raw tracemetrics format in `--field`, with a plain target:
 `aggregation(value,metric_name,metric_type,unit)`.
 
 ## Rejected expressions
