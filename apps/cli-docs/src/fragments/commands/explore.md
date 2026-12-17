@@ -45,6 +45,9 @@ Graphics do not change `--json` or `--fields`.
 ## Metrics
 
 Use `--metric` (`-m`) to query metrics by name. The CLI auto-resolves the metric's type and unit.
+Put the aggregation around the name, as in `--field`: `-m 'p95(llm.token_usage)'`.
+A bare name, `-m llm.token_usage`, sums the metric. With `--dataset metrics` and
+no `--metric` or `--field`, Explore lists the metrics to pick from.
 You can also use the raw tracemetrics format: `aggregation(value,metric_name,metric_type,unit)`.
 
 ## Datasets

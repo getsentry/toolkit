@@ -9,6 +9,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { canBypassFilePermissions } from "../../../helpers.js";
 import { runAndroidWizard } from "../../../../src/lib/wizard/android/android-wizard.js";
 import { reportCliError } from "../../../../src/lib/error-reporting.js";
 import { Sentry } from "../../../../src/lib/wizard/telemetry.js";
@@ -217,17 +218,22 @@ describe("runAndroidWizard", () => {
       expect(setTag).toHaveBeenCalledWith("gradle-check", "failed");
     });
 
-    it("exits non-zero with the plugin message when build.gradle can't be written", async () => {
-      chmodSync(path.join(projectDir, "app", "build.gradle"), 0o444);
+    it.skipIf(canBypassFilePermissions())(
+      "exits non-zero with the plugin message when build.gradle can't be written",
+      async () => {
+        chmodSync(path.join(projectDir, "app", "build.gradle"), 0o444);
 
-      await expectNonZeroExit("Could not add the");
+        await expectNonZeroExit("Could not add the");
 
-      expect(output()).not.toContain("Gradle build failed");
-      expect(execute).not.toHaveBeenCalled();
-      expect(readFileSync(manifestFile(), "utf8")).toBe(MAIN_ACTIVITY_MANIFEST);
-      expect(setTag).toHaveBeenCalledWith("gradle-plugin-added", false);
-      expect(setTag).toHaveBeenCalledWith("gradle-check", "skipped");
-    });
+        expect(output()).not.toContain("Gradle build failed");
+        expect(execute).not.toHaveBeenCalled();
+        expect(readFileSync(manifestFile(), "utf8")).toBe(
+          MAIN_ACTIVITY_MANIFEST,
+        );
+        expect(setTag).toHaveBeenCalledWith("gradle-plugin-added", false);
+        expect(setTag).toHaveBeenCalledWith("gradle-check", "skipped");
+      },
+    );
 
     it("reports success when ./gradlew passes", async () => {
       await runAndroidWizard(OPTIONS);

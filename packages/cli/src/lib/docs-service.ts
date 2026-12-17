@@ -1,9 +1,16 @@
 import { isSaaSTrustOrigin } from "@sentry/toolkit-core/sentry-origin";
+import { getLoginCommand } from "./app-identity.js";
 import { formatAuthHeader } from "./auth-header.js";
 import { customFetch } from "./custom-ca.js";
 import { refreshToken } from "./db/auth.js";
 import type { DocsProjectContext } from "./docs-context.js";
-import { ApiError, CliError, EXIT, HostScopeError } from "./errors.js";
+import {
+  ApiError,
+  AuthError,
+  CliError,
+  EXIT,
+  HostScopeError,
+} from "./errors.js";
 import { getActiveTokenHost } from "./token-host.js";
 
 /** The hosted docs service, which only accepts sentry.io credentials. */
@@ -28,6 +35,34 @@ function assertDocsServiceAcceptsTokenHost(): void {
   }
 }
 
+/** The `Authorization` header for a docs service call that needs a login. */
+async function requiredAuthorization(): Promise<string> {
+  assertDocsServiceAcceptsTokenHost();
+  const { token } = await refreshToken();
+  return formatAuthHeader(token);
+}
+
+/**
+ * The `Authorization` header for a docs service call that also works
+ * anonymously, or `undefined` to call it without one. A self-hosted token is
+ * never sent, and a missing or unusable login falls back to anonymous.
+ */
+async function optionalAuthorization(): Promise<string | undefined> {
+  const tokenHost = getActiveTokenHost();
+  if (tokenHost && !isSaaSTrustOrigin(tokenHost)) {
+    return;
+  }
+  try {
+    const { token } = await refreshToken();
+    return formatAuthHeader(token);
+  } catch (error) {
+    if (error instanceof AuthError) {
+      return;
+    }
+    throw error;
+  }
+}
+
 export type DocsQueryResponse = {
   answer: string;
   sources: string[];
@@ -40,13 +75,12 @@ export type DocsListResponse = {
 async function postDocs<T>(
   path: "/api/docs/query" | "/api/docs/list",
   body: unknown,
+  authorization: string | undefined,
 ): Promise<T> {
-  assertDocsServiceAcceptsTokenHost();
-  const { token } = await refreshToken();
   const response = await customFetch(`${DOCS_SERVICE_URL}${path}`, {
     body: JSON.stringify(body),
     headers: {
-      Authorization: formatAuthHeader(token),
+      ...(authorization ? { Authorization: authorization } : {}),
       "Content-Type": "application/json",
     },
     method: "POST",
@@ -54,6 +88,13 @@ async function postDocs<T>(
   });
   const text = await response.text();
   if (!response.ok) {
+    if (response.status === 429 && !authorization) {
+      throw new CliError(
+        "Anonymous docs search is rate limited. Try again in a minute,\n" +
+          `  or run '${getLoginCommand()}' for a higher limit.`,
+        EXIT.API,
+      );
+    }
     let detail = text;
     let parsed: { code?: unknown; error?: unknown } | undefined;
     // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
@@ -97,16 +138,25 @@ async function postDocs<T>(
   }
 }
 
-export function queryDocs(
+export async function queryDocs(
   query: string,
   context: DocsProjectContext,
 ): Promise<DocsQueryResponse> {
-  return postDocs("/api/docs/query", { context, query });
+  return await postDocs(
+    "/api/docs/query",
+    { context, query },
+    await requiredAuthorization(),
+  );
 }
 
-export function listDocs(
+/** Search the docs index. Works without a login, at a lower rate limit. */
+export async function listDocs(
   query: string,
   limit: number,
 ): Promise<DocsListResponse> {
-  return postDocs("/api/docs/list", { limit, query });
+  return await postDocs(
+    "/api/docs/list",
+    { limit, query },
+    await optionalAuthorization(),
+  );
 }

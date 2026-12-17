@@ -21,6 +21,7 @@ import type { SentryContext } from "../../../context.js";
 import { sentry } from "../../../lib/app-identity.js";
 import { buildCommand } from "../../../lib/command.js";
 import {
+  choiceParser,
   parseFilePath,
   parseText,
   parseUrl,
@@ -30,12 +31,32 @@ import { CommandOutput } from "../../../lib/formatters/output.js";
 import { formatBuildId, uuidToBytes } from "../../../lib/wasm/build-id.js";
 import { splitWasm } from "../../../lib/wasm/split.js";
 
+/** What `--strip` drops: DWARF debug info, the `name` section, or both. */
+const STRIP_MODES = ["debug", "names", "all"] as const;
+type StripMode = (typeof STRIP_MODES)[number];
+
+/**
+ * Parse a `--strip` value. A bare `--strip` means `debug`, as the Rust tool's
+ * boolean `--strip` did.
+ */
+function parseStripMode(value: string): StripMode {
+  const mode = value === "" ? "debug" : value;
+  if (!(STRIP_MODES as readonly string[]).includes(mode)) {
+    throw new ValidationError(
+      `Invalid --strip value '${value}': use debug, names, or all.`,
+      "strip",
+    );
+  }
+  return mode as StripMode;
+}
+
 /** Flags accepted by `sentry debug-files wasm split`. */
 type WasmSplitFlags = {
   out?: string;
   "debug-out"?: string;
-  strip: boolean;
+  strip?: StripMode;
   "strip-names": boolean;
+  "no-strip"?: boolean;
   quiet: boolean;
   json?: boolean;
   "build-id"?: string;
@@ -69,6 +90,9 @@ export const wasmSplitCommand = buildCommand({
       "The debug companion is a complete copy of the module, captured before " +
       "stripping. DWARF offsets are relative to the code section, so a " +
       "companion missing it cannot be symbolicated.\n\n" +
+      "`--strip` drops debug info; `--strip=names` drops symbol names and " +
+      "`--strip=all` drops both. Attach the value with `=`: `--strip names` " +
+      "reads `names` as the input file.\n\n" +
       "This is a drop-in replacement for Symbolicator's `wasm-split` binary.",
     examples: [
       {
@@ -90,7 +114,7 @@ export const wasmSplitCommand = buildCommand({
       },
       {
         description: "Also drop function names from the shipped binary",
-        run: "debug-files wasm split app.wasm -d app.debug.wasm --strip --strip-names",
+        run: "debug-files wasm split app.wasm -d app.debug.wasm --strip=all",
       },
       {
         description: "Point browsers at a companion served from a CDN",
@@ -131,16 +155,26 @@ export const wasmSplitCommand = buildCommand({
         optional: true,
       },
       strip: {
+        kind: "parsed",
+        parse: choiceParser(STRIP_MODES, parseStripMode),
+        placeholder: "debug|names|all",
+        brief: "Strip debug info (default), symbol names, or all from the file",
+        optional: true,
+        inlineOnly: true,
+      },
+      "no-strip": {
         kind: "boolean",
-        brief: "Strip the file of debug info",
+        brief: "Keep debug info and symbol names in the file (the default)",
         default: false,
         optional: true,
       },
+      // Symbolicator's wasm-split spelling of --strip=names.
       "strip-names": {
         kind: "boolean",
-        brief: "Strip the file of symbol names (only with --strip)",
+        brief: "Strip the file of symbol names (same as --strip=names)",
         default: false,
         optional: true,
+        hidden: true as const,
       },
       quiet: {
         kind: "boolean",
@@ -179,14 +213,24 @@ export const wasmSplitCommand = buildCommand({
       throw new ValidationError("--quiet cannot be used with --json.", "quiet");
     }
 
+    if (flags["no-strip"] && (flags.strip || flags["strip-names"])) {
+      throw new ValidationError(
+        "--strip and --no-strip cannot be used together.",
+        "strip",
+      );
+    }
+
     const explicitBuildId = parseExplicitBuildId(flags["build-id"]);
     const debugOut = flags["debug-out"];
 
     const result = splitWasm(await readWasmModule(input), {
       ...(explicitBuildId ? { buildId: explicitBuildId } : {}),
       companion: debugOut !== undefined,
-      strip: flags.strip,
-      stripNames: flags["strip-names"],
+      strip: flags.strip === "debug" || flags.strip === "all",
+      stripNames:
+        flags["strip-names"] ||
+        flags.strip === "names" ||
+        flags.strip === "all",
       ...resolveExternalDebugInfo(flags["external-dwarf-url"], debugOut),
     });
 
