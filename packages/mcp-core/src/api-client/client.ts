@@ -5210,6 +5210,7 @@ export class SentryApiService {
     queryParams.append("groupBy", "outcome");
     queryParams.append("groupBy", "reason");
     const body = await this.requestJSON(
+      // oxlint-disable-next-line toolkit/use-generated-operation -- listOrganizationStatsV2's category enum lacks log_item and span
       apiPath`/organizations/${organizationSlug}/stats_v2/` +
         `?${queryParams.toString()}`,
       undefined,
