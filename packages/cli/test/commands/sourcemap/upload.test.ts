@@ -1962,6 +1962,15 @@ describe("sourcemap inject and upload — WebAssembly modules", () => {
     }
   });
 
+  /** Parse an uploaded map's JSON (its content may be a file left on disk). */
+  async function readMapJson(
+    dif: debugFilesApi.DebugFileUpload | undefined,
+  ): Promise<{ debugId?: string; debug_id?: string }> {
+    return dif
+      ? JSON.parse((await debugFilesApi.readDifContent(dif.content)).toString())
+      : {};
+  }
+
   /** A context whose `process.exitCode` the upload command can set. */
   function wasmContext() {
     return {
@@ -2093,9 +2102,7 @@ describe("sourcemap inject and upload — WebAssembly modules", () => {
     await upload.call(wasmContext(), {}, dir);
 
     const map = spies.debugFiles.mock.calls[0]?.[0].difs[1];
-    expect(JSON.parse(map?.content.toString() ?? "{}").debugId).toBe(
-      WASM_DEBUG_ID,
-    );
+    expect((await readMapJson(map)).debugId).toBe(WASM_DEBUG_ID);
   });
 
   test.each([
@@ -2118,9 +2125,7 @@ describe("sourcemap inject and upload — WebAssembly modules", () => {
 
     await upload.call(wasmContext(), {}, dir);
 
-    const map = JSON.parse(
-      spies.debugFiles.mock.calls[0]?.[0].difs[1]?.content.toString() ?? "{}",
-    );
+    const map = await readMapJson(spies.debugFiles.mock.calls[0]?.[0].difs[1]);
     expect(map.debugId).toBe(WASM_DEBUG_ID);
     if ("debug_id" in ids) {
       expect(map.debug_id).toBe(WASM_DEBUG_ID);
@@ -2180,9 +2185,7 @@ describe("sourcemap inject and upload — WebAssembly modules", () => {
 
     const map = spies.debugFiles.mock.calls[0]?.[0].difs[1];
     expect(map?.name).toBe("app.wasm.map");
-    expect(JSON.parse(map?.content.toString() ?? "{}").debugId).toBe(
-      WASM_DEBUG_ID,
-    );
+    expect((await readMapJson(map)).debugId).toBe(WASM_DEBUG_ID);
     expect(await readFile(join(dir, "app.wasm.map"), "utf-8")).toBe(staleMap);
   });
 
