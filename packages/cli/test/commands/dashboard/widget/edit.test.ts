@@ -199,7 +199,7 @@ describe("dashboard widget edit", () => {
     expect(at(body.widgets, 0).title).toBe("Error Count");
   });
 
-  test("throws ValidationError when neither --index nor --title provided", async () => {
+  test("throws ValidationError when nothing names the widget", async () => {
     const { context } = createMockContext();
     const func = await loadCommand(editCommand);
 
@@ -207,8 +207,21 @@ describe("dashboard widget edit", () => {
       func.call(context, { json: false, display: "line" }, "123"),
     );
     expect(err).toBeInstanceOf(ValidationError);
-    expect(err.message).toContain("--index or --title");
+    expect(err.message).toContain("Name the widget after the dashboard");
   });
+
+  test.each([["1"], ["slow spans"]])(
+    "edits the widget the positional %s names",
+    async (widget) => {
+      const { context } = createMockContext();
+      const func = await loadCommand(editCommand);
+      await func.call(context, { json: false, display: "bar" }, "123", widget);
+
+      const body = at(updateDashboardSpy.mock.calls, 0)[2];
+      expect(at(body.widgets, 1).displayType).toBe("bar");
+      expect(at(body.widgets, 1).title).toBe("Slow Spans");
+    },
+  );
 
   test("throws ValidationError for invalid aggregate", async () => {
     const { context } = createMockContext();

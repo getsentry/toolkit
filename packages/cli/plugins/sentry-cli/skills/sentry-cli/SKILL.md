@@ -595,8 +595,8 @@ Manage Sentry dashboards
 - `sentry dashboard view <org/project/dashboard...>` — View a dashboard
 - `sentry dashboard create <org/project/title...>` — Create a dashboard
 - `sentry dashboard widget add <org/project/dashboard/title...>` — Add a widget to a dashboard
-- `sentry dashboard widget edit <org/project/dashboard...>` — Edit a widget in a dashboard
-- `sentry dashboard widget delete <org/project/dashboard...>` — Delete a widget from a dashboard
+- `sentry dashboard widget edit <org/project/dashboard/widget...>` — Edit a widget in a dashboard
+- `sentry dashboard widget delete <org/project/dashboard/widget...>` — Delete a widget from a dashboard
 - `sentry dashboard revisions <org/dashboard...>` — List dashboard revisions
 - `sentry dashboard restore [<org/project>] <dashboard> <revision>` — Restore a dashboard revision
 
