@@ -85,6 +85,8 @@ const FROZEN: readonly string[] = [
   "sentry local session reset",
   "sentry local session retention",
   "sentry local session view",
+  "sentry local trace list",
+  "sentry local trace view",
   "sentry log view",
   "sentry platform list",
   "sentry project create",
