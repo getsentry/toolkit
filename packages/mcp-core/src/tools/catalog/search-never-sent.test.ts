@@ -87,6 +87,12 @@ describe("searches of data the project has never sent", () => {
     expect(suggestSearchEventsFix).not.toHaveBeenCalled();
   });
 
+  it("doesn't suggest rewriting a plain-text query", async () => {
+    mockSentry([]);
+    const { notes } = await runLogs({ query: "error timeout" });
+    expect(notes).toEqual(["No results found."]);
+  });
+
   it("offers tracing from search_traces", async () => {
     mockSentry([]);
     const content = getStructuredContent<TraceItemSearchStructuredContent>(

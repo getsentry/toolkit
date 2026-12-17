@@ -1124,7 +1124,7 @@ export async function runSearchEvents(
       fields,
       requestFields: finalRequestFields,
       executedSearch: formatParams.executedSearch,
-      notes: notesFor(eventData.length),
+      notes: neverSent ? leadingNotes : notesFor(eventData.length),
       sideQuests,
       neverSent,
       session: { apiService, organizationSlug, ...toolSession },
