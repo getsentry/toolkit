@@ -111,6 +111,29 @@ export function buildSideQuests<Input>(
 }
 
 /**
+ * Records the quests that would have been shown, for a caller that holds them
+ * back as an experiment's control group.
+ */
+export function recordHeldOutSideQuests<Input>(
+  input: Input,
+  detectors: readonly SideQuestDetector<Input>[],
+) {
+  const ids = detectors.flatMap((detect) => detect(input)?.id ?? []);
+  getActiveSpan()?.setAttributes({
+    "app.side_quests.detected": ids.length,
+    "app.side_quests.shown": 0,
+    ...Object.fromEntries(
+      ids.map((id) => [`app.side_quest.${id}`, "held_out"]),
+    ),
+  });
+  for (const id of ids) {
+    metrics.count("app.side_quest.held_out", 1, {
+      attributes: { "side_quest.id": id },
+    });
+  }
+}
+
+/**
  * Records which quests were detected and which the cap cut, so analytics can
  * query them without parsing tool output: one `app.side_quest.<id>` span
  * attribute per detected quest, the counts, and a metric per shown quest,
