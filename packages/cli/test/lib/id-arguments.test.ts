@@ -14,6 +14,7 @@ import {
   type IdKind,
   parseIdArgument,
   parseIdArguments,
+  parseOrgNameInput,
 } from "../../src/lib/id-arguments.js";
 
 const HEX = "aaaa1111bbbb2222cccc3333dddd4444";
@@ -490,6 +491,7 @@ describe("org-only kinds", () => {
   test.each([
     [["acme/42"], { target: "acme/", ids: ["42"] }],
     [["acme/42/"], { target: "acme/", ids: ["42"] }],
+    [["acme/ 42"], { target: "acme/", ids: ["42"] }],
     [["acme/ci"], { target: "acme/", ids: [], name: "ci" }],
     [["acme_old/ci"], { target: "acme_old/", ids: [], name: "ci" }],
     // Tokens have no project: everything after the org is the name
@@ -521,6 +523,12 @@ describe("org-only kinds", () => {
     [["acme/42"], { target: "acme/", ids: [], name: "42" }],
   ])("release %j → %j", (args, expected) => {
     expect(parse(release, args)).toEqual({ warnings: [], ...expected });
+  });
+
+  test("parseOrgNameInput reads the first non-blank line", () => {
+    expect(
+      parseOrgNameInput("\nacme/1.0.0\nextra note", release, "usage"),
+    ).toMatchObject({ org: "acme", name: "1.0.0" });
   });
 
   test("a dashboard, which may have a project, keeps a slash in its title", () => {

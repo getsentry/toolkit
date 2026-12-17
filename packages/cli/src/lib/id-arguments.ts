@@ -34,7 +34,7 @@
 
 import { parse } from "../generated/id-arguments-grammar.js";
 import { type LazyCommand, sentry } from "./app-identity.js";
-import { looksLikeIssueShortId } from "./arg-parsing.js";
+import { firstNonBlankLine, looksLikeIssueShortId } from "./arg-parsing.js";
 import { ContextError, ValidationError } from "./errors.js";
 import {
   isSpanId,
@@ -513,8 +513,9 @@ export function parseOrgNameInput(
   kind: IdKind,
   usageHint: string,
 ): OrgNameInput {
+  // Agents can append lines to a value; the first non-blank one is the name
   const { target, name, baseUrl } = parseIdArguments(
-    raw === undefined ? [] : [raw],
+    raw === undefined ? [] : [firstNonBlankLine(raw)],
     kind,
     { usageHint },
   );

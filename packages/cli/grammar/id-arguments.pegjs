@@ -120,7 +120,7 @@ namedArguments
   / sep t:url n:afterTarget { return { target: t, ...n }; }
   // `<org>/<id-or-name>` for a kind with no project level: everything after
   // the org is the ID or the name, and `<org>/` alone names only the org
-  / &{ return orgOnly; } sep o:orgSlug "/" i:idSegment end
+  / &{ return orgOnly; } sep o:orgSlug "/" " "* i:idSegment end
     { return { target: `${o}/`, ids: [{ text: text().slice(1), id: i }] }; }
   / &{ return orgOnly; } sep o:orgSlug "/" " "* n:token end
     { return { target: `${o}/`, ids: [], name: n }; }
