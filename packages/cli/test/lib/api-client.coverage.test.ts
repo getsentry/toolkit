@@ -35,6 +35,7 @@ import {
   listEventAttachments,
   listIssuesAllPages,
   listLogs,
+  listMembersPaginated,
   listProjectMembers,
   listProjects,
   listProjectsAllPages,
@@ -2460,10 +2461,10 @@ describe("infrastructure.ts (helpers)", () => {
 });
 
 // =============================================================================
-// projects.ts: edit and members
+// projects.ts and members.ts: project updates and members
 // =============================================================================
 
-describe("project edit and members", () => {
+describe("project updates and members", () => {
   /** Answer every request with `body`, recording each request. */
   function respondWith(body: unknown): Request[] {
     const requests: Request[] = [];
@@ -2497,5 +2498,21 @@ describe("project edit and members", () => {
       "/projects/test-org/test-project/members/",
     );
     expect(result).toHaveLength(1);
+  });
+
+  test("listMembersPaginated asks for a page of matching members", async () => {
+    const requests = respondWith([
+      { id: "1", email: "jane@example.com", name: "Jane", orgRole: "member" },
+    ]);
+    const result = await listMembersPaginated("test-org", {
+      cursor: "0:100:0",
+      query: "jane",
+    });
+    const url = new URL(at(requests, 0).url);
+    expect(url.pathname).toContain("/organizations/test-org/members/");
+    expect(url.searchParams.get("per_page")).toBe("100");
+    expect(url.searchParams.get("cursor")).toBe("0:100:0");
+    expect(url.searchParams.get("query")).toBe("jane");
+    expect(result.data).toHaveLength(1);
   });
 });

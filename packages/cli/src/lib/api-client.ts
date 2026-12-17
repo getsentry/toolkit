@@ -61,6 +61,12 @@ export {
 } from "./api/dropped-events.js";
 export { isNotFoundApiError } from "./api/error-guards.js";
 export {
+  listMembers,
+  listMembersPaginated,
+  listProjectMembers,
+  type SentryMember,
+} from "./api/members.js";
+export {
   downloadEventAttachment,
   findEventAcrossOrgs,
   getEvent,
@@ -174,13 +180,11 @@ export {
   findProjectsBySlug,
   getProject,
   getProjectKeys,
-  listProjectMembers,
   listProjects,
   listProjectsAllPages,
   listProjectsPaginated,
   MEMBER_PROJECT_CREATION_DISABLED_DETAIL,
   matchesWordBoundary,
-  type ProjectMember,
   type ProjectSearchResult,
   type ProjectUpdate,
   type ProjectWithOrg,

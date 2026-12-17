@@ -83,6 +83,7 @@ export const COMMAND_MANIFEST: Readonly<Record<string, ManifestEntry>> = {
   ),
   docs: route(() => import("./commands/docs/index.js"), "docsRoute"),
   dsn: route(() => import("./commands/dsn/index.js"), "dsnRoute"),
+  member: route(() => import("./commands/member/index.js"), "memberRoute"),
   org: route(() => import("./commands/org/index.js"), "orgRoute"),
   platform: route(
     () => import("./commands/platform/index.js"),
@@ -181,6 +182,7 @@ export const COMMAND_MANIFEST: Readonly<Record<string, ManifestEntry>> = {
     "listCommand",
   ),
   issues: hidden(() => import("./commands/issue/list.js"), "listCommand"),
+  members: hidden(() => import("./commands/member/list.js"), "listCommand"),
   orgs: hidden(() => import("./commands/org/list.js"), "listCommand"),
   organizations: hidden(() => import("./commands/org/list.js"), "listCommand"),
   platforms: hidden(() => import("./commands/platform/list.js"), "listCommand"),

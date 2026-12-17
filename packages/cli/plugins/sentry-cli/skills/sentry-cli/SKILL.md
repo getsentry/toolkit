@@ -452,9 +452,9 @@ Work with Sentry projects
 
 - `sentry project create [<org>/]<name>:<platform>...` — Create one or more projects
 - `sentry project delete <org/project>` — Delete a project
-- `sentry project edit [<org/project>]` — Rename a project or change its slug or platform
 - `sentry project list [<org/project>]` — List projects
-- `sentry project members [<org/project>]` — List the users and teams that can be assigned a project's issues
+- `sentry project platform <org/project> <platform>` — Change a project's platform
+- `sentry project rename <org/project> <new-slug>` — Rename a project
 - `sentry project view [<org/project>]` — View details of a project
 
 → Full flags and examples: `references/project.md`
@@ -626,6 +626,14 @@ Manage Sentry DSNs
 - `sentry dsn loader <org/project/key...>` — Change a DSN's Loader Script settings
 
 → Full flags and examples: `references/dsn.md`
+
+### Member
+
+Work with Sentry organization members
+
+- `sentry member list [<org/project>]` — List organization members
+
+→ Full flags and examples: `references/member.md`
 
 ### Platform
 

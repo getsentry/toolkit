@@ -1,9 +1,10 @@
 /**
- * Project Edit Command Tests
+ * Project Rename and Platform Command Tests
  */
 
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { editCommand } from "../../../src/commands/project/edit.js";
+import { platformCommand } from "../../../src/commands/project/platform.js";
+import { renameCommand } from "../../../src/commands/project/rename.js";
 import { loadCommand } from "../../helpers.js";
 
 vi.mock("../../../src/lib/api-client.js", async (importOriginal) => {
@@ -15,7 +16,6 @@ vi.mock("../../../src/lib/api-client.js", async (importOriginal) => {
 
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as apiClient from "../../../src/lib/api-client.js";
-import { ValidationError } from "../../../src/lib/errors.js";
 
 vi.mock("../../../src/lib/resolve-target.js", async (importOriginal) => {
   const actual =
@@ -28,8 +28,6 @@ vi.mock("../../../src/lib/resolve-target.js", async (importOriginal) => {
 import * as resolveTarget from "../../../src/lib/resolve-target.js";
 import type { Writer } from "../../../src/types/index.js";
 
-const flags = { json: false };
-
 function createMockContext() {
   const stdoutWrite = vi.fn<Writer["write"]>(() => true);
   return {
@@ -37,79 +35,71 @@ function createMockContext() {
       stdout: { write: stdoutWrite },
       stderr: { write: vi.fn<Writer["write"]>(() => true) },
       cwd: "/tmp",
-      commandPrefix: ["sentry", "project", "edit"],
+      commandPrefix: ["sentry", "project"],
     },
     output: () => stdoutWrite.mock.calls.map((c) => c[0]).join(""),
   };
 }
 
-describe("project edit", () => {
-  const updateSpy = vi.spyOn(apiClient, "updateProject");
-  const resolveSpy = vi.spyOn(resolveTarget, "resolveProjectBoundTarget");
+const updateSpy = vi.spyOn(apiClient, "updateProject");
+const resolveSpy = vi.spyOn(resolveTarget, "resolveProjectBoundTarget");
 
-  beforeEach(() => {
-    resolveSpy.mockResolvedValue({ org: "acme", project: "web" });
-    updateSpy.mockResolvedValue({
-      id: "9",
-      slug: "web-frontend",
-      name: "Web Frontend",
-      platform: "javascript-nextjs",
-    });
+beforeEach(() => {
+  resolveSpy.mockResolvedValue({ org: "acme", project: "web" });
+  updateSpy.mockResolvedValue({
+    id: "9",
+    slug: "web-frontend",
+    name: "web-frontend",
+    platform: "javascript-nextjs",
   });
+});
 
-  afterEach(() => {
-    updateSpy.mockReset();
-    resolveSpy.mockReset();
-  });
+afterEach(() => {
+  updateSpy.mockReset();
+  resolveSpy.mockReset();
+});
 
-  test("sends only the given fields", async () => {
+describe("project rename", () => {
+  test("sets the slug and the name", async () => {
     const { context, output } = createMockContext();
-    const func = await loadCommand(editCommand);
-    await func.call(
-      context,
-      { ...flags, name: "Web Frontend", slug: "web-frontend" },
-      "acme/web",
-    );
+    const func = await loadCommand(renameCommand);
+    await func.call(context, { json: false }, "acme/web", "web-frontend");
 
     expect(updateSpy).toHaveBeenCalledWith("acme", "web", {
-      name: "Web Frontend",
       slug: "web-frontend",
+      name: "web-frontend",
     });
-    expect(output()).toContain("Updated project web-frontend");
+    expect(output()).toContain("Renamed project to web-frontend");
   });
 
   test("JSON output is the updated project", async () => {
     const { context, output } = createMockContext();
-    const func = await loadCommand(editCommand);
-    await func.call(
-      context,
-      { ...flags, json: true, platform: "javascript-nextjs" },
-      "acme/web",
-    );
+    const func = await loadCommand(renameCommand);
+    await func.call(context, { json: true }, "acme/web", "web-frontend");
+
+    expect(JSON.parse(output())).toMatchObject({ slug: "web-frontend" });
+  });
+});
+
+describe("project platform", () => {
+  test("sets the platform", async () => {
+    const { context, output } = createMockContext();
+    const func = await loadCommand(platformCommand);
+    await func.call(context, { json: true }, "acme/web", "javascript-nextjs");
 
     expect(updateSpy).toHaveBeenCalledWith("acme", "web", {
       platform: "javascript-nextjs",
     });
     expect(JSON.parse(output())).toMatchObject({
-      slug: "web-frontend",
       platform: "javascript-nextjs",
     });
   });
 
-  test("requires a field to change", async () => {
-    const { context } = createMockContext();
-    const func = await loadCommand(editCommand);
-    await expect(func.call(context, flags, "acme/web")).rejects.toThrow(
-      ValidationError,
-    );
-    expect(updateSpy).not.toHaveBeenCalled();
-  });
-
   test("rejects an unknown platform before calling the API", async () => {
     const { context } = createMockContext();
-    const func = await loadCommand(editCommand);
+    const func = await loadCommand(platformCommand);
     await expect(
-      func.call(context, { ...flags, platform: "pyhton" }, "acme/web"),
+      func.call(context, { json: false }, "acme/web", "pyhton"),
     ).rejects.toThrow("Unknown platform 'pyhton'");
     expect(updateSpy).not.toHaveBeenCalled();
   });

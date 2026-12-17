@@ -78,56 +78,6 @@ sentry project delete my-org/old-project --yes
 sentry project delete my-org/old-project --dry-run
 ```
 
-### `sentry project edit [<org/project>]`
-
-Rename a project or change its slug or platform
-
-**Arguments:**
-
-| Argument | Description |
-|----------|-------------|
-| `[<org/project>]` | &lt;org&gt;/&lt;project&gt; or &lt;project&gt; (search across orgs) |
-
-**Flags:**
-- `--name <value> - New display name`
-- `--slug <value> - New slug, unique in the organization`
-- `--platform <value> - New platform, e.g. python-django`
-
-**JSON Fields** (use `--json --fields` to select specific fields):
-
-| Field | Type | Description |
-|-------|------|-------------|
-| `id` | string | Project ID |
-| `slug` | string | Project slug |
-| `name` | string | Project name |
-| `platform` | string \| null | Platform of the project |
-| `platforms` | array | Platforms seen in the project's events |
-| `dateCreated` | string | When the project was created (ISO 8601) |
-| `firstEvent` | string \| null | When the project received its first event (ISO 8601) |
-| `status` | string | Project status |
-| `isBookmarked` | boolean | Whether the requesting user bookmarked the project |
-| `isMember` | boolean | Whether the requesting user is a member of a team with access to the project |
-| `hasAccess` | boolean | Whether the requesting user has access to the project |
-| `features` | array | Features enabled for the project |
-| `team` | object \| null | First team with access to the project; use teams instead |
-| `teams` | array | Teams with access to the project |
-| `environments` | array | Environments seen in the project's events |
-| `latestRelease` | object \| null | Latest release of the project |
-| `organization` | object | Organization (detail responses only) |
-
-**Examples:**
-
-```bash
-# Rename a project
-sentry project edit my-org/web --name "Web Frontend"
-
-# Change the slug
-sentry project edit my-org/web --slug web-frontend
-
-# Change the platform
-sentry project edit my-org/web --platform javascript-nextjs
-```
-
 ### `sentry project list [<org/project>]`
 
 List projects
@@ -201,41 +151,84 @@ sentry project list my-org/ --limit 50
 sentry project list my-org/ --json
 ```
 
-### `sentry project members [<org/project>]`
+### `sentry project platform <org/project> <platform>`
 
-List the users and teams that can be assigned a project's issues
+Change a project's platform
 
 **Arguments:**
 
 | Argument | Description |
 |----------|-------------|
-| `[<org/project>]` | &lt;org&gt;/&lt;project&gt; or &lt;project&gt; (search across orgs) |
-
-**Flags:**
-- `-q, --query <value> - Case-insensitive text to match against member names and emails, and team slugs and names`
-- `-n, --limit <value> - Maximum number of members to list - (default: "100")`
+| `<org/project>` | &lt;org&gt;/&lt;project&gt; or &lt;project&gt; (search across orgs) |
+| `<platform>` | New platform, e.g. python-django |
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `org` | string | Organization slug |
-| `project` | string | Project slug |
-| `members` | array | Members of the teams with access, up to --limit |
-| `omittedMembers` | number | Matching members left out by --limit |
+| `id` | string | Project ID |
+| `slug` | string | Project slug |
+| `name` | string | Project name |
+| `platform` | string \| null | Platform of the project |
+| `platforms` | array | Platforms seen in the project's events |
+| `dateCreated` | string | When the project was created (ISO 8601) |
+| `firstEvent` | string \| null | When the project received its first event (ISO 8601) |
+| `status` | string | Project status |
+| `isBookmarked` | boolean | Whether the requesting user bookmarked the project |
+| `isMember` | boolean | Whether the requesting user is a member of a team with access to the project |
+| `hasAccess` | boolean | Whether the requesting user has access to the project |
+| `features` | array | Features enabled for the project |
+| `team` | object \| null | First team with access to the project; use teams instead |
 | `teams` | array | Teams with access to the project |
+| `environments` | array | Environments seen in the project's events |
+| `latestRelease` | object \| null | Latest release of the project |
+| `organization` | object | Organization (detail responses only) |
 
 **Examples:**
 
 ```bash
-# List a project's members and teams
-sentry project members my-org/web
+# Change the platform
+sentry project platform my-org/web javascript-nextjs
+```
 
-# Find a member by name or email
-sentry project members my-org/web --query jane@example.com
+### `sentry project rename <org/project> <new-slug>`
 
-# Output as JSON
-sentry project members my-org/web --json
+Rename a project
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `<org/project>` | &lt;org&gt;/&lt;project&gt; or &lt;project&gt; (search across orgs) |
+| `<new-slug>` | The project's new slug |
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | string | Project ID |
+| `slug` | string | Project slug |
+| `name` | string | Project name |
+| `platform` | string \| null | Platform of the project |
+| `platforms` | array | Platforms seen in the project's events |
+| `dateCreated` | string | When the project was created (ISO 8601) |
+| `firstEvent` | string \| null | When the project received its first event (ISO 8601) |
+| `status` | string | Project status |
+| `isBookmarked` | boolean | Whether the requesting user bookmarked the project |
+| `isMember` | boolean | Whether the requesting user is a member of a team with access to the project |
+| `hasAccess` | boolean | Whether the requesting user has access to the project |
+| `features` | array | Features enabled for the project |
+| `team` | object \| null | First team with access to the project; use teams instead |
+| `teams` | array | Teams with access to the project |
+| `environments` | array | Environments seen in the project's events |
+| `latestRelease` | object \| null | Latest release of the project |
+| `organization` | object | Organization (detail responses only) |
+
+**Examples:**
+
+```bash
+# Rename a project
+sentry project rename my-org/web web-frontend
 ```
 
 ### `sentry project view [<org/project>]`
