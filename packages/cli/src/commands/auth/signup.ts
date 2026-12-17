@@ -46,7 +46,7 @@ const PRIVACY_URL = "https://sentry.io/privacy/";
 type SignupFlags = {
   readonly name?: string;
   readonly org?: string;
-  readonly region: string;
+  readonly region?: "us" | "de";
   readonly "agree-terms": boolean;
   readonly force: boolean;
 };
@@ -86,7 +86,7 @@ async function promptForDetails(
     email: email ?? (await ask("Email", getGitConfig("user.email"))),
     name: flags.name ?? (await ask("Your name", getGitConfig("user.name"))),
     organizationName: flags.org ?? (await ask("Organization name")),
-    region: flags.region,
+    ...(flags.region !== undefined && { region: flags.region }),
   };
   if (!flags["agree-terms"]) {
     const agreed = await prompt(
@@ -151,7 +151,7 @@ export const signupCommand = buildCommand({
       { description: "Sign up, answering questions", run: "auth signup" },
       {
         description: "Sign up with every detail given",
-        run: 'auth signup jane@example.com --name "Jane Doe" --org "Acme" --region us --agree-terms',
+        run: 'auth signup jane@example.com --name "Jane Doe" --org "Acme" --agree-terms',
       },
     ],
   },
@@ -172,8 +172,8 @@ export const signupCommand = buildCommand({
       region: {
         kind: "enum",
         values: ["us", "de"],
-        brief: "Where Sentry stores your data",
-        default: "us",
+        brief: "Where Sentry stores your data (default: Sentry picks)",
+        optional: true,
       },
       "agree-terms": {
         kind: "boolean",

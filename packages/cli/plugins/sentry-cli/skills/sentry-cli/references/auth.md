@@ -208,7 +208,7 @@ Create a Sentry account and log in to it
 **Flags:**
 - `--name <value> - Your name`
 - `--org <value> - Name of the organization to create`
-- `--region <value> - Where Sentry stores your data - (default: "us")`
+- `--region <value> - Where Sentry stores your data (default: Sentry picks)`
 - `--agree-terms - Agree to Sentry's Terms of Service and Privacy Policy`
 - `--force - Replace the stored login for this server`
 
@@ -231,7 +231,7 @@ Create a Sentry account and log in to it
 sentry auth signup
 
 # Sign up with every detail given
-sentry auth signup jane@example.com --name "Jane Doe" --org "Acme" --region us --agree-terms
+sentry auth signup jane@example.com --name "Jane Doe" --org "Acme" --agree-terms
 ```
 
 ### `sentry auth status`
