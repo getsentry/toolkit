@@ -102,6 +102,8 @@ View details of one or more events
 | `suspectCommit` | object \| null | Commit Sentry suspects caused the event. Fetched only when --fields names it |
 | `codeLocation` | object \| null | Repository file of the event's most relevant in-app frame, from the project's code mappings. Fetched only when --fields names it |
 | `agentConversations` | array | AI agent conversations in the event's trace. Fetched only when --fields names it |
+| `agentConversations[].conversationId` | string |  |
+| `agentConversations[].spanId` | string \| null |  |
 
 **Examples:**
 

@@ -397,6 +397,8 @@ View details of one or more issues
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `id` | string | Numeric issue ID |
@@ -424,6 +426,9 @@ View details of one or more issues
 | `trace` | object \| null | Trace context from the latest event's span tree |
 | `seer` | object \| null | The issue's existing Seer analysis; null when it has none. Fetched only when --fields names it, and never starts a run |
 | `externalIssues` | array | Tickets linked through Sentry Apps. Fetched only when --fields names it |
+| `externalIssues[].serviceType` | string | Sentry App slug |
+| `externalIssues[].displayName` | string |  |
+| `externalIssues[].webUrl` | string |  |
 
 **Examples:**
 
