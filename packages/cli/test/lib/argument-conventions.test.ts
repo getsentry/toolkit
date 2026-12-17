@@ -69,6 +69,7 @@ import { finalizeCommand as releaseFinalizeCommand } from "../../src/commands/re
 import { restoreCommand as releaseRestoreCommand } from "../../src/commands/release/restore.js";
 import { setCommitsCommand as releaseSetCommitsCommand } from "../../src/commands/release/set-commits.js";
 import { viewCommand as releaseViewCommand } from "../../src/commands/release/view.js";
+import { enableCommand as dsnEnableCommand } from "../../src/commands/dsn/status.js";
 import { downloadCommand as replayDownloadCommand } from "../../src/commands/replay/download.js";
 import { viewCommand as replayViewCommand } from "../../src/commands/replay/view.js";
 import { listCommand as spanListCommand } from "../../src/commands/span/list.js";
@@ -369,6 +370,31 @@ const ID_COMMANDS: readonly IdCommand[] = [
     multiple: false,
     optional: false,
     url: REPLAY_URL,
+    separateTarget: true,
+  },
+  {
+    name: "dsn enable",
+    command: dsnEnableCommand,
+    read: (parsed) => {
+      const { input } = parsed as {
+        input: {
+          target: ParsedTarget;
+          key: { id: string } | { name: string };
+          warnings: readonly string[];
+          baseUrl?: string;
+        };
+      };
+      return {
+        target: describeTarget(input.target),
+        ids: ["id" in input.key ? input.key.id : input.key.name],
+        warnings: input.warnings,
+        ...(input.baseUrl ? { baseUrl: input.baseUrl } : {}),
+      };
+    },
+    slashTarget: "project",
+    multiple: false,
+    optional: false,
+    // Client keys have no URL of their own
     separateTarget: true,
   },
 ];
