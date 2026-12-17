@@ -135,7 +135,7 @@ sentry attribute view my-org/my-project http.request.method --json --fields name
 
 ### `sentry attribute context edit <attribute brief...>`
 
-Save a custom attribute's context: brief, details, and examples
+Edit a custom attribute's brief, details, and examples
 
 **Arguments:**
 
@@ -145,9 +145,9 @@ Save a custom attribute's context: brief, details, and examples
 
 **Flags:**
 - `--type <value> - Attribute type: string, number, boolean (string when omitted)`
-- `-d, --dataset <value>... - Datasets to save in: spans, logs, metrics (default: the ones the attribute appears in). Repeatable or comma-separated`
+- `-d, --dataset <value>... - Only these datasets: spans, logs, metrics (default: every one the attribute is in)`
 - `--details <value> - Longer notes about the attribute`
-- `-e, --example <value>... - Example value (repeatable); replaces the saved examples`
+- `-e, --example <value>... - Example value; replaces the current examples`
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
@@ -157,7 +157,7 @@ Save a custom attribute's context: brief, details, and examples
 | `project` | string \| null | Project slug, or null for organization-wide context |
 | `attribute` | string | Attribute name |
 | `type` | string | The attribute's stored type |
-| `contexts` | array | The saved context in each dataset |
+| `contexts` | array | The context in each dataset after the edit |
 
 **Examples:**
 
@@ -168,11 +168,8 @@ sentry attribute context edit my-org/web cart.total Total cart value in USD --ty
 # Describe it for the whole organization
 sentry attribute context edit my-org/ cart.total Total cart value in USD --type number
 
-# Replace the examples, keeping the saved brief
+# Change only the examples
 sentry attribute context edit my-org/web 'tags[cart.total,number]' -e 19.99 -e 250
-
-# Add details in logs only
-sentry attribute context edit my-org/web checkout.step --dataset logs --details 'Set by the checkout service'
 ```
 
 ### `sentry attribute context delete <attribute...>`
@@ -189,7 +186,7 @@ Delete a custom attribute's context
 
 **Flags:**
 - `--type <value> - Attribute type: string, number, boolean (string when omitted)`
-- `-d, --dataset <value>... - Datasets to delete from: spans, logs, metrics (default: the ones the attribute appears in). Repeatable or comma-separated`
+- `-d, --dataset <value>... - Only these datasets: spans, logs, metrics (default: every one the attribute is in)`
 - `-y, --yes - Skip confirmation prompt`
 - `-f, --force - Force the operation without confirmation`
 - `-n, --dry-run - Show what would happen without making changes`
@@ -203,6 +200,7 @@ Delete a custom attribute's context
 | `attribute` | string | Attribute name |
 | `type` | string | The attribute's stored type |
 | `datasets` | array | Datasets the context was deleted from |
+| `contexts` | array | The context in each dataset; empty when the attribute wasn't stored in the last 90 days |
 | `deleted` | boolean | Whether the context was deleted |
 | `dryRun` | boolean | True when --dry-run made no change |
 

@@ -67,7 +67,17 @@ useTestConfigDir("attribute-context-delete-");
 
 const projectSpy = vi.mocked(resolveTarget.resolveProjectBoundTarget);
 const orgSpy = vi.mocked(resolveTarget.resolveOrgOptionalTarget);
-const findSpy = vi.mocked(shared.findAttributeDatasets);
+const contextsSpy = vi.mocked(shared.findOwnContexts);
+
+/** The context the target has of its own in `dataset`. */
+function own(dataset: "spans" | "logs" | "tracemetrics"): shared.OwnContext {
+  return {
+    dataset,
+    brief: "Cart total in USD",
+    additionalContext: null,
+    examples: ["10"],
+  };
+}
 const confirmSpy = vi.mocked(confirmByTyping);
 
 let originalFetch: typeof globalThis.fetch;
@@ -127,7 +137,7 @@ beforeEach(() => {
   confirmSpy.mockReset().mockResolvedValue(true);
   projectSpy.mockResolvedValue({ org: "test-org", project: "web" });
   orgSpy.mockResolvedValue({ org: "test-org" });
-  findSpy.mockResolvedValue(["spans"]);
+  contextsSpy.mockResolvedValue([own("spans")]);
 });
 
 afterEach(() => {
@@ -135,12 +145,12 @@ afterEach(() => {
   resetAuthenticatedFetch();
   projectSpy.mockReset();
   orgSpy.mockReset();
-  findSpy.mockReset();
+  contextsSpy.mockReset();
 });
 
 describe("datasets", () => {
-  test("--yes deletes from the datasets the attribute is in, with its type", async () => {
-    findSpy.mockResolvedValue(["spans", "logs"]);
+  test("--yes deletes from the datasets with context of their own, with its type", async () => {
+    contextsSpy.mockResolvedValue([own("spans"), own("logs")]);
     respond(204);
 
     await run({ yes: true }, "test-org/web", "cart.total");
@@ -152,19 +162,20 @@ describe("datasets", () => {
     expect(url.searchParams.getAll("dataset")).toEqual(["spans", "logs"]);
     expect(url.searchParams.get("attributeType")).toBe("string");
     expect(url.searchParams.get("project")).toBe("web");
-    expect(findSpy).toHaveBeenCalledWith(
+    expect(contextsSpy).toHaveBeenCalledWith(
       "test-org",
       expect.objectContaining({
         name: "cart.total",
         type: "string",
         key: undefined,
       }),
-      "web",
+      { org: "test-org", project: "web" },
+      ["spans", "logs", "tracemetrics"],
     );
   });
 
-  test("an attribute in no dataset is deleted from all three", async () => {
-    findSpy.mockResolvedValue(undefined);
+  test("an attribute that wasn't stored lately is deleted from all three, unseen", async () => {
+    contextsSpy.mockResolvedValue(undefined);
     respond(204);
 
     await run({ yes: true }, "test-org/web", "cart.total");
@@ -176,7 +187,8 @@ describe("datasets", () => {
     ]);
   });
 
-  test("--dataset skips the lookup", async () => {
+  test("--dataset only looks in those datasets", async () => {
+    contextsSpy.mockResolvedValue([own("tracemetrics")]);
     respond(204);
 
     await run(
@@ -186,9 +198,29 @@ describe("datasets", () => {
     );
 
     const url = sentDelete();
-    expect(findSpy).not.toHaveBeenCalled();
+    expect(contextsSpy.mock.calls[0]?.[3]).toEqual(["tracemetrics"]);
     expect(url.searchParams.getAll("dataset")).toEqual(["tracemetrics"]);
     expect(url.searchParams.get("attributeType")).toBe("number");
+  });
+
+  test("with no context of the target's own, deletes nothing and says so", async () => {
+    contextsSpy.mockResolvedValue([]);
+    respond(500);
+
+    const human = await run({ yes: true }, "test-org/web", "cart.total");
+    const json = await run(
+      { yes: true, json: true },
+      "test-org/web",
+      "cart.total",
+    );
+
+    expect(human.stdout).toContain("has no context of its own to delete");
+    expect(JSON.parse(json.stdout)).toMatchObject({
+      datasets: [],
+      deleted: false,
+    });
+    expect(confirmSpy).not.toHaveBeenCalled();
+    expect(requests).toEqual([]);
   });
 });
 
@@ -205,7 +237,7 @@ describe("gates", () => {
       "Auto-detection is disabled for destructive operations",
     );
     expect(projectSpy).not.toHaveBeenCalled();
-    expect(findSpy).not.toHaveBeenCalled();
+    expect(contextsSpy).not.toHaveBeenCalled();
     expect(requests).toEqual([]);
   });
 
@@ -221,14 +253,14 @@ describe("gates", () => {
 
   test("an interactive run asks for the attribute name and deletes when confirmed", async () => {
     mockIsatty.mockReturnValue(true);
-    findSpy.mockResolvedValue(["spans", "tracemetrics"]);
+    contextsSpy.mockResolvedValue([own("spans"), own("tracemetrics")]);
     respond(204);
 
     await run({}, "test-org/web", "cart.total");
 
     expect(confirmSpy).toHaveBeenCalledExactlyOnceWith(
       "cart.total",
-      "Type 'cart.total' to delete its context from spans, metrics in test-org/web:",
+      "spans: Cart total in USD\nmetrics: Cart total in USD\nType 'cart.total' to delete its context from spans, metrics in test-org/web:",
     );
     sentDelete();
   });
@@ -257,14 +289,15 @@ describe("dry run", () => {
       "cart.total",
     );
 
-    expect(stdout).toContain("Would delete the context for");
+    expect(stdout).toContain("Would delete the following context for");
     expect(stdout).toContain("test-org/web");
+    expect(stdout).toContain("Cart total in USD");
     expect(confirmSpy).not.toHaveBeenCalled();
     expect(requests).toEqual([]);
   });
 
   test("--dry-run --json matches the documented schema", async () => {
-    findSpy.mockResolvedValue(["spans", "logs"]);
+    contextsSpy.mockResolvedValue([own("spans"), own("logs")]);
 
     const { stdout } = await run(
       { "dry-run": true, json: true },
@@ -282,6 +315,7 @@ describe("dry run", () => {
       attribute: "cart.total",
       type: "string",
       datasets: ["spans", "logs"],
+      contexts: [own("spans"), own("logs")],
       deleted: false,
       dryRun: true,
     });
@@ -317,6 +351,7 @@ describe("output", () => {
     );
 
     expect(stdout).toContain("Deleted the context for");
+    expect(stdout).not.toContain("Cart total in USD");
     expect(stdout + stderr).toContain(
       "web now shows test-org's organization-wide context for cart.total, if it has one.",
     );
@@ -355,6 +390,7 @@ describe("output", () => {
       attribute: "cart.total",
       type: "string",
       datasets: ["spans"],
+      contexts: [own("spans")],
       deleted: true,
     });
   });

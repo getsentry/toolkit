@@ -14,6 +14,7 @@ import { isNotFoundApiError } from "../../../lib/api-client.js";
 import {
   ATTRIBUTE_DATASETS,
   fetchAttributeView,
+  findAttributeInEachDataset,
 } from "../../../lib/attribute-details.js";
 import {
   parseAttributeType,
@@ -37,7 +38,10 @@ import { logger } from "../../../lib/logger.js";
 import { withProgress } from "../../../lib/polling.js";
 import { shellQuote } from "../../../lib/utils.js";
 import { resolveAttributeNameAndType } from "../view.js";
-import type { ResolvedContextTarget } from "./positional.js";
+import {
+  contextProjectParam,
+  type ResolvedContextTarget,
+} from "./positional.js";
 
 const log = logger.withTag("attribute.context");
 
@@ -63,20 +67,14 @@ export const CONTEXT_TYPE_FLAG = {
   optional: true,
 } as const;
 
-/**
- * `--dataset`: repeatable, or a comma-separated list.
- *
- * @param action - What the command does in them, e.g. `save in`
- */
-export function contextDatasetFlag(action: string) {
-  return {
-    kind: "parsed",
-    parse: choiceListParser(DATASETS.names),
-    brief: `Datasets to ${action}: ${DATASETS.names.join(", ")} (default: the ones the attribute appears in). Repeatable or comma-separated`,
-    variadic: true,
-    optional: true,
-  } as const;
-}
+/** `--dataset`: repeatable, or a comma-separated list. */
+export const CONTEXT_DATASET_FLAG = {
+  kind: "parsed",
+  parse: choiceListParser(DATASETS.names),
+  brief: `Only these datasets: ${DATASETS.names.join(", ")} (default: every one the attribute is in)`,
+  variadic: true,
+  optional: true,
+} as const;
 
 /** The datasets as a non-empty list, or `undefined` when there are none. */
 function toContextDatasets(
@@ -132,6 +130,56 @@ export async function findAttributeDatasets(
   });
   const found: readonly string[] = view?.attribute.datasets ?? [];
   return toContextDatasets(ATTRIBUTE_DATASETS.filter((d) => found.includes(d)));
+}
+
+/** One dataset's context, as `delete` shows it. */
+export type OwnContext = {
+  readonly dataset: AttributeContextDataset;
+  readonly brief: string | null;
+  readonly additionalContext: string | null;
+  readonly examples: string[];
+};
+
+/**
+ * The context the target has of its own for the attribute in each of
+ * `datasets`: the project's, or for organization-wide context the
+ * organization's. The attributes list shows a project's context over the
+ * organization's and marks it `isProjectScoped`.
+ *
+ * @returns The datasets with context to delete, or `undefined` when the
+ *   attribute wasn't stored in the last 90 days, so its context can't be read
+ */
+export async function findOwnContexts(
+  org: string,
+  attribute: ContextAttribute,
+  target: ResolvedContextTarget,
+  datasets: readonly AttributeContextDataset[],
+): Promise<OwnContext[] | undefined> {
+  const found = await findAttributeInEachDataset(org, {
+    attributeName: attribute.name,
+    attributeType: attribute.type,
+    key: attribute.key,
+    project: contextProjectParam(target),
+    datasets: [...datasets],
+    statsPeriod: DATASET_LOOKUP_PERIOD,
+  });
+  if (found.length === 0) {
+    return;
+  }
+  return found.flatMap(({ dataset, match: { context } }) => {
+    const own = target.project
+      ? context?.isProjectScoped
+      : context?.isCustom && !context.isProjectScoped;
+    if (!(context && own)) {
+      return [];
+    }
+    return {
+      dataset,
+      brief: context.brief ?? null,
+      additionalContext: context.details?.join("\n") ?? null,
+      examples: (context.examples ?? []).map(String),
+    };
+  });
 }
 
 /** The attribute a context command acts on. */
@@ -237,7 +285,7 @@ function explainContextError(error: unknown, request: ContextRequest): unknown {
   // Sentry's message, e.g. "`http.url` is a reserved sentry attribute in spans"
   if (/is a reserved sentry attribute/i.test(detail)) {
     return new ValidationError(
-      `${detail} Context can only be saved for custom attributes.`,
+      `${detail} Only custom attributes have context.`,
       "attribute",
     );
   }

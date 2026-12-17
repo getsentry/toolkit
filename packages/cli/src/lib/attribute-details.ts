@@ -77,14 +77,18 @@ export async function fetchAttributeView(
 }
 
 /**
- * Find the attribute in each dataset's list and merge the hits. A typed key
- * matches the listed `key` exactly; otherwise, like the details endpoint,
- * prefers the `sentry` source when both exist.
+ * Find the attribute in each dataset's list, with its `context` there. A
+ * typed key matches the listed `key` exactly; otherwise, like the details
+ * endpoint, prefers the `sentry` source when both exist.
+ *
+ * @returns Each dataset that has the attribute, with its listed match
  */
-async function findListedAttribute(
+export async function findAttributeInEachDataset(
   org: string,
   options: FetchAttributeViewOptions,
-): Promise<BasicAttributeDetails | undefined> {
+): Promise<
+  { dataset: TraceItemAttributeDataset; match: TraceItemAttributeDefinition }[]
+> {
   const { attributeName, attributeType, key } = options;
   const hits = await Promise.all(
     (options.datasets?.length ? options.datasets : ATTRIBUTE_DATASETS).map(
@@ -117,10 +121,18 @@ async function findListedAttribute(
   )
     ? "sentry"
     : "user";
-  const found = hits.flatMap(({ dataset, matches }) => {
+  return hits.flatMap(({ dataset, matches }) => {
     const match = matches.find((a) => a.attributeSource.source_type === source);
     return match ? [{ dataset, match }] : [];
   });
+}
+
+/** The attribute from each dataset's list, merged. */
+async function findListedAttribute(
+  org: string,
+  options: FetchAttributeViewOptions,
+): Promise<BasicAttributeDetails | undefined> {
+  const found = await findAttributeInEachDataset(org, options);
   const first = found[0];
   return first && { ...first.match, datasets: found.map((hit) => hit.dataset) };
 }

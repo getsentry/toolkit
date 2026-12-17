@@ -1,7 +1,7 @@
 /**
  * sentry attribute context edit
  *
- * Save the description Sentry shows for a custom attribute: its brief,
+ * Edit the description Sentry shows for a custom attribute: its brief,
  * details, and example values, for one project or the whole organization.
  * Fields left out keep their stored values; `attribute context delete` is
  * the only way to remove context.
@@ -19,7 +19,7 @@ import {
   textParser,
 } from "../../../lib/completion-target.js";
 import { ValidationError } from "../../../lib/errors.js";
-import { formatAttributeContextSaved } from "../../../lib/formatters/attribute.js";
+import { formatAttributeContextEdited } from "../../../lib/formatters/attribute.js";
 import { CommandOutput } from "../../../lib/formatters/output.js";
 import { withProgress } from "../../../lib/polling.js";
 import { boundArguments } from "../../../lib/positional-parse.js";
@@ -35,7 +35,7 @@ import {
 import {
   attributeNotFoundError,
   CONTEXT_TYPE_FLAG,
-  contextDatasetFlag,
+  CONTEXT_DATASET_FLAG,
   contextScopeLabel,
   findAttributeDatasets,
   parseContextDatasets,
@@ -62,7 +62,7 @@ function parseDetails(value: string): string {
   const details = value.trim();
   if (!details) {
     throw new ValidationError(
-      "--details can't be empty. To remove the details, delete the attribute's context and save it again.",
+      "--details can't be empty. To remove the details, delete the attribute's context and edit it again.",
       "details",
     );
   }
@@ -71,14 +71,11 @@ function parseDetails(value: string): string {
 
 export const editCommand = buildCommand({
   docs: {
-    brief: "Save a custom attribute's context: brief, details, and examples",
+    brief: "Edit a custom attribute's brief, details, and examples",
     fullDescription:
-      "Save the brief, details, and examples Sentry shows for a custom " +
-      `attribute. The words after the attribute are the brief (at most ${MAX_BRIEF_LENGTH} characters).\n\n` +
-      "New context needs a brief. Fields you leave out keep their saved " +
-      "values; `--example` replaces all saved examples.\n\n" +
-      "Use `<org>/<project>` for one project or `<org>/` for the whole " +
-      "organization. A project's context overrides the organization's.",
+      `The brief is up to ${MAX_BRIEF_LENGTH} characters and is required the first time; ` +
+      "fields you leave out stay as they are. Organization-wide context " +
+      "(`<org>/`) applies to projects that have none of their own.",
     examples: [
       {
         description: "Describe an attribute in one project",
@@ -89,17 +86,13 @@ export const editCommand = buildCommand({
         run: "attribute context edit my-org/ cart.total Total cart value in USD --type number",
       },
       {
-        description: "Replace the examples, keeping the saved brief",
+        description: "Change only the examples",
         run: "attribute context edit my-org/web 'tags[cart.total,number]' -e 19.99 -e 250",
-      },
-      {
-        description: "Add details in logs only",
-        run: "attribute context edit my-org/web checkout.step --dataset logs --details 'Set by the checkout service'",
       },
     ],
   },
   output: {
-    human: formatAttributeContextSaved,
+    human: formatAttributeContextEdited,
     schema: AttributeContextEditOutputSchema,
   },
   parameters: {
@@ -117,7 +110,7 @@ export const editCommand = buildCommand({
     }),
     flags: {
       type: CONTEXT_TYPE_FLAG,
-      dataset: contextDatasetFlag("save in"),
+      dataset: CONTEXT_DATASET_FLAG,
       details: {
         kind: "parsed",
         parse: textParser(parseDetails),
@@ -127,7 +120,7 @@ export const editCommand = buildCommand({
       example: {
         kind: "parsed",
         parse: parseText,
-        brief: "Example value (repeatable); replaces the saved examples",
+        brief: "Example value; replaces the current examples",
         variadic: true,
         optional: true,
       },
@@ -173,7 +166,7 @@ export const editCommand = buildCommand({
     }
 
     const contexts = await sendContextRequest(
-      { message: "Saving context...", json: flags.json },
+      { message: "Editing context...", json: flags.json },
       { target: resolved, attribute, datasets },
       () =>
         saveAttributeContext(resolved.org, {

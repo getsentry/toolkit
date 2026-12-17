@@ -260,13 +260,12 @@ function describeContextTarget(output: ContextTargetOutput): string {
   return `${inlineCode(output.attribute)} (${output.type}) in ${scope}`;
 }
 
-/** Render `attribute context edit` output: the context saved in each dataset. */
-export function formatAttributeContextSaved(
-  output: AttributeContextEditOutput,
+/** One dataset's context as a table titled with the dataset. */
+function contextTable(
+  context: AttributeContextDeleteOutput["contexts"][number],
 ): string {
-  const lines = [`Saved context for ${describeContextTarget(output)}.`];
-  for (const context of output.contexts) {
-    const rows: [string, string][] = [
+  return mdKvTable(
+    [
       ["Brief", text(context.brief ?? "")],
       [
         "Details",
@@ -276,29 +275,51 @@ export function formatAttributeContextSaved(
         "Examples",
         context.examples.length > 0 ? text(context.examples.join(", ")) : "—",
       ],
-    ];
-    lines.push(
-      "",
-      mdKvTable(rows, text(datasetDisplayName(context.dataset ?? ""))),
-    );
-  }
-  return renderMarkdown(lines.join("\n"));
+    ],
+    text(datasetDisplayName(context.dataset ?? "")),
+  );
+}
+
+/** Render `attribute context edit` output: the context in each dataset after the edit. */
+export function formatAttributeContextEdited(
+  output: AttributeContextEditOutput,
+): string {
+  return renderMarkdown(
+    [
+      `Edited context for ${describeContextTarget(output)}.`,
+      ...output.contexts.map(contextTable),
+    ].join("\n\n"),
+  );
 }
 
 /** Render `attribute context delete` output. */
 export function formatAttributeContextDeleted(
   output: AttributeContextDeleteOutput,
 ): string {
-  const datasets = output.datasets.map(datasetDisplayName).join(", ");
-  if (output.dryRun) {
-    return renderMarkdown(
-      `Would delete the context for ${describeContextTarget(output)} from ${text(datasets)}. (dry run)`,
-    );
+  const target = describeContextTarget(output);
+  if (output.datasets.length === 0) {
+    return renderMarkdown(`${target} has no context of its own to delete.`);
   }
-  if (!output.deleted) {
+  if (!(output.dryRun || output.deleted)) {
     return "Cancelled.";
   }
+  const datasets = text(output.datasets.map(datasetDisplayName).join(", "));
+  if (output.deleted) {
+    return renderMarkdown(
+      `Deleted the context for ${target} from ${datasets}.`,
+    );
+  }
+  // A dry run lists what it would delete; the tables name the datasets. An
+  // attribute that wasn't stored lately has no context to list.
+  if (output.contexts.length === 0) {
+    return renderMarkdown(
+      `Would delete the context for ${target} from ${datasets}. (dry run)`,
+    );
+  }
   return renderMarkdown(
-    `Deleted the context for ${describeContextTarget(output)} from ${text(datasets)}.`,
+    [
+      `Would delete the following context for ${target}. (dry run)`,
+      ...output.contexts.map(contextTable),
+    ].join("\n\n"),
   );
 }

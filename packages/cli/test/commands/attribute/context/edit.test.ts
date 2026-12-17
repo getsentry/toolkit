@@ -378,7 +378,7 @@ describe("Sentry's errors", () => {
       "is a reserved sentry attribute in spans",
     );
     expect((error as Error).message).toContain(
-      "Context can only be saved for custom attributes.",
+      "Only custom attributes have context.",
     );
   });
 
@@ -491,7 +491,7 @@ describe("output", () => {
     );
 
     const all = stdout + stderr;
-    expect(stdout).toContain("Saved context for");
+    expect(stdout).toContain("Edited context for");
     expect(stdout).toContain("Cart total in USD");
     expect(stdout).toContain("10, 25");
     expect(all).toMatch(/attribute view test-org\/web '?cart\.total'?/);

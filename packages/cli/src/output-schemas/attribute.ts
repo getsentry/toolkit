@@ -14,6 +14,7 @@ import {
   nullable,
   object,
   optional,
+  pick,
   picklist,
   pipe,
   string,
@@ -109,16 +110,16 @@ const attributeContextTargetFields = {
 /** One dataset's saved context, as Sentry returns it. */
 const savedAttributeContext = vTraceItemAttributeContextPutResponse.options[0];
 
-/** `attribute context edit` output: the context saved in each dataset. */
+/** `attribute context edit` output: the context in each dataset after the edit. */
 export const AttributeContextEditOutputSchema = pipe(
   object({
     ...attributeContextTargetFields,
     contexts: pipe(
       array(savedAttributeContext),
-      description("The saved context in each dataset"),
+      description("The context in each dataset after the edit"),
     ),
   }),
-  description("Saved attribute context"),
+  description("Edited attribute context"),
 );
 export type AttributeContextEditOutput = InferOutput<
   typeof AttributeContextEditOutputSchema
@@ -131,6 +132,19 @@ export const AttributeContextDeleteOutputSchema = pipe(
     datasets: pipe(
       array(string()),
       description("Datasets the context was deleted from"),
+    ),
+    contexts: pipe(
+      array(
+        pick(savedAttributeContext, [
+          "dataset",
+          "brief",
+          "additionalContext",
+          "examples",
+        ]),
+      ),
+      description(
+        "The context in each dataset; empty when the attribute wasn't stored in the last 90 days",
+      ),
     ),
     deleted: pipe(boolean(), description("Whether the context was deleted")),
     dryRun: DryRunOutputField,

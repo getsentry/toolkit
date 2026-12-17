@@ -16,6 +16,7 @@ import { deleteAttributeContext } from "../../../lib/api-client.js";
 import { ATTRIBUTE_DATASETS } from "../../../lib/attribute-details.js";
 import { ORG_PROJECT_TARGET } from "../../../lib/completion-target.js";
 import { formatAttributeContextDeleted } from "../../../lib/formatters/attribute.js";
+import { datasetDisplayName } from "../../../lib/datasets.js";
 import { CommandOutput } from "../../../lib/formatters/output.js";
 import {
   buildDeleteCommand,
@@ -33,10 +34,10 @@ import {
 } from "./positional.js";
 import {
   CONTEXT_TYPE_FLAG,
-  contextDatasetFlag,
+  CONTEXT_DATASET_FLAG,
   contextScopeLabel,
   datasetsLabel,
-  findAttributeDatasets,
+  findOwnContexts,
   parseContextDatasets,
   resolveContextAttribute,
   sendContextRequest,
@@ -55,11 +56,6 @@ type DeleteFlags = {
 export const deleteCommand = buildDeleteCommand({
   docs: {
     brief: "Delete a custom attribute's context",
-    fullDescription:
-      "Delete a custom attribute's context from one project " +
-      "(`<org>/<project>`) or the whole organization (`<org>/`). A project " +
-      "then shows the organization's context, if there is one.\n\n" +
-      "Asks you to type the attribute name to confirm; pass `--yes` to skip.",
     examples: [
       {
         description: "Delete an attribute's context in one project",
@@ -94,7 +90,7 @@ export const deleteCommand = buildDeleteCommand({
     }),
     flags: {
       type: CONTEXT_TYPE_FLAG,
-      dataset: contextDatasetFlag("delete from"),
+      dataset: CONTEXT_DATASET_FLAG,
     },
     aliases: { d: "dataset" },
   },
@@ -111,13 +107,20 @@ export const deleteCommand = buildDeleteCommand({
 
     const resolved = await target.resolved;
     const project = contextProjectParam(resolved);
-    // Deleting needs no stored data, so an attribute that is no longer
-    // stored is deleted from every dataset.
-    const datasets = datasetsFlag ??
-      (await withProgress(
-        { message: "Finding the attribute...", json: flags.json },
-        () => findAttributeDatasets(resolved.org, attribute, project),
-      )) ?? [...ATTRIBUTE_DATASETS];
+    const contexts = await withProgress(
+      { message: "Finding the attribute's context...", json: flags.json },
+      () =>
+        findOwnContexts(
+          resolved.org,
+          attribute,
+          resolved,
+          datasetsFlag ?? ATTRIBUTE_DATASETS,
+        ),
+    );
+    // Context can't be read for an attribute that wasn't stored lately, but
+    // deleting needs no stored data, so it is deleted without being shown.
+    const datasets = contexts?.map((c) => c.dataset) ??
+      datasetsFlag ?? [...ATTRIBUTE_DATASETS];
 
     const result = {
       org: resolved.org,
@@ -125,8 +128,16 @@ export const deleteCommand = buildDeleteCommand({
       attribute: attribute.name,
       type: attribute.type,
       datasets,
+      contexts: contexts ?? [],
       deleted: false,
     };
+
+    const [first, ...rest] = datasets;
+    if (!first) {
+      // The target has no context of its own: nothing to delete
+      yield new CommandOutput(result);
+      return;
+    }
 
     if (flags["dry-run"]) {
       yield new CommandOutput({ ...result, dryRun: true });
@@ -134,9 +145,12 @@ export const deleteCommand = buildDeleteCommand({
     }
 
     if (!isConfirmationBypassed(flags)) {
+      const briefs = result.contexts.map(
+        (c) => `${datasetDisplayName(c.dataset)}: ${c.brief ?? ""}\n`,
+      );
       const confirmed = await confirmByTyping(
         attribute.name,
-        `Type '${attribute.name}' to delete its context from ${datasetsLabel(datasets)} in ${contextScopeLabel(resolved)}:`,
+        `${briefs.join("")}Type '${attribute.name}' to delete its context from ${datasetsLabel(datasets)} in ${contextScopeLabel(resolved)}:`,
       );
       if (!confirmed) {
         yield new CommandOutput(result);
@@ -151,7 +165,7 @@ export const deleteCommand = buildDeleteCommand({
         deleteAttributeContext(resolved.org, {
           attributeKey: attribute.name,
           attributeType: attribute.type,
-          datasets,
+          datasets: [first, ...rest],
           project,
         }),
     );

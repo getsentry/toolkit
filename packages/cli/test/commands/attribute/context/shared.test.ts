@@ -1,15 +1,16 @@
 /**
  * Attribute Context Shared Helper Tests
  *
- * Tests for findAttributeDatasets in src/commands/attribute/context/shared.ts:
- * the default datasets of `attribute context edit` and `delete`, found from
- * the attribute's view.
+ * Tests for the lookups in src/commands/attribute/context/shared.ts:
+ * findAttributeDatasets, the default datasets of `attribute context edit`,
+ * and findOwnContexts, the context `delete` shows and deletes.
  */
 
 import { afterEach, describe, expect, test, vi } from "vitest";
 import {
   type ContextAttribute,
   findAttributeDatasets,
+  findOwnContexts,
 } from "../../../../src/commands/attribute/context/shared.js";
 import { ApiError } from "../../../../src/lib/errors.js";
 
@@ -104,5 +105,93 @@ describe("findAttributeDatasets", () => {
     await expect(
       findAttributeDatasets("my-org", CART_TOTAL, "web"),
     ).rejects.toThrow("Forbidden");
+  });
+});
+
+describe("findOwnContexts", () => {
+  const listSpy = vi.mocked(attributeDetails.findAttributeInEachDataset);
+
+  /** A listed match whose context has these flags. */
+  function listed(
+    dataset: "spans" | "logs",
+    context: { isCustom?: boolean; isProjectScoped?: boolean } | undefined,
+  ) {
+    return {
+      dataset,
+      match: {
+        key: "cart.total",
+        name: "cart.total",
+        attributeType: "number",
+        attributeSource: { source_type: "user" },
+        context: context && {
+          ...context,
+          brief: `${dataset} brief`,
+          details: ["Includes tax."],
+          examples: [10, "25"],
+        },
+      },
+    } as Awaited<
+      ReturnType<typeof attributeDetails.findAttributeInEachDataset>
+    >[number];
+  }
+
+  afterEach(() => {
+    listSpy.mockReset();
+  });
+
+  test("for a project, keeps only the project's own context", async () => {
+    listSpy.mockResolvedValue([
+      listed("spans", { isCustom: true, isProjectScoped: true }),
+      listed("logs", { isCustom: true }),
+    ]);
+
+    await expect(
+      findOwnContexts("my-org", CART_TOTAL, { org: "my-org", project: "web" }, [
+        "spans",
+        "logs",
+      ]),
+    ).resolves.toEqual([
+      {
+        dataset: "spans",
+        brief: "spans brief",
+        additionalContext: "Includes tax.",
+        examples: ["10", "25"],
+      },
+    ]);
+    expect(listSpy).toHaveBeenCalledExactlyOnceWith("my-org", {
+      attributeName: "cart.total",
+      attributeType: "number",
+      key: "tags[cart.total,number]",
+      project: "web",
+      datasets: ["spans", "logs"],
+      statsPeriod: "90d",
+    });
+  });
+
+  test("for the organization, keeps only organization-wide custom context", async () => {
+    listSpy.mockResolvedValue([
+      listed("spans", { isCustom: true }),
+      listed("logs", undefined),
+    ]);
+
+    const contexts = await findOwnContexts(
+      "my-org",
+      CART_TOTAL,
+      { org: "my-org", project: undefined },
+      ["spans", "logs"],
+    );
+
+    expect(contexts?.map((c) => c.dataset)).toEqual(["spans"]);
+    expect(listSpy.mock.calls[0]?.[1].project).toBe("-1");
+  });
+
+  test("an attribute in no dataset gives undefined", async () => {
+    listSpy.mockResolvedValue([]);
+
+    await expect(
+      findOwnContexts("my-org", CART_TOTAL, { org: "my-org", project: "web" }, [
+        "spans",
+      ]),
+    ).resolves.toBeUndefined();
   });
 });
