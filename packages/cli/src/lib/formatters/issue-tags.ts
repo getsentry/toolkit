@@ -14,12 +14,16 @@ type TagValue = NonNullable<
   GetOrganizationIssueTagResponse["topValues"]
 >[number];
 
+function isFiniteCount(value: number | null | undefined): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
 function percentage(
-  count: number | null,
+  count: number | null | undefined,
   total: number | null | undefined,
 ): string {
   return fmtPct(
-    count !== null && typeof total === "number" && total > 0
+    isFiniteCount(count) && isFiniteCount(total) && total > 0
       ? (count / total) * 100
       : null,
   );
@@ -28,7 +32,7 @@ function percentage(
 /** Show counts and shares of retained events, with any undisplayed remainder. */
 export function formatIssueTags(tag: GetOrganizationIssueTagResponse): string {
   const values = tag.topValues ?? [];
-  const total = tag.totalValues;
+  const total = isFiniteCount(tag.totalValues) ? tag.totalValues : null;
   const heading = renderMarkdown(
     `### ${text(sanitize(tag.key))} — top values\n\n` +
       `Total retained events: ${total ?? "unknown"}\n`,
@@ -52,7 +56,7 @@ export function formatIssueTags(tag: GetOrganizationIssueTagResponse): string {
     {
       header: "EVENTS",
       align: "right",
-      value: (row) => String(row.count ?? "—"),
+      value: (row) => (isFiniteCount(row.count) ? String(row.count) : "—"),
     },
     {
       header: "SHARE",
@@ -62,11 +66,11 @@ export function formatIssueTags(tag: GetOrganizationIssueTagResponse): string {
   ];
   let output = `${heading}\n${formatTable(values, columns)}\n`;
 
-  // Null counts are unknown, not zero. Only subtract a fully known subset.
-  if (typeof total === "number" && values.every((row) => row.count !== null)) {
+  // Null or non-finite counts are unknown, not zero. Only subtract a fully known subset.
+  if (total !== null && values.every((row) => isFiniteCount(row.count))) {
     const displayed = values.reduce((sum, row) => sum + (row.count ?? 0), 0);
     const other = total - displayed;
-    if (other > 0) {
+    if (Number.isFinite(other) && other > 0) {
       output += `\nOther values (not shown): ${other} events (${percentage(other, total)}).\n`;
     }
   }
