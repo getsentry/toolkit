@@ -296,6 +296,10 @@ const GRADLE_COORDINATE_RE = /["']([\w.-]+):([\w.-]+)(?::[^"']*)?["']/g;
 const GRADLE_PLUGIN_RE =
   /(?:id\s*\(?\s*["']([\w.-]+)["']|apply\s+plugin:\s*["']([\w.-]+)["']|alias\s*\(\s*libs\.plugins\.([\w.]+)\s*\))/g;
 
+/** `apply false` after a plugin id, optionally behind `version "…"` or `.version("…")` */
+const APPLY_FALSE_RE =
+  /^\s*\)?\s*(?:\.?version\s*\(?\s*["'][^"']*["']\s*\)?\s*)?apply\s*\(?\s*false/;
+
 /**
  * Gradle build scripts and version catalogs: `group:artifact` coordinates
  * become dependencies, and plugins a build script applies become
@@ -311,7 +315,7 @@ function parseGradle(content: string): ManifestDependencies {
   }
   for (const m of content.matchAll(GRADLE_PLUGIN_RE)) {
     const rest = content.slice(m.index + m[0].length).split("\n", 1)[0] ?? "";
-    if (/^\s*\)?\s*apply\s*\(?\s*false/.test(rest)) {
+    if (APPLY_FALSE_RE.test(rest)) {
       continue;
     }
     const id = m[1] ?? m[2];
