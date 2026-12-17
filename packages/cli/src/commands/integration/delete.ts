@@ -14,7 +14,7 @@ import type { IntegrationDeleteOutputSchema as IntegrationDeleteOutputSchemaSour
 import type { InferOutput } from "valibot";
 import { deleteIntegration, getIntegration } from "../../lib/api-client.js";
 import { ORG_TARGET } from "../../lib/completion-target.js";
-import { ApiError, ValidationError } from "../../lib/errors.js";
+import { ValidationError } from "../../lib/errors.js";
 import { renderMarkdown } from "../../lib/formatters/markdown.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
 import { ID_KINDS, parseIdArguments } from "../../lib/id-arguments.js";
@@ -38,6 +38,7 @@ import {
   resolveOrgInput,
 } from "../../lib/target-positional.js";
 import { sentry } from "../../lib/app-identity.js";
+import { explainIntegrationForbidden, INTEGRATIONS_SCOPE } from "./shared.js";
 
 const ARGS: readonly PositionalArg[] = [
   { name: "integration-id", prefix: "org" },
@@ -45,12 +46,6 @@ const ARGS: readonly PositionalArg[] = [
 const usageHint = () => sentry`integration delete ${formatArgs(ARGS)}`;
 
 const log = logger.withTag("integration.delete");
-
-/**
- * Scope Sentry requires (besides org:admin) to uninstall an integration.
- * Part of the CLI's default scopes, but logins from before it was added lack it.
- */
-const DELETE_SCOPE = "org:integrations";
 
 type DeleteResult = InferOutput<typeof IntegrationDeleteOutputSchemaSource>;
 
@@ -122,32 +117,6 @@ export function parseIntegrationArguments(
   const [id = ""] = ids;
   const org = parseOrgInput(target, usageHint());
   return { id, org: baseUrl ? { ...org, baseUrl } : org, warnings };
-}
-
-/**
- * Explain a 403 from the delete call. Sentry's 403 body names neither the
- * scope nor the role, and the generic hint ("re-authenticate") doesn't help
- * when the user's org role is what's missing.
- *
- * @param scopeMissing - The stored login lacks the scope and couldn't be
- *   elevated in this run (no interactive terminal, or prompts disabled by
- *   `--yes`/`--json`, which must never block on the authorization flow)
- */
-function enrichDeleteError(error: unknown, scopeMissing: boolean): unknown {
-  if (!(error instanceof ApiError && error.status === 403)) {
-    return error;
-  }
-  const detail = scopeMissing
-    ? `Your saved login predates the '${DELETE_SCOPE}' scope. Re-authorization needs an interactive terminal and is skipped with --yes or --json.\n  ` +
-      `Run this command in a terminal without --yes or --json to re-authorize, or use an auth token with the '${DELETE_SCOPE}' scope.`
-    : `Removing integrations requires the '${DELETE_SCOPE}' permission, which Sentry grants to org owners and managers.\n  ` +
-      `If you use an auth token, make sure it has the '${DELETE_SCOPE}' scope.`;
-  return new ApiError(
-    "Not allowed to remove this integration",
-    403,
-    detail,
-    error.endpoint,
-  );
 }
 
 export const deleteCommand = buildDeleteCommand({
@@ -227,7 +196,7 @@ export const deleteCommand = buildDeleteCommand({
     // Elevate before confirming so an older login authorizes once instead of
     // failing with 403 and re-running the prompt via scope recovery.
     const elevation = await ensureScopesForAction(
-      [DELETE_SCOPE],
+      [INTEGRATIONS_SCOPE],
       "Removing an integration",
       runInteractiveLogin,
     );
@@ -251,7 +220,12 @@ export const deleteCommand = buildDeleteCommand({
     try {
       await deleteIntegration(org, id);
     } catch (error) {
-      throw enrichDeleteError(error, elevation === "unavailable");
+      throw explainIntegrationForbidden(error, {
+        summary: "Not allowed to remove this integration",
+        action: "Removing integrations",
+        promptlessFlags: "--yes or --json",
+        scopeMissing: elevation === "unavailable",
+      });
     }
     yield new CommandOutput({ ...result, deleted: true });
     return;
