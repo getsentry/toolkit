@@ -14622,6 +14622,12 @@
         "annotationsTruncated": {
           "type": "boolean",
           "description": "True when the range has more annotations than listed; `annotations` holds the newest."
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "required": [
@@ -14643,7 +14649,8 @@
         "peak",
         "ingestion",
         "annotations",
-        "annotationsTruncated"
+        "annotationsTruncated",
+        "notes"
       ],
       "additionalProperties": false
     },
@@ -14972,6 +14979,12 @@
         "annotationsTruncated": {
           "type": "boolean",
           "description": "True when the range has more annotations than listed; `annotations` holds the newest."
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "required": [
@@ -14993,7 +15006,8 @@
         "peak",
         "ingestion",
         "annotations",
-        "annotationsTruncated"
+        "annotationsTruncated",
+        "notes"
       ],
       "additionalProperties": false
     },

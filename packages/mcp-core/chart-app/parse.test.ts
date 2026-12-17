@@ -53,6 +53,7 @@ const chart = {
     },
   ],
   annotationsTruncated: false,
+  notes: ["1 of 2 buckets are incomplete"],
 };
 
 type Mutation = [string, (value: typeof chart) => unknown];
@@ -84,6 +85,7 @@ const invalid: Mutation[] = [
       series: [{ label: "a", count: null, total: null, values: [] }],
     }),
   ],
+  ["no notes", ({ notes: _, ...rest }) => rest],
   ["no ingestion", ({ ingestion: _, ...rest }) => rest],
   ["no annotations", ({ annotations: _, ...rest }) => rest],
   [

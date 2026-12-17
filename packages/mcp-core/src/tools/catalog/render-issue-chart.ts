@@ -33,7 +33,7 @@ import {
   timeRangeResult,
   toChart,
 } from "../support/chart/series";
-import { toStructuredIngestion } from "../support/ingestion";
+import { incompleteNotes, toStructuredIngestion } from "../support/ingestion";
 
 /** The issue page's default range (`DEFAULT_STATS_PERIOD`). */
 const DEFAULT_PERIOD = "14d";
@@ -208,6 +208,9 @@ export default defineTool({
       url.searchParams.set(key, value);
     }
 
+    const chart = toChart(plotted, params.groupBy ? undefined : "Events");
+    const ingestion = toStructuredIngestion(response.meta?.ingestion);
+
     return structuredResult({
       tool: "render_issue_chart",
       // As render_sentry_chart's grouped heading does, name the split.
@@ -223,9 +226,15 @@ export default defineTool({
       interval: meta ? formatInterval(meta.interval) : interval,
       timeRange: timeRangeResult(timeParams),
       url: url.toString(),
-      ...toChart(plotted, params.groupBy ? undefined : "Events"),
-      ingestion: toStructuredIngestion(response.meta?.ingestion),
+      ...chart,
+      ingestion,
       ...annotations,
+      notes: incompleteNotes(
+        chart.incomplete.length,
+        chart.times.length,
+        ingestion,
+        "`incomplete`",
+      ),
     });
   },
 });

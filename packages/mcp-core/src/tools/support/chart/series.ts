@@ -5,6 +5,7 @@
 import type { EventsTimeSeriesResponse } from "../../../api-client/schema";
 import { UserInputError } from "../../../errors";
 import { isLowConfidence } from "../confidence";
+import { isPartialBucket } from "../ingestion";
 import { maskQuotedRegions } from "../search-events/utils";
 import type { ChartResult } from "./schema";
 
@@ -127,10 +128,7 @@ export function toChart(
   const buckets = plotted[0]?.entry.values ?? [];
   const outsideRetention = (b: (typeof buckets)[number]) =>
     b.incomplete && b.incompleteReason === "OUTSIDE_RETENTION";
-  const incomplete = indexesWhere(
-    buckets,
-    (b) => b.incomplete && !outsideRetention(b),
-  );
+  const incomplete = indexesWhere(buckets, isPartialBucket);
   const series = plotted.map(({ label, entry, count }) => {
     const values = entry.values.map((b) => bucketValue(b.value));
     const total = isAdditive(entry.yAxis) ? seriesTotal(entry) : null;

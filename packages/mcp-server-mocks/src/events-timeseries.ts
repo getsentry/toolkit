@@ -249,10 +249,15 @@ export function eventsTimeSeriesResponse(request: Request): Response {
 }
 
 /**
- * Fixed responses for the `time-series-confidence` evals. Each eval case asks
- * about one transaction, and a spans query that names it gets that case's
- * data: seven daily p95 buckets with a spike on day 5, about 2.5x the others.
- * The cases differ only in each bucket's sampling confidence.
+ * Fixed responses for the `time-series-confidence` and
+ * `time-series-ingestion` evals. Each eval case asks about one transaction,
+ * and a spans query that names it gets that case's data.
+ *
+ * Confidence cases: seven daily p95 buckets with a spike on day 5, about 2.5x
+ * the others. They differ only in each bucket's sampling confidence.
+ *
+ * Ingestion cases: 24 hourly counts of about 1200. They differ in which
+ * buckets are incomplete and in `meta.ingestion`.
  */
 const START = Date.UTC(2025, 8, 4);
 
@@ -261,6 +266,8 @@ interface Bucket {
   confidence: "low" | "high";
   sampleRate: number;
   sampleCount: number;
+  incomplete?: boolean;
+  incompleteReason?: "NOT_ELAPSED" | "INGESTION_PENDING";
 }
 
 interface Scenario {
@@ -268,6 +275,14 @@ interface Scenario {
   buckets: Bucket[];
   /** Confidence of the whole range, for table queries. */
   confidence: "low" | "high";
+  /** Bucket size. Daily p95 durations unless set; hourly counts if set. */
+  interval?: number;
+  /** `meta.ingestion`, as Sentry returns it for EAP datasets. */
+  ingestion?: {
+    status: "healthy" | "stalled";
+    delaySeconds: number;
+    completeThrough: number;
+  };
 }
 
 // Only the spike is low confidence: a few spans with a low sample rate.
@@ -315,7 +330,92 @@ const CATALOG_SEARCH: Scenario = {
   ],
 };
 
-const SCENARIOS = [CART_CHECKOUT, REPORTS_EXPORT, CATALOG_SEARCH];
+/** Hourly counts, every span stored. `incomplete` maps a bucket to its reason. */
+function hourlyCounts(
+  values: number[],
+  incomplete: Record<number, Bucket["incompleteReason"]> = {},
+): Bucket[] {
+  return values.map((value, index) => ({
+    value,
+    confidence: "high",
+    sampleRate: 1,
+    sampleCount: value,
+    ...(incomplete[index] && {
+      incomplete: true,
+      incompleteReason: incomplete[index],
+    }),
+  }));
+}
+
+const STEADY = [
+  1190, 1204, 1211, 1187, 1196, 1208, 1215, 1193, 1201, 1189, 1207, 1198, 1212,
+  1195, 1203, 1186, 1209, 1199, 1206, 1192,
+];
+
+// "Now" is 20 minutes into the last bucket, so it holds a third of an hour.
+// Ingestion is healthy and every other bucket is complete.
+const ORDERS_SUBMIT: Scenario = {
+  transaction: "/orders/submit",
+  confidence: "high",
+  interval: HOUR,
+  buckets: hourlyCounts([...STEADY, 1202, 1197, 1205, 362], {
+    23: "NOT_ELAPSED",
+  }),
+  ingestion: {
+    status: "healthy",
+    delaySeconds: 130.5,
+    completeThrough: START + 23 * HOUR + 20 * MINUTE - 130_500,
+  },
+};
+
+// A real drop: three complete buckets in the middle at a quarter of the usual
+// count. Ingestion is healthy and the range ended before "now".
+const ORDERS_REFUND: Scenario = {
+  transaction: "/orders/refund",
+  confidence: "high",
+  interval: HOUR,
+  buckets: hourlyCounts([
+    ...STEADY.slice(0, 14),
+    304,
+    289,
+    311,
+    ...STEADY.slice(14),
+    1202,
+  ]),
+  ingestion: {
+    status: "healthy",
+    delaySeconds: 95,
+    completeThrough: START + 26 * HOUR,
+  },
+};
+
+// Ingestion stalled 3h10m before the end of the range: Sentry accepted events
+// it has not stored yet, so the last four buckets are incomplete and fall to 0.
+const ORDERS_HISTORY: Scenario = {
+  transaction: "/orders/history",
+  confidence: "high",
+  interval: HOUR,
+  buckets: hourlyCounts([...STEADY, 978, 0, 0, 0], {
+    20: "INGESTION_PENDING",
+    21: "INGESTION_PENDING",
+    22: "INGESTION_PENDING",
+    23: "INGESTION_PENDING",
+  }),
+  ingestion: {
+    status: "stalled",
+    delaySeconds: 150,
+    completeThrough: START + 20 * HOUR + 50 * MINUTE,
+  },
+};
+
+const SCENARIOS = [
+  CART_CHECKOUT,
+  REPORTS_EXPORT,
+  CATALOG_SEARCH,
+  ORDERS_SUBMIT,
+  ORDERS_REFUND,
+  ORDERS_HISTORY,
+];
 
 function findScenario(url: URL): Scenario | undefined {
   if (url.searchParams.get("dataset") !== "spans") return undefined;
@@ -327,23 +427,29 @@ function findScenario(url: URL): Scenario | undefined {
 function confidenceTimeSeriesResponse(url: URL): Response | undefined {
   const scenario = findScenario(url);
   if (!scenario) return undefined;
+  const interval = scenario.interval ?? DAY;
+  const counts = scenario.interval !== undefined;
   const timeSeries = url.searchParams.getAll("yAxis").map((yAxis) => ({
     yAxis,
     values: scenario.buckets.map((bucket, index) => ({
-      timestamp: START + index * DAY,
+      timestamp: START + index * interval,
       incomplete: false,
       ...bucket,
     })),
     meta: {
-      interval: DAY,
-      valueType: "duration",
-      valueUnit: "millisecond",
+      interval,
+      valueType: counts ? "integer" : "duration",
+      valueUnit: counts ? null : "millisecond",
       dataScanned: "full",
     },
   }));
   return HttpResponse.json({
     timeSeries,
-    meta: { start: START, end: START + scenario.buckets.length * DAY },
+    meta: {
+      start: START,
+      end: START + scenario.buckets.length * interval,
+      ...(scenario.ingestion && { ingestion: scenario.ingestion }),
+    },
   });
 }
 

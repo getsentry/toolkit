@@ -460,6 +460,62 @@ describe("explicit time-series searches", () => {
     );
   });
 
+  it.each([
+    {
+      name: "incomplete buckets",
+      ingestion: { status: "healthy", delaySeconds: 130.5 },
+      note: "1 of 3 buckets are incomplete (see each bucket's `incompleteReason`).",
+    },
+    {
+      name: "stalled ingestion",
+      ingestion: { status: "stalled", completeThrough: timestamp + hour },
+      note: `Sentry ingestion is stalled, and data is complete only through ${new Date(timestamp + hour).toISOString()}. 1 of 3 buckets are incomplete (see each bucket's \`incompleteReason\`).`,
+    },
+  ])("warns about $name", async ({ ingestion, note }) => {
+    mswServer.use(
+      http.get(endpoint, () =>
+        HttpResponse.json({
+          timeSeries: [
+            {
+              yAxis: "count()",
+              meta: { interval: hour },
+              values: [
+                // Outside retention is not late data, so it is not counted.
+                {
+                  timestamp,
+                  value: 0,
+                  incomplete: true,
+                  incompleteReason: "OUTSIDE_RETENTION",
+                },
+                { timestamp: timestamp + hour, value: 9, incomplete: false },
+                {
+                  timestamp: timestamp + 2 * hour,
+                  value: 0,
+                  incomplete: true,
+                  incompleteReason: "INGESTION_PENDING",
+                },
+              ],
+            },
+          ],
+          meta: { ingestion },
+        }),
+      ),
+    );
+
+    const result = await searchTraces.handler(
+      z.object(searchTraces.inputSchema).parse({
+        organizationSlug: "test-org",
+        query: "transaction:checkout",
+        period: "24h",
+        timeSeries: { axes: [{ yAxis: "count()" }] },
+      }),
+      context,
+    );
+
+    const output = searchTracesOutputSchema.parse(result.structuredContent);
+    expect(output.notes).toContainEqual(expect.stringContaining(note));
+  });
+
   it("sends search_traces crossEventQueries with the series", async () => {
     const requests: URLSearchParams[] = [];
     mswServer.use(

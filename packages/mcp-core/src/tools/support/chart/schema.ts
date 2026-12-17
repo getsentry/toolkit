@@ -100,6 +100,7 @@ export const chartOutputSchema = z.object({
     .describe(
       "True when the range has more annotations than listed; `annotations` holds the newest.",
     ),
+  notes: z.array(z.string()),
 });
 
 export type ChartResult = z.output<typeof chartOutputSchema>;

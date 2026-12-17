@@ -64,6 +64,9 @@ describe("render_issue_chart", () => {
         ],
         "ingestion": null,
         "interval": "1m",
+        "notes": [
+          "1 of 5 buckets are incomplete (see \`incomplete\`). They hold partial data, so a low or zero value in them may not be a real drop.",
+        ],
         "outsideRetention": [],
         "peak": {
           "lowConfidence": false,

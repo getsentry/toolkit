@@ -30,7 +30,7 @@ import {
   timeRangeResult,
   toChart,
 } from "../support/chart/series";
-import { toStructuredIngestion } from "../support/ingestion";
+import { incompleteNotes, toStructuredIngestion } from "../support/ingestion";
 
 const DEFAULT_PERIOD = "24h";
 
@@ -224,6 +224,9 @@ export default defineTool({
       );
     }
 
+    const chart = toChart(plottedSeries(response, params.yAxis, countYAxis));
+    const ingestion = toStructuredIngestion(response.meta?.ingestion);
+
     return structuredResult({
       tool: "render_sentry_chart",
       title:
@@ -255,9 +258,15 @@ export default defineTool({
         timeParams.start,
         timeParams.end,
       ),
-      ...toChart(plottedSeries(response, params.yAxis, countYAxis)),
-      ingestion: toStructuredIngestion(response.meta?.ingestion),
+      ...chart,
+      ingestion,
       ...annotations,
+      notes: incompleteNotes(
+        chart.incomplete.length,
+        chart.times.length,
+        ingestion,
+        "`incomplete`",
+      ),
     });
   },
 });
