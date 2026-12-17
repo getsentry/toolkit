@@ -180,6 +180,22 @@ const PRODUCTS = {
 
 export type SideQuestDataset = keyof typeof PRODUCTS;
 
+export function getSetupDocs(
+  platform: string,
+  dataset: SideQuestDataset,
+): string {
+  const { page, docs } = PRODUCTS[dataset];
+  return getPlatformDocs(platform, page) ?? docs;
+}
+
+/** Whether the project has ever sent the data. Undefined when unknown. */
+export function hasSentData(
+  project: Project,
+  dataset: SideQuestDataset,
+): boolean | undefined {
+  return project[PRODUCTS[dataset].flag] ?? undefined;
+}
+
 export function hasSearchSideQuests(
   dataset: string,
 ): dataset is SideQuestDataset {
@@ -187,9 +203,8 @@ export function hasSearchSideQuests(
 }
 
 function getNeverSent({ dataset, projects }: SearchSideQuestInput): Project[] {
-  const { flag } = PRODUCTS[dataset];
   // Only an explicit false means never; older Sentry versions omit the flag.
-  return projects.filter((project) => project[flag] === false);
+  return projects.filter((project) => hasSentData(project, dataset) === false);
 }
 
 /** Whether no searched project has ever sent the data, so no query can match. */
@@ -223,7 +238,7 @@ function detectNeverSent(
     ]
       .filter(Boolean)
       .join(" "),
-    docs: getPlatformDocs(platform, product.page) ?? product.docs,
+    docs: getSetupDocs(platform, dataset),
   };
 }
 
@@ -280,7 +295,7 @@ export async function isHeldOut(organizationSlug: string): Promise<boolean> {
 export interface SearchSideQuests {
   sideQuests?: SideQuest[] | undefined;
   /** Whether no other query can match, so suggesting one is pointless. */
-  neverSent: boolean;
+  cannotMatch: boolean;
 }
 
 /** The side quests for a search that found nothing. */
@@ -291,10 +306,10 @@ export async function buildSearchSideQuests(
 ): Promise<SearchSideQuests> {
   if (await isHeldOut(organizationSlug)) {
     recordHeldOutSideQuests(input, DETECTORS);
-    return { neverSent: false };
+    return { cannotMatch: false };
   }
   return {
     sideQuests: buildSideQuests(input, DETECTORS, session),
-    neverSent: isDataNeverSent(input),
+    cannotMatch: isDataNeverSent(input),
   };
 }

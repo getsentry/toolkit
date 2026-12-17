@@ -52,7 +52,7 @@ import {
   TRACE_METRICS_SAMPLE_IDENTITY_FIELDS,
 } from "./config";
 import { buildDroppedEventsNote } from "./dropped-events-note";
-import { tryListProjects } from "./project-list";
+import { tryListProjects } from "./side-quest-requests";
 import { EVENT_QUERY_DESCRIPTION } from "./search-syntax";
 import { getFieldRecoveryHints } from "./field-hints";
 import {
@@ -649,18 +649,21 @@ export async function runSearchEvents(
 
   const getSideQuests = async (): Promise<SearchSideQuests> => {
     if (!structured || !hasSearchSideQuests(inputDataset)) {
-      return { neverSent: false };
+      return { cannotMatch: false };
     }
     const searched = project
       ? { projects: [project], hasMore: false }
-      : await tryListProjects(context, organizationSlug, params.regionUrl);
+      : await tryListProjects(context, {
+          organizationSlug,
+          regionUrl: params.regionUrl,
+        });
     return searched
       ? await buildSearchSideQuests(
           { dataset: inputDataset, ...searched },
           organizationSlug,
           toolSession,
         )
-      : { neverSent: false };
+      : { cannotMatch: false };
   };
 
   // The request runs exactly as written. When Sentry rejects it or nothing
@@ -1069,10 +1072,10 @@ export async function runSearchEvents(
       eventData.every((row) =>
         aggregateFunctions.every((name) => name in row && !row[name]),
       ));
-  const { sideQuests, neverSent = false } = foundNothing
+  const { sideQuests, cannotMatch = false } = foundNothing
     ? await getSideQuests()
     : {};
-  if (eventData.length === 0 && !neverSent) {
+  if (eventData.length === 0 && !cannotMatch) {
     await suggestForEmptyResult();
   }
 
@@ -1124,9 +1127,9 @@ export async function runSearchEvents(
       fields,
       requestFields: finalRequestFields,
       executedSearch: formatParams.executedSearch,
-      notes: neverSent ? leadingNotes : notesFor(eventData.length),
+      notes: cannotMatch ? leadingNotes : notesFor(eventData.length),
       sideQuests,
-      neverSent,
+      cannotMatch,
       session: { apiService, organizationSlug, ...toolSession },
     });
   }
