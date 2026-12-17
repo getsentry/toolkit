@@ -2737,3 +2737,57 @@ export const DroppedEventsResponseSchema = z
     acceptedEvents: z.array(DroppedEventsBucketSchema),
   })
   .passthrough();
+
+/**
+ * Personal inbox (`/organizations/{org}/inbox/`). Mirrors
+ * `src/sentry/inbox/response_types.py` in getsentry/sentry. Subject and event
+ * types stay strings: Sentry registers new ones
+ * (`src/sentry/inbox/registry.py`), and an unknown type must not fail the whole
+ * page.
+ */
+export const InboxItemEventSchema = z
+  .object({
+    id: z.string(),
+    type: z.string(),
+    data: z.record(z.string(), z.unknown()),
+    summary: z.string(),
+    isUnread: z.boolean(),
+    dateAdded: z.string(),
+  })
+  .passthrough();
+
+export const InboxItemSchema = z
+  .object({
+    id: z.string(),
+    subject: z
+      .object({
+        id: z.string(),
+        type: z.string(),
+        title: z.string(),
+        // Issues carry `shortId` and `project`; notebooks send `{}`.
+        metadata: z
+          .object({
+            shortId: z.string().optional(),
+            project: z
+              .object({ id: z.string(), slug: z.string() })
+              .passthrough()
+              .optional(),
+          })
+          .passthrough(),
+      })
+      .passthrough(),
+    url: z.string(),
+    subtitle: z.string(),
+    eventTypes: z.array(z.string()),
+    eventCount: z.number(),
+    unreadEventCount: z.number(),
+    latestEvent: InboxItemEventSchema,
+    isUnread: z.boolean(),
+    lastActivityAt: z.string(),
+    lastReadAt: z.string().nullable(),
+  })
+  .passthrough();
+
+export const InboxItemListSchema = serializedList(InboxItemSchema);
+
+export const InboxCountSchema = z.object({ count: z.number() }).passthrough();

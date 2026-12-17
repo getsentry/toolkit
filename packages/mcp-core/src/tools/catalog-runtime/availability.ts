@@ -108,6 +108,8 @@ function isAllowedBySkills({
   );
 }
 
+const INBOX_TOOL_NAMES = new Set(["find_inbox_items"]);
+
 function isHiddenByConstraints({
   key,
   context,
@@ -118,7 +120,10 @@ function isHiddenByConstraints({
   return (
     (key === "find_organizations" && !!context.constraints.organizationSlug) ||
     (key === "find_projects" && !!context.constraints.projectSlug) ||
-    (key === "create_project" && !!context.constraints.projectSlug)
+    (key === "create_project" && !!context.constraints.projectSlug) ||
+    // The inbox spans every project and Sentry cannot filter it by one, so a
+    // project-scoped session cannot keep to its project.
+    (INBOX_TOOL_NAMES.has(key) && !!context.constraints.projectSlug)
   );
 }
 

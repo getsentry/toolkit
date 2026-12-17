@@ -50,6 +50,8 @@ each session reaches only the Sentry data and tools that they chose.
   scoped URL does not work on a broader one. Traces and spans are the
   exception: they are looked up across the org, so a project-scoped session
   can get spans from other projects the user can access.
+- A project-scoped session does not list the inbox tools. The inbox spans
+  every project, and Sentry cannot narrow it to one.
 - Refreshing access never widens it.
 - Every remote sign-in asks Sentry for the same permissions. Experimental
   mode, the URL, and skills never change what Sentry's consent screen asks

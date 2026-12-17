@@ -21,6 +21,7 @@ import {
   needsSessionDsn,
   runCommand,
   shutdownServer,
+  splitAppCommands,
 } from "../../../src/commands/local/run.js";
 import {
   buildApp,
@@ -295,27 +296,6 @@ describe("sentry local run", () => {
     ).rejects.toMatchObject({
       field: "open",
       message: "--open cannot be used with --verify.",
-    });
-  });
-
-  test("rejects --session with --verify before starting a receiver", async () => {
-    const func = (await runCommand.loader()) as unknown as RunFunc;
-
-    await expect(
-      func.call(
-        makeContext(),
-        {
-          port: 0,
-          host: "localhost",
-          verify: true,
-          timeout: 0,
-          session: "verification",
-        },
-        "true",
-      ),
-    ).rejects.toMatchObject({
-      field: "session",
-      message: "--session cannot be used with --verify.",
     });
   });
 
@@ -607,6 +587,140 @@ describe("sentry local run", () => {
       ]);
       release.mockRejectedValue(new Error("daemon went away"));
       await expect(result).rejects.toBeInstanceOf(CliError);
+    });
+
+    describe("and --verify", () => {
+      const traceId = "4c79f60c11214eb38604f4ae0781bfb2";
+
+      /** A transaction envelope with a root span and optional child spans. */
+      function transaction(
+        sdk: string,
+        name: string,
+        root: { span_id: string; parent_span_id?: string },
+        spans: Record<string, unknown>[] = [],
+      ) {
+        return [
+          { sdk: { name: sdk } },
+          [
+            [
+              { type: "transaction" },
+              {
+                transaction: name,
+                contexts: { trace: { trace_id: traceId, ...root } },
+                spans: spans.map((span) => ({ trace_id: traceId, ...span })),
+              },
+            ],
+          ],
+        ] as const;
+      }
+
+      const browser = transaction(
+        "sentry.javascript.react",
+        "/checkout",
+        { span_id: "a39103452fcf4abc" },
+        [
+          {
+            span_id: "b2c3d4e5f6a7b8c9",
+            parent_span_id: "a39103452fcf4abc",
+            description: "GET http://localhost:8000/api/cart",
+          },
+        ],
+      );
+
+      /** Have the session stream send `envelopes` after `delayMs`. */
+      function streamEnvelopes(
+        envelopes: readonly (readonly unknown[])[],
+        delayMs = 0,
+      ) {
+        vi.spyOn(serverModule, "consumeSSE").mockImplementation(
+          async ({ onEnvelope, signal }) => {
+            await new Promise((resolve) => setTimeout(resolve, delayMs));
+            for (const envelope of envelopes) {
+              onEnvelope?.(envelope as never);
+            }
+            await new Promise((resolve) =>
+              signal.addEventListener("abort", resolve, { once: true }),
+            );
+          },
+        );
+      }
+
+      const longRunningApp = [
+        process.execPath,
+        "-e",
+        "setInterval(() => {}, 1000)",
+      ];
+
+      test("passes once a service continues another's trace, and stops the app", async () => {
+        streamEnvelopes(
+          [
+            browser,
+            transaction("sentry.python", "GET /api/cart", {
+              span_id: "c3d4e5f6a7b8c9d0",
+              parent_span_id: "b2c3d4e5f6a7b8c9",
+            }),
+          ],
+          200,
+        );
+        const { info, release, result } = await runInSession(
+          longRunningApp,
+          false,
+          { verify: true, timeout: 20 },
+        );
+        await result;
+        expect(spawnCapture.child?.signalCode).toBe("SIGTERM");
+        expect(info.mock.calls.map((c) => String(c[0]))).toContainEqual(
+          "Setup verified — trace 4c79f60c links GET http://localhost:8000/api/cart (sentry.javascript.react) to GET /api/cart (sentry.python)",
+        );
+        expect(release).toHaveBeenCalledWith(session, {
+          discardIfEmpty: false,
+        });
+      });
+
+      test("fails when traces arrive but none crosses two services", async () => {
+        streamEnvelopes([
+          browser,
+          transaction("sentry.python", "GET /api/cart", {
+            span_id: "c3d4e5f6a7b8c9d0",
+          }),
+        ]);
+        const { result } = await runInSession(longRunningApp, false, {
+          verify: true,
+          timeout: 1,
+        });
+        await expect(result).rejects.toThrow(VerifyFailedError);
+        await expect(result).rejects.toThrow(
+          "Verification timed out after 1s: spans from 1 trace arrived in session web, but no service continued another's trace",
+        );
+      });
+
+      test("names the missing caller when a parent span never arrives", async () => {
+        streamEnvelopes([
+          transaction("sentry.python", "GET /api/cart", {
+            span_id: "c3d4e5f6a7b8c9d0",
+            parent_span_id: "b2c3d4e5f6a7b8c9",
+          }),
+        ]);
+        const { result } = await runInSession(longRunningApp, false, {
+          verify: true,
+          timeout: 1,
+        });
+        await expect(result).rejects.toThrow(
+          "a segment continues a trace whose parent span never arrived",
+        );
+      });
+
+      test("fails when the app exits before any trace arrives", async () => {
+        streamEnvelopes([]);
+        const { result } = await runInSession(
+          [process.execPath, "-e", ""],
+          false,
+          { verify: true },
+        );
+        await expect(result).rejects.toThrow(
+          "Process exited before a trace linked two services: no spans arrived in session web",
+        );
+      });
     });
 
     test("discards the empty session when the app cannot start", async () => {
@@ -1916,6 +2030,216 @@ function makeParsedRunContext() {
     stdin: process.stdin,
   } as unknown as SentryContext & { process: { exitCode?: number } };
 }
+
+describe("sentry local run with several commands", () => {
+  const traceId = "4c79f60c11214eb38604f4ae0781bfb2";
+
+  /** An envelope with one transaction from SDK `name`. */
+  const transactionEnvelope = (name: string, payload: object) =>
+    [
+      JSON.stringify({ sdk: { name } }),
+      JSON.stringify({ type: "transaction" }),
+      JSON.stringify(payload),
+    ].join("\n");
+
+  /**
+   * A script that sends one transaction to SENTRY_SPOTLIGHT, then keeps
+   * running until it is stopped; returns its shell command.
+   */
+  async function app(name: string, payload: object): Promise<string> {
+    const script = join(tmpDir, `${name}.cjs`);
+    const body = transactionEnvelope(name, payload);
+    await writeFile(
+      script,
+      `fetch(process.env.SENTRY_SPOTLIGHT, { method: "POST", headers: { "Content-Type": "application/x-sentry-envelope" }, body: ${JSON.stringify(body)} });
+setInterval(() => {}, 1000);
+`,
+    );
+    return `"${process.execPath}" "${script}"`;
+  }
+
+  const browserTransaction = {
+    transaction: "/checkout",
+    contexts: { trace: { trace_id: traceId, span_id: "a39103452fcf4abc" } },
+    spans: [
+      {
+        trace_id: traceId,
+        span_id: "b2c3d4e5f6a7b8c9",
+        parent_span_id: "a39103452fcf4abc",
+        description: "GET http://localhost:8000/api/cart",
+      },
+    ],
+  };
+  const browser = () => app("sentry.javascript.react", browserTransaction);
+
+  const apiTransaction = (parentSpanId?: string) => ({
+    transaction: "GET /api/cart",
+    contexts: {
+      trace: {
+        trace_id: traceId,
+        span_id: "c3d4e5f6a7b8c9d0",
+        ...(parentSpanId ? { parent_span_id: parentSpanId } : {}),
+      },
+    },
+  });
+  const api = (parentSpanId?: string) =>
+    app("sentry.python", apiTransaction(parentSpanId));
+
+  test("--verify passes once one app continues another's trace, and stops them all", async () => {
+    const info = vi.spyOn(logger, "info").mockImplementation(() => {});
+    try {
+      const func = (await runCommand.loader()) as unknown as RunFunc;
+      await func.call(
+        makeContext(),
+        { port: 0, host: "127.0.0.1", verify: true, timeout: 20 },
+        "--",
+        await browser(),
+        await api("b2c3d4e5f6a7b8c9"),
+      );
+      expect(info.mock.calls.map((c) => String(c[0]))).toContainEqual(
+        "Setup verified — trace 4c79f60c links GET http://localhost:8000/api/cart (sentry.javascript.react) to GET /api/cart (sentry.python)",
+      );
+    } finally {
+      info.mockRestore();
+    }
+  }, 30_000);
+
+  test("--verify fails when the apps send traces that never cross", async () => {
+    vi.spyOn(logger, "info").mockImplementation(() => {});
+    try {
+      const func = (await runCommand.loader()) as unknown as RunFunc;
+      await expect(
+        func.call(
+          makeContext(),
+          { port: 0, host: "127.0.0.1", verify: true, timeout: 2 },
+          await browser(),
+          await api(),
+        ),
+      ).rejects.toThrow(
+        "Verification timed out after 2s: spans from 1 trace arrived, but no service continued another's trace",
+      );
+    } finally {
+      vi.restoreAllMocks();
+    }
+  }, 30_000);
+
+  test("--verify ignores a linked trace that an existing receiver already held", async () => {
+    // An earlier run left a crossing trace in the receiver this run attaches
+    // to; the stream replays it, but it says nothing about these apps.
+    const buffer = createLocalRetentionBuffer(10).buffer;
+    const { server, port } = await tryListen(buildApp(buffer), 0, "127.0.0.1");
+    const savedFetch = globalThis.fetch;
+    const realFetch = (globalThis as { __originalFetch?: typeof fetch })
+      .__originalFetch;
+    if (realFetch) {
+      globalThis.fetch = realFetch;
+    }
+    vi.spyOn(logger, "info").mockImplementation(() => {});
+    try {
+      await Promise.all(
+        [
+          transactionEnvelope("sentry.javascript.react", browserTransaction),
+          transactionEnvelope(
+            "sentry.python",
+            apiTransaction("b2c3d4e5f6a7b8c9"),
+          ),
+        ].map((body) =>
+          fetch(`http://127.0.0.1:${port}/stream`, {
+            method: "POST",
+            headers: { "Content-Type": SENTRY_CONTENT_TYPE },
+            body,
+          }),
+        ),
+      );
+      // The receiver dates envelopes in milliseconds; start the run after.
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      const idle = `"${process.execPath}" -e "setInterval(() => {}, 1000)"`;
+      const func = (await runCommand.loader()) as unknown as RunFunc;
+      await expect(
+        func.call(
+          makeContext(),
+          { port, host: "127.0.0.1", verify: true, timeout: 2 },
+          idle,
+          idle,
+        ),
+      ).rejects.toThrow("Verification timed out after 2s: no spans arrived");
+    } finally {
+      vi.restoreAllMocks();
+      globalThis.fetch = savedFetch;
+      await shutdownServer(server);
+    }
+  }, 30_000);
+
+  test("stops the other apps when one exits, with its exit code", async () => {
+    vi.spyOn(logger, "info").mockImplementation(() => {});
+    try {
+      const func = (await runCommand.loader()) as unknown as RunFunc;
+      await expect(
+        func.call(
+          makeContext(),
+          { port: 0, host: "127.0.0.1", verify: false, timeout: 20 },
+          await browser(),
+          `"${process.execPath}" -e "process.exit(3)"`,
+        ),
+      ).rejects.toMatchObject({ exitCode: 3 });
+    } finally {
+      vi.restoreAllMocks();
+    }
+  }, 30_000);
+
+  test.skipIf(process.platform === "win32")(
+    "stops each app's whole process tree on a terminal too",
+    async () => {
+      vi.spyOn(logger, "info").mockImplementation(() => {});
+      // On a terminal a single app shares the CLI's group; a run of
+      // several shell commands must still stop what each shell started.
+      vi.spyOn(childSignals, "startsOwnProcessGroup").mockReturnValue(false);
+      const pidFile = join(tmpDir, "app.pid");
+      const script = join(tmpDir, "app.cjs");
+      await writeFile(
+        script,
+        `require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
+setInterval(() => {}, 1000);
+`,
+      );
+      try {
+        const func = (await runCommand.loader()) as unknown as RunFunc;
+        // `; true` keeps the shell from exec-ing the app, so it stays a
+        // grandchild of the CLI.
+        const run = func.call(
+          makeContext(),
+          { port: 0, host: "127.0.0.1", verify: false, timeout: 20 },
+          `"${process.execPath}" "${script}"; true`,
+          `sleep 1; "${process.execPath}" -e "process.exit(3)"`,
+        );
+        await expect(run).rejects.toMatchObject({ exitCode: 3 });
+        const pid = Number(await readFile(pidFile, "utf8"));
+        await vi.waitFor(() => {
+          expect(() => process.kill(pid, 0)).toThrow();
+        });
+      } finally {
+        vi.restoreAllMocks();
+      }
+    },
+    30_000,
+  );
+});
+
+describe("splitAppCommands", () => {
+  test("reads two or more arguments with spaces as shell commands", () => {
+    expect(
+      splitAppCommands(["npm run dev", "python manage.py runserver"]),
+    ).toEqual(["npm run dev", "python manage.py runserver"]);
+  });
+
+  test.each([
+    [["npm", "run", "dev"]],
+    [["node", "-e", "process.exit(0)"]],
+    [["npm run dev"]],
+  ])("keeps %j as one command's argv", (args) => {
+    expect(splitAppCommands(args)).toBeUndefined();
+  });
+});
 
 describe("sentry local run --verify receiver", () => {
   useTestConfigDir("local-run-verify-");

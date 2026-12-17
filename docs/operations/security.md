@@ -62,7 +62,7 @@ When we redirect to Sentry OAuth, we always request the shared Sentry scope set
 defined in `packages/mcp-core/src/scopes.ts`:
 
 ```text
-org:read project:write team:write event:write alerts:write dashboard:read dashboard:write
+org:read project:write team:write event:write alerts:write dashboard:read dashboard:write saved_query:read saved_query:write
 ```
 
 We ask Sentry for this broader shared token because:
@@ -93,7 +93,9 @@ that asks for a scope it doesn't know. So:
    warning when the CLI doesn't know it, and `sentry mcp --experimental` uses
    that login. The CLI's `SENTRY_SCOPES` comes from `@sentry/api`, so once
    Sentry's list has the scope, the next `@sentry/api` bump adds completion,
-   drops the warning, and lets 403 hints name it.
+   drops the warning, and lets 403 hints name it. An MCP tool can name the
+   command in its own 403: `sentry mcp` sets `loginWithScopesCommand` on the
+   server context for a stored login (see `withInboxErrors`).
 2. Add it to a default set only when the feature that needs it launches.
 3. Do not add a second scope set, or pick scopes per connection from
    experimental mode, the resource URL, or skills. `authorize.test.ts` checks

@@ -17,6 +17,7 @@ allowedTools:
   - create_alert_rule
   - create_dashboard
   - create_dsn
+  - create_explore_saved_query
   - create_metric_monitor
   - create_monitor
   - create_project
@@ -31,6 +32,7 @@ allowedTools:
   - find_dashboards
   - find_dropped_events
   - find_dsns
+  - find_inbox_items
   - find_metric_monitors
   - find_monitors
   - find_organizations
@@ -47,6 +49,7 @@ allowedTools:
   - get_doc
   - get_event_attachment
   - get_event_stacktrace
+  - get_explore_saved_query
   - get_issue_activity
   - get_issue_breadcrumbs
   - get_issue_details
@@ -87,6 +90,7 @@ allowedTools:
   - update_attribute
   - update_dashboard
   - update_dsn
+  - update_explore_saved_query
   - update_issue
   - update_metric_monitor
   - update_project
