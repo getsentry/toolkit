@@ -24,15 +24,21 @@ const OUT_PATH = "src/generated/wizard-integrations.ts";
 
 /** Write the module that imports every integration's definition. */
 export async function emit(): Promise<void> {
-  const sources = globSync(WIZARD_INTEGRATION_SOURCES).sort();
+  const sources = globSync(WIZARD_INTEGRATION_SOURCES);
   if (sources.length === 0) {
     throw new Error(
       `No wizard integrations match ${WIZARD_INTEGRATION_SOURCES}`,
     );
   }
-  const specifiers = sources.map((path) =>
-    relative(dirname(OUT_PATH), path).replace(/\.ts$/, ".js"),
-  );
+  // ESM specifiers take `/`; on Windows, `relative` joins with `\`. Sorting
+  // after that keeps the output the same on every platform.
+  const specifiers = sources
+    .map((path) =>
+      relative(dirname(OUT_PATH), path)
+        .replaceAll("\\", "/")
+        .replace(/\.ts$/, ".js"),
+    )
+    .sort();
   mkdirSync(dirname(OUT_PATH), { recursive: true });
   writeFileSync(
     OUT_PATH,
