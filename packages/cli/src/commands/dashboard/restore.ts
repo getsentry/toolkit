@@ -8,7 +8,6 @@ import { tableCell } from "@sentry/toolkit-core/markdown";
 import type { SentryContext } from "../../context.js";
 import { restoreDashboardRevision } from "../../lib/api-client.js";
 import { buildCommand } from "../../lib/command.js";
-import { textParser } from "../../lib/completion-target.js";
 import { ValidationError } from "../../lib/errors.js";
 import { colorTag } from "../../lib/formatters/markdown.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
@@ -17,15 +16,51 @@ import { withProgress } from "../../lib/polling.js";
 import { buildDashboardUrl } from "../../lib/sentry-web-urls.js";
 import { DashboardRestoreOutputSchema } from "../../generated/output-schemas/dashboard.js";
 import type { DashboardRestoreOutput } from "../../output-schemas/dashboard.js";
-import { type DashboardArguments, dashboardArguments } from "./arguments.js";
+import {
+  type BoundArguments,
+  boundArguments,
+} from "../../lib/positional-parse.js";
+import { DASHBOARD_TARGET } from "../../lib/completion-target.js";
+import {
+  type DashboardInput,
+  parseDashboardInput,
+  resolveDashboardInput,
+  type ResolvedDashboard,
+} from "./arguments.js";
 import { withDashboardErrors } from "./resolve.js";
 import { sentry } from "../../lib/app-identity.js";
 
 type RestoreFlags = {
-  readonly revision: string;
   readonly json: boolean;
   readonly fields?: string[];
 };
+
+const USAGE = "[<org/project>] <dashboard> <revision>";
+const usageHint = () => sentry`dashboard restore ${USAGE}`;
+
+/** `dashboard restore` arguments: the dashboard, then the revision ID. */
+type RestoreInput = DashboardInput & { readonly revision: string };
+
+/**
+ * Parse `[<org/project>] <dashboard> <revision>`: the last argument is the
+ * revision ID, and the ones before it name the dashboard.
+ *
+ * @throws {ValidationError} When the revision or the dashboard is missing
+ */
+function parseRestoreInput(args: readonly string[]): RestoreInput {
+  const revision = args.at(-1)?.trim();
+  if (args.length < 2 || !revision) {
+    throw new ValidationError(
+      "Pass the dashboard, then the revision ID to restore.\n\n" +
+        `Usage: ${usageHint()}`,
+      "revision",
+    );
+  }
+  return {
+    ...parseDashboardInput(args.slice(0, -1), usageHint()),
+    revision,
+  };
+}
 
 type RestoreResult = DashboardRestoreOutput;
 
@@ -53,22 +88,23 @@ export const restoreCommand = buildCommand({
     fullDescription:
       "Restore a Sentry dashboard to a previous revision.\n\n" +
       "Use `sentry dashboard revisions` to list available revisions first.",
+    customUsage: [USAGE],
     examples: [
       {
         description: "Restore by dashboard title and revision number",
-        run: "dashboard restore 'Frontend Performance' --revision 3",
+        run: "dashboard restore 'Frontend Performance' 3",
       },
       {
         description: "Restore by dashboard ID",
-        run: "dashboard restore 12345 --revision 42",
+        run: "dashboard restore 12345 42",
       },
       {
         description: "Pass the organization explicitly",
-        run: "dashboard restore my-org/ 12345 --revision 42",
+        run: "dashboard restore my-org/ 12345 42",
       },
       {
         description: "Output the restored dashboard as JSON",
-        run: "dashboard restore 12345 --revision 42 --json",
+        run: "dashboard restore 12345 42 --json",
       },
     ],
   },
@@ -77,34 +113,23 @@ export const restoreCommand = buildCommand({
     schema: DashboardRestoreOutputSchema,
   },
   parameters: {
-    positional: dashboardArguments({
-      placeholder: "org/dashboard",
-      usageHint: () => sentry`dashboard restore <org>/ <id> --revision <rev>`,
+    positional: boundArguments({
+      placeholder: "org/dashboard/revision",
+      brief: "[<org/project>] <dashboard-id-or-title>, then the revision ID",
+      kind: DASHBOARD_TARGET,
+      parse: parseRestoreInput,
+      resolve: (input: RestoreInput, context: SentryContext) =>
+        resolveDashboardInput(input, context.cwd, usageHint()),
     }),
-    flags: {
-      revision: {
-        kind: "parsed",
-        parse: textParser((value: string) => {
-          const revision = value.trim();
-          if (!revision) {
-            throw new ValidationError(
-              "--revision must be a non-empty revision ID.",
-              "revision",
-            );
-          }
-          return revision;
-        }),
-        brief: "Revision ID to restore",
-      },
-    },
-    aliases: { r: "revision" },
+    flags: {},
   },
   async *func(
     this: SentryContext,
     flags: RestoreFlags,
-    target: DashboardArguments,
+    target: BoundArguments<RestoreInput, ResolvedDashboard>,
   ) {
     const { orgSlug, dashboardId } = await target.resolved;
+    const { revision } = target.parsed;
 
     const dashboard = await withDashboardErrors(
       {
@@ -115,17 +140,17 @@ export const restoreCommand = buildCommand({
       () =>
         withProgress(
           {
-            message: `Restoring revision ${flags.revision}...`,
+            message: `Restoring revision ${revision}...`,
             json: flags.json,
           },
-          () => restoreDashboardRevision(orgSlug, dashboardId, flags.revision),
+          () => restoreDashboardRevision(orgSlug, dashboardId, revision),
         ),
     );
 
     const outputData: RestoreResult = {
       dashboard,
       orgSlug,
-      revisionId: flags.revision,
+      revisionId: revision,
     };
     yield new CommandOutput(outputData);
 
