@@ -162,7 +162,7 @@ export default defineTool({
   inputSchema: {
     organizationSlug: ParamOrganizationSlug,
     regionUrl: ParamRegionUrl.nullable().default(null),
-    teamSlug: ParamTeamSlug,
+    teamSlug: ParamTeamSlug.nullable().default(null),
     name: z
       .string()
       .trim()
@@ -207,10 +207,21 @@ export default defineTool({
         )
       : null;
 
+    let teamSlug = params.teamSlug;
+    if (!teamSlug) {
+      const teams = await apiService.listTeams(organizationSlug);
+      if (teams.length === 0) {
+        throw new UserInputError(
+          `No teams found in organization "${organizationSlug}". Provide teamSlug explicitly or create a team first.`,
+        );
+      }
+      teamSlug = teams[0].slug;
+    }
+
     const project = await apiService
       .createProject({
         organizationSlug,
-        teamSlug: params.teamSlug,
+        teamSlug,
         name: params.name,
         slug: params.slug,
         platform: params.platform,
