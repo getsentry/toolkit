@@ -12,7 +12,10 @@ import {
   COMMAND_LINE_BREAK_FIELD,
   ValidationError,
 } from "../../src/lib/errors.js";
-import { resolveSpawnTarget } from "../../src/lib/windows-spawn.js";
+import {
+  resolveSpawnTarget,
+  windowsEnvKey,
+} from "../../src/lib/windows-spawn.js";
 import { TEST_TMP_DIR } from "../constants.js";
 
 // A PATH entry Node cannot stat (EACCES, EPERM, ENAMETOOLONG) throws even with
@@ -198,4 +201,47 @@ describe("resolveSpawnTarget", () => {
       );
     },
   );
+
+  test("ignores undefined env entries when resolving case-insensitive Windows keys", () => {
+    const env = {
+      PATH: undefined,
+      Path: nodeDir,
+      PATHEXT: undefined,
+      PathExt: ".COM;.EXE;.BAT;.CMD",
+      COMSPEC: undefined,
+      ComSpec: "C:\\Windows\\System32\\cmd.exe",
+    };
+
+    expect(windowsEnvKey(env, "PATH")).toBe("Path");
+    expect(windowsEnvKey({ PATH: undefined }, "PATH")).toBeUndefined();
+
+    const augmented = augmentPathForNode(env, tmpDir, "win32");
+    expect(augmented).toMatchObject({ Path: `${binDir};${nodeDir}` });
+    expect("PATH" in augmented).toBe(false);
+
+    const target = resolveSpawnTarget(
+      "npm",
+      ["run"],
+      { cwd: tmpDir, env },
+      "win32",
+    );
+    expect(target.command).toBe("C:\\Windows\\System32\\cmd.exe");
+    expect(target.args.at(-1)).toBe(`""${join(nodeDir, "npm.cmd")}" "run""`);
+  });
+
+  test("does not resolve an empty command string to a PATHEXT dotfile", async () => {
+    await writeFile(join(nodeDir, ".cmd"), "");
+    expect(onWindows("", ["x"])).toEqual({ command: "", args: ["x"] });
+  });
+
+  test("falls back to default PATHEXT and cmd.exe when those env vars are empty", () => {
+    const target = resolveSpawnTarget(
+      "npm",
+      [],
+      { cwd: tmpDir, env: { Path: nodeDir, PATHEXT: ";;", ComSpec: "" } },
+      "win32",
+    );
+    expect(target.command).toBe("cmd.exe");
+    expect(target.args.at(-1)).toBe(`""${join(nodeDir, "npm.cmd")}""`);
+  });
 });
