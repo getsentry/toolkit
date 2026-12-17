@@ -261,7 +261,7 @@ describe("update_attribute", () => {
   });
 
   describe("rejected before calling Sentry", () => {
-    it.each<[string, Partial<UpdateAttributeParams>, string]>([
+    it.each<[string, Record<string, unknown>, string]>([
       [
         "a delete",
         { delete: true },
@@ -277,11 +277,14 @@ describe("update_attribute", () => {
         { datasets: [] },
         "Pass at least one dataset in `datasets`.",
       ],
-    ])("rejects %s", async (_case, overrides, message) => {
-      mockSave([savedContext()]);
-
-      await expectUserInputError(update(overrides), message);
-      expect(requests).toHaveLength(0);
+    ])("rejects %s", (_case, overrides, message) => {
+      expect(() =>
+        prepareToolParams({
+          tool: updateAttribute,
+          params: { ...params, ...overrides },
+          context: getServerContext(),
+        }),
+      ).toThrow(message);
     });
   });
 

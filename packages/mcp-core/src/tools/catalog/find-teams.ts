@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { UserInputError } from "../../errors";
 import { apiServiceFromContext } from "../../internal/tool-helpers/api";
 import { defineTool } from "../../internal/tool-helpers/define";
 import { structuredResult } from "../../internal/tool-helpers/results";
@@ -48,13 +47,6 @@ export default defineTool({
       regionUrl: params.regionUrl ?? undefined,
     });
     const organizationSlug = params.organizationSlug;
-
-    if (!organizationSlug) {
-      // oxlint-disable-next-line toolkit/no-handler-input-checks -- predates this rule
-      throw new UserInputError(
-        "Organization slug is required. Please provide an organizationSlug parameter.",
-      );
-    }
 
     setTargetTagsAndAttributes({ organizationSlug });
 

@@ -673,7 +673,9 @@ describe("get_agent_conversation_details", () => {
         },
         baseContext,
       ),
-    ).rejects.toThrow("`start` and `end` must be provided together.");
+    ).rejects.toThrow(
+      "Both start and end parameters must be provided together for absolute time ranges.",
+    );
   });
 
   it("preserves repeated messages and their distinct tool calls", async () => {
