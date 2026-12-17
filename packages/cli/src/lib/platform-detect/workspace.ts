@@ -269,12 +269,10 @@ export function analyzeWorkspaces(index: {
   readonly contents: ReadonlyMap<string, string>;
   readonly manifests: readonly ParsedManifest[];
 }): WorkspaceGraph {
-  const workspaceFiles = index.files.filter((f) => {
-    const name = baseName(f);
-    return isWorkspaceFile(f) || name === "nx.json" || name === "turbo.json";
-  });
+  // Every file: Nx roots and members come from `nx.json` and `project.json`
+  // presence, not contents.
   const workspaces = memberPatterns(
-    workspaceFiles,
+    index.files,
     index.contents,
     index.manifests,
   );
