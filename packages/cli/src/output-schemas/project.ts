@@ -4,7 +4,10 @@
 
 import { vOrganizationProjectResponseDict } from "@sentry/api/valibot";
 import {
+  array,
+  boolean,
   description,
+  literal,
   looseObject,
   nullable,
   object,
@@ -13,6 +16,7 @@ import {
   string,
 } from "valibot";
 import { orgListItemSchema } from "./org-list.js";
+import { DryRunOutputField } from "./output.js";
 
 const sdkProject = vOrganizationProjectResponseDict.item.entries;
 
@@ -63,4 +67,59 @@ export const ProjectViewOutputFields = object({
 export const ProjectViewOutputSchema = looseObject({
   ...SentryProjectSchema.entries,
   ...ProjectViewOutputFields.entries,
+});
+
+/** A signal the platform of a new project supports. */
+const ProjectSetupSignalSchema = object({
+  name: pipe(string(), description("Signal, such as Traces")),
+  usefulFor: pipe(string(), description("What the signal is useful for")),
+  recommended: optional(
+    pipe(
+      literal(true),
+      description("Set when the SDK's default setup turns the signal on"),
+    ),
+  ),
+  docsUrl: pipe(string(), description("Docs page for the signal")),
+});
+
+/**
+ * JSON output of `project create`: one created project, or an array of them
+ * when several `name:platform` pairs are given.
+ */
+export const ProjectCreateOutputSchema = looseObject({
+  project: pipe(SentryProjectSchema, description("The created project")),
+  orgSlug: pipe(string(), description("Organization slug")),
+  teamSlug: pipe(string(), description("Team that owns the project")),
+  dsn: pipe(nullable(string()), description("Primary DSN")),
+  url: pipe(string(), description("Project settings URL")),
+  dryRun: DryRunOutputField,
+  repository: optional(
+    nullable(
+      pipe(
+        object({
+          name: pipe(string(), description("Repository name, owner/repo")),
+          linked: pipe(
+            boolean(),
+            description("Whether the root code mapping was created"),
+          ),
+        }),
+        description("Repository linked to the project"),
+      ),
+    ),
+  ),
+  setup: optional(
+    nullable(
+      pipe(
+        object({
+          platform: pipe(string(), description("Platform display name")),
+          docsUrl: pipe(string(), description("Setup guide")),
+          signals: pipe(
+            array(ProjectSetupSignalSchema),
+            description("Signals the platform supports"),
+          ),
+        }),
+        description("Setup guide and signals of the project's platform"),
+      ),
+    ),
+  ),
 });

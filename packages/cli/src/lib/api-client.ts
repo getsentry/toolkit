@@ -231,6 +231,7 @@ export {
 } from "./api/org-auth-tokens.js";
 export {
   findRepositoryProjects,
+  findSentryRepository,
   listAllRepositories,
   listRepositories,
   listRepositoriesCached,
