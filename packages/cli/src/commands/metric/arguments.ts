@@ -22,7 +22,11 @@ import {
 } from "../../lib/arg-parsing.js";
 import { ORG_PROJECT_TARGET } from "../../lib/completion-target.js";
 import { ValidationError } from "../../lib/errors.js";
-import { ID_KINDS, parseIdArguments } from "../../lib/id-arguments.js";
+import {
+  ID_KINDS,
+  isMetricName,
+  parseIdArguments,
+} from "../../lib/id-arguments.js";
 import { logger } from "../../lib/logger.js";
 import {
   type BoundArguments,
@@ -74,9 +78,11 @@ function parseMetricInput(args: readonly string[]): MetricInput {
   const [metric] = ids;
   const url = baseUrl ?? input.baseUrl;
   const common = { warnings, ...(url && { baseUrl: url }) };
+  // Only a bare word: `/cli` and a project name with spaces name a project.
   if (
     metric === undefined &&
     target !== undefined &&
+    isMetricName(target) &&
     input.parsed.type === "project-search" &&
     input.parsed.org === undefined
   ) {

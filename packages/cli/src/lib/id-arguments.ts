@@ -132,6 +132,11 @@ const CONTROL_CHAR_RE = /\p{Cc}/u;
 /** A metric name: no spaces or slashes */
 const METRIC_NAME_RE = /^[^\s/]+$/;
 
+/** Whether `value` can be a trace metric's name: no spaces or slashes. */
+export function isMetricName(value: string): boolean {
+  return METRIC_NAME_RE.test(value);
+}
+
 /** A metric name with a dot, which no org or project slug has */
 const DOTTED_METRIC_NAME_RE = /^[^\s/]*\.[^\s/]*$/;
 const URL_RE = /^https?:\/\//i;
@@ -309,7 +314,7 @@ export const ID_KINDS = {
     isId: (value) => DOTTED_METRIC_NAME_RE.test(value),
     mayBeId: () => false,
     validate: (value) => {
-      if (!METRIC_NAME_RE.test(value)) {
+      if (!isMetricName(value)) {
         throw new ValidationError(
           `Invalid metric name '${value}'. A metric name has no spaces or slashes.`,
           "metric",
