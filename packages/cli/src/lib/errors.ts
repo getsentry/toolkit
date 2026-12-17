@@ -379,7 +379,9 @@ export class AuthError extends CliError {
     options?: AuthErrorOptions,
   ) {
     const defaultMessages: Record<AuthErrorReason, string> = {
-      not_authenticated: `Not authenticated. Run '${getLoginCommand()}' first.`,
+      not_authenticated:
+        `Not authenticated. Run '${getLoginCommand()}' first, ` +
+        `or '${sentry`auth signup`}' to create a sentry.io account.`,
       expired: `Authentication expired. Run '${getLoginCommand()}' to re-authenticate.`,
       invalid: "Invalid authentication token.",
     };

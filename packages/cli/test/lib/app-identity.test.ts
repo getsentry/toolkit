@@ -25,7 +25,7 @@ describe("app identity", () => {
   test("hints name the sentry CLI by default", () => {
     expect(getLoginCommand()).toBe("sentry auth login");
     expect(new AuthError("not_authenticated").message).toBe(
-      "Not authenticated. Run 'sentry auth login' first.",
+      "Not authenticated. Run 'sentry auth login' first, or 'sentry auth signup' to create a sentry.io account.",
     );
   });
 

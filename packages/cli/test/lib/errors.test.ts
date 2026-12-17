@@ -50,7 +50,7 @@ describe("AuthError", () => {
   test("not_authenticated has default message", () => {
     const err = new AuthError("not_authenticated");
     expect(err.message).toBe(
-      "Not authenticated. Run 'sentry auth login' first.",
+      "Not authenticated. Run 'sentry auth login' first, or 'sentry auth signup' to create a sentry.io account.",
     );
     expect(err.reason).toBe("not_authenticated");
   });
