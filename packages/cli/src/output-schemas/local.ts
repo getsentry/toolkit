@@ -177,7 +177,7 @@ export const LocalEnvelopeListEntrySchema = object({
 export const LocalEnvelopeListSchema = object({
   envelopes: pipe(
     array(LocalEnvelopeListEntrySchema),
-    description("Retained envelopes, newest first"),
+    description("Retained envelopes, oldest first"),
   ),
 });
 

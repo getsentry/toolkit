@@ -78,7 +78,7 @@ List retained envelopes for a Local session
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `envelopes` | array | Retained envelopes, newest first |
+| `envelopes` | array | Retained envelopes, oldest first |
 
 ### `sentry local envelope view <session envelope...>`
 
