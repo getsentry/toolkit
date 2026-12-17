@@ -11,6 +11,7 @@
 import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
 import type { DebugFileUpload } from "../api/debug-files.js";
+import { handleFileError, isRegularFile } from "../fs-utils.js";
 import { logger } from "../logger.js";
 import type { PreparedDif } from "./scan.js";
 
@@ -74,20 +75,21 @@ async function readWasmSourceMap(
     return;
   }
   const mapPath = wasmSourceMapPath(file.path);
+  // A module from a `.zip` has a path inside the archive file, so no map.
+  if (!(await isRegularFile(mapPath, "readWasmSourceMap.stat"))) {
+    log.debug(`No WebAssembly source map at ${mapPath}`);
+    return;
+  }
   let content: Buffer<ArrayBuffer>;
   try {
     content = await readFile(mapPath);
-  } catch (err) {
-    const code = (err as NodeJS.ErrnoException).code;
-    // ENOTDIR: a module from a `.zip` has a path inside the archive file.
-    if (code === "ENOENT" || code === "ENOTDIR") {
-      log.debug(`No WebAssembly source map at ${mapPath}`);
-    } else {
-      log.warn(
-        `Could not read WebAssembly source map ${mapPath}, skipping`,
-        err,
-      );
-    }
+  } catch (error) {
+    handleFileError(error, { operation: "readWasmSourceMap", path: mapPath });
+    // Warned, not only logged: without its map the module can't be symbolicated.
+    log.warn(
+      `Could not read WebAssembly source map ${mapPath}, skipping`,
+      error,
+    );
     return;
   }
   return {

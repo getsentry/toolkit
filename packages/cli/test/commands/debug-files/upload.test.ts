@@ -9,7 +9,7 @@
 
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "@stricli/core";
@@ -1482,15 +1482,30 @@ describe("sentry debug-files upload", () => {
     expect(stderr()).not.toContain("source map");
   });
 
-  test("an unreadable source map warns, and the module still uploads", async () => {
+  test("a directory named like the source map is not one", async () => {
     await writeWasm();
     await mkdir(join(tempDir, "app.wasm.map"));
     const stderr = captureProcessStderr();
     const { output } = await runUpload([tempDir, "--no-upload", "--json"]);
     const files = JSON.parse(output).files as { name: string }[];
     expect(files.map((f) => f.name)).toEqual(["app.wasm"]);
-    expect(stderr()).toContain("Could not read WebAssembly source map");
+    expect(stderr()).not.toContain("source map");
   });
+
+  // Root reads any file, and Windows ignores these permission bits.
+  test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "an unreadable source map warns, and the module still uploads",
+    async () => {
+      await writeWasm();
+      await writeWasmSourceMap();
+      await chmod(join(tempDir, "app.wasm.map"), 0o000);
+      const stderr = captureProcessStderr();
+      const { output } = await runUpload([tempDir, "--no-upload", "--json"]);
+      const files = JSON.parse(output).files as { name: string }[];
+      expect(files.map((f) => f.name)).toEqual(["app.wasm"]);
+      expect(stderr()).toContain("Could not read WebAssembly source map");
+    },
+  );
 
   test("a source map whose .wasm has no build id is not uploaded", async () => {
     // The scanner drops a module with a nil debug id, so its map has nothing to pair with.
