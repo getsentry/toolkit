@@ -512,6 +512,8 @@ export const MANUAL_API_REQUEST_EXCEPTIONS = new Map([
   ["lib/agent-handoff.ts", ["exchangeAgentHandoff"]],
   // Public status page, not the Sentry API.
   ["lib/api/status-page.ts", true],
+  // docs.sentry.io page index, not the Sentry API.
+  ["lib/docs-index.ts", true],
   // CLI binary downloads from release hosts.
   ["lib/binary.ts", true],
   // Delta upgrade patches from release hosts.
