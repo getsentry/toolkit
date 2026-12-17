@@ -520,6 +520,35 @@ describe("stringifyUnknown", () => {
     expect(() => stringifyUnknown(obj)).not.toThrow();
     expect(stringifyUnknown(obj)).toBe("[object Object]");
   });
+
+  test("returns a string when toJSON() returns undefined", () => {
+    const obj = {
+      toJSON() {
+        return;
+      },
+      toString() {
+        return "custom-to-string";
+      },
+    };
+    expect(stringifyUnknown(obj)).toBe("custom-to-string");
+    expect(formatError(obj)).toBe("custom-to-string");
+  });
+
+  test("never throws on null-prototype circular objects or throwing toString()", () => {
+    const nullProto = Object.create(null) as Record<string, unknown>;
+    nullProto["self"] = nullProto;
+    expect(() => stringifyUnknown(nullProto)).not.toThrow();
+    expect(stringifyUnknown(nullProto)).toBe("[object Object]");
+
+    const badToString: Record<string, unknown> = {
+      toString() {
+        throw new Error("toString exploded");
+      },
+    };
+    badToString["self"] = badToString;
+    expect(() => stringifyUnknown(badToString)).not.toThrow();
+    expect(stringifyUnknown(badToString)).toBe("[object Object]");
+  });
 });
 
 describe("formatError", () => {
