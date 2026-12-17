@@ -4,8 +4,8 @@
  * @module
  */
 
-import { sentry } from "../app-identity.js";
-import { DEFAULT_SENTRY_URL, getConfiguredSentryUrl } from "../constants.js";
+import { DEFAULT_SENTRY_URL } from "../constants.js";
+import { getBootConfiguredSentryUrl } from "../env-token-host.js";
 import { ApiError, ValidationError } from "../errors.js";
 import { getClientId, resolveOAuthScopeString } from "../oauth.js";
 import { normalizeHttpOrigin } from "../sentry-urls.js";
@@ -24,7 +24,10 @@ export const SIGNUP_CODE_LIFETIME_HOURS = 2;
 
 /** The Sentry instance to sign up on: SENTRY_URL, else sentry.io. */
 export function getSignupHost(): string {
-  const configured = getConfiguredSentryUrl();
+  // Only the startup environment, never a URL a repo's .sentryclirc applied
+  // later: that host would receive the emailed code and could redeem the new
+  // account's setup code itself.
+  const configured = getBootConfiguredSentryUrl();
   return (configured && normalizeHttpOrigin(configured)) ?? DEFAULT_SENTRY_URL;
 }
 
@@ -49,8 +52,7 @@ export async function startSignup(
 export class SignupCodeError extends ValidationError {
   constructor(serverMessage: string) {
     super(
-      `${serverMessage}\n\nCodes expire ${SIGNUP_CODE_LIFETIME_HOURS} hours after the signup started. ` +
-        `If yours may have expired, run '${sentry`signup`}' again for a new one.`,
+      `${serverMessage}\n\nCodes expire ${SIGNUP_CODE_LIFETIME_HOURS} hours after the signup started.`,
       "code",
     );
     this.name = "SignupCodeError";

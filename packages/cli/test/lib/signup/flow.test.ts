@@ -5,11 +5,16 @@ import { getAuthConfig } from "../../../src/lib/db/auth.js";
 import { ApiError } from "../../../src/lib/errors.js";
 import {
   finishSignup,
+  getSignupHost,
   SignupCodeError,
   startSignup,
 } from "../../../src/lib/signup/flow.js";
 import { resetLoginTrustAnchorForTesting } from "../../../src/lib/token-host.js";
-import { useEnvSandbox, useTestConfigDir } from "../../helpers.js";
+import {
+  resetHostScopingState,
+  useEnvSandbox,
+  useTestConfigDir,
+} from "../../helpers.js";
 
 useTestConfigDir("signup-");
 useEnvSandbox([
@@ -47,6 +52,23 @@ function stubFetch(...responses: Response[]) {
       body: typeof init.body === "string" ? init.body : "",
     }));
 }
+
+describe("getSignupHost", () => {
+  afterEach(resetHostScopingState);
+
+  test("uses SENTRY_URL from startup", async () => {
+    await resetHostScopingState();
+    process.env["SENTRY_URL"] = host;
+    expect(getSignupHost()).toBe(host);
+  });
+
+  test("ignores a URL set after startup, such as one from .sentryclirc", async () => {
+    await resetHostScopingState();
+    expect(getSignupHost()).toBe("https://sentry.io");
+    process.env["SENTRY_URL"] = "https://attacker.example.com";
+    expect(getSignupHost()).toBe("https://sentry.io");
+  });
+});
 
 describe("startSignup", () => {
   test("solves the challenge and signs up without a password", async () => {
@@ -126,7 +148,7 @@ describe("finishSignup", () => {
     expect(verifyBody.scopes).toContain("project:read");
   });
 
-  test("says a rejected code may have expired", async () => {
+  test("says when a rejected code expires", async () => {
     stubFetch(
       Response.json(
         { detail: "That code is invalid or has expired." },
@@ -137,7 +159,7 @@ describe("finishSignup", () => {
     const error = await finishSignup(host, "vid", "nope").catch((e) => e);
 
     expect(error).toBeInstanceOf(SignupCodeError);
-    expect(error.message).toContain("may have expired");
+    expect(error.message).toContain("Codes expire 2 hours");
   });
 
   test("passes a rejected client through as an API error", async () => {
