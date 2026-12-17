@@ -294,7 +294,10 @@ function parsePomXml(content: string): ManifestDependencies {
 
 const GRADLE_COORDINATE_RE = /["']([\w.-]+):([\w.-]+)(?::[^"']*)?["']/g;
 const GRADLE_PLUGIN_RE =
-  /(?:id\s*\(?\s*["']([\w.-]+)["']|apply\s+plugin:\s*["']([\w.-]+)["']|alias\s*\(\s*libs\.plugins\.([\w.]+)\s*\))/g;
+  /(?:id\s*\(?\s*["']([\w.-]+)["']|apply\s+plugin:\s*["']([\w.-]+)["']|alias\s*\(?\s*libs\.plugins\.([\w.]+)\s*\)?)/g;
+
+/** `/* … *\/` and `//` comments; a `//` needs a line start or whitespace before it, so `https://` stays. */
+const GRADLE_COMMENT_RE = /\/\*[\s\S]*?\*\/|(^|\s)\/\/.*$/gm;
 
 /** `apply false` after a plugin id, optionally behind `version "…"` or `.version("…")` */
 const APPLY_FALSE_RE =
@@ -308,8 +311,9 @@ const APPLY_FALSE_RE =
  * alias such as `libs.plugins.android.application` maps to the plugin ID
  * `com.android.application`, its usual target.
  */
-function parseGradle(content: string): ManifestDependencies {
+function parseGradle(raw: string): ManifestDependencies {
   const deps = emptyDeps();
+  const content = raw.replace(GRADLE_COMMENT_RE, "$1");
   for (const m of content.matchAll(GRADLE_COORDINATE_RE)) {
     deps.dependencies.add(`${m[1]}:${m[2]}`);
   }
