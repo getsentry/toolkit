@@ -179,12 +179,13 @@ describe("parseManifest", () => {
     });
   });
 
-  test("go.mod: require blocks and single lines", () => {
+  test("go.mod: require blocks and single lines; indirect modules are left out", () => {
     const content = [
       "module example.com/app",
       "require github.com/labstack/echo/v4 v4.12.0",
       "require (",
       "\tgithub.com/getsentry/sentry-go v0.30.0",
+      "\tgithub.com/gin-gonic/gin v1.10.0 // indirect",
       "\t// comment",
       ")",
     ].join("\n");

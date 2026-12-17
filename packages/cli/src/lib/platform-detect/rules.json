@@ -23,8 +23,7 @@
         "node-express",
         "node-hono",
         "node-koa",
-        "node-fastify",
-        "node-cloudflare-workers"
+        "node-fastify"
       ]
     },
     {
@@ -50,8 +49,7 @@
         "node-express",
         "node-hono",
         "node-koa",
-        "node-fastify",
-        "node-cloudflare-workers"
+        "node-fastify"
       ]
     },
     {
@@ -74,8 +72,7 @@
         "node-express",
         "node-hono",
         "node-koa",
-        "node-fastify",
-        "node-cloudflare-workers"
+        "node-fastify"
       ]
     },
     {
@@ -98,8 +95,7 @@
         "node-express",
         "node-hono",
         "node-koa",
-        "node-fastify",
-        "node-cloudflare-workers"
+        "node-fastify"
       ]
     },
     {
@@ -127,8 +123,7 @@
         "node-express",
         "node-hono",
         "node-koa",
-        "node-fastify",
-        "node-cloudflare-workers"
+        "node-fastify"
       ]
     },
     {
@@ -162,8 +157,7 @@
         "node-express",
         "node-hono",
         "node-koa",
-        "node-fastify",
-        "node-cloudflare-workers"
+        "node-fastify"
       ]
     },
     {
@@ -420,6 +414,299 @@
       "supersedes": ["node", "node-hono"]
     },
     {
+      "platform": "javascript-solid",
+      "base_platform": "javascript",
+      "some": [
+        {
+          "match_package": "solid-js"
+        }
+      ],
+      "supersedes": ["node"]
+    },
+    {
+      "platform": "javascript-solidstart",
+      "base_platform": "javascript",
+      "some": [
+        {
+          "match_package": "@solidjs/start"
+        }
+      ],
+      "supersedes": [
+        "javascript-solid",
+        "node",
+        "node-express",
+        "node-hono",
+        "node-koa",
+        "node-fastify"
+      ]
+    },
+    {
+      "platform": "javascript-ember",
+      "base_platform": "javascript",
+      "some": [
+        {
+          "match_package": "ember-source"
+        },
+        {
+          "match_package": "ember-cli"
+        },
+        {
+          "path": "ember-cli-build.js"
+        }
+      ],
+      "supersedes": ["node"]
+    },
+    {
+      "platform": "javascript-tanstackstart-react",
+      "base_platform": "javascript",
+      "some": [
+        {
+          "match_package": "@tanstack/react-start"
+        }
+      ],
+      "supersedes": [
+        "javascript-react",
+        "node",
+        "node-express",
+        "node-hono",
+        "node-koa",
+        "node-fastify"
+      ]
+    },
+    {
+      "platform": "capacitor",
+      "base_platform": "javascript",
+      "some": [
+        {
+          "match_package": "@capacitor/core"
+        },
+        {
+          "path": "capacitor.config.ts"
+        },
+        {
+          "path": "capacitor.config.json"
+        }
+      ],
+      "supersedes": ["node"]
+    },
+    {
+      "platform": "ionic",
+      "base_platform": "javascript",
+      "some": [
+        {
+          "match_package": "@ionic/angular"
+        },
+        {
+          "match_package": "@ionic/react"
+        },
+        {
+          "match_package": "@ionic/vue"
+        }
+      ],
+      "supersedes": ["capacitor", "node"]
+    },
+    {
+      "platform": "bun",
+      "base_platform": "javascript",
+      "some": [
+        {
+          "match_package": "@types/bun"
+        },
+        {
+          "match_package": "bun-types"
+        },
+        {
+          "path": "bunfig.toml"
+        }
+      ],
+      "supersedes": ["node"]
+    },
+    {
+      "platform": "deno",
+      "base_platform": "javascript",
+      "some": [
+        {
+          "path": "deno.json"
+        },
+        {
+          "path": "deno.jsonc"
+        }
+      ],
+      "supersedes": ["node"]
+    },
+    {
+      "platform": "node-awslambda",
+      "base_platform": "javascript",
+      "some": [
+        {
+          "match_package": "@types/aws-lambda"
+        },
+        {
+          "match_package": "serverless"
+        },
+        {
+          "path": "serverless.yml"
+        },
+        {
+          "path": "template.yaml"
+        }
+      ],
+      "supersedes": ["node"]
+    },
+    {
+      "platform": "node-gcpfunctions",
+      "base_platform": "javascript",
+      "some": [
+        {
+          "match_package": "@google-cloud/functions-framework"
+        }
+      ],
+      "supersedes": ["node"]
+    },
+    {
+      "platform": "go-fasthttp",
+      "base_platform": "go",
+      "some": [
+        {
+          "match_package": "github.com/valyala/fasthttp"
+        }
+      ],
+      "supersedes": ["go"]
+    },
+    {
+      "platform": "go-iris",
+      "base_platform": "go",
+      "some": [
+        {
+          "match_package": "github.com/kataras/iris/*"
+        }
+      ],
+      "supersedes": ["go"]
+    },
+    {
+      "platform": "go-negroni",
+      "base_platform": "go",
+      "some": [
+        {
+          "match_package": "github.com/urfave/negroni*"
+        }
+      ],
+      "supersedes": ["go"]
+    },
+    {
+      "platform": "go-martini",
+      "base_platform": "go",
+      "some": [
+        {
+          "match_package": "github.com/go-martini/martini"
+        }
+      ],
+      "supersedes": ["go"]
+    },
+    {
+      "platform": "java-spring",
+      "base_platform": "java",
+      "some": [
+        {
+          "match_package": "org.springframework:spring-webmvc"
+        },
+        {
+          "match_package": "org.springframework:spring-context"
+        }
+      ],
+      "supersedes": ["java"]
+    },
+    {
+      "platform": "python-aiohttp",
+      "base_platform": "python",
+      "some": [
+        {
+          "match_package": "aiohttp"
+        }
+      ],
+      "supersedes": ["python"]
+    },
+    {
+      "platform": "python-sanic",
+      "base_platform": "python",
+      "some": [
+        {
+          "match_package": "sanic"
+        }
+      ],
+      "supersedes": ["python"]
+    },
+    {
+      "platform": "python-quart",
+      "base_platform": "python",
+      "some": [
+        {
+          "match_package": "quart"
+        }
+      ],
+      "supersedes": ["python"]
+    },
+    {
+      "platform": "python-tornado",
+      "base_platform": "python",
+      "some": [
+        {
+          "match_package": "tornado"
+        }
+      ],
+      "supersedes": ["python"]
+    },
+    {
+      "platform": "python-falcon",
+      "base_platform": "python",
+      "some": [
+        {
+          "match_package": "falcon"
+        }
+      ],
+      "supersedes": ["python"]
+    },
+    {
+      "platform": "python-pyramid",
+      "base_platform": "python",
+      "some": [
+        {
+          "match_package": "pyramid"
+        }
+      ],
+      "supersedes": ["python"]
+    },
+    {
+      "platform": "python-bottle",
+      "base_platform": "python",
+      "some": [
+        {
+          "match_package": "bottle"
+        }
+      ],
+      "supersedes": ["python"]
+    },
+    {
+      "platform": "python-litestar",
+      "base_platform": "python",
+      "some": [
+        {
+          "match_package": "litestar"
+        }
+      ],
+      "supersedes": ["python"]
+    },
+    {
+      "platform": "python-chalice",
+      "base_platform": "python",
+      "some": [
+        {
+          "match_package": "chalice"
+        }
+      ],
+      "supersedes": ["python"]
+    },
+    {
       "platform": "node",
       "base_platform": "javascript",
       "fallback": true,
@@ -561,7 +848,7 @@
           "match_package": "plugin:org.springframework.boot"
         }
       ],
-      "supersedes": ["java"]
+      "supersedes": ["java", "java-spring"]
     },
     {
       "platform": "android",

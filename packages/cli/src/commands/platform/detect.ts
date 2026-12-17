@@ -79,6 +79,7 @@ export const detectCommand = buildCommand({
       path: root,
       apps: apps.map((app) => ({
         path: app.path,
+        platforms: [...app.platforms],
         sentrySdks: [...app.sentrySdks],
         candidates: app.candidates.map((c) => {
           const platform = byId.get(c.platform);

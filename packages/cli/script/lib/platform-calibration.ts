@@ -138,22 +138,48 @@ export function fitLogistic(samples: readonly Sample[]): {
  * Predict each sample with a model fitted on every other group, so a
  * repository never scores with weights it helped fit.
  */
-export function crossValidate(samples: readonly Sample[]): Prediction[] {
+/** A stable hash of a string (FNV-1a), for fold assignment */
+function hashString(value: string): number {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < value.length; i += 1) {
+    hash ^= value.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash;
+}
+
+/**
+ * Predict each sample with a model fitted without its group (repository):
+ * leave-one-group-out with up to `folds` groups, otherwise `folds` folds of
+ * whole groups, assigned by hash so a corpus change moves few groups.
+ */
+export function crossValidate(
+  samples: readonly Sample[],
+  folds = 10,
+): Prediction[] {
   const groups = [...new Set(samples.map((s) => s.group))].sort();
-  return groups.flatMap((group) => {
-    const fitted = fitLogistic(samples.filter((s) => s.group !== group));
+  const foldOf = new Map(
+    groups.map((g, i) => [
+      g,
+      groups.length <= folds ? i : hashString(g) % folds,
+    ]),
+  );
+  const foldIds = [...new Set(foldOf.values())].sort((a, b) => a - b);
+  return foldIds.flatMap((fold) => {
+    const fitted = fitLogistic(
+      samples.filter((s) => foldOf.get(s.group) !== fold),
+    );
     const model: PlatformModel = {
       version: 1,
       ...fitted,
       thresholds: { high: 1, medium: 1, low: 0 },
     };
     return samples
-      .filter((s) => s.group === group)
+      .filter((s) => foldOf.get(s.group) === fold)
       .map((s) => ({ ...s, probability: scoreFeatures(s.features, model) }));
   });
 }
 
-/** Precision and recall counts. */
 export type Counts = { tp: number; fp: number; fn: number };
 
 /** Counts at `threshold`; `missed` adds labels that no rule produced. */
@@ -223,30 +249,6 @@ export function chooseThresholds(
     ) ?? medium;
   const round = (v: number) => Math.floor(v * 1000) / 1000;
   return { high: round(high), medium: round(medium), low: round(low) };
-}
-
-/** Per-platform counts at `threshold`, with labels no rule produced as misses. */
-export function countsByPlatform(
-  predictions: readonly Prediction[],
-  threshold: number,
-  missedByPlatform: ReadonlyMap<string, number>,
-): Map<string, Counts> {
-  const platforms = new Set([
-    ...predictions
-      .filter((p) => p.label || p.probability >= threshold)
-      .map((p) => p.platform),
-    ...missedByPlatform.keys(),
-  ]);
-  return new Map(
-    [...platforms].sort().map((platform) => [
-      platform,
-      countAt(
-        predictions.filter((p) => p.platform === platform),
-        threshold,
-        missedByPlatform.get(platform) ?? 0,
-      ),
-    ]),
-  );
 }
 
 /**
@@ -351,4 +353,73 @@ export function bootstrapWeights(
       ];
     }),
   );
+}
+
+/** Fewest labeled apps a platform needs for its own threshold */
+const MIN_PLATFORM_POSITIVES = 15;
+
+/**
+ * Per-platform thresholds: for each platform with enough labeled apps, the
+ * confidence with the best F1 on that platform's candidates. Others use the
+ * global threshold, so they're left out.
+ */
+export function choosePlatformThresholds(
+  predictions: readonly Prediction[],
+  missedByPlatform: ReadonlyMap<string, number>,
+): Record<string, number> {
+  const byPlatform = new Map<string, Prediction[]>();
+  for (const p of predictions) {
+    byPlatform.set(p.platform, [...(byPlatform.get(p.platform) ?? []), p]);
+  }
+  const result: Record<string, number> = {};
+  for (const [platform, list] of [...byPlatform].sort((a, b) =>
+    a[0].localeCompare(b[0]),
+  )) {
+    const missed = missedByPlatform.get(platform) ?? 0;
+    if (list.filter((p) => p.label).length + missed < MIN_PLATFORM_POSITIVES) {
+      continue;
+    }
+    let best = -1;
+    let threshold = 0.5;
+    for (const t of [...new Set(list.map((p) => p.probability))].sort(
+      (a, b) => a - b,
+    )) {
+      const score = f1(countAt(list, t, missed));
+      if (score > best) {
+        best = score;
+        threshold = t;
+      }
+    }
+    result[platform] = Math.floor(threshold * 1000) / 1000;
+  }
+  return result;
+}
+
+/**
+ * Share of labeled directories whose predicted platform set (candidates at
+ * or above their threshold) equals the labeled set exactly. A library's
+ * labeled set is empty.
+ */
+export function setAccuracy(
+  predictions: readonly Prediction[],
+  labels: ReadonlyMap<string, readonly string[]>,
+  thresholdOf: (platform: string) => number,
+): number {
+  const predicted = new Map<string, Set<string>>();
+  for (const p of predictions) {
+    const key = `${p.group}\u0000${p.app}`;
+    const set = predicted.get(key) ?? new Set<string>();
+    if (p.probability >= thresholdOf(p.platform)) {
+      set.add(p.platform);
+    }
+    predicted.set(key, set);
+  }
+  let exact = 0;
+  for (const [key, labeled] of labels) {
+    const set = predicted.get(key) ?? new Set<string>();
+    if (set.size === labeled.length && labeled.every((p) => set.has(p))) {
+      exact += 1;
+    }
+  }
+  return labels.size === 0 ? 1 : exact / labels.size;
 }

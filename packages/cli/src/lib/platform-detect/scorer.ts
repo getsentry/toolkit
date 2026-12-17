@@ -27,6 +27,12 @@ export type PlatformModel = {
   readonly weights: Readonly<Record<string, number>>;
   /** Lowest confidence of each level; below `low`, a candidate is dropped */
   readonly thresholds: Readonly<Record<DetectionLevel, number>>;
+  /**
+   * Lowest confidence at which a platform joins an app's platforms. An app
+   * can need several (SvelteKit on Cloudflare Workers), so each platform has
+   * its own threshold; platforms not listed use `thresholds.medium`.
+   */
+  readonly platformThresholds?: Readonly<Record<string, number>>;
 };
 
 /** Probability that a candidate with these features is the right platform. */
@@ -39,6 +45,18 @@ export function scoreFeatures(
     z += model.weights[feature] ?? 0;
   }
   return 1 / (1 + Math.exp(-z));
+}
+
+/** Whether a candidate is confident enough to count as one of its app's platforms. */
+export function isSelected(
+  platform: string,
+  confidence: number,
+  model: PlatformModel,
+): boolean {
+  return (
+    confidence >=
+    (model.platformThresholds?.[platform] ?? model.thresholds.medium)
+  );
 }
 
 /** The level of a confidence, or `undefined` below the `low` threshold. */

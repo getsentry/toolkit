@@ -36,6 +36,7 @@ import model from "./model.json" with { type: "json" };
 import rules from "./rules.json" with { type: "json" };
 import {
   type DetectionLevel,
+  isSelected,
   levelOf,
   type PlatformModel,
   scoreFeatures,
@@ -108,6 +109,8 @@ export type DetectedApp = {
   /** Directory relative to the detection root ('' = root) */
   readonly path: string;
   readonly candidates: readonly PlatformCandidate[];
+  /** The platforms the app runs on: candidates above their platform's threshold, most likely first */
+  readonly platforms: readonly string[];
   /** Sentry SDK packages its manifests already depend on, per the release registry snapshot */
   readonly sentrySdks: readonly string[];
 };
@@ -678,6 +681,9 @@ export async function detectPlatforms(
     .map(([path, candidates]) => ({
       path,
       candidates: candidates.sort(compareCandidates),
+      platforms: candidates
+        .filter((c) => isSelected(c.platform, c.confidence, scoring))
+        .map((c) => c.platform),
       sentrySdks: sentrySdksIn(index.manifests.filter((m) => m.scope === path)),
     }))
     .sort(

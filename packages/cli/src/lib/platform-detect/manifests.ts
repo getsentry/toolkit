@@ -363,7 +363,12 @@ function parseGoMod(content: string): ManifestDependencies {
     }
     const spec = inBlock ? line : /^require\s+(.+)$/.exec(line)?.[1];
     const module = spec?.split(/\s+/)[0];
-    if (module && !module.startsWith("//")) {
+    // `// indirect` modules are transitive; the app doesn't import them.
+    if (
+      module &&
+      !module.startsWith("//") &&
+      !/\/\/\s*indirect\b/.test(spec ?? "")
+    ) {
       deps.dependencies.add(module);
     }
   }

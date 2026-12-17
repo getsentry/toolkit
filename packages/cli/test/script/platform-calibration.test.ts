@@ -5,15 +5,16 @@
 import { describe, expect, test } from "vitest";
 import {
   bootstrapWeights,
+  choosePlatformThresholds,
   chooseThresholds,
   countAt,
-  countsByPlatform,
   crossValidate,
   fitLogistic,
   logLoss,
   type Prediction,
   precisionRecallCurve,
   type Sample,
+  setAccuracy,
   topOneAccuracy,
 } from "../../script/lib/platform-calibration.js";
 
@@ -46,6 +47,19 @@ describe("fitLogistic", () => {
 });
 
 describe("crossValidate", () => {
+  test("holds out whole groups, in folds once there are more groups than folds", () => {
+    const many = Array.from({ length: 30 }, (_, i) => `repo-${i}`).flatMap(
+      (group) => [
+        sample(group, ["dependency"], true),
+        sample(group, ["fallback"], false),
+      ],
+    );
+    const predictions = crossValidate(many, 5);
+    expect(predictions).toHaveLength(many.length);
+    expect(new Set(predictions.map((p) => p.group)).size).toBe(30);
+    expect(crossValidate(many, 5)).toEqual(predictions);
+  });
+
   test("predicts every sample once, from a model fitted without its group", () => {
     const predictions = crossValidate(SAMPLES);
     expect(predictions).toHaveLength(SAMPLES.length);
@@ -83,8 +97,6 @@ describe("thresholds and counts", () => {
 
   test("labels no rule produced count as misses", () => {
     expect(countAt(predictions, 0.5, 2)).toEqual({ tp: 2, fp: 1, fn: 3 });
-    const byPlatform = countsByPlatform(predictions, 0.5, new Map([["go", 1]]));
-    expect(byPlatform.get("go")).toEqual({ tp: 0, fp: 0, fn: 1 });
   });
 
   test("top-one accuracy takes each app's most likely candidate", () => {
@@ -125,5 +137,62 @@ describe("threshold-free measures", () => {
     expect(bootstrapWeights(SAMPLES, 20)).toEqual(intervals);
     const superseded = intervals.get("superseded");
     expect(superseded?.high).toBeLessThan(0);
+  });
+});
+
+describe("multi-label output", () => {
+  const twoPlatforms = (group: string): Prediction[] => [
+    {
+      group,
+      app: "",
+      platform: "javascript-sveltekit",
+      features: [],
+      label: true,
+      probability: 0.9,
+    },
+    {
+      group,
+      app: "",
+      platform: "node-cloudflare-workers",
+      features: [],
+      label: true,
+      probability: 0.4,
+    },
+    {
+      group,
+      app: "",
+      platform: "node",
+      features: [],
+      label: false,
+      probability: 0.2,
+    },
+  ];
+
+  test("set accuracy needs the predicted set to equal the labeled set", () => {
+    const predictions = [...twoPlatforms("a"), ...twoPlatforms("b")];
+    const labels = new Map([
+      ["a\u0000", ["javascript-sveltekit", "node-cloudflare-workers"]],
+      ["b\u0000", ["javascript-sveltekit"]],
+    ]);
+    expect(setAccuracy(predictions, labels, () => 0.5)).toBe(0.5);
+    expect(
+      setAccuracy(predictions, labels, (p) =>
+        p === "node-cloudflare-workers" ? 0.3 : 0.5,
+      ),
+    ).toBe(0.5);
+    expect(
+      setAccuracy(predictions, new Map([["c\u0000", []]]), () => 0.5),
+    ).toBe(1);
+  });
+
+  test("a platform with enough labeled apps gets its own threshold", () => {
+    const predictions = Array.from({ length: 20 }, (_, i) =>
+      twoPlatforms(`g${i}`),
+    ).flat();
+    const thresholds = choosePlatformThresholds(predictions, new Map());
+    expect(thresholds["node-cloudflare-workers"]).toBeLessThanOrEqual(0.4);
+    expect(thresholds["javascript-sveltekit"]).toBeLessThanOrEqual(0.9);
+    // Too few labeled apps: node uses the global threshold.
+    expect(thresholds["node"]).toBeUndefined();
   });
 });
