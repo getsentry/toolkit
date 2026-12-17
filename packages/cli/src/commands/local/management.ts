@@ -16,6 +16,8 @@ import {
   LocalSessionListSchema,
   LocalSessionSchema,
   LocalSessionWithUrlsSchema,
+  LocalTraceListSchema,
+  LocalTraceViewSchema,
 } from "../../generated/output-schemas/local.js";
 import { buildCommand } from "../../lib/command.js";
 import {
@@ -72,6 +74,8 @@ import type {
   LocalOkSchema as LocalOkSchemaSource,
   LocalSessionListSchema as LocalSessionListSchemaSource,
   LocalSessionWithUrlsSchema as LocalSessionWithUrlsSchemaSource,
+  LocalTraceListSchema as LocalTraceListSchemaSource,
+  LocalTraceViewSchema as LocalTraceViewSchemaSource,
 } from "../../output-schemas/local.js";
 import { redactCredentialText } from "../../lib/credential-redaction.js";
 
@@ -811,7 +815,11 @@ function buildTelemetryViewCommand<T extends ControlResult>(
 
 const traceViewCommand = buildCommand({
   ...CONTROL_COMMAND_DEFAULTS,
-  output: { human: formatLocalTraceView },
+  output: {
+    human: (data: InferOutput<typeof LocalTraceViewSchemaSource>) =>
+      formatLocalTraceView(data),
+    schema: LocalTraceViewSchema,
+  },
   docs: {
     brief: "View a Local trace as a span tree",
     fullDescription:
@@ -839,7 +847,7 @@ const traceViewCommand = buildCommand({
       throw new ValidationError("Provide a session and trace ID.", "trace");
     }
     yield new CommandOutput(
-      await controlJson(
+      await controlJson<InferOutput<typeof LocalTraceViewSchemaSource>>(
         `/sessions/${encodeURIComponent(session)}/traces/${encodeURIComponent(id)}`,
         {},
         { notFound: () => traceNotFoundError(session, id) },
@@ -974,7 +982,11 @@ export const traceRoute = buildRouteMap({
       "List traces in a Local session",
       "/traces",
       "GET",
-      { human: formatLocalTraceList },
+      {
+        human: (data: InferOutput<typeof LocalTraceListSchemaSource>) =>
+          formatLocalTraceList(data),
+        schema: LocalTraceListSchema,
+      },
       traceListNotFoundError,
     ),
     view: traceViewCommand,

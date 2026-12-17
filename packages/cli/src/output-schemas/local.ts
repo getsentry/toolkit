@@ -225,3 +225,60 @@ export const LocalEventSchema = object({
     description("The decoded envelope: [header, [[item header, payload], …]]"),
   ),
 });
+
+/** An error or message event of a Local trace. */
+export const LocalTraceErrorSchema = object({
+  eventId: text("Event ID"),
+  level: text("Event level"),
+  title: pipe(string(), description("Error or message")),
+  timestamp: count("When the SDK recorded it, epoch seconds"),
+});
+
+/** A log of a Local trace. */
+export const LocalTraceLogSchema = object({
+  level: text("Log level"),
+  body: pipe(string(), description("Log text")),
+  timestamp: count("When the SDK recorded it, epoch seconds"),
+});
+
+/** One `local trace list` entry. */
+export const LocalTraceSummarySchema = object({
+  traceId: pipe(string(), description("Trace ID")),
+  root: text(
+    "Name of the earliest root span, or of the first error when there are no spans",
+  ),
+  rootOp: text("Operation of the earliest root span"),
+  startTimestamp: count("Earliest start, epoch seconds"),
+  durationMs: count("From the earliest start to the latest end, milliseconds"),
+  spanCount: pipe(number(), description("Spans in the trace")),
+  failedSpanCount: pipe(number(), description("Spans with a failed status")),
+  errorCount: pipe(number(), description("Error and message events")),
+  logCount: pipe(number(), description("Logs")),
+});
+
+/** `local trace list`. */
+export const LocalTraceListSchema = object({
+  traces: pipe(
+    array(LocalTraceSummarySchema),
+    description("Traces of the session, latest start first"),
+  ),
+});
+
+/** `local trace view`: the summary, the span tree, and what has no span. */
+export const LocalTraceViewSchema = object({
+  ...LocalTraceSummarySchema.entries,
+  spans: pipe(
+    array(unknown()),
+    description(
+      "Root spans in the shape of the trace API's spans (span_id, op, description, start_timestamp, duration, status), each with its children, errors and logs nested",
+    ),
+  ),
+  errors: pipe(
+    array(LocalTraceErrorSchema),
+    description("Errors whose span is not in the session"),
+  ),
+  logs: pipe(
+    array(LocalTraceLogSchema),
+    description("Logs whose span is not in the session"),
+  ),
+});

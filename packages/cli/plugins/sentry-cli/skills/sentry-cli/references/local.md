@@ -357,6 +357,12 @@ List traces in a Local session
 |----------|-------------|
 | `<session...>` | Session ID or name |
 
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `traces` | array | Traces of the session, latest start first |
+
 ### `sentry local trace view <session trace-id...>`
 
 View a Local trace as a span tree
@@ -366,6 +372,23 @@ View a Local trace as a span tree
 | Argument | Description |
 |----------|-------------|
 | `<session trace-id...>` | Session and trace ID, or its first 8+ characters |
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `traceId` | string | Trace ID |
+| `root` | string | Name of the earliest root span, or of the first error when there are no spans |
+| `rootOp` | string | Operation of the earliest root span |
+| `startTimestamp` | number | Earliest start, epoch seconds |
+| `durationMs` | number | From the earliest start to the latest end, milliseconds |
+| `spanCount` | number | Spans in the trace |
+| `failedSpanCount` | number | Spans with a failed status |
+| `errorCount` | number | Error and message events |
+| `logCount` | number | Logs |
+| `spans` | array | Root spans in the shape of the trace API's spans (span_id, op, description, start_timestamp, duration, status), each with its children, errors and logs nested |
+| `errors` | array | Errors whose span is not in the session |
+| `logs` | array | Logs whose span is not in the session |
 
 ### `sentry local run <command...>`
 

@@ -49,6 +49,8 @@ import type {
   LocalEnvelopeSchema,
   LocalEventSchema,
   LocalEventSummarySchema,
+  LocalTraceListSchema,
+  LocalTraceViewSchema,
 } from "../../output-schemas/local.js";
 import type { InferOutput } from "valibot";
 import {
@@ -882,7 +884,10 @@ export function createLocalControlPlane({
     if (!id) {
       return c.body(null, 404);
     }
-    return c.json({ traces: listTraces(parsedEnvelopes(id)) });
+    const traces: InferOutput<typeof LocalTraceListSchema> = {
+      traces: listTraces(parsedEnvelopes(id)),
+    };
+    return c.json(traces);
   });
 
   app.get(`${CONTROL_PLANE_PREFIX}/sessions/:id/traces/:traceId`, (c) => {
@@ -907,7 +912,8 @@ export function createLocalControlPlane({
         409,
       );
     }
-    return c.json(found.view);
+    const view: InferOutput<typeof LocalTraceViewSchema> = found.view;
+    return c.json(view);
   });
 
   app.get(`${CONTROL_PLANE_PREFIX}/sessions/:id/envelopes/:envelopeId`, (c) => {
