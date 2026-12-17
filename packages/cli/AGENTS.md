@@ -452,7 +452,9 @@ token name or release version keeps its slashes; the org is a lowercase slug,
 so `My Token/prod` is all name. A command that takes such a name and no ID
 parses `[<org>/]<name>` with `parseOrgNameInput` and a name-only kind
 (`ID_KINDS.release`, `newTeam`, `newToken`), not an org-slug regex of its
-own.
+own. Items that live in a project (`IdKind.inProject`: client keys and issue
+alert rules) read `[<org>/]<project>/<rest>` the same way, with
+`needsProject`.
 `test/lib/argument-conventions.test.ts` feeds the same inputs to every
 command that takes IDs, issues, or releases, through the command's own
 positional; add a new command to its tables, and encode a legitimate
