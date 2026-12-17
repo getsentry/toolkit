@@ -243,8 +243,12 @@ export {
   resolveReplay,
 } from "./api/replays.js";
 export {
+  createGithubInstallSession,
   deleteIntegration,
+  getGithubInstallSession,
   getIntegration,
+  type GithubInstallSession,
+  type GithubInstallSessionState,
   listIntegrations,
   listIntegrationsPaginated,
 } from "./api/integrations.js";
