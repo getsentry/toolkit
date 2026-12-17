@@ -8,6 +8,7 @@
 
 import { record, text, traceId as traceIdOf } from "./event-summary.js";
 import { groupSpansBySegment, type SegmentSpan } from "./span-segments.js";
+import { envelopeReceivedAt } from "./viewer-protocol.js";
 
 /** A decoded envelope as the Local stream sends it: header and items. */
 export type TraceLinkEnvelope = readonly [
@@ -162,12 +163,19 @@ export type TraceLinkTracker = {
  * has arrived too. The two ends can come from different envelopes,
  * processes, and SDKs, and a parent can arrive before or after its child.
  *
+ * Envelopes the receiver took before `since` (epoch milliseconds) are
+ * skipped: a receiver or session that the run attaches to replays what it
+ * already holds, and an earlier run's trace proves nothing about this one.
+ * An envelope without the receiver's uuidv7 ID counts, as it can't be dated.
+ *
  * Known false positive: one service that starts a separate transaction under
  * one of its own spans, such as with `forceTransaction`, also links two
  * segments. Accepted because it is rare, and spans name only their segment,
  * not the process that sent them, so segments can't tell the two apart.
  */
-export function createTraceLinkTracker(): TraceLinkTracker {
+export function createTraceLinkTracker({
+  since,
+}: { since?: number } = {}): TraceLinkTracker {
   const spans = new Map<string, TraceLinkSpan>();
   /** Segments whose parent has not arrived, keyed by `<trace>:<parent>`. */
   const orphans = new Map<string, SegmentStart>();
@@ -187,6 +195,11 @@ export function createTraceLinkTracker(): TraceLinkTracker {
     add(envelope) {
       if (found) {
         return found;
+      }
+      const id = text(envelope[0]["__spotlight_envelope_id"]);
+      const at = id ? envelopeReceivedAt(id) : undefined;
+      if (since !== undefined && at !== undefined && at < since) {
+        return;
       }
       const read = envelopeSpans(envelope);
       for (const [key, span] of read.spans) {

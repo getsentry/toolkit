@@ -896,8 +896,11 @@ export const runCommand = buildCommand({
     const useJson = flags.format === "json";
     const activeFilters = new Set(flags.filter);
     // With --verify, a run of several apps, or a session run, waits for a
-    // trace that links two services, then stops the apps.
-    const traceLinks = flags.verify ? createTraceLinkTracker() : undefined;
+    // trace that links two services, then stops the apps. Only what arrives
+    // from now on counts, not what an existing receiver or session replays.
+    const traceLinks = flags.verify
+      ? createTraceLinkTracker({ since: Date.now() })
+      : undefined;
     const verifyState: {
       link?: TraceLink | undefined;
       stop?: () => void;

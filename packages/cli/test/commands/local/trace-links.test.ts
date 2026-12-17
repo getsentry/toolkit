@@ -70,6 +70,16 @@ const expectedLink = {
   child: { spanId: serverId, name: "GET /api/cart", sdk: "sentry.python" },
 };
 
+/** An envelope as the receiver stamped it at `ms`, with its uuidv7 ID. */
+function receivedAtMs(
+  [header, items]: TraceLinkEnvelope,
+  ms: number,
+): TraceLinkEnvelope {
+  const hex = ms.toString(16).padStart(12, "0");
+  const id = `${hex.slice(0, 8)}-${hex.slice(8)}-7000-8000-000000000000`;
+  return [{ ...header, __spotlight_envelope_id: id }, items];
+}
+
 describe("trace links", () => {
   test("links a server transaction to the browser span that called it", () => {
     const tracker = createTraceLinkTracker();
@@ -158,5 +168,22 @@ describe("trace links", () => {
     ]);
     expect(link).toBeUndefined();
     expect(tracker.orphanCount()).toBe(0);
+  });
+
+  test("skips envelopes the receiver took before `since`", () => {
+    const since = 1_800_000_000_000;
+    const tracker = createTraceLinkTracker({ since });
+    // An earlier run's linked trace, replayed by the receiver.
+    tracker.add(receivedAtMs(browserTransaction(), since - 1000));
+    expect(
+      tracker.add(receivedAtMs(serverTransaction(), since - 1000)),
+    ).toBeUndefined();
+    expect(tracker.traceCount()).toBe(0);
+    expect(tracker.orphanCount()).toBe(0);
+    // The same trace sent again during this run links.
+    tracker.add(receivedAtMs(browserTransaction(), since));
+    expect(tracker.add(receivedAtMs(serverTransaction(), since + 5))).toEqual(
+      expectedLink,
+    );
   });
 });

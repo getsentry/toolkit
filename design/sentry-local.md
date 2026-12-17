@@ -84,12 +84,16 @@ account.
 - With several commands, `--verify` succeeds only when a trace that crosses
   them arrives, by the same test as a session
   (`sentry-local#verify-commands-trace`).
-- With `--session`, `--verify` succeeds only when the session holds a trace
-  in which one service continued another's: a segment whose parent span
-  another segment sent, from any run in the session. Events and traces
-  inside one service are not enough, so agents that set up several services
-  can tell connected traces from separate ones
-  (`sentry-local#verify-session-trace`). One service that starts a separate
+- With `--session`, `--verify` succeeds only when a trace arrives in which
+  one service continued another's: a segment whose parent span another
+  segment sent, from any run in the session. Events and traces inside one
+  service are not enough, so agents that set up several services can tell
+  connected traces from separate ones
+  (`sentry-local#verify-session-trace`).
+- A trace check counts only what the receiver takes after the run starts.
+  A receiver or session the run attaches to replays what it already holds,
+  and a trace from an earlier run would pass without proving this one
+  (`sentry-local#verify-commands-trace`). One service that starts a separate
   transaction under its own span also passes, because segments don't name
   the process that sent them.
 

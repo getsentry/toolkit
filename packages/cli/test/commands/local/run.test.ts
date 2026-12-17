@@ -2034,17 +2034,21 @@ function makeParsedRunContext() {
 describe("sentry local run with several commands", () => {
   const traceId = "4c79f60c11214eb38604f4ae0781bfb2";
 
+  /** An envelope with one transaction from SDK `name`. */
+  const transactionEnvelope = (name: string, payload: object) =>
+    [
+      JSON.stringify({ sdk: { name } }),
+      JSON.stringify({ type: "transaction" }),
+      JSON.stringify(payload),
+    ].join("\n");
+
   /**
    * A script that sends one transaction to SENTRY_SPOTLIGHT, then keeps
    * running until it is stopped; returns its shell command.
    */
   async function app(name: string, payload: object): Promise<string> {
     const script = join(tmpDir, `${name}.cjs`);
-    const body = [
-      JSON.stringify({ sdk: { name } }),
-      JSON.stringify({ type: "transaction" }),
-      JSON.stringify(payload),
-    ].join("\n");
+    const body = transactionEnvelope(name, payload);
     await writeFile(
       script,
       `fetch(process.env.SENTRY_SPOTLIGHT, { method: "POST", headers: { "Content-Type": "application/x-sentry-envelope" }, body: ${JSON.stringify(body)} });
@@ -2054,31 +2058,32 @@ setInterval(() => {}, 1000);
     return `"${process.execPath}" "${script}"`;
   }
 
-  const browser = () =>
-    app("sentry.javascript.react", {
-      transaction: "/checkout",
-      contexts: { trace: { trace_id: traceId, span_id: "a39103452fcf4abc" } },
-      spans: [
-        {
-          trace_id: traceId,
-          span_id: "b2c3d4e5f6a7b8c9",
-          parent_span_id: "a39103452fcf4abc",
-          description: "GET http://localhost:8000/api/cart",
-        },
-      ],
-    });
-
-  const api = (parentSpanId?: string) =>
-    app("sentry.python", {
-      transaction: "GET /api/cart",
-      contexts: {
-        trace: {
-          trace_id: traceId,
-          span_id: "c3d4e5f6a7b8c9d0",
-          ...(parentSpanId ? { parent_span_id: parentSpanId } : {}),
-        },
+  const browserTransaction = {
+    transaction: "/checkout",
+    contexts: { trace: { trace_id: traceId, span_id: "a39103452fcf4abc" } },
+    spans: [
+      {
+        trace_id: traceId,
+        span_id: "b2c3d4e5f6a7b8c9",
+        parent_span_id: "a39103452fcf4abc",
+        description: "GET http://localhost:8000/api/cart",
       },
-    });
+    ],
+  };
+  const browser = () => app("sentry.javascript.react", browserTransaction);
+
+  const apiTransaction = (parentSpanId?: string) => ({
+    transaction: "GET /api/cart",
+    contexts: {
+      trace: {
+        trace_id: traceId,
+        span_id: "c3d4e5f6a7b8c9d0",
+        ...(parentSpanId ? { parent_span_id: parentSpanId } : {}),
+      },
+    },
+  });
+  const api = (parentSpanId?: string) =>
+    app("sentry.python", apiTransaction(parentSpanId));
 
   test("--verify passes once one app continues another's trace, and stops them all", async () => {
     const info = vi.spyOn(logger, "info").mockImplementation(() => {});
@@ -2115,6 +2120,53 @@ setInterval(() => {}, 1000);
       );
     } finally {
       vi.restoreAllMocks();
+    }
+  }, 30_000);
+
+  test("--verify ignores a linked trace that an existing receiver already held", async () => {
+    // An earlier run left a crossing trace in the receiver this run attaches
+    // to; the stream replays it, but it says nothing about these apps.
+    const buffer = createLocalRetentionBuffer(10).buffer;
+    const { server, port } = await tryListen(buildApp(buffer), 0, "127.0.0.1");
+    const savedFetch = globalThis.fetch;
+    const realFetch = (globalThis as { __originalFetch?: typeof fetch })
+      .__originalFetch;
+    if (realFetch) {
+      globalThis.fetch = realFetch;
+    }
+    vi.spyOn(logger, "info").mockImplementation(() => {});
+    try {
+      await Promise.all(
+        [
+          transactionEnvelope("sentry.javascript.react", browserTransaction),
+          transactionEnvelope(
+            "sentry.python",
+            apiTransaction("b2c3d4e5f6a7b8c9"),
+          ),
+        ].map((body) =>
+          fetch(`http://127.0.0.1:${port}/stream`, {
+            method: "POST",
+            headers: { "Content-Type": SENTRY_CONTENT_TYPE },
+            body,
+          }),
+        ),
+      );
+      // The receiver dates envelopes in milliseconds; start the run after.
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      const idle = `"${process.execPath}" -e "setInterval(() => {}, 1000)"`;
+      const func = (await runCommand.loader()) as unknown as RunFunc;
+      await expect(
+        func.call(
+          makeContext(),
+          { port, host: "127.0.0.1", verify: true, timeout: 2 },
+          idle,
+          idle,
+        ),
+      ).rejects.toThrow("Verification timed out after 2s: no spans arrived");
+    } finally {
+      vi.restoreAllMocks();
+      globalThis.fetch = savedFetch;
+      await shutdownServer(server);
     }
   }, 30_000);
 
