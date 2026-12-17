@@ -47,6 +47,8 @@ import { logger } from "../../lib/logger.js";
 import type {
   LocalEnvelopeListSchema,
   LocalEnvelopeSchema,
+  LocalEventSchema,
+  LocalEventSummarySchema,
 } from "../../output-schemas/local.js";
 import type { InferOutput } from "valibot";
 import {
@@ -204,7 +206,7 @@ function eventSummary(parsed: {
 function describeEvent(
   container: ReceiverEnvelope,
   parsed: ParsedReceiverEnvelope,
-) {
+): InferOutput<typeof LocalEventSummarySchema> {
   const receivedAt = receiverEnvelopeReceivedAt(container);
   return {
     ...eventSummary(parsed),
@@ -857,10 +859,11 @@ export function createLocalControlPlane({
     if (!match) {
       return c.body(null, 404);
     }
-    return c.json({
+    const event: InferOutput<typeof LocalEventSchema> = {
       ...describeEvent(match.container, match.parsed),
       envelope: match.parsed.envelope,
-    });
+    };
+    return c.json(event);
   });
 
   /** Decoded envelopes of a session, oldest first. */

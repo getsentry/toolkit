@@ -108,6 +108,12 @@ List decoded events for a Local session
 |----------|-------------|
 | `<session...>` | Session ID or name |
 
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `events` | array | Decoded envelopes, newest first |
+
 ### `sentry local event view <session event...>`
 
 View a decoded Local event
@@ -117,6 +123,22 @@ View a decoded Local event
 | Argument | Description |
 |----------|-------------|
 | `<session event...>` | Session and event ID, or its first 8+ characters |
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `eventId` | string | Event ID, <replay_id>:<segment_id> for a replay segment, or the envelope ID |
+| `envelopeId` | string | Envelope ID |
+| `itemTypes` | array | Type of each item |
+| `type` | string | error, message, or the item type, such as transaction, log, or span |
+| `level` | string | Event or log level |
+| `title` | string | Error, message, log text, or transaction or span name |
+| `timestamp` | string | When the SDK recorded it, ISO 8601 |
+| `traceId` | string | Trace ID, when the item or envelope header has one |
+| `count` | number | Logs in a log batch, or spans in a span batch |
+| `receivedAt` | string | When the receiver accepted it, ISO 8601 |
+| `envelope` | unknown | The decoded envelope: [header, [[item header, payload], …]] |
 
 ### `sentry local serve`
 

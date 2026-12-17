@@ -9,6 +9,8 @@ import {
   LocalDaemonStopSchema,
   LocalEnvelopeListSchema,
   LocalEnvelopeSchema,
+  LocalEventListSchema,
+  LocalEventSchema,
   LocalOkSchema,
   LocalRetentionSchema,
   LocalSessionListSchema,
@@ -65,6 +67,8 @@ import type {
   LocalDaemonStopSchema as LocalDaemonStopSchemaSource,
   LocalEnvelopeListSchema as LocalEnvelopeListSchemaSource,
   LocalEnvelopeSchema as LocalEnvelopeSchemaSource,
+  LocalEventListSchema as LocalEventListSchemaSource,
+  LocalEventSchema as LocalEventSchemaSource,
   LocalOkSchema as LocalOkSchemaSource,
   LocalSessionListSchema as LocalSessionListSchemaSource,
   LocalSessionWithUrlsSchema as LocalSessionWithUrlsSchemaSource,
@@ -949,10 +953,16 @@ export const eventRoute = buildRouteMap({
       "List decoded events for a Local session",
       "/events",
       "GET",
-      { human: formatLocalEventList },
+      {
+        human: (data: InferOutput<typeof LocalEventListSchemaSource>) =>
+          formatLocalEventList(data),
+        schema: LocalEventListSchema,
+      },
     ),
     view: buildTelemetryViewCommand("event", "View a decoded Local event", {
-      human: formatLocalControlResult,
+      human: (data: InferOutput<typeof LocalEventSchemaSource>) =>
+        formatLocalControlResult(data),
+      schema: LocalEventSchema,
     }),
   },
   defaultCommand: "list",

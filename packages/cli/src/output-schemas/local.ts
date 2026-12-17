@@ -187,3 +187,41 @@ export const LocalEnvelopeSchema = object({
   contentType: pipe(string(), description("Content type it was sent with")),
   data: pipe(string(), description("The raw envelope, base64-encoded")),
 });
+
+/** One decoded envelope of a Local session, summarized from its main item. */
+export const LocalEventSummarySchema = object({
+  eventId: pipe(
+    string(),
+    description(
+      "Event ID, <replay_id>:<segment_id> for a replay segment, or the envelope ID",
+    ),
+  ),
+  envelopeId: pipe(string(), description("Envelope ID")),
+  itemTypes: pipe(array(string()), description("Type of each item")),
+  type: text(
+    "error, message, or the item type, such as transaction, log, or span",
+  ),
+  level: text("Event or log level"),
+  title: text("Error, message, log text, or transaction or span name"),
+  timestamp: text("When the SDK recorded it, ISO 8601"),
+  traceId: text("Trace ID, when the item or envelope header has one"),
+  count: count("Logs in a log batch, or spans in a span batch"),
+  receivedAt: text("When the receiver accepted it, ISO 8601"),
+});
+
+/** `local event list`. */
+export const LocalEventListSchema = object({
+  events: pipe(
+    array(LocalEventSummarySchema),
+    description("Decoded envelopes, newest first"),
+  ),
+});
+
+/** `local event view`: the summary plus the decoded envelope. */
+export const LocalEventSchema = object({
+  ...LocalEventSummarySchema.entries,
+  envelope: pipe(
+    unknown(),
+    description("The decoded envelope: [header, [[item header, payload], …]]"),
+  ),
+});
