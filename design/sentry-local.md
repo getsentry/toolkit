@@ -23,7 +23,9 @@ account.
 
 - `sentry local run`, which wraps an app, and `sentry local serve`, which
   starts a receiver and tails its events.
-- `sentry local run --verify`, which checks that an app's SDK sends events.
+- `sentry local run --verify`, which checks that an app's SDK sends events,
+  and with several commands or `--session`, that a trace crosses the
+  services.
 - `--session <name>` on `run` and `serve`, and the `sentry local session`,
   `sentry local event`, `sentry local trace`, and `sentry local envelope`
   commands that query a session.
@@ -78,8 +80,28 @@ account.
   Captured output adds at most one envelope per second.
 - A `sentry local` command started by a capturing run neither records nor
   prints captured output, so output never loops back into itself.
-- `--verify` succeeds only when the app sends an event
-  (`sentry-local#verify-receives`, `sentry-local#verify-no-event`).
+- `local run` with two or more quoted commands starts them together, all
+  sending to one receiver, and ends when the first one exits. Stopping them
+  stops every process each command started, not only its shell (on Windows,
+  only the shell).
+- With one command and no `--session`, `--verify` succeeds only when the app
+  sends an event (`sentry-local#verify-receives`,
+  `sentry-local#verify-no-event`).
+- With several commands, `--verify` succeeds only when a trace that crosses
+  them arrives, by the same test as a session
+  (`sentry-local#verify-commands-trace`).
+- With `--session`, `--verify` succeeds only when a trace arrives in which
+  one service continued another's: a segment whose parent span another
+  segment sent, from any run in the session. Events and traces inside one
+  service are not enough, so agents that set up several services can tell
+  connected traces from separate ones
+  (`sentry-local#verify-session-trace`).
+- A trace check counts only what the receiver takes after the run starts.
+  A receiver or session the run attaches to replays what it already holds,
+  and a trace from an earlier run would pass without proving this one
+  (`sentry-local#verify-commands-trace`). One service that starts a separate
+  transaction under its own span also passes, because segments don't name
+  the process that sent them.
 
 ## Gaps
 
