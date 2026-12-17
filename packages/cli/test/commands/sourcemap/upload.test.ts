@@ -2172,6 +2172,28 @@ describe("sourcemap inject and upload — WebAssembly modules", () => {
     expect(output).not.toContain("WebAssembly modules");
   });
 
+  test("upload: a map naming the module's id without dashes goes up unchanged", async () => {
+    await writeWasmPair(true);
+    // Emscripten's layout: the module's build id as plain hex, after `version`.
+    const emscriptenMap = JSON.stringify({
+      version: 3,
+      debugId: WASM_DEBUG_ID.replaceAll("-", ""),
+      sources: ["app.c"],
+      names: [],
+      mappings: "AAAA",
+    });
+    await writeFile(join(dir, "app.wasm.map"), emscriptenMap);
+    const spies = spyUploads();
+
+    await upload.call(wasmContext(), {}, dir);
+
+    const map = spies.debugFiles.mock.calls[0]?.[0].difs[1];
+    expect(map?.name).toBe("app.wasm.map");
+    expect(
+      map ? (await debugFilesApi.readDifContent(map.content)).toString() : "",
+    ).toBe(emscriptenMap);
+  });
+
   test("upload: a map naming another debug id goes up with the module's id", async () => {
     await writeWasmPair(true);
     const staleMap = JSON.stringify({

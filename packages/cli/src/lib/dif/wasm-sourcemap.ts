@@ -103,10 +103,12 @@ async function readWasmSourceMap(
  * Return the map with `debugId` (and `debug_id`, when present) set to the
  * module's id.
  *
- * Always written, not only when the map names another id: the server reads
- * `debugId` before `debug_id` and accepts ids this CLI wouldn't parse, and two
- * identical maps of differently stamped modules must not upload as one file.
- * Content that can't be read as a JSON object is uploaded as is.
+ * Written unless the map already names the module's id, with or without
+ * dashes (Emscripten writes it as plain hex; the server normalizes both). It
+ * is also written when the map has no id: the server reads `debugId` before
+ * `debug_id` and accepts ids this CLI wouldn't parse, and two identical maps
+ * of differently stamped modules must not upload as one file. Content that
+ * can't be read as a JSON object is uploaded as is.
  */
 function withDebugId(
   content: Buffer<ArrayBuffer>,
@@ -129,11 +131,11 @@ function withDebugId(
   }
   const json = map as Record<string, unknown>;
   const keys = "debug_id" in json ? ["debugId", "debug_id"] : ["debugId"];
-  if (keys.every((key) => json[key] === moduleDebugId)) {
-    return content;
-  }
   const compact = (id: unknown) =>
     typeof id === "string" ? id.toLowerCase().replaceAll("-", "") : id;
+  if (keys.every((key) => compact(json[key]) === compact(moduleDebugId))) {
+    return content;
+  }
   const stale = keys
     .map((key) => json[key])
     .filter((id) => id !== undefined && compact(id) !== compact(moduleDebugId));
