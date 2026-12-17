@@ -28,6 +28,7 @@ import type { SignupDetails } from "../../lib/signup/api.js";
 import {
   finishSignup,
   getSignupHost,
+  recordSignupOutcome,
   SignupCodeError,
   startSignup,
 } from "../../lib/signup/flow.js";
@@ -107,7 +108,12 @@ async function promptForCode(
 ): Promise<SignupResult> {
   for (let attempt = 1; ; attempt += 1) {
     // oxlint-disable-next-line no-await-in-loop -- each attempt waits for the person
-    const code = await ask("Code from the email");
+    const code = await ask("Code from the email").catch((error: unknown) => {
+      if (error instanceof SignupCancelledError) {
+        recordSignupOutcome("await_code", "cancelled");
+      }
+      throw error;
+    });
     try {
       // oxlint-disable-next-line no-await-in-loop -- each attempt waits for the person
       return await finishSignup(host, verificationId, code);
