@@ -26,6 +26,21 @@ const GENERATED_TASKS = [
       "plugins/sentry-mcp-experimental/agents/sentry-mcp.md",
     ],
   },
+  {
+    name: "CLI wizard integrations",
+    command: [
+      "pnpm",
+      "--filter",
+      "sentry",
+      "run",
+      "generate:wizard-integrations",
+    ],
+    inputs: [
+      /^packages\/cli\/src\/lib\/wizard\/[^/]+\/(?:.+\/)?integration\.ts$/,
+      /^packages\/cli\/script\/generate-wizard-integrations\.ts$/,
+    ],
+    outputs: ["packages/cli/src/generated/wizard-integrations.ts"],
+  },
 ];
 
 function run(command) {

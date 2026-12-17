@@ -7,6 +7,7 @@
  */
 
 import type { SentryContext } from "../../context.js";
+import { AuthWhoamiOutputSchema } from "../../generated/output-schemas/auth.js";
 import { getCurrentUser } from "../../lib/api-client.js";
 import { sentry } from "../../lib/app-identity.js";
 import { buildCommand } from "../../lib/command.js";
@@ -63,6 +64,7 @@ export const whoamiCommand = buildCommand({
   },
   output: {
     human: formatWhoami,
+    schema: AuthWhoamiOutputSchema,
   },
   parameters: {
     flags: {

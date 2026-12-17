@@ -265,7 +265,7 @@ Lint enforcement: `stderr.write()` is banned in command files (GritQL rule). Use
 
 `output.schema` drives `--fields` completion, the JSON field table in `--help`, and the skill references. Nothing validates output against it, so declare each field once and derive the TypeScript type from the schema; the compiler then keeps the two in sync ([#1824](https://github.com/getsentry/toolkit/issues/1824)).
 
-Every command with `--json` declares an `output.schema`; `test/lib/output-schema-coverage.test.ts` enforces it. Its `EXCEPTIONS` list holds the few commands whose JSON has no fixed shape (`explore`, `api`, `schema`). Its `FROZEN` list holds the commands that had no schema when the check landed. It only shrinks: delete a command's entry when you add its schema, and never add one.
+Every command with `--json` declares an `output.schema`; `test/lib/output-schema-coverage.test.ts` enforces it. A command whose JSON is a bare value declares a scalar schema (`pipe(string(), description(…))`); it has no fields, so `--fields`, the help table, and the skill reference skip it. Its `EXCEPTIONS` list holds the few commands whose JSON has no fixed shape (`explore`, `api`, `schema`). Its `FROZEN` list holds the commands that had no schema when the check landed. It only shrinks: delete a command's entry when you add its schema, and never add one.
 
 The schemas live in `src/output-schemas/<area>.ts` (one module per top-level command), which only the build loads ([#1914](https://github.com/getsentry/toolkit/issues/1914)). `script/generate-output-schemas.ts` (part of `generate:docs`) reads each exported `…Schema` and writes its field list and `--fields` paths to the gitignored `src/generated/output-schemas/<area>.ts`, under the same export name. A command imports that data as its `output.schema`, so a run loads only its own route's field lists, and none of the schemas:
 
@@ -864,7 +864,7 @@ that fits your use case):
 When `--limit` exceeds `API_MAX_PER_PAGE` (100), list commands MUST transparently
 fetch multiple pages to fill the requested limit. Always do this with
 `paginate()` from `src/lib/api/infrastructure.ts`; never write the cursor loop
-yourself. The `sentry-cli/no-manual-pagination` lint rule rejects loops that
+yourself. The `toolkit/no-manual-pagination` lint rule rejects loops that
 follow cursors and count toward a limit.
 
 ```typescript
@@ -932,6 +932,10 @@ All command docs and skill files are generated via `pnpm run generate:docs`. Thi
 - Don't restate a value flag's `default` in its `brief`; help and docs already show it (`test/lib/flag-briefs.test.ts`).
 - `pnpm run check:doc-examples` also checks string-literal `sdk.run(…)` calls in TypeScript fences and `@example` JSDoc (`src/index.ts`). They are found by parsing with the TypeScript compiler (`script/sdk-run-calls.ts`); don't add regex-based source parsing.
 - Lists that mirror code (scanned DSN extensions, alias examples, destructive commands, detected agents, the `library-usage.md` `sdk.run()` sample built from `issue list` examples) are generated sections in `script/generate-docs-sections.ts`; add new mirrors there instead of hand-writing them.
+
+### Wizard Integrations
+
+Each `sentry wizard` integration registers itself: its directory under `src/lib/wizard/` has an `integration.ts` that exports `integration`, its id, picker label, Sentry platforms and `run`, typed `as const satisfies WizardIntegrationDefinition` (`src/lib/wizard/utils/types.ts`). The `wizard-integrations` generator step collects every `src/lib/wizard/*/**/integration.ts` into `src/generated/wizard-integrations.ts` (committed, so type-aware lint sees the ids; the pre-commit hook regenerates it), which the integration ids, the picker and `sentry platform list`'s wizard column read. Adding an integration takes no edit outside its directory. `run` loads the flow with a dynamic `import()`, so `integration.ts` stays light.
 
 ### Wizard Questions
 

@@ -4,10 +4,13 @@
 
 import {
   array,
+  boolean,
   description,
   type InferOutput,
   looseObject,
+  nullable,
   number,
+  object,
   optional,
   pipe,
   record,
@@ -75,3 +78,40 @@ export const LocalObservationSchema = looseObject({
 
 /** One record of the `sentry local` NDJSON stream. */
 export type LocalObservation = InferOutput<typeof LocalObservationSchema>;
+
+/** `local daemon start` and `restart`: the running daemon. */
+export const LocalDaemonStateSchema = object({
+  host: pipe(string(), description("Loopback host the daemon listens on")),
+  pid: pipe(number(), description("Daemon process ID")),
+  port: pipe(number(), description("Control-plane port")),
+  version: pipe(number(), description("Discovery protocol version")),
+});
+
+/** The public state of the running Local daemon. */
+export type LocalDaemonPublicState = InferOutput<typeof LocalDaemonStateSchema>;
+
+/** `local daemon status`. */
+export const LocalDaemonStatusSchema = object({
+  daemon: pipe(
+    nullable(LocalDaemonStateSchema),
+    description("The running daemon; null when none runs"),
+  ),
+});
+
+/** `local daemon stop`. */
+export const LocalDaemonStopSchema = object({
+  stopped: pipe(boolean(), description("Whether a running daemon was stopped")),
+  reason: pipe(
+    optional(string()),
+    description("Why nothing was stopped (not running)"),
+  ),
+  capturingSessions: pipe(
+    array(
+      object({
+        id: pipe(string(), description("Session ID")),
+        label: pipe(string(), description("Session label")),
+      }),
+    ),
+    description("Open sessions the stop ended; their apps still send to it"),
+  ),
+});
