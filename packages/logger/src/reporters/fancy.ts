@@ -39,10 +39,14 @@ export type FancyReporterOptions = {
  * @returns A `HH:MM:SS` string in local time (e.g. `"06:28:59"`)
  */
 export function formatLocalTime(date: Date): string {
+  const time = date.getTime();
+  if (!Number.isFinite(time)) {
+    return "--:--:--";
+  }
   // getTimezoneOffset() is minutes behind UTC (positive west of UTC). Shifting
   // the epoch by it and reading UTC getters yields local wall-clock components
   // without relying on the ICU formatter.
-  const localMs = date.getTime() - date.getTimezoneOffset() * 60_000;
+  const localMs = time - date.getTimezoneOffset() * 60_000;
   const local = new Date(localMs);
   const hh = String(local.getUTCHours()).padStart(2, "0");
   const mm = String(local.getUTCMinutes()).padStart(2, "0");
@@ -236,7 +240,10 @@ function formatRecord(
         TYPE_ICONS[record.type][supportsUnicode(env) ? 0 : 1],
       );
 
-  const columns = stream.columns || 0;
+  const columns =
+    typeof stream.columns === "number" && Number.isFinite(stream.columns)
+      ? Math.max(0, Math.floor(stream.columns))
+      : 0;
   const tag = record.tag ? paint(color, "gray", record.tag) : "";
   const date = columns ? paint(color, "gray", formatTime(record.date)) : "";
   const left = joinWords(type, markup(color, firstLine));
