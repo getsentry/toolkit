@@ -86,6 +86,11 @@ import {
   parseReplayEnvironmentFilter,
 } from "../lib/replay-search.js";
 import { resolveLogProjectId } from "../lib/resolve-target.js";
+import {
+  type MetricArguments,
+  metricArguments,
+  resolveMetricArguments,
+} from "./metric/arguments.js";
 import { sanitizeQuery } from "../lib/search-query.js";
 import { shellQuote } from "../lib/utils.js";
 import {
@@ -386,17 +391,14 @@ function defaultFieldsForDataset(dataset: string): readonly string[] {
   return dataset === "replays" ? DEFAULT_REPLAY_EXPLORE_FIELDS : DEFAULT_FIELDS;
 }
 
-/** Append --metric / --agg flags to hint parts */
-function appendMetricHints(
+/** Append a non-default --agg flag of a metric query to hint parts */
+function appendAggHint(
   parts: string[],
   metric: string | undefined,
   agg: string | undefined,
 ): void {
-  if (metric) {
-    parts.push(`-m "${metric}"`);
-    if (agg !== undefined && agg !== "sum") {
-      parts.push(`--agg ${agg}`);
-    }
+  if (metric && agg !== undefined && agg !== DEFAULT_METRIC_AGG) {
+    parts.push(`--agg ${agg}`);
   }
 }
 
@@ -439,7 +441,7 @@ function appendFlagHints(
 ): string {
   const parts: string[] = [];
   const defaultSort = dataset === "replays" ? DEFAULT_REPLAY_SORT : undefined;
-  appendMetricHints(parts, flags.metric, flags.agg);
+  appendAggHint(parts, flags.metric, flags.agg);
   appendSortHint(parts, flags.sort, defaultSort);
   appendQueryHint(parts, flags.query);
   appendFieldHints(parts, flags.field, dataset, !!flags.metric);
@@ -823,10 +825,10 @@ async function* runExplore(
   } else if (dataset === "tracemetrics") {
     if (!userSuppliedFields) {
       throw new ValidationError(
-        "The metrics dataset requires --metric or explicit --field flags.\n\n" +
-          "Auto mode (recommended):\n" +
-          `  ${sentry`metric explore my-org/ -m llm.token_usage`}\n` +
-          `  ${sentry`metric explore my-org/ -m llm.token_usage --agg avg`}\n\n` +
+        "Metrics need a metric name or explicit --field aggregates.\n\n" +
+          "By name (recommended):\n" +
+          `  ${sentry`metric explore my-org/llm.token_usage`}\n` +
+          `  ${sentry`metric explore my-org/ llm.token_usage --agg avg`}\n\n` +
           "Manual mode (tracemetrics format):\n" +
           `  ${sentry`metric explore my-org/ -F "sum(value,llm.token_usage,distribution,none)"`}`,
         "field",
@@ -914,7 +916,11 @@ async function* runExplore(
   const hasPrev = hasPreviousPage(PAGINATION_KEY, contextKey);
   const hasMore = !!nextCursor;
 
-  const baseTarget = project ? `${org}/${project}` : `${org}/`;
+  // The metric follows the target as its own argument, which any metric
+  // name can be
+  const baseTarget =
+    (project ? `${org}/${project}` : `${org}/`) +
+    (flags.metric ? ` ${shellQuote(flags.metric)}` : "");
   const { route } = EXPLORE_NOUNS[dataset];
   const hintFlags = { ...flags, period: timeRange };
   const nav = paginationHint({
@@ -1098,25 +1104,32 @@ const EXPLORE_NOUNS: Readonly<Record<ExploreDataset, ExploreNoun>> = {
     route: "metric",
     brief: "Query aggregate metric data",
     intro:
-      "Query aggregate metric data, as on the Explore page. Use --metric (-m) to query a metric by name: the CLI looks up its type and unit. " +
-      "Or pass aggregates in the raw tracemetrics format, aggregation(value,metric_name,metric_type,unit).",
+      "Query aggregate metric data, as on the Explore page. Name the metric after the target, " +
+      "as <org>/<metric>, <org>/<project>/<metric>, or <target> <metric>: the CLI looks up its type and unit. " +
+      "A bare word is the metric name, with the org and project auto-detected. " +
+      "A name without a dot, such as button_click, goes after a separate target: my-org/ button_click. " +
+      "Or pass aggregates in the raw tracemetrics format, aggregation(value,metric_name,metric_type,unit), with a plain target.",
     examples: [
       {
         description:
           "Sum a custom metric (e.g., LLM token usage) across an organization",
-        run: "metric explore my-org/ -m llm.token_usage --period 7d",
+        run: "metric explore my-org/llm.token_usage --period 7d",
       },
       {
         description: "Break a metric down by a tag column",
-        run: "metric explore my-org/seer -F gen_ai.request.model -m llm.token_usage --period 7d",
+        run: "metric explore my-org/seer/llm.token_usage -F gen_ai.request.model --period 7d",
       },
       {
         description: "Use a different metric aggregation (default is sum)",
-        run: "metric explore my-org/ -m cache.hit_rate --agg avg",
+        run: "metric explore my-org/cache.hit_rate --agg avg",
       },
       {
         description: "A metric over time using its discovered type and unit",
-        run: "metric explore my-org/cli -m cache.hit_rate --agg avg -b -t 1h",
+        run: "metric explore my-org/cli/cache.hit_rate --agg avg -b -t 1h",
+      },
+      {
+        description: "A metric whose name has no dot, after the target",
+        run: "metric explore my-org/ button_click --period 24h",
       },
       {
         description: "Use the raw tracemetrics format",
@@ -1178,20 +1191,27 @@ const TARGET_POSITIONAL = {
   ],
 };
 
-const METRIC_FLAGS = {
-  metric: {
-    kind: "parsed",
-    parse: parseText,
-    brief: "Metric name. Auto-resolves type/unit via API.",
-    optional: true,
-  },
-  agg: {
-    kind: "parsed",
-    parse: choiceParser([...VALID_AGGS]),
-    brief: "Aggregation for --metric (sum, avg, count, p50, p95, etc.)",
-    default: DEFAULT_METRIC_AGG,
-  },
-} as const;
+/**
+ * `--metric` and `--agg`. `metric explore` takes the metric as its
+ * positional and keeps `--metric` hidden, so scripts that pass it still run.
+ */
+function metricFlags(hidden: boolean) {
+  return {
+    metric: {
+      kind: "parsed",
+      parse: parseText,
+      brief: "Metric name. Auto-resolves type/unit via API.",
+      optional: true,
+      hidden,
+    },
+    agg: {
+      kind: "parsed",
+      parse: choiceParser([...VALID_AGGS]),
+      brief: "Aggregation of the metric (sum, avg, count, p50, p95, etc.)",
+      default: DEFAULT_METRIC_AGG,
+    },
+  } as const;
+}
 
 /** Datasets whose results Sentry filters by the trace query flags. */
 const TRACE_QUERY_DATASETS: ReadonlySet<string> = new Set([
@@ -1245,7 +1265,7 @@ function exploreParameters(dataset: ExploreDataset | undefined) {
         variadic: true,
         optional: true,
       },
-      ...(metrics && METRIC_FLAGS),
+      ...(metrics && metricFlags(dataset !== undefined)),
       ...(dataset === undefined && {
         dataset: {
           kind: "parsed",
@@ -1315,17 +1335,56 @@ const EXPLORE_OUTPUT = {
   jsonTransform: jsonTransformExplore,
 };
 
+/** The help of the `<noun> explore` command of `dataset`. */
+function exploreDocs(dataset: ExploreDataset) {
+  const noun = EXPLORE_NOUNS[dataset];
+  return {
+    brief: noun.brief,
+    fullDescription: exploreDescription(dataset),
+    examples: noun.examples,
+  };
+}
+
+/**
+ * `sentry metric explore`, which takes the metric as its positional
+ * (`[<org>/[<project>/]]<metric>`, see `metric/arguments.ts`).
+ */
+export function buildMetricExploreCommand() {
+  const dataset = "tracemetrics";
+  return buildListCommand("metric explore", {
+    docs: exploreDocs(dataset),
+    output: EXPLORE_OUTPUT,
+    parameters: { ...exploreParameters(dataset), positional: metricArguments },
+    async *func(
+      this: SentryContext,
+      flags: ExploreFlags,
+      args: MetricArguments,
+    ) {
+      validateDatasetFlags(flags, dataset);
+      const { metric, ...resolved } = await resolveMetricArguments(
+        args,
+        flags,
+        this.cwd,
+      );
+      return yield* runExplore.call(
+        this,
+        { ...flags, ...(metric && { metric }) },
+        resolved,
+        dataset,
+      );
+    },
+  });
+}
+
 /** Build the `<noun> explore` command that queries `dataset`. */
-export function buildExploreCommand(dataset: ExploreDataset) {
+export function buildExploreCommand(
+  dataset: Exclude<ExploreDataset, "tracemetrics">,
+) {
   const noun = EXPLORE_NOUNS[dataset];
   // Named for the command itself, not its group: a bare project slug such as
   // `view` must not be taken for a sibling subcommand (`sentry span view`).
   return buildListCommand(`${noun.route} explore`, {
-    docs: {
-      brief: noun.brief,
-      fullDescription: exploreDescription(dataset),
-      examples: noun.examples,
-    },
+    docs: exploreDocs(dataset),
     output: EXPLORE_OUTPUT,
     parameters: exploreParameters(dataset),
     async *func(
