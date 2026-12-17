@@ -160,10 +160,7 @@ Give a team access to a project
 | Argument | Description |
 |----------|-------------|
 | `<org/project>` | &lt;org&gt;/&lt;project&gt; or &lt;project&gt; (search across orgs) |
-| `<team>` | Team slug |
-
-**Flags:**
-- `-n, --dry-run - Show what would happen without making changes`
+| `<team>` | Team slug or ID |
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
@@ -172,7 +169,6 @@ Give a team access to a project
 | `org` | string | Organization slug |
 | `project` | string | Project slug |
 | `team` | string | Slug of the team added or removed |
-| `changed` | boolean | False when the team already had access (add), or with --dry-run |
 | `dryRun` | boolean | True when --dry-run made no change |
 | `teams` | array | Teams with access to the project (current ones with --dry-run) |
 
@@ -181,9 +177,6 @@ Give a team access to a project
 ```bash
 # Give a team access
 sentry project team add my-org/web frontend
-
-# Preview without changing access
-sentry project team add my-org/web frontend --dry-run
 ```
 
 ### `sentry project team remove <org/project> <team>`
@@ -197,7 +190,7 @@ Remove a team's access to a project
 | Argument | Description |
 |----------|-------------|
 | `<org/project>` | &lt;org&gt;/&lt;project&gt; or &lt;project&gt; (search across orgs) |
-| `<team>` | Team slug |
+| `<team>` | Team slug or ID |
 
 **Flags:**
 - `-y, --yes - Skip confirmation prompt`
@@ -211,7 +204,6 @@ Remove a team's access to a project
 | `org` | string | Organization slug |
 | `project` | string | Project slug |
 | `team` | string | Slug of the team added or removed |
-| `changed` | boolean | False when the team already had access (add), or with --dry-run |
 | `dryRun` | boolean | True when --dry-run made no change |
 | `teams` | array | Teams with access to the project (current ones with --dry-run) |
 

@@ -68,47 +68,28 @@ describe("project team", () => {
   });
 
   describe("add", () => {
-    const flags = { "dry-run": false, json: true };
-
-    test("gives the team access and returns the teams after", async () => {
+    test("gives the team access with one request", async () => {
       const { context, output } = createMockContext("add");
       const func = await loadCommand(addCommand);
-      await func.call(context, flags, "acme/web", "platform");
+      await func.call(context, { json: true }, "acme/web", "platform");
 
       expect(addSpy).toHaveBeenCalledWith("acme", "web", "platform");
+      expect(listSpy).not.toHaveBeenCalled();
       expect(JSON.parse(output())).toEqual({
         org: "acme",
         project: "web",
         team: "platform",
-        changed: true,
         teams: [frontend, platform],
       });
     });
 
-    test("does nothing when the team already has access", async () => {
+    test("human output lists the teams with access", async () => {
       const { context, output } = createMockContext("add");
       const func = await loadCommand(addCommand);
-      await func.call(context, flags, "acme/web", "frontend");
+      await func.call(context, { json: false }, "acme/web", "platform");
 
-      expect(addSpy).not.toHaveBeenCalled();
-      expect(JSON.parse(output())).toMatchObject({
-        changed: false,
-        teams: [frontend],
-      });
-    });
-
-    test("dry-run changes nothing", async () => {
-      const { context, output } = createMockContext("add");
-      const func = await loadCommand(addCommand);
-      await func.call(
-        context,
-        { ...flags, json: false, "dry-run": true },
-        "acme/web",
-        "platform",
-      );
-
-      expect(addSpy).not.toHaveBeenCalled();
-      expect(output()).toContain("Would give team platform access");
+      expect(output()).toContain("Gave team platform access");
+      expect(output()).toContain("Teams with access: frontend, platform");
     });
   });
 
@@ -129,7 +110,6 @@ describe("project team", () => {
         org: "acme",
         project: "web",
         team: "frontend",
-        changed: true,
         teams: [platform],
       });
     });
@@ -175,7 +155,6 @@ describe("project team", () => {
       expect(removeSpy).not.toHaveBeenCalled();
       expect(JSON.parse(output())).toMatchObject({
         dryRun: true,
-        changed: false,
       });
     });
   });

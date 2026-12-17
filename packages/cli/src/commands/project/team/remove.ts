@@ -101,7 +101,7 @@ export const removeCommand = buildDeleteCommand({
     const fields = { org, project, team: teamSlug };
 
     const current = await listProjectTeams(org, project);
-    if (!current.some((t) => t.slug === teamSlug)) {
+    if (!current.some((t) => t.slug === teamSlug || t.id === teamSlug)) {
       const slugs = current.map((t) => t.slug).join(", ") || "none";
       throw new ValidationError(
         `Team '${teamSlug}' has no access to ${org}/${project}. Teams with access: ${slugs}.`,
@@ -116,10 +116,7 @@ export const removeCommand = buildDeleteCommand({
 
     if (flags["dry-run"]) {
       yield new CommandOutput(
-        buildTeamChangeOutput(
-          { ...fields, changed: false, dryRun: true },
-          current,
-        ),
+        buildTeamChangeOutput({ ...fields, dryRun: true }, current),
       );
       return;
     }
@@ -136,9 +133,7 @@ export const removeCommand = buildDeleteCommand({
     }
 
     const teams = await removeTeamFromProject(org, project, teamSlug);
-    yield new CommandOutput(
-      buildTeamChangeOutput({ ...fields, changed: true }, teams),
-    );
+    yield new CommandOutput(buildTeamChangeOutput(fields, teams));
     return;
   },
 });

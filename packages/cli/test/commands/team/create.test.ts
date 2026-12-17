@@ -50,7 +50,7 @@ describe("team create", () => {
     createTeamSpy.mockResolvedValue({
       id: "42",
       slug: "backend",
-      name: "Backend Team",
+      name: "backend",
     });
     resolveOrgSpy.mockResolvedValue({ org: "my-org" });
   });
@@ -60,21 +60,13 @@ describe("team create", () => {
     resolveOrgSpy.mockReset();
   });
 
-  test("creates a team in the explicit org with a name", async () => {
+  test("creates a team in the explicit org", async () => {
     const { context, output } = createMockContext();
     const func = await loadCommand(createCommand);
-    await func.call(
-      context,
-      { ...flags, name: "Backend Team" },
-      "my-org/backend",
-    );
+    await func.call(context, flags, "my-org/backend");
 
     expect(resolveOrgSpy).toHaveBeenCalledWith({ org: "my-org", cwd: "/tmp" });
-    expect(createTeamSpy).toHaveBeenCalledWith(
-      "my-org",
-      "backend",
-      "Backend Team",
-    );
+    expect(createTeamSpy).toHaveBeenCalledWith("my-org", "backend");
     expect(output()).toContain("Created team backend in my-org");
   });
 
@@ -84,11 +76,11 @@ describe("team create", () => {
     await func.call(context, { ...flags, json: true }, "backend");
 
     expect(resolveOrgSpy).toHaveBeenCalledWith({ org: undefined, cwd: "/tmp" });
-    expect(createTeamSpy).toHaveBeenCalledWith("my-org", "backend", undefined);
+    expect(createTeamSpy).toHaveBeenCalledWith("my-org", "backend");
     expect(JSON.parse(output())).toEqual({
       id: "42",
       slug: "backend",
-      name: "Backend Team",
+      name: "backend",
       orgSlug: "my-org",
     });
   });

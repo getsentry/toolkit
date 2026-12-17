@@ -10,7 +10,7 @@ import { createTeam } from "../../lib/api-client.js";
 import { sentry } from "../../lib/app-identity.js";
 import { parseOrgScopedArg } from "../../lib/arg-parsing.js";
 import { buildCommand } from "../../lib/command.js";
-import { ORG_TARGET, parseText } from "../../lib/completion-target.js";
+import { ORG_TARGET } from "../../lib/completion-target.js";
 import { ApiError, CliError } from "../../lib/errors.js";
 import { mdKvTable, renderMarkdown } from "../../lib/formatters/markdown.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
@@ -26,7 +26,6 @@ import type { TeamCreateOutput } from "../../output-schemas/team.js";
 const usageHint = () => sentry`team create [<org>/]<slug>`;
 
 type CreateFlags = {
-  readonly name?: string;
   readonly "dry-run": boolean;
   readonly json: boolean;
   readonly fields?: string[];
@@ -59,8 +58,8 @@ export const createCommand = buildCommand({
     brief: "Create a team",
     fullDescription:
       "Create a team in an organization. Sentry adds you to the new team.\n\n" +
-      "The slug identifies the team in commands and in `#team` mentions. " +
-      "Without --name, Sentry uses the slug as the team's name.",
+      "The slug identifies the team in commands and in `#team` mentions, " +
+      "and Sentry uses it as the team's name.",
     examples: [
       {
         description: "Create a team (auto-detect org)",
@@ -69,10 +68,6 @@ export const createCommand = buildCommand({
       {
         description: "Create a team in a specific org",
         run: "team create my-org/backend",
-      },
-      {
-        description: "Give the team a display name",
-        run: 'team create my-org/backend --name "Backend Team"',
       },
       {
         description: "Preview without creating",
@@ -107,12 +102,6 @@ export const createCommand = buildCommand({
       ],
     },
     flags: {
-      name: {
-        kind: "parsed",
-        parse: parseText,
-        brief: "Display name (default: the slug)",
-        optional: true,
-      },
       "dry-run": DRY_RUN_FLAG,
     },
     aliases: { ...DRY_RUN_ALIASES },
@@ -129,14 +118,14 @@ export const createCommand = buildCommand({
         dryRun: true,
         orgSlug: org,
         slug,
-        name: flags.name ?? slug,
+        name: slug,
       });
       return { hint: "Dry run — no team was created." };
     }
 
     let team: Awaited<ReturnType<typeof createTeam>>;
     try {
-      team = await createTeam(org, slug, flags.name);
+      team = await createTeam(org, slug);
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) {
         throw new CliError(

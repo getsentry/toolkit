@@ -5,7 +5,6 @@
 import { vOrganizationProjectResponseDict } from "@sentry/api/valibot";
 import {
   array,
-  boolean,
   description,
   type InferOutput,
   looseObject,
@@ -79,12 +78,6 @@ export const ProjectTeamChangeOutputSchema = object({
   org: pipe(string(), description("Organization slug")),
   project: pipe(string(), description("Project slug")),
   team: pipe(string(), description("Slug of the team added or removed")),
-  changed: pipe(
-    boolean(),
-    description(
-      "False when the team already had access (add), or with --dry-run",
-    ),
-  ),
   dryRun: DryRunOutputField,
   teams: pipe(
     array(pick(SentryTeamSchema, ["id", "slug", "name"])),

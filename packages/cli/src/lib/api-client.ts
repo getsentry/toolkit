@@ -242,7 +242,6 @@ export {
   triggerSolutionPlanning,
 } from "./api/seer.js";
 export {
-  addMemberToTeam,
   addTeamToProject,
   createTeam,
   listProjectTeams,

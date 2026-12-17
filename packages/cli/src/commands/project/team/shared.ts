@@ -11,7 +11,7 @@ import type { SentryTeam } from "../../../types/index.js";
 /** The `<team>` positional after the project target. */
 export const TEAM_POSITIONAL = {
   placeholder: "team",
-  brief: "Team slug",
+  brief: "Team slug or ID",
   parse: parseTeam,
 } as const;
 

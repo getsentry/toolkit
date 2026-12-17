@@ -22,7 +22,6 @@ Create a team
 | `<org/slug>` | [&lt;org&gt;/]&lt;slug&gt; - Slug of the new team |
 
 **Flags:**
-- `--name <value> - Display name (default: the slug)`
 - `-n, --dry-run - Show what would happen without making changes`
 
 **JSON Fields** (use `--json --fields` to select specific fields):
@@ -47,9 +46,6 @@ sentry team create backend
 
 # Create a team in a specific org
 sentry team create my-org/backend
-
-# Give the team a display name
-sentry team create my-org/backend --name "Backend Team"
 
 # Preview without creating
 sentry team create my-org/backend --dry-run

@@ -5,7 +5,6 @@
  */
 
 import {
-  addOrganizationMemberTeam,
   addProjectTeam,
   createOrganizationTeam,
   deleteProjectTeam,
@@ -15,15 +14,12 @@ import {
 
 import type { SentryTeam } from "../../types/index.js";
 
-import { logger } from "../logger.js";
-
 import {
   getOrgSdkConfig,
   type PaginatedResponse,
   unwrapPaginatedResult,
   unwrapResult,
 } from "./infrastructure.js";
-import { reportCliError } from "../error-reporting.js";
 import { omitUndefined } from "../omit-undefined.js";
 
 /**
@@ -99,69 +95,25 @@ export async function listProjectTeams(
 }
 
 /**
- * Create a new team in an organization and add the current user as a member.
- *
- * The Sentry API does not automatically add the creator to a new team,
- * so we follow up with an `addMemberToTeam("me")` call. The member-add
- * is best-effort — if it fails (e.g., permissions), the team is still
- * returned successfully.
+ * Create a new team in an organization. Sentry adds the user the token
+ * belongs to as a member.
  *
  * @param orgSlug - The organization slug
- * @param slug - Team slug
- * @param name - Display name; Sentry uses the slug when omitted
+ * @param slug - Team slug; Sentry uses it as the name too
  * @returns The created team
  * @throws {ApiError} 409 if a team with the slug already exists
  */
 export async function createTeam(
   orgSlug: string,
   slug: string,
-  name?: string,
 ): Promise<SentryTeam> {
   const config = getOrgSdkConfig();
   const result = await createOrganizationTeam({
     ...config,
     path: { organization_id_or_slug: orgSlug },
-    body: name === undefined ? { slug } : { slug, name },
+    body: { slug },
   });
-  const team = unwrapResult<SentryTeam>(result, "Failed to create team");
-
-  // Best-effort: add the current user to the team
-  try {
-    await addMemberToTeam(orgSlug, team.slug, "me");
-  } catch (error) {
-    reportCliError(error, {
-      extra: { orgSlug, teamSlug: team.slug, context: "auto-add member" },
-    });
-    logger.warn(
-      `Team '${team.slug}' was created but you could not be added as a member.`,
-    );
-  }
-
-  return team;
-}
-
-/**
- * Add an organization member to a team.
- *
- * @param orgSlug - The organization slug
- * @param teamSlug - The team slug
- * @param memberId - The member ID (use "me" for the current user)
- */
-export async function addMemberToTeam(
-  orgSlug: string,
-  teamSlug: string,
-  memberId: string,
-): Promise<void> {
-  const config = getOrgSdkConfig();
-  const result = await addOrganizationMemberTeam({
-    ...config,
-    path: {
-      organization_id_or_slug: orgSlug,
-      member_id: memberId,
-      team_id_or_slug: teamSlug,
-    },
-  });
-  unwrapResult(result, "Failed to add member to team");
+  return unwrapResult<SentryTeam>(result, "Failed to create team");
 }
 
 /**
