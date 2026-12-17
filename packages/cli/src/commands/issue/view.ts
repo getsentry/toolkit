@@ -41,6 +41,7 @@ import {
   issuesPositional,
 } from "./positional.js";
 import { mapIssueArgsConcurrently, resolveIssue } from "./utils.js";
+import { fetchIssueContext } from "../../lib/view-context.js";
 import { IssueViewOutputSchema } from "../../generated/output-schemas/issue.js";
 
 const log = logger.withTag("issue.view");
@@ -217,12 +218,13 @@ async function prefetchIssueDetails(
 }
 
 /**
- * Resolve one issue and attach latest event, replays, and optional span tree.
+ * Resolve one issue and attach latest event, replays, optional span tree, and
+ * the context that `fields` names.
  */
 async function buildSingleIssueViewData(
   issueArg: IssueArgument,
   cwd: string,
-  spans: number,
+  { spans, fields }: Pick<FetchMultipleIssueViewsOptions, "spans" | "fields">,
 ): Promise<SingleIssueViewData> {
   const prefetched = await prefetchIssueDetails(issueArg, spans);
   const { org: orgSlug, issue } = await resolveIssue({
@@ -233,16 +235,19 @@ async function buildSingleIssueViewData(
 
   // A merged issue resolves to a different ID than the one requested, so the
   // prefetched details would belong to the old issue.
-  const { event, ...details } =
+  const [{ event, ...details }, context] = await Promise.all([
     prefetched?.org === orgSlug && prefetched.issueId === issue.id
-      ? await prefetched.details
-      : await fetchIssueDetails(orgSlug, issue.id, spans);
+      ? prefetched.details
+      : fetchIssueDetails(orgSlug, issue.id, spans),
+    orgSlug ? fetchIssueContext(orgSlug, issue.id, fields) : {},
+  ]);
 
   return {
     org: orgSlug,
     issue,
     event: event ?? null,
     ...details,
+    ...context,
   };
 }
 
@@ -254,6 +259,8 @@ type FetchMultipleIssueViewsOptions = {
   cwd: string;
   /** Span tree depth (`0` skips the fetch) */
   spans: number;
+  /** JSON `--fields`; the context lookups run only for fields it names */
+  fields?: readonly string[] | undefined;
 };
 
 /**
@@ -268,10 +275,10 @@ type FetchMultipleIssueViewsOptions = {
 export function fetchMultipleIssueViews(
   options: FetchMultipleIssueViewsOptions,
 ): Promise<SingleIssueViewData[]> {
-  const { issueArgs, cwd, spans } = options;
+  const { issueArgs, cwd, ...fetchOptions } = options;
   return mapIssueArgsConcurrently(
     issueArgs,
-    (issueArg) => buildSingleIssueViewData(issueArg, cwd, spans),
+    (issueArg) => buildSingleIssueViewData(issueArg, cwd, fetchOptions),
     (issueArg, reason) => {
       log.warn(
         `Failed to fetch issue ${issueArg.text}: ${stringifyUnknown(reason)}`,
@@ -328,6 +335,9 @@ export const viewCommand = buildCommand({
     fullDescription:
       "View detailed information about Sentry issues by ID or short ID. " +
       "The latest event is automatically included for full context.\n\n" +
+      "With --json, naming seer or externalIssues in --fields adds the issue's " +
+      "existing Seer analysis (it never starts a run) or tickets linked through " +
+      "Sentry Apps. They are fetched only when named.\n\n" +
       ISSUE_FORMATS_HELP +
       "\n\n" +
       "Full short IDs use SENTRY_ORG, .sentryclirc, or 'sentry cli defaults' for the org.\n" +
@@ -368,6 +378,10 @@ export const viewCommand = buildCommand({
       {
         description: "Allow more than 5 browser tabs",
         run: "issue view FRONT-ABC BACK-2 API-3 WEB-4 IOS-5 OPS-6 -w --force",
+      },
+      {
+        description: "Get the issue's existing Seer root cause as JSON",
+        run: "issue view FRONT-ABC --json --fields shortId,seer",
       },
       {
         description:
@@ -439,6 +453,7 @@ export const viewCommand = buildCommand({
       issueArgs,
       cwd,
       spans: flags.spans,
+      fields: flags.json ? flags.fields : undefined,
     });
 
     yield new CommandOutput({

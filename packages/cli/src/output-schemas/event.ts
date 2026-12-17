@@ -124,6 +124,17 @@ export const EventAttachmentDownloadSchema = looseObject({
   ),
 });
 
+/** An attachment `event attachment view` showed, with its text if it has some. */
+export const EventAttachmentViewSchema = looseObject({
+  ...EventViewAttachmentSchema.entries,
+  content: pipe(
+    nullable(string()),
+    description(
+      "The attachment's text, when it is UTF-8 text; null for images and other binary files",
+    ),
+  ),
+});
+
 /**
  * Fields `event view` adds to the event in its JSON output. The command's
  * data type (`SingleEventViewData`) is derived from them.
@@ -156,14 +167,60 @@ export const EventViewOutputFields = object({
       "The event-level stack trace, when the event has no threads but has one, as on a captured message",
     ),
   ),
+  suspectCommit: optional(
+    pipe(
+      nullable(
+        object({
+          id: pipe(string(), description("Commit SHA")),
+          message: nullable(string()),
+          author: nullable(string()),
+          suspectCommitType: pipe(
+            nullable(string()),
+            description("How Sentry matched the commit"),
+          ),
+        }),
+      ),
+      description(
+        "Commit Sentry suspects caused the event. Fetched only when --fields names it",
+      ),
+    ),
+  ),
+  codeLocation: optional(
+    pipe(
+      nullable(
+        object({
+          repository: nullable(string()),
+          path: nullable(string()),
+          line: nullable(number()),
+          url: pipe(string(), description("Link to the source file")),
+        }),
+      ),
+      description(
+        "Repository file of the event's most relevant in-app frame, from the project's code mappings. Fetched only when --fields names it",
+      ),
+    ),
+  ),
+  agentConversations: optional(
+    pipe(
+      array(
+        object({
+          conversationId: string(),
+          spanId: nullable(string()),
+        }),
+      ),
+      description(
+        "AI agent conversations in the event's trace. Fetched only when --fields names it",
+      ),
+    ),
+  ),
 });
 
 /**
  * Documentation schema for the flattened `event view` JSON output.
  *
  * Event API fields remain optional because responses vary by event type. The
- * CLI always adds {@link EventViewOutputFields}; multi-event output is an
- * array of this shape.
+ * CLI adds {@link EventViewOutputFields}, its optional context fields only when
+ * --fields names them; multi-event output is an array of this shape.
  */
 export const EventViewOutputSchema = pipe(
   looseObject({
