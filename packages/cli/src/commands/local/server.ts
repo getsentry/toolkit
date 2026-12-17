@@ -84,6 +84,7 @@ import {
   getLocalUiConnectionUrl,
   openLocalUiIfRequested,
   validateOpenHost,
+  validateSessionHost,
 } from "./ui.js";
 
 import {
@@ -95,6 +96,7 @@ import {
 } from "./retention-buffer.js";
 import { LOCAL_RETENTION_EVENT } from "./retention-limits.js";
 import { tailShowsContainer, tailShowsEnvelope } from "./output-capture.js";
+import type { TraceLinkEnvelope } from "./trace-links.js";
 
 /** Default port for the local dev server. */
 export const DEFAULT_PORT = 8969;
@@ -906,6 +908,8 @@ export type ConsumeSSEOptions = {
   quiet?: boolean;
   useJson?: boolean;
   showAttributes?: boolean;
+  /** Called with each decoded envelope, even when {@link quiet}. */
+  onEnvelope?: ((envelope: TraceLinkEnvelope) => void) | undefined;
 };
 
 /** Check whether an error is an abort signal. */
@@ -1009,6 +1013,7 @@ async function consumeSSEWithWarning(
     quiet = false,
     useJson = false,
     showAttributes = false,
+    onEnvelope,
   } = opts;
   let lastEventId: string | undefined;
   let retries = 0;
@@ -1028,6 +1033,7 @@ async function consumeSSEWithWarning(
       useJson,
       showAttributes,
       replays,
+      onEnvelope,
       lastEventId,
       onId: (id) => {
         lastEventId = id;
@@ -1137,6 +1143,7 @@ type ConsumeSSEOnceOptions = {
   showAttributes: boolean;
   /** The replays this tail has printed, kept across reconnects. */
   replays: ReplayTracker;
+  onEnvelope: ConsumeSSEOptions["onEnvelope"];
   lastEventId: string | undefined;
   onId: (id: string) => void;
   /** Called when the receiver rejects an envelope as too large. */
@@ -1163,6 +1170,7 @@ async function consumeSSEOnce(
     useJson,
     showAttributes,
     replays,
+    onEnvelope,
     lastEventId,
     onId,
     onOversized,
@@ -1215,8 +1223,13 @@ async function consumeSSEOnce(
       }
     } else if (type === LOCAL_OVERSIZED_EVENT) {
       onOversized();
-    } else if (!quiet && type === SENTRY_CONTENT_TYPE) {
-      processSSEEvent(data, activeFilters, useJson, showAttributes, replays);
+    } else if (type === SENTRY_CONTENT_TYPE) {
+      if (onEnvelope) {
+        notifyEnvelope(data, onEnvelope);
+      }
+      if (!quiet) {
+        processSSEEvent(data, activeFilters, useJson, showAttributes, replays);
+      }
     }
   };
 
@@ -1235,6 +1248,23 @@ async function consumeSSEOnce(
     feedSSELine(partial.replace(CR_RE, ""), state, onEvent);
   }
   return retained ? "retained" : true;
+}
+
+/** Hand a decoded SSE envelope to `onEnvelope`; skip one that isn't JSON. */
+function notifyEnvelope(
+  data: string,
+  onEnvelope: (envelope: TraceLinkEnvelope) => void,
+): void {
+  let envelope: unknown;
+  try {
+    envelope = JSON.parse(data);
+  } catch {
+    logger.debug("Skipping an SSE envelope that is not JSON");
+    return;
+  }
+  if (Array.isArray(envelope) && Array.isArray(envelope[1])) {
+    onEnvelope(envelope as unknown as TraceLinkEnvelope);
+  }
 }
 
 /** Parse and format a single SSE data payload from upstream. */
@@ -1406,9 +1436,12 @@ export const serverCommand = buildCommand({
     },
   },
   auth: false,
+  // A receiver sends nothing to Sentry, so a `.sentryclirc` URL is never used.
+  skipRcUrlCheck: true,
   // oxlint-disable-next-line require-yield -- The command contract requires an async generator even when it yields no output.
   async *func(this: SentryContext, flags: LocalFlags) {
     validateOpenHost(flags.open, flags.host);
+    validateSessionHost(flags.session, flags.host);
     validateAllowedOriginsScope(flags["allowed-origin"], flags.session);
     const activeFilters = new Set(flags.filter);
     const url = formatLocalServerUrl(flags.host, flags.port);

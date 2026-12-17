@@ -7,13 +7,11 @@ import { unzipSync } from "fflate";
 import { describe, expect, test } from "vitest";
 import {
   buildWheel,
+  SENTRY_CLI_RENAMED_EXIT_CODE,
+  SENTRY_CLI_RENAMED_MESSAGE,
   toPep440Version,
   WHEEL_TARGETS,
 } from "../../script/lib/python-wheel.js";
-import {
-  SENTRY_CLI_RENAMED_EXIT_CODE,
-  SENTRY_CLI_RENAMED_MESSAGE,
-} from "../../src/lib/sentry-cli-rename.js";
 
 const decoder = new TextDecoder();
 const binary = new TextEncoder().encode("\x7fELF fake binary");

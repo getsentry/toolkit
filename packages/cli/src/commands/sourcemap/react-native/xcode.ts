@@ -32,6 +32,7 @@ import type { SentryContext } from "../../../context.js";
 import type { ArtifactFile } from "../../../lib/api/sourcemaps.js";
 import { uploadSourcemaps } from "../../../lib/api/sourcemaps.js";
 import { stripProjectRoot } from "../../../lib/sourcemap/strip-sources.js";
+import { missingDebugIdWarning } from "../../../lib/sourcemap/hermes.js";
 import { buildCommand } from "../../../lib/command.js";
 import {
   parseFilePath,
@@ -362,10 +363,7 @@ async function uploadPair(
   // would corrupt. Read the existing debug id from the sourcemap instead.
   const debugId = await readSourcemapDebugId(pair.sourcemap);
   if (!debugId) {
-    log.warn(
-      "No debug id found in the sourcemap; uploading without one. Ensure the " +
-        "Sentry React Native Metro plugin is configured.",
-    );
+    log.warn(missingDebugIdWarning());
   }
   const debugIdField = debugId ? { debugId } : {};
   const files: ArtifactFile[] = [

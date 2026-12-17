@@ -12,7 +12,9 @@
  * stay the same so its dashboards can move over.
  */
 
+import { isThenable } from "@sentry/core";
 import { type Span, setTag, setUser, startSpan } from "@sentry/node";
+import { WizardExitError } from "../errors.js";
 import type { WizardOptions } from "./utils/types.js";
 
 /**
@@ -45,9 +47,9 @@ export async function withTelemetry<F>(
       op: "wizard.flow",
       onlyIfParent: true,
     },
-    async () => {
+    async (span) => {
       updateProgress("start");
-      const result = await callback();
+      const result = await withCancelledStatus(span, callback);
       updateProgress("finished");
       return result;
     },
@@ -65,8 +67,33 @@ export function traceStep<T>(
   updateProgress(step);
   return startSpan(
     { name: step, op: "wizard.step", onlyIfParent: true },
-    (span) => callback(span),
+    (span) => withCancelledStatus(span, () => callback(span)),
   );
+}
+
+/**
+ * Run `callback`, and mark `span` `cancelled` when the wizard stopped with
+ * exit code 0 (a {@link WizardExitError}): the user declined to continue,
+ * pressed Ctrl+C, or the wizard doesn't apply, such as an unsupported Angular
+ * version. This matches `abort()`'s `wizard.outcome=cancelled`. `startSpan` marks
+ * any other thrown error `internal_error`, but leaves `cancelled` alone, and
+ * Sentry's failure rate doesn't count it.
+ */
+function withCancelledStatus<T>(span: Span | undefined, callback: () => T): T {
+  const markIfCancelled = (error: unknown): never => {
+    if (error instanceof WizardExitError && error.exitCode === 0) {
+      span?.setStatus({ code: 2, message: "cancelled" });
+    }
+    throw error;
+  };
+  try {
+    const result = callback();
+    return isThenable(result)
+      ? (Promise.resolve(result).catch(markIfCancelled) as T)
+      : result;
+  } catch (error) {
+    return markIfCancelled(error);
+  }
 }
 
 /** Record `step` as the furthest step the wizard reached. */

@@ -945,6 +945,7 @@ async function maybeFetchCommitters({
     });
   } catch (error) {
     if (
+      !apiService.signal?.aborted &&
       !(error instanceof ApiClientError) &&
       !(error instanceof ConfigurationError)
     ) {
@@ -1036,6 +1037,7 @@ async function maybeFetchRelatedIssues({
     });
   } catch (error) {
     if (
+      !apiService.signal?.aborted &&
       !(error instanceof ApiClientError) &&
       !(error instanceof ConfigurationError)
     ) {

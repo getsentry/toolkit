@@ -38,7 +38,7 @@ import {
 import { logger } from "./logger.js";
 import { normalizeHttpOrigin } from "./sentry-urls.js";
 import { getActiveTokenHost, isLoginTrustAnchorFor } from "./token-host.js";
-import { getLoginCommand } from "./app-identity.js";
+import { getLoginCommand, sentry } from "./app-identity.js";
 
 /**
  * Get the Sentry instance URL for OAuth endpoints.
@@ -103,8 +103,8 @@ export const OAUTH_SCOPES: readonly string[] = [
 ];
 
 /**
- * Opt-in scopes the default login also requests, so `sentry token` commands
- * work without re-authorizing. They stay out of {@link OAUTH_SCOPES}, so a
+ * Opt-in scopes the default login also requests for token commands and saved
+ * Explore queries. They stay out of {@link OAUTH_SCOPES}, so a
  * login without them isn't stale and isn't re-authorized on upgrade. Servers
  * that don't know one (older self-hosted) reject the whole device-flow
  * request, so {@link requestDeviceCode} drops it and asks again.
@@ -112,10 +112,21 @@ export const OAUTH_SCOPES: readonly string[] = [
 const OAUTH_OPTIONAL_SCOPES: ReadonlySet<string> = new Set([
   "org:tokens",
   "org:ci",
+  "saved_query:read",
+  "saved_query:write",
 ]);
 
 /** Space-joined scope string for OAuth requests (full default set). */
 const SCOPES = [...OAUTH_SCOPES, ...OAUTH_OPTIONAL_SCOPES].join(" ");
+
+/**
+ * The command that logs in again with the default scopes plus `scopes`.
+ * `auth refresh --scope` grants exactly the scopes it lists, so naming
+ * `scopes` alone would take the rest of the login's access away.
+ */
+export function loginWithScopesCommand(scopes: readonly string[]): string {
+  return sentry`auth refresh --scope ${[...OAUTH_SCOPES, ...scopes].join(",")}`;
+}
 
 const UNKNOWN_SCOPE_RE = /^Unknown scope: (\S+)$/;
 
@@ -155,7 +166,7 @@ const OAUTH_SCOPES_READ_ONLY: readonly string[] = OAUTH_SCOPES.filter((scope) =>
   scope.endsWith(":read"),
 );
 
-/** Lookup set of all canonical Sentry scopes for `--scope` validation. */
+/** Scopes this CLI knows; `--scope` warns about any other. */
 const KNOWN_SCOPE_SET = new Set<string>(SENTRY_SCOPES);
 
 /**
@@ -166,7 +177,7 @@ const KNOWN_SCOPE_SET = new Set<string>(SENTRY_SCOPES);
 export type OAuthScopeSelection = {
   /** Request only the read-only subset of {@link OAUTH_SCOPES}. */
   readOnly?: boolean;
-  /** Explicit list of scopes to request. Validated against {@link SENTRY_SCOPES}. */
+  /** Explicit list of scopes to request. Unknown ones get a warning. */
   scopes?: readonly string[];
 };
 
@@ -174,12 +185,12 @@ export type OAuthScopeSelection = {
  * Resolve the space-joined OAuth scope string for a device-flow request.
  *
  * Precedence: explicit `scopes` → `readOnly` subset → full default
- * ({@link SCOPES}). Explicit scopes are validated against the canonical
- * {@link SENTRY_SCOPES} set and normalized to lowercase; duplicates are
- * collapsed while preserving first-seen order.
+ * ({@link SCOPES}). Explicit scopes are normalized to lowercase; duplicates
+ * are collapsed while preserving first-seen order. A scope missing from
+ * {@link SENTRY_SCOPES} gets a warning but is still requested: Sentry is the
+ * authority, and a newer server can know scopes this CLI release doesn't.
  *
- * @throws {ValidationError} when `scopes` is empty after normalization, or
- *   contains a value that is not a known Sentry scope.
+ * @throws {ValidationError} when `scopes` is empty after normalization.
  */
 export function resolveOAuthScopeString(
   selection: OAuthScopeSelection = {},
@@ -194,8 +205,8 @@ export function resolveOAuthScopeString(
 }
 
 /**
- * Validate, lowercase, and de-duplicate an explicit scope list into a
- * space-joined string. Order of first appearance is preserved.
+ * Lowercase and de-duplicate an explicit scope list into a space-joined
+ * string. Order of first appearance is preserved.
  */
 function normalizeExplicitScopes(scopes: readonly string[]): string {
   const seen = new Set<string>();
@@ -205,16 +216,14 @@ function normalizeExplicitScopes(scopes: readonly string[]): string {
     if (!scope) {
       continue;
     }
+    if (seen.has(scope)) {
+      continue;
+    }
     if (!KNOWN_SCOPE_SET.has(scope)) {
-      throw new ValidationError(
-        `Invalid scope "${raw}". Must be one of: ${SENTRY_SCOPES.join(", ")}`,
-        "scope",
-      );
+      logger.warn(`Unknown scope "${scope}"`);
     }
-    if (!seen.has(scope)) {
-      seen.add(scope);
-      out.push(scope);
-    }
+    seen.add(scope);
+    out.push(scope);
   }
   if (out.length === 0) {
     throw new ValidationError("No scopes provided to --scope", "scope");

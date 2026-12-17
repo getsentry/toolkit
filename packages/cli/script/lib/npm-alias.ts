@@ -13,8 +13,8 @@ export const NPM_ALIAS_NAME = "@sentry/cli";
 /**
  * Repack a `sentry` npm tarball as `@sentry/cli`, with the same files and the
  * given README, and a `sentry-cli` bin that runs the `sentry` bin's file. Run
- * as `sentry-cli`, that file says the command is now `sentry` (see
- * src/lib/sentry-cli-rename.ts). Both bins name one file, so npm's `npx
+ * as `sentry-cli`, that file warns that the command is now `sentry` (see
+ * src/lib/sentry-cli-compat.ts). Both bins name one file, so npm's `npx
  * @sentry/cli` still runs the first, `sentry`. Only this package gets the
  * bin: `sentry` can be installed next to `@sentry/cli@3`, whose `sentry-cli`
  * it would replace, or block with EEXIST in a global install.

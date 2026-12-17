@@ -23,7 +23,7 @@ import {
   answerFlagQuestion,
   setWizardAnswers,
 } from "../../../../src/lib/wizard/utils/answers.js";
-import { clack } from "../../../../src/lib/wizard/utils/clack/prompts.js";
+import { terminal } from "../../../../src/lib/wizard/utils/clack/prompts.js";
 import {
   DUMMY_AUTH_TOKEN,
   type WizardProjectData,
@@ -271,6 +271,21 @@ describe("runAndroidWizard", () => {
       expect(readManifest()).not.toContain("send-default-pii");
     });
 
+    it("writes data-collection.user-info when the release registry can't be reached", async () => {
+      vi.mocked(fetchSdkVersion).mockResolvedValueOnce(undefined);
+      writeAppWithActivity();
+
+      await runAndroidWizard(OPTIONS);
+
+      expect(
+        readFileSync(path.join(projectDir, "app", "build.gradle"), "utf8"),
+      ).toContain("id 'io.sentry.android.gradle' version '6.29.0'");
+      expect(readManifest()).toContain(
+        '<meta-data android:name="io.sentry.data-collection.user-info" android:value="true" />',
+      );
+      expect(readManifest()).not.toContain("send-default-pii");
+    });
+
     it("writes send-default-pii when the project already has the plugin", async () => {
       writeAppWithActivity();
       const appFile = path.join(projectDir, "app", "build.gradle");
@@ -479,7 +494,7 @@ describe("runAndroidWizard", () => {
       answers: Partial<Record<(typeof FLAGS)[number], boolean>>,
     ): string[] {
       const asked: string[] = [];
-      vi.spyOn(clack, "select").mockImplementation(({ message }) => {
+      vi.spyOn(terminal, "select").mockImplementation(({ message }) => {
         const flag = FLAGS.find(
           (candidate) => message === answerFlagQuestion(candidate),
         );
@@ -584,6 +599,24 @@ describe("runAndroidWizard", () => {
       expect(readManifest()).not.toContain("io.sentry.traces.");
       expect(readManifest()).toContain(SESSION_SAMPLE_RATE);
       expect(readManifest()).toContain(ON_ERROR_SAMPLE_RATE);
+    });
+
+    it("asks nothing when the manifest already configures Sentry, and leaves it as it is", async () => {
+      const configured = MAIN_ACTIVITY_MANIFEST.replace(
+        "  </application>",
+        '    <meta-data android:name="io.sentry.dsn" android:value="x" />\n  </application>',
+      );
+      writeApp(configured);
+      setWizardAnswers({});
+      const asked = answerQuestions({});
+
+      await runAndroidWizard(OPTIONS);
+
+      expect(asked).toEqual([]);
+      expect(readManifest()).toBe(configured);
+      expect(output()).toContain(
+        "AndroidManifest.xml already configures the Sentry SDK, so the Tracing, Logs, Profiling and Session Replay options stay as they are.",
+      );
     });
 
     it("--no-replay writes no Session Replay keys", async () => {

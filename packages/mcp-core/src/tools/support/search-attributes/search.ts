@@ -1,5 +1,9 @@
 import { getActiveSpan } from "@sentry/core";
-import { ApiClientError, type TraceItemAttribute } from "../../../api-client";
+import {
+  ApiClientError,
+  type TraceItemAttribute,
+  type TraceItemAttributeDetails,
+} from "../../../api-client";
 import { ConfigurationError, UserInputError } from "../../../errors";
 import { hasAgentProvider } from "../../../internal/agents/provider-factory";
 import { withProviderFallback } from "../../../internal/agents/provider-fallback";
@@ -20,6 +24,7 @@ import {
   getRecommendedKeysByDataset,
   type SearchAttributesOutput,
 } from "./format";
+import { fetchAttributeDetails, hasAttributeDetailsFeature } from "./utils";
 
 export interface SearchAttributesParams {
   organizationSlug: string;
@@ -195,14 +200,70 @@ export async function runSearchAttributes(
     );
   }
 
+  let bestMatchAttributeDetails: TraceItemAttributeDetails | undefined =
+    undefined;
+
+  const apiNotes: string[] = [];
+
+  if (matches.best) {
+    const hasAttributeDetailsFlag = await hasAttributeDetailsFeature(
+      apiService,
+      organizationSlug,
+    );
+    const attributeDetailsEnabled =
+      projectId !== undefined && hasAttributeDetailsFlag;
+
+    if (attributeDetailsEnabled) {
+      const bestMatchAttribute = matches.best;
+      try {
+        bestMatchAttributeDetails = await fetchAttributeDetails(
+          apiService,
+          organizationSlug,
+          {
+            attributeName: bestMatchAttribute.name,
+            attributeType: bestMatchAttribute.type,
+            attributeSource: bestMatchAttribute.attributeSource,
+          },
+          projectId,
+          { statsPeriod: period },
+        );
+      } catch (error) {
+        // 4xx, config errors and aborted calls aren't ours to report.
+        if (
+          !apiService.signal?.aborted &&
+          !(error instanceof ApiClientError) &&
+          !(error instanceof ConfigurationError)
+        ) {
+          logIssue(error, {
+            loggerScope: ["tools", "search-attributes", "attribute-details"],
+            contexts: {
+              request: {
+                organizationSlug,
+                dataset,
+                attributeName: bestMatchAttribute.name,
+              },
+            },
+          });
+        }
+        apiNotes.push("Some additional attribute details are unavailable.");
+      }
+    } else if (hasAttributeDetailsFlag && projectId === undefined) {
+      apiNotes.push(
+        "Pass `projectSlug` to also look up additional details for the best match.",
+      );
+    }
+  }
+
   return recordResult(
     buildFindResult({
       dataset,
       period,
       query,
       matches,
+      bestMatchAttributeDetails,
       totalAttributes: rows.length,
       mayBeIncomplete: !allSearchHintCallsSuccessful && rowsReachesLimit,
+      apiNotes,
     }),
     { keyCapReached: rowsReachesLimit },
   );

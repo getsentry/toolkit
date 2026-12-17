@@ -52,6 +52,12 @@ vi.mock("../../../src/lib/api-client.js", async (importOriginal) => {
 
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as apiClient from "../../../src/lib/api-client.js";
+import { classifySilenced } from "../../../src/lib/error-reporting.js";
+import {
+  ApiError,
+  ResolutionError,
+  ValidationError,
+} from "../../../src/lib/errors.js";
 import type { SentryIssue } from "../../../src/types/sentry.js";
 import { loadCommand } from "../../helpers.js";
 import type { Writer } from "../../../src/types/index.js";
@@ -316,6 +322,101 @@ describe("resolveCommand.func()", () => {
     const output = stdoutWrite.mock.calls.map((c) => String(c[0])).join("");
     const parsed = JSON.parse(output) as unknown[];
     expect(parsed).toHaveLength(1);
+  });
+});
+
+describe("resolveCommand.func() 400s", () => {
+  let resolveIssueSpy: MockInstance<(typeof issueUtils)["resolveIssue"]>;
+  let updateSpy: MockInstance<(typeof apiClient)["updateIssueStatus"]>;
+
+  beforeEach(() => {
+    resolveIssueSpy = vi.spyOn(issueUtils, "resolveIssue");
+    updateSpy = vi.spyOn(apiClient, "updateIssueStatus");
+    resolveIssueSpy.mockResolvedValue({
+      org: "test-org",
+      issue: makeMockIssue({ status: "unresolved" }),
+    });
+  });
+
+  afterEach(() => {
+    resolveIssueSpy.mockRestore();
+    updateSpy.mockRestore();
+  });
+
+  async function resolveWith(
+    detail: string,
+    flags: { in?: string },
+    code?: string,
+  ) {
+    updateSpy.mockRejectedValue(
+      new ApiError("Failed to update issue", 400, detail, undefined, { code }),
+    );
+    const { context } = createMockContext();
+    const func = await loadCommand(resolveCommand);
+    try {
+      await func.call(context, { json: false, ...flags }, "CLI-G5");
+    } catch (error) {
+      return error;
+    }
+    throw new Error("expected issue resolve to fail");
+  }
+
+  test("a release Sentry doesn't know becomes a not-found error", async () => {
+    const error = await resolveWith(
+      '{"statusDetails":{"inRelease":["Unable to find a release with the given version."]}}',
+      { in: "1.2.3" },
+    );
+    expect(error).toBeInstanceOf(ResolutionError);
+    expect((error as Error).message).toContain(
+      "Release '1.2.3' not found in organization 'test-org'",
+    );
+    expect(classifySilenced(error)).toBe("user_input_error");
+  });
+
+  test("--in @next without releases says the project has none", async () => {
+    const error = await resolveWith(
+      `{"statusDetails":{"inNextRelease":["No release data present in the system to form a basis for 'Next Release'"]}}`,
+      { in: "@next" },
+    );
+    expect(error).toBeInstanceOf(ValidationError);
+    expect((error as Error).message).toContain("has no releases");
+    expect(classifySilenced(error)).toBe("user_validation");
+  });
+
+  test("an issue that can't be resolved by hand suggests archiving", async () => {
+    const error = await resolveWith(
+      "Cannot manually resolve one or more issues.",
+      {},
+    );
+    expect(error).toBeInstanceOf(ValidationError);
+    expect((error as Error).message).toContain("issue archive CLI-G5");
+    expect(classifySilenced(error)).toBe("user_validation");
+  });
+
+  test("Sentry's error code wins over the message text", async () => {
+    const error = await resolveWith(
+      '{"statusDetails":{"inNextRelease":["Reworded message"]},"code":"no_releases"}',
+      { in: "@next" },
+      "no_releases",
+    );
+    expect(error).toBeInstanceOf(ValidationError);
+    expect((error as Error).message).toContain("has no releases");
+  });
+
+  test("an unknown error code with no known message stays an ApiError", async () => {
+    const error = await resolveWith(
+      '{"statusDetails":{"inRelease":["Something new."]},"code":"something_new"}',
+      { in: "1.2.3" },
+      "something_new",
+    );
+    expect(error).toBeInstanceOf(ApiError);
+    expect(classifySilenced(error)).toBeNull();
+  });
+
+  test("any other 400 stays a reported ApiError", async () => {
+    const error = await resolveWith('{"status":["Not a valid choice."]}', {});
+    expect(error).toBeInstanceOf(ApiError);
+    expect(classifySilenced(error)).toBeNull();
   });
 });
 

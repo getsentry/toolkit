@@ -30,7 +30,7 @@ import {
 } from "../../lib/arg-parsing.js";
 import { openInBrowser } from "../../lib/browser.js";
 import { buildCommand } from "../../lib/command.js";
-import { ISSUE_TARGET } from "../../lib/completion-target.js";
+import { ISSUE_TARGET, parseText } from "../../lib/completion-target.js";
 import {
   ApiError,
   AuthError,
@@ -44,6 +44,13 @@ import {
   formatEventAttachments,
   loadEventAttachments,
 } from "../../lib/event-attachments.js";
+import {
+  ALL_THREADS,
+  type EventStacks,
+  eventStacksJson,
+  formatEventStacks,
+  selectEventStacks,
+} from "../../lib/event-threads.js";
 import { formatEventDetails } from "../../lib/formatters/index.js";
 import { filterFieldsIfSet } from "../../lib/formatters/json.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
@@ -90,6 +97,8 @@ type ViewFlags = {
   readonly web: boolean;
   readonly spans: number;
   readonly fresh: boolean;
+  /** Thread ID, exact name, or @all; omitted for the default thread */
+  readonly thread?: string;
   readonly fields?: string[];
 };
 
@@ -107,6 +116,10 @@ type SingleEventViewData = Pick<EventViewFields, "trace"> &
     spanTreeLines?: string[] | undefined;
     /** Resolved organization, including cross-org fallback results */
     org?: string;
+    /** The thread stack traces to show besides exceptions */
+    stacks?: EventStacks;
+    /** Project the attachments were listed in, when known (not serialized) */
+    project?: string | undefined;
   };
 
 /**
@@ -134,6 +147,13 @@ export function formatEventView(data: EventViewData): string {
     }
 
     parts.push(formatEventDetails(entry.event, `Event ${entry.event.eventID}`));
+
+    const stacks =
+      entry.stacks &&
+      formatEventStacks(entry.stacks, entry.event.platform ?? undefined);
+    if (stacks) {
+      parts.push(stacks);
+    }
 
     if (entry.spanTreeLines && entry.spanTreeLines.length > 0) {
       parts.push(entry.spanTreeLines.join("\n"));
@@ -166,6 +186,9 @@ export function jsonTransformEventView(data: EventViewData, fields?: string[]) {
     const fieldsOut: EventViewFields = {
       trace: entry.trace,
       attachments: entry.attachments ?? [],
+      ...eventStacksJson(
+        entry.stacks ?? selectEventStacks(entry.event, undefined),
+      ),
     };
     return filterFieldsIfSet({ ...entry.event, ...fieldsOut }, fields);
   };
@@ -207,7 +230,12 @@ function viewOutputHint(
   return joinHintParts([
     extra,
     replayHint(org, data.event),
-    attachmentDownloadHint(data.attachments ?? []),
+    data.project
+      ? attachmentDownloadHint(
+          { org, project: data.project, eventId: data.event.eventID },
+          data.attachments ?? [],
+        )
+      : undefined,
   ]);
 }
 
@@ -829,7 +857,20 @@ async function buildSingleEventViewData(
     spanTreeLines: spanTreeResult?.lines,
     attachments,
     org,
+    project: projectSlug,
   };
+}
+
+/**
+ * Add the thread stack traces to an event's view data.
+ *
+ * @param thread - The --thread value; undefined for the default thread
+ */
+function withEventStacks(
+  data: SingleEventViewData,
+  thread: string | undefined,
+): SingleEventViewData {
+  return { ...data, stacks: selectEventStacks(data.event, thread) };
 }
 
 /**
@@ -1358,8 +1399,12 @@ export const viewCommand = buildCommand({
       "An issue short ID without an event ID shows its latest event.\n\n" +
       "Multiple event IDs can be passed as separate arguments or newline-separated\n" +
       "within a single argument (handy when piping from other commands).\n\n" +
+      "Besides exceptions, the output shows Sentry's default thread: the crashed\n" +
+      "thread, else the first with a stack trace. --thread shows another thread by ID\n" +
+      "or exact name, such as one that did not crash, or every thread with --thread @all.\n" +
+      "A --thread that matches no thread or several is an error that lists the threads.\n\n" +
       "Attachment metadata (id, name, size, mimetype, download URL) is included when available.\n" +
-      "Download the bytes with `sentry api` and the attachment's download URL.",
+      "Download one with 'sentry event attachment download'.",
     examples: [
       {
         description: "View an event",
@@ -1387,13 +1432,20 @@ export const viewCommand = buildCommand({
         run: "event view @most_frequent",
       },
       {
+        description: "Show another thread's stack trace, by ID or exact name",
+        run: "event view abc123def456abc123def456abc12345 --thread main",
+      },
+      {
+        description: "Show every thread's stack trace",
+        run: `event view abc123def456abc123def456abc12345 --thread ${ALL_THREADS}`,
+      },
+      {
         description: "Open in the browser",
         run: "event view abc123def456abc123def456abc12345 -w",
       },
       {
-        description:
-          "Download an attachment listed by --json (with sentry api)",
-        run: "api 'https://sentry.io/api/0/projects/my-org/my-project/events/EVENT_ID/attachments/ATTACHMENT_ID/?download=1' > screenshot.png",
+        description: "Download an attachment the event lists",
+        run: "event attachment download my-org/my-project/abc123def456abc123def456abc12345 123456",
       },
       {
         description: "View an event in an explicit project",
@@ -1428,6 +1480,14 @@ export const viewCommand = buildCommand({
         default: false,
       },
       ...spansFlag,
+      thread: {
+        kind: "parsed",
+        parse: parseText,
+        placeholder: "id|name|@all",
+        brief:
+          "Thread to show: thread ID, exact name, or @all (default: the crashed thread)",
+        optional: true,
+      },
       fresh: FRESH_FLAG,
     },
     aliases: { ...FRESH_ALIASES, w: "web" },
@@ -1470,7 +1530,7 @@ export const viewCommand = buildCommand({
         return;
       }
       yield new CommandOutput({
-        events: [issueShortcut.data],
+        events: [withEventStacks(issueShortcut.data, flags.thread)],
         requestedCount: 1,
       });
       return {
@@ -1527,7 +1587,9 @@ export const viewCommand = buildCommand({
     );
 
     yield new CommandOutput({
-      events: viewDataEntries,
+      events: viewDataEntries.map((entry) =>
+        withEventStacks(entry, flags.thread),
+      ),
       requestedCount: allEventIds.length,
     });
     return {

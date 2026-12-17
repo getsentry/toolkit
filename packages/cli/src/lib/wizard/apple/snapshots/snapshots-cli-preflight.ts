@@ -15,6 +15,19 @@ import { sentry } from "../../../app-identity.js";
 import { clack } from "../../utils/clack/prompts.js";
 import { debug } from "../../utils/debug.js";
 import { fastFile } from "../fastlane.js";
+import { MacOSSystemHelpers } from "../macos-system-helper.js";
+
+/**
+ * The simulator the export command names when none could be detected: the
+ * one the Apple Snapshots docs use.
+ */
+const DEFAULT_SIMULATOR_NAME = "iPhone 17 Pro";
+
+type SnapshotSimulator = {
+  name: string;
+  /** False when `name` is the default because no iPhone simulator was found. */
+  detected: boolean;
+};
 
 type SnapshotVerificationGuidance = {
   appId?: string | undefined;
@@ -35,8 +48,23 @@ export function printSnapshotsUploadSetup({
 }): void {
   printSnapshotsUploadGuidance({
     fastlaneGuidance: getSnapshotFastlaneGuidance(projectDir),
+    simulator: resolveSnapshotSimulator(),
     verificationGuidance,
   });
+}
+
+/**
+ * An available iPhone simulator on the newest iOS runtime when the wizard runs
+ * on macOS, or the default.
+ */
+function resolveSnapshotSimulator(): SnapshotSimulator {
+  const name =
+    process.platform === "darwin"
+      ? MacOSSystemHelpers.findAvailableIPhoneSimulatorName()
+      : undefined;
+  return name
+    ? { name, detected: true }
+    : { name: DEFAULT_SIMULATOR_NAME, detected: false };
 }
 
 export function getSnapshotFastlaneGuidance(projectDir: string) {
@@ -72,16 +100,18 @@ export function getSnapshotFastlaneGuidance(projectDir: string) {
 
 function printSnapshotsUploadGuidance({
   fastlaneGuidance,
+  simulator,
   verificationGuidance,
 }: {
   fastlaneGuidance: ReturnType<typeof getSnapshotFastlaneGuidance>;
+  simulator: SnapshotSimulator;
   verificationGuidance: SnapshotVerificationGuidance;
 }): void {
   if (fastlaneGuidance.fastfilePath && fastlaneGuidance.hasUploadLane) {
     clack.log.info(
       [
         "Detected existing Fastlane snapshots upload support.",
-        buildSnapshotExportCommand(verificationGuidance),
+        buildSnapshotExportCommand(verificationGuidance, simulator),
         "Then verify upload with:",
         'bundle exec fastlane ios upload_sentry_snapshots path: "$PWD/snapshot-images"',
       ].join("\n"),
@@ -101,7 +131,7 @@ function printSnapshotsUploadGuidance({
 
   clack.log.info(
     [
-      buildSnapshotExportCommand(verificationGuidance),
+      buildSnapshotExportCommand(verificationGuidance, simulator),
       "",
       "After SnapshotPreviews exports images, verify local upload with:",
       // `sentry` reads the org and project from SENTRY_ORG and SENTRY_PROJECT,
@@ -117,13 +147,19 @@ function printSnapshotsUploadGuidance({
   );
 }
 
+/**
+ * The heading and the `xcodebuild test` command that exports the snapshots,
+ * and a hint to replace the simulator when it is the default. The command has
+ * no pipe, so its exit code is xcodebuild's and a failing test fails it.
+ */
 function buildSnapshotExportCommand(
   guidance: SnapshotVerificationGuidance,
+  simulator: SnapshotSimulator,
 ): string {
-  return [
+  const lines = [
     `From ${quoteShell(guidance.projectDir)}, export snapshots with:`,
     'TEST_RUNNER_SNAPSHOTS_EXPORT_DIR="$PWD/snapshot-images" \\',
-    "xcodebuild test \\",
+    "xcodebuild test -quiet \\",
     `  -project ${quoteShell(
       path.relative(guidance.projectDir, guidance.projectPath) ||
         guidance.projectPath,
@@ -131,13 +167,21 @@ function buildSnapshotExportCommand(
     `  -scheme ${
       guidance.schemeName ? quoteShell(guidance.schemeName) : "<scheme>"
     } \\`,
-    "  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \\",
+    `  -destination ${quoteShell(
+      `platform=iOS Simulator,name=${simulator.name}`,
+    )} \\`,
     `  -only-testing:${quoteShell(
       `${guidance.hostedTestTargetName}/${guidance.snapshotTestClassName}`,
     )} \\`,
-    "  CODE_SIGNING_ALLOWED=NO \\",
-    "  | xcpretty",
-  ].join("\n");
+    "  CODE_SIGNING_ALLOWED=NO",
+  ];
+  if (!simulator.detected) {
+    lines.push(
+      "",
+      `No available iPhone simulator was detected, so the command uses ${simulator.name}. Replace it with a simulator name from \`xcrun simctl list devices available\`.`,
+    );
+  }
+  return lines.join("\n");
 }
 
 function quoteShell(value: string): string {

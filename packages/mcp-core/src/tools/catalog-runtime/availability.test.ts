@@ -138,6 +138,39 @@ describe("catalog availability", () => {
     expect(getSearchableToolNames(context)).not.toContain("create_project");
   });
 
+  it("lists the inbox tools only in experimental, org-wide sessions", () => {
+    const toolNames = (
+      constraints: Partial<ServerContext["constraints"]>,
+      experimentalMode: boolean,
+    ) =>
+      getSearchableTools({
+        tools: catalogTools,
+        context: getServerContext({
+          grantedSkills: new Set<Skill>(["triage"]),
+          constraints,
+        }),
+        experimentalMode,
+        useDefaultSurfacePolicy: true,
+      }).map(({ tool }) => tool.name);
+    const inboxTools = ["find_inbox_items"];
+
+    expect(toolNames({ organizationSlug: "my-org" }, true)).toEqual(
+      expect.arrayContaining(inboxTools),
+    );
+    for (const name of inboxTools) {
+      expect(toolNames({ organizationSlug: "my-org" }, false)).not.toContain(
+        name,
+      );
+      // The inbox spans every project, so a project scope cannot hold it.
+      expect(
+        toolNames(
+          { organizationSlug: "my-org", projectSlug: "my-project" },
+          true,
+        ),
+      ).not.toContain(name);
+    }
+  });
+
   it("injects organization constraints for project creation", () => {
     const context = getProjectManagementContext({
       organizationSlug: "my-org",

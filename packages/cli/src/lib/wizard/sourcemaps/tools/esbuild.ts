@@ -56,7 +56,8 @@ export const configureEsbuildPlugin: SourceMapUploadToolConfigurationFunction =
     clack.rawOutput(getEsbuildCodeSnippet(options, importPath));
 
     await abortIfCancelled(
-      clack.select({
+      clack.atTerminal.select({
+        followUp: "Add the code above to your esbuild config.",
         message: "Did you copy the snippet above?",
         options: [{ label: "Yes, continue!", value: true }],
         initialValue: true,

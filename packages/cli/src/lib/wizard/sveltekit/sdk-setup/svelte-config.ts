@@ -1,11 +1,11 @@
 /**
- * Reads `svelte.config.js` and turns on SvelteKit's native tracing and
- * instrumentation in it.
+ * Reads `svelte.config.js` (or `svelte.config.ts`) and turns on SvelteKit's
+ * native tracing and instrumentation in it.
  */
 
 import { formatError } from "../../../errors.js";
 import { reportCliError } from "../../../error-reporting.js";
-import { existsSync, promises } from "node:fs";
+import { promises } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import chalk from "chalk";
@@ -19,8 +19,18 @@ import {
 } from "../../utils/clack/index.js";
 import { generateCode, parseModule, type ProxifiedModule } from "magicast";
 import { debug } from "../../utils/debug.js";
+import { findFile } from "../../../fs-utils.js";
+import { Sentry } from "../../telemetry.js";
 
 const SVELTE_CONFIG_FILE = "svelte.config.js";
+
+/**
+ * The project's Svelte config file. SvelteKit 2 reads `svelte.config.js`, or
+ * `svelte.config.ts` from 2.23 on.
+ */
+function findSvelteConfig(): Promise<string | undefined> {
+  return findFile(path.join(process.cwd(), "svelte.config"), [".js", ".ts"]);
+}
 
 const b = recast.types.builders;
 
@@ -51,10 +61,10 @@ export type PartialBackwardsForwardsCompatibleSvelteConfig = {
 };
 
 export async function loadSvelteConfig(): Promise<PartialBackwardsForwardsCompatibleSvelteConfig> {
-  const configFilePath = path.join(process.cwd(), SVELTE_CONFIG_FILE);
+  const configFilePath = await findSvelteConfig();
 
   try {
-    if (!existsSync(configFilePath)) {
+    if (!configFilePath) {
       return {};
     }
 
@@ -65,7 +75,9 @@ export async function loadSvelteConfig(): Promise<PartialBackwardsForwardsCompat
 
     return svelteConfigModule.default ?? {};
   } catch (e: unknown) {
-    clack.log.error(`Couldn't load ${chalk.cyan(SVELTE_CONFIG_FILE)}.
+    clack.log.error(`Couldn't load ${chalk.cyan(
+      path.basename(configFilePath ?? SVELTE_CONFIG_FILE),
+    )}.
 Are you running this wizard from the root of your SvelteKit project?`);
     clack.log.info(chalk.dim(formatError(e)));
 
@@ -97,10 +109,30 @@ export function adapterSupportsInstrumentation(
   }
 }
 
+/**
+ * Turns on SvelteKit's server instrumentation, and server tracing when
+ * `enableTracing` is set, in the project's Svelte config.
+ *
+ * @param kitMajor - Major version of `@sveltejs/kit`. SvelteKit 3 has no
+ *   Svelte config file and loads `instrumentation.server` on its own; tracing
+ *   moved to the `sveltekit()` Vite plugin.
+ */
 export async function enableTracingAndInstrumentation(
   originalSvelteConfig: PartialBackwardsForwardsCompatibleSvelteConfig,
   enableTracing: boolean,
+  kitMajor?: number,
 ) {
+  if (kitMajor !== undefined && kitMajor >= 3) {
+    Sentry.setTag("svelte-config", "kit-3");
+    clack.log.info(
+      `SvelteKit 3 loads ${chalk.cyan("src/instrumentation.server")} on its own.`,
+    );
+    if (enableTracing) {
+      await showViteTracingSnippet();
+    }
+    return;
+  }
+
   const experimental = originalSvelteConfig.kit?.experimental;
   const hasTracingEnabled = experimental?.tracing?.server === true;
   const hasInstrumentationEnabled =
@@ -114,8 +146,21 @@ export async function enableTracingAndInstrumentation(
   // Never turn off server tracing that the project already enabled.
   const tracingServer = enableTracing || hasTracingEnabled;
 
+  const configPath = await findSvelteConfig();
+  // A project can have no Svelte config file, such as one that passes its
+  // config to the `sveltekit()` Vite plugin. That's not a wizard failure.
+  if (!configPath) {
+    Sentry.setTag("svelte-config", "missing");
+    clack.log.warning(
+      `Couldn't find ${chalk.cyan(SVELTE_CONFIG_FILE)}, so tracing and instrumentation weren't turned on automatically.
+Sentry won't start on the server until ${chalk.cyan("instrumentation.server")} is turned on.`,
+    );
+    await showMissingConfigSnippet(tracingServer);
+    return;
+  }
+  const configFile = path.basename(configPath);
+
   try {
-    const configPath = path.join(process.cwd(), SVELTE_CONFIG_FILE);
     const svelteConfigContent = await promises.readFile(configPath, "utf-8");
 
     const { error, result } = _enableTracingAndInstrumentationInConfig(
@@ -129,7 +174,7 @@ export async function enableTracingAndInstrumentation(
       );
       debug(error);
       reportCliError(error);
-      await showFallbackConfigSnippet(tracingServer);
+      await showFallbackConfigSnippet(tracingServer, configFile);
       return;
     }
 
@@ -138,14 +183,12 @@ export async function enableTracingAndInstrumentation(
     }
 
     clack.log.success(
-      `Enabled tracing and instrumentation in ${chalk.cyan(
-        SVELTE_CONFIG_FILE,
-      )}`,
+      `Enabled tracing and instrumentation in ${chalk.cyan(configFile)}`,
     );
   } catch (e) {
     clack.log.error(
       `Failed to enable tracing and instrumentation in ${chalk.cyan(
-        SVELTE_CONFIG_FILE,
+        configFile,
       )}.`,
     );
     debug(e);
@@ -153,8 +196,13 @@ export async function enableTracingAndInstrumentation(
       new Error(
         `Failed to enable tracing and instrumentation in ${SVELTE_CONFIG_FILE}`,
       ),
+      {
+        tags: {
+          "error-code": String((e as NodeJS.ErrnoException).code ?? "unknown"),
+        },
+      },
     );
-    await showFallbackConfigSnippet(tracingServer);
+    await showFallbackConfigSnippet(tracingServer, configFile);
     return;
   }
 }
@@ -403,6 +451,7 @@ function _isValidConfigObject(
 
 async function showFallbackConfigSnippet(
   tracingServer: boolean,
+  configFile: string,
 ): Promise<void> {
   const codeSnippet = makeCodeSnippet(true, (unchanged, plus) =>
     unchanged(`const config = {
@@ -424,7 +473,57 @@ kit: {
   );
 
   await showCopyPasteInstructions({
-    filename: "svelte.config.js",
+    filename: configFile,
+    codeSnippet,
+  });
+}
+
+/**
+ * For a SvelteKit 2 project with no Svelte config file. SvelteKit 2.62+ takes
+ * the `kit` options in the `sveltekit()` Vite plugin.
+ */
+async function showMissingConfigSnippet(tracingServer: boolean): Promise<void> {
+  const codeSnippet = makeCodeSnippet(true, (unchanged, plus) =>
+    unchanged(`sveltekit({
+  kit: {
+    ${plus(`experimental: {
+      instrumentation: {
+        server: true,
+      },
+      tracing: {
+        server: ${tracingServer},
+      },
+    },`)}
+  },
+}),
+`),
+  );
+
+  await showCopyPasteInstructions({
+    instructions: `Add these ${chalk.cyan("kit")} options to the ${chalk.cyan(
+      "sveltekit()",
+    )} plugin in ${chalk.cyan("vite.config")} (SvelteKit 2.62+), or create a ${chalk.cyan(
+      SVELTE_CONFIG_FILE,
+    )} with them:`,
+    codeSnippet,
+  });
+}
+
+/** SvelteKit 3 turns on server tracing in the `sveltekit()` Vite plugin. */
+async function showViteTracingSnippet(): Promise<void> {
+  const codeSnippet = makeCodeSnippet(true, (unchanged, plus) =>
+    unchanged(`sveltekit({
+  ${plus(`tracing: {
+    server: true,
+  },`)}
+}),
+`),
+  );
+
+  await showCopyPasteInstructions({
+    instructions: `To turn on SvelteKit's server tracing, add this to the ${chalk.cyan(
+      "sveltekit()",
+    )} plugin in ${chalk.cyan("vite.config")}:`,
     codeSnippet,
   });
 }

@@ -11,6 +11,7 @@ import {
 import { UserInputError } from "../../errors";
 import { apiServiceFromContext } from "../../internal/tool-helpers/api";
 import { defineTool } from "../../internal/tool-helpers/define";
+import { getOrganizationFeatures } from "../../internal/tool-helpers/organization-features";
 import { structuredResult } from "../../internal/tool-helpers/results";
 import {
   buildSuggestedToolAction,
@@ -128,29 +129,6 @@ function findRepositoryMatch(
 
 function getRepositoryProvider(repository: RepositoryMatch): string | null {
   return repository.provider.id.replace(/^integrations:/, "") || null;
-}
-
-async function getOrganizationFeatures({
-  apiService,
-  organizationSlug,
-}: {
-  apiService: SentryApiService;
-  organizationSlug: string;
-}): Promise<string[] | null> {
-  try {
-    // Sentry omits `features` unless explicitly requested.
-    const organization = await apiService.getOrganization(organizationSlug, {
-      includeFeatureFlags: true,
-      detailed: false,
-    });
-    return organization.features ?? null;
-  } catch (err) {
-    logWarn(err, {
-      loggerScope: ["runtime", "project-management"],
-      extra: { action: "get_organization_features" },
-    });
-    return null;
-  }
 }
 
 async function getOrCreateClientKey({
@@ -303,7 +281,11 @@ export default defineTool({
       }),
       // Only needed to filter setup signals, so skip it without a platform.
       platform
-        ? getOrganizationFeatures({ apiService, organizationSlug })
+        ? getOrganizationFeatures({
+            apiService,
+            organizationSlug,
+            loggerScope: ["runtime", "project-management"],
+          })
         : null,
     ]);
     const dsn = clientKey?.dsn.public ?? null;

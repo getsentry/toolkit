@@ -51,6 +51,14 @@ number of passes. It stops with a nonzero exit status when a request is rejected
 or times out. The command does not clear existing capture history. Raise the
 receiver's envelope retention limit when replaying a large corpus.
 
+## Error reporting
+
+Deployed builds report the viewer's own errors to the `cli-local-website`
+Sentry project. Only errors are sent: no tracing or replay, and no captured
+telemetry, network calls, console output, or receiver URLs. `vite dev` and
+tests report nothing. Vercel builds upload source maps when `SENTRY_AUTH_TOKEN`
+is set.
+
 ## Investigation views
 
 - Errors include exception causes, captured source lines and local variables,

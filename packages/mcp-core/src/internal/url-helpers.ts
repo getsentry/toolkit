@@ -23,6 +23,7 @@ export type SentryResourceType =
   | "snapshot"
   | "dashboard"
   | "metric_alert"
+  | "alert"
   | "unknown";
 
 /**
@@ -68,7 +69,7 @@ export interface ParsedSentryUrl {
   selectedSnapshot?: string | undefined;
   /** Dashboard numeric ID (for dashboard URLs) */
   dashboardId?: string;
-  /** Legacy metric alert rule ID (for metric alert rule URLs) */
+  /** Legacy metric alert rule ID, or Alert (workflow) ID for alert URLs */
   alertRuleId?: string;
 }
 
@@ -86,6 +87,7 @@ export interface ParsedSentryUrl {
  * - Monitor: `/crons/{monitorSlug}/` or `/monitors/{monitorSlug}/`
  * - Release: `/releases/{version}/`
  * - Metric alert: `/alerts/rules/details/{alertRuleId}/`
+ * - Alert (workflow): `/monitors/alerts/{alertRuleId}/`
  * - Dashboard: `/dashboard/{dashboardId}/`
  *
  * Organization slug is extracted from:
@@ -307,9 +309,22 @@ function identifyResource(
     }
   }
 
+  // Alert (workflow) URL: /monitors/alerts/{workflowId}/. Sentry's Slack and
+  // email alert notifications link here, so it must not read as a monitor.
+  const monitorsIndex = pathParts.indexOf("monitors");
+  if (monitorsIndex !== -1 && pathParts[monitorsIndex + 1] === "alerts") {
+    const alertRuleId = pathParts[monitorsIndex + 2];
+    if (alertRuleId && /^\d+$/.test(alertRuleId)) {
+      return {
+        type: "alert",
+        organizationSlug,
+        alertRuleId,
+      };
+    }
+  }
+
   // Monitor/Cron URL: /crons/{monitorSlug}/ or /monitors/{monitorSlug}/
   const cronsIndex = pathParts.indexOf("crons");
-  const monitorsIndex = pathParts.indexOf("monitors");
   const monitorPathIndex = cronsIndex !== -1 ? cronsIndex : monitorsIndex;
   if (monitorPathIndex !== -1) {
     // Could be /crons/{slug}/ or /crons/{projectId}/{slug}/
@@ -389,7 +404,8 @@ function identifyResource(
 
   // Issue URL: /issues/{issueId} or with /events/{eventId}
   const issuesIndex = pathParts.indexOf("issues");
-  if (issuesIndex !== -1) {
+  // /issues/alerts/rules/details/{id}/ is a metric alert URL, handled below.
+  if (issuesIndex !== -1 && pathParts[issuesIndex + 1] !== "alerts") {
     const issueId = pathParts[issuesIndex + 1];
     if (issueId) {
       // Check for event URL: /issues/{issueId}/events/{eventId}

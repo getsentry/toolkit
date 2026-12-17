@@ -4,7 +4,15 @@
  * Functions for listing and finding Sentry repositories in an organization.
  */
 
-import { listOrganizationRepos } from "@sentry/api";
+import { linkProjectRepository, listOrganizationRepos } from "@sentry/api";
+import {
+  array,
+  type InferOutput,
+  looseObject,
+  optional,
+  safeParse,
+  string,
+} from "valibot";
 
 import type { SentryRepository } from "../../types/index.js";
 import { getCachedRepos, setCachedRepos } from "../db/repo-cache.js";
@@ -54,7 +62,8 @@ export async function listRepositories(
  *
  * @param orgSlug - Organization slug
  * @param options - Pagination options, plus `query` to keep only repositories
- *   whose name contains it (case-insensitive, matched by the server)
+ *   whose name contains it (case-insensitive, matched by the server) and
+ *   `expand` for optional fields, such as `projects`
  * @returns Single page of repositories with cursor metadata
  * @throws {ApiError} When the response is not an array of repositories
  */
@@ -64,6 +73,8 @@ export async function listRepositoriesPaginated(
     cursor?: string | undefined;
     perPage?: number | undefined;
     query?: string | undefined;
+    expand?: string[] | undefined;
+    signal?: AbortSignal | undefined;
   } = {},
 ): Promise<PaginatedResponse<SentryRepository[]>> {
   const config = getOrgSdkConfig();
@@ -75,7 +86,9 @@ export async function listRepositoriesPaginated(
       cursor: options.cursor,
       per_page: options.perPage ?? 25,
       query: options.query,
+      expand: options.expand,
     }),
+    ...(options.signal && { signal: options.signal }),
   });
 
   const paginated = unwrapPaginatedResult<SentryRepository[]>(
@@ -175,12 +188,16 @@ const SLUG_SEPARATOR_RE = /[-_.]+/g;
  * exact name or the URL path, so a loose query cannot pick the wrong
  * repository.
  *
+ * @param expand - Optional repository fields to expand, such as `projects`
+ * @param signal - Aborts the search
  * @returns The match, whether any search returned repositories, and the
  *   repositories that were returned (for "did you mean" hints)
  */
 export async function findSentryRepository(
   orgSlug: string,
   localRepo: string,
+  expand?: string[],
+  signal?: AbortSignal,
 ): Promise<{
   match?: SentryRepository;
   foundAnyRepos: boolean;
@@ -200,6 +217,8 @@ export async function findSentryRepository(
         cursor,
         perPage: API_MAX_PER_PAGE,
         query,
+        expand,
+        signal,
       });
       if (result.data.length > 0) {
         foundAnyRepos = true;
@@ -217,4 +236,138 @@ export async function findSentryRepository(
   }
 
   return { foundAnyRepos, candidates };
+}
+
+/** A project linked to a repository, as `expand=projects` returns it. */
+const LinkedProjectSchema = looseObject({
+  id: string(),
+  slug: string(),
+  source: string(),
+  /** Source roots of the project's code mappings, such as `packages/web/` */
+  sourceRoots: optional(array(string())),
+});
+
+/** A project linked to a repository, strongest link first. */
+export type LinkedProject = InferOutput<typeof LinkedProjectSchema>;
+
+/**
+ * Find the projects that an organization links to the local repository.
+ *
+ * Sentry links projects to repositories during SCM-first project creation,
+ * when it derives code mappings, and in project settings. The server lists
+ * them strongest link first. A server too old to expand `projects` returns
+ * none, so callers fall back to their next detection step.
+ *
+ * @param orgSlug - Organization to search
+ * @param localRepo - Repository path from the git remote (`owner/repo`)
+ * @returns The linked projects, or an empty list when the repository is
+ *   not in Sentry or has no linked project
+ */
+export async function findRepositoryProjects(
+  orgSlug: string,
+  localRepo: string,
+): Promise<LinkedProject[]> {
+  const { match } = await findSentryRepository(orgSlug, localRepo, [
+    "projects",
+  ]);
+  const parsed = safeParse(array(LinkedProjectSchema), match?.["projects"]);
+  return parsed.success ? parsed.output : [];
+}
+
+/**
+ * Link a project to a repository as one the Sentry CLI found. An existing
+ * link keeps its source when that source is stronger than `cli`.
+ *
+ * @param orgSlug - Organization slug or ID
+ * @param project - Project slug or ID
+ * @param repositoryId - Sentry repository ID
+ * @param signal - Aborts the request
+ * @throws {ApiError} When the request fails, such as without `project:write`
+ */
+export async function linkProjectToRepository(
+  orgSlug: string,
+  project: string,
+  repositoryId: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  const result = await linkProjectRepository({
+    ...getOrgSdkConfig(),
+    path: { organization_id_or_slug: orgSlug, project_id_or_slug: project },
+    body: { repositoryId: Number(repositoryId), source: "cli" },
+    ...(signal && { signal }),
+  });
+  unwrapResult(result, "Failed to link the repository to the project");
+}
+
+/**
+ * How strong each kind of link is, from Sentry's `SOURCE_PRIORITY`. The
+ * server sorts the projects of one organization by it; this sorts the
+ * projects of several organizations together.
+ */
+const LINK_PRIORITY: Record<string, number> = {
+  manual: 500,
+  scm_onboarding: 500,
+  seer_preference: 500,
+  cli: 300,
+  auto_event: 200,
+  auto_name_match: 100,
+};
+
+/**
+ * Sort linked projects strongest link first. Projects with equally strong
+ * links keep their order.
+ *
+ * @param projects - Linked projects, such as those of several organizations
+ * @returns A sorted copy
+ */
+export function sortByLinkStrength<T extends { source: string }>(
+  projects: T[],
+): T[] {
+  const priority = (p: T) => LINK_PRIORITY[p.source] ?? 0;
+  return projects.toSorted((a, b) => priority(b) - priority(a));
+}
+
+/** Leading `./` and `/` of a source root, which do not change the path. */
+const LEADING_ROOT_RE = /^(?:\.\/|\/)+/;
+
+/**
+ * Length of the deepest source root that contains `prefix`, or -1 when none
+ * does. A root contains the directory when the directory is the root or
+ * inside it, and `""` is the repository root.
+ */
+function deepestRootLength(sourceRoots: string[], prefix: string): number {
+  let deepest = -1;
+  for (const sourceRoot of sourceRoots) {
+    const root = sourceRoot.replace(LEADING_ROOT_RE, "");
+    const dir = root === "" || root.endsWith("/") ? root : `${root}/`;
+    if (prefix.startsWith(dir) && dir.length > deepest) {
+      deepest = dir.length;
+    }
+  }
+  return deepest;
+}
+
+/**
+ * Keep the linked projects that own a directory of a monorepo.
+ *
+ * Code mappings name the part of the repository each project's code lives
+ * in. The projects whose source roots contain the directory most closely
+ * win. When no project has a source root that contains it, all projects
+ * stay, in their order.
+ *
+ * @param projects - Linked projects, strongest link first
+ * @param prefix - Directory inside the work tree, such as `packages/web/`
+ *   (`""` is the root)
+ * @returns The projects that own the directory, in their order
+ */
+export function pickProjectsForPath<
+  T extends { sourceRoots?: string[] | undefined },
+>(projects: T[], prefix: string): T[] {
+  const depths = projects.map((p) =>
+    deepestRootLength(p.sourceRoots ?? [], prefix),
+  );
+  const deepest = Math.max(-1, ...depths);
+  return deepest < 0
+    ? projects
+    : projects.filter((_, i) => depths[i] === deepest);
 }

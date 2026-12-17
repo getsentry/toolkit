@@ -57,12 +57,19 @@ describe("getCommandSuggestion", () => {
     });
   });
 
-  test.each(["update", "set-status", "assign", "comment"])(
+  test.each(["update", "set-status"])(
     "keeps the API suggestion for issue %s without an exact native equivalent",
     (command) => {
       expect(getCommandSuggestion("issue", command)?.command).toMatch(
         /^sentry api /,
       );
+    },
+  );
+
+  test.each(["assign", "comment"])(
+    "returns undefined for 'issue/%s' (now a real command)",
+    (command) => {
+      expect(getCommandSuggestion("issue", command)).toBeUndefined();
     },
   );
 

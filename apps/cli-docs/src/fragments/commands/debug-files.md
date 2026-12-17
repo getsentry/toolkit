@@ -52,6 +52,13 @@
   `--symbol-maps` flag) is intentionally unsupported — it only applies to Apple
   Bitcode, which Apple has deprecated and the App Store no longer accepts. Use
   the legacy Rust `sentry-cli` if you still need it.
+- `upload`, `proguard upload`, and `dart-symbol-map upload` take the target as
+  an optional first argument: `<org>/<project>`, or `<project>` to search for
+  it (in `SENTRY_ORG`'s org when that is set). A first argument that is an
+  existing file or directory is always a path, and one that is neither a path
+  nor a project fails. Without a target, the org and project come from
+  `SENTRY_ORG`/`SENTRY_PROJECT`, `.sentryclirc`, defaults, or a DSN.
+  `--no-upload` reads the target without looking it up.
 - `upload` shows its progress while it runs. On a terminal, the chunk upload
   draws an in-place byte bar and `--wait` an in-place count of processed files,
   and a line on stderr records each finished step. Elsewhere, such as in CI,
@@ -59,6 +66,12 @@
   `--json` turns progress off, and `SENTRY_LOG_LEVEL=warn` hides the lines.
 - Managed .NET PE assemblies that embed a Portable PDB have it extracted and
   uploaded automatically as a separate `<name>.pdb` debug file (no flag needed).
+- A WebAssembly module's source map, `<name>.wasm.map` next to the module
+  (where Emscripten's `-gsource-map` and dart2wasm write it), is uploaded
+  automatically as a separate debug file with the module's debug id, so Sentry
+  can symbolicate WASM frames without DWARF. The module needs a build id; add
+  one with `sentry debug-files wasm split`. Maps of modules inside a `.zip` are
+  not picked up.
 - `--il2cpp-mapping` computes Unity IL2CPP C++→C# line mappings from each file's
   referenced generated C++ sources and uploads them as separate `il2cpp` debug
   files. Combine with `--include-sources` to also bundle the referenced C#
