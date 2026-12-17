@@ -27,6 +27,11 @@ import { logger } from "../logger.js";
 import { PLATFORM_SNAPSHOT } from "../platform-snapshot.js";
 import { walkFiles } from "../scan/walker.js";
 import { isManifest, type ParsedManifest, parseManifest } from "./manifests.js";
+import {
+  analyzeWorkspaces,
+  isWorkspaceFile,
+  type WorkspaceGraph,
+} from "./workspace.js";
 import model from "./model.json" with { type: "json" };
 import rules from "./rules.json" with { type: "json" };
 import {
@@ -68,10 +73,7 @@ export type FrameworkDef = {
   readonly fallback?: boolean;
 };
 
-/**
- * Kinds of evidence a rule match gives; each is a scorer feature, next to
- * `superseded`, `fallback`, `library`, `workspaceRoot`, and `platform:<id>`.
- */
+/** Kinds of evidence a rule match gives; see {@link candidateFeatures}. */
 type SignalKind =
   | "dependency"
   | "devDependency"
@@ -82,6 +84,8 @@ type SignalKind =
 /** One piece of evidence for a candidate. */
 type Signal = {
   readonly kind: SignalKind;
+  /** The rule that matched, such as `pkg=next` or `file=next.config.js` */
+  readonly rule: string;
   /** What matched, for people: `next in apps/web/package.json` */
   readonly detail: string;
 };
@@ -193,7 +197,114 @@ type TreeIndex = {
   readonly dirs: readonly string[];
   readonly contents: ReadonlyMap<string, string>;
   readonly manifests: readonly ParsedManifest[];
+  readonly workspace: WorkspaceGraph;
+  /** Directory features from the files in each directory: `deployFile`, `entrypoint`, `gemspec` */
+  readonly dirFeatures: ReadonlyMap<string, ReadonlySet<string>>;
 };
+
+/** Files that deploy the directory they're in, as a service or site. */
+const DEPLOY_FILES = new Set([
+  "docker-compose.yml",
+  "docker-compose.yaml",
+  "compose.yml",
+  "compose.yaml",
+  "vercel.json",
+  "netlify.toml",
+  "fly.toml",
+  "Procfile",
+  "app.yaml",
+  "app.yml",
+  "serverless.yml",
+  "serverless.yaml",
+  "render.yaml",
+  "railway.json",
+  "railway.toml",
+  "wrangler.toml",
+  "wrangler.json",
+  "wrangler.jsonc",
+  "Chart.yaml",
+  "nixpacks.toml",
+  "firebase.json",
+  "amplify.yml",
+  "apprunner.yaml",
+  "Dockerrun.aws.json",
+  ".platform.app.yaml",
+]);
+
+/** Folders of deployment configuration, for the directory above them. */
+const DEPLOY_DIRS = new Set(["k8s", "kubernetes", "helm", "charts", "deploy"]);
+
+/** Files that start a program, relative to its directory. */
+const ENTRY_FILES = [
+  "main.go",
+  "manage.py",
+  "wsgi.py",
+  "asgi.py",
+  "app.py",
+  "Program.cs",
+  "config.ru",
+  "artisan",
+  "public/index.php",
+  "index.html",
+  "server.js",
+  "server.ts",
+  "src/main.ts",
+  "src/main.tsx",
+  "src/main.js",
+  "src/main.jsx",
+  "src/server.ts",
+  "src/server.js",
+  "src/main/AndroidManifest.xml",
+];
+
+/** Folders of program entry points (Go's `cmd/`), for the directory above them. */
+const ENTRY_DIRS = new Set(["cmd"]);
+
+function isDockerfile(name: string): boolean {
+  return (
+    name === "Dockerfile" ||
+    name.startsWith("Dockerfile.") ||
+    name.toLowerCase().endsWith(".dockerfile")
+  );
+}
+
+/** Deploy files, entry points, and gemspecs found in each directory. */
+function directoryFeatures(
+  files: readonly string[],
+  dirs: readonly string[],
+): Map<string, Set<string>> {
+  const result = new Map<string, Set<string>>();
+  const add = (dir: string, feature: string) => {
+    const set = result.get(dir) ?? new Set<string>();
+    set.add(feature);
+    result.set(dir, set);
+  };
+  for (const file of files) {
+    const name = baseName(file);
+    if (DEPLOY_FILES.has(name) || isDockerfile(name)) {
+      add(parentDir(file), "deployFile");
+    }
+    if (name.endsWith(".gemspec")) {
+      add(parentDir(file), "gemspec");
+    }
+    for (const entry of ENTRY_FILES) {
+      const scope = scopeForRulePath(file, entry);
+      if (scope !== undefined) {
+        add(scope, "entrypoint");
+      }
+    }
+  }
+  for (const dir of dirs) {
+    const name = baseName(dir);
+    if (DEPLOY_DIRS.has(name)) {
+      add(parentDir(dir), "deployFile");
+    }
+    if (ENTRY_DIRS.has(name)) {
+      add(parentDir(dir), "entrypoint");
+    }
+  }
+  return result;
+}
 
 /** Files that content rules need. */
 function contentRuleTargets(
@@ -241,6 +352,7 @@ async function buildIndex(
   }
   const toRead = new Set([
     ...files.filter(isManifest),
+    ...files.filter(isWorkspaceFile),
     ...contentRuleTargets(files, frameworks),
   ]);
   const contents = await source.read([...toRead]);
@@ -251,7 +363,29 @@ async function buildIndex(
       manifests.push(manifest);
     }
   }
-  return { files, dirs: [...dirs], contents, manifests };
+  const dirList = [...dirs];
+  return {
+    files,
+    dirs: dirList,
+    contents,
+    manifests,
+    workspace: analyzeWorkspaces({ files, dirs: dirList, contents, manifests }),
+    dirFeatures: directoryFeatures(files, dirList),
+  };
+}
+
+/** Identity of a rule, for evidence features (`sig:<platform>:<rule>`). */
+function ruleId(rule: DetectorRule): string {
+  if (rule.match_package !== undefined) {
+    return `pkg=${rule.match_package}`;
+  }
+  if (rule.match_dir !== undefined) {
+    return `dir=${rule.match_dir}`;
+  }
+  const target = rule.path ?? `*${rule.match_ext ?? ""}`;
+  return rule.match_content === undefined
+    ? `file=${target}`
+    : `content=${target}`;
 }
 
 /** Directories where one rule matches, with the evidence found in each. */
@@ -261,9 +395,10 @@ function matchRule(
   index: TreeIndex,
 ): Map<string, Signal[]> {
   const found = new Map<string, Signal[]>();
-  const add = (scope: string, signal: Signal) => {
+  const id = ruleId(rule);
+  const add = (scope: string, signal: Omit<Signal, "rule">) => {
     const list = found.get(scope) ?? [];
-    list.push(signal);
+    list.push({ ...signal, rule: id });
     found.set(scope, list);
   };
 
@@ -392,37 +527,33 @@ function isSuperseded(
 }
 
 /**
- * Scorer features of a candidate: its signal kinds, whether it's superseded
- * or a fallback, whether its directory is a published package or a
- * workspace root (both rarely the app itself), and its platform.
+ * Scorer features of a candidate. Calibration picks which families the
+ * model uses; a feature the model has no weight for counts as 0.
+ *
+ * - Evidence: its signal kinds (`dependency`, `configFile`, ...), each kind
+ *   per platform (`configFile@javascript-nextjs`), each matched rule
+ *   (`sig:javascript-nextjs:file=next.config.js`), `superseded`,
+ *   `fallback`, and `platform:<id>`.
+ * - App or library, from the candidate's directory: manifest traits
+ *   (`pkg:private`, `pkg:startScript`, ...), `workspaceRoot`,
+ *   `workspaceMember`, `dependedOn`, `deployFile`, `entrypoint`, `gemspec`.
  */
 function candidateFeatures(
   candidate: RawCandidate,
   superseded: boolean,
   index: TreeIndex,
 ): string[] {
-  const features = new Set<string>(candidate.signals.map((s) => s.kind));
-  const manifests = index.manifests.filter(
-    (m) =>
-      m.scope === candidate.scope &&
-      m.ecosystem === candidate.def.base_platform,
-  );
-  if (manifests.some((m) => m.library)) {
-    features.add("library");
+  const { platform, base_platform } = candidate.def;
+  const kinds = new Set<string>(candidate.signals.map((s) => s.kind));
+  if (kinds.has("dependency")) {
+    kinds.delete("devDependency");
   }
-  const pnpmWorkspace =
-    candidate.scope === ""
-      ? "pnpm-workspace.yaml"
-      : `${candidate.scope}/pnpm-workspace.yaml`;
-  if (
-    manifests.some((m) => m.workspaceRoot) ||
-    (candidate.def.base_platform === "javascript" &&
-      index.files.includes(pnpmWorkspace))
-  ) {
-    features.add("workspaceRoot");
+  const features = new Set<string>(kinds);
+  for (const kind of kinds) {
+    features.add(`${kind}@${platform}`);
   }
-  if (features.has("dependency")) {
-    features.delete("devDependency");
+  for (const signal of candidate.signals) {
+    features.add(`sig:${platform}:${signal.rule}`);
   }
   if (superseded) {
     features.add("superseded");
@@ -430,7 +561,29 @@ function candidateFeatures(
   if (candidate.def.fallback) {
     features.add("fallback");
   }
-  features.add(`platform:${candidate.def.platform}`);
+  features.add(`platform:${platform}`);
+
+  const scope = candidate.scope;
+  for (const manifest of index.manifests) {
+    if (manifest.scope !== scope || manifest.ecosystem !== base_platform) {
+      continue;
+    }
+    for (const trait of manifest.traits ?? []) {
+      features.add(trait === "workspaceRoot" ? trait : `pkg:${trait}`);
+    }
+  }
+  if (index.workspace.roots.has(scope)) {
+    features.add("workspaceRoot");
+  }
+  if (index.workspace.members.has(scope)) {
+    features.add("workspaceMember");
+  }
+  if (index.workspace.dependedOn.has(scope)) {
+    features.add("dependedOn");
+  }
+  for (const feature of index.dirFeatures.get(scope) ?? []) {
+    features.add(feature);
+  }
   return [...features].sort();
 }
 

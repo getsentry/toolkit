@@ -867,6 +867,890 @@
           "platforms": []
         }
       ]
+    },
+    {
+      "repo": "supabase/supabase",
+      "sha": "84ec2bd07e22072332c35669484d46c3fd964bca",
+      "apps": [
+        {
+          "path": "apps/www",
+          "platforms": ["javascript-nextjs"]
+        },
+        {
+          "path": "apps/docs",
+          "platforms": ["javascript-nextjs"]
+        },
+        {
+          "path": "apps/design-system",
+          "platforms": ["javascript-nextjs"]
+        },
+        {
+          "path": "apps/learn",
+          "platforms": ["javascript-nextjs"]
+        },
+        {
+          "path": "apps/ui-library",
+          "platforms": ["javascript-nextjs"]
+        },
+        {
+          "path": "apps/kb",
+          "platforms": ["javascript-astro"]
+        },
+        {
+          "path": "packages/ui",
+          "platforms": []
+        },
+        {
+          "path": "packages/ui-patterns",
+          "platforms": []
+        },
+        {
+          "path": "packages/common",
+          "platforms": []
+        },
+        {
+          "path": "packages/icons",
+          "platforms": []
+        },
+        {
+          "path": "packages/pg-meta",
+          "platforms": []
+        },
+        {
+          "path": "packages/shared-data",
+          "platforms": []
+        },
+        {
+          "path": "packages/config",
+          "platforms": []
+        },
+        {
+          "path": "blocks/vue",
+          "platforms": []
+        }
+      ]
+    },
+    {
+      "repo": "n8n-io/n8n",
+      "sha": "517170f15cd1047389c2e416faf3bd402f5de18f",
+      "apps": [
+        {
+          "path": "packages/cli",
+          "platforms": ["node-express"]
+        },
+        {
+          "path": "packages/frontend/editor-ui",
+          "platforms": ["javascript-vue"]
+        },
+        {
+          "path": "packages/@n8n/task-runner",
+          "platforms": ["node"]
+        },
+        {
+          "path": "packages/@n8n/task-runner-python",
+          "platforms": ["python"]
+        },
+        {
+          "path": "packages/workflow",
+          "platforms": []
+        },
+        {
+          "path": "packages/core",
+          "platforms": []
+        },
+        {
+          "path": "packages/nodes-base",
+          "platforms": []
+        },
+        {
+          "path": "packages/@n8n/db",
+          "platforms": []
+        },
+        {
+          "path": "packages/@n8n/config",
+          "platforms": []
+        },
+        {
+          "path": "packages/@n8n/api-types",
+          "platforms": []
+        },
+        {
+          "path": "packages/frontend/@n8n/design-system",
+          "platforms": []
+        },
+        {
+          "path": "packages/frontend/@n8n/stores",
+          "platforms": []
+        }
+      ]
+    },
+    {
+      "repo": "hoppscotch/hoppscotch",
+      "sha": "f690151d3f262c97305f87ddf141c6c39699b21e",
+      "apps": [
+        {
+          "path": "packages/hoppscotch-backend",
+          "platforms": ["node-nestjs"]
+        },
+        {
+          "path": "packages/hoppscotch-selfhost-web",
+          "platforms": ["javascript-vue"]
+        },
+        {
+          "path": "packages/hoppscotch-sh-admin",
+          "platforms": ["javascript-vue"]
+        },
+        {
+          "path": "packages/hoppscotch-selfhost-web/webapp-server",
+          "platforms": ["go"]
+        },
+        {
+          "path": "",
+          "platforms": []
+        },
+        {
+          "path": "packages/hoppscotch-common",
+          "platforms": []
+        },
+        {
+          "path": "packages/hoppscotch-data",
+          "platforms": []
+        },
+        {
+          "path": "packages/hoppscotch-js-sandbox",
+          "platforms": []
+        },
+        {
+          "path": "packages/hoppscotch-kernel",
+          "platforms": []
+        },
+        {
+          "path": "packages/codemirror-lang-graphql",
+          "platforms": []
+        }
+      ]
+    },
+    {
+      "repo": "triggerdotdev/trigger.dev",
+      "sha": "33ff850594f22d5bb0303c45cc9a5be500c6e039",
+      "apps": [
+        {
+          "path": "apps/webapp",
+          "platforms": ["javascript-remix"]
+        },
+        {
+          "path": "apps/supervisor",
+          "platforms": ["node"]
+        },
+        {
+          "path": "apps/docs",
+          "platforms": ["javascript-nextjs"]
+        },
+        {
+          "path": "packages/core",
+          "platforms": []
+        },
+        {
+          "path": "packages/trigger-sdk",
+          "platforms": []
+        },
+        {
+          "path": "packages/react-hooks",
+          "platforms": []
+        },
+        {
+          "path": "packages/redis-worker",
+          "platforms": []
+        },
+        {
+          "path": "internal-packages/database",
+          "platforms": []
+        },
+        {
+          "path": "internal-packages/run-engine",
+          "platforms": []
+        },
+        {
+          "path": "internal-packages/emails",
+          "platforms": []
+        }
+      ]
+    },
+    {
+      "repo": "openstatusHQ/openstatus",
+      "sha": "c46d4e137c58a3e63ba67f21e23226b9def5e2e2",
+      "apps": [
+        {
+          "path": "apps/dashboard",
+          "platforms": ["javascript-nextjs"]
+        },
+        {
+          "path": "apps/status-page",
+          "platforms": ["javascript-nextjs"]
+        },
+        {
+          "path": "apps/web",
+          "platforms": ["javascript-nextjs"]
+        },
+        {
+          "path": "apps/server",
+          "platforms": ["node-hono"]
+        },
+        {
+          "path": "apps/workflows",
+          "platforms": ["node-hono"]
+        },
+        {
+          "path": "apps/external-status",
+          "platforms": ["node-hono"]
+        },
+        {
+          "path": "apps/checker",
+          "platforms": ["go-gin"]
+        },
+        {
+          "path": "apps/railway-proxy",
+          "platforms": ["go-gin"]
+        },
+        {
+          "path": "apps/private-location",
+          "platforms": ["go"]
+        },
+        {
+          "path": "apps/ssh-server",
+          "platforms": ["go"]
+        },
+        {
+          "path": "packages/proto",
+          "platforms": []
+        },
+        {
+          "path": "packages/db",
+          "platforms": []
+        },
+        {
+          "path": "packages/ui",
+          "platforms": []
+        },
+        {
+          "path": "packages/api",
+          "platforms": []
+        },
+        {
+          "path": "packages/emails",
+          "platforms": []
+        },
+        {
+          "path": "packages/utils",
+          "platforms": []
+        },
+        {
+          "path": "packages/notifications/slack",
+          "platforms": []
+        }
+      ]
+    },
+    {
+      "repo": "logto-io/logto",
+      "sha": "4846be1a344e6c0de859ba39dee9d84e3a607e36",
+      "apps": [
+        {
+          "path": "packages/core",
+          "platforms": ["node-koa"]
+        },
+        {
+          "path": "packages/console",
+          "platforms": ["javascript-react"]
+        },
+        {
+          "path": "packages/experience",
+          "platforms": ["javascript-react"]
+        },
+        {
+          "path": "packages/account",
+          "platforms": ["javascript-react"]
+        },
+        {
+          "path": "packages/schemas",
+          "platforms": []
+        },
+        {
+          "path": "packages/shared",
+          "platforms": []
+        },
+        {
+          "path": "packages/phrases",
+          "platforms": []
+        },
+        {
+          "path": "packages/toolkit/core-kit",
+          "platforms": []
+        },
+        {
+          "path": "packages/toolkit/connector-kit",
+          "platforms": []
+        },
+        {
+          "path": "packages/connectors/connector-github",
+          "platforms": []
+        }
+      ]
+    },
+    {
+      "repo": "nocodb/nocodb",
+      "sha": "df0c0d048395fdf96ec7c9f436475623c201baa2",
+      "apps": [
+        {
+          "path": "packages/nocodb",
+          "platforms": ["node-nestjs"]
+        },
+        {
+          "path": "packages/nc-gui",
+          "platforms": ["javascript-nuxt"]
+        },
+        {
+          "path": "packages/nocodb-sdk",
+          "platforms": []
+        },
+        {
+          "path": "packages/nocodb-sdk-v2",
+          "platforms": []
+        },
+        {
+          "path": "packages/nc-lib-gui",
+          "platforms": []
+        },
+        {
+          "path": "packages/noco-integrations/core",
+          "platforms": []
+        }
+      ]
+    },
+    {
+      "repo": "actualbudget/actual",
+      "sha": "8962581a4ffecf918469aa4cdee925e1f9a6b300",
+      "apps": [
+        {
+          "path": "packages/desktop-client",
+          "platforms": ["javascript-react"]
+        },
+        {
+          "path": "packages/sync-server",
+          "platforms": ["node-express"]
+        },
+        {
+          "path": "packages/desktop-electron",
+          "platforms": ["electron"]
+        },
+        {
+          "path": "packages/loot-core",
+          "platforms": []
+        },
+        {
+          "path": "packages/api",
+          "platforms": []
+        },
+        {
+          "path": "packages/crdt",
+          "platforms": []
+        },
+        {
+          "path": "packages/component-library",
+          "platforms": []
+        },
+        {
+          "path": "packages/vite-plugin-peggy",
+          "platforms": []
+        }
+      ]
+    },
+    {
+      "repo": "appsmithorg/appsmith",
+      "sha": "d535b1eda353406d14faf9e290e08aecfb699d94",
+      "apps": [
+        {
+          "path": "app/client",
+          "platforms": ["javascript-react"]
+        },
+        {
+          "path": "app/client/packages/rts",
+          "platforms": ["node-express"]
+        },
+        {
+          "path": "app/server/appsmith-server",
+          "platforms": ["java-spring-boot"]
+        },
+        {
+          "path": "app/server",
+          "platforms": []
+        },
+        {
+          "path": "app/server/appsmith-interfaces",
+          "platforms": []
+        },
+        {
+          "path": "app/server/appsmith-git",
+          "platforms": []
+        },
+        {
+          "path": "app/server/appsmith-plugins/mongoPlugin",
+          "platforms": []
+        },
+        {
+          "path": "app/client/packages/dsl",
+          "platforms": []
+        },
+        {
+          "path": "app/client/packages/ast",
+          "platforms": []
+        },
+        {
+          "path": "app/client/packages/utils",
+          "platforms": []
+        },
+        {
+          "path": "app/client/packages/design-system/widgets",
+          "platforms": []
+        }
+      ]
+    },
+    {
+      "repo": "verdaccio/verdaccio",
+      "sha": "9ada3b9062bf02dca26e387d27d2ee57e3df8fa1",
+      "apps": [
+        {
+          "path": "packages/verdaccio",
+          "platforms": ["node-express"]
+        },
+        {
+          "path": "packages/server/express",
+          "platforms": []
+        },
+        {
+          "path": "packages/core/core",
+          "platforms": []
+        },
+        {
+          "path": "packages/config",
+          "platforms": []
+        },
+        {
+          "path": "packages/web",
+          "platforms": []
+        },
+        {
+          "path": "packages/middleware",
+          "platforms": []
+        },
+        {
+          "path": "packages/ui-components",
+          "platforms": []
+        },
+        {
+          "path": "packages/node-api",
+          "platforms": []
+        }
+      ]
+    },
+    {
+      "repo": "Infisical/infisical",
+      "sha": "03090b36d2ea44da55a090d10ec65aae1fcb89ae",
+      "apps": [
+        {
+          "path": "backend",
+          "platforms": ["node-fastify"]
+        },
+        {
+          "path": "frontend",
+          "platforms": ["javascript-react"]
+        }
+      ]
+    },
+    {
+      "repo": "medusajs/medusa",
+      "sha": "3a77a74050ba1971111bf6be75cc21539bb07830",
+      "apps": [
+        {
+          "path": "packages/medusa",
+          "platforms": []
+        },
+        {
+          "path": "packages/core/framework",
+          "platforms": []
+        },
+        {
+          "path": "packages/core/utils",
+          "platforms": []
+        },
+        {
+          "path": "packages/core/js-sdk",
+          "platforms": []
+        },
+        {
+          "path": "packages/design-system/ui",
+          "platforms": []
+        },
+        {
+          "path": "packages/modules/product",
+          "platforms": []
+        }
+      ]
+    },
+    {
+      "repo": "lobehub/lobe-chat",
+      "sha": "7592043c5530cdc921fec07e2095ca908fa78c1b",
+      "apps": [
+        {
+          "path": "",
+          "platforms": ["javascript-nextjs"]
+        },
+        {
+          "path": "apps/desktop",
+          "platforms": ["electron"]
+        },
+        {
+          "path": "apps/share",
+          "platforms": ["javascript-react-router"]
+        },
+        {
+          "path": "apps/auth",
+          "platforms": ["javascript-react-router"]
+        },
+        {
+          "path": "packages/database",
+          "platforms": []
+        },
+        {
+          "path": "packages/model-runtime",
+          "platforms": []
+        },
+        {
+          "path": "packages/types",
+          "platforms": []
+        },
+        {
+          "path": "packages/utils",
+          "platforms": []
+        },
+        {
+          "path": "packages/const",
+          "platforms": []
+        },
+        {
+          "path": "packages/electron-client-ipc",
+          "platforms": []
+        }
+      ]
+    },
+    {
+      "repo": "grafana/grafana",
+      "sha": "a39d9d8b729540ab76fc6c135d24433aad2b6e10",
+      "apps": [
+        {
+          "path": "",
+          "platforms": ["javascript-react", "go"]
+        },
+        {
+          "path": "packages/grafana-ui",
+          "platforms": []
+        },
+        {
+          "path": "packages/grafana-data",
+          "platforms": []
+        },
+        {
+          "path": "packages/grafana-runtime",
+          "platforms": []
+        },
+        {
+          "path": "packages/grafana-schema",
+          "platforms": []
+        },
+        {
+          "path": "pkg/apimachinery",
+          "platforms": []
+        },
+        {
+          "path": "pkg/plugins",
+          "platforms": []
+        }
+      ]
+    },
+    {
+      "repo": "signalapp/Signal-Desktop",
+      "sha": "9ba3cfacff19d30252eb1e6006315ab8040180f2",
+      "apps": [
+        {
+          "path": "",
+          "platforms": ["electron"]
+        },
+        {
+          "path": "sticker-creator",
+          "platforms": ["javascript-react"]
+        },
+        {
+          "path": "packages/axo",
+          "platforms": []
+        },
+        {
+          "path": "packages/types",
+          "platforms": []
+        },
+        {
+          "path": "packages/emoji",
+          "platforms": []
+        },
+        {
+          "path": "packages/clonefile",
+          "platforms": []
+        }
+      ]
+    },
+    {
+      "repo": "wikimedia/wikipedia-ios",
+      "sha": "08b40ef031ee98a1367ab1058a7790057622ebeb",
+      "apps": [
+        {
+          "path": "",
+          "platforms": ["apple-ios"]
+        },
+        {
+          "path": "WMFComponents",
+          "platforms": []
+        },
+        {
+          "path": "WMFData",
+          "platforms": []
+        },
+        {
+          "path": "WMFLocalizations",
+          "platforms": []
+        }
+      ]
+    },
+    {
+      "repo": "kickstarter/ios-oss",
+      "sha": "b59f34d68f8e126a990523809e76e9b09794dbd9",
+      "apps": [
+        {
+          "path": "",
+          "platforms": ["apple-ios"]
+        },
+        {
+          "path": "KsApi",
+          "platforms": []
+        },
+        {
+          "path": "Library",
+          "platforms": []
+        },
+        {
+          "path": "KDS",
+          "platforms": []
+        },
+        {
+          "path": "GraphAPI",
+          "platforms": []
+        }
+      ]
+    },
+    {
+      "repo": "nextcloud/ios",
+      "sha": "48fe96ea99f3de3d846026e162a881e01e5c3440",
+      "apps": [
+        {
+          "path": "",
+          "platforms": ["apple-ios"]
+        }
+      ]
+    },
+    {
+      "repo": "Dimillian/IceCubesApp",
+      "sha": "98098b9c4b5928f89f338203193c2bf40ab7f38c",
+      "apps": [
+        {
+          "path": "",
+          "platforms": ["apple-ios"]
+        },
+        {
+          "path": "Packages/Models",
+          "platforms": []
+        },
+        {
+          "path": "Packages/Env",
+          "platforms": []
+        },
+        {
+          "path": "Packages/DesignSystem",
+          "platforms": []
+        },
+        {
+          "path": "Packages/Account",
+          "platforms": []
+        }
+      ]
+    },
+    {
+      "repo": "prometheus/prometheus",
+      "sha": "4c7f3f7a5141e879144af2e08935410c06e6308a",
+      "apps": [
+        {
+          "path": "",
+          "platforms": ["go"]
+        },
+        {
+          "path": "web/ui/mantine-ui",
+          "platforms": ["javascript-react"]
+        },
+        {
+          "path": "web/ui/react-app",
+          "platforms": ["javascript-react"]
+        },
+        {
+          "path": "web/ui",
+          "platforms": []
+        },
+        {
+          "path": "web/ui/module/codemirror-promql",
+          "platforms": []
+        },
+        {
+          "path": "web/ui/module/lezer-promql",
+          "platforms": []
+        },
+        {
+          "path": "internal/tools",
+          "platforms": []
+        }
+      ]
+    },
+    {
+      "repo": "caddyserver/caddy",
+      "sha": "23ef0d17ecbf79da414e48e2918886d4d1356d34",
+      "apps": [
+        {
+          "path": "",
+          "platforms": ["go"]
+        }
+      ]
+    },
+    {
+      "repo": "syncthing/syncthing",
+      "sha": "f685b987280a4f07578ace610671947b80dd022d",
+      "apps": [
+        {
+          "path": "",
+          "platforms": ["go"]
+        }
+      ]
+    },
+    {
+      "repo": "gohugoio/hugo",
+      "sha": "5d9ab126504211538076c166bf2294d3e73f144a",
+      "apps": [
+        {
+          "path": "",
+          "platforms": ["go"]
+        }
+      ]
+    },
+    {
+      "repo": "minio/minio",
+      "sha": "7aac2a2c5b7c882e68c1ce017d8256be2feea27f",
+      "apps": [
+        {
+          "path": "",
+          "platforms": ["go"]
+        }
+      ]
+    },
+    {
+      "repo": "microsoft/dotnet-podcasts",
+      "sha": "5ee8be2990b81eb681bbd100875c263aaa5ab68a",
+      "apps": [
+        {
+          "path": "src/Mobile",
+          "platforms": ["dotnet-maui"]
+        },
+        {
+          "path": "src/MobileBlazor/mauiapp",
+          "platforms": ["dotnet-maui"]
+        },
+        {
+          "path": "src/Services/Podcasts/Podcast.API",
+          "platforms": ["dotnet-aspnetcore"]
+        },
+        {
+          "path": "src/Services/ListenTogether/ListenTogether.Hub",
+          "platforms": ["dotnet-aspnetcore"]
+        },
+        {
+          "path": "src/Web/Server",
+          "platforms": ["dotnet-aspnetcore"]
+        },
+        {
+          "path": "src/Lib/SharedMauiLib",
+          "platforms": []
+        },
+        {
+          "path": "src/Services/Podcasts/Podcast.Infrastructure",
+          "platforms": []
+        },
+        {
+          "path": "src/Services/ListenTogether/ListenTogether.Domain",
+          "platforms": []
+        },
+        {
+          "path": "src/Web/Components",
+          "platforms": []
+        },
+        {
+          "path": "src/Web/Shared",
+          "platforms": []
+        }
+      ]
+    },
+    {
+      "repo": "MoneyFox/MoneyFox",
+      "sha": "4a1ee95ad77234dece6d63a3c8cc3dd1ba28b7cf",
+      "apps": [
+        {
+          "path": "Src/MoneyFox.Ui",
+          "platforms": ["dotnet-maui"]
+        },
+        {
+          "path": "Src/MoneyFox.Core",
+          "platforms": []
+        },
+        {
+          "path": "Src/MoneyFox.Domain",
+          "platforms": []
+        },
+        {
+          "path": "Src/MoneyFox.Infrastructure",
+          "platforms": []
+        }
+      ]
+    },
+    {
+      "repo": "lochidev/Expandroid",
+      "sha": "daabfb9d058844598ffb837f10ffa5f47e419eb4",
+      "apps": [
+        {
+          "path": "src",
+          "platforms": ["dotnet-maui"]
+        }
+      ]
+    },
+    {
+      "repo": "lswiderski/mi-scale-exporter",
+      "sha": "4b7be6c7eb879c411813dd8f453047f499f79781",
+      "apps": [
+        {
+          "path": "src/MiScaleExporter.MAUI",
+          "platforms": ["dotnet-maui"]
+        }
+      ]
     }
   ]
 }

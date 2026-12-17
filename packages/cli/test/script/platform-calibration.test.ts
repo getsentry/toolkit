@@ -4,12 +4,15 @@
 
 import { describe, expect, test } from "vitest";
 import {
+  bootstrapWeights,
   chooseThresholds,
   countAt,
   countsByPlatform,
   crossValidate,
   fitLogistic,
+  logLoss,
   type Prediction,
+  precisionRecallCurve,
   type Sample,
   topOneAccuracy,
 } from "../../script/lib/platform-calibration.js";
@@ -96,5 +99,31 @@ describe("thresholds and counts", () => {
         2,
       ),
     ).toBe(0.5);
+  });
+});
+
+describe("threshold-free measures", () => {
+  test("log loss is lower for confident right answers", () => {
+    const good = [prediction(0.9, true), prediction(0.1, false)];
+    const bad = [prediction(0.4, true), prediction(0.6, false)];
+    expect(logLoss(good)).toBeLessThan(logLoss(bad));
+  });
+
+  test("the precision-recall curve trades recall for precision", () => {
+    const curve = precisionRecallCurve(
+      [prediction(0.9, true), prediction(0.6, false), prediction(0.4, true)],
+      [0.3, 0.7],
+    );
+    expect(curve).toEqual([
+      { threshold: 0.3, precision: 2 / 3, recall: 1 },
+      { threshold: 0.7, precision: 1, recall: 0.5 },
+    ]);
+  });
+
+  test("bootstrap intervals are deterministic and bracket the fitted weight", () => {
+    const intervals = bootstrapWeights(SAMPLES, 20);
+    expect(bootstrapWeights(SAMPLES, 20)).toEqual(intervals);
+    const superseded = intervals.get("superseded");
+    expect(superseded?.high).toBeLessThan(0);
   });
 });

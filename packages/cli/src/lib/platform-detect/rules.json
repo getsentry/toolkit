@@ -17,7 +17,15 @@
           "path": "next.config.ts"
         }
       ],
-      "supersedes": ["javascript-react", "node"]
+      "supersedes": [
+        "javascript-react",
+        "node",
+        "node-express",
+        "node-hono",
+        "node-koa",
+        "node-fastify",
+        "node-cloudflare-workers"
+      ]
     },
     {
       "platform": "javascript-remix",
@@ -36,7 +44,15 @@
           "path": "remix.config.mjs"
         }
       ],
-      "supersedes": ["javascript-react", "node"]
+      "supersedes": [
+        "javascript-react",
+        "node",
+        "node-express",
+        "node-hono",
+        "node-koa",
+        "node-fastify",
+        "node-cloudflare-workers"
+      ]
     },
     {
       "platform": "javascript-react-router",
@@ -52,7 +68,15 @@
           "path": "react-router.config.js"
         }
       ],
-      "supersedes": ["javascript-react", "node"]
+      "supersedes": [
+        "javascript-react",
+        "node",
+        "node-express",
+        "node-hono",
+        "node-koa",
+        "node-fastify",
+        "node-cloudflare-workers"
+      ]
     },
     {
       "platform": "javascript-nuxt",
@@ -68,7 +92,15 @@
           "path": "nuxt.config.js"
         }
       ],
-      "supersedes": ["javascript-vue", "node"]
+      "supersedes": [
+        "javascript-vue",
+        "node",
+        "node-express",
+        "node-hono",
+        "node-koa",
+        "node-fastify",
+        "node-cloudflare-workers"
+      ]
     },
     {
       "platform": "javascript-astro",
@@ -91,7 +123,12 @@
         "javascript-react",
         "javascript-vue",
         "javascript-svelte",
-        "node"
+        "node",
+        "node-express",
+        "node-hono",
+        "node-koa",
+        "node-fastify",
+        "node-cloudflare-workers"
       ]
     },
     {
@@ -119,7 +156,15 @@
           "path": "vite.config.js"
         }
       ],
-      "supersedes": ["javascript-svelte", "node"]
+      "supersedes": [
+        "javascript-svelte",
+        "node",
+        "node-express",
+        "node-hono",
+        "node-koa",
+        "node-fastify",
+        "node-cloudflare-workers"
+      ]
     },
     {
       "platform": "javascript-gatsby",
@@ -390,9 +435,6 @@
       "some": [
         {
           "match_package": "django"
-        },
-        {
-          "path": "manage.py"
         }
       ],
       "supersedes": ["python"]
@@ -610,10 +652,6 @@
         {
           "path": "Podfile",
           "match_content": "platform\\s*:ios\\b"
-        },
-        {
-          "path": "Package.swift",
-          "match_content": "\\.iOS\\s*\\("
         }
       ]
     },
@@ -657,8 +695,7 @@
       "base_platform": "dotnet",
       "some": [
         {
-          "match_ext": ".csproj",
-          "match_content": "<UseMaui>\\s*true"
+          "match_package": "property:UseMaui"
         }
       ],
       "supersedes": ["dotnet"]

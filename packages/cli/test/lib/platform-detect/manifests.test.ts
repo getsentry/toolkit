@@ -194,17 +194,90 @@ describe("parseManifest", () => {
     ]);
   });
 
-  test("package.json: library and workspace markers; broken JSON reads as empty", () => {
-    const manifest = parseManifest(
+  test("package.json: name, app and library traits, workspaces; broken JSON reads as empty", () => {
+    const library = parseManifest(
       "packages/ui/package.json",
-      JSON.stringify({ exports: "./index.js", dependencies: { react: "19" } }),
+      JSON.stringify({
+        name: "@acme/ui",
+        exports: "./index.js",
+        publishConfig: { access: "public" },
+        dependencies: { react: "19" },
+      }),
     );
-    expect(manifest?.library).toBe(true);
-    expect(manifest?.workspaceRoot).toBe(false);
+    expect(library?.name).toBe("@acme/ui");
+    expect([...(library?.traits ?? [])].sort()).toEqual([
+      "exports",
+      "published",
+    ]);
+    const root = parseManifest(
+      "package.json",
+      JSON.stringify({
+        private: true,
+        workspaces: { packages: ["apps/*", "packages/*"] },
+        scripts: { dev: "turbo dev", start: "node server.js" },
+      }),
+    );
+    expect([...(root?.traits ?? [])].sort()).toEqual([
+      "devScript",
+      "private",
+      "startScript",
+      "workspaceRoot",
+    ]);
+    expect(root?.workspaces).toEqual(["apps/*", "packages/*"]);
     expect(deps("package.json", "{ not json")).toEqual({
       dependencies: [],
       devDependencies: [],
     });
+  });
+
+  test("other ecosystems: names, workspaces, and local references", () => {
+    const pyproject = parseManifest(
+      "pyproject.toml",
+      [
+        "[project]",
+        'name = "Acme_API"',
+        "[project.scripts]",
+        'acme = "acme:main"',
+        "[tool.uv.workspace]",
+        'members = ["packages/*",',
+        '  "apps/api"]',
+      ].join("\n"),
+    );
+    expect(pyproject?.name).toBe("acme-api");
+    expect([...(pyproject?.traits ?? [])].sort()).toEqual([
+      "bin",
+      "workspaceRoot",
+    ]);
+    expect(pyproject?.workspaces).toEqual(["packages/*", "apps/api"]);
+    expect(parseManifest("go.mod", "module example.com/acme\n")?.name).toBe(
+      "example.com/acme",
+    );
+    const csproj = parseManifest(
+      "src/App/App.csproj",
+      `<Project Sdk="Microsoft.NET.Sdk">
+        <PropertyGroup><OutputType>Exe</OutputType><UseMaui>true</UseMaui></PropertyGroup>
+        <ItemGroup><ProjectReference Include="..\\Core\\Core.csproj" /></ItemGroup>
+      </Project>`,
+    );
+    expect(csproj?.dependencies.has("property:UseMaui")).toBe(true);
+    expect([...(csproj?.traits ?? [])]).toEqual(["bin"]);
+    expect(csproj?.localDependencies).toEqual(["../Core/Core.csproj"]);
+    expect(
+      deps(
+        "app/build.gradle.kts",
+        'dependencies { implementation(project(":core:data")) }',
+      ).dependencies,
+    ).toEqual(["gradle-project::core:data"]);
+    expect(
+      parseManifest(
+        "pom.xml",
+        "<project><modules><module>api</module><module>web</module></modules></project>",
+      )?.workspaces,
+    ).toEqual(["api", "web"]);
+    expect([
+      ...(parseManifest("pubspec.yaml", "name: app\npublish_to: none\n")
+        ?.traits ?? []),
+    ]).toEqual(["private"]);
   });
 
   test("returns undefined for other files", () => {

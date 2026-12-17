@@ -205,6 +205,46 @@ describe("detectPlatforms", () => {
     expect(app?.sentrySdks).toEqual(["@sentry/react"]);
   });
 
+  test("scores each workspace package with app-or-library features", async () => {
+    const apps = await detectPlatforms(
+      memorySource({
+        "package.json": JSON.stringify({
+          private: true,
+          workspaces: ["apps/*", "packages/*"],
+        }),
+        "apps/web/package.json": pkg(
+          { next: "15", react: "19", "@acme/ui": "workspace:*" },
+          {
+            name: "web",
+            private: true,
+            scripts: { dev: "next dev", start: "next start" },
+          },
+        ),
+        "apps/web/Dockerfile": "",
+        "packages/ui/package.json": pkg(
+          { react: "19" },
+          { name: "@acme/ui", exports: "./index.ts" },
+        ),
+      }),
+      { model: KEEP_ALL, keepAll: true },
+    );
+    const featuresOf = (path: string) =>
+      apps.find((a) => a.path === path)?.candidates[0]?.features ?? [];
+    expect(featuresOf("apps/web")).toEqual(
+      expect.arrayContaining([
+        "workspaceMember",
+        "pkg:private",
+        "pkg:startScript",
+        "deployFile",
+        "sig:javascript-nextjs:pkg=next",
+        "dependency@javascript-nextjs",
+      ]),
+    );
+    expect(featuresOf("packages/ui")).toEqual(
+      expect.arrayContaining(["workspaceMember", "dependedOn", "pkg:exports"]),
+    );
+  });
+
   test("drops candidates below the low threshold unless keepAll is set", async () => {
     const files = { "package.json": pkg({}) };
     const strict: PlatformModel = {
