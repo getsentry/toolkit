@@ -515,7 +515,7 @@ Manage Sentry alert rules
 - `sentry alert issues edit <org/project/rule-id-or-name>` — Edit an issue alert rule
 - `sentry alert metrics list [<target>]` — List metric alert rules
 - `sentry alert metrics view <org/rule-id-or-name>` — View a metric alert rule
-- `sentry alert metrics create <target>` — Create a metric alert rule
+- `sentry alert metrics create <org>/<project>[,<project>...] <name> <query> <trigger...>` — Create a metric alert rule
 - `sentry alert metrics delete <org/rule-id-or-name>` — Delete a metric alert rule
 - `sentry alert metrics edit <org/rule-id-or-name>` — Edit a metric alert rule
 
@@ -599,7 +599,7 @@ Manage Sentry dashboards
 - `sentry dashboard widget edit <org/project/dashboard...>` — Edit a widget in a dashboard
 - `sentry dashboard widget delete <org/project/dashboard...>` — Delete a widget from a dashboard
 - `sentry dashboard revisions <org/dashboard...>` — List dashboard revisions
-- `sentry dashboard restore <org/dashboard...>` — Restore a dashboard revision
+- `sentry dashboard restore [<org/project>] <dashboard> <revision>` — Restore a dashboard revision
 
 → Full flags and examples: `references/dashboard.md`
 
@@ -614,9 +614,15 @@ Search and query current Sentry documentation
 
 ### Dsn
 
-Find Sentry DSNs
+Manage Sentry DSNs
 
 - `sentry dsn list [<org/project>]` — List DSNs
+- `sentry dsn create <org/project/name...>` — Create a DSN
+- `sentry dsn rename <org/project/key new-name...>` — Rename a DSN
+- `sentry dsn enable <org/project/key...>` — Enable a DSN
+- `sentry dsn disable <org/project/key...>` — Disable a DSN
+- `sentry dsn rate-limit <org/project/key limit...>` — Set or remove a DSN's rate limit
+- `sentry dsn loader <org/project/key...>` — Change a DSN's Loader Script settings
 
 → Full flags and examples: `references/dsn.md`
 
@@ -839,6 +845,8 @@ Sentry for local development
 - `sentry local session view <session...>` — View a Local telemetry session
 - `sentry local session close <session...>` — Close a Local telemetry session
 - `sentry local session reset <session...>` — Clear a Local telemetry session
+- `sentry local trace list <session...>` — List traces in a Local session
+- `sentry local trace view <session trace-id...>` — View a Local trace as a span tree
 - `sentry local run <command...>` — Run a command with the local dev server enabled
 
 → Full flags and examples: `references/local.md`

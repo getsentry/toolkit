@@ -289,12 +289,10 @@ export async function linkProjectToRepository(
   repositoryId: string,
   signal?: AbortSignal,
 ): Promise<void> {
-  // A variable, not a literal: the generated request type predates `source`.
-  const body = { repositoryId: Number(repositoryId), source: "cli" };
   const result = await linkProjectRepository({
     ...getOrgSdkConfig(),
     path: { organization_id_or_slug: orgSlug, project_id_or_slug: project },
-    body,
+    body: { repositoryId: Number(repositoryId), source: "cli" },
     ...(signal && { signal }),
   });
   unwrapResult(result, "Failed to link the repository to the project");

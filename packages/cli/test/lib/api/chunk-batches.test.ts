@@ -47,7 +47,11 @@ const SERVER_OPTIONS = {
 };
 
 function payload(sha1: string, size: number): ChunkPayload {
-  return { sha1, data: Buffer.alloc(size, 1) };
+  return {
+    sha1,
+    size,
+    read: () => Promise.resolve(Buffer.alloc(size, 1)),
+  };
 }
 
 afterEach(() => {
