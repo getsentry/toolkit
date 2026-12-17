@@ -38,6 +38,7 @@ import {
   buildSourceCodeIntegrationsUrl,
 } from "./sentry-urls.js";
 import { getLoginCommand, getUrlLoginCommand, sentry } from "./app-identity.js";
+import { isSaaS } from "./sentry-urls.js";
 
 // ---------------------------------------------------------------------------
 // Exit code constants
@@ -379,9 +380,12 @@ export class AuthError extends CliError {
     options?: AuthErrorOptions,
   ) {
     const defaultMessages: Record<AuthErrorReason, string> = {
-      not_authenticated:
-        `Not authenticated. Run '${getLoginCommand()}' first, ` +
-        `or '${sentry`auth signup`}' to create a sentry.io account.`,
+      // Signup only creates sentry.io accounts, so self-hosted users don't
+      // get pointed at it.
+      not_authenticated: isSaaS()
+        ? `Not authenticated. Run '${getLoginCommand()}' first, ` +
+          `or '${sentry`auth signup`}' to create a sentry.io account.`
+        : `Not authenticated. Run '${getLoginCommand()}' first.`,
       expired: `Authentication expired. Run '${getLoginCommand()}' to re-authenticate.`,
       invalid: "Invalid authentication token.",
     };
