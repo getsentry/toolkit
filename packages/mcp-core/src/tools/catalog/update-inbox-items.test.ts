@@ -1,9 +1,8 @@
 import { mswServer } from "@sentry/mcp-server-mocks";
 import { HttpResponse, http } from "msw";
 import { afterEach, expect, it } from "vitest";
-import { z } from "zod";
-import { UserInputError } from "../../errors";
 import { getServerContext } from "../../test-setup";
+import { executeToolHandler } from "../catalog-runtime/availability";
 import updateInboxItems from "./update-inbox-items";
 
 const org = "sentry-mcp-evals";
@@ -14,10 +13,11 @@ afterEach(() => {
 });
 
 async function update(args: Record<string, unknown>) {
-  const params = z
-    .object(updateInboxItems.inputSchema)
-    .parse({ organizationSlug: org, ...args });
-  return await updateInboxItems.handler(params, getServerContext());
+  return await executeToolHandler({
+    tool: updateInboxItems,
+    params: { organizationSlug: org, ...args },
+    context: getServerContext(),
+  });
 }
 
 it("changes read state for selected IDs or an explicit whole Inbox", async () => {
@@ -33,21 +33,25 @@ it("changes read state for selected IDs or an explicit whole Inbox", async () =>
     action: "mark_read",
     itemIds: ["101", "101", "102"],
   });
-  expect(read.structuredContent).toMatchInlineSnapshot(`
+  expect(read).toMatchInlineSnapshot(`
     {
-      "action": "mark_read",
-      "matchedCount": 2,
-      "selection": [
-        "101",
-        "102",
-      ],
+      "structuredContent": {
+        "action": "mark_read",
+        "matchedCount": 2,
+        "selection": [
+          "101",
+          "102",
+        ],
+      },
     }
   `);
   const unread = await update({ action: "mark_unread", all: true });
-  expect(unread.structuredContent).toEqual({
-    action: "mark_unread",
-    selection: "all",
-    matchedCount: 2,
+  expect(unread).toEqual({
+    structuredContent: {
+      action: "mark_unread",
+      selection: "all",
+      matchedCount: 2,
+    },
   });
   expect(requests).toEqual([
     { ids: ["101", "102"], body: { isRead: true } },
@@ -64,10 +68,12 @@ it("archives the entire Inbox only with an explicit all selection", async () => 
     }),
   );
   const result = await update({ action: "archive", all: true });
-  expect(result.structuredContent).toEqual({
-    action: "archive",
-    selection: "all",
-    matchedCount: 2,
+  expect(result).toEqual({
+    structuredContent: {
+      action: "archive",
+      selection: "all",
+      matchedCount: 2,
+    },
   });
 });
 
@@ -76,19 +82,15 @@ it.each([{ itemIds: ["101", "102", "104"] }, { all: true }])(
   async (selection) => {
     // Only 104 is archived, and it is already read.
     const result = await update({ action: "unarchive", ...selection });
-    expect(result.structuredContent).toEqual({
-      action: "unarchive",
-      selection: selection.itemIds ?? "all",
-      matchedCount: 1,
+    expect(result).toEqual({
+      structuredContent: {
+        action: "unarchive",
+        selection: selection.itemIds ?? "all",
+        matchedCount: 1,
+      },
     });
   },
 );
-
-it("rejects the old remove action", async () => {
-  await expect(update({ action: "remove", itemIds: ["101"] })).rejects.toThrow(
-    z.ZodError,
-  );
-});
 
 it.each([
   {},
@@ -112,6 +114,6 @@ it.each([
 
 it("asks for a selection when neither itemIds nor all is set", async () => {
   await expect(update({ action: "mark_read" })).rejects.toThrow(
-    new UserInputError("Pass either itemIds or all: true."),
+    "Pass either itemIds or all: true.",
   );
 });

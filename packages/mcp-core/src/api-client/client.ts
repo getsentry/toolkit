@@ -106,7 +106,7 @@ import {
 } from "@sentry/api/client/endpoints";
 import { z } from "zod";
 import { DEFAULT_SEARCH_ISSUES_PERIOD } from "../constants";
-import { ConfigurationError, UserInputError } from "../errors";
+import { ConfigurationError } from "../errors";
 import { isFreshRead } from "../internal/fresh-reads";
 import { omitUndefined } from "../internal/type-guards";
 import { logIssue, logWarn } from "../telem/logging";
@@ -4808,16 +4808,13 @@ export class SentryApiService {
 
   async updateInboxItems(
     organizationSlug: string,
-    selection: string[] | "all",
+    selection: readonly [string, ...string[]] | "all",
     action: "mark_read" | "mark_unread" | "archive" | "unarchive",
   ) {
     const path = apiPath`/organizations/${organizationSlug}/inbox/`;
     const query = new URLSearchParams();
     // Without IDs, Sentry updates the entire archive for unarchive or the entire active inbox otherwise.
     if (selection !== "all") {
-      if (!selection.length) {
-        throw new UserInputError("Select at least one inbox item ID.");
-      }
       for (const id of selection) query.append("id", id);
     }
     const update =

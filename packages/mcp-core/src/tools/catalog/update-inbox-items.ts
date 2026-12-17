@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { UserInputError } from "../../errors";
 import { apiServiceFromContext } from "../../internal/tool-helpers/api";
 import { defineTool } from "../../internal/tool-helpers/define";
 import { structuredResult } from "../../internal/tool-helpers/results";
@@ -18,6 +17,31 @@ const actionSchema = z.enum([
   "unarchive",
 ]);
 
+/**
+ * Sentry updates every item when the PUT names no IDs, so the input must pick
+ * IDs or the whole Inbox on purpose.
+ */
+function validateSelection({
+  itemIds,
+  all,
+}: Readonly<Record<string, unknown>>) {
+  return (all === true) === (itemIds != null)
+    ? "Pass either itemIds or all: true."
+    : undefined;
+}
+
+function selectedItems(
+  itemIds: string[] | null,
+  all: boolean,
+): [string, ...string[]] | "all" {
+  if (all) return "all";
+  const [first, ...rest] = new Set(itemIds);
+  // Unreachable: validateSelection requires itemIds here, and the schema requires one.
+  if (first === undefined)
+    throw new Error("update_inbox_items got no itemIds.");
+  return [first, ...rest];
+}
+
 export default defineTool({
   name: "update_inbox_items",
   title: "Update Inbox Items",
@@ -26,7 +50,7 @@ export default defineTool({
   skills: ["triage"],
   requiredScopes: ["inbox:write"],
   description:
-    "Mark personal Sentry Inbox items read or unread, archive them, or unarchive them. Archiving preserves read state and history. New activity returns the item to your Inbox.",
+    "Mark personal Sentry Inbox items read or unread, archive them, or unarchive them. Read-state changes apply to items in the Inbox, not the archive. Archiving preserves read state and history. New activity returns the item to your Inbox.",
   inputSchema: {
     organizationSlug: ParamOrganizationSlug,
     regionUrl: ParamRegionUrl.nullable().default(null),
@@ -47,6 +71,7 @@ export default defineTool({
       ),
     action: actionSchema,
   },
+  validateRawInput: validateSelection,
   annotations: {
     readOnlyHint: false,
     destructiveHint: true,
@@ -64,10 +89,7 @@ export default defineTool({
     { organizationSlug, regionUrl, itemIds, all, action },
     context,
   ) {
-    if (all === Boolean(itemIds)) {
-      throw new UserInputError("Pass either itemIds or all: true.");
-    }
-    const selection = all ? "all" : [...new Set(itemIds)];
+    const selection = selectedItems(itemIds, all);
     setTargetTagsAndAttributes({ organizationSlug });
     const api = apiServiceFromContext(context, {
       regionUrl: regionUrl ?? undefined,
