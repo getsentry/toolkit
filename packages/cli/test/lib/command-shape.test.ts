@@ -50,13 +50,7 @@ const CATCH_ALL_EXCEPTIONS = new Set([
 const REQUIRED_FLAG_EXCEPTIONS = new Set([
   // Predate the rule
   "alert issues create --name",
-  "alert metrics create --name",
-  "alert metrics create --query",
-  "alert metrics create --aggregate",
-  "alert metrics create --dataset",
-  "alert metrics create --time-window",
   "dashboard widget add --display",
-  "dashboard restore --revision",
   "snapshots upload --app-id",
   // Keep the flags of the sentry-cli v3 commands they mirror
   "debug-files bundle-jvm --output",

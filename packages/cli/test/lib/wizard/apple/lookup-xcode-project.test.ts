@@ -84,9 +84,9 @@ function createProject(projectDir: string, projectName: string): string {
 function createMockXcodeProject(
   pbxprojPath: string,
 ): Parameters<typeof selectXcodeTarget>[0] {
-  const XcodeProjectConstructor = mocks.XcodeProject as unknown as {
-    new (projectPath: string): MockXcodeProject;
-  };
+  const XcodeProjectConstructor = mocks.XcodeProject as unknown as new (
+    projectPath: string,
+  ) => MockXcodeProject;
 
   return new XcodeProjectConstructor(pbxprojPath) as unknown as Parameters<
     typeof selectXcodeTarget

@@ -1,8 +1,9 @@
 /**
  * Runs a real Symbolicator for the symbolication e2e tests.
  *
- * The binary is a pinned Symbolicator release, downloaded once into
- * `node_modules/.cache/symbolicator/` and checked against its SHA-256.
+ * The binary is a pinned Symbolicator release. Its zstd-compressed asset is
+ * downloaded once into `node_modules/.cache/symbolicator/`, checked against
+ * its SHA-256 on every run, and decompressed next to it.
  * `SYMBOLICATOR_BIN` points at a binary of your own instead, for a platform
  * the release does not cover or a Symbolicator built from source.
  */
@@ -23,30 +24,31 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { zstdDecompressSync } from "node:zlib";
 import { originalFetch } from "../helpers.js";
 
 // The test preload replaces `fetch` with a stub that rejects every call.
 const fetch = originalFetch();
 
-const VERSION = "26.11.0";
+const VERSION = "26.12.0";
 
-/** Release asset and SHA-256 by `${process.platform}-${process.arch}`. */
+/** Release asset and the SHA-256 of its `.zst` by `${process.platform}-${process.arch}`. */
 const RELEASE_ASSETS: Record<string, { asset: string; sha256: string }> = {
   "linux-x64": {
     asset: "symbolicator-Linux-x86_64",
-    sha256: "bc6bb0432b1a246356ae64d886d3707d7bd62a56f8b3efa1c5815a1b78401071",
+    sha256: "fdfe139f0cfa16f248436393f14331df658961336d63741b350ebaf0a366cf7a",
   },
   "linux-arm64": {
     asset: "symbolicator-Linux-aarch64",
-    sha256: "c0c90c02914162dbe38e471936b0e8b6c5fed5f89f80a2b56293f5db65cfcdd4",
+    sha256: "6cba2778675ca7d5e3d8560f7b349986807e3b7ddd117d9e40f969db4d0f66a0",
   },
   "darwin-x64": {
     asset: "symbolicator-Darwin-universal",
-    sha256: "0bedbd3759372689cc90dbca94c3b78531708672908a3f6b4897fcb9407f3413",
+    sha256: "5610b7412eef0c11810287af198128dd0f2fee4fd9d15492a4514368369b6aea",
   },
   "darwin-arm64": {
     asset: "symbolicator-Darwin-universal",
-    sha256: "0bedbd3759372689cc90dbca94c3b78531708672908a3f6b4897fcb9407f3413",
+    sha256: "5610b7412eef0c11810287af198128dd0f2fee4fd9d15492a4514368369b6aea",
   },
 };
 
@@ -65,27 +67,39 @@ function sha256Of(bytes: Buffer): string {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
-async function download(asset: string, sha256: string): Promise<string> {
-  const bin = join(CACHE_DIR, asset);
-  // CI restores this directory from its cache, so check the copy too.
-  if (existsSync(bin) && sha256Of(await readFile(bin)) === sha256) {
-    return bin;
-  }
-  const url = `https://github.com/getsentry/symbolicator/releases/download/${VERSION}/${asset}`;
-  const response = await fetch(url);
-  if (!response.ok) {
-    throw new Error(`Downloading ${url} failed: HTTP ${response.status}`);
-  }
-  const bytes = Buffer.from(await response.arrayBuffer());
-  const actual = sha256Of(bytes);
-  if (actual !== sha256) {
-    throw new Error(`${url} has SHA-256 ${actual}, expected ${sha256}`);
-  }
-  await mkdir(CACHE_DIR, { recursive: true });
-  const partial = `${bin}.${process.pid}.partial`;
+/** Write `bytes` to `path` atomically, so parallel test workers never see half a file. */
+async function writeAtomic(
+  path: string,
+  bytes: Buffer,
+  mode: number,
+): Promise<void> {
+  const partial = `${path}.${process.pid}.partial`;
   await writeFile(partial, bytes);
-  await chmod(partial, 0o755);
-  await rename(partial, bin);
+  await chmod(partial, mode);
+  await rename(partial, path);
+}
+
+async function download(asset: string, sha256: string): Promise<string> {
+  const zst = join(CACHE_DIR, `${asset}.zst`);
+  // CI restores this directory from its cache, so check the cached copy too.
+  let compressed = existsSync(zst) ? await readFile(zst) : undefined;
+  if (!compressed || sha256Of(compressed) !== sha256) {
+    const url = `https://github.com/getsentry/symbolicator/releases/download/${VERSION}/${asset}.zst`;
+    const response = await fetch(url);
+    if (!response.ok) {
+      throw new Error(`Downloading ${url} failed: HTTP ${response.status}`);
+    }
+    compressed = Buffer.from(await response.arrayBuffer());
+    const actual = sha256Of(compressed);
+    if (actual !== sha256) {
+      throw new Error(`${url} has SHA-256 ${actual}, expected ${sha256}`);
+    }
+    await mkdir(CACHE_DIR, { recursive: true });
+    await writeAtomic(zst, compressed, 0o644);
+  }
+  // Decompress on every run, so the binary always matches the verified archive.
+  const bin = join(CACHE_DIR, asset);
+  await writeAtomic(bin, zstdDecompressSync(compressed), 0o755);
   return bin;
 }
 

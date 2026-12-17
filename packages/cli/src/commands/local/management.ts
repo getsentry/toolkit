@@ -22,7 +22,9 @@ import {
   formatLocalEnvelopeList,
   formatLocalEventList,
   formatLocalSessionList,
+  formatLocalTraceList,
 } from "../../lib/formatters/local-lists.js";
+import { formatLocalTraceView } from "../../lib/formatters/local-trace.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
 import { buildRouteMap } from "../../lib/route-map.js";
 import { joinTextWords, textPositional } from "../../lib/text-positional.js";
@@ -39,6 +41,7 @@ import {
   EVENT_ID_PREFIX_MIN_LENGTH,
 } from "./event-lookup.js";
 import { parsePort } from "./server.js";
+import { AMBIGUOUS_TRACE_CODE } from "./trace-tree.js";
 import { logger } from "../../lib/logger.js";
 import { redactCredentialText } from "../../lib/credential-redaction.js";
 
@@ -146,7 +149,10 @@ async function controlJson(
       logger.debug("Could not read Local control-plane error details", error);
       return undefined;
     });
-    const ambiguous = ambiguousSessionError(body) ?? ambiguousEventError(body);
+    const ambiguous =
+      ambiguousSessionError(body) ??
+      ambiguousEventError(body) ??
+      ambiguousTraceError(body);
     if (ambiguous) {
       throw ambiguous;
     }
@@ -330,6 +336,37 @@ function ambiguousEventError(body: unknown): ResolutionError | undefined {
   );
 }
 
+/**
+ * Turn the control plane's 409 for a trace ID prefix that matches several
+ * traces into a user-input error that lists them.
+ */
+function ambiguousTraceError(body: unknown): ResolutionError | undefined {
+  if (
+    typeof body !== "object" ||
+    body === null ||
+    !("code" in body) ||
+    body.code !== AMBIGUOUS_TRACE_CODE ||
+    !("reference" in body) ||
+    typeof body.reference !== "string" ||
+    !("session" in body) ||
+    typeof body.session !== "string" ||
+    !("traceIds" in body) ||
+    !Array.isArray(body.traceIds)
+  ) {
+    return;
+  }
+  const session = redactCredentialText(body.session);
+  const traceIds = body.traceIds.filter(
+    (id): id is string => typeof id === "string",
+  );
+  return new ResolutionError(
+    `Local trace ID "${redactCredentialText(body.reference)}"`,
+    `matches more than one trace in session "${session}"`,
+    sentry`local trace list ${session}`,
+    ambiguityHints(traceIds.map((id) => `Use trace ID ${id}`)),
+  );
+}
+
 /** A session reference that matches no session, open or closed, on the daemon. */
 function sessionNotFoundError(reference: string): ResolutionError {
   return new ResolutionError(
@@ -371,6 +408,55 @@ async function telemetryNotFoundError(
           ]
         : []),
       `It may have been evicted when the session reached its envelope limit; raise it with ${sentry`local session retention ${session} --max-envelopes <count>`}`,
+    ],
+  );
+}
+
+/** A daemon started by a CLI from before `local trace` answers 404 to its routes. */
+function oldDaemonError(): CliError {
+  return new CliError(
+    `The running Local daemon is older than this CLI and cannot read traces. Restart it with ${sentry`local daemon restart`}; that ends its open sessions.`,
+    1,
+  );
+}
+
+/**
+ * Error for a `/traces` 404: the session is gone, or the daemon is too old
+ * to have trace routes.
+ */
+async function traceListNotFoundError(session: string): Promise<CliError> {
+  await controlJson(
+    `/sessions/${encodeURIComponent(session)}`,
+    {},
+    { notFound: () => sessionNotFoundError(session) },
+  );
+  return oldDaemonError();
+}
+
+/**
+ * Error for a `/traces/<id>` 404: the session is gone, the daemon is too old
+ * to have trace routes, or the session has no such trace.
+ */
+async function traceNotFoundError(
+  session: string,
+  id: string,
+): Promise<CliError> {
+  await controlJson(
+    `/sessions/${encodeURIComponent(session)}/traces`,
+    {},
+    { notFound: () => traceListNotFoundError(session) },
+  );
+  return new ResolutionError(
+    `Local trace "${id}"`,
+    `not found in session "${session}"`,
+    sentry`local trace list ${session}`,
+    [
+      ...(id.length < EVENT_ID_PREFIX_MIN_LENGTH
+        ? [
+            `A trace ID prefix needs at least ${EVENT_ID_PREFIX_MIN_LENGTH} characters`,
+          ]
+        : []),
+      `Its envelopes may have been evicted when the session reached its envelope limit; raise it with ${sentry`local session retention ${session} --max-envelopes <count>`}`,
     ],
   );
 }
@@ -593,6 +679,9 @@ function buildSessionCommand(
   suffix = "",
   method: "GET" | "POST" = "GET",
   human: (data: ControlResult) => string = formatLocalControlResult,
+  notFound: (
+    session: string,
+  ) => CliError | Promise<CliError> = sessionNotFoundError,
 ): ReturnType<typeof buildCommand> {
   return buildCommand({
     ...CONTROL_COMMAND_DEFAULTS,
@@ -605,7 +694,7 @@ function buildSessionCommand(
         await controlJson(
           `/sessions/${encodeURIComponent(reference)}${suffix}`,
           { method },
-          { notFound: () => sessionNotFoundError(reference) },
+          { notFound: () => notFound(reference) },
         ),
       );
     },
@@ -650,6 +739,45 @@ function buildTelemetryViewCommand(
     },
   });
 }
+
+const traceViewCommand = buildCommand({
+  ...CONTROL_COMMAND_DEFAULTS,
+  output: { human: formatLocalTraceView },
+  docs: {
+    brief: "View a Local trace as a span tree",
+    fullDescription:
+      "Show one trace of a Local session as a span tree across every process\n" +
+      "that sent to the session, with each span's duration, failed spans\n" +
+      "marked, and the trace's errors and logs under the span they belong to.\n\n" +
+      "Get trace IDs from `local trace list <session>` or the [trace:…] tag\n" +
+      "in the tail.",
+  },
+  parameters: {
+    flags: {},
+    positional: {
+      kind: "array",
+      parameter: {
+        brief: `Session and trace ID, or its first ${EVENT_ID_PREFIX_MIN_LENGTH}+ characters`,
+        parse: parseLocalSession,
+        placeholder: "session trace-id",
+      },
+    },
+  },
+  async *func(_flags, ...parts: string[]) {
+    const session = parts.slice(0, -1).join(" ").trim();
+    const id = parts.at(-1);
+    if (!(session && id)) {
+      throw new ValidationError("Provide a session and trace ID.", "trace");
+    }
+    yield new CommandOutput(
+      await controlJson(
+        `/sessions/${encodeURIComponent(session)}/traces/${encodeURIComponent(id)}`,
+        {},
+        { notFound: () => traceNotFoundError(session, id) },
+      ),
+    );
+  },
+});
 
 const sessionRetentionCommand = buildCommand({
   ...CONTROL_COMMAND_DEFAULTS,
@@ -736,4 +864,18 @@ export const eventRoute = buildRouteMap({
   },
   defaultCommand: "list",
   docs: { brief: "Query Local decoded events" },
+});
+export const traceRoute = buildRouteMap({
+  routes: {
+    list: buildSessionCommand(
+      "List traces in a Local session",
+      "/traces",
+      "GET",
+      formatLocalTraceList,
+      traceListNotFoundError,
+    ),
+    view: traceViewCommand,
+  },
+  defaultCommand: "list",
+  docs: { brief: "Query Local traces" },
 });

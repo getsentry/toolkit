@@ -250,7 +250,7 @@
     "key": "custom.tier",
     "name": "custom.tier",
     "attributeSource": {"source_type": "user"},
-    "context": {}
+    "context": {"brief": "The customer's plan.", "examples": ["free", "pro"]}
   },
   {
     "key": "custom.feature_flag",
@@ -263,6 +263,18 @@
     "name": "custom.service",
     "attributeSource": {"source_type": "user"},
     "context": {}
+  },
+  {
+    "key": "custom.order_id",
+    "name": "custom.order_id",
+    "attributeSource": {"source_type": "user"},
+    "context": {}
+  },
+  {
+    "key": "custom.checkout_step",
+    "name": "custom.checkout_step",
+    "attributeSource": {"source_type": "user"},
+    "context": {"brief": "The checkout step the customer reached."}
   },
   {
     "key": "kiosk.firmware",

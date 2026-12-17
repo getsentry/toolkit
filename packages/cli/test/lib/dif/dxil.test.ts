@@ -9,6 +9,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { difContentSize } from "../../../src/lib/api/debug-files.js";
 import {
   buildDifFilters,
   debugIdMatches,
@@ -79,7 +80,7 @@ describe("prepareDifs with DXIL shader binaries", () => {
     expect(dif?.codeId).toBe(DXIL_CODE_ID);
     expect(dif?.shaderGroup).toBe(DXIL_GROUP);
     expect(dif?.objects[0]?.fileFormat).toBe("dxil");
-    expect(dif?.content.length).toBeGreaterThan(0);
+    expect(dif && difContentSize(dif.content)).toBeGreaterThan(0);
   });
 
   test("uploads a shader without a manifest, just without code id", async () => {
