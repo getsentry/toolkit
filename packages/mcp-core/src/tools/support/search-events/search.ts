@@ -18,8 +18,8 @@ import { setTargetTagsAndAttributes } from "../../../telem/scope";
 import { UserInputError } from "../../../errors";
 import { hasAgentProvider } from "../../../internal/agents/provider-factory";
 import { apiServiceFromContext } from "../../../internal/tool-helpers/api";
-import { buildMissingDataSideQuests } from "../../../internal/missing-data-side-quests";
 import {
+  buildNotStoredSideQuests,
   buildSearchSideQuests,
   hasSearchSideQuests,
   hasSentData,
@@ -655,7 +655,7 @@ export async function runSearchEvents(
     : null;
   const projectId = project ? String(project.id) : "-1";
 
-  const getMissingDataSideQuests = async (
+  const getNotStoredSideQuests = async (
     searchedProject: Project,
     sideQuestDataset: SideQuestDataset,
   ): Promise<SearchSideQuests> => {
@@ -673,7 +673,7 @@ export async function runSearchEvents(
           });
     const sideQuests =
       usage &&
-      buildMissingDataSideQuests(
+      buildNotStoredSideQuests(
         {
           dataset: sideQuestDataset,
           organizationSlug,
@@ -696,7 +696,7 @@ export async function runSearchEvents(
     }
     const target = { organizationSlug, regionUrl: params.regionUrl };
     if (project && hasSentData(project, inputDataset)) {
-      return await getMissingDataSideQuests(project, inputDataset);
+      return await getNotStoredSideQuests(project, inputDataset);
     }
     const searched = project
       ? { projects: [project], hasMore: false }

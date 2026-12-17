@@ -266,7 +266,7 @@ describe("searches of data that stopped arriving", () => {
     mockSentry([], SENT_BEFORE);
     const requests = mockUsage([...QUOTA]);
     const { notes, sideQuests } = await runLogs();
-    expect(sideQuests?.map(({ id }) => id)).toEqual(["logs_dropped"]);
+    expect(sideQuests?.map(({ id }) => id)).toEqual(["logs_not_stored"]);
     expect(notes.join(" ")).toContain("Try another query.");
     expect(requests.map(String)).toEqual([
       "project=1&category=log_item&field=sum%28quantity%29&statsPeriod=24h&interval=1h&groupBy=outcome&groupBy=reason",
@@ -277,7 +277,7 @@ describe("searches of data that stopped arriving", () => {
     mockSentry([], SENT_BEFORE);
     mockUsage();
     const { notes, sideQuests } = await runLogs({ period: "6h" });
-    expect(sideQuests?.map(({ id }) => id)).toEqual(["logs_not_arriving"]);
+    expect(sideQuests?.map(({ id }) => id)).toEqual(["logs_not_stored"]);
     expect(notes).toEqual(["No results found."]);
   });
 
