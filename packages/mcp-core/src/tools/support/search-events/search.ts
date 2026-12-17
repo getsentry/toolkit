@@ -48,6 +48,7 @@ import {
 import {
   extractConversationIdFromSearchQuery,
   getTransformedMetricIdentity,
+  isPublicSentryHost,
 } from "../../../utils/url-utils";
 import {
   buildTimeSeriesParam,
@@ -695,7 +696,12 @@ export async function runSearchEvents(
       return { cannotMatch: false };
     }
     const target = { organizationSlug, regionUrl: params.regionUrl };
-    if (project && hasSentData(project, inputDataset)) {
+    // Self-hosted Sentry may not record accepted data, so its usage can be empty.
+    if (
+      project &&
+      hasSentData(project, inputDataset) &&
+      isPublicSentryHost(context.sentryHost || "sentry.io")
+    ) {
       return await getNotStoredSideQuests(project, inputDataset);
     }
     const searched = project

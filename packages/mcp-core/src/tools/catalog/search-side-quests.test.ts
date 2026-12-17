@@ -23,6 +23,7 @@ vi.mock("../../telem/logging", async (importOriginal) => ({
 }));
 
 const API = "https://sentry.io/api/0";
+const SELF_HOSTED_API = "https://sentry.example.com/api/0";
 
 const params = {
   organizationSlug: "test-org",
@@ -35,9 +36,21 @@ const params = {
 function mockSentry(
   data: Record<string, unknown>[],
   flags = { hasLogs: false, firstTransactionEvent: false },
+  api = API,
 ) {
   mswServer.use(
-    http.get(`${API}/projects/test-org/app/`, () =>
+    http.get(`${api}/organizations/test-org/events/validate/`, () =>
+      HttpResponse.json({
+        valid: true,
+        projects: [],
+        dataset: [],
+        environment: [],
+        field: [],
+        query: { valid: true, error: null, fields: [] },
+        orderby: [],
+      }),
+    ),
+    http.get(`${api}/projects/test-org/app/`, () =>
       HttpResponse.json({
         id: "1",
         slug: "app",
@@ -46,7 +59,7 @@ function mockSentry(
         ...flags,
       }),
     ),
-    http.get(`${API}/organizations/test-org/events/`, () =>
+    http.get(`${api}/organizations/test-org/events/`, () =>
       HttpResponse.json({ data }),
     ),
   );
@@ -57,17 +70,19 @@ function mockUsage(
 ) {
   const requests: URLSearchParams[] = [];
   mswServer.use(
-    http.get(`${API}/organizations/test-org/stats_v2/`, ({ request }) => {
-      requests.push(new URL(request.url).searchParams);
-      return HttpResponse.json({
-        start: "2026-01-01T00:00:00Z",
-        end: "2026-01-02T00:00:00Z",
-        groups: rows.map(([outcome, reason, quantity]) => ({
-          by: { outcome, reason },
-          totals: { "sum(quantity)": quantity },
-        })),
-      });
-    }),
+    ...[API, SELF_HOSTED_API].map((api) =>
+      http.get(`${api}/organizations/test-org/stats_v2/`, ({ request }) => {
+        requests.push(new URL(request.url).searchParams);
+        return HttpResponse.json({
+          start: "2026-01-01T00:00:00Z",
+          end: "2026-01-02T00:00:00Z",
+          groups: rows.map(([outcome, reason, quantity]) => ({
+            by: { outcome, reason },
+            totals: { "sum(quantity)": quantity },
+          })),
+        });
+      }),
+    ),
   );
   return requests;
 }
@@ -83,19 +98,6 @@ async function runLogs(overrides: Record<string, unknown> = {}) {
 beforeEach(() => {
   suggestSearchEventsFix.mockClear();
   vi.mocked(logIssue).mockClear();
-  mswServer.use(
-    http.get(`${API}/organizations/test-org/events/validate/`, () =>
-      HttpResponse.json({
-        valid: true,
-        projects: [],
-        dataset: [],
-        environment: [],
-        field: [],
-        query: { valid: true, error: null, fields: [] },
-        orderby: [],
-      }),
-    ),
-  );
 });
 
 describe("searches of data the project has never sent", () => {
@@ -304,6 +306,20 @@ describe("searches of data that stopped arriving", () => {
     mockSentry([]);
     const requests = mockUsage();
     expect((await runLogs()).sideQuests).toBeUndefined();
+    expect(requests).toEqual([]);
+  });
+
+  it("doesn't ask self-hosted Sentry for usage", async () => {
+    mockSentry([], SENT_BEFORE, SELF_HOSTED_API);
+    const requests = mockUsage();
+    const content = getStructuredContent<TraceItemSearchStructuredContent>(
+      await searchLogs.handler(params, {
+        ...getServerContext(),
+        sentryHost: "sentry.example.com",
+      }),
+    );
+    expect(content.sideQuests).toBeUndefined();
+    expect(content.notes.join(" ")).toContain("Try another query.");
     expect(requests).toEqual([]);
   });
 
