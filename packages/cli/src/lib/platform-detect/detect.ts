@@ -536,6 +536,26 @@ function isSuperseded(
 }
 
 /**
+ * Whether a cross-platform app above this candidate depends on its framework
+ * and owns this directory as its native shell, such as `android/` under a
+ * React Native app. A shell isn't an app of its own, so detection drops its
+ * directory.
+ */
+function isNativeShell(
+  candidate: RawCandidate,
+  all: readonly RawCandidate[],
+): boolean {
+  return all.some(
+    (other) =>
+      other.scope !== candidate.scope &&
+      other.def.base_platform !== candidate.def.base_platform &&
+      isAncestorOrSelf(other.scope, candidate.scope) &&
+      (other.def.supersedes ?? []).includes(candidate.def.platform) &&
+      other.signals.some((s) => s.kind === "dependency"),
+  );
+}
+
+/**
  * Scorer features of a candidate. Calibration picks which families the
  * model uses; a feature the model has no weight for counts as 0.
  *
@@ -661,8 +681,14 @@ export async function detectPlatforms(
     }
   }
 
+  const shells = new Set(
+    raw.filter((c) => isNativeShell(c, raw)).map((c) => c.scope),
+  );
   const byScope = new Map<string, PlatformCandidate[]>();
   for (const candidate of raw) {
+    if (shells.has(candidate.scope)) {
+      continue;
+    }
     const features = candidateFeatures(
       candidate,
       isSuperseded(candidate, raw),

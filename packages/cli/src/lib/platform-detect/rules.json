@@ -550,6 +550,11 @@
     {
       "platform": "node-awslambda",
       "base_platform": "javascript",
+      "every": [
+        {
+          "path": "package.json"
+        }
+      ],
       "some": [
         {
           "match_package": "@types/aws-lambda"

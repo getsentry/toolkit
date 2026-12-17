@@ -114,7 +114,7 @@ describe("detectPlatforms", () => {
     expect(app?.candidates[0]?.platform).toBe("react-native");
   });
 
-  test("a React Native app supersedes its own native shells", async () => {
+  test("a React Native app's native shells aren't apps of their own", async () => {
     const apps = await detectPlatforms(
       memorySource({
         "package.json": pkg({ "react-native": "0.76" }),
@@ -123,12 +123,21 @@ describe("detectPlatforms", () => {
       }),
       { model: KEEP_ALL, keepAll: true },
     );
-    for (const platform of ["apple-ios", "android"]) {
-      const shell = apps
-        .flatMap((a) => a.candidates)
-        .find((c) => c.platform === platform);
-      expect(shell?.features).toContain("superseded");
-    }
+    expect(apps.map((a) => a.path)).toEqual([""]);
+    expect(apps[0]?.candidates.map((c) => c.platform)).not.toContain("android");
+  });
+
+  test("a Python Lambda app with serverless.yml isn't a Node Lambda app", async () => {
+    const apps = await detectPlatforms(
+      memorySource({
+        "serverless.yml": "service: api",
+        "requirements.txt": "flask\n",
+      }),
+      { model: KEEP_ALL, keepAll: true },
+    );
+    expect(
+      apps.flatMap((a) => a.candidates).map((c) => c.platform),
+    ).not.toContain("node-awslambda");
   });
 
   test("`every` rules must match in the same directory", async () => {

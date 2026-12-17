@@ -219,6 +219,19 @@ type RepoMeta = {
 };
 
 /** Default-branch head and stars of each repository, skipping forks, templates, and archives; cached on disk. */
+/** The `data` of a GraphQL answer that has errors, if it has one. */
+function graphqlData(
+  out: string | undefined,
+): Record<string, unknown> | undefined {
+  try {
+    return out
+      ? (JSON.parse(out) as { data?: Record<string, unknown> }).data
+      : undefined;
+  } catch {
+    return;
+  }
+}
+
 async function repoMeta(
   repos: readonly string[],
 ): Promise<Map<string, RepoMeta>> {
@@ -243,7 +256,7 @@ async function repoMeta(
           return `r${k}: repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(name)}) { isFork isTemplate isArchived stargazerCount defaultBranchRef { target { oid } } }`;
         })
         .join("\n");
-      let data: Record<string, unknown> = {};
+      let data: Record<string, unknown> | undefined;
       try {
         data = (
           JSON.parse(gh(["graphql", "-f", `query={${fields}}`])) as {
@@ -252,10 +265,13 @@ async function repoMeta(
         ).data;
       } catch (error) {
         // Renamed or deleted repositories fail their alias; the rest still answer.
-        const out = (error as { stdout?: string }).stdout;
-        data =
-          (out ? (JSON.parse(out) as { data?: Record<string, unknown> }) : {})
-            .data ?? {};
+        data = graphqlData((error as { stdout?: string }).stdout);
+      }
+      if (!data) {
+        // The whole batch failed, such as on a rate limit: cache nothing, so
+        // a rerun looks these repositories up again.
+        log.warn(`Lookup of ${batch.length} repositories failed`);
+        return;
       }
       for (const [k, repo] of batch.entries()) {
         const r = data[`r${k}`] as
@@ -541,6 +557,7 @@ async function npmLibraries(): Promise<LibraryHit[]> {
           | {
               dependencies?: Record<string, string>;
               devDependencies?: Record<string, string>;
+              peerDependencies?: Record<string, string>;
               repository?: string | { url?: string; directory?: string };
             }
           | undefined,
@@ -548,7 +565,12 @@ async function npmLibraries(): Promise<LibraryHit[]> {
     );
     for (const [i, meta] of metas.entries()) {
       const name = names[i];
-      const deps = { ...meta?.dependencies, ...meta?.devDependencies };
+      // Framework extensions often name the framework only as a peer.
+      const deps = {
+        ...meta?.dependencies,
+        ...meta?.devDependencies,
+        ...meta?.peerDependencies,
+      };
       const repoField = meta?.repository;
       const repo = githubRepo(
         typeof repoField === "string" ? repoField : repoField?.url,
@@ -620,25 +642,30 @@ async function labelLibrary(
   ]
     .map((f) => (hit.path ? `${hit.path}/${f}` : f))
     .filter((f) => source.files.includes(f));
-  const contents = await source.read(candidates);
-  for (const [path, content] of contents) {
-    const manifest = parseManifest(path, content);
-    const deps = new Set([
-      ...(manifest?.dependencies ?? []),
-      ...(manifest?.devDependencies ?? []),
-    ]);
-    const dependsOnFramework =
-      deps.has(hit.framework) ||
-      (path.endsWith("setup.py") &&
-        new RegExp(`["']${hit.framework}`, "i").test(content));
-    if (manifest && labelManifest(manifest, content, undefined)) {
-      return;
-    }
-    if (dependsOnFramework) {
-      return { path: hit.path, platforms: [], source: "auto", sdks: [] };
-    }
-  }
-  return;
+  const contents = [...(await source.read(candidates))].map(
+    ([path, content]) => ({
+      path,
+      content,
+      manifest: parseManifest(path, content),
+    }),
+  );
+  // A package that sets up Sentry itself may be an app; leave it out. No
+  // parser reads setup.py, so its text is checked instead.
+  const setsUpSentry = contents.some(({ path, content, manifest }) =>
+    manifest
+      ? labelManifest(manifest, content, undefined) !== undefined
+      : path.endsWith("setup.py") && /sentry[-_]sdk/i.test(content),
+  );
+  const dependsOnFramework = contents.some(({ path, content, manifest }) =>
+    manifest
+      ? manifest.dependencies.has(hit.framework) ||
+        manifest.devDependencies.has(hit.framework)
+      : path.endsWith("setup.py") &&
+        new RegExp(`["']${hit.framework}`, "i").test(content),
+  );
+  return dependsOnFramework && !setsUpSentry
+    ? { path: hit.path, platforms: [], source: "auto", sdks: [] }
+    : undefined;
 }
 
 async function writeCorpus(repos: readonly CorpusRepo[]): Promise<void> {
