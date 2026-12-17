@@ -71,6 +71,7 @@ import {
 import { logger } from "./logger.js";
 import { clearPatchCache } from "./patch-cache.js";
 import { makeByteProgress, type SetMessage } from "./progress.js";
+import { RELEASE_REGISTRY_URL } from "./registry-platforms.js";
 import { rethrow } from "./rethrow.js";
 import { spawnUserCommand } from "./windows-spawn.js";
 
@@ -106,12 +107,11 @@ function getNpmRegistryUrl(): string {
 }
 
 /**
- * Sentry's release registry, which Craft updates on every stable release.
- * The install script reads it too. Asking it first keeps anonymous version
- * lookups off the GitHub REST API's per-IP rate limit.
+ * The CLI's app in Sentry's release registry, which Craft updates on every
+ * stable release. The install script reads it too. Asking it first keeps
+ * anonymous version lookups off the GitHub REST API's per-IP rate limit.
  */
-const RELEASE_REGISTRY_URL =
-  "https://release-registry.services.sentry.io/apps/sentry";
+const REGISTRY_APP_URL = `${RELEASE_REGISTRY_URL}/apps/sentry`;
 
 /** How long to wait for the release registry before trying GitHub. */
 const RELEASE_REGISTRY_TIMEOUT_MS = 10_000;
@@ -557,7 +557,7 @@ async function fetchRegistryVersion(
     const timeout = AbortSignal.timeout(RELEASE_REGISTRY_TIMEOUT_MS);
     const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
     const response = await fetchWithUpgradeError(
-      `${RELEASE_REGISTRY_URL}/${encodeURIComponent(release)}`,
+      `${REGISTRY_APP_URL}/${encodeURIComponent(release)}`,
       {
         headers: { Accept: "application/json", "User-Agent": getUserAgent() },
         signal: requestSignal,

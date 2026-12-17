@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { http, HttpResponse } from "msw";
 import {
@@ -335,23 +336,14 @@ describe("get_trace_details", () => {
     ).rejects.toThrow();
   });
 
-  it("validates trace ID format", async () => {
-    await expect(
-      getTraceDetails.handler(
-        {
-          organizationSlug: "sentry-mcp-evals",
-          traceId: "invalid-trace-id", // Too short, not hex
-          regionUrl: null,
-        },
-        {
-          constraints: {
-            organizationSlug: null,
-          },
-          accessToken: "access-token",
-          userId: "1",
-        },
-      ),
-    ).rejects.toThrow("Trace ID must be a 32-character hexadecimal string");
+  it("validates trace ID format", () => {
+    const result = z.object(getTraceDetails.inputSchema).safeParse({
+      organizationSlug: "sentry-mcp-evals",
+      traceId: "invalid-trace-id",
+    });
+    expect(result.error?.issues[0]?.message).toBe(
+      "Trace ID must be a 32-character hexadecimal string",
+    );
   });
 
   it("returns trace details under an active project constraint", async () => {

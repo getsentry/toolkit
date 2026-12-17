@@ -1109,6 +1109,16 @@ describe("get_sentry_resource", () => {
       ).rejects.toThrow("`resourceId` is required when not using a URL");
     });
 
+    it("rejects a malformed trace ID before calling Sentry", async () => {
+      await expect(
+        callHandler({
+          resourceType: "trace",
+          organizationSlug: "my-org",
+          resourceId: "not-a-trace",
+        }),
+      ).rejects.toThrow("Trace ID must be a 32-character hexadecimal string");
+    });
+
     it("throws when resourceId missing for snapshot type", async () => {
       await expect(
         callHandler({
