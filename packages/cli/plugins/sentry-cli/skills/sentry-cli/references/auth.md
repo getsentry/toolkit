@@ -195,43 +195,30 @@ sentry auth refresh --read-only
 sentry auth refresh --json
 ```
 
-### `sentry auth signup [<email>]`
+### `sentry auth signup verify <code>`
 
-Create a Sentry account and log in to it
+Finish a signup with the emailed code
 
 **Arguments:**
 
 | Argument | Description |
 |----------|-------------|
-| `[<email>]` | Email for the new account (default: git config user.email) |
-
-**Flags:**
-- `--name <value> - Your name`
-- `--org <value> - Name of the organization to create`
-- `--region <value> - Where Sentry stores your data (default: Sentry picks)`
-- `--agree-terms - Agree to Sentry's Terms of Service and Privacy Policy`
-- `--force - Replace the stored login for this server`
+| `<code>` | Code from the email |
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `method` | string |  |
-| `configPath` | string | Path to the stored CLI credentials |
-| `user` | object |  |
-| `expiresIn` | number |  |
-| `refreshEnabled` | boolean |  |
-| `passwordSetupEmailSent` | boolean | Whether Sentry emailed a link to set a password |
-| `passwordSetupExpiresAt` | string | When the set-password link expires (ISO 8601) |
+| `status` | string | code_sent: Sentry emailed a code that finishes the signup. signed_up: the account exists and the CLI is logged in |
+| `email` | string | Email of the new account |
+| `codeExpiresAt` | string | When the emailed code stops working (ISO 8601) |
+| `account` | object |  |
 
 **Examples:**
 
 ```bash
-# Sign up, answering questions
-sentry auth signup
-
-# Sign up with every detail given
-sentry auth signup jane@example.com --name "Jane Doe" --org "Acme" --agree-terms
+# Finish signing up
+sentry auth signup verify AB12CD34
 ```
 
 ### `sentry auth status`
