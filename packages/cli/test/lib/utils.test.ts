@@ -7,9 +7,10 @@
  * cases for the npm-scope / monorepo path bug (CLI-1XX).
  */
 
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test } from "vitest";
 import {
   countChar,
+  getRealUsername,
   isAllDigits,
   parseHttpUrl,
   slugify,
@@ -110,6 +111,11 @@ describe("countChar", () => {
     expect(countChar("rule-name", "/")).toBe(0);
     expect(countChar("", "/")).toBe(0);
   });
+
+  test("returns 0 when the search needle is empty", () => {
+    expect(countChar("abc", "")).toBe(0);
+    expect(countChar("", "")).toBe(0);
+  });
 });
 
 describe("isAllDigits", () => {
@@ -146,5 +152,42 @@ describe("parseHttpUrl", () => {
     "https://token@example.com/issue/42",
   ])("rejects %s", (value) => {
     expect(parseHttpUrl(value)).toBeUndefined();
+  });
+});
+
+describe("getRealUsername", () => {
+  const savedSudoUser = process.env["SUDO_USER"];
+  const savedUser = process.env["USER"];
+  const savedUsername = process.env["USERNAME"];
+
+  afterEach(() => {
+    if (savedSudoUser === undefined) {
+      delete process.env["SUDO_USER"];
+    } else {
+      process.env["SUDO_USER"] = savedSudoUser;
+    }
+    if (savedUser === undefined) {
+      delete process.env["USER"];
+    } else {
+      process.env["USER"] = savedUser;
+    }
+    if (savedUsername === undefined) {
+      delete process.env["USERNAME"];
+    } else {
+      process.env["USERNAME"] = savedUsername;
+    }
+  });
+
+  test("prefers SUDO_USER, then USER, then USERNAME", () => {
+    process.env["SUDO_USER"] = "sudo-alice";
+    process.env["USER"] = "user-bob";
+    process.env["USERNAME"] = "win-carol";
+    expect(getRealUsername()).toBe("sudo-alice");
+
+    delete process.env["SUDO_USER"];
+    expect(getRealUsername()).toBe("user-bob");
+
+    delete process.env["USER"];
+    expect(getRealUsername()).toBe("win-carol");
   });
 });
