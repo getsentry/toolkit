@@ -207,4 +207,44 @@ describe("snapshots diff", () => {
       func.call(harness.context, {}, join(tmpDir, "nope"), headDir),
     ).rejects.toThrow(ValidationError);
   });
+
+  test("reports when an input path exists but is not a directory", async () => {
+    const filePath = join(tmpDir, "not-a-dir.png");
+    writeFileSync(filePath, png([1, 2, 3]));
+
+    const harness = createContext();
+    const func = await loadCommand(diffCommand);
+    await expect(
+      func.call(harness.context, {}, filePath, headDir),
+    ).rejects.toThrow(`Base path is not a directory: ${filePath}`);
+  });
+
+  test("rejects empty, whitespace, and out-of-range --threshold values", () => {
+    const thresholdFlag = diffCommand.parameters.flags?.["threshold"];
+    expect(thresholdFlag?.kind).toBe("parsed");
+    if (thresholdFlag?.kind !== "parsed") {
+      return;
+    }
+    const harness = createContext();
+    const parse = (input: string) =>
+      thresholdFlag.parse.call(harness.context, input);
+    expect(parse("0")).toBe(0);
+    expect(parse("0.25")).toBe(0.25);
+    expect(parse("1")).toBe(1);
+    expect(() => parse("")).toThrow(
+      "threshold must be a number between 0.0 and 1.0",
+    );
+    expect(() => parse("   ")).toThrow(
+      "threshold must be a number between 0.0 and 1.0",
+    );
+    expect(() => parse("-0.1")).toThrow(
+      "threshold must be a number between 0.0 and 1.0",
+    );
+    expect(() => parse("1.1")).toThrow(
+      "threshold must be a number between 0.0 and 1.0",
+    );
+    expect(() => parse("NaN")).toThrow(
+      "threshold must be a number between 0.0 and 1.0",
+    );
+  });
 });
