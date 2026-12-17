@@ -13,7 +13,7 @@ Search and query current Sentry documentation
 
 ### `sentry docs list <keywords...>`
 
-Find Sentry documentation pages by keyword
+Find Sentry documentation pages by keyword or pattern
 
 **Arguments:**
 
@@ -22,19 +22,34 @@ Find Sentry documentation pages by keyword
 | `<keywords...>` | Documentation keywords |
 
 **Flags:**
-- `-n, --limit <value> - Maximum matches to return (1-20) - (default: "8")`
+- `-e, --regexp <value>... - Only pages whose title or URL path matches this regular expression (repeatable)`
+- `-n, --limit <value> - Maximum pages to return (1-50) - (default: "8")`
+- `-f, --fresh - Refresh the cached docs index before searching`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `results` | array | Matching pages, best match first |
+| `warnings` | array | What the search changed about the input, such as a corrected typo |
 
 **Examples:**
 
 ```bash
-# Search the documentation index
-sentry docs list "source maps"
+# Find pages by keywords
+sentry docs list nextjs tracing
 
-# Limit the number of results
-sentry docs list "session replay privacy" --limit 5
+# Combine several topics
+sentry docs list tracing cloudflare tanstack start
+
+# Match URL paths with a regular expression
+sentry docs list -e 'guides/(nextjs|remix|sveltekit)/manual-setup$'
+
+# Combine a pattern and words
+sentry docs list -e '/python/integrations/' celery
 
 # Output as JSON
-sentry docs list "source maps" --json
+sentry docs list source maps vite --json
 ```
 
 ### `sentry docs query <question...>`

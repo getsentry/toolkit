@@ -607,7 +607,7 @@ Manage Sentry dashboards
 
 Search and query current Sentry documentation
 
-- `sentry docs list <keywords...>` — Find Sentry documentation pages by keyword
+- `sentry docs list <keywords...>` — Find Sentry documentation pages by keyword or pattern
 - `sentry docs query <question...>` — Ask a cited question about Sentry documentation
 
 → Full flags and examples: `references/docs.md`
