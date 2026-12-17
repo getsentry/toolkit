@@ -210,3 +210,9 @@ export const AuthWhoamiOutputSchema = object({
     description("Region URL of an organization auth token"),
   ),
 });
+
+/** `auth token`: the access token, as a JSON string. */
+export const AuthTokenOutputSchema = pipe(
+  string(),
+  description("The access token"),
+);

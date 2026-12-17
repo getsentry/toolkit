@@ -2,10 +2,11 @@
  * Every command with `--json` declares an `output.schema`.
  *
  * The schema drives `--fields` completion, the JSON field table in `--help`,
- * the skill references, and the typed SDK. `EXCEPTIONS` lists the commands
- * whose JSON has no fixed shape. `FROZEN` lists the commands that had no
- * schema when this check landed: it only shrinks. Delete an entry when its
- * command gets a schema; never add one.
+ * the skill references, and the typed SDK. A scalar schema, for a command
+ * whose JSON is a bare string or number, counts too. `EXCEPTIONS` lists the
+ * commands whose JSON has no fixed shape. `FROZEN` lists the commands that
+ * had no schema when this check landed: it only shrinks. Delete an entry when
+ * its command gets a schema; never add one.
  */
 
 import { describe, expect, test } from "vitest";
@@ -25,7 +26,6 @@ const FROZEN: readonly string[] = [
   "sentry alert issues view",
   "sentry alert metrics list",
   "sentry alert metrics view",
-  "sentry auth token",
   "sentry build download",
   "sentry build upload",
   "sentry cli completion",
