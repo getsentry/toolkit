@@ -1432,6 +1432,7 @@ describe("project create", () => {
     const findRepoSpy = vi.mocked(reposApi.findSentryRepository);
     const inferRepositoryNameSpy = vi.spyOn(gitLib, "inferRepositoryName");
     const uploadSpy = vi.mocked(codeMappingsApi.uploadCodeMappings);
+    const linkSpy = vi.mocked(reposApi.linkProjectToRepository);
     const repo = {
       id: "7",
       name: "acme-corp/my-app",
@@ -1470,6 +1471,7 @@ describe("project create", () => {
       inferRepositoryNameSpy.mockReset();
       findRepoSpy.mockReset();
       uploadSpy.mockReset();
+      linkSpy.mockReset();
     });
 
     function jsonOutput(write: ReturnType<typeof vi.fn>): ProjectCreatedResult {
@@ -1520,6 +1522,24 @@ describe("project create", () => {
         provider: "github",
         mappings: [{ stackRoot: "", sourceRoot: "" }],
       });
+      expect(linkSpy).toHaveBeenCalledWith("acme-corp", "my-app", "7");
+      expect(jsonOutput(stdoutWrite).repository).toEqual({
+        name: "acme-corp/my-app",
+        linked: true,
+      });
+    });
+
+    test("still reports the code mapping when recording the link fails", async () => {
+      linkSpy.mockRejectedValue(new ApiError("Not found", 404));
+      const { context, stdoutWrite } = createMockContext();
+      const func = await loadCommand(createCommand);
+      await func.call(
+        context,
+        { json: true, repo: "acme-corp/my-app" },
+        "my-app:python",
+      );
+
+      expect(linkSpy).toHaveBeenCalledOnce();
       expect(jsonOutput(stdoutWrite).repository).toEqual({
         name: "acme-corp/my-app",
         linked: true,
@@ -1556,6 +1576,7 @@ describe("project create", () => {
 
       expect(createProjectWithDsnSpy).toHaveBeenCalledOnce();
       expect(uploadSpy).not.toHaveBeenCalled();
+      expect(linkSpy).not.toHaveBeenCalled();
       expect(jsonOutput(stdoutWrite).repository).toBeNull();
     });
 

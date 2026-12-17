@@ -38,6 +38,7 @@ import {
   MEMBER_PROJECT_CREATION_DISABLED_DETAIL,
 } from "../../lib/api-client.js";
 import { uploadCodeMappings } from "../../lib/api/code-mappings.js";
+import { linkProjectToRepository } from "../../lib/api/repositories.js";
 import { ORG_FANOUT_CONCURRENCY } from "../../lib/api/infrastructure.js";
 import { sentry } from "../../lib/app-identity.js";
 import { parseOrgProjectInput } from "../../lib/arg-parsing.js";
@@ -61,6 +62,7 @@ import {
   type ProjectCreatedResult,
   type ProjectCreateOutput,
 } from "../../lib/formatters/human.js";
+import { clearRepoProjectCache } from "../../lib/db/repo-project-cache.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
 import { inferRepositoryName } from "../../lib/git.js";
 import { logger } from "../../lib/logger.js";
@@ -670,12 +672,48 @@ async function inferRepository(
 
 /**
  * Link a repository to a new project with a root code mapping (empty stack
- * and source roots), so stack frames resolve to files in the repository.
+ * and source roots), so stack frames resolve to files in the repository,
+ * and record the project as one the CLI linked to the repository, so
+ * lookups by the checkout's repository find it.
  *
  * Best-effort: the project already exists, so a failure is logged and
  * reported as not linked instead of failing the command.
  */
 async function linkRepository(
+  orgSlug: string,
+  projectSlug: string,
+  repository: SentryRepository,
+): Promise<boolean> {
+  const [linked] = await Promise.all([
+    createRootCodeMapping(orgSlug, projectSlug, repository),
+    recordRepositoryLink(orgSlug, projectSlug, repository),
+  ]);
+  return linked;
+}
+
+/**
+ * Record the project as linked to the repository, with the `cli` source.
+ * Best-effort, and quiet on failure: the code mapping is what the output
+ * reports.
+ */
+async function recordRepositoryLink(
+  orgSlug: string,
+  projectSlug: string,
+  repository: SentryRepository,
+): Promise<void> {
+  try {
+    await linkProjectToRepository(orgSlug, projectSlug, repository.id);
+    clearRepoProjectCache();
+  } catch (error) {
+    log.debug(
+      `Could not record '${orgSlug}/${projectSlug}' as linked to ${repository.name}`,
+      error,
+    );
+  }
+}
+
+/** Create the root code mapping, returning whether it was saved. */
+async function createRootCodeMapping(
   orgSlug: string,
   projectSlug: string,
   repository: SentryRepository,
