@@ -169,10 +169,34 @@ describe("addSDKModule", () => {
         });
         const written = readFileSync(config, "utf8").replace(/\s+/g, " ");
         expect(written).toContain(`sourcemap: ${expected}`);
+        expect(written).toContain("sourcemaps: { delete: true }");
         expect(written).toContain('"@sentry/nuxt/module"');
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }
     },
   );
+
+  it("keeps a sourcemaps.delete value the user already set", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "nuxt-module-"));
+    const config = path.join(dir, "nuxt.config.ts");
+    writeFileSync(
+      config,
+      `export default defineNuxtConfig({ sentry: { sourcemaps: { delete: false } } });`,
+    );
+    try {
+      await addSDKModule(config, {
+        org: "my-org",
+        project: "my-project",
+        url: "https://sentry.io/",
+        selfHosted: false,
+      });
+      const written = readFileSync(config, "utf8").replace(/\s+/g, " ");
+      expect(written).toContain("sourcemaps: { delete: false }");
+      expect(written).not.toContain("delete: true");
+      expect(written).toContain('org: "my-org"');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
