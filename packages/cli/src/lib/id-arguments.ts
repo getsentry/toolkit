@@ -46,6 +46,7 @@ import { looksLikeHexIdFragment } from "./hex-id-recovery.js";
 import { validateResourceId } from "./input-validation.js";
 import { isIssueIdentifier, parseIssueIdentifier } from "./issue-identifier.js";
 import { type ParsedSentryUrl, parseSentryUrl } from "./sentry-url-parser.js";
+import { type OrgInput, parseOrgInput } from "./target-positional.js";
 import { isAllDigits, shellQuote } from "./utils.js";
 
 /** A kind of ID a command takes. */
@@ -85,6 +86,13 @@ export type IdKind = {
   readonly wholeIds?: boolean;
   /** A bare word before the ID names an org, not a project */
   readonly orgScoped?: boolean;
+  /**
+   * Items of this kind live in an org and never in a project (tokens,
+   * teams, releases): in one token `<org>/<rest>`, the org is a lowercase
+   * slug and the rest, slashes and all, is the ID or the name. Only for
+   * org-scoped kinds with names.
+   */
+  readonly orgOnly?: boolean;
   /**
    * For a kind without names: the list command that searches for items.
    * {@link IdKind.validate} fails on text with a hint to search for it,
@@ -211,6 +219,23 @@ const ISSUE_KIND: IdKind & {
   },
 };
 
+/**
+ * Names of items that live in an org and never in a project, which are never
+ * IDs: a release's version, or the name of a team or token to create
+ */
+function orgName(label: string): IdKind {
+  return {
+    label,
+    isId: () => false,
+    mayBeId: () => false,
+    validate: (value) => value,
+    fromUrl: () => undefined,
+    names: true,
+    orgScoped: true,
+    orgOnly: true,
+  };
+}
+
 /** The kinds of ID commands take. Commands use these instead of their own. */
 export const ID_KINDS = {
   trace: hexKind(
@@ -304,7 +329,12 @@ export const ID_KINDS = {
     fromUrl: () => undefined,
     names: true,
     orgScoped: true,
+    orgOnly: true,
   },
+  // A version may hold slashes, `@` and `+` (`sentry-cli@1.0.0`)
+  release: orgName("Release version"),
+  newTeam: orgName("Team slug"),
+  newToken: orgName("Token name"),
 } as const satisfies Record<string, IdKind>;
 
 /** How a command takes its IDs. */
@@ -384,6 +414,7 @@ export function parseIdArguments(
     idUrl: (value) => idUrl(value, kind),
     names: kind.names ?? false,
     wholeIds: kind.wholeIds ?? false,
+    orgOnly: kind.orgOnly ?? false,
   });
   const warnings: string[] = [];
 
@@ -459,6 +490,40 @@ export function parseIdArguments(
     baseUrl: syntax.baseUrl,
     warnings,
   };
+}
+
+/** An org argument with the name of an item in the org. */
+export type OrgNameInput = OrgInput & {
+  /** The item's name, as typed */
+  readonly name: string;
+};
+
+/**
+ * Parse `[<org>/]<name>`, the name of an item that lives in an org and never
+ * in a project, without side effects. `kind` is an {@link IdKind.orgOnly}
+ * kind whose items are named, such as `ID_KINDS.release`: the org is the
+ * lowercase slug before the first `/`, and the rest, slashes and all, is the
+ * name.
+ *
+ * @throws {ContextError} When no name is given
+ * @throws {ValidationError} When the org is not a valid org argument
+ */
+export function parseOrgNameInput(
+  raw: string | undefined,
+  kind: IdKind,
+  usageHint: string,
+): OrgNameInput {
+  const { target, name, baseUrl } = parseIdArguments(
+    raw === undefined ? [] : [raw],
+    kind,
+    { usageHint },
+  );
+  if (name === undefined) {
+    throw new ContextError(kind.label, usageHint);
+  }
+  const org = parseOrgInput(target, usageHint);
+  const url = baseUrl ?? org.baseUrl;
+  return { ...org, ...(url && { baseUrl: url }), name };
 }
 
 /** Arguments that name exactly one ID, parsed. */

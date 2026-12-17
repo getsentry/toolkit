@@ -9,7 +9,6 @@
 
 import { inlineCode, text } from "@sentry/toolkit-core/markdown";
 import type { SentryContext } from "../../context.js";
-import { parseOrgScopedArg } from "../../lib/arg-parsing.js";
 import { deleteOrgAuthToken, listOrgAuthTokens } from "../../lib/api-client.js";
 import { sentry } from "../../lib/app-identity.js";
 import { ORG_TARGET } from "../../lib/completion-target.js";
@@ -96,8 +95,8 @@ type TokenArguments = BoundArguments<
 
 /**
  * Parse one org-scoped token ID or name using the shared ID argument
- * grammar. Like `token create`, `<org>/<name>` names the org when the part
- * before the first `/` is an org slug.
+ * grammar. Tokens have no project, so in `<org>/<rest>` the rest is the ID
+ * or the name, slashes and all.
  *
  * @throws {ContextError} When no ID or name is given
  * @throws {ValidationError} When the organization is invalid, or more than
@@ -125,27 +124,8 @@ export function parseTokenArguments(args: readonly string[]): TokenInput {
       "token-id",
     );
   }
-  let orgArg = target;
-  let ref: TokenRef = { id: ids[0] ?? "" };
-  // The grammar reads `<org>/<a>/<1>` as `<org>/<project>/<id>`, but tokens
-  // have no project: like `token create`, it's the org and a name with a slash.
-  const slashName =
-    target?.includes("/") && !target.endsWith("/") && args.length === 1
-      ? args[0]
-      : undefined;
-  const unscopedName = slashName ?? (target === undefined ? name : undefined);
-  if (unscopedName !== undefined) {
-    const scoped = parseOrgScopedArg(
-      unscopedName,
-      "Token ID or name",
-      usageHint(),
-    );
-    orgArg = scoped.orgSlug;
-    ref = { name: scoped.value };
-  } else if (name !== undefined) {
-    ref = { name };
-  }
-  const org = parseOrgInput(orgArg, usageHint());
+  const ref: TokenRef = name === undefined ? { id: ids[0] ?? "" } : { name };
+  const org = parseOrgInput(target, usageHint());
   return { ...ref, org: baseUrl ? { ...org, baseUrl } : org, warnings };
 }
 
