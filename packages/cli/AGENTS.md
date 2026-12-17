@@ -429,10 +429,10 @@ rather than org `<x>`, `validate: false` to recover malformed IDs once the
 target is known. The result is a `target` string for `parseOrgProjectInput`
 and the IDs. Add a kind to `ID_KINDS` rather than validating IDs in a command;
 the `sentry-cli/no-ad-hoc-id-arguments` lint rule rejects hand-written ID
-parsing (`parseSlashSeparatedArg`, `HEX_ID_RE`, ...) in commands and kinds
-defined outside `ID_KINDS`. A kind without names gets a hint to search
-(`search`) when text is passed for an ID: `validate()` throws it, so it comes
-after any recovery.
+parsing (`parseSlashSeparatedArg`, `HEX_ID_RE`, `parseOrgScopedArg`, ...) in
+commands and kinds defined outside `ID_KINDS`. A kind without names gets a
+hint to search (`search`) when text is passed for an ID: `validate()` throws
+it, so it comes after any recovery.
 
 Some kinds name items without an ID (`IdKind.names`): a dashboard by its
 title (`ID_KINDS.dashboard`; unquoted words after a target are one title),
@@ -445,6 +445,14 @@ fall back to the whole input as the title. Dashboard commands take
 reads a target and a title filter instead (`parseDashboardListArgs`).
 `event view` checks for an issue before an event ID, with
 `ID_KINDS.issue.distinctForm` (`parseEventViewInput`).
+Items that live in an org and never in a project (`IdKind.orgOnly`: tokens,
+releases, and the names `team create` and `token create` take) read one
+`<org>/<rest>` token with everything after the org as the ID or name, so a
+token name or release version keeps its slashes; the org is a lowercase slug,
+so `My Token/prod` is all name. A command that takes such a name and no ID
+parses `[<org>/]<name>` with `parseOrgNameInput` and a name-only kind
+(`ID_KINDS.release`, `newTeam`, `newToken`), not an org-slug regex of its
+own.
 `test/lib/argument-conventions.test.ts` feeds the same inputs to every
 command that takes IDs, issues, or releases, through the command's own
 positional; add a new command to its tables, and encode a legitimate
