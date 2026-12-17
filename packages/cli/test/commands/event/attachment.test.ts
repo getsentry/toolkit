@@ -16,6 +16,7 @@ import {
 } from "../../../src/commands/event/attachment/download.js";
 import { listCommand } from "../../../src/commands/event/attachment/list.js";
 import {
+  attachmentLanguage,
   attachmentText,
   viewCommand,
 } from "../../../src/commands/event/attachment/view.js";
@@ -49,10 +50,21 @@ vi.mock("../../../src/lib/terminal-image.js", async (importOriginal) => {
 
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as terminalImage from "../../../src/lib/terminal-image.js";
+vi.mock("../../../src/lib/formatters/highlight.js", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("../../../src/lib/formatters/highlight.js")
+    >();
+  const { mockFunctionExports } = await import("../../mock-exports.js");
+  return mockFunctionExports(actual);
+});
+
+// oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
+import * as highlight from "../../../src/lib/formatters/highlight.js";
 import { DEFAULT_SENTRY_URL } from "../../../src/lib/constants.js";
 import { setOrgRegion } from "../../../src/lib/db/regions.js";
 import { ApiError, ResolutionError } from "../../../src/lib/errors.js";
-import { loadCommand } from "../../helpers.js";
+import { loadCommand, useEnvSandbox } from "../../helpers.js";
 
 const EVENT_ID = "abc123def456abc123def456abc123de";
 const TARGET = `test-org/test-proj/${EVENT_ID}`;
@@ -386,6 +398,91 @@ describe("event attachment view", () => {
     expect(bytesSpy).not.toHaveBeenCalled();
   });
 
+  test("separates the metadata from the content with a line", async () => {
+    serve(log, "hello\n");
+    const { context, output } = createContext(true);
+    const func = await loadCommand(viewCommand);
+
+    await func.call(context, {}, TARGET, "42");
+
+    expect(output()).toMatch(/app\.log[\s\S]*\n─+\nhello\n$/);
+  });
+
+  test("prints only the content with --quiet", async () => {
+    serve(log, "hello\n");
+    const { context, output } = createContext(true);
+    const func = await loadCommand(viewCommand);
+
+    await func.call(context, { quiet: true }, TARGET, "42");
+
+    expect(output()).toBe("hello\n");
+  });
+
+  test("prints only the inline image with --quiet", async () => {
+    serve({ ...attachment, name: "shot.png", mimetype: "image/png" }, "PNG");
+    imageSpy.mockReturnValue("<IMAGE>");
+    const { context, output } = createContext(true);
+    const func = await loadCommand(viewCommand);
+
+    await func.call(context, { quiet: true }, TARGET, "42");
+
+    expect(output()).toBe("<IMAGE>\n");
+  });
+
+  describe("on a terminal with colors", () => {
+    useEnvSandbox(["SENTRY_PLAIN_OUTPUT"]);
+
+    beforeEach(() => {
+      process.env["SENTRY_PLAIN_OUTPUT"] = "0";
+      vi.spyOn(highlight, "highlightCode").mockImplementation(
+        (code, language) => `<${language}>${code}</${language}>`,
+      );
+    });
+
+    test("indents and highlights JSON", async () => {
+      serve(
+        { ...attachment, name: "state.bin", mimetype: "application/json" },
+        '{"cart":{"items":3,"total":null}}',
+      );
+      const { context, output } = createContext(true);
+      const func = await loadCommand(viewCommand);
+
+      await func.call(context, { quiet: true }, TARGET, "42");
+
+      expect(output()).toBe(
+        '<json>{\n  "cart": {\n    "items": 3,\n    "total": null\n  }\n}</json>\n',
+      );
+    });
+
+    test("highlights only after removing the sender's control characters", async () => {
+      serve(
+        { ...attachment, name: "app.py", mimetype: "text/plain" },
+        'print("hi")\u001b]0;pwned\u0007\u202e\n',
+      );
+      const { context, output } = createContext(true);
+      const func = await loadCommand(viewCommand);
+
+      await func.call(context, { quiet: true }, TARGET, "42");
+
+      expect(highlight.highlightCode).toHaveBeenCalledWith('print("hi")', "py");
+      expect(output()).toBe('<py>print("hi")</py>\n');
+    });
+  });
+
+  test("prints JSON as it is, without highlighting, when the output is plain", async () => {
+    serve(
+      { ...attachment, name: "state.json", mimetype: "application/json" },
+      '{"items":3}',
+    );
+    const { context, output } = createContext(false);
+    const func = await loadCommand(viewCommand);
+
+    await func.call(context, { quiet: true }, TARGET, "42");
+
+    expect(output()).toBe('{"items":3}\n');
+    expect(highlight.highlightCode).not.toHaveBeenCalled();
+  });
+
   test("draws an image inline on a terminal with graphics", async () => {
     const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0]);
     serve({ ...attachment, name: "shot.png", mimetype: "image/png" }, png);
@@ -443,5 +540,21 @@ describe("defaultOutputName", () => {
     ["", "attachment-42"],
   ])("%j → %s", (name, expected) => {
     expect(defaultOutputName({ id: "42", name })).toBe(expected);
+  });
+});
+
+describe("attachmentLanguage", () => {
+  test.each([
+    ["state.bin", "application/json", "json"],
+    ["data", "application/ld+json; charset=utf-8", "json"],
+    ["report", "text/x-json", "json"],
+    ["app.py", "text/plain", "py"],
+    ["script", "text/x-python", "python"],
+    ["layout", "application/xml", "xml"],
+    ["app.log", "text/plain", undefined],
+    ["notes.txt", "text/plain", undefined],
+    ["crash.dmp", null, undefined],
+  ])("%s (%s) → %s", (name, mimetype, language) => {
+    expect(attachmentLanguage(name, mimetype)).toBe(language);
   });
 });
