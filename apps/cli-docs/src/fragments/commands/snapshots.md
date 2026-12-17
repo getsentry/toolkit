@@ -16,10 +16,12 @@
   `--selective` to treat images missing from head as skipped rather than removed.
 - `snapshots download` fetches baseline snapshot images from Sentry's preprod
   system and extracts them to a local directory. **Sentry SaaS only.**
-- Provide exactly one of `--snapshot-id` (a direct artifact ID) or `--app-id`
-  (resolves the latest baseline). `--branch` only applies with `--app-id`.
-- With org auth tokens, resolving by `--app-id` requires `--project` (a project
-  ID or slug).
+- Name the snapshot as a positional: a numeric snapshot ID downloads that
+  snapshot, and anything else is an app ID whose latest baseline is
+  downloaded. `--branch` picks the baseline's branch and cannot be used with a
+  snapshot ID.
+- With org auth tokens, an app ID needs a project, from `SENTRY_PROJECT` or the
+  default project.
 - If the downloadable archive has not been built yet, the command triggers a
   build and waits for it (up to 5 minutes).
 - Images are extracted to `./snapshots-base/` by default; override with

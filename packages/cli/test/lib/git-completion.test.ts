@@ -3,7 +3,6 @@
  * repository.
  */
 
-import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,12 +13,13 @@ import {
   listRemoteRepositories,
   listVcsRefs,
 } from "../../src/lib/git.js";
+import { runGit } from "../helpers.js";
 
 let repo: string;
 let outside: string;
 
 function git(...args: string[]): string {
-  return execFileSync("git", args, { cwd: repo, encoding: "utf8" }).trim();
+  return runGit(repo, args);
 }
 
 beforeAll(() => {

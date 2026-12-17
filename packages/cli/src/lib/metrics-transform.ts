@@ -26,6 +26,23 @@ export const VALID_AGGS = new Set([
   "count_unique",
 ]);
 
+/** A `--metric` value with an aggregation: `p95(llm.token_usage)`. */
+const METRIC_AGGREGATE_RE = /^(\w+)\((.+)\)$/;
+
+/**
+ * Split a `--metric` value, `name` or `agg(name)` in the aggregate syntax of
+ * `--field`, into its aggregation and metric name.
+ */
+export function parseMetricAggregate(value: string): {
+  agg: string | undefined;
+  name: string;
+} {
+  const match = METRIC_AGGREGATE_RE.exec(value);
+  return match
+    ? { agg: match[1], name: match[2] as string }
+    : { agg: undefined, name: value };
+}
+
 /** Build a tracemetrics aggregate string from parts. */
 export function makeTracemetricsAggregate(
   agg: string,
@@ -51,7 +68,7 @@ export function resolveMetricField(
     throw new ResolutionError(
       `Aggregation '${agg}'`,
       `not recognized. Valid aggregations: ${[...VALID_AGGS].join(", ")}`,
-      sentry`explore my-org/ -m ${metricName} --agg sum --dataset metrics`,
+      sentry`explore my-org/ -m "sum(${metricName})" --dataset metrics`,
     );
   }
 

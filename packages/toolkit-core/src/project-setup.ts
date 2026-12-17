@@ -1,30 +1,35 @@
-import { z } from "zod";
-import platforms from "./platforms.json" with { type: "json" };
+/**
+ * Setup knowledge for a Sentry platform: its setup guide and the core
+ * signals its SDK supports, each with a docs link. Shared by the CLI's
+ * `project create` and the MCP's `create_project`.
+ *
+ * `project-setup-platforms.json` is generated; regenerate it with
+ * `pnpm --filter @sentry/mcp-core run generate-platform-setup`.
+ */
 
-export const projectSetupSchema = z
-  .object({
-    platform: z.string().describe("Platform display name, such as `Next.js`."),
-    docsUrl: z.string().describe("Sentry setup guide for the platform."),
-    signals: z
-      .array(
-        z.object({
-          name: z.string(),
-          usefulFor: z.string(),
-          recommended: z
-            .literal(true)
-            .optional()
-            .describe("Set on signals the SDK's default setup turns on."),
-          docsUrl: z.string(),
-        }),
-      )
-      .describe(
-        "Core signals the platform supports and the organization has enabled.",
-      ),
-  })
-  .nullable()
-  .describe("Setup knowledge for the project's platform, or null without one.");
+import platforms from "./project-setup-platforms.json" with { type: "json" };
 
-type ProjectSetup = z.output<typeof projectSetupSchema>;
+/** One signal a platform supports. */
+export interface ProjectSetupSignal {
+  /** Signal display name, such as `Traces`. */
+  name: string;
+  /** What the signal is useful for. */
+  usefulFor: string;
+  /** Set on signals the SDK's default setup turns on. */
+  recommended?: true | undefined;
+  /** Docs page for the signal on this platform. */
+  docsUrl: string;
+}
+
+/** Setup knowledge for a platform, or null without a known platform. */
+export type ProjectSetup = {
+  /** Platform display name, such as `Next.js`. */
+  platform: string;
+  /** Sentry setup guide for the platform. */
+  docsUrl: string;
+  /** Core signals the platform supports and the organization has enabled. */
+  signals: ProjectSetupSignal[];
+} | null;
 
 type PlatformSignalKey = "traces" | "logs" | "metrics" | "sessionReplay";
 
@@ -115,7 +120,7 @@ export function buildProjectSetup(
     return null;
   }
 
-  const signals: NonNullable<ProjectSetup>["signals"] = [];
+  const signals: ProjectSetupSignal[] = [];
   for (const [key, definition] of SIGNALS) {
     const signalDocsUrl = key === "errors" ? entry.docsUrl : entry.signals[key];
     if (!signalDocsUrl) {
