@@ -14,7 +14,7 @@ import { getDbPath } from "./db/index.js";
 import { clearUserInfo, setUserInfo } from "./db/user.js";
 import { formatError, ValidationError } from "./errors.js";
 import { renderInlineMarkdown } from "./formatters/markdown.js";
-import { logger } from "./logger.js";
+import { logger, parseLogLevel, printLine } from "./logger.js";
 import { completeOAuthFlow, performDeviceFlow } from "./oauth.js";
 import { generateQRCode } from "./qrcode.js";
 import { reportCliError } from "./error-reporting.js";
@@ -144,6 +144,7 @@ export function assertReauthorizingSameUser(
  * @param verificationUriComplete - Full URL with `?user_code=...` embedded
  * @param browserOpened - Whether the browser was successfully opened
  * @param isTTY - Whether stdin is a TTY (controls copy-to-clipboard hint)
+ * @param purpose - What opening the URL is for, as in "to sign in"
  * @returns Array of strings to emit via `log.log()`, one per call
  */
 export function buildDeviceFlowDisplay(
@@ -151,6 +152,7 @@ export function buildDeviceFlowDisplay(
   verificationUriComplete: string,
   browserOpened: boolean,
   isTTY: boolean,
+  purpose = "sign in",
 ): string[] {
   const lines: string[] = [];
 
@@ -163,11 +165,91 @@ export function buildDeviceFlowDisplay(
 
   if (!browserOpened) {
     const copyHint = isTTY ? renderInlineMarkdown(" *(`c` to copy URL)*") : "";
-    lines.push(`  Copy the URL above to sign in.${copyHint}`);
+    lines.push(`  Copy the URL above to ${purpose}.${copyHint}`);
     lines.push("");
   }
 
   return lines;
+}
+
+/** Lowest log level at which the logger shows `info` messages. */
+const LINK_LOG_LEVEL = parseLogLevel("info");
+
+/** A link that someone approves in a browser while the CLI waits. */
+export type ApprovalLink = {
+  /** Page to open, complete with everything it needs */
+  url: string;
+  /** Code the page shows too, so the approver can compare them */
+  userCode: string;
+  /** What opening the URL is for, as in "to sign in" */
+  purpose: string;
+  /**
+   * Message for a coding agent that has to pass the link on to its user. When
+   * set, nothing opens a browser or reads the keyboard.
+   */
+  relayMessage?: string | undefined;
+  /** Instructions shown between the link's introduction and the URL */
+  notes?: readonly string[];
+  /** Spinner text while the CLI waits for the approval */
+  waitingMessage: string;
+  /** Logger of the command that shows the link */
+  log: Pick<typeof logger, "info" | "log" | "start">;
+};
+
+/**
+ * Show a link to approve: open it in the browser, or show a QR code when that
+ * fails, and always print the URL and code. Everything goes to stderr through
+ * the logger right away, so an agent or a `--json` caller sees the link while
+ * the command is still waiting. A log level that hides the logger's messages
+ * doesn't hide the link: without it, the command could never finish.
+ *
+ * @returns Stops listening for the `c` (copy URL) key; call it when the wait
+ *   ends, whatever the outcome
+ */
+export async function showApprovalLink(
+  link: ApprovalLink,
+): Promise<() => void> {
+  const { url, log: linkLog, relayMessage } = link;
+  const show =
+    logger.level >= LINK_LOG_LEVEL
+      ? linkLog
+      : { info: printLine, log: printLine };
+  const isTTY = !relayMessage && process.stdin.isTTY;
+  const browserOpened = !relayMessage && (await openBrowser(url));
+
+  if (relayMessage) {
+    show.info(relayMessage);
+  } else if (browserOpened) {
+    show.info("Opening in browser...");
+  } else {
+    // Show QR code as fallback when browser can't open
+    show.info("Scan this QR code or visit the URL below:");
+    show.log(await generateQRCode(url));
+  }
+
+  for (const note of link.notes ?? []) {
+    show.info(note);
+  }
+
+  const displayLines = buildDeviceFlowDisplay(
+    link.userCode,
+    url,
+    browserOpened,
+    isTTY,
+    link.purpose,
+  );
+  for (const line of displayLines) {
+    show.log(line);
+  }
+
+  // Use a spinner for the "waiting" state instead of raw polling dots
+  linkLog.start(link.waitingMessage);
+
+  return isTTY
+    ? setupCopyKeyListener(process.stdin, () => url)
+    : () => {
+        /* nothing listens */
+      };
 }
 
 /**
@@ -199,7 +281,6 @@ export async function runInteractiveLogin(
       : "Starting authentication...",
   );
 
-  let urlToCopy = "";
   // Object wrapper needed for TypeScript control flow analysis with async callbacks
   const keyListener = { cleanup: null as (() => void) | null };
 
@@ -211,52 +292,21 @@ export async function runInteractiveLogin(
           _verificationUri,
           verificationUriComplete,
         ) => {
-          urlToCopy = verificationUriComplete;
-          const relay = options?.relayDeviceCode;
-          const isTTY = !relay && process.stdin.isTTY;
-          const browserOpened =
-            !relay && (await openBrowser(verificationUriComplete));
-
-          if (relay) {
-            log.info(
-              "To finish signing in to the Sentry CLI, ask the user to open the URL below and approve the request. Keep this command running while they approve.",
-            );
-          } else if (browserOpened) {
-            log.info("Opening in browser...");
-          } else {
-            // Show QR code as fallback when browser can't open
-            log.info("Scan this QR code or visit the URL below:");
-            const qr = await generateQRCode(verificationUriComplete);
-            log.log(qr);
-          }
-
-          if (expectedEmail) {
-            log.info(
-              `Approve the request in a browser signed in to Sentry as ${expectedEmail}.`,
-            );
-          }
-
-          // Show the complete URL (with user_code embedded) and optional copy hint
-          const displayLines = buildDeviceFlowDisplay(
+          keyListener.cleanup = await showApprovalLink({
+            url: verificationUriComplete,
             userCode,
-            verificationUriComplete,
-            browserOpened,
-            isTTY,
-          );
-          for (const line of displayLines) {
-            log.log(line);
-          }
-
-          // Use a spinner for the "waiting" state instead of raw polling dots
-          log.start("Waiting for authorization...");
-
-          // Setup keyboard listener for 'c' to copy URL
-          if (isTTY) {
-            keyListener.cleanup = setupCopyKeyListener(
-              process.stdin,
-              () => urlToCopy,
-            );
-          }
+            purpose: "sign in",
+            relayMessage: options?.relayDeviceCode
+              ? "To finish signing in to the Sentry CLI, ask the user to open the URL below and approve the request. Keep this command running while they approve."
+              : undefined,
+            notes: expectedEmail
+              ? [
+                  `Approve the request in a browser signed in to Sentry as ${expectedEmail}.`,
+                ]
+              : [],
+            waitingMessage: "Waiting for authorization...",
+            log,
+          });
         },
       },
       timeout,
