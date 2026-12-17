@@ -1370,6 +1370,11 @@ beforeEach(() => { process.env.SENTRY_CONFIG_DIR = tmpDir; });
 afterEach(() => { delete process.env.SENTRY_CONFIG_DIR; }); // BUG!
 ```
 
+Tests must pass however they are launched (`pnpm run test`, `pnpm exec vitest`) and whatever the shell exports. `test/helpers.ts` has the helpers for the usual leaks:
+- Run git in a temporary repository with `runGit()` instead of `execFileSync("git", …)`: an exported `GIT_AUTHOR_NAME` beats `-c user.name`, and a global hook can rewrite commit messages.
+- Skip a test that chmods a file to provoke EACCES or EPERM with `test.skipIf(canBypassFilePermissions())`: root and processes with `CAP_DAC_OVERRIDE` read the file anyway.
+- `test/preload.ts` clears `npm_command`, which `pnpm exec` sets to `exec` and which makes hints print `npx -y sentry`.
+
 ### Property-Based Testing
 
 Use property-based tests when verifying invariants that should hold for **any valid input**.

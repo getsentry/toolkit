@@ -5,7 +5,6 @@
  * and mode mutual exclusivity.
  */
 
-import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -44,7 +43,7 @@ import * as gitLib from "../../../src/lib/git.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as resolveTarget from "../../../src/lib/resolve-target.js";
 import type { SentryRelease } from "../../../src/types/index.js";
-import { useTestConfigDir, loadCommand } from "../../helpers.js";
+import { useTestConfigDir, loadCommand, runGit } from "../../helpers.js";
 import type { Writer } from "../../../src/types/index.js";
 
 useTestConfigDir("release-set-commits-");
@@ -626,11 +625,13 @@ describe("release set-commits (default mode, previous release)", () => {
   let cwd: string;
 
   const git = (...args: string[]) =>
-    execFileSync(
-      "git",
-      ["-c", "user.name=Jane", "-c", "user.email=jane@example.com", ...args],
-      { cwd, encoding: "utf-8" },
-    ).trim();
+    runGit(cwd, [
+      "-c",
+      "user.name=Jane",
+      "-c",
+      "user.email=jane@example.com",
+      ...args,
+    ]);
 
   /** Create an empty commit and return its SHA. */
   const commit = (message: string) => {
