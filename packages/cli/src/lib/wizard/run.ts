@@ -18,22 +18,35 @@ import { CLI_VERSION } from "../constants.js";
  * The integrations `sentry wizard` accepts, in the order the picker lists
  * them. The ids are kebab-case, like the CLI's commands; any other spelling
  * of one, such as `@sentry/wizard -i`'s `reactNative`, resolves through
- * {@link resolveIntegrationId}.
+ * {@link resolveIntegrationId}. `platforms` are the Sentry platform IDs each
+ * one sets up, which `sentry platform list` shows.
  */
 export const WIZARD_INTEGRATIONS = [
-  { id: "react-native", label: "React Native" },
-  { id: "flutter", label: "Flutter" },
-  { id: "ios", label: "iOS" },
-  { id: "apple-snapshots", label: "Apple Snapshots" },
-  { id: "angular", label: "Angular" },
-  { id: "android", label: "Android" },
-  { id: "nextjs", label: "Next.js" },
-  { id: "nuxt", label: "Nuxt" },
-  { id: "remix", label: "Remix" },
-  { id: "react-router", label: "React Router" },
-  { id: "sveltekit", label: "SvelteKit" },
-  { id: "cloudflare", label: "Cloudflare" },
-  { id: "sourcemaps", label: "Configure Source Maps Upload" },
+  {
+    id: "react-native",
+    label: "React Native",
+    platforms: ["react-native", "expo"],
+  },
+  { id: "flutter", label: "Flutter", platforms: ["flutter"] },
+  { id: "ios", label: "iOS", platforms: ["apple-ios"] },
+  { id: "apple-snapshots", label: "Apple Snapshots", platforms: [] },
+  { id: "angular", label: "Angular", platforms: ["javascript-angular"] },
+  { id: "android", label: "Android", platforms: ["android"] },
+  { id: "nextjs", label: "Next.js", platforms: ["javascript-nextjs"] },
+  { id: "nuxt", label: "Nuxt", platforms: ["javascript-nuxt"] },
+  { id: "remix", label: "Remix", platforms: ["javascript-remix"] },
+  {
+    id: "react-router",
+    label: "React Router",
+    platforms: ["javascript-react-router"],
+  },
+  { id: "sveltekit", label: "SvelteKit", platforms: ["javascript-sveltekit"] },
+  {
+    id: "cloudflare",
+    label: "Cloudflare",
+    platforms: ["node-cloudflare-pages", "node-cloudflare-workers"],
+  },
+  { id: "sourcemaps", label: "Configure Source Maps Upload", platforms: [] },
 ] as const;
 
 /** An integration id `sentry wizard` accepts. */

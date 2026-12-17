@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fetchSdkVersion } from "../../../../src/lib/wizard/utils/release-registry.js";
+import { fetchSdkVersion } from "../../src/lib/release-registry.js";
+import { useTestConfigDir } from "../helpers.js";
+
+useTestConfigDir("release-registry-");
 
 describe("fetchSdkVersion", () => {
   afterEach(() => {
@@ -18,6 +21,7 @@ describe("fetchSdkVersion", () => {
     await expect(fetchSdkVersion("sentry.dart.flutter")).resolves.toBe("9.1.0");
     expect(fetchMock).toHaveBeenCalledWith(
       "https://release-registry.services.sentry.io/sdks",
+      expect.anything(),
     );
   });
 

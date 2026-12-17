@@ -150,6 +150,7 @@ export default defineTool({
         params.removeDetectorIds,
       ].every((value) => value === undefined)
     ) {
+      // oxlint-disable-next-line toolkit/no-handler-input-checks -- the tool resends name and enabled, so an empty edit is a no-op write
       throw new UserInputError(
         "Provide at least one field to update on the alert rule.",
       );

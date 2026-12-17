@@ -638,9 +638,10 @@ Work with Sentry organization members
 
 ### Platform
 
-List valid Sentry platform identifiers
+List and view Sentry platforms and their SDKs
 
 - `sentry platform list` — List all valid Sentry platform identifiers
+- `sentry platform view <platform>` — View the SDK that sets up a Sentry platform
 
 → Full flags and examples: `references/platform.md`
 

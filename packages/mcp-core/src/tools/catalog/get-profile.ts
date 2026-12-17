@@ -45,7 +45,7 @@ function emptyProfileGuidance(periods: {
 interface ResolvedProfileParams {
   organizationSlug: string;
   projectSlugOrId?: string | number | undefined;
-  transactionName?: string | undefined;
+  transactionName: string;
 }
 
 /**
@@ -56,7 +56,7 @@ function resolveProfileParams(params: {
   profileUrl?: string | null | undefined;
   organizationSlug?: string | null | undefined;
   projectSlugOrId?: string | number | null | undefined;
-  transactionName?: string | null | undefined;
+  transactionName: string;
 }): ResolvedProfileParams {
   // URL-based resolution
   if (params.profileUrl) {
@@ -79,7 +79,7 @@ function resolveProfileParams(params: {
             urlProjectSlug: parsed.projectSlugOrId,
           })
         : (params.projectSlugOrId ?? undefined),
-      transactionName: params.transactionName ?? undefined,
+      transactionName: params.transactionName,
     };
   }
 
@@ -93,7 +93,7 @@ function resolveProfileParams(params: {
   return {
     organizationSlug: params.organizationSlug,
     projectSlugOrId: params.projectSlugOrId ?? undefined,
-    transactionName: params.transactionName ?? undefined,
+    transactionName: params.transactionName,
   };
 }
 
@@ -130,9 +130,9 @@ export default defineTool({
     transactionName: z
       .string()
       .trim()
-      .optional()
+      .min(1)
       .describe(
-        "Exact, case-sensitive transaction name, such as /api/users or POST /graphql. Required; find names with search_traces.",
+        "Exact, case-sensitive transaction name, such as /api/users or POST /graphql. Find names with search_traces.",
       ),
 
     // Time params
@@ -181,14 +181,9 @@ export default defineTool({
     const { organizationSlug, projectSlugOrId, transactionName } = resolved;
 
     if (!projectSlugOrId) {
+      // oxlint-disable-next-line toolkit/no-handler-input-checks -- the project comes from profileUrl or projectSlugOrId, resolved here
       throw new UserInputError(
         "Project is required. Please provide a projectSlugOrId parameter or include it in the profile URL.",
-      );
-    }
-
-    if (!transactionName) {
-      throw new UserInputError(
-        "Transaction name is required for flamegraph analysis. Please provide a transactionName parameter.",
       );
     }
 

@@ -59,13 +59,17 @@ from the `typescript` catalog entry).
 - 2 spaces, double quotes, semicolons
 - Formatter width: 80 characters
 - Trailing commas in multiline
-- Root, MCP, and CLI files use Oxlint and Oxfmt. The CLI-specific rules live in
-  `packages/cli/lint-rules/cli-oxlint-plugin.js`, with inline Oxlint suppressions
-  for intentional exceptions.
+- Root, MCP, and CLI files use Oxlint and Oxfmt. Rules that span packages or
+  cover mcp-core live in `lint-rules/toolkit-oxlint-plugin.js` (`toolkit/`), and
+  CLI-specific rules in `packages/cli/lint-rules/cli-oxlint-plugin.js`
+  (`sentry-cli/`), with inline Oxlint suppressions for intentional exceptions. A
+  `toolkit/` suppression gives its reason after `--`
+  (`scripts/toolkit-lint-rules.test.mjs`); `-- predates this rule` marks code
+  written before the rule, to fix rather than copy.
 - Write new lint rules for Oxlint: turn on a built-in rule in `.oxlintrc.json`
-  (for example `no-restricted-imports`), or add a custom rule to the Oxlint JS
-  plugin above and register it in `.oxlintrc.json`. Do not add new ast-grep
-  rules; the few left in `ast-grep-rules/` predate this.
+  (for example `no-restricted-imports`), or add a custom rule to one of the
+  Oxlint JS plugins above and register it in `.oxlintrc.json`. Do not add new
+  ast-grep rules; the few left in `ast-grep-rules/` predate this.
 - Oxlint runs type-aware (`options.typeAware` in `.oxlintrc.json`, backed by
   `tsrs-lint`). `typescript/return-await` (`always`) is on repo-wide:
   write `return await` in async functions so callers stay in async stack

@@ -24,6 +24,13 @@ vi.mock("../../../src/lib/resolve-target.js", async (importOriginal) => {
   return mockFunctionExports(actual);
 });
 
+// The bundled snapshot stands in for the release registry's platform list.
+vi.mock("../../../src/lib/release-registry.js", async () => {
+  const { SNAPSHOT_PLATFORM_IDS } =
+    await import("../../../src/lib/platform-snapshot.js");
+  return { getPlatformIds: async () => [...SNAPSHOT_PLATFORM_IDS] };
+});
+
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as resolveTarget from "../../../src/lib/resolve-target.js";
 import type { Writer } from "../../../src/types/index.js";

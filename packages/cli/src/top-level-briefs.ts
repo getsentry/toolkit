@@ -28,7 +28,7 @@ export const TOP_LEVEL_BRIEFS = {
   dsn: "Manage Sentry DSNs",
   member: "Work with Sentry organization members",
   org: "Work with Sentry organizations",
-  platform: "List valid Sentry platform identifiers",
+  platform: "List and view Sentry platforms and their SDKs",
   project: "Work with Sentry projects",
   replay: "Search and inspect Session Replays",
   release: "Work with Sentry releases",

@@ -81,6 +81,9 @@ export default defineTool({
     path: z
       .string()
       .trim()
+      .refine((path) => resolveDocUrl(path) !== null, {
+        error: `Invalid documentation path. Use a docs path or an https URL on: ${ALLOWED_HOSTS.join(", ")}`,
+      })
       .describe(
         "Docs page path from search_docs, or a full docs.sentry.io page URL.",
       ),
@@ -97,8 +100,9 @@ export default defineTool({
 
     let docUrl = resolveDocUrl(params.path);
     if (!docUrl) {
-      throw new UserInputError(
-        `Invalid documentation path. Use a docs path or an https URL on: ${ALLOWED_HOSTS.join(", ")}`,
+      // The input schema rejects these paths; never fetch off the allowlist.
+      throw new Error(
+        `get_doc received a path off the allowlist: ${params.path}`,
       );
     }
 

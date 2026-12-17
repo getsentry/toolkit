@@ -160,12 +160,6 @@ test.each([
       return response;
     };
     const output: string[] = [];
-    const stdout = vi
-      .spyOn(process.stdout, "write")
-      .mockImplementation((chunk) => {
-        output.push(chunk.toString());
-        return true;
-      });
     const info = vi.spyOn(logger, "info").mockImplementation(() => {});
     try {
       await consumeSSE({
@@ -174,6 +168,7 @@ test.each([
         activeFilters: new Set(),
         signal: AbortSignal.timeout(1200),
         useJson: true,
+        onRecord: (record) => output.push(JSON.stringify(record)),
         quiet,
       });
       expect(requests).toBe(1);
@@ -185,7 +180,6 @@ test.each([
       }
     } finally {
       globalThis.fetch = savedFetch;
-      stdout.mockRestore();
       info.mockRestore();
     }
   },
@@ -261,12 +255,6 @@ test("keeps reading after a retained reset notification until Close", async () =
       { headers: { "Content-Type": "text/event-stream" } },
     );
   const output: string[] = [];
-  const stdout = vi
-    .spyOn(process.stdout, "write")
-    .mockImplementation((chunk) => {
-      output.push(chunk.toString());
-      return true;
-    });
   const signal = AbortSignal.timeout(1000);
   try {
     await consumeSSE({
@@ -274,13 +262,13 @@ test("keeps reading after a retained reset notification until Close", async () =
       activeFilters: new Set(),
       signal,
       useJson: true,
+      onRecord: (record) => output.push(JSON.stringify(record)),
     });
     expect(signal.aborted).toBe(false);
     expect(output).toHaveLength(1);
     expect(output.join("")).toContain("after reset");
   } finally {
     globalThis.fetch = savedFetch;
-    stdout.mockRestore();
   }
 });
 

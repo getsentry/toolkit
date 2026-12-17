@@ -75,7 +75,7 @@ toolkit/
 │       │   │   ├── member/      # list
 │       │   │   ├── monitor/     # list, run
 │       │   │   ├── org/         # list, view
-│       │   │   ├── platform/    # list
+│       │   │   ├── platform/    # list, view
 │       │   │   ├── project/     # create, delete, list, rename, set-platform, view
 │       │   │   ├── release/     # archive, create, delete, deploy, deploys, finalize, list, propose-version, restore, set-commits, view
 │       │   │   ├── replay/      # download, list, view

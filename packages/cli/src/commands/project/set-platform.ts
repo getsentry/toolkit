@@ -11,7 +11,8 @@ import { buildCommand } from "../../lib/command.js";
 import { parsePlatform } from "../../lib/completion-target.js";
 import { ValidationError } from "../../lib/errors.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
-import { isValidPlatform, suggestPlatform } from "../../lib/platforms.js";
+import { suggestPlatform } from "../../lib/platforms.js";
+import { getPlatformIds } from "../../lib/release-registry.js";
 import {
   type ProjectBoundTarget,
   projectBoundTarget,
@@ -22,15 +23,17 @@ import { formatUpdatedProject } from "./updated.js";
 type SetPlatformFlags = { readonly json: boolean; readonly fields?: string[] };
 
 /**
- * Check a platform against the known ones.
+ * Check a platform against the release registry's list, like `project
+ * create`.
  *
  * @throws {ValidationError} For an unknown platform, with close matches
  */
-function assertValidPlatform(platform: string): void {
-  if (isValidPlatform(platform)) {
+async function assertValidPlatform(platform: string): Promise<void> {
+  const platforms = await getPlatformIds();
+  if (platforms.includes(platform)) {
     return;
   }
-  const suggestions = suggestPlatform(platform);
+  const suggestions = suggestPlatform(platform, platforms);
   const hint =
     suggestions.length > 0 ? ` Did you mean: ${suggestions.join(", ")}?` : "";
   throw new ValidationError(
@@ -80,7 +83,7 @@ export const setPlatformCommand = buildCommand({
     target: ProjectBoundTarget,
     platform: string,
   ) {
-    assertValidPlatform(platform);
+    await assertValidPlatform(platform);
     const { org, project } = await target.resolved;
     yield new CommandOutput(await updateProject(org, project, { platform }));
   },

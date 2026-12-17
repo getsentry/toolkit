@@ -66,6 +66,7 @@ export default defineTool({
   }),
   async handler(params, context: ServerContext) {
     if (params.projectSlugs === undefined && params.detectorIds === undefined) {
+      // oxlint-disable-next-line toolkit/no-handler-input-checks -- omitting both creates a source-less alert; detectorIds=[] opts in
       throw new UserInputError(
         "Specify projectSlugs or detectorIds. Pass detectorIds=[] explicitly to create an Alert without sources.",
       );

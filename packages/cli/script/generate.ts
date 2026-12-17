@@ -8,7 +8,8 @@
  *
  * 1. Steps the route tree depends on: the API schema, the grammar parsers,
  *    the output-schema field data that commands import, the banner, the
- *    `sentry init` guide, and the wizard questions.
+ *    `sentry init` guide, the wizard questions, and the release registry's
+ *    platforms.
  *    They are independent of each other and run concurrently; the grammar
  *    compiles in a child process. Nothing in this phase may load the route
  *    tree. A step that lists its `files` is skipped when their content
@@ -153,6 +154,20 @@ function initGuideFiles(): StepFiles {
   };
 }
 
+/**
+ * The registry's platforms change without a commit here, so the step reruns
+ * only when its output is missing, as on a fresh checkout or a release build.
+ */
+function platformSnapshotFiles(): StepFiles {
+  return {
+    inputs: [
+      "script/generate-platform-snapshot.ts",
+      "src/lib/registry-platforms.ts",
+    ],
+    outputs: ["src/generated/platform-snapshot.json"],
+  };
+}
+
 /** The wizard sources, whose prompts are the questions. */
 function wizardQuestionFiles(): StepFiles {
   return {
@@ -202,6 +217,11 @@ const PRE_TREE_STEPS: readonly Step[] = [
     name: "wizard-questions",
     load: () => import("./generate-wizard-questions.js"),
     files: wizardQuestionFiles,
+  },
+  {
+    name: "platform-snapshot",
+    load: () => import("./generate-platform-snapshot.js"),
+    files: platformSnapshotFiles,
   },
 ];
 

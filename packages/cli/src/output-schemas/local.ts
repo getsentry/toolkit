@@ -1,0 +1,77 @@
+/**
+ * Output schemas of the `sentry local` commands.
+ */
+
+import {
+  array,
+  description,
+  type InferOutput,
+  looseObject,
+  number,
+  optional,
+  pipe,
+  record,
+  string,
+  unknown,
+} from "valibot";
+
+/** An optional string field with a description. */
+const text = (about: string) => pipe(optional(string()), description(about));
+
+/** An optional number field with a description. */
+const count = (about: string) => pipe(optional(number()), description(about));
+
+/**
+ * One record of the NDJSON stream `sentry local` and `sentry local run`
+ * write with `--json`: one line per envelope item, or per log entry and
+ * span of an item. Which fields a record has depends on its `type`.
+ */
+export const LocalObservationSchema = looseObject({
+  schema_version: pipe(
+    number(),
+    description("Version of the record format, bumped on breaking changes"),
+  ),
+  type: pipe(
+    string(),
+    description(
+      "error, message, invalid, transaction, span, log, replay_event, replay_recording, or the envelope item type",
+    ),
+  ),
+  timestamp: count("Epoch seconds"),
+  envelope_id: text("ID of the envelope the record came in"),
+  event_id: text("Event ID, when the SDK sent one"),
+  trace_id: text("Trace ID"),
+  span_id: text("Span ID (span records)"),
+  level: text("Level the SDK sent, such as error, warning, or warn"),
+  message: text("Error, message, or log text"),
+  error_type: text("Exception type (error records)"),
+  logger: text("Logger name (error and message records)"),
+  filename: text("File of the most relevant stack frame (error records)"),
+  lineno: count("Line of that frame"),
+  colno: count("Column of that frame"),
+  function: text("Function of that frame"),
+  op: text("Operation (transaction and span records)"),
+  label: text("Display name (transaction and span records)"),
+  metadata: pipe(
+    optional(array(string())),
+    description("Details shown next to the label, such as the model"),
+  ),
+  duration_ms: count("Duration in milliseconds"),
+  status: text("Status (transaction and span records)"),
+  span_count: count("Number of spans (transaction records)"),
+  failed_span_count: count(
+    "Number of failed spans, when any failed (transaction records)",
+  ),
+  attributes: pipe(
+    optional(record(string(), unknown())),
+    description(
+      "Custom attributes; with --attributes, also the ones the SDK adds",
+    ),
+  ),
+  source: text("Where the record came from, such as server or browser"),
+  replay_id: text("Replay ID (replay records)"),
+  segment_id: count("Replay segment number (replay records)"),
+});
+
+/** One record of the `sentry local` NDJSON stream. */
+export type LocalObservation = InferOutput<typeof LocalObservationSchema>;

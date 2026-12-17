@@ -359,6 +359,9 @@ Show an event attachment in the terminal
 |----------|-------------|
 | `<org/project/event-id attachment...>` | [&lt;org&gt;/&lt;project&gt;/]&lt;event-id&gt; &lt;attachment&gt; - The event, and the attachment's numeric ID or file name |
 
+**Flags:**
+- `-q, --quiet - Print only the attachment's content, without its metadata`
+
 **JSON Fields** (use `--json --fields` to select specific fields):
 
 | Field | Type | Description |
@@ -383,6 +386,9 @@ sentry event attachment view my-org/my-project/abc123def456abc123def456abc12345 
 
 # Show an attachment by its file name
 sentry event attachment view abc123def456abc123def456abc12345 app.log
+
+# Print only the attachment's content
+sentry event attachment view abc123def456abc123def456abc12345 app.log --quiet
 
 # Read a text attachment as JSON
 sentry event attachment view abc123def456abc123def456abc12345 123456 --json --fields name,content

@@ -521,6 +521,8 @@ export const MANUAL_API_REQUEST_EXCEPTIONS = new Map([
   ["lib/ghcr.ts", true],
   // GitHub release notes.
   ["lib/release-notes.ts", true],
+  // Sentry's release registry, not the Sentry API.
+  ["lib/release-registry.ts", true],
   // Docs service, not the Sentry API.
   ["lib/docs-service.ts", true],
   // Games leaderboard Worker, not the Sentry API.
@@ -968,31 +970,6 @@ const rules = {
             },
           }
         : {},
-  ),
-  "no-manual-pagination": rule(
-    "Use the shared pagination helpers instead of a limit-bounded cursor loop: paginate() or fetchAllPages() from infrastructure.js in the CLI; paginate() from @sentry/api/client or fetchEveryPage() from api-client/pagination.ts in mcp-core.",
-    (_context, file, report) => {
-      if (
-        !file.includes("/src/") ||
-        file.endsWith("/lib/api/infrastructure.ts")
-      )
-        return {};
-      // A loop that follows cursors and also counts toward a limit is
-      // re-deriving per_page and cursor-after-trim rules that paginate() owns.
-      const check = (node) => {
-        const followsCursors =
-          containsIdentifier(node, "MAX_PAGINATION_PAGES") ||
-          containsIdentifier(node, "nextCursor");
-        if (followsCursors && containsIdentifier(node, "limit")) report(node);
-      };
-      return {
-        ForStatement: check,
-        WhileStatement: check,
-        DoWhileStatement: check,
-      };
-    },
-    [],
-    ["/packages/cli/", "/packages/mcp-core/"],
   ),
   "no-manual-api-request": rule(
     "Call the generated @sentry/api operation instead of apiRequest*/customFetch. Sanctioned exceptions live in MANUAL_API_REQUEST_EXCEPTIONS.",

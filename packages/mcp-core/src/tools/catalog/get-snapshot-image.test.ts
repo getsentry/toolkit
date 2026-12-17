@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type { ImageContent, TextContent } from "@modelcontextprotocol/server";
 import { mswServer } from "@sentry/mcp-server-mocks";
 import { decode as decodePng, encode as encodePng } from "fast-png";
@@ -248,13 +249,13 @@ describe("get_snapshot_image", () => {
     expect(imageParts[1]?.data).toBe(Buffer.from(fakePng).toString("base64"));
   });
 
-  it("throws on missing explicit snapshot params", async () => {
-    await expect(
-      callHandler({
-        organizationSlug: null,
-        snapshotId: null,
-      } as unknown as Partial<Parameters<typeof getSnapshotImage.handler>[0]>),
-    ).rejects.toThrow("Provide both organizationSlug and snapshotId");
+  it("requires a snapshot ID in its input schema", () => {
+    expect(
+      z
+        .object(getSnapshotImage.inputSchema)
+        .safeParse({ organizationSlug: "sentry-mcp-evals", snapshotId: "" })
+        .success,
+    ).toBe(false);
   });
 
   it("does not return full image bytes when preview generation fails", async () => {
