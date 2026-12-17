@@ -6,6 +6,12 @@
  * `src/lib/wizard/`. This collects them into one module, so adding an
  * integration takes no edit outside its directory.
  *
+ * The output is committed, unlike the rest of `src/generated/`: the
+ * integration ids are a type that lint reads, and lint runs before anything
+ * is generated. The pre-commit hook regenerates it when an `integration.ts`
+ * is staged, and the merge queue's generated-files check fails when it is
+ * stale.
+ *
  * Usage:   pnpm ts script/generate.ts wizard-integrations
  * Output:  src/generated/wizard-integrations.ts
  */
