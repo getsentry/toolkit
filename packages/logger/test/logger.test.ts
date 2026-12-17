@@ -411,6 +411,29 @@ describe("nested attributes", () => {
       '{"time":"2024-01-15T14:28:59.000Z","level":"info","msg":"hi","http":{"status_code":404}}\n',
     );
   });
+
+  test("JSON serializes circular and BigInt attributes without throwing", () => {
+    const shared = { id: 1 };
+    const cycle: Record<string, unknown> = { ok: true, shared };
+    cycle["self"] = cycle;
+    const stream = memoryStream();
+    jsonReporter({ stream }).log(
+      record({
+        cycle,
+        other: shared,
+        big: 42n,
+      } as never),
+    );
+
+    expect(JSON.parse(stream.text())).toEqual({
+      time: "2024-01-15T14:28:59.000Z",
+      level: "info",
+      msg: "hi",
+      cycle: { ok: true, shared: { id: 1 }, self: "[Circular]" },
+      other: { id: 1 },
+      big: "42",
+    });
+  });
 });
 
 describe("sentryReporter", () => {
@@ -512,5 +535,28 @@ describe("sentryReporter", () => {
       { id: 1 },
     );
     expect(calls[0]?.[1]).toBe("Bad value %s extra { id: 1 }");
+  });
+
+  test("handles circular error causes without overflowing the stack", () => {
+    const { calls, sentryLogger } = fakeSentryLogger();
+    const first = new Error("outer");
+    const second = new Error("inner", { cause: first });
+    (first as { cause?: unknown }).cause = second;
+
+    createLogger({ reporters: [sentryReporter(sentryLogger)] }).error(first);
+    expect(calls[0]?.[1]).toBe("outer [cause]: inner [cause]: [Circular]");
+
+    const stream = memoryStream();
+    fancyReporter({ stream, env: () => ({ CI: "true" }) }).log({
+      date: DATE,
+      args: [first],
+      type: "error",
+      level: 0,
+      tag: "",
+      attributes: {},
+    });
+    expect(stream.text()).toContain("outer\n");
+    expect(stream.text()).toContain("  [cause]: inner\n");
+    expect(stream.text()).toContain("\n\n    [cause]: [Circular]");
   });
 });

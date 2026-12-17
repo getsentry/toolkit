@@ -9,6 +9,33 @@ export type StreamReporterOptions = {
   stream?: LogStream;
 };
 
+function safeJsonStringify(fields: Record<string, unknown>): string {
+  try {
+    return JSON.stringify(fields);
+  } catch {
+    // Fall back only when fast-path serialization fails (circular attributes or BigInt values).
+    const ancestors: unknown[] = [];
+    return JSON.stringify(
+      fields,
+      function (this: unknown, _key, item: unknown) {
+        if (typeof item === "bigint") {
+          return item.toString();
+        }
+        if (typeof item === "object" && item !== null) {
+          while (ancestors.length > 0 && ancestors.at(-1) !== this) {
+            ancestors.pop();
+          }
+          if (ancestors.includes(item)) {
+            return "[Circular]";
+          }
+          ancestors.push(item);
+        }
+        return item;
+      },
+    );
+  }
+}
+
 /**
  * A reporter that writes each log call as one JSON line:
  *
@@ -19,7 +46,7 @@ export type StreamReporterOptions = {
 export function jsonReporter(options: StreamReporterOptions = {}): Reporter {
   return {
     log(record) {
-      const line = JSON.stringify(recordFields(record));
+      const line = safeJsonStringify(recordFields(record));
       (options.stream ?? process.stderr).write(`${line}\n`);
     },
   };
