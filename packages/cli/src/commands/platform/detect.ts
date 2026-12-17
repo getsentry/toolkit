@@ -28,7 +28,9 @@ export const detectCommand = buildCommand({
     brief: "Detect the Sentry platforms of the apps in a directory",
     fullDescription:
       "Find the apps in a directory and the Sentry platforms each may run " +
-      "on, from its files and dependency manifests. Each candidate has a " +
+      "on, from its files and dependency manifests. Each app lists the " +
+      "platforms it runs on, which can be more than one (SvelteKit on " +
+      "Cloudflare Workers), and every candidate considered. Each candidate has a " +
       "confidence from a model fitted on public repositories, a level " +
       "(high, medium, low), the evidence it rests on, and the SDK package " +
       "and `sentry wizard` integration that set it up. Each app also lists " +
@@ -79,6 +81,7 @@ export const detectCommand = buildCommand({
       path: root,
       apps: apps.map((app) => ({
         path: app.path,
+        platforms: [...app.platforms],
         sentrySdks: [...app.sentrySdks],
         candidates: app.candidates.map((c) => {
           const platform = byId.get(c.platform);
