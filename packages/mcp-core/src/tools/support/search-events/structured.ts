@@ -15,6 +15,10 @@ import {
   type SuggestedToolAction,
   suggestedToolActionSchema,
 } from "../../../internal/tool-helpers/suggested-actions";
+import {
+  type SideQuest,
+  sideQuestsSchema,
+} from "../../../internal/side-quests";
 import { structuredResult } from "../../../internal/tool-helpers/results";
 import { omitUndefined } from "../../../internal/type-guards";
 import { isLowConfidence } from "../confidence";
@@ -104,11 +108,13 @@ const timeSeriesFields = z.object({
     ),
 });
 
-const TIME_SERIES_FIELDS = {
+const sideQuestFields = z.object({ sideQuests: sideQuestsSchema });
+
+const DATASET_FIELDS = {
   errors: timeSeriesFields.shape,
   profiles: {},
-  logs: timeSeriesFields.shape,
-  spans: timeSeriesFields.shape,
+  logs: { ...timeSeriesFields.shape, ...sideQuestFields.shape },
+  spans: { ...timeSeriesFields.shape, ...sideQuestFields.shape },
   metrics: timeSeriesFields.shape,
 };
 
@@ -360,11 +366,12 @@ export function buildSearchEventsOutputSchema<
 >(dataset: TDataset) {
   return searchEventsOutputSchema(
     z.object(STRUCTURED_DATASETS[dataset].links),
-  ).extend(TIME_SERIES_FIELDS[dataset]);
+  ).extend(DATASET_FIELDS[dataset]);
 }
 
 export type TraceItemSearchStructuredContent = SearchEventsStructuredContent &
-  z.output<typeof timeSeriesFields>;
+  z.output<typeof timeSeriesFields> &
+  z.output<typeof sideQuestFields>;
 
 /** The payload of the dataset search tool that searches `TDataset`. */
 export type DatasetSearchStructuredContent<
@@ -418,8 +425,11 @@ export function buildStructuredEventsResult(params: {
   requestFields: string[];
   executedSearch: ExecutedSearch;
   notes: string[];
+  sideQuests?: SideQuest[] | undefined;
+  /** Whether there's no data to search, so no other query can match. */
+  cannotMatch?: boolean;
   session: StructuredSearchSession;
-}): StructuredToolOutput<SearchEventsStructuredContent> {
+}): StructuredToolOutput<TraceItemSearchStructuredContent> {
   const { dataset, eventData, fields, session } = params;
   const config = getDatasetConfig(dataset);
   const isAggregate = isAggregateQuery(fields);
@@ -447,7 +457,12 @@ export function buildStructuredEventsResult(params: {
     presentationHint: `${isAggregate ? config.hints.aggregates : config.hints.samples} ${DASHBOARD_LINK_HINT}`,
     notes:
       results.length === 0
-        ? [...params.notes, `No results found. ${config.hints.empty}`]
+        ? [
+            ...params.notes,
+            params.cannotMatch
+              ? "No results found."
+              : `No results found. ${config.hints.empty}`,
+          ]
         : [
             ...params.notes,
             ...params.requestFields.flatMap(
@@ -457,6 +472,7 @@ export function buildStructuredEventsResult(params: {
     resultType: isAggregate ? "aggregates" : "samples",
     results,
     suggestedActions: config.suggestedActions(results, session),
+    ...(params.sideQuests && { sideQuests: params.sideQuests }),
   });
 }
 
@@ -468,6 +484,7 @@ export function buildStructuredTimeSeriesResult(params: {
   timeRange: { statsPeriod?: string; start?: string; end?: string };
   url: string;
   notes: string[];
+  sideQuests?: SideQuest[] | undefined;
 }): StructuredToolOutput<TraceItemSearchStructuredContent> {
   const { axes } = params.timeSeries;
   const returned = params.response.timeSeries;
@@ -579,5 +596,6 @@ export function buildStructuredTimeSeriesResult(params: {
       series,
     },
     suggestedActions: [],
+    ...(params.sideQuests && { sideQuests: params.sideQuests }),
   });
 }
