@@ -544,6 +544,55 @@ function topLevelName(node) {
   return undefined;
 }
 
+/**
+ * Flags a file may make required for `sentry-cli/no-dependent-flags`, keyed
+ * by a path under `packages/cli/src/`. Each entry needs a reason.
+ *
+ * The list is frozen and only shrinks
+ * (`test/lib/lint-rules/dependent-flag-exceptions.test.ts`). Fix a new case
+ * instead: infer the missing value, let the flag imply the other one, fold
+ * it into the other flag's value, or take the value as a positional.
+ */
+export const DEPENDENT_FLAG_EXCEPTIONS = new Map([
+  // A check-in's monitor_config needs a schedule (Relay's MonitorConfig and
+  // Sentry's ConfigValidator). `monitor run` reads the monitor's current one
+  // when logged in, but check-ins authenticate by DSN, so without a login the
+  // other monitor settings still need --schedule.
+  ["lib/envelope/checkin-builder.ts", ["--schedule"]],
+  // The widget to change: its positional slot is taken by the variadic
+  // `[<org/project>] <dashboard>` arguments these commands share.
+  ["commands/dashboard/widget/delete.ts", ["--index"]],
+  ["commands/dashboard/widget/edit.ts", ["--index"]],
+]);
+
+/**
+ * Matches text that makes a flag depend on another, such as "requires
+ * --release" or "only with --app-id", and captures the other flag.
+ */
+const DEPENDENT_FLAG_RE =
+  /\b(?:requires|needs|ignored without|(?:can )?only (?:be used |works |applies |valid )?(?:with|alongside))\s+(?:the\s+)?`?(--[a-z][\w-]*)/gi;
+
+/**
+ * Matches text that makes a flag required at runtime, such as "--title is
+ * required" or "Specify --index or --title", and captures the flag. A value
+ * a command cannot run without belongs in a positional.
+ */
+const REQUIRED_FLAG_RE =
+  /(?:`?(--[a-z][\w-]*)`? (?:is|are) required|\b(?:specify|provide) (?:either |one of )?`?(--[a-z][\w-]*)`?(?: <[^>]+>)? or --)/gi;
+
+/**
+ * Flags that `text` makes required, by itself or by another flag, and
+ * `allowed` does not list.
+ */
+function dependentFlags(text, allowed) {
+  return [
+    ...text.matchAll(DEPENDENT_FLAG_RE),
+    ...text.matchAll(REQUIRED_FLAG_RE),
+  ]
+    .map((match) => match[1] ?? match[2])
+    .filter((flag) => !allowed?.includes(flag));
+}
+
 const LOCALE_DATE_METHODS = [
   "toLocaleString",
   "toLocaleDateString",
@@ -1177,6 +1226,40 @@ const rules = {
             },
           }
         : {},
+  ),
+  "no-dependent-flags": rule(
+    "No flag may be required, by itself or by another flag. Infer the " +
+      "missing value, let this flag imply the other one, fold it into the " +
+      "other flag's value, or take a value the command cannot run without " +
+      "as a positional. Sanctioned exceptions live in " +
+      "DEPENDENT_FLAG_EXCEPTIONS.",
+    (_context, file, report) => {
+      const index = file.indexOf("/packages/cli/src/");
+      if (index === -1) return {};
+      const allowed = DEPENDENT_FLAG_EXCEPTIONS.get(
+        file.slice(index + "/packages/cli/src/".length),
+      );
+      const check = (node, text) => {
+        if (dependentFlags(text, allowed).length > 0) report(node);
+      };
+      const checkError = (node) => {
+        const { callee } = node;
+        if (
+          callee.type === "Identifier" &&
+          (callee.name === "ValidationError" ||
+            callee.name === "validationError")
+        )
+          check(node, staticText(node.arguments[0]));
+      };
+      return {
+        Property(node) {
+          if (!node.computed && propertyKey(node) === "brief")
+            check(node, staticText(node.value));
+        },
+        NewExpression: checkError,
+        CallExpression: checkError,
+      };
+    },
   ),
   "use-shared-upload-flags": rule(
     "Define --wait, --no-wait, --ignore-file, --ext and --ignore with " +

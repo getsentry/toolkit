@@ -155,7 +155,11 @@ export {
   listLogs,
   listTraceLogs,
 } from "./api/logs.js";
-export { listMonitors, listMonitorsPaginated } from "./api/monitors.js";
+export {
+  getMonitor,
+  listMonitors,
+  listMonitorsPaginated,
+} from "./api/monitors.js";
 export {
   checkTokenAccess,
   getOrganization,

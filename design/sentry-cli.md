@@ -54,6 +54,8 @@ a terminal, with as little setup as the current project allows.
   `sentry issue priority`, not one `edit` command whose flags pick the change.
 - A value that a command cannot run without is a positional, never a
   required flag. Flags are optional add-ons.
+- No flag makes another flag required. A flag that needs a value from
+  another flag infers it or implies that flag instead.
 - Magic identifiers start with `@`, such as `@latest` for an issue and `@me`
   for the logged-in user, so they never clash with an ID or a name.
 - Free text, such as a comment or a feedback message, is the remaining
@@ -88,6 +90,15 @@ a terminal, with as little setup as the current project allows.
   --name` and `sentry dashboard widget add --display`. The debug-file and
   React Native commands keep the required flags of the sentry-cli v3
   commands they mirror.
+
+- Without a login, `sentry monitor run --check-in-margin`, `--max-runtime`,
+  `--timezone`, `--failure-issue-threshold`, and `--recovery-threshold` still
+  require `--schedule`: a check-in can update a monitor only with its
+  schedule, and a DSN cannot read the current one.
+
+- `sentry dashboard widget edit` and `delete` still need `--index` or
+  `--title` to name the widget: the variadic `[<org/project>] <dashboard>`
+  arguments they share leave no positional slot for it.
 
 - `sentry dashboard view --refresh` keeps redrawing through a flag instead of
   its own command.
