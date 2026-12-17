@@ -37,7 +37,7 @@ import {
 } from "./download.js";
 
 const usageHint = () =>
-  sentry`event attachment view [<org>/<project>/]<event-id> <attachment-id>`;
+  sentry`event attachment view [<org>/<project>/]<event-id> <attachment>`;
 
 /**
  * Largest attachment the command reads into memory. Larger ones are shown as
@@ -87,7 +87,11 @@ export const viewCommand = buildCommand({
       `and files over ${formatBytes(MAX_VIEW_BYTES)}, are shown as metadata ` +
       "with a hint to download them.\n\n" +
       "With --json, the attachment's metadata is printed, plus its text as " +
-      "content, or null for images and other binary files.\n\n" +
+      "content, or null for images and other binary files. With --fields " +
+      "that leave out content, the file itself isn't downloaded.\n\n" +
+      "Name the attachment by its numeric ID or its file name, as 'sentry " +
+      "event attachment list' shows them. A name that more than one " +
+      "attachment has is an error that lists their IDs.\n\n" +
       "Target the event like 'sentry event view' does: " +
       "[<org>/<project>/]<event-id>, or a Sentry event URL. Without a " +
       "project, the event is looked up in your organizations.",
@@ -95,6 +99,10 @@ export const viewCommand = buildCommand({
       {
         description: "Show an attachment",
         run: "event attachment view my-org/my-project/abc123def456abc123def456abc12345 123456",
+      },
+      {
+        description: "Show an attachment by its file name",
+        run: "event attachment view abc123def456abc123def456abc12345 app.log",
       },
       {
         description: "Read a text attachment as JSON",
@@ -109,9 +117,9 @@ export const viewCommand = buildCommand({
   },
   parameters: {
     positional: boundArguments({
-      placeholder: "org/project/event-id attachment-id",
+      placeholder: "org/project/event-id attachment",
       brief:
-        "[<org>/<project>/]<event-id> <attachment-id> - The event and the attachment's numeric ID",
+        "[<org>/<project>/]<event-id> <attachment> - The event, and the attachment's numeric ID or file name",
       kind: ORG_PROJECT_TARGET,
       parse: (args) => parseAttachmentInput(args, usageHint()),
       resolve: (input, context) =>
@@ -120,12 +128,12 @@ export const viewCommand = buildCommand({
   },
   async *func(
     this: SentryContext,
-    flags: { readonly json?: boolean },
+    flags: { readonly json?: boolean; readonly fields?: string[] },
     args: BoundArguments<AttachmentInput, ResolvedAttachment>,
   ) {
     const target = await args.resolved;
     const { org, project, eventId } = target;
-    const metadata = await getEventAttachment(target);
+    const metadata = target.details ?? (await getEventAttachment(target));
     const attachment = await withDownloadUrl(org, project, eventId, metadata);
     const download = sentry`event attachment download ${org}/${project}/${eventId} ${metadata.id}`;
 
@@ -134,6 +142,15 @@ export const viewCommand = buildCommand({
       return {
         hint: `Too large to show here (${formatBytes(metadata.size)}). Download it with '${download}'.`,
       };
+    }
+
+    if (
+      flags.json &&
+      flags.fields?.length &&
+      !flags.fields.includes("content")
+    ) {
+      yield new CommandOutput<ViewResult>({ ...attachment, content: null });
+      return;
     }
 
     const bytes = await getEventAttachmentBytes(target);

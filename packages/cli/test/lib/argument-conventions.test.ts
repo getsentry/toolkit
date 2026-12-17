@@ -343,8 +343,8 @@ const ID_COMMANDS: readonly IdCommand[] = [
     name: "event attachment download",
     command: eventAttachmentDownloadCommand,
     read: (parsed) => {
-      const input = parsed as { event: EventInput; attachmentId: string };
-      return readEvent(input.event, [input.attachmentId]);
+      const input = parsed as { event: EventInput; attachment: string };
+      return readEvent(input.event, [input.attachment]);
     },
     slashTarget: "project",
     multiple: false,
@@ -357,8 +357,8 @@ const ID_COMMANDS: readonly IdCommand[] = [
     name: "event attachment view",
     command: eventAttachmentViewCommand,
     read: (parsed) => {
-      const input = parsed as { event: EventInput; attachmentId: string };
-      return readEvent(input.event, [input.attachmentId]);
+      const input = parsed as { event: EventInput; attachment: string };
+      return readEvent(input.event, [input.attachment]);
     },
     slashTarget: "project",
     multiple: false,

@@ -51,7 +51,7 @@ vi.mock("../../../src/lib/terminal-image.js", async (importOriginal) => {
 import * as terminalImage from "../../../src/lib/terminal-image.js";
 import { DEFAULT_SENTRY_URL } from "../../../src/lib/constants.js";
 import { setOrgRegion } from "../../../src/lib/db/regions.js";
-import { ApiError } from "../../../src/lib/errors.js";
+import { ApiError, ResolutionError } from "../../../src/lib/errors.js";
 import { loadCommand } from "../../helpers.js";
 
 const EVENT_ID = "abc123def456abc123def456abc123de";
@@ -249,21 +249,57 @@ describe("event attachment download", () => {
     expect(output()).toBe("MDMP");
   });
 
-  test("rejects a non-numeric attachment ID", async () => {
+  test("finds the attachment by its file name", async () => {
+    const getSpy = vi.mocked(apiClient.getEventAttachment);
+    vi.spyOn(apiClient, "listEventAttachments").mockResolvedValue([
+      { ...attachment, id: "41", name: "app.log" },
+      attachment,
+    ]);
     const func = await loadCommand(downloadCommand);
 
-    await expect(
-      func.call(createContext().context, {}, TARGET, "crash.dmp"),
-    ).rejects.toThrow(/Invalid attachment ID 'crash.dmp'/);
+    await func.call(createContext().context, {}, TARGET, "crash.dmp");
+
+    expect(downloadSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ attachmentId: "42" }),
+    );
+    expect(getSpy).not.toHaveBeenCalled();
+    expect(await readFile(join(tmpDir, "crash.dmp"), "utf8")).toBe("MDMP");
+  });
+
+  test("lists the IDs when several attachments have the name", async () => {
+    vi.spyOn(apiClient, "listEventAttachments").mockResolvedValue([
+      attachment,
+      { ...attachment, id: "43" },
+    ]);
+    const func = await loadCommand(downloadCommand);
+
+    const error = await func
+      .call(createContext().context, {}, TARGET, "crash.dmp")
+      .catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(ResolutionError);
+    expect(String((error as Error).message)).toMatch(
+      /Attachment 'crash\.dmp' is ambiguous[\s\S]*42: crash\.dmp[\s\S]*43: crash\.dmp/,
+    );
     expect(downloadSpy).not.toHaveBeenCalled();
   });
 
-  test("requires an attachment ID", async () => {
+  test("lists the event's attachments when no attachment has the name", async () => {
+    vi.spyOn(apiClient, "listEventAttachments").mockResolvedValue([attachment]);
+    const func = await loadCommand(downloadCommand);
+
+    await expect(
+      func.call(createContext().context, {}, TARGET, "other.dmp"),
+    ).rejects.toThrow(/'other\.dmp' was not found[\s\S]*42: crash\.dmp/);
+    expect(downloadSpy).not.toHaveBeenCalled();
+  });
+
+  test("requires an attachment", async () => {
     const func = await loadCommand(downloadCommand);
 
     await expect(
       func.call(createContext().context, {}, TARGET),
-    ).rejects.toThrow(/Event ID and attachment ID are required/);
+    ).rejects.toThrow(/Event ID and attachment are required/);
   });
 });
 
@@ -332,6 +368,22 @@ describe("event attachment view", () => {
       content: "hello\n",
     });
     expect(imageSpy).not.toHaveBeenCalled();
+  });
+
+  test("doesn't download the file when --fields leaves out content", async () => {
+    serve(log, "hello\n");
+    const { context, output } = createContext(true);
+    const func = await loadCommand(viewCommand);
+
+    await func.call(
+      context,
+      { json: true, fields: ["name", "size"] },
+      TARGET,
+      "42",
+    );
+
+    expect(JSON.parse(output())).toEqual({ name: "app.log", size: log.size });
+    expect(bytesSpy).not.toHaveBeenCalled();
   });
 
   test("draws an image inline on a terminal with graphics", async () => {

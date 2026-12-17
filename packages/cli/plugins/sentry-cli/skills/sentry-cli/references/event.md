@@ -343,7 +343,7 @@ sentry event attachment list abc123def456abc123def456abc12345
 sentry event attachment list abc123def456abc123def456abc12345 --json --fields id,name,download
 ```
 
-### `sentry event attachment view <org/project/event-id attachment-id...>`
+### `sentry event attachment view <org/project/event-id attachment...>`
 
 Show an event attachment in the terminal
 
@@ -351,7 +351,7 @@ Show an event attachment in the terminal
 
 | Argument | Description |
 |----------|-------------|
-| `<org/project/event-id attachment-id...>` | [&lt;org&gt;/&lt;project&gt;/]&lt;event-id&gt; &lt;attachment-id&gt; - The event and the attachment's numeric ID |
+| `<org/project/event-id attachment...>` | [&lt;org&gt;/&lt;project&gt;/]&lt;event-id&gt; &lt;attachment&gt; - The event, and the attachment's numeric ID or file name |
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
@@ -375,11 +375,14 @@ Show an event attachment in the terminal
 # Show an attachment
 sentry event attachment view my-org/my-project/abc123def456abc123def456abc12345 123456
 
+# Show an attachment by its file name
+sentry event attachment view abc123def456abc123def456abc12345 app.log
+
 # Read a text attachment as JSON
 sentry event attachment view abc123def456abc123def456abc12345 123456 --json --fields name,content
 ```
 
-### `sentry event attachment download <org/project/event-id attachment-id...>`
+### `sentry event attachment download <org/project/event-id attachment...>`
 
 Download an event attachment
 
@@ -387,7 +390,7 @@ Download an event attachment
 
 | Argument | Description |
 |----------|-------------|
-| `<org/project/event-id attachment-id...>` | [&lt;org&gt;/&lt;project&gt;/]&lt;event-id&gt; &lt;attachment-id&gt; - The event and the attachment's numeric ID |
+| `<org/project/event-id attachment...>` | [&lt;org&gt;/&lt;project&gt;/]&lt;event-id&gt; &lt;attachment&gt; - The event, and the attachment's numeric ID or file name |
 
 **Flags:**
 - `-o, --output <value> - Output path, or - for stdout (default: the attachment's name in the current directory)`
@@ -414,6 +417,9 @@ Download an event attachment
 ```bash
 # Download an attachment
 sentry event attachment download my-org/my-project/abc123def456abc123def456abc12345 123456
+
+# Download an attachment by its file name
+sentry event attachment download abc123def456abc123def456abc12345 screenshot.png
 
 # Choose where the file goes
 sentry event attachment download abc123def456abc123def456abc12345 123456 --output ./screenshot.png
