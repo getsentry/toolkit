@@ -87,7 +87,12 @@
           "path": "astro.config.js"
         }
       ],
-      "supersedes": ["javascript-react", "javascript-vue", "node"]
+      "supersedes": [
+        "javascript-react",
+        "javascript-vue",
+        "javascript-svelte",
+        "node"
+      ]
     },
     {
       "platform": "javascript-sveltekit",
@@ -196,7 +201,12 @@
           "match_package": "electron"
         }
       ],
-      "supersedes": ["javascript-react", "javascript-vue", "node"]
+      "supersedes": [
+        "javascript-react",
+        "javascript-vue",
+        "javascript-svelte",
+        "node"
+      ]
     },
     {
       "platform": "javascript-angular",

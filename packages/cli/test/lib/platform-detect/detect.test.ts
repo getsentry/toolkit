@@ -72,6 +72,20 @@ describe("detectPlatforms", () => {
     expect(react?.features).toContain("superseded");
   });
 
+  test("an Astro app supersedes the UI frameworks it renders", async () => {
+    const [app] = await detectPlatforms(
+      memorySource({
+        "package.json": pkg({ astro: "5", svelte: "5", react: "19" }),
+      }),
+      { model: KEEP_ALL, keepAll: true },
+    );
+    expect(app?.candidates[0]?.platform).toBe("javascript-astro");
+    for (const platform of ["javascript-svelte", "javascript-react"]) {
+      const candidate = app?.candidates.find((c) => c.platform === platform);
+      expect(candidate?.features).toContain("superseded");
+    }
+  });
+
   test("an Expo app supersedes React Native", async () => {
     const [app] = await detectPlatforms(
       memorySource({
