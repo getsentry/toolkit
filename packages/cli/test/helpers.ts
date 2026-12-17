@@ -4,7 +4,15 @@
  * Shared utilities for test setup and teardown.
  */
 
-import { mkdirSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+  chmodSync,
+  closeSync,
+  mkdirSync,
+  openSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import {
@@ -411,6 +419,57 @@ export function envWithoutAgent(): NodeJS.ProcessEnv {
   return Object.fromEntries(
     Object.entries(process.env).filter(([key]) => !agentKeys.has(key)),
   );
+}
+
+let bypassesFilePermissions: boolean | undefined;
+
+/**
+ * Whether this process reads files that its mode bits deny, so a test that
+ * chmods a file to provoke EACCES or EPERM cannot fail the way it expects:
+ * root, a process with CAP_DAC_OVERRIDE (some sandboxes grant it to every
+ * command), or Windows, which ignores these bits. For `test.skipIf`.
+ */
+export function canBypassFilePermissions(): boolean {
+  if (bypassesFilePermissions === undefined) {
+    const probe = join(TEST_TMP_DIR, `permission-probe-${process.pid}`);
+    writeFileSync(probe, "");
+    chmodSync(probe, 0o000);
+    try {
+      closeSync(openSync(probe, "r"));
+      bypassesFilePermissions = true;
+    } catch {
+      bypassesFilePermissions = false;
+    } finally {
+      rmSync(probe, { force: true });
+    }
+  }
+  return bypassesFilePermissions;
+}
+
+/**
+ * Run git in a test repository and return its trimmed output. The run ignores
+ * the environment's git setup: every inherited `GIT_*` variable (an exported
+ * `GIT_AUTHOR_NAME` beats `-c user.name`), the system and global config, and
+ * hooks, which can rewrite commit messages. Only `env` adds `GIT_*` variables.
+ */
+export function runGit(
+  cwd: string,
+  args: readonly string[],
+  env: Record<string, string> = {},
+): string {
+  const inherited = Object.fromEntries(
+    Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
+  );
+  return execFileSync("git", ["-c", "core.hooksPath=/dev/null", ...args], {
+    cwd,
+    encoding: "utf8",
+    env: {
+      ...inherited,
+      GIT_CONFIG_NOSYSTEM: "1",
+      GIT_CONFIG_GLOBAL: "/dev/null",
+      ...env,
+    },
+  }).trim();
 }
 
 /**

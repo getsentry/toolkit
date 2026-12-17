@@ -749,7 +749,7 @@ Work with Sentry cron monitors
 Manage and compare snapshots
 
 - `sentry snapshots diff <base-dir> <head-dir>` — Compare two directories of snapshot images
-- `sentry snapshots download` — Download baseline snapshot images
+- `sentry snapshots download [<snapshot-id|app-id>]` — Download baseline snapshot images
 - `sentry snapshots upload <org/project/directory...>` — Upload snapshots to a project
 
 → Full flags and examples: `references/snapshots.md`

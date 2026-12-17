@@ -4,8 +4,9 @@
  * Mirrors the behaviour of the legacy Rust sentry-cli `monitors run` command:
  * an `in_progress` check-in is sent when the wrapped command starts, then an
  * `ok`/`error` check-in (with duration) is sent on completion. The optional
- * `monitor_config` (built from `--schedule` and dependent flags) upserts the
- * monitor and is only attached to the opening `in_progress` check-in.
+ * `monitor_config` (built from `--schedule` and the other monitor settings)
+ * upserts the monitor and is only attached to the opening `in_progress`
+ * check-in.
  *
  * The payloads are `SerializedCheckIn` objects (the snake_case wire format),
  * ready to be wrapped via `createCheckInEnvelope` and serialized for posting
@@ -13,14 +14,16 @@
  */
 
 import type { SerializedCheckIn } from "@sentry/core";
+import { sentry } from "../app-identity.js";
 import { ValidationError } from "../errors.js";
 
 /**
  * CLI flags accepted by `sentry monitor run` that affect the monitor config.
  *
  * `schedule` is a crontab string (matching the legacy CLI, which only supports
- * crontab schedules — not intervals). The remaining flags require `schedule`
- * to be set and are forwarded to the monitor's upsert config.
+ * crontab schedules — not intervals). The remaining flags are forwarded to the
+ * monitor's upsert config, which always needs a schedule: `--schedule`, or the
+ * monitor's current one when the CLI is logged in.
  */
 export type CheckInConfigFlags = {
   schedule?: string;
@@ -34,41 +37,52 @@ export type CheckInConfigFlags = {
 /** Non-undefined `monitor_config` shape of {@link SerializedCheckIn}. */
 type MonitorConfig = NonNullable<SerializedCheckIn["monitor_config"]>;
 
+/** A monitor schedule, as a check-in's `monitor_config` carries it. */
+export type MonitorSchedule = MonitorConfig["schedule"];
+
+/** Monitor settings flags, each with its name as typed. */
+const SETTING_FLAGS: [keyof CheckInConfigFlags, string][] = [
+  ["check-in-margin", "--check-in-margin"],
+  ["max-runtime", "--max-runtime"],
+  ["timezone", "--timezone"],
+  ["failure-issue-threshold", "--failure-issue-threshold"],
+  ["recovery-threshold", "--recovery-threshold"],
+];
+
+/** Whether any monitor setting other than `--schedule` is set. */
+export function hasMonitorSettings(flags: CheckInConfigFlags): boolean {
+  return SETTING_FLAGS.some(([key]) => flags[key] !== undefined);
+}
+
 /**
- * Build a monitor upsert config from `--schedule` and its dependent flags.
+ * Build a monitor upsert config from `--schedule` and the other settings.
  *
- * Returns `undefined` when `--schedule` is not provided (no upsert requested).
- * Throws {@link ValidationError} when a dependent flag (`--check-in-margin`,
- * `--max-runtime`, `--timezone`, `--failure-issue-threshold`,
- * `--recovery-threshold`) is set without `--schedule`, matching the legacy
- * CLI's `requires("schedule")` constraint.
+ * `currentSchedule` is the monitor's schedule as Sentry has it, which the
+ * caller looks up when settings come without `--schedule`. `--schedule` wins
+ * over it. Returns `undefined` when there is no schedule and no setting (no
+ * upsert requested). Throws {@link ValidationError} when a setting has no
+ * schedule to go with, matching the legacy CLI's `requires("schedule")`.
  */
 export function buildMonitorConfig(
   flags: CheckInConfigFlags,
+  currentSchedule?: MonitorSchedule,
 ): MonitorConfig | undefined {
-  const dependentFlags: [keyof CheckInConfigFlags, string][] = [
-    ["check-in-margin", "--check-in-margin"],
-    ["max-runtime", "--max-runtime"],
-    ["timezone", "--timezone"],
-    ["failure-issue-threshold", "--failure-issue-threshold"],
-    ["recovery-threshold", "--recovery-threshold"],
-  ];
+  const schedule: MonitorSchedule | undefined = flags.schedule
+    ? { type: "crontab", value: flags.schedule }
+    : currentSchedule;
 
-  if (!flags.schedule) {
-    for (const [key, flagName] of dependentFlags) {
-      if (flags[key] !== undefined) {
-        throw new ValidationError(
-          `${flagName} requires --schedule to be set.`,
-          "schedule",
-        );
-      }
+  if (!schedule) {
+    const setting = SETTING_FLAGS.find(([key]) => flags[key] !== undefined);
+    if (setting) {
+      throw new ValidationError(
+        `${setting[1]} requires --schedule to be set, or a login (${sentry`auth login`}) to keep the monitor's current schedule.`,
+        "schedule",
+      );
     }
     return;
   }
 
-  const config: MonitorConfig = {
-    schedule: { type: "crontab", value: flags.schedule },
-  };
+  const config: MonitorConfig = { schedule };
 
   if (flags["check-in-margin"] !== undefined) {
     config.checkin_margin = flags["check-in-margin"];

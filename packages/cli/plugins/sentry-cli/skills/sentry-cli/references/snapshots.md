@@ -42,27 +42,31 @@ sentry snapshots diff ./baseline ./head --fail-on-diff --threshold 0.02
 sentry snapshots diff ./baseline ./head --output ./diffs/
 ```
 
-### `sentry snapshots download`
+### `sentry snapshots download [<snapshot-id|app-id>]`
 
 Download baseline snapshot images
 
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `[<snapshot-id|app-id>]` | Snapshot ID, or an app ID (e.g. my-app) to take its latest baseline |
+
 **Flags:**
-- `--app-id <value> - App identifier (e.g. my-app) to resolve the latest baseline; mutually exclusive with --snapshot-id`
-- `--snapshot-id <value> - Direct snapshot artifact ID; mutually exclusive with --app-id`
-- `--branch <value> - Git branch filter (only with --app-id)`
+- `--branch <value> - Git branch to take the app's latest baseline from (cannot be used with a snapshot ID)`
 - `-o, --output <value> - Directory for extracted images (default: ./snapshots-base/)`
 
 **Examples:**
 
 ```bash
 # Download a specific baseline snapshot by ID
-sentry snapshots download --snapshot-id 1234567890
+sentry snapshots download 1234567890
 
 # Download the latest baseline for an app, filtered by branch
-sentry snapshots download --app-id my-app --branch main
+sentry snapshots download my-app --branch main
 
 # Extract images to a specific directory
-sentry snapshots download --app-id my-app --output ./baseline/
+sentry snapshots download my-app --output ./baseline/
 ```
 
 ### `sentry snapshots upload <org/project/directory...>`

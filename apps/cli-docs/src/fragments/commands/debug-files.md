@@ -118,7 +118,11 @@
   stripping. DWARF offsets are relative to the code section, so a companion
   missing it cannot be symbolicated. Expect it to be about the size of the
   input.
-- `--strip-names` takes effect **only alongside `--strip`**.
+- `--strip` takes what to drop, attached with `=`: `debug` (the default, DWARF
+  debug info), `names` (the `name` section), or `all`. A bare `--strip` means
+  `debug`, as in the Rust tool, and never takes the next word as its value.
+  `--no-strip` keeps everything, which is also what happens with neither flag.
+  The Rust tool's `--strip-names` still works and means `--strip=names`.
 - `external_debug_info` is written when `--external-dwarf-url` is given, or
   else from the basename of `--debug-out`. A bare filename resolves relative to
   the main wasm file, which is how Emscripten reads it.
