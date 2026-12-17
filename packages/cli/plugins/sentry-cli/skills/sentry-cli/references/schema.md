@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-schema
-version: 4.8.0-dev.0
+version: 4.9.0-dev.0
 description: Browse the Sentry API schema
 requires:
   bins: ["sentry"]
@@ -63,6 +63,9 @@ sentry schema 'monitor*'
 
 # Flat list of every endpoint
 sentry schema --all
+
+# Show the questions a sentry wizard --answers file answers, or its JSON Schema with --json
+sentry schema wizard answers
 ```
 
 All commands also support `--json`, `--fields`, `--help`, `--log-level`, and `--verbose` flags.

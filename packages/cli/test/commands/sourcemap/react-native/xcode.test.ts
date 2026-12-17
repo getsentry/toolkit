@@ -269,7 +269,7 @@ describe("react-native xcode", () => {
       const func = await loadCommand(xcodeCommand);
       await func.call(ctx, { "build-script": script });
 
-      expect(ctx["process"].exitCode).toBe(status === 0 ? undefined : status);
+      expect(ctx.process.exitCode).toBe(status === 0 ? undefined : status);
       expect(sourcemaps.uploadSourcemaps).not.toHaveBeenCalled();
     },
   );

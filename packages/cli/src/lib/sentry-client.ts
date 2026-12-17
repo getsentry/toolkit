@@ -150,9 +150,11 @@ export function getResponseCredentialIdentity(
 
 /**
  * Reject requests whose host the credential is not scoped to, then add the
- * CLI's headers. The transport sets Authorization and User-Agent afterwards.
+ * CLI's headers. The transport sets Authorization afterwards.
  *
- * Only sets tracing and custom headers. Content-Type is intentionally NOT set
+ * Only sets User-Agent, tracing, and custom headers. User-Agent is set per
+ * request because it reads `SENTRY_PIPELINE` from the invocation's env, and
+ * library-mode invocations share one transport. Content-Type is intentionally NOT set
  * here — callers are responsible for setting it based on their needs:
  * - SDK functions set their own Content-Type
  * - apiRequestToRegion always sends JSON and sets it explicitly
@@ -169,6 +171,10 @@ function prepareHeaders(
   // URL-arg / rc-shim entry points; this catches any code path that mutated
   // SENTRY_HOST/SENTRY_URL without going through those guards.
   assertCredentialScope(input, credential);
+
+  if (!headers.has("User-Agent")) {
+    headers.set("User-Agent", getUserAgent());
+  }
 
   if (isManualHttpTracing()) {
     const traceData = getTraceData();
@@ -380,6 +386,7 @@ function createCliTransport({
   credential,
   timeoutMs,
   dispatcher,
+  retryLockConflict,
 }: AuthenticatedFetchOptions) {
   return createApiTransport<CredentialContext>({
     credentials: {
@@ -404,6 +411,7 @@ function createCliTransport({
     retry: sentryRetry({
       policy: RETRY_POLICY,
       isRetryableError,
+      retryLockConflict: retryLockConflict === true,
       onRetry: ({ attempt, delayMs }, { method, url }) =>
         log.debug(
           `${method} ${extractUrlPath(url)} → retry ${attempt + 1}/${RETRY_POLICY.maxRetries} after ${Math.round(delayMs)}ms`,
@@ -411,7 +419,6 @@ function createCliTransport({
     }),
     timeoutMs: timeoutMs ?? resolveTimeoutMs,
     fetch: (input, init) => fetchWithCustomTls(input, init, dispatcher),
-    userAgent: getUserAgent(),
     prepareHeaders,
     isIdempotent: isIdempotentOperation,
     refreshedRequestHeader: RETRY_MARKER_HEADER,
@@ -477,6 +484,12 @@ type AuthenticatedFetchOptions = {
    * cannot match, such as chunk uploads to the server-provided URL.
    */
   idempotent?: boolean | undefined;
+  /**
+   * Also retry a 409, which the endpoint sends while another request holds
+   * its lock, such as release commits during a parallel `set-commits`. Only
+   * for endpoints whose 409 rejects the request before it changes anything.
+   */
+  retryLockConflict?: boolean | undefined;
   /**
    * Per-attempt timeout for every request through this fetch, replacing
    * {@link resolveTimeoutMs}. For callers whose URL comes from the server,
@@ -569,6 +582,7 @@ function getAuthenticatedFetch(
     options.validatedRedirects ||
     options.bufferResponseBody ||
     options.idempotent ||
+    options.retryLockConflict ||
     options.timeoutMs !== undefined ||
     options.dispatcher
   ) {

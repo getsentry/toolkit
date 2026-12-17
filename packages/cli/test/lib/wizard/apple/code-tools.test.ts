@@ -8,6 +8,10 @@ import {
   addCodeSnippetToProject,
   exportForTesting,
 } from "../../../../src/lib/wizard/apple/code-tools.js";
+import {
+  getObjcSnippet,
+  getSwiftSnippet,
+} from "../../../../src/lib/wizard/apple/templates.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as clack from "@clack/prompts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -38,7 +42,6 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 const validAppDelegateSwiftWithSentry = `
 import UIKit
 import Sentry
-
 
 @main
 class AppDelegate: UIResponder, UIApplicationDelegate {
@@ -160,7 +163,6 @@ const validAppDelegateSwiftUIWithSentry = `
 import SwiftUI
 import Sentry
 
-
 @main
 struct TestApp: App {
     init() {
@@ -217,7 +219,6 @@ struct TestApp: App {
 const validAppDelegateSwiftUIWithExistingInitAndSentry = `
 import SwiftUI
 import Sentry
-
 
 @main
 struct TestApp: App {
@@ -1006,6 +1007,9 @@ describe("code-tools", () => {
             expect(result).toBeTruthy();
             const modifiedFileContent = fs.readFileSync(filePath, "utf8");
             expect(modifiedFileContent).toBe(validAppDelegateSwiftWithSentry);
+            expect(clack.log.info).toHaveBeenCalledWith(
+              `Sentry is already initialized in ${filePath}. Skipping adding the code snippet.`,
+            );
           });
         });
 
@@ -1088,6 +1092,10 @@ describe("code-tools", () => {
               const modifiedFileContent = fs.readFileSync(filePath, "utf8");
               expect(modifiedFileContent).toBe(
                 validAppDelegateSwiftUIWithSentry,
+              );
+              // A SwiftUI App has no AppDelegate, so the message names the file.
+              expect(clack.log.info).toHaveBeenCalledWith(
+                `Sentry is already initialized in ${filePath}. Skipping adding the code snippet.`,
               );
             });
           });
@@ -1210,7 +1218,7 @@ describe("code-tools", () => {
             // -- Assert --
             expect(result).toBeTruthy();
             expect(clack.log.info).toHaveBeenCalledWith(
-              "Sentry is already initialized in your AppDelegate. Skipping adding the code snippet.",
+              `Sentry is already initialized in ${filePath}. Skipping adding the code snippet.`,
             );
           });
         });
@@ -1234,6 +1242,95 @@ describe("code-tools", () => {
           expect(result).toBeTruthy();
           expect(setTag).toHaveBeenCalledWith("code-language", "objc");
         });
+      });
+    });
+
+    describe("import statement", () => {
+      const swiftSnippet = getSwiftSnippet(defaultSnippetOptions);
+      const objcSnippet = getObjcSnippet(defaultSnippetOptions);
+      const swiftAppDelegateBody = `@main
+class AppDelegate: UIResponder, UIApplicationDelegate {
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        return true
+    }
+}
+`;
+      const swiftAppDelegateBodyWithSentry = `@main
+class AppDelegate: UIResponder, UIApplicationDelegate {
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+${swiftSnippet}
+        return true
+    }
+}
+`;
+      const objcAppDelegateBody = `@implementation AppDelegate
+- (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
+    return YES;
+}
+@end
+`;
+      const objcAppDelegateBodyWithSentry = `@implementation AppDelegate
+- (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
+${objcSnippet}
+    return YES;
+}
+@end
+`;
+
+      it.each([
+        {
+          name: "Swift: on the line after the first import",
+          ext: "swift" as const,
+          content: `import UIKit
+import Foundation
+
+${swiftAppDelegateBody}`,
+          expected: `import UIKit
+import Sentry
+import Foundation
+
+${swiftAppDelegateBodyWithSentry}`,
+        },
+        {
+          name: "Swift: on the first line when the file has no imports",
+          ext: "swift" as const,
+          content: swiftAppDelegateBody,
+          expected: `import Sentry
+${swiftAppDelegateBodyWithSentry}`,
+        },
+        {
+          name: "Objective-C: on the first line, before the existing imports",
+          ext: "m" as const,
+          content: `@import UIKit;
+#import "AppDelegate.h"
+
+${objcAppDelegateBody}`,
+          expected: `@import Sentry;
+@import UIKit;
+#import "AppDelegate.h"
+
+${objcAppDelegateBodyWithSentry}`,
+        },
+        {
+          name: "Objective-C: on the first line when the file has no imports",
+          ext: "m" as const,
+          content: objcAppDelegateBody,
+          expected: `@import Sentry;
+${objcAppDelegateBodyWithSentry}`,
+        },
+      ])("inserts exactly one line $name", ({ ext, content, expected }) => {
+        // -- Arrange --
+        const filePath = prepareAppDelegateFile(prepareTempDir(), content, ext);
+
+        // -- Act --
+        const result = addCodeSnippetToProject(
+          [filePath],
+          defaultSnippetOptions,
+        );
+
+        // -- Assert --
+        expect(result).toBeTruthy();
+        expect(fs.readFileSync(filePath, "utf8")).toBe(expected);
       });
     });
 

@@ -1,18 +1,21 @@
 /**
- * sentry debug-files upload <path>...
+ * sentry debug-files upload [<org>/<project>] <path>...
  *
  * Scan files and directories for native debug information files (Mach-O/dSYM,
  * ELF, PE/PDB, Portable PDB, WASM, Breakpad, source bundles), filter them, and
  * upload them to Sentry via the DIF chunk-upload protocol.
  *
- * Org/project are resolved via the standard cascade (DSN auto-detection, env
- * vars, config defaults), so `--no-upload` (dry-run) needs no credentials.
+ * The target is an optional first argument (`upload-target.ts`); without it,
+ * org/project are resolved via the standard cascade (env vars, config
+ * defaults, DSN auto-detection). `--no-upload` (dry-run) resolves neither, so
+ * it needs no credentials.
  *
  * Honors the server-advertised `max_file_size` (oversized files are skipped)
  * and `max_wait` (clamps the processing wait). `.zip` archives are scanned in
  * place (disable with `--no-zips`); `--derived-data` additionally scans Xcode's
  * DerivedData folder on macOS. Managed PE assemblies that embed a Portable PDB
- * have it extracted and uploaded automatically as a separate DIF, and
+ * have it extracted and uploaded automatically as a separate DIF, so does the
+ * `<module>.wasm.map` source map next to a WebAssembly module, and
  * `--il2cpp-mapping` uploads Unity IL2CPP line mappings. BCSymbolMap
  * resolution (legacy `--symbol-maps`) is intentionally not supported: it only
  * applies to Apple Bitcode, which Apple has deprecated and the App Store no
@@ -34,9 +37,11 @@ import {
   type DebugFileUpload,
   type DebugFileUploadResult,
   type DebugFilesUploadProgress,
+  readDifContent,
   uploadDebugFiles,
 } from "../../lib/api/debug-files.js";
 import { buildCommand } from "../../lib/command.js";
+import { reportCliError } from "../../lib/error-reporting.js";
 import {
   createIl2cppLineMapping,
   createSourceBundle,
@@ -53,12 +58,10 @@ import {
   createUploadProgressReporter,
   logFoundDebugFiles,
 } from "../../lib/dif/upload-progress.js";
-import {
-  choiceParser,
-  parseFilePath,
-  parseText,
-} from "../../lib/completion-target.js";
+import { debugFileUploads } from "../../lib/dif/wasm-sourcemap.js";
+import { choiceParser, parseText } from "../../lib/completion-target.js";
 import { ContextError } from "../../lib/errors.js";
+import { mapBounded } from "../../lib/fan-out.js";
 import {
   colorTag,
   mdKvTable,
@@ -67,9 +70,9 @@ import {
 import { CommandOutput } from "../../lib/formatters/output.js";
 import { getAuthToken } from "../../lib/db/auth.js";
 import { logger } from "../../lib/logger.js";
+import { CONCURRENCY_LIMIT } from "../../lib/scan/constants.js";
 import {
   type ResolvedTarget,
-  resolveOrgAndProject,
   resolveTargetSlugs,
 } from "../../lib/resolve-target.js";
 import { sentry } from "../../lib/app-identity.js";
@@ -79,11 +82,17 @@ import {
   resolveUploadWait,
   WAIT_FLAG,
 } from "../../lib/upload-flags.js";
+import {
+  type UploadArguments,
+  uploadArguments,
+  uploadTargetDescription,
+  uploadTargetNote,
+} from "../../lib/upload-target.js";
 import { isAllDigits } from "../../lib/utils.js";
 
 const log = logger.withTag("debug-files.upload");
 
-const usageHint = () => sentry`debug-files upload <path>...`;
+const usageHint = () => sentry`debug-files upload [<org>/<project>] <path>...`;
 
 /** Relative path to Xcode's DerivedData folder under the user's home dir. */
 const DERIVED_DATA_SUBPATH = "Library/Developer/Xcode/DerivedData";
@@ -101,20 +110,23 @@ const DERIVED_DATA_SUBPATH = "Library/Developer/Xcode/DerivedData";
  * @param derivedData - Whether `--derived-data` was passed.
  * @returns The effective list of paths to scan.
  */
-function collectScanPaths(paths: string[], derivedData: boolean): string[] {
+function collectScanPaths(
+  paths: readonly string[],
+  derivedData: boolean,
+): string[] {
   if (!derivedData) {
-    return paths;
+    return [...paths];
   }
   if (process.platform !== "darwin") {
     log.warn("--derived-data is only supported on macOS; ignoring it.");
-    return paths;
+    return [...paths];
   }
   const derivedDataPath = join(homedir(), DERIVED_DATA_SUBPATH);
   if (!existsSync(derivedDataPath)) {
     log.warn(
       `Xcode DerivedData folder not found at ${derivedDataPath}; ignoring --derived-data.`,
     );
-    return paths;
+    return [...paths];
   }
   return [...paths, derivedDataPath];
 }
@@ -225,7 +237,9 @@ async function withTargetSlugs(
 
 /** Build a stable dedupe key from a file's debug id and content hash. */
 function difKey(dif: DebugFileUpload): string {
-  const hash = createHash("sha1").update(dif.content).digest("hex");
+  const hash = Buffer.isBuffer(dif.content)
+    ? createHash("sha1").update(dif.content).digest("hex")
+    : dif.content.sha1;
   return `${dif.debugId ?? ""}:${hash}`;
 }
 
@@ -247,19 +261,20 @@ function readSourceFile(sourcePath: string): Uint8Array | null {
  * append it as a separate `il2cpp` DIF carrying the file's debug id.
  *
  * The generated C++ source files the object references are read from disk;
- * files not present locally are skipped. Failures (or a file with no IL2CPP
- * data) are swallowed (logged at debug level) so they never abort the upload.
+ * files not present locally are skipped. A failure is warned about (see
+ * {@link warnSkippedCompanion}) and never aborts the upload; a file with no
+ * IL2CPP data is skipped silently.
  */
-function appendIl2cppMapping(difs: DebugFileUpload[], file: PreparedDif): void {
+function appendIl2cppMapping(
+  difs: DebugFileUpload[],
+  file: PreparedDif,
+  data: Uint8Array,
+): void {
   let result: ReturnType<typeof createIl2cppLineMapping>;
   try {
-    result = createIl2cppLineMapping(
-      new Uint8Array(file.content),
-      readSourceFile,
-      file.debugId,
-    );
+    result = createIl2cppLineMapping(data, readSourceFile, file.debugId);
   } catch (err) {
-    log.debug(`Could not compute IL2CPP line mapping for ${file.path}`, err);
+    warnSkippedCompanion("IL2CPP line mapping", "il2cpp-mapping", file, err);
     return;
   }
   if (!result) {
@@ -272,6 +287,27 @@ function appendIl2cppMapping(difs: DebugFileUpload[], file: PreparedDif): void {
     debugId: result.debugId,
     content: Buffer.from(result.mapping),
   });
+}
+
+/**
+ * Warn that a file's source bundle or IL2CPP line mapping was not built, so
+ * the file uploads without it.
+ *
+ * A `WebAssembly.RuntimeError` is a trap in the DIF parser, such as its 4 GiB
+ * WASM heap running out on a very large file. That is our bug, not a bad
+ * input, so it is also reported to Sentry.
+ */
+function warnSkippedCompanion(
+  what: string,
+  step: string,
+  file: PreparedDif,
+  err: unknown,
+): void {
+  log.warn(`Could not build the ${what} for ${file.path}, skipping it`, err);
+  // Matched by name: @types/node 22 does not declare `WebAssembly`.
+  if (err instanceof Error && err.name === "RuntimeError") {
+    reportCliError(err, { tags: { "dif.step": step } });
+  }
 }
 
 /**
@@ -289,23 +325,40 @@ function appendIl2cppMapping(difs: DebugFileUpload[], file: PreparedDif): void {
  * debug info; files not present locally are skipped. A bundle is only added
  * when it contains at least one source file.
  */
-function buildDifList(
+async function buildDifList(
   prepared: PreparedDif[],
   options: { includeSources: boolean; il2cppMapping: boolean },
-): DebugFileUpload[] {
+): Promise<DebugFileUpload[]> {
   const { includeSources, il2cppMapping } = options;
+  const uploads = await mapBounded(
+    prepared,
+    debugFileUploads,
+    CONCURRENCY_LIMIT,
+  );
   const difs: DebugFileUpload[] = [];
-  for (const file of prepared) {
-    difs.push({
-      name: basename(file.path),
-      debugId: file.debugId,
-      ...(file.codeId ? { codeId: file.codeId } : {}),
-      ...(file.shaderGroup ? { shaderGroup: file.shaderGroup } : {}),
-      content: file.content,
-    });
+  for (const [index, file] of prepared.entries()) {
+    difs.push(...(uploads[index] ?? []));
+
+    if (!(il2cppMapping || includeSources)) {
+      continue;
+    }
+
+    // The scan left whole files on disk; read this one back, so only one
+    // file's bytes are in memory at a time.
+    let data: Buffer<ArrayBuffer>;
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- one file's bytes in memory at a time
+      data = await readDifContent(file.content);
+    } catch (err) {
+      log.warn(
+        `Could not read ${file.path} again, skipping its source bundle and IL2CPP line mapping`,
+        err,
+      );
+      continue;
+    }
 
     if (il2cppMapping) {
-      appendIl2cppMapping(difs, file);
+      appendIl2cppMapping(difs, file, data);
     }
 
     if (!includeSources) {
@@ -314,14 +367,11 @@ function buildDifList(
 
     let result: ReturnType<typeof createSourceBundle>;
     try {
-      result = createSourceBundle(
-        new Uint8Array(file.content),
-        basename(file.path),
-        readSourceFile,
-        { collectIl2cppSources: il2cppMapping },
-      );
+      result = createSourceBundle(data, basename(file.path), readSourceFile, {
+        collectIl2cppSources: il2cppMapping,
+      });
     } catch (err) {
-      log.debug(`Could not build source bundle for ${file.path}`, err);
+      warnSkippedCompanion("source bundle", "source-bundle", file, err);
       continue;
     }
 
@@ -560,8 +610,8 @@ async function* doUpload(
 }
 
 export const uploadCommand = buildCommand({
-  // Auth is not required for --no-upload (dry-run). The upload path calls
-  // resolveOrgAndProject which triggers auth resolution.
+  // Auth is not required for --no-upload (dry-run). The upload path resolves
+  // the target, which triggers auth resolution.
   auth: false,
   docs: {
     brief: "Upload debug information files to Sentry",
@@ -570,7 +620,7 @@ export const uploadCommand = buildCommand({
       "upload them to Sentry using the chunk-upload protocol. Supports " +
       "Mach-O/dSYM, ELF, PE/PDB, Portable PDB, WebAssembly, Breakpad, source " +
       "bundles, and DXIL shader binaries. Directories are scanned recursively.\n\n" +
-      "Org/project are auto-detected from DSN, env vars, or config defaults.\n\n" +
+      `${uploadTargetDescription()}\n\n` +
       "Filters:\n" +
       "  --type     Only upload files of the given type (repeatable):\n" +
       "             dsym, elf, pe, pdb, portablepdb, wasm, breakpad,\n" +
@@ -589,6 +639,10 @@ export const uploadCommand = buildCommand({
       "(--wait=0 waits with no limit). The value must be attached with =.\n\n" +
       "Managed PE assemblies (.NET) that embed a Portable PDB have it extracted " +
       "and uploaded automatically as a separate <name>.pdb debug file.\n\n" +
+      "A WebAssembly module's source map (<name>.wasm.map, next to the " +
+      "module) is uploaded automatically with the module's debug id, so " +
+      "Sentry can symbolicate it without DWARF. The module needs a build id; " +
+      "add one with sentry debug-files wasm split.\n\n" +
       "With --il2cpp-mapping, Unity IL2CPP C++->C# line mappings are computed " +
       "from each file's referenced generated C++ sources and uploaded as " +
       "separate il2cpp debug files; combine with --include-sources to also " +
@@ -601,6 +655,10 @@ export const uploadCommand = buildCommand({
         description:
           "Upload debug information files (scans directories recursively)",
         run: "debug-files upload ./build",
+      },
+      {
+        description: "Upload to a given org and project",
+        run: "debug-files upload my-org/my-project ./build",
       },
       {
         description: "Attach a source bundle to each file",
@@ -649,14 +707,10 @@ export const uploadCommand = buildCommand({
     human: formatUploadResult,
   },
   parameters: {
-    positional: {
-      kind: "array",
-      parameter: {
-        brief: "Files or directories to scan for debug information files",
-        parse: parseFilePath,
-        placeholder: "path",
-      },
-    },
+    positional: uploadArguments({
+      brief: "[<org>/<project>] <file or directory>... to scan",
+      usageHint,
+    }),
     flags: {
       type: {
         kind: "parsed",
@@ -736,10 +790,18 @@ export const uploadCommand = buildCommand({
       t: "type",
     },
   },
-  async *func(this: SentryContext, flags: UploadFlags, ...paths: string[]) {
-    const scanTargets = collectScanPaths(paths, Boolean(flags["derived-data"]));
+  async *func(this: SentryContext, flags: UploadFlags, args: UploadArguments) {
+    const scanTargets = collectScanPaths(
+      args.parsed.paths,
+      Boolean(flags["derived-data"]),
+    );
     if (scanTargets.length === 0) {
-      throw new ContextError("Debug file path(s)", usageHint(), []);
+      throw new ContextError(
+        "Debug file path(s)",
+        usageHint(),
+        [],
+        uploadTargetNote(args.parsed),
+      );
     }
     const { wait, maxWaitMs } = resolveUploadWait(flags, this.env);
     const requireAll = Boolean(flags["require-all"]);
@@ -763,14 +825,7 @@ export const uploadCommand = buildCommand({
     let serverOptions: ChunkServerOptions | undefined;
     let maxFileSize = DEFAULT_MAX_DIF_SIZE;
     if (!flags["no-upload"]) {
-      const target = await resolveOrgAndProject({
-        cwd: this.cwd,
-        usageHint: usageHint(),
-      });
-      if (!target) {
-        throw new ContextError("Organization and project", usageHint());
-      }
-      resolved = await withTargetSlugs(target);
+      resolved = await withTargetSlugs(await args.resolved);
       serverOptions = await getChunkUploadOptions(resolved.org);
       if (serverOptions.maxFileSize && serverOptions.maxFileSize > 0) {
         maxFileSize = serverOptions.maxFileSize;
@@ -787,7 +842,7 @@ export const uploadCommand = buildCommand({
       },
     );
     const difs = dedupeDifs(
-      buildDifList(prepared, {
+      await buildDifList(prepared, {
         includeSources: Boolean(flags["include-sources"]),
         il2cppMapping: Boolean(flags["il2cpp-mapping"]),
       }),

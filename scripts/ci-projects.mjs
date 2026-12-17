@@ -466,7 +466,7 @@ function validateCommit(value, name) {
   }
 }
 
-function discoverProjects(root) {
+export function discoverProjects(root) {
   const listed = JSON.parse(
     execFileSync("pnpm", ["list", "--recursive", "--depth", "-1", "--json"], {
       cwd: root,

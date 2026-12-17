@@ -28,6 +28,13 @@ import {
 import { sentry } from "../../lib/app-identity.js";
 import { buildCommand } from "../../lib/command.js";
 import { choiceParser } from "../../lib/completion-target.js";
+import {
+  ApiError,
+  ISSUE_RESOLVE_FIELD,
+  lookupKnownKey,
+  ResolutionError,
+  validationError,
+} from "../../lib/errors.js";
 import { formatIssueDetails, muted } from "../../lib/formatters/index.js";
 import { filterFieldsIfSet } from "../../lib/formatters/json.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
@@ -39,10 +46,102 @@ import {
   formatIssueUpdates,
   type IssueStatusUpdates,
   jsonTransformIssueUpdates,
+  REASON_FLAG,
   updateIssues,
 } from "./status-update.js";
 
 const log = logger.withTag("issue.resolve");
+
+/**
+ * Sentry's `code`s for a resolve it rejects (getsentry/sentry#134047), each
+ * with the message text that identifies it on servers that don't send codes
+ * yet, such as older self-hosted ones.
+ */
+const RESOLVE_FAILURES = {
+  release_not_found: "Unable to find a release with the given version",
+  no_releases: "No release data present",
+  commit_not_found: "Unable to find the given commit",
+  issue_not_manually_resolvable: "Cannot manually resolve",
+} as const;
+
+type ResolveFailure = keyof typeof RESOLVE_FAILURES;
+
+/** Which known resolve failure a 400 is: by its `code`, else by its message. */
+function resolveFailure(error: ApiError): ResolveFailure | undefined {
+  if (lookupKnownKey(RESOLVE_FAILURES, error.code)) {
+    return error.code as ResolveFailure;
+  }
+  const { detail } = error;
+  if (!detail) {
+    return;
+  }
+  return (Object.keys(RESOLVE_FAILURES) as ResolveFailure[]).find((failure) =>
+    detail.includes(RESOLVE_FAILURES[failure]),
+  );
+}
+
+/**
+ * Turn Sentry's 400s for a `--in` value or an issue it won't resolve into
+ * errors that say what to change (CLI-48K). Any other error, including other
+ * 400s, is returned unchanged so real CLI bugs stay reported.
+ */
+function explainResolveError(
+  error: unknown,
+  org: string,
+  shortId: string,
+  statusDetails: ResolveStatusDetails | undefined,
+): unknown {
+  if (!(error instanceof ApiError && error.status === 400)) {
+    return error;
+  }
+  const failure = resolveFailure(error);
+  if (
+    failure === "release_not_found" &&
+    statusDetails &&
+    "inRelease" in statusDetails
+  ) {
+    return new ResolutionError(
+      `Release '${statusDetails.inRelease}'`,
+      `not found in organization '${org}'`,
+      sentry`release list ${org}/`,
+      [
+        `Create it first with ${sentry`release create ${org}/${statusDetails.inRelease}`}`,
+        `Resolve in the next release instead with ${sentry`issue resolve ${shortId} --in @next`}`,
+      ],
+    );
+  }
+  if (failure === "no_releases") {
+    return validationError(
+      `Can't resolve ${shortId} in the next release: its project has no releases in Sentry yet.`,
+      [
+        sentry`issue resolve ${shortId} --in <version>`,
+        sentry`issue resolve ${shortId}`,
+      ],
+      ISSUE_RESOLVE_FIELD,
+    );
+  }
+  if (
+    failure === "commit_not_found" &&
+    statusDetails &&
+    "inCommit" in statusDetails
+  ) {
+    const { commit, repository } = statusDetails.inCommit;
+    return validationError(
+      `Sentry has no commit ${commit} in repository '${repository}'.`,
+      [sentry`issue resolve ${shortId} --in <version>`],
+      ISSUE_RESOLVE_FIELD,
+      "Push the commit and wait for Sentry to receive it, or associate it with a release first.",
+    );
+  }
+  if (failure === "issue_not_manually_resolvable") {
+    return validationError(
+      `Sentry doesn't let you resolve ${shortId} by hand: it resolves on its own, for example when its monitor recovers.`,
+      [sentry`issue archive ${shortId}`],
+      ISSUE_RESOLVE_FIELD,
+    );
+  }
+  return error;
+}
 
 /** Subcommand name passed to resolveIssue for error-hint construction. */
 const COMMAND = "resolve";
@@ -50,6 +149,7 @@ const COMMAND = "resolve";
 type ResolveFlags = {
   readonly json: boolean;
   readonly fields?: string[];
+  readonly reason?: string;
   readonly in?: string;
 };
 
@@ -102,7 +202,11 @@ function jsonTransform(
 ): unknown {
   return jsonTransformIssueUpdates(data, (result) =>
     filterFieldsIfSet(
-      { ...result.issue, resolved_in: result.spec ?? undefined },
+      {
+        ...result.issue,
+        resolved_in: result.spec ?? undefined,
+        reasonComment: result.reasonComment,
+      },
       fields,
     ),
   );
@@ -160,6 +264,10 @@ export const resolveCommand = buildCommand({
         description: "Resolve an issue in an explicit organization",
         run: "issue resolve my-org/CLI-G5",
       },
+      {
+        description: "Resolve and say why in a comment on the issue",
+        run: 'issue resolve CLI-G5 --reason "Fixed by the retry change in #123"',
+      },
     ],
   },
   output: {
@@ -183,6 +291,7 @@ export const resolveCommand = buildCommand({
         brief: `Resolve in a release, next release, or commit ('<version>' | '${RESOLVE_NEXT_RELEASE_SENTINEL}' | '${RESOLVE_COMMIT_SENTINEL}' | '${RESOLVE_COMMIT_EXPLICIT_PREFIX}<repo>@<sha>')`,
         optional: true,
       },
+      reason: REASON_FLAG,
     },
     aliases: {
       i: "in",
@@ -230,12 +339,15 @@ export const resolveCommand = buildCommand({
         const updated = await updateIssueStatus(issue.id, "resolved", {
           statusDetails,
           orgSlug: org,
+        }).catch((error: unknown) => {
+          throw explainResolveError(error, org, issue.shortId, statusDetails);
         });
         log.debug(
           `Resolved ${updated.shortId} ${describeSpec(statusDetails ?? null)}`,
         );
         return { issue: updated, spec: statusDetails ?? null };
       },
+      flags.reason,
     );
     yield new CommandOutput(result);
   },

@@ -6,20 +6,28 @@
  * `sentry.exe`) command on PATH and needs no Python code to run it.
  * See https://packaging.python.org/en/latest/specifications/binary-distribution-format/
  *
- * The `sentry-cli` command only says the command is now `sentry` (see
- * src/lib/sentry-cli-rename.ts). It is a console script, so pip writes a launcher for
- * it on every platform, `sentry-cli.exe` on Windows.
+ * The `sentry-cli` command only says the command is now `sentry`. It is a
+ * console script, so pip writes a launcher for it on every platform,
+ * `sentry-cli.exe` on Windows.
  */
 
 import { createHash } from "node:crypto";
 import { type Zippable, zipSync } from "fflate";
-import {
-  SENTRY_CLI_RENAMED_EXIT_CODE,
-  SENTRY_CLI_RENAMED_MESSAGE,
-} from "../../src/lib/sentry-cli-rename.js";
 
 /** Distribution name, normalized for wheel file names. */
 const DISTRIBUTION = "sentry_cli";
+
+/** What the `sentry-cli` console script prints. */
+export const SENTRY_CLI_RENAMED_MESSAGE = `Error: sentry-cli is now sentry. Sentry CLI v4 renamed the command and changed some commands and flags.
+Update your scripts: https://cli.sentry.dev/migrating-from-v3/
+Or stay on v3:
+  npm:     npm install @sentry/cli@3
+  pip:     pip install "sentry-cli<4"
+  get-cli: curl -sL https://sentry.io/get-cli/ | SENTRY_CLI_VERSION=3 sh
+`;
+
+/** Not 127, which shells use for "command not found". */
+export const SENTRY_CLI_RENAMED_EXIT_CODE = 1;
 
 /** Python module behind the `sentry-cli` console script. */
 const SHIM_MODULE = "sentry_cli_renamed";

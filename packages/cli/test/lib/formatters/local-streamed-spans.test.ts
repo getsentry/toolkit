@@ -101,6 +101,15 @@ describe("streamed span batches", () => {
     expect(lines[0]).toContain("[trace:4c79f60c]");
   });
 
+  test("count the failed spans of a segment", () => {
+    const lines = tailLines(
+      honoRequestSpans.map((span) =>
+        span.name === "load-orders" ? { ...span, status: "error" } : span,
+      ),
+    );
+    expect(lines[0]).toContain("[4 spans, 1 failed]");
+  });
+
   test("keep separate segments of one trace on separate lines", () => {
     const fetchSpan = {
       trace_id: TRACE_ID,

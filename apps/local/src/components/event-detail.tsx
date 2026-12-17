@@ -189,38 +189,44 @@ export function EventDetail({
       }
       className="flex min-h-0 min-w-0 flex-1 flex-col"
     >
-      <header className="flex shrink-0 flex-wrap items-start justify-between gap-2 border-b border-border px-3 py-2">
-        <div className="flex min-w-0 flex-1 items-start gap-2">
-          {item.type === "log" && metadata.level ? (
-            <LogLevelBadge level={metadata.level} />
-          ) : (
-            <Badge>
-              {item.type === "envelope"
-                ? "Envelope"
-                : item.type === "event"
-                  ? kind
-                  : (metadata.operation ?? item.type)}
-            </Badge>
-          )}
-          <h2 className="min-w-0 whitespace-pre-wrap break-words text-sm font-medium">
-            {item.type === "envelope" ? "Raw envelope" : metadata.title}
-          </h2>
+      {/* A narrow inspector, such as the phone drawer, puts the time and
+          actions on their own row under the title. */}
+      <header className="@container shrink-0 border-b border-border px-3 py-2">
+        <div className="flex flex-col gap-1.5 @md:flex-row @md:items-center @md:justify-between @md:gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            {item.type === "log" && metadata.level ? (
+              <LogLevelBadge level={metadata.level} />
+            ) : (
+              <Badge>
+                {item.type === "envelope"
+                  ? "Envelope"
+                  : item.type === "event"
+                    ? kind
+                    : (metadata.operation ?? item.type)}
+              </Badge>
+            )}
+            <h2 className="min-w-0 whitespace-pre-wrap break-words text-sm font-medium">
+              {item.type === "envelope" ? "Raw envelope" : metadata.title}
+            </h2>
+          </div>
+          <div className="flex shrink-0 items-center justify-between gap-2">
+            {item.type === "event" ? (
+              <Button
+                variant="ghost"
+                className="order-last h-7 px-2 text-xs @md:order-none"
+                onClick={() => {
+                  void copyForAi(errorMarkdown(item));
+                  setCopiedForAi(true);
+                }}
+              >
+                {copiedForAi ? "Copied for AI" : "Copy for AI"}
+              </Button>
+            ) : null}
+            <time className="shrink-0 font-mono text-xs tabular-nums text-muted-foreground">
+              {formatTimestamp(itemTime(item))}
+            </time>
+          </div>
         </div>
-        {item.type === "event" ? (
-          <Button
-            variant="ghost"
-            className="h-7 px-2 text-xs"
-            onClick={() => {
-              void copyForAi(errorMarkdown(item));
-              setCopiedForAi(true);
-            }}
-          >
-            {copiedForAi ? "Copied for AI" : "Copy for AI"}
-          </Button>
-        ) : null}
-        <time className="shrink-0 font-mono text-xs tabular-nums text-muted-foreground">
-          {formatTimestamp(itemTime(item))}
-        </time>
       </header>
       <InspectorTabs
         key={`${item.id}:${item.type}`}

@@ -136,6 +136,10 @@ describe("buildShortlistPrompt", () => {
           }),
           attribute("app.tier", { context: { examples: ["gold"] } }),
           attribute("app.region"),
+          attribute("tags[app.region,number]", {
+            name: "app.region",
+            type: "number",
+          }),
         ],
       }),
     ).toMatchInlineSnapshot(`
@@ -147,7 +151,8 @@ describe("buildShortlistPrompt", () => {
       - http.method (string): The HTTP method used. Examples: GET, POST. Aliases: method. Deprecated, replaced by http.request.method.
       - legacy.flag (boolean): Deprecated.
       - app.tier (string): Examples: gold.
-      - app.region (string)"
+      - app.region (string)
+      - tags[app.region,number] (number, name: app.region)"
     `);
   });
 });

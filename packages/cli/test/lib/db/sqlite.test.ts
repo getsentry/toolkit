@@ -235,6 +235,43 @@ describe.each(DRIVERS)("sqlite adapter [%s driver]", (kind) => {
  *     freshly-acquired live lock). With no sentinel it falls back to an age
  *     heuristic.
  */
+describe("node driver transactions", () => {
+  let dir: string;
+
+  afterEach(() => {
+    if (dir) {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a transaction that reads before it writes holds the write lock", () => {
+    // Regression guard for "database is locked" when concurrent CLI runs
+    // update a cache: a deferred BEGIN lets another connection write after
+    // the read, and the transaction's own write then fails without waiting.
+    __setDriverForTests("node");
+    dir = mkdtempSync(join(tmpdir(), "sentry-sqlite-tx-"));
+    const path = join(dir, "cli.db");
+    const db = new Database(path);
+    db.exec("PRAGMA journal_mode = WAL");
+    db.exec("CREATE TABLE t (a INTEGER)");
+    const other = new Database(path);
+    other.exec("PRAGMA busy_timeout = 0");
+
+    const readThenWrite = db.transaction(() => {
+      db.query("SELECT COUNT(*) AS n FROM t").get();
+      expect(() => other.query("INSERT INTO t (a) VALUES (?)").run(2)).toThrow(
+        /locked/,
+      );
+      db.query("INSERT INTO t (a) VALUES (?)").run(1);
+    });
+    readThenWrite();
+
+    expect(other.query("SELECT a FROM t").all()).toEqual([{ a: 1 }]);
+    other.close();
+    db.close();
+  });
+});
+
 describe("wasm driver lock handling", () => {
   let dir: string;
 

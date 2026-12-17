@@ -291,6 +291,28 @@ REACT_NATIVE_XCODE="../node_modules/react-native/scripts/react-native-xcode.sh"
       expect(findBundlePhase(inputMap)).toEqual(expected);
     });
 
+    it("returns the build phase an earlier run patched to sentry-xcode.sh", () => {
+      const patched = {
+        shellScript: `set -e
+
+WITH_ENVIRONMENT="$REACT_NATIVE_PATH/scripts/xcode/with-environment.sh"
+SENTRY_XCODE="$REACT_NATIVE_PATH/../@sentry/react-native/scripts/sentry-xcode.sh"
+
+/bin/sh -c "\\"$WITH_ENVIRONMENT\\" \\"$SENTRY_XCODE\\""
+`,
+      };
+      const inputMap = {
+        1: { shellScript: "foo" },
+        2: {
+          shellScript:
+            "/bin/sh \"`\"${NODE_BINARY:-node}\" --print \"require('path').dirname(require.resolve('@sentry/react-native/package.json')) + '/scripts/sentry-xcode-debug-files.sh'\"`\"",
+        },
+        3: patched,
+      };
+
+      expect(findBundlePhase(inputMap)).toEqual(patched);
+    });
+
     it("returns undefined if bundle phase not present", () => {
       const inputMap = {
         1: {
