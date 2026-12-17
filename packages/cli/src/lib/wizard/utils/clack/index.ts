@@ -24,11 +24,16 @@ import { sentry } from "../../../app-identity.js";
 import { CLI_VERSION } from "../../../constants.js";
 import { reportCliError } from "../../../error-reporting.js";
 import { WizardExitError } from "../../../errors.js";
+import {
+  getUncommittedOrUntrackedFilePaths,
+  gitignoreHasEntry,
+  isInsideGitWorkTree,
+} from "../../../git.js";
 import { isSea } from "../../../react-native/wrap-call.js";
 import { spawnUserCommand } from "../../../windows-spawn.js";
+import { stripAnsi } from "../../../formatters/strip-ansi.js";
 import { Sentry, traceStep } from "../../telemetry.js";
 import { debug } from "../debug.js";
-import { getUncommittedOrUntrackedFilePaths, isInGitRepo } from "../git.js";
 import {
   getPackageVersion,
   hasPackageInstalled,
@@ -44,8 +49,8 @@ import { fulfillsVersionRange } from "../semver.js";
 import type { Feature } from "../types.js";
 import {
   answerFlagQuestion,
-  answerOrAsk,
   type WizardAnswerFlag,
+  type WizardQuestionId,
 } from "../answers.js";
 import { clack } from "./prompts.js";
 
@@ -71,7 +76,8 @@ export interface CliSetupConfig {
 }
 
 export interface CliSetupConfigContent {
-  authToken: string;
+  /** Omit to write the config without an auth token line. */
+  authToken?: string | undefined;
   org?: string | undefined;
   project?: string | undefined;
   url?: string | undefined;
@@ -198,12 +204,7 @@ export async function confirmContinueIfNoOrDirtyGitRepo({
   nonInteractive?: boolean | undefined;
 }): Promise<void> {
   return await traceStep("check-git-status", async () => {
-    if (
-      !isInGitRepo({
-        cwd: cwd,
-      }) &&
-      ignoreGitChanges !== true
-    ) {
+    if (!isInsideGitWorkTree(cwd) && ignoreGitChanges !== true) {
       if (nonInteractive) {
         clack.log.error(
           "Project is not inside a git repository in non-interactive mode. Run from a git repository or pass --force to skip this safety check.",
@@ -214,6 +215,7 @@ export async function confirmContinueIfNoOrDirtyGitRepo({
 
       const continueWithoutGit = await abortIfCancelled(
         clack.confirm({
+          id: "force",
           message:
             "You are not inside a git repository. The wizard will create and update files. Do you want to continue anyway?",
         }),
@@ -228,9 +230,8 @@ export async function confirmContinueIfNoOrDirtyGitRepo({
       return;
     }
 
-    const uncommittedOrUntrackedFilePaths = getUncommittedOrUntrackedFilePaths({
-      cwd: cwd,
-    });
+    const uncommittedOrUntrackedFilePaths =
+      getUncommittedOrUntrackedFilePaths(cwd);
 
     if (uncommittedOrUntrackedFilePaths.length && ignoreGitChanges !== true) {
       clack.log.warn(
@@ -251,6 +252,7 @@ The wizard will create and update files.`,
 
       const continueWithDirtyRepo = await abortIfCancelled(
         clack.confirm({
+          id: "force",
           message: "Do you want to continue anyway?",
         }),
       );
@@ -267,19 +269,28 @@ The wizard will create and update files.`,
 export async function askToInstallSentryCLI(): Promise<boolean> {
   return await abortIfCancelled(
     clack.confirm({
+      id: "install-package",
       message:
         "You don't have Sentry CLI installed. Do you want to install it?",
     }),
   );
 }
 
+/**
+ * Ask which of `items` to use.
+ *
+ * @param id - The question's id, as a string literal at each call, so
+ *   `script/generate.ts wizard-questions` finds it
+ */
 export async function askForItemSelection(
   items: string[],
   message: string,
+  id: WizardQuestionId,
 ): Promise<{ value: string; index: number }> {
   const selection: { value: string; index: number } | symbol =
     await abortIfCancelled(
       clack.select({
+        id: id,
         maxItems: 12,
         message: message,
         options: items.map((item, index) => {
@@ -332,6 +343,7 @@ export async function confirmContinueIfPackageVersionNotSupported({
     );
     const continueWithUnsupportedVersion = await abortIfCancelled(
       clack.confirm({
+        id: "continue-unsupported",
         message: "Do you want to continue anyway?",
       }),
     );
@@ -409,14 +421,6 @@ type InstallPackageOptions = {
   forceInstall?: boolean | undefined;
   /** Install as a dev dependency (@default: false) */
   devDependency?: boolean | undefined;
-  /**
-   * Install with `npx expo install`, for an Expo project. Expo picks the
-   * version that matches the project's Expo SDK, where the package manager
-   * would install the latest one, and runs the project's package manager
-   * itself. The package manager's own flags go after `--`, which Expo passes
-   * on. (@default: false)
-   */
-  viaExpo?: boolean | undefined;
 };
 
 /**
@@ -433,17 +437,15 @@ export async function installPackage({
   packageManager,
   forceInstall = false,
   devDependency = false,
-  viaExpo = false,
 }: InstallPackageOptions): Promise<{ packageManager?: PackageManager }> {
   return await traceStep("install-package", async () => {
     if (alreadyInstalled && askBeforeUpdating) {
       const shouldUpdatePackage = await abortIfCancelled(
         clack.confirm({
+          id: "update-packages",
           message: `The ${chalk.bold.cyan(
             packageNameDisplayLabel ?? packageName,
-          )} package is already installed. Do you want to update it to ${
-            viaExpo ? "the version your Expo SDK expects" : "the latest version"
-          }?`,
+          )} package is already installed. Do you want to update it to the latest version?`,
         }),
       );
 
@@ -466,48 +468,41 @@ export async function installPackage({
       );
     }
 
-    const installerLabel = viaExpo ? "npx expo install" : pkgManager.label;
-
     sdkInstallSpinner.start(
       `${alreadyInstalled ? "Updating" : "Installing"} ${chalk.bold.cyan(
         packageNameDisplayLabel ?? packageName,
-      )} with ${chalk.bold(installerLabel)}.`,
+      )} with ${chalk.bold(pkgManager.label)}.`,
     );
 
     try {
       await new Promise<void>((resolve, reject) => {
-        const packageManagerFlags = [
+        const installArgs = [
+          pkgManager.installCommand,
           ...(devDependency ? ["-D"] : []),
+          pkgManager.registry
+            ? `${pkgManager.registry}:${packageName}`
+            : packageName,
           ...(pkgManager.flags ? pkgManager.flags.split(" ") : []),
           ...(forceInstall ? [pkgManager.forceInstallFlag] : []),
         ];
-        const command = viaExpo ? "npx" : pkgManager.name;
-        const installArgs = viaExpo
-          ? [
-              "expo",
-              "install",
-              packageName,
-              ...(packageManagerFlags.length
-                ? ["--", ...packageManagerFlags]
-                : []),
-            ]
-          : [
-              pkgManager.installCommand,
-              ...(devDependency ? ["-D"] : []),
-              pkgManager.registry
-                ? `${pkgManager.registry}:${packageName}`
-                : packageName,
-              ...(pkgManager.flags ? pkgManager.flags.split(" ") : []),
-              ...(forceInstall ? [pkgManager.forceInstallFlag] : []),
-            ];
 
-        const stringifiedInstallCmd = `${command} ${installArgs.join(" ")}`;
+        const stringifiedInstallCmd = `${pkgManager.name} ${installArgs.join(
+          " ",
+        )}`;
 
+        // A command that fails to start emits `error` and then `close`, so
+        // report only the first failure.
+        let failed = false;
         function handleErrorAndReject(
           code: number | null,
           cause: Error | string,
           type: "spawn_error" | "process_error",
+          signal: NodeJS.Signals | null = null,
         ) {
+          if (failed) {
+            return;
+          }
+          failed = true;
           const output = [stdout, stderr].filter(Boolean).join("\n");
           // Write a log file so we can better troubleshoot issues
           writeFileSync(
@@ -525,6 +520,9 @@ export async function installPackage({
               "package-manager": pkgManager.name,
               "package-name": packageName,
               "error-type": type,
+              "exit-code": String(code ?? "none"),
+              "install-error-code": getInstallErrorCode(output, cause),
+              signal: signal ?? "none",
             },
           });
 
@@ -543,7 +541,7 @@ export async function installPackage({
         // No shell: package specs such as `pkg@>=1 <2` must reach the package
         // manager as-is. On Windows this runs the `.cmd` shim through `cmd.exe`
         // with each argument quoted.
-        const installProcess = spawnUserCommand(command, installArgs, {
+        const installProcess = spawnUserCommand(pkgManager.name, installArgs, {
           env: process.env,
           resolveCwd: process.cwd(),
           // Ignoring Yarn `stdout` to prevent certain node + yarn v4 (observed on ubuntu + snap)
@@ -570,9 +568,9 @@ export async function installPackage({
           handleErrorAndReject(null, err, "spawn_error");
         });
 
-        installProcess.on("close", (code) => {
+        installProcess.on("close", (code, signal) => {
           if (code !== 0) {
-            handleErrorAndReject(code, stderr, "process_error");
+            handleErrorAndReject(code, stderr, "process_error", signal);
           } else {
             resolve();
           }
@@ -593,11 +591,33 @@ export async function installPackage({
     sdkInstallSpinner.stop(
       `${alreadyInstalled ? "Updated" : "Installed"} ${chalk.bold.cyan(
         packageNameDisplayLabel ?? packageName,
-      )} with ${chalk.bold(installerLabel)}.`,
+      )} with ${chalk.bold(pkgManager.label)}.`,
     );
 
     return { packageManager: pkgManager };
   });
+}
+
+/**
+ * `npm error code EAI_AGAIN` (`npm ERR! code` before npm 10), or `ERR_PNPM_*`.
+ * Each match is one uppercase token, never free text.
+ */
+const INSTALL_ERROR_CODE_RE =
+  /npm (?:error|ERR!) code ([A-Z][A-Z0-9_]{0,63})\b|\b(ERR_PNPM_[A-Z0-9_]{1,64})\b/;
+
+/**
+ * The package manager's error code for a failed install, such as `ERESOLVE`
+ * from npm or `ERR_PNPM_PEER_DEP_ISSUES` from pnpm, or the system error code
+ * when the package manager could not start, such as `ENOENT`. Only npm and
+ * pnpm print a code line; yarn and bun get `unknown`. The install output
+ * stays in the local log file; only this code goes to Sentry.
+ */
+function getInstallErrorCode(output: string, cause: Error | string): string {
+  if (cause instanceof Error) {
+    return String((cause as NodeJS.ErrnoException).code ?? "unknown");
+  }
+  const match = INSTALL_ERROR_CODE_RE.exec(stripAnsi(output));
+  return match?.[1] ?? match?.[2] ?? "unknown";
 }
 
 export async function addSentryCliConfig(
@@ -645,7 +665,7 @@ export async function addSentryCliConfig(
 
     if (setupConfig.gitignore) {
       await addCliConfigFileToGitIgnore(setupConfig.filename);
-    } else {
+    } else if (authToken) {
       clack.log.warn(
         chalk.yellow("DO NOT commit auth token to your repository!"),
       );
@@ -806,12 +826,28 @@ SENTRY_AUTH_TOKEN=${authToken}
   await addCliConfigFileToGitIgnore(SENTRY_DOT_ENV_FILE);
 }
 
+/**
+ * Adds `filename` to the project's `.gitignore`, creating the file when it does
+ * not exist, so the auth token in `filename` is not committed.
+ */
 async function addCliConfigFileToGitIgnore(filename: string): Promise<void> {
   const gitignorePath = join(process.cwd(), ".gitignore");
+  const entry = `# Sentry Config File\n${filename}\n`;
 
   try {
+    if (!existsSync(gitignorePath)) {
+      await promises.writeFile(gitignorePath, entry, {
+        encoding: "utf8",
+        flag: "wx",
+      });
+      clack.log.success(
+        `Created ${chalk.cyan(".gitignore")} with ${chalk.cyan(filename)}.`,
+      );
+      return;
+    }
+
     const gitignoreContent = await promises.readFile(gitignorePath, "utf8");
-    if (gitignoreContent.split(/\r?\n/).includes(filename)) {
+    if (gitignoreHasEntry(gitignoreContent, filename)) {
       clack.log.info(
         `${chalk.bold(".gitignore")} already has ${chalk.bold(
           filename,
@@ -820,11 +856,9 @@ async function addCliConfigFileToGitIgnore(filename: string): Promise<void> {
       return;
     }
 
-    await promises.appendFile(
-      gitignorePath,
-      `\n# Sentry Config File\n${filename}\n`,
-      { encoding: "utf8" },
-    );
+    await promises.appendFile(gitignorePath, `\n${entry}`, {
+      encoding: "utf8",
+    });
     clack.log.success(
       `Added ${chalk.cyan(filename)} to ${chalk.cyan(".gitignore")}.`,
     );
@@ -842,7 +876,7 @@ async function addCliConfigFileToGitIgnore(filename: string): Promise<void> {
  * in a git repo or nothing changed.
  */
 function getFormatterTargetFiles(): string[] | null {
-  if (!isInGitRepo({ cwd: undefined })) {
+  if (!isInsideGitWorkTree()) {
     return null;
   }
 
@@ -874,15 +908,40 @@ const PRETTIER_WRITE_ARGS = [
  * parent `node_modules` counts), or null when the project can't resolve it:
  * it isn't installed, or its `exports` hide `package.json`.
  */
-export function resolvePackageJsonFromProject(
-  packageName: string,
-): string | null {
+function resolvePackageJsonFromProject(packageName: string): string | null {
   const requireFromProject = createRequire(join(process.cwd(), "package.json"));
   try {
     return requireFromProject.resolve(`${packageName}/package.json`);
   } catch (error) {
     debug(error);
     return null;
+  }
+}
+
+/**
+ * The exact version of `packageName` that the project resolves, read from the
+ * package's own `package.json`. `getPackageVersion` returns the range the
+ * project declares instead, which can be wide (`>=14`) or not a version at
+ * all (`latest`, `workspace:*`). Returns undefined when the project can't
+ * resolve the package, for example before the first install or with Yarn
+ * Plug'n'Play, which has no `node_modules`.
+ */
+export function getInstalledPackageVersion(
+  packageName: string,
+): string | undefined {
+  const packageJsonPath = resolvePackageJsonFromProject(packageName);
+  if (!packageJsonPath) {
+    return undefined;
+  }
+
+  try {
+    const { version } = JSON.parse(
+      readFileSync(packageJsonPath, "utf8"),
+    ) as PackageDotJson;
+    return typeof version === "string" ? version : undefined;
+  } catch (error) {
+    debug(error);
+    return undefined;
   }
 }
 
@@ -984,6 +1043,18 @@ function runFormatterCommand(
 }
 
 /**
+ * Ask whether to run the project's formatters, unless `--run-formatters` or
+ * `--no-run-formatters` already answered.
+ *
+ * @param message - The question, which names the formatters the project has
+ */
+async function confirmRunFormatters(message: string): Promise<boolean> {
+  return await abortIfCancelled(
+    clack.confirm({ id: "run-formatters", message }),
+  );
+}
+
+/**
  * Runs available formatters (Prettier and/or Biome) on the changed or untracked files in the project.
  * This function provides a unified interface for running multiple formatters with a single user prompt.
  *
@@ -1021,7 +1092,7 @@ export async function runFormatters(_opts: {
             " and ",
           )} in your project. Do you want to run them on your files?`;
 
-    const shouldRun = await abortIfCancelled(clack.confirm({ message }));
+    const shouldRun = await confirmRunFormatters(message);
 
     if (!shouldRun) {
       return;
@@ -1102,11 +1173,8 @@ export async function runPrettierIfInstalled(_opts: {
     }
 
     // prompt the user if they want to run prettier
-    const shouldRunPrettier = await abortIfCancelled(
-      clack.confirm({
-        message:
-          "Looks like you have Prettier in your project. Do you want to run it on your files?",
-      }),
+    const shouldRunPrettier = await confirmRunFormatters(
+      "Looks like you have Prettier in your project. Do you want to run it on your files?",
     );
 
     if (!shouldRunPrettier) {
@@ -1160,11 +1228,8 @@ export async function runBiomeIfInstalled(_opts: {
     }
 
     // prompt the user if they want to run biome
-    const shouldRunBiome = await abortIfCancelled(
-      clack.confirm({
-        message:
-          "Looks like you have Biome in your project. Do you want to run it on your files?",
-      }),
+    const shouldRunBiome = await confirmRunFormatters(
+      "Looks like you have Biome in your project. Do you want to run it on your files?",
     );
 
     if (!shouldRunBiome) {
@@ -1231,6 +1296,7 @@ export async function ensurePackageIsInstalled(
       Sentry.setTag(`${packageName.toLowerCase()}-installed`, false);
       const continueWithoutPackage = await abortIfCancelled(
         clack.confirm({
+          id: "continue-unsupported",
           message: `${packageName} does not seem to be installed. Do you still want to continue?`,
           initialValue: false,
         }),
@@ -1332,6 +1398,7 @@ export async function getPackageManager(
 
   const selectedPackageManager = await abortIfCancelled(
     clack.select({
+      id: "package-manager",
       message: "Please select your package manager.",
       options: packageManagers.map((packageManager) => ({
         value: packageManager,
@@ -1375,6 +1442,7 @@ export async function askForToolConfigPath(
 ): Promise<string | undefined> {
   const hasConfig = await abortIfCancelled(
     clack.confirm({
+      id: "has-tool-config",
       message: `Do you have a ${toolName} config file (e.g. ${chalk.cyan(
         configFileName,
       )})?`,
@@ -1388,6 +1456,7 @@ export async function askForToolConfigPath(
 
   return await abortIfCancelled(
     clack.text({
+      id: "tool-config-path",
       message: `Please enter the path to your ${toolName} config file:`,
       placeholder: join(".", configFileName),
       validate: (value) => {
@@ -1461,7 +1530,11 @@ export async function showCopyPasteInstructions(
   clack.rawOutput(`\n${opts.codeSnippet}\n`);
 
   await abortIfCancelled(
-    clack.select({
+    clack.atTerminal.select({
+      followUp:
+        "filename" in opts
+          ? `Add the code above to your ${basename(opts.filename)} file.`
+          : "Apply the code above.",
       message: "Did you apply the snippet above?",
       options: [{ label: "Yes, continue!", value: true }],
       initialValue: true,
@@ -1568,33 +1641,32 @@ type FlagQuestionHints = {
 };
 
 /**
- * Ask the yes/no question `flag` answers, in the wording
- * `WIZARD_ANSWER_FLAGS` gives it, unless the flag already answered it.
+ * Ask the yes/no question `flag`, in the wording `WIZARD_ANSWER_FLAGS`
+ * gives it, unless its flag or the `--answers` file already answered it.
  * "Yes" is preselected.
  */
 export async function askFlagQuestion(
   flag: WizardAnswerFlag,
   { enabledHint, disabledHint }: FlagQuestionHints = {},
 ): Promise<boolean> {
-  return await answerOrAsk(flag, () =>
-    abortIfCancelled(
-      clack.select({
-        message: answerFlagQuestion(flag),
-        initialValue: true,
-        options: [
-          {
-            value: true,
-            label: "Yes",
-            ...(enabledHint && { hint: enabledHint }),
-          },
-          {
-            value: false,
-            label: "No",
-            ...(disabledHint && { hint: disabledHint }),
-          },
-        ],
-      }),
-    ),
+  return await abortIfCancelled(
+    clack.select({
+      id: flag,
+      message: answerFlagQuestion(flag),
+      initialValue: true,
+      options: [
+        {
+          value: true,
+          label: "Yes",
+          ...(enabledHint && { hint: enabledHint }),
+        },
+        {
+          value: false,
+          label: "No",
+          ...(disabledHint && { hint: disabledHint }),
+        },
+      ],
+    }),
   );
 }
 
@@ -1606,7 +1678,7 @@ export async function askShouldCreateExamplePage(
   const route = chalk.cyan(customRoute ?? "/sentry-example-page");
 
   const createExamplePage = await traceStep("ask-create-example-page", () =>
-    askFlagQuestion("example-page", {
+    askFlagQuestion("example", {
       enabledHint: `Creates ${route}. ${EXAMPLE_HINT}`,
     }),
   );
@@ -1617,7 +1689,7 @@ export async function askShouldCreateExamplePage(
 
 export async function askShouldCreateExampleComponent(): Promise<boolean> {
   return await traceStep("ask-create-example-component", () =>
-    askFlagQuestion("example-component", { enabledHint: EXAMPLE_HINT }),
+    askFlagQuestion("example", { enabledHint: EXAMPLE_HINT }),
   );
 }
 
@@ -1628,6 +1700,7 @@ export async function featureSelectionPrompt<F extends ReadonlyArray<Feature>>(
     const selectedFeatures: Record<string, boolean> = {};
 
     for (const feature of features) {
+      // oxlint-disable-next-line no-await-in-loop -- asks the feature questions one at a time
       selectedFeatures[feature.id] = await askFlagQuestion(
         feature.flag,
         feature,
@@ -1644,6 +1717,7 @@ export async function askShouldInstallPackage(
   return await traceStep(`ask-install-package`, () =>
     abortIfCancelled(
       clack.confirm({
+        id: "install-package",
         message: `Do you want to install ${chalk.cyan(pkgName)}?`,
       }),
     ),
@@ -1657,6 +1731,7 @@ export async function askShouldAddPackageOverride(
   return await traceStep(`ask-add-package-override`, () =>
     abortIfCancelled(
       clack.confirm({
+        id: "add-package-override",
         message: `Do you want to add an override for ${chalk.cyan(
           pkgName,
         )} version ${chalk.cyan(pkgVersion)}?`,
@@ -1703,6 +1778,7 @@ export async function askToRunBuildOrEnterPathOrProceed({
 
   const whatToDo = await abortIfCancelled(
     clack.select({
+      id: "missing-build-artifacts",
       message: `We couldn't find build artifacts at "${relativeArtifactPath}". What would you like to do?`,
       options,
       initialValue: buildCommand ? "run-build" : "manual",
@@ -1753,6 +1829,7 @@ async function promptForAlternativeArtifactPath(): Promise<string | undefined> {
 
     const confirmed = await abortIfCancelled(
       clack.select({
+        id: "use-detected-build-folder",
         message: `Detected one possible build folder. Use "${onlyFolder}" as your build artifacts folder?`,
         options: [
           {
@@ -1769,6 +1846,7 @@ async function promptForAlternativeArtifactPath(): Promise<string | undefined> {
 
   const selected = await abortIfCancelled(
     clack.select<string | false>({
+      id: "detected-build-folder",
       message: `Detected multiple possible build folders. Is one of these your build artifacts folder?`,
       options: [
         ...folders.map((f) => ({ value: f, label: f })),

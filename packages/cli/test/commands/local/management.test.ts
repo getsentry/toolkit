@@ -7,6 +7,7 @@ import {
   envelopeRoute,
   eventRoute,
   sessionRoute,
+  traceRoute,
 } from "../../../src/commands/local/management.js";
 import { classifySilenced } from "../../../src/lib/error-reporting.js";
 import { CliError, EXIT, ResolutionError } from "../../../src/lib/errors.js";
@@ -16,6 +17,8 @@ const CONTROL_TOKEN = "control-token";
 const plane = createLocalControlPlane({ controlToken: CONTROL_TOKEN });
 /** Replaces the control plane's answer, as a daemon from an older CLI would. */
 let daemonResponse: Response | undefined;
+/** Paths that answer 404, as on a daemon from before they existed. */
+let missingRoutes: RegExp | undefined;
 
 // Send control requests to an in-memory control plane instead of a daemon.
 vi.mock("../../../src/commands/local/daemon.js", async (importOriginal) => ({
@@ -23,6 +26,9 @@ vi.mock("../../../src/commands/local/daemon.js", async (importOriginal) => ({
   ensureLocalDaemon: () => Promise.resolve({ token: CONTROL_TOKEN }),
   requestLocalDaemon: (_state: unknown, path: string, init: RequestInit = {}) =>
     daemonResponse ??
+    (missingRoutes?.test(path)
+      ? new Response(null, { status: 404 })
+      : undefined) ??
     plane.app.request(`${CONTROL_PLANE_PREFIX}${path}`, {
       ...init,
       headers: { Authorization: `Bearer ${CONTROL_TOKEN}` },
@@ -80,15 +86,11 @@ async function ingestEvent(
   eventId: string,
   message: string,
 ): Promise<void> {
-  const { ingest } = plane.sessionStore.getCapabilities(sessionId);
-  const response = await plane.app.request(
-    `${CONTROL_PLANE_PREFIX}/sessions/${sessionId}/ingest/${ingest}`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/x-sentry-envelope" },
-      body: `${JSON.stringify({ event_id: eventId })}\n{"type":"event"}\n${JSON.stringify({ event_id: eventId, level: "error", message })}`,
-    },
-  );
+  const response = await plane.app.request(`/stream/${sessionId}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-sentry-envelope" },
+    body: `${JSON.stringify({ event_id: eventId })}\n{"type":"event"}\n${JSON.stringify({ event_id: eventId, level: "error", message })}`,
+  });
   expect(response.status).toBe(200);
 }
 
@@ -98,25 +100,21 @@ async function ingestReplaySegment(
   replayId: string,
   segmentId: number,
 ): Promise<void> {
-  const { ingest } = plane.sessionStore.getCapabilities(sessionId);
-  const response = await plane.app.request(
-    `${CONTROL_PLANE_PREFIX}/sessions/${sessionId}/ingest/${ingest}`,
-    {
-      method: "POST",
-      body: [
-        { event_id: replayId },
-        { type: "replay_event" },
-        {
-          type: "replay_event",
-          replay_id: replayId,
-          event_id: replayId,
-          segment_id: segmentId,
-        },
-      ]
-        .map((line) => JSON.stringify(line))
-        .join("\n"),
-    },
-  );
+  const response = await plane.app.request(`/stream/${sessionId}`, {
+    method: "POST",
+    body: [
+      { event_id: replayId },
+      { type: "replay_event" },
+      {
+        type: "replay_event",
+        replay_id: replayId,
+        event_id: replayId,
+        segment_id: segmentId,
+      },
+    ]
+      .map((line) => JSON.stringify(line))
+      .join("\n"),
+  });
   expect(response.status).toBe(200);
 }
 
@@ -368,17 +366,24 @@ describe("local list commands", () => {
     expect(envelopes.stdout).toMatch(tableRow("ID", "ITEMS"));
     expect(envelopes.stdout).toMatch(/│ event +│/);
 
-    for (const [route, parts, path] of [
-      [sessionRoute, [], "/sessions"],
-      [eventRoute, ["tables"], `/sessions/${session.id}/events`],
-      [envelopeRoute, ["tables"], `/sessions/${session.id}/envelopes`],
-    ] as const) {
-      const json = await runCommand(route, "list", true, ...parts);
-      const direct = await plane.app.request(`${CONTROL_PLANE_PREFIX}${path}`, {
-        headers: { Authorization: `Bearer ${CONTROL_TOKEN}` },
-      });
-      expect(JSON.parse(json.stdout)).toEqual(await direct.json());
-    }
+    await Promise.all(
+      (
+        [
+          [sessionRoute, [], "/sessions"],
+          [eventRoute, ["tables"], `/sessions/${session.id}/events`],
+          [envelopeRoute, ["tables"], `/sessions/${session.id}/envelopes`],
+        ] as const
+      ).map(async ([route, parts, path]) => {
+        const json = await runCommand(route, "list", true, ...parts);
+        const direct = await plane.app.request(
+          `${CONTROL_PLANE_PREFIX}${path}`,
+          {
+            headers: { Authorization: `Bearer ${CONTROL_TOKEN}` },
+          },
+        );
+        expect(JSON.parse(json.stdout)).toEqual(await direct.json());
+      }),
+    );
   });
 
   test("say when a session has nothing to list", async () => {
@@ -407,21 +412,25 @@ describe("local event view with an event ID prefix", () => {
     await ingestEvent(session.id, second, "second event");
     await ingestEvent(session.id, third, "third event");
 
-    for (const [reference, eventId] of [
-      ["bbbbbbbb", third],
-      ["aaaaaaaa1", first],
-      [second, second],
-    ] as [string, string][]) {
-      const viewed = await runCommand(
-        eventRoute,
-        "view",
-        true,
-        "prefix-one",
-        reference,
-      );
-      expect(viewed.error).toBeUndefined();
-      expect(JSON.parse(viewed.stdout)).toMatchObject({ eventId });
-    }
+    await Promise.all(
+      (
+        [
+          ["bbbbbbbb", third],
+          ["aaaaaaaa1", first],
+          [second, second],
+        ] as [string, string][]
+      ).map(async ([reference, eventId]) => {
+        const viewed = await runCommand(
+          eventRoute,
+          "view",
+          true,
+          "prefix-one",
+          reference,
+        );
+        expect(viewed.error).toBeUndefined();
+        expect(JSON.parse(viewed.stdout)).toMatchObject({ eventId });
+      }),
+    );
 
     const listed = await runCommand(eventRoute, "list", false, "prefix-one");
     expect(listed.stdout).toMatch(tableRow("aaaaaaaa1", "message"));
@@ -463,6 +472,7 @@ describe("local event view with an event ID prefix", () => {
     });
     const replayId = "cccccccc4444444444444444444444c4";
     for (const segmentId of [0, 1]) {
+      // oxlint-disable-next-line no-await-in-loop -- ingests in order, so the session's order is known
       await ingestReplaySegment(session.id, replayId, segmentId);
     }
 
@@ -504,6 +514,7 @@ describe("local event view with an event ID prefix", () => {
     });
     const replayId = "eeeeeeee5555555555555555555555e5";
     for (const segmentId of [1, 0]) {
+      // oxlint-disable-next-line no-await-in-loop -- ingests in order, so the session's order is known
       await ingestReplaySegment(session.id, replayId, segmentId);
     }
 
@@ -527,20 +538,21 @@ describe("local event view with an event ID prefix", () => {
     });
     await ingestEvent(session.id, third, "third event");
 
-    for (const reference of [
-      third.toUpperCase(),
-      third.slice(0, 8).toUpperCase(),
-    ]) {
-      const viewed = await runCommand(
-        eventRoute,
-        "view",
-        true,
-        "prefix-case",
-        reference,
-      );
-      expect(viewed.error).toBeUndefined();
-      expect(JSON.parse(viewed.stdout)).toMatchObject({ eventId: third });
-    }
+    await Promise.all(
+      [third.toUpperCase(), third.slice(0, 8).toUpperCase()].map(
+        async (reference) => {
+          const viewed = await runCommand(
+            eventRoute,
+            "view",
+            true,
+            "prefix-case",
+            reference,
+          );
+          expect(viewed.error).toBeUndefined();
+          expect(JSON.parse(viewed.stdout)).toMatchObject({ eventId: third });
+        },
+      ),
+    );
   });
 
   test("lists at most 10 matches for an ambiguous prefix", async () => {
@@ -549,6 +561,7 @@ describe("local event view with an event ID prefix", () => {
       cwd: "/work/prefix",
     });
     for (let index = 0; index < 12; index += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- ingests in order, so the session's order is known
       await ingestEvent(
         session.id,
         `dddddddd${index.toString(16).padStart(24, "0")}`,
@@ -588,5 +601,78 @@ describe("local event view with an event ID prefix", () => {
       'Local event "bbbb" not found in session "prefix-short".',
     );
     expect(message).toContain("at least 8 characters");
+  });
+});
+
+describe("local trace commands", () => {
+  afterEach(() => {
+    missingRoutes = undefined;
+  });
+
+  test("view a trace by a prefix and draw its span tree", async () => {
+    const session = plane.sessionStore.create({ label: "traces", cwd: "/t" });
+    const traceId = "feedface0000000000000000000000aa";
+    const response = await plane.app.request(`/stream/${session.id}`, {
+      method: "POST",
+      body: [
+        { event_id: "t1" },
+        { type: "transaction" },
+        {
+          type: "transaction",
+          transaction: "GET /orders",
+          start_timestamp: 1_700_000_000,
+          timestamp: 1_700_000_001,
+          contexts: {
+            trace: { trace_id: traceId, span_id: "root", op: "http.server" },
+          },
+        },
+      ]
+        .map((line) => JSON.stringify(line))
+        .join("\n"),
+    });
+    expect(response.status).toBe(200);
+
+    const listed = await runCommand(traceRoute, "list", false, "traces");
+    expect(listed.error).toBeUndefined();
+    expect(listed.stdout).toContain("feedface");
+    const viewed = await runCommand(
+      traceRoute,
+      "view",
+      false,
+      "traces",
+      "feedface",
+    );
+    expect(viewed.error).toBeUndefined();
+    expect(viewed.stdout).toContain("http.server — GET /orders");
+  });
+
+  test("say when a trace is not in the session, or the session is gone", async () => {
+    plane.sessionStore.create({ label: "notrace", cwd: "/n" });
+    const missing = await commandError(
+      traceRoute,
+      "view",
+      "notrace",
+      "deadbeef",
+    );
+    expect(missing).toBeInstanceOf(ResolutionError);
+    expect((missing as Error).message).toContain(
+      'Local trace "deadbeef" not found in session "notrace".',
+    );
+    const gone = await commandError(traceRoute, "list", "ghost");
+    expect((gone as Error).message).toContain(
+      'Local session "ghost" not found.',
+    );
+  });
+
+  test("ask to restart a daemon too old to have trace routes", async () => {
+    plane.sessionStore.create({ label: "olddaemon", cwd: "/o" });
+    missingRoutes = /\/traces/;
+    for (const error of [
+      await commandError(traceRoute, "list", "olddaemon"),
+      await commandError(traceRoute, "view", "olddaemon", "deadbeef"),
+    ]) {
+      expect(error).toBeInstanceOf(CliError);
+      expect((error as Error).message).toContain("local daemon restart");
+    }
   });
 });

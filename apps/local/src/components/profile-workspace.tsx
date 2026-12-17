@@ -1,3 +1,4 @@
+import { ArrowDown } from "lucide-react";
 import {
   useMemo,
   useState,
@@ -414,11 +415,16 @@ function ProfileInspector({
                         >
                           <button
                             type="button"
-                            className="whitespace-nowrap"
+                            className="inline-flex items-center gap-1 whitespace-nowrap"
                             onClick={() => setSort(key)}
                           >
                             {label}
-                            {sort === key ? " ↓" : ""}
+                            {sort === key ? (
+                              <ArrowDown
+                                className="size-3.5"
+                                aria-hidden="true"
+                              />
+                            ) : null}
                           </button>
                         </th>
                       ))}
@@ -503,6 +509,7 @@ export function ProfileWorkspace({
                   <button
                     type="button"
                     aria-label={`View ${item.type.replaceAll("_", " ")}: ${label}`}
+                    data-opens-detail
                     aria-current={selected.id === item.id ? "true" : undefined}
                     className="w-full border-b border-border p-3 text-left text-sm hover:bg-muted aria-current:bg-muted"
                     onClick={() => onSelect(item.id)}

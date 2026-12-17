@@ -37,6 +37,8 @@ import { getCommandApiReferences, type RouteMap } from "../lib/introspect.js";
 import { filterByName, isGlobFilter } from "../lib/list-filter.js";
 import { getRoutes } from "../lib/route-registry.js";
 import { topLevelBrief } from "../top-level-briefs.js";
+import { WIZARD_QUESTIONS } from "../generated/wizard-questions.js";
+import { wizardAnswersSchema } from "../lib/wizard/utils/answers-schema.js";
 
 // ---------------------------------------------------------------------------
 // Output data types
@@ -46,7 +48,11 @@ import { topLevelBrief } from "../top-level-briefs.js";
 type SchemaResult =
   | { kind: "resources"; resources: ResourceSummary[] }
   | { kind: "endpoints"; endpoints: readonly SchemaEndpoint[] }
-  | { kind: "endpoint"; endpoint: ApiEndpoint };
+  | { kind: "endpoint"; endpoint: ApiEndpoint }
+  | { kind: "wizard-answers"; schema: Record<string, unknown> };
+
+/** The query that names the JSON Schema of a `sentry wizard --answers` file. */
+const WIZARD_ANSWERS_QUERY = "wizard answers";
 
 // ---------------------------------------------------------------------------
 // Human formatters
@@ -169,6 +175,25 @@ function formatEndpointDetail(endpoint: ApiEndpoint): string {
   return renderMarkdown(parts.join("\n"));
 }
 
+/** Format the questions a `sentry wizard --answers` file answers */
+function formatWizardAnswers(): string {
+  const rows = Object.entries(WIZARD_QUESTIONS).map(
+    ([id, { answer, question }]): [string, string] => [
+      `\`${id}\` (${answer})`,
+      question,
+    ],
+  );
+  return renderMarkdown(
+    [
+      `## \`${sentry`wizard --answers`}\``,
+      "",
+      "A JSON object keyed by question id. Use --json for its JSON Schema.",
+      "",
+      mdKvTable(rows),
+    ].join("\n"),
+  );
+}
+
 /** Human renderer for all schema result variants */
 function formatSchemaHuman(data: SchemaResult): string {
   switch (data.kind) {
@@ -178,6 +203,8 @@ function formatSchemaHuman(data: SchemaResult): string {
       return formatEndpointList(data.endpoints);
     case "endpoint":
       return formatEndpointDetail(data.endpoint);
+    case "wizard-answers":
+      return formatWizardAnswers();
     default: {
       const _exhaustive: never = data;
       return _exhaustive;
@@ -204,6 +231,9 @@ function jsonTransformSchema(data: SchemaResult, fields?: string[]): unknown {
       break;
     case "endpoint":
       result = data.endpoint;
+      break;
+    case "wizard-answers":
+      result = data.schema;
       break;
     default: {
       const _exhaustive: never = data;
@@ -495,6 +525,11 @@ export const schemaCommand = buildCommand({
         description: "Flat list of every endpoint",
         run: "schema --all",
       },
+      {
+        description:
+          "Show the questions a sentry wizard --answers file answers, or its JSON Schema with --json",
+        run: "schema wizard answers",
+      },
     ],
   },
   output: {
@@ -544,6 +579,13 @@ export const schemaCommand = buildCommand({
       return yield new CommandOutput<SchemaResult>({
         kind: "resources",
         resources: getResourceSummaries(),
+      });
+    }
+
+    if (query.toLowerCase() === WIZARD_ANSWERS_QUERY) {
+      return yield new CommandOutput<SchemaResult>({
+        kind: "wizard-answers",
+        schema: wizardAnswersSchema(WIZARD_QUESTIONS),
       });
     }
 

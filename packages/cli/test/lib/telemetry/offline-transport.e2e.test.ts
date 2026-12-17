@@ -129,6 +129,7 @@ describe("makeStoringTransport (e2e)", () => {
     const down = await startRefusedIngest();
     const firstRun = runTransport(down.url);
     for (const id of ["a", "b", "c"]) {
+      // oxlint-disable-next-line no-await-in-loop -- sends in order, so the stored order is known
       await firstRun.send(eventEnvelope(id));
     }
 

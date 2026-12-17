@@ -135,9 +135,16 @@ export const whoamiCommand = buildCommand({
 });
 
 /**
- * A light reminder of the other stored accounts the user can switch to,
- * e.g. "You are Jane, but you can be whoever you want — as long as it's
- * one of: jane@personal.dev on sentry.io. Run 'sentry auth switch'."
+ * A light reminder of the other stored accounts the user can switch to:
+ *
+ * ```
+ * You are Jane, but you can be whoever you want — as long as it's one of:
+ *
+ *  - jane@personal.dev on sentry.io
+ *
+ * Run 'sentry auth switch' to change, no need for a phonebooth.
+ * ```
+ *
  * Returns `undefined` when no other usable account is stored.
  */
 export function formatOtherIdentitiesHint(user: {
@@ -157,8 +164,11 @@ export function formatOtherIdentitiesHint(user: {
     return;
   }
   const you = user.name || user.username || user.email || `user ${user.id}`;
-  return (
-    `You are ${you}, but you can be whoever you want — as long as it's one of: ` +
-    `${others.map(formatAccountLabel).join(", ")}. Run '${sentry`auth switch`}'.`
-  );
+  return [
+    `You are ${you}, but you can be whoever you want — as long as it's one of:`,
+    "",
+    ...others.map((account) => ` - ${formatAccountLabel(account)}`),
+    "",
+    `Run '${sentry`auth switch`}' to change, no need for a phonebooth.`,
+  ].join("\n");
 }

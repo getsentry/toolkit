@@ -320,6 +320,34 @@ describe("release set-commits --clear", () => {
     resolveOrgSpy.mockRestore();
   });
 
+  test("renders a release response without a version", async () => {
+    // Sentry always returns `version`, but Sentry-compatible servers and
+    // local mocks can omit it.
+    resolveOrgSpy.mockResolvedValue({ org: "my-org" });
+    const { version: _, ...releaseWithoutVersion } = sampleRelease;
+    setCommitsWithRefsSpy.mockResolvedValue(
+      releaseWithoutVersion as SentryRelease,
+    );
+
+    const { context, stdoutWrite } = createMockContext();
+    const func = await loadCommand(setCommitsCommand);
+    await func.call(
+      context,
+      {
+        auto: false,
+        local: false,
+        clear: true,
+        commit: undefined,
+        "initial-depth": 20,
+        json: false,
+      },
+      "1.0.0",
+    );
+
+    const output = stdoutWrite.mock.calls.map((c) => c[0]).join("");
+    expect(output).toContain("Commits Set");
+  });
+
   // The server only clears commits when it receives an explicitly-empty
   // `refs` array; an empty `commits` list silently no-ops. This guards
   // against regressing back to the `updateRelease({ commits: [] })` path.
@@ -348,36 +376,52 @@ describe("release set-commits --clear", () => {
 
 describe("release set-commits --auto", () => {
   let setCommitsAutoSpy: MockInstance<(typeof apiClient)["setCommitsAuto"]>;
+  let setCommitsLocalSpy: MockInstance<(typeof apiClient)["setCommitsLocal"]>;
+  let getPreviousReleaseCommitSpy: MockInstance<
+    (typeof apiClient)["getPreviousReleaseCommit"]
+  >;
   let resolveOrgSpy: MockInstance<(typeof resolveTarget)["resolveOrg"]>;
+
+  const autoFlags = {
+    auto: true,
+    local: false,
+    clear: false,
+    commit: undefined,
+    "initial-depth": 20,
+    json: true,
+  };
+  // A git checkout to fall back to.
+  const repoRoot = new URL("../../..", import.meta.url).pathname.replace(
+    /\/$/,
+    "",
+  );
 
   beforeEach(() => {
     setCommitsAutoSpy = vi.spyOn(apiClient, "setCommitsAuto");
-    resolveOrgSpy = vi.spyOn(resolveTarget, "resolveOrg");
+    setCommitsLocalSpy = vi
+      .spyOn(apiClient, "setCommitsLocal")
+      .mockResolvedValue(sampleRelease);
+    getPreviousReleaseCommitSpy = vi
+      .spyOn(apiClient, "getPreviousReleaseCommit")
+      .mockResolvedValue(undefined);
+    resolveOrgSpy = vi
+      .spyOn(resolveTarget, "resolveOrg")
+      .mockResolvedValue({ org: "my-org" });
   });
 
   afterEach(() => {
     setCommitsAutoSpy.mockRestore();
+    setCommitsLocalSpy.mockRestore();
+    getPreviousReleaseCommitSpy.mockRestore();
     resolveOrgSpy.mockRestore();
   });
 
   test("passes cwd to setCommitsAuto", async () => {
-    resolveOrgSpy.mockResolvedValue({ org: "my-org" });
     setCommitsAutoSpy.mockResolvedValue(sampleRelease);
 
     const { context } = createMockContext("/my/project");
     const func = await loadCommand(setCommitsCommand);
-    await func.call(
-      context,
-      {
-        auto: true,
-        local: false,
-        clear: false,
-        commit: undefined,
-        "initial-depth": 20,
-        json: true,
-      },
-      "1.0.0",
-    );
+    await func.call(context, autoFlags, "1.0.0");
 
     expect(setCommitsAutoSpy).toHaveBeenCalledWith(
       "my-org",
@@ -385,6 +429,59 @@ describe("release set-commits --auto", () => {
       "/my/project",
     );
   });
+
+  test("falls back to local git with a warning when the org has no repository integration", async () => {
+    setCommitsAutoSpy.mockRejectedValue(
+      new ApiError(
+        NO_REPO_INTEGRATIONS_MESSAGE,
+        404,
+        undefined,
+        "organizations/my-org/repos/",
+      ),
+    );
+    let stderr = "";
+    const stderrSpy = vi
+      .spyOn(process.stderr, "write")
+      .mockImplementation((chunk) => {
+        stderr += String(chunk);
+        return true;
+      });
+
+    try {
+      const { context } = createMockContext(repoRoot);
+      const func = await loadCommand(setCommitsCommand);
+      await func.call(context, autoFlags, "1.0.0");
+      // The next run asks Sentry again instead of trusting the cached miss.
+      await func.call(context, autoFlags, "1.0.0");
+    } finally {
+      stderrSpy.mockRestore();
+    }
+
+    expect(setCommitsAutoSpy).toHaveBeenCalledTimes(2);
+    expect(setCommitsLocalSpy).toHaveBeenCalledTimes(2);
+    expect(stderr).toContain(
+      "Could not auto-discover commits (no repository integration). Falling back to local git history.",
+    );
+  });
+
+  test.each([
+    { status: 400, message: "Invalid commit SHA." },
+    { status: 404, message: "The requested resource does not exist" },
+  ])(
+    "propagates unrelated $status errors without falling back",
+    async ({ status, message }) => {
+      setCommitsAutoSpy.mockRejectedValue(
+        new ApiError(message, status, undefined, "releases/1.0.0/"),
+      );
+
+      const { context } = createMockContext(repoRoot);
+      const func = await loadCommand(setCommitsCommand);
+      await expect(func.call(context, autoFlags, "1.0.0")).rejects.toThrow(
+        message,
+      );
+      expect(setCommitsLocalSpy).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe("release set-commits (default mode)", () => {
@@ -706,6 +803,23 @@ describe("release set-commits without a git checkout", () => {
     await expect(func.call(context, defaultFlags, "1.0.0")).rejects.toBe(
       autoError,
     );
+    expect(setCommitsLocalSpy).not.toHaveBeenCalled();
+  });
+
+  test("--auto reports the no-integration error instead of reading git", async () => {
+    const autoError = new ApiError(
+      NO_REPO_INTEGRATIONS_MESSAGE,
+      404,
+      undefined,
+      "organizations/my-org/repos/",
+    );
+    setCommitsAutoSpy.mockRejectedValue(autoError);
+
+    const { context } = createMockContext(noGitDir);
+    const func = await loadCommand(setCommitsCommand);
+    await expect(
+      func.call(context, { ...defaultFlags, auto: true }, "1.0.0"),
+    ).rejects.toBe(autoError);
     expect(setCommitsLocalSpy).not.toHaveBeenCalled();
   });
 

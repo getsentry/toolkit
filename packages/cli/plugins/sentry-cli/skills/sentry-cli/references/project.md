@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-project
-version: 0.52.0-dev.0
+version: 4.9.0-dev.0
 description: Work with Sentry projects
 requires:
   bins: ["sentry"]
@@ -23,6 +23,7 @@ Create one or more projects
 
 **Flags:**
 - `-t, --team <value> - Team to create the project under`
+- `--default-rules - Create the default alert rule for the project (on by default)`
 - `-n, --dry-run - Show what would happen without making changes`
 
 **Examples:**
@@ -36,6 +37,9 @@ sentry project create web:javascript api:python-django worker:node
 
 # Create under a specific organization and team
 sentry project create my-org/my-new-app:python --team backend-team
+
+# Create a project without the default alert rule
+sentry project create my-app:node --no-default-rules
 
 # Preview without creating
 sentry project create my-new-app:node --dry-run

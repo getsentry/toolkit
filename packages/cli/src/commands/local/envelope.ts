@@ -307,7 +307,9 @@ function ownRouteMatcher(receiverUrl: string): (value: unknown) => boolean {
     return (
       isLoopbackHost(url.hostname) &&
       effectivePort(url) === port &&
-      (url.pathname === "/stream" || url.pathname.startsWith("/_local/"))
+      (url.pathname === "/stream" ||
+        url.pathname.startsWith("/stream/") ||
+        url.pathname.startsWith("/_local/"))
     );
   };
 }
@@ -395,8 +397,8 @@ function withoutOwnRequests(
 /**
  * Browser and Python SDKs instrument their own POSTs to Local, and each
  * resulting span is delivered by another instrumented POST. Remove http.client
- * spans and breadcrumbs that target this receiver's loopback `/_local/` or
- * `/stream` routes. Returns the body unchanged when none match, and null when
+ * spans and breadcrumbs that target this receiver's loopback `/_local/`,
+ * `/stream`, or `/stream/<id>` routes. Returns the body unchanged when none match, and null when
  * nothing else remains.
  */
 export function withoutOwnDeliveries(
@@ -430,8 +432,8 @@ export function withoutOwnDeliveries(
 
 /**
  * Go, Ruby and PHP copy their DSN into every envelope header. Under a session
- * that DSN holds the ingest capability, and session envelopes reach holders of
- * the read capability, so drop the key. Only the header line is rewritten.
+ * it only points back at the daemon, so drop it. Only the header line is
+ * rewritten.
  */
 export function withoutDsnHeader(
   body: Buffer,

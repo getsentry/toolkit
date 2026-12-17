@@ -120,19 +120,21 @@ describe("verifyConstraintsAccess", () => {
       { accessToken: undefined, label: "undefined" },
     ];
 
-    for (const { accessToken } of testCases) {
-      const result = await verifyConstraintsAccess(
-        { organizationSlug: "org", projectSlug: null },
-        { accessToken, sentryHost: host },
-      );
-      expect(result.ok).toBe(false);
-      if (!result.ok) {
-        expect(result.status).toBe(401);
-        expect(result.message).toBe(
-          "Missing access token for constraint verification",
+    await Promise.all(
+      testCases.map(async ({ accessToken }) => {
+        const result = await verifyConstraintsAccess(
+          { organizationSlug: "org", projectSlug: null },
+          { accessToken, sentryHost: host },
         );
-      }
-    }
+        expect(result.ok).toBe(false);
+        if (!result.ok) {
+          expect(result.status).toBe(401);
+          expect(result.message).toBe(
+            "Missing access token for constraint verification",
+          );
+        }
+      }),
+    );
   });
 
   it("successfully verifies org access and returns constraints with regionUrl", async () => {

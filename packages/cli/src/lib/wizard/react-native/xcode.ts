@@ -55,7 +55,7 @@ export async function patchBundlePhase(
 
   const bundlePhaseIncludesSentry = doesBundlePhaseIncludeSentry(bundlePhase);
   if (bundlePhaseIncludesSentry) {
-    clack.log.warn(
+    clack.log.info(
       `Build phase ${chalk.cyan(
         "Bundle React Native code and images",
       )} already includes Sentry.`,
@@ -79,9 +79,16 @@ export async function patchBundlePhase(
   );
 }
 
+/**
+ * The "Bundle React Native code and images" phase: the one that runs React
+ * Native's `react-native-xcode.sh`, or the SDK's `sentry-xcode.sh` that an
+ * earlier wizard run put in its place.
+ */
 export function findBundlePhase(buildPhases: BuildPhaseMap) {
   return Object.values(buildPhases).find((buildPhase) =>
-    buildPhase.shellScript.match(/\/scripts\/react-native-xcode\.sh/i),
+    buildPhase.shellScript.match(
+      /\/scripts\/(?:react-native|sentry)-xcode\.sh/i,
+    ),
   );
 }
 
@@ -113,7 +120,9 @@ export function addSentryWithBundledScriptsToBundleShellScript(
       );
   }
 
-  const isLikelyExpoScript = script.includes("expo");
+  // A whole word, so `expo/scripts/...` and `@expo/cli` match but a plain
+  // React Native script that runs `export` does not.
+  const isLikelyExpoScript = /\bexpo\b/.test(script);
   if (isLikelyExpoScript) {
     const SENTRY_REACT_NATIVE_XCODE_PATH =
       "`\"$NODE_BINARY\" --print \"require('path').dirname(require.resolve('@sentry/react-native/package.json')) + '/scripts/sentry-xcode.sh'\"`";
@@ -272,6 +281,13 @@ export function writeXcodeProject(
     clack.log.error(
       `Error while writing Xcode project ${chalk.cyan(xcodeProjectPath)}`,
     );
-    reportCliError(new Error("Error while writing Xcode project"));
+    debug(error);
+    reportCliError(new Error("Error while writing Xcode project"), {
+      tags: {
+        "error-code": String(
+          (error as NodeJS.ErrnoException).code ?? "unknown",
+        ),
+      },
+    });
   }
 }

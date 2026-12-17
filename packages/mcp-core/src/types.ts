@@ -39,6 +39,14 @@ export const CONSTRAINT_PARAMETER_KEYS = new Set<string>([
 ]);
 
 export type TransportType = "stdio" | "http";
+
+/**
+ * The program serving this MCP session: `cli` for `sentry mcp`, `stdio` for
+ * the `@sentry/mcp-server` npm package, and `cloud` for the hosted server at
+ * mcp.sentry.dev. `transport` cannot tell `cli` and `stdio` apart, because
+ * both serve over stdio. Telemetry reports it as `app.server.distribution`.
+ */
+export type Distribution = "cli" | "stdio" | "cloud";
 export type SentryProtocol = "http" | "https";
 
 /**
@@ -105,6 +113,12 @@ export type ServerContext = {
   /** Transport type - affects error message formatting */
   transport?: TransportType;
   /**
+   * The program serving this session; see {@link Distribution}. Each entry
+   * point sets it. When unset, the session lists only tools that every
+   * distribution serves.
+   */
+  distribution?: Distribution;
+  /**
    * Invoked when a tool call surfaces an upstream 401. Transports wire this
    * to revoke the MCP grant so the session doesn't keep getting wrapper
    * tokens backed by an upstream token Sentry has already rejected. Hosts
@@ -112,6 +126,13 @@ export type ServerContext = {
    * calls use. Callback errors are swallowed.
    */
   onUpstreamUnauthorized?: () => void | string | Promise<void | string>;
+  /**
+   * The command that logs in again with the default scopes plus `scopes`.
+   * `sentry mcp` sets it when it serves a stored login, so a tool can name the
+   * fix for scopes the default login leaves out. Unset for static tokens and
+   * the remote server, which can't add a scope.
+   */
+  loginWithScopesCommand?: (scopes: readonly string[]) => string;
   /**
    * Routes each tool call to the credential that can reach its organization.
    * When set, a call runs with the routed credential's `accessToken`, and an

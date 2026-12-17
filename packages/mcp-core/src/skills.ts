@@ -11,7 +11,8 @@ export type Skill =
   | "triage"
   | "project-management"
   | "seer"
-  | "docs";
+  | "docs"
+  | "snapshots";
 
 // Central registry with metadata (used by OAuth UI)
 export interface SkillDefinition {
@@ -29,7 +30,7 @@ export const SKILLS: Record<Skill, SkillDefinition> = {
     id: "inspect",
     name: "Inspect Issues & Events",
     description:
-      "Read-only access to core Sentry data: issues, events, traces, replays, releases, cron monitors, uptime monitors, metric monitors, profiles, documentation, and project metadata",
+      "Read-only access to core Sentry data: issues, events, traces, replays, releases, saved Explore queries, cron monitors, uptime monitors, metric monitors, profiles, documentation, and project metadata",
     defaultEnabled: true,
     order: 1,
   },
@@ -61,9 +62,16 @@ export const SKILLS: Record<Skill, SkillDefinition> = {
     id: "project-management",
     name: "Manage Projects & Teams",
     description:
-      "Create and modify projects, teams, DSNs, cron monitors and their environments, uptime monitors, metric monitors, and alert rules",
+      "Create and modify projects, teams, DSNs, saved Explore queries, cron monitors and their environments, uptime monitors, metric monitors, alert rules, and dashboards",
     defaultEnabled: false,
     order: 5,
+  },
+  snapshots: {
+    id: "snapshots",
+    name: "Approve Snapshots",
+    description: "Approve snapshot changes so their status check passes",
+    defaultEnabled: false,
+    order: 6,
   },
 };
 

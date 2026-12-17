@@ -323,16 +323,10 @@ export async function uploadChunk(params: {
 }): Promise<void> {
   const { chunk, tmpZipPath, encoding, fetch: authFetch, url } = params;
 
-  const chunkFh = await open(tmpZipPath, "r");
-  let buf: Buffer<ArrayBuffer>;
-  try {
-    buf = Buffer.alloc(chunk.size);
-    await chunkFh.read(buf, 0, chunk.size, chunk.offset);
-  } finally {
-    await chunkFh.close();
-  }
-
-  const payload = await encodeChunk(buf, encoding);
+  const payload = await encodeChunk(
+    await readFileChunk(tmpZipPath, chunk),
+    encoding,
+  );
 
   // gzip uses the legacy `file_gzip` field for backwards compatibility
   // with pre-zstd servers; zstd and plain use the standard `file` field.
@@ -350,6 +344,27 @@ export async function uploadChunk(params: {
   }
 
   await postChunks(authFetch, url, init);
+}
+
+/**
+ * Read one chunk of a file from disk.
+ *
+ * @param path - Path to the file
+ * @param chunk - The chunk's offset and size
+ * @returns The chunk's bytes
+ */
+export async function readFileChunk(
+  path: string,
+  chunk: Pick<ChunkInfo, "offset" | "size">,
+): Promise<Buffer<ArrayBuffer>> {
+  const fh = await open(path, "r");
+  try {
+    const buf = Buffer.alloc(chunk.size);
+    await fh.read(buf, 0, chunk.size, chunk.offset);
+    return buf;
+  } finally {
+    await fh.close();
+  }
 }
 
 /**
@@ -374,6 +389,7 @@ export async function hashChunks(
     for (let offset = 0; offset < fileSize; offset += chunkSize) {
       const size = Math.min(chunkSize, fileSize - offset);
       const buf = Buffer.alloc(size);
+      // oxlint-disable-next-line no-await-in-loop -- reads the file into one reused buffer, one chunk at a time
       await fh.read(buf, 0, size, offset);
       const sha1 = createHash("sha1").update(buf).digest("hex");
       overallHasher.update(buf);
@@ -530,9 +546,16 @@ export async function uploadMissingChunks(params: {
  * instead of a file handle.
  */
 /** One chunk's bytes, keyed by its checksum, ready to upload. */
+/**
+ * One chunk to upload. Its bytes are read only when its request is built, so
+ * chunks read from disk are not all held in memory at once.
+ */
 export type ChunkPayload = {
   sha1: string;
-  data: Buffer<ArrayBuffer>;
+  /** Uncompressed size in bytes. */
+  size: number;
+  /** Read the chunk's bytes. */
+  read: () => Promise<Buffer<ArrayBuffer>>;
 };
 
 /**
@@ -556,14 +579,14 @@ export function batchChunkPayloads(
   for (const chunk of chunks) {
     if (
       batch.length > 0 &&
-      (batch.length >= maxChunks || bytes + chunk.data.length > maxBytes)
+      (batch.length >= maxChunks || bytes + chunk.size > maxBytes)
     ) {
       batches.push(batch);
       batch = [];
       bytes = 0;
     }
     batch.push(chunk);
-    bytes += chunk.data.length;
+    bytes += chunk.size;
   }
   if (batch.length > 0) {
     batches.push(batch);
@@ -582,8 +605,14 @@ async function uploadChunkBatch(params: {
 
   const fieldName = encoding === "gzip" ? "file_gzip" : "file";
   const form = new FormData();
-  for (const chunk of batch) {
-    const payload = await encodeChunk(chunk.data, encoding);
+  // The batch is capped by the server's chunksPerRequest, so encode it at once.
+  const encoded = await Promise.all(
+    batch.map(async (chunk) => ({
+      chunk,
+      payload: await encodeChunk(await chunk.read(), encoding),
+    })),
+  );
+  for (const { chunk, payload } of encoded) {
     form.append(
       fieldName,
       new Blob([payload], { type: "application/octet-stream" }),
@@ -630,7 +659,7 @@ export async function uploadChunkPayloads(params: {
             fetch: authFetch,
             url: serverOptions.url,
           });
-          onUploaded?.(batch.reduce((sum, c) => sum + c.data.length, 0));
+          onUploaded?.(batch.reduce((sum, c) => sum + c.size, 0));
         }),
       ),
     ),
@@ -665,7 +694,9 @@ export async function uploadMissingBufferChunks(params: {
       .filter((c) => missingChecksums.has(c.sha1))
       .map((c) => ({
         sha1: c.sha1,
-        data: content.subarray(c.offset, c.offset + c.size),
+        size: c.size,
+        read: () =>
+          Promise.resolve(content.subarray(c.offset, c.offset + c.size)),
       })),
     serverOptions,
     encoding,
@@ -779,8 +810,10 @@ export async function pollAssembly(params: {
   const deadline = Date.now() + deadlineMs;
 
   while (Date.now() < deadline) {
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
     await new Promise((r) => setTimeout(r, ASSEMBLE_POLL_INTERVAL_MS));
 
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
     const pollResult = await assemble();
 
     if (pollResult.state === "ok") {

@@ -48,6 +48,19 @@ The `<PREFIX>` variants put the URL where your bundler can inline it into browse
 
 When `local run` sees `wrangler dev` and a `wrangler.json`, `wrangler.jsonc`, or `wrangler.toml`, it also adds `--var SENTRY_SPOTLIGHT:<url>`, because Wrangler does not pass process env vars to Worker code. An explicit `--var SENTRY_SPOTLIGHT:...` is kept. No project file is changed.
 
+### App output as logs
+
+With `--capture-output`, `local run` records each line your app writes to standard output or standard error as a Sentry log, so the viewer shows the app's output next to its errors and traces, and `--format json` adds a `log` record for each line. Your terminal still shows the output, and the terminal tail doesn't print these logs again. It's off by default, because the app loses its terminal (see below).
+
+- A line from standard output is an `info` log and a line from standard error an `error` log, as in `spotlight run`, so the viewer's Errors view lists standard error lines too. Each log has the attributes `log.iostream` (`stdout` or `stderr`), `process.command_line`, and `process.pid`.
+- The log keeps the text a terminal shows: ANSI color codes are removed, and a line redrawn with a carriage return, like a progress bar, keeps its last state. Blank lines are skipped, and lines longer than 8,192 characters are split.
+- Lines go to the receiver at most once a second, up to 200 lines per batch, so captured output adds at most one envelope per second toward `--max-envelopes`. A steady stream still fills the default 500 in about 8 minutes and pushes out older errors and traces, so raise `--max-envelopes` for a chatty app. When the app writes faster than that, the oldest waiting lines are dropped, and `local run` warns once.
+- To read the output, `local run` gets it through a pipe instead of handing the app your terminal. So that Python output isn't held back until exit and color stays on, it sets `PYTHONUNBUFFERED=1` and, when standard output is a terminal, `FORCE_COLOR=1`, unless you set them or `NO_COLOR`. Other runtimes, such as Ruby or C programs, may hold output back until they exit, and tools that check for a terminal change their output or turn off interactive prompts. Lines written to standard output and standard error at nearly the same time can show in a different order than they would on a terminal.
+- If your SDK already sends console or `logging` output as logs, such as with `consoleLoggingIntegration` or Python's `enable_logs`, each line arrives twice.
+- A `sentry local` command that your app starts, such as a `local run` in its `dev` script, leaves the output alone, since the outer run already records it.
+
+`--verify` never records output, since a log from the app's own output would count as its first event.
+
 ### Stop after a set time with `--timeout`
 
 `sentry local run --timeout <seconds> -- <command>` stops your app after that many seconds and exits 124, as GNU `timeout` does, whatever exit code the app gives when it stops. If the app exits on its own first, `local run` exits with the app's code.
@@ -57,6 +70,18 @@ When `local run` sees `wrangler dev` and a `wrangler.json`, `wrangler.jsonc`, or
 `sentry local run --verify -- <command>` starts your app, waits for its first event, then stops it. It exits 0 once the SDK sends telemetry: any item other than a session or client report or, with `--filter`, an item that `--filter` would show in the tail. It fails if the app exits, crashes, or sends nothing within the timeout (30 seconds, or `--timeout <seconds>`). When port 8969 is busy, it verifies on a free port.
 
 A Cloudflare Worker sends nothing until it handles a request, so send one to it while `--verify` waits.
+
+### Start several apps
+
+Pass two or more quoted commands to start them together, as in `sentry local run -- 'npm run dev' 'python manage.py runserver'`. Each runs through the shell (`sh -c`, or `cmd.exe /c` on Windows), so `cd web && npm run dev` works, and each gets the same variables and sends to the same local server. The run ends when the first command exits and stops the others, with that command's exit code. A run is read this way only when every argument after `--` contains a space; anything else is one command and its arguments, as before. Wrangler's `--var` is added only to a single command.
+
+### Check that a trace crosses services
+
+With several commands, or with `--session <name>`, `--verify` checks that your services are connected instead of waiting for the first event: it exits 0 once a trace arrives in which one service continued another's, such as an API request whose parent span is the browser's `fetch`, and stops the apps. A transaction or segment span counts when its parent span arrived from another segment. Start the services together, as in the examples above, and send a request that crosses them.
+
+For services that start separately, such as in another terminal or a container, run each one with `--verify` and the same `--session` name. Each run checks every service in the session, and stops its own app once the trace arrives.
+
+Events and traces inside one service don't count. If the timeout passes first (30 seconds, or `--timeout <seconds>`), the error says what arrived: no spans, a segment whose parent span never arrived (the calling service doesn't send here), or traces that never cross. To connect a browser to an API, see **Features that need a DSN** under [SDK setup](#sdk-setup).
 
 ## SDK setup
 
@@ -135,13 +160,21 @@ Sentry.init({
 });
 ```
 
+**Custom dev origins.** The local server accepts browser requests from `localhost`, `127.0.0.1`, and `[::1]` on any port, and from the hosted viewer. A browser app served from another origin, such as `https://myapp.local` or a tunnel, needs `--allowed-origin` (`-A`), as in `sentry local run -A https://myapp.local -- npm run dev`.
+
+A full origin such as `https://myapp.local:3000` matches only that scheme, host, and port. A bare hostname such as `myapp.local` matches that host on any scheme and port. There are no wildcards, so `myapp.local` doesn't match `api.myapp.local`. Repeat the flag or separate values with commas. A listed origin gets the same access as a `localhost` page: it can send envelopes, read the event stream and single envelopes, clear events, and change retention. `-A` applies only to a server the command starts: it can't be combined with `--session`, and a server already running on the port keeps its own allowed origins.
+
 **Not supported yet.** The Next.js edge runtime (`@sentry/vercel-edge`) has no Spotlight support. Edge errors still arrive through the Node.js server, but edge messages and logs do not.
 
 ## Browser UI
 
-Use `--open` with `sentry local` or `sentry local run` to launch the Sentry Local UI ([local.sentry.dev](https://local.sentry.dev)) in your browser. The UI connects to the local receiver via the loopback stream endpoint and provides a visual workspace for browsing errors, traces, logs, and AI spans captured during the session.
+Use `--open` (`-o`) with `sentry local` or `sentry local run` to launch the Sentry Local UI ([local.sentry.dev](https://local.sentry.dev)) in your browser. The UI connects to the local receiver via the loopback stream endpoint and provides a visual workspace for browsing errors, traces, logs, and AI spans captured during the session.
+
+The viewer connects on load only from a link: the **View events at** link that `local run` and `local serve` print, or the one `--open` opens. Opening the receiver itself, such as `http://localhost:8969/`, redirects to that link. A plain visit to local.sentry.dev shows a connect screen with `http://localhost:8969/stream` filled in and waits for you to click **Connect**. The connect screen lists the last five receivers you connected to under **Recent receivers**, so after a reload you can pick a custom or remote address instead of pasting it again. It never connects to one on its own.
 
 The `--open` flag requires a loopback `--host` (localhost, 127.0.0.1, or ::1). The hosted UI reads the SSE stream without changing retained receiver data. A loopback-served viewer can clear a receiver and reset or close a scoped daemon session. Session data stays in memory for the duration of the server; nothing is sent to sentry.io unless a DSN is configured.
+
+Chrome asks before a public site like local.sentry.dev can reach localhost. If the UI can't connect, allow **Local network access** when Chrome prompts. The UI shows an **Allow access** button while the permission is unanswered, and steps to turn it back on in site settings if you blocked it.
 
 ## Endpoints
 
@@ -151,6 +184,7 @@ The `--open` flag requires a loopback `--host` (localhost, 127.0.0.1, or ::1). T
 | `POST` | `/api/{projectId}/envelope/`    | Sentry SDK ingest path                             |
 | `GET`  | `/stream`                       | Server-Sent Events feed of incoming envelopes      |
 | `GET`  | `/health`                       | Liveness check (returns `OK`)                      |
+| `GET`  | `/`                             | Redirects a browser to the hosted viewer           |
 
 ## Tail output
 
@@ -163,7 +197,7 @@ By default, incoming envelopes are pretty-printed to the terminal:
 14:32:04 [WARNING] [BROWSER] Cart is empty [page.tsx:24:19] [onClick]
 ```
 
-Errors show their level, the exception type, message, and the newest stack frame from your app. Messages, such as `captureMessage` calls and Python `logging` records, show their level and text, plus the logger name when there is one. Transactions show the operation, duration, and span count. Logs show the severity level, message, and custom attributes. Attributes the SDK adds itself are hidden: `sentry.`, `http.`, `url.`, `db.`, `server.`, `code.`, `thread.`, `logger.`, and similar prefixes, the scope user (`user.id`, `user.email`, `user.name`, `user.username`, `user.ip_address`), Python's `asctime`, `request` and `server_time`, Rust's `os.name`, `os.version` and `parent_span_id`, and Ruby's `parameters`. Your own attributes, such as `user.plan`, still show. Add `--attributes` (`-a`) to list the hidden ones under each log line.
+Errors show their level, the exception type, message, and the newest stack frame from your app. Messages, such as `captureMessage` calls and Python `logging` records, show their level and text, plus the logger name when there is one. Transactions show the operation, duration, and span count, plus how many of those spans failed, such as `[3 spans, 1 failed]`. Logs show the severity level, message, and custom attributes. Attributes the SDK adds itself are hidden: `sentry.`, `http.`, `url.`, `db.`, `server.`, `code.`, `thread.`, `logger.`, and similar prefixes, the scope user (`user.id`, `user.email`, `user.name`, `user.username`, `user.ip_address`), Python's `asctime`, `request` and `server_time`, Rust's `os.name`, `os.version` and `parent_span_id`, and Ruby's `parameters`. Your own attributes, such as `user.plan`, still show. Add `--attributes` (`-a`) to list the hidden ones under each log line.
 
 Events and logs use the same labels: a warning is `[WARNING]` whether the SDK sent `warning` or `warn`, and an event's logger shows as `[logger:name]`. A log's logger name is an SDK attribute, so it shows only with `-a`.
 
@@ -230,11 +264,13 @@ the evidence stream without parsing terminal status text. Records include
 segment of a replay has the replay ID as its `event_id`. `timestamp` is always
 epoch seconds, even when the SDK sends ISO 8601 strings. Strings never contain
 ANSI color codes, so colored log output from tools like werkzeug or uvicorn
-comes through as plain text. Log records list only custom attributes, like the tail; add `-a` to also
+comes through as plain text. Transaction records add `failed_span_count` when any of their spans failed. Log records list only custom attributes, like the tail; add `-a` to also
 get the attributes the SDK adds (except `sentry.*`). `level` is the value the
 SDK sent, so logs use `warn` and events use `warning`. In `local run --format
 json`, the wrapped app's standard output is also forwarded to standard error,
-leaving standard output exclusively for NDJSON observations.
+leaving standard output exclusively for NDJSON observations. Each line of the
+app's output is also a `log` record there, with `log.iostream` in its
+`attributes` (see [App output as logs](#app-output-as-logs)).
 
 ## Agent-debugging fixture
 
@@ -292,14 +328,14 @@ The **View events at** link that `run --session`, `serve --session`, and
 `session create` or `view` print opens that session in the viewer, for
 example
 `https://local.sentry.dev/?url=http%3A%2F%2Flocalhost%3A8969%2Fstream&session=<id>`.
-The link holds only the daemon address and the session ID, never a capability.
-The viewer's host can see the session ID, but the ID is not a credential and
-cannot read the session on its own. If the session is gone, the viewer says so
-and opens the first session instead.
+The link holds only the daemon address and the session ID, and `--open` opens
+the same link. If the session is gone, the viewer says so and opens the first
+session instead.
 
-`sentry local session create <name> --json` returns separate SDK ingest and
-viewer read capability URLs. Keep these URLs private. `--clientId <key>` makes
-retried session creation idempotent.
+`sentry local session create <name> --json` returns the session's SDK ingest
+URL and viewer stream URL. They carry no key: anything on your machine can
+read or send to a session, but other websites can't. `--clientId <key>` makes retried
+session creation idempotent.
 
 `local run --session <name>` joins the open session with that name, and
 creates one only when none is open, so two runs at the same time capture into
@@ -319,10 +355,11 @@ instead.
 
 How an SDK reaches a session depends on its Spotlight support:
 
-- **Node.js and Python** send to the session's ingest URL as is, so
-  `local run --session` needs no setup.
-- **PHP**: set the `spotlight` option to the ingest URL. PHP adds `/stream` to
-  it, which the session accepts.
+- **Node.js and Python** send to the session's URL,
+  `http://localhost:8969/stream/<id>`, as is, so `local run --session` needs no
+  setup.
+- **PHP**: set the `spotlight` option to the session's URL. PHP adds `/stream`
+  to it, which the session accepts.
 - **Go, Rust, Elixir, and Ruby** send through a DSN. When you haven't set
   `SENTRY_DSN`, `local run --session` sets it to the session's DSN for:
   - Ruby, Go, and Rust apps that `local run` detects, such as a Rails `bin/dev`
@@ -342,14 +379,41 @@ How an SDK reaches a session depends on its Spotlight support:
   `npm:@sentry/node` reads `SENTRY_SPOTLIGHT` like Node.js.
 
   Ruby uses only the host and port from `SENTRY_SPOTLIGHT` and posts to
-  `/stream`, so the session path and its key are lost. Set
+  `/stream`, so the session path is lost. Set
   `config.spotlight = false` only if your app turns Spotlight on itself.
 
 The daemon removes the `dsn` from each envelope header it captures into a
-session, because that DSN holds the ingest capability.
+session, because that DSN only points back at the session.
 
-`sentry local session list`, `sentry local event list`, and
-`sentry local envelope list` print tables; add `--json` for the full records.
+### Traces
+
+The tail shows one line per transaction or segment, so it can't show which span
+in a request was slow or failed. `sentry local trace list <session>` lists the
+session's traces with their root, duration, span count, failed spans, and
+errors. `sentry local trace view <session> <trace-id>` draws one trace as a span
+tree across every process that sent to the session, with durations, failed spans
+marked, and the trace's errors and logs under the span they happened in:
+
+```
+─── Span Tree ───
+
+└─ http.server — POST /v1/threads  (6.20s)  8002758da5ed40ea
+   └─ http.client — POST daemon/start  (6.06s)  36b5c2b3887541ca
+      └─ function — daemon: start  (6.06s)  e8e19b566e8b4fbe
+         ├─ subprocess — git fetch  (6.02s)  ✗ internal_error  2745346cfaf64554
+         │  └─ ! error — GitError: git fetch exited with 128  2269c34a19bb4855939ee38d8124d1d1
+         ├─ log warn — fetch failed, continuing with stale refs
+         ├─ subprocess — git worktree  (13ms)  5355ee5cde9945ff
+         └─ gen_ai.invoke_agent — invoke_agent  (583ms)  31e1c0b858434bc2
+```
+
+A trace ID can be the 8-character `[trace:…]` tag from the tail. A span is
+failed when its status is anything but `ok`, `unset`, `cancelled`, or `unknown`.
+Add `--json` for the tree as data.
+
+`sentry local session list`, `sentry local event list`,
+`sentry local trace list`, and `sentry local envelope list` print tables; add
+`--json` for the full records.
 The event table shows each event ID cut to the shortest unique prefix of at
 least 8 characters, and `sentry local event view` accepts that prefix. Prefixes
 are unique in any case; IDs that differ only in case show in full. A prefix

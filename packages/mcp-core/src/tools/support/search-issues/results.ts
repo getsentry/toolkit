@@ -61,7 +61,6 @@ export type IssueSummary = z.infer<typeof issueSummarySchema>;
 /** The search_issues payload. */
 export const searchIssuesOutputSchema = z.object({
   query: z.string(),
-  explanation: z.string().nullable(),
   executedSearch: z.object({
     query: z.string(),
     sort: z.enum(ISSUE_SORTS),
@@ -87,7 +86,6 @@ export interface BuildIssueResultsParams {
   sort: IssueSort;
   period: string;
   projectSlugOrId?: string | undefined;
-  explanation?: string | undefined;
   notes: string[];
   regionUrl?: string | undefined;
   host?: string | undefined;
@@ -126,8 +124,10 @@ export function toIssueSummary(issue: Issue, url: string): IssueSummary {
     status: issue.status,
     substatus: issue.substatus ?? null,
     issueCategory: issue.issueCategory ?? null,
-    occurrences: Number(issue.count) || 0,
-    usersImpacted: Number(issue.userCount) || 0,
+    // `count` ignores event filters in the query, such as `environment:`;
+    // `filtered` applies them.
+    occurrences: Number(issue.filtered?.count ?? issue.count) || 0,
+    usersImpacted: Number(issue.filtered?.userCount ?? issue.userCount) || 0,
     assignedTo: formatAssignee(issue.assignedTo),
     assigneeEmail: formatAssigneeEmail(issue.assignedTo),
     reporter: formatReporter(issue),
@@ -175,7 +175,6 @@ export function buildIssueResults(
 
   return structuredResult({
     query: params.inputQuery,
-    explanation: params.explanation || null,
     executedSearch: {
       query,
       sort: params.sort,

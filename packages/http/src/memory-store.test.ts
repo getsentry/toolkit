@@ -96,6 +96,7 @@ describe("createMemoryStore", () => {
     const size = 100 + ENTRY_OVERHEAD_BYTES;
     const store = createMemoryStore({ maxBytes: size * 3 });
     for (const key of ["a", "b", "c"]) {
+      // oxlint-disable-next-line no-await-in-loop -- sets in order, so the LRU order is known
       await store.set(key, entry(`${API}/${key}/`, bodyOfSize(100)), MINUTE);
     }
 
@@ -105,6 +106,7 @@ describe("createMemoryStore", () => {
 
     expect(await store.get("b")).toBeUndefined();
     for (const key of ["a", "c", "d"]) {
+      // oxlint-disable-next-line no-await-in-loop -- each get moves the key in the LRU order the test checks
       expect(await store.get(key)).toBeDefined();
     }
     expect(store.stats()).toEqual({ entries: 3, bytes: size * 3 });
@@ -113,6 +115,7 @@ describe("createMemoryStore", () => {
   it("evicts as many entries as a large one needs", async () => {
     const store = createMemoryStore({ maxBytes: 4 * ENTRY_OVERHEAD_BYTES });
     for (const key of ["a", "b", "c", "d"]) {
+      // oxlint-disable-next-line no-await-in-loop -- sets in order, so the LRU order is known
       await store.set(key, entry(`${API}/${key}/`, bodyOfSize(0)), MINUTE);
     }
 
@@ -166,9 +169,11 @@ describe("createMemoryStore", () => {
       const identity = `user-${user}`;
       for (let page = 0; page < 10; page++) {
         const url = `${API}/organizations/acme/issues/?cursor=${page}`;
+        // oxlint-disable-next-line no-await-in-loop -- measures peak bytes after each set
         last = await buildCacheKey("GET", url, identity);
         // Bodies from raw sub-256-byte responses up to 8 KB.
         const body = bodyOfSize(((user * 31 + page * 7) % 64) * 128);
+        // oxlint-disable-next-line no-await-in-loop -- measures peak bytes after each set
         await store.set(last, entry(url, body, identity), MINUTE);
         peak = Math.max(peak, store.stats().bytes);
       }

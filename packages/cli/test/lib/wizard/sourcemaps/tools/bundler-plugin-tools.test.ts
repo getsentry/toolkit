@@ -1,3 +1,4 @@
+import { stripVTControlCharacters } from "node:util";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { ensureBundlerPluginMock } = vi.hoisted(() => ({
@@ -11,8 +12,14 @@ vi.mock(
   }),
 );
 
-import { configureEsbuildPlugin } from "../../../../../src/lib/wizard/sourcemaps/tools/esbuild.js";
-import { configureRollupPlugin } from "../../../../../src/lib/wizard/sourcemaps/tools/rollup.js";
+import {
+  configureEsbuildPlugin,
+  getEsbuildCodeSnippet,
+} from "../../../../../src/lib/wizard/sourcemaps/tools/esbuild.js";
+import {
+  configureRollupPlugin,
+  getRollupCodeSnippet,
+} from "../../../../../src/lib/wizard/sourcemaps/tools/rollup.js";
 import type { SourceMapUploadToolConfigurationFunction } from "../../../../../src/lib/wizard/sourcemaps/tools/types.js";
 import { configureVitePlugin } from "../../../../../src/lib/wizard/sourcemaps/tools/vite.js";
 import { configureWebPackPlugin } from "../../../../../src/lib/wizard/sourcemaps/tools/webpack.js";
@@ -44,6 +51,25 @@ describe("bundler plugin tool setups", () => {
       await expect(configure(options)).rejects.toThrow("stop after install");
 
       expect(ensureBundlerPluginMock).toHaveBeenCalledWith(bundler, true);
+    },
+  );
+});
+
+describe("copy-paste config snippets", () => {
+  it.each([
+    ["rollup", getRollupCodeSnippet, "output.sourcemap"],
+    ["esbuild", getEsbuildCodeSnippet, "sourcemap"],
+  ])(
+    "leaves the %s source map setting unset",
+    (_bundler, getSnippet, setting) => {
+      const snippet = stripVTControlCharacters(
+        getSnippet(options, "@sentry/bundler-plugins/x"),
+      );
+
+      expect(snippet).toContain(`Leave \`${setting}\` unset`);
+      expect(snippet).toContain("sourcemaps: { delete: true }");
+      expect(snippet).not.toMatch(/^\s*sourcemap:/m);
+      expect(snippet).toContain('org: "org"');
     },
   );
 });

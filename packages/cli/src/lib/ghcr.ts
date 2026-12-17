@@ -116,6 +116,7 @@ async function fetchWithRetry(
 
   for (let attempt = 0; attempt <= GHCR_MAX_RETRIES; attempt++) {
     try {
+      // oxlint-disable-next-line no-await-in-loop -- retries one attempt at a time, with a backoff between attempts
       const response = await customFetch(url, {
         ...init,
         signal: buildSignal(timeout, externalSignal),
@@ -606,6 +607,7 @@ export async function listTags(
   let lastTag: string | undefined;
 
   for (;;) {
+    // oxlint-disable-next-line no-await-in-loop -- each tag page starts after the last tag of the page before
     const tags = await fetchTagPage(token, lastTag, signal, source);
     if (tags.length === 0) {
       break;

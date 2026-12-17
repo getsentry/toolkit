@@ -12,6 +12,7 @@ import {
   deleteOrganizationRelease,
   getOrganizationPreviousReleaseWithCommits,
   getOrganizationRelease,
+  type ListOrganizationReleasesData,
   listOrganizationReleaseDeploys,
   listOrganizationReleases,
   listProjectEnvironments as sdkListProjectEnvironments,
@@ -39,7 +40,6 @@ import {
   getHeadCommit,
   getRepositoryName,
   isInsideGitWorkTree,
-  isSameRepository,
 } from "../git.js";
 import { logger } from "../logger.js";
 import {
@@ -47,9 +47,7 @@ import {
   buildSourceCodeIntegrationsUrl,
 } from "../sentry-web-urls.js";
 import {
-  API_MAX_PER_PAGE,
   getOrgSdkConfig,
-  MAX_PAGINATION_PAGES,
   type PaginatedResponse,
   unwrapPaginatedResult,
   unwrapResult,
@@ -57,7 +55,10 @@ import {
   validateResponse,
 } from "./infrastructure.js";
 import { getProject } from "./projects.js";
-import { listRepositoriesPaginated } from "./repositories.js";
+import {
+  findSentryRepository,
+  listRepositoriesPaginated,
+} from "./repositories.js";
 import { omitUndefined } from "../omit-undefined.js";
 
 const log = logger.withTag("api.releases");
@@ -97,7 +98,7 @@ export type ListReleasesOptions = {
   cursor?: string | undefined;
   perPage?: number;
   query?: string | undefined;
-  sort?: string;
+  sort?: ReleaseSortValue;
   /** Include per-project health/adoption data in the response. */
   health?: boolean;
   /** Filter by numeric project IDs (repeated query param). */
@@ -130,28 +131,21 @@ export async function listReleasesPaginated(
   const result = await listOrganizationReleases({
     ...config,
     path: { organization_id_or_slug: orgSlug },
-    // Most query params are supported at runtime but absent from the OpenAPI spec
     query: {
       cursor: options.cursor,
       per_page: options.perPage ?? 25,
       query: options.query,
       sort: options.sort,
-      flatten: options.sort && SESSION_SORTS.has(options.sort) ? 1 : undefined,
-      health: options.health ? 1 : undefined,
+      flatten:
+        options.sort && SESSION_SORTS.has(options.sort) ? "1" : undefined,
+      health: options.health ? "1" : undefined,
       project: options.project,
       environment: options.environment,
       statsPeriod: options.statsPeriod,
       status: options.status,
-    } as {
-      cursor?: string;
-      per_page?: number;
-      query?: string;
-      sort?: string;
-      flatten?: number;
-      health?: number;
-      project?: number[];
-      environment?: string[];
-      statsPeriod?: string;
+    } as NonNullable<ListOrganizationReleasesData["query"]> & {
+      // Supported at runtime but absent from the OpenAPI spec
+      health?: "1";
       status?: string;
     },
   });
@@ -231,8 +225,9 @@ export async function getRelease(
       version,
     },
     query: omitUndefined({
-      health: options?.health,
-      adoptionStages: options?.adoptionStages,
+      // Sentry reads these as `== "1"`; `true` would serialize as "true".
+      health: options?.health ? ("1" as const) : undefined,
+      adoptionStages: options?.adoptionStages ? ("1" as const) : undefined,
       healthStatsPeriod: options?.healthStatsPeriod as
         | "24h"
         | "7d"
@@ -384,9 +379,15 @@ export async function updateRelease(
 ): Promise<SentryRelease> {
   // Resending a metadata update leaves the same release: Sentry sets the
   // fields again and records the release Activity only on the first
-  // dateReleased. A commits update can answer a resend with 409 while the
-  // first attempt still holds the commit lock, so it does not retry.
-  const config = getOrgSdkConfig({ idempotent: body.commits === undefined });
+  // dateReleased. A commits update does not retry a 5xx or timeout: the
+  // first attempt may still hold the commit lock. It retries the 409 Sentry
+  // sends while another request, such as a parallel CI job's set-commits on
+  // the same release, holds that lock: Sentry sends it before changing
+  // anything, so the retry is the first time these commits are set.
+  const config = getOrgSdkConfig({
+    idempotent: body.commits === undefined,
+    retryLockConflict: body.commits !== undefined,
+  });
 
   const result = await updateOrganizationRelease({
     ...config,
@@ -600,63 +601,6 @@ function resolveAutoCheckout(
     "repository",
     note,
   );
-}
-
-/** Characters that GitLab slugs use where the display name has spaces. */
-const SLUG_SEPARATOR_RE = /[-_.]+/g;
-
-/**
- * Search the org's repositories for the local repository.
- *
- * Asks the server to filter by name (orgs can have tens of thousands of
- * repositories). The full path is tried first; GitLab names do not contain
- * it (`Group / Project`), so the last path segment is tried next, then that
- * segment with `-`, `_`, and `.` read as spaces, since GitLab derives the
- * slug `my-project` from the display name `My Project`. Hits must match the
- * exact name or the URL path, so a loose query cannot pick the wrong
- * repository.
- *
- * @returns The match, whether any search returned repositories, and the
- *   repositories that were returned (for "did you mean" hints)
- */
-async function findSentryRepository(
-  orgSlug: string,
-  localRepo: string,
-): Promise<{
-  match?: SentryRepository;
-  foundAnyRepos: boolean;
-  candidates: SentryRepository[];
-}> {
-  const lastSegment = localRepo.split("/").at(-1) ?? localRepo;
-  const spacedSegment = lastSegment.replace(SLUG_SEPARATOR_RE, " ");
-  const queries = [...new Set([localRepo, lastSegment, spacedSegment])];
-  const candidates: SentryRepository[] = [];
-  let foundAnyRepos = false;
-
-  for (const query of queries) {
-    let cursor: string | undefined;
-    for (let page = 0; page < MAX_PAGINATION_PAGES; page++) {
-      const result = await listRepositoriesPaginated(orgSlug, {
-        cursor,
-        perPage: API_MAX_PER_PAGE,
-        query,
-      });
-      if (result.data.length > 0) {
-        foundAnyRepos = true;
-      }
-      const match = result.data.find((r) => isSameRepository(r, localRepo));
-      if (match) {
-        return { match, foundAnyRepos, candidates };
-      }
-      candidates.push(...result.data);
-      if (!result.nextCursor) {
-        break;
-      }
-      cursor = result.nextCursor;
-    }
-  }
-
-  return { foundAnyRepos, candidates };
 }
 
 /** HEAD of the local checkout, or `undefined` when there is none. */

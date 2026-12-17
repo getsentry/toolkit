@@ -24,12 +24,29 @@ import { readFile, writeFile } from "node:fs/promises";
 import { ValidationError } from "../errors.js";
 import { logger } from "../logger.js";
 import { isLikelyBinary } from "../scan/binary.js";
+import { isHermesBytecode } from "./hermes.js";
 import {
   type DecodedInlineMap,
   encodeInlineSourcemap,
 } from "./inline-sourcemap.js";
 
 const log = logger.withTag("sourcemap.debug-id");
+
+/**
+ * Why a file was left without a debug ID.
+ *
+ * - `hermes_bytecode`: a Hermes bytecode bundle with no debug ID in it or its
+ *   sourcemap. Neither file is written: the snippet would corrupt the
+ *   bytecode, and an ID only in the sourcemap is one the app never reports.
+ */
+export type InjectSkipReason = "hermes_bytecode";
+
+/** Result for a Hermes bundle that has no debug ID, see {@link InjectSkipReason}. */
+const HERMES_SKIP = {
+  debugId: "",
+  wasInjected: false,
+  skipReason: "hermes_bytecode",
+} as const;
 
 /** Comment prefix used to identify an existing debug ID in a JS file. */
 const DEBUGID_COMMENT_PREFIX = "//# debugId=";
@@ -218,6 +235,46 @@ export function getDebugIdSnippet(debugId: string): string {
 /** Bun's "already bundled" pragma, e.g. `// @bun` or `// @bun @bun-cjs`. */
 const BUN_PRAGMA = "// @bun";
 
+/** Whitespace and comments, which may come before and between directives. */
+const TRIVIA_RE =
+  /(?:\s|\/\*(?:[^*]|\*(?!\/))*\*\/|\/\/[^\n\r\u2028\u2029]*(?:[\n\r\u2028\u2029]|$))*/y;
+
+/**
+ * One directive, such as `"use strict";` or `'use client';`, captured without
+ * its semicolon.
+ *
+ * Only semicolon-terminated string literals without escapes count, which is
+ * what compilers and minifiers emit. A match is always a directive and is
+ * copied verbatim, so repeating it can never change what the file means. A
+ * directive without a semicolon is not recognized, because the next line can
+ * continue it as an expression (`"use strict"\n.length`).
+ */
+const DIRECTIVE_RE = /((["'])[^"'\\\n\r]*\2)\s*;/y;
+
+/**
+ * Read the directive prologue at the start of `body`: every directive before
+ * the first other statement, comments skipped.
+ *
+ * @param body - JS content after any header lines
+ * @returns The directives joined on one line, e.g. `"use client";"use strict";`,
+ *   or `""` when the file has none
+ */
+function readDirectivePrologue(body: string): string {
+  let prologue = "";
+  let pos = 0;
+  for (;;) {
+    TRIVIA_RE.lastIndex = pos;
+    TRIVIA_RE.exec(body);
+    DIRECTIVE_RE.lastIndex = TRIVIA_RE.lastIndex;
+    const match = DIRECTIVE_RE.exec(body);
+    if (!match) {
+      return prologue;
+    }
+    prologue += `${match[1]};`;
+    pos = DIRECTIVE_RE.lastIndex;
+  }
+}
+
 /**
  * Length of the line starting at `start`, including its newline. A final line
  * without a newline extends to the end of the content.
@@ -256,6 +313,12 @@ function countHeaderLines(jsContent: string): number {
  * The snippet must run before any other code but after those header lines,
  * which must remain first for the file to stay executable.
  *
+ * Directives such as `"use strict"` or `"use client"` only take effect ahead
+ * of every other statement, so the file's directive prologue is repeated in
+ * front of the snippet on the same line. The original stays where it is,
+ * which keeps the snippet at one added line and every existing column in
+ * place.
+ *
  * @param jsContent - Original JS file content
  * @param snippet - The IIFE snippet from {@link getDebugIdSnippet}
  * @returns The JS content with the snippet prepended
@@ -272,7 +335,8 @@ export function prependDebugIdSnippet(
   const header = jsContent.slice(0, splitAt);
   // Handle a header without a trailing newline (the whole file is headers).
   const sep = header && !header.endsWith("\n") ? "\n" : "";
-  return `${header}${sep}${snippet}\n${jsContent.slice(splitAt)}`;
+  const body = jsContent.slice(splitAt);
+  return `${header}${sep}${readDirectivePrologue(body)}${snippet}\n${body}`;
 }
 
 /**
@@ -296,19 +360,25 @@ export function prependDebugIdSnippet(
  * Otherwise the missing snippet is injected under the existing ID. In
  * metadata-only mode, an existing ID is sufficient to leave files untouched.
  * Binary bundles with an existing ID are also preserved: adding JavaScript
- * would corrupt bytecode such as Hermes bundles.
+ * would corrupt bytecode such as Hermes bundles. A Hermes bundle without an
+ * ID is never written either; the result then has an empty `debugId` and a
+ * `skipReason`.
  *
  * @param jsPath - Path to the JavaScript file
  * @param mapPath - Path to the companion `.map` file
  * @param options - Optional settings
  * @param options.skipSnippet - Skip the IIFE runtime snippet (steps 1 & 3)
- * @returns The debug ID and whether it was newly injected
+ * @returns The debug ID (`""` when skipped) and whether it was newly injected
  */
 export async function injectDebugId(
   jsPath: string,
   mapPath: string,
   options?: { skipSnippet?: boolean },
-): Promise<{ debugId: string; wasInjected: boolean }> {
+): Promise<{
+  debugId: string;
+  wasInjected: boolean;
+  skipReason?: InjectSkipReason;
+}> {
   const [jsBytes, mapContent] = await Promise.all([
     readFile(jsPath),
     readFile(mapPath, "utf-8"),
@@ -316,7 +386,8 @@ export async function injectDebugId(
   const jsContent = jsBytes.toString("utf-8");
 
   const skipSnippet = options?.skipSnippet ?? false;
-  const skipRuntimeCheck = skipSnippet || isLikelyBinary(jsBytes);
+  const hermes = isHermesBytecode(jsBytes);
+  const skipRuntimeCheck = skipSnippet || hermes || isLikelyBinary(jsBytes);
   const jsDebugId = readJsDebugId(jsContent);
   if (
     jsDebugId &&
@@ -343,6 +414,9 @@ export async function injectDebugId(
     (skipRuntimeCheck || hasDebugIdRegistration(jsContent, existingId))
   ) {
     return { debugId: existingId, wasInjected: false };
+  }
+  if (hermes) {
+    return HERMES_SKIP;
   }
 
   // Derive the debug ID from the minified JS content combined with the
@@ -517,7 +591,8 @@ const INLINE_DIRECTIVE_RE =
  * directive is rewritten.
  *
  * Existing IDs from the JS comment or decoded map are reused. Files already
- * registering that ID at runtime are left unchanged.
+ * registering that ID at runtime are left unchanged. As in
+ * {@link injectDebugId}, a Hermes bundle is never written.
  *
  * @param jsPath - Path to the JavaScript file
  * @param decoded - The decoded inline sourcemap and its re-encode metadata
@@ -533,23 +608,27 @@ export async function injectInlineDebugId(
   debugId: string;
   wasInjected: boolean;
   injectedMapContent?: Buffer;
+  skipReason?: InjectSkipReason;
 }> {
   // Full read required: the directive lives in the file body and must be
   // rewritten in place.
   const jsBytes = await readFile(jsPath);
   const jsContent = jsBytes.toString("utf-8");
 
+  const hermes = isHermesBytecode(jsBytes);
+  const binary = hermes || isLikelyBinary(jsBytes);
   const jsDebugId = readJsDebugId(jsContent);
   const existingId = jsDebugId ?? readSourcemapDebugId(decoded.map);
-  if (
-    existingId &&
-    (isLikelyBinary(jsBytes) || hasDebugIdRegistration(jsContent, existingId))
-  ) {
+  if (existingId && (binary || hasDebugIdRegistration(jsContent, existingId))) {
     return {
       debugId: existingId,
       wasInjected: false,
       injectedMapContent: Buffer.from(decoded.json),
     };
+  }
+  if (hermes) {
+    // The unchanged map still uploads, without a debug ID.
+    return { ...HERMES_SKIP, injectedMapContent: Buffer.from(decoded.json) };
   }
 
   // Derive from the minified JS content combined with the (decoded) inline
@@ -560,9 +639,7 @@ export async function injectInlineDebugId(
   //
   // As on the external path, an ID the bundle already registers is reused.
   const registeredId =
-    existingId || isLikelyBinary(jsBytes)
-      ? undefined
-      : readRegisteredDebugId(jsContent);
+    existingId || binary ? undefined : readRegisteredDebugId(jsContent);
   const debugId =
     existingId ??
     registeredId ??

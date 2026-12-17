@@ -203,8 +203,8 @@ describe("sentry schema path lookup", () => {
       await expect(
         func.call(
           incompatible.context,
-          { json: true, all: false, search: search ? "POST" : undefined },
-          ...(search ? args : ["POST", ...args]),
+          { json: true, all: false, search: search ? "PATCH" : undefined },
+          ...(search ? args : ["PATCH", ...args]),
         ),
       ).rejects.toBeInstanceOf(search ? OutputError : ResolutionError);
       expect(stdoutOf(incompatible.stdoutWrite).trim()).toBe(

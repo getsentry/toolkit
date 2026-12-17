@@ -13,14 +13,18 @@ allowedTools:
   - add_issue_note
   - add_team_to_project
   - analyze_issue_with_seer
+  - approve_snapshot
   - create_alert_rule
+  - create_dashboard
   - create_dsn
+  - create_explore_saved_query
   - create_metric_monitor
   - create_monitor
   - create_project
   - create_team
   - create_uptime_monitor
   - delete_alert_rule
+  - delete_dashboard
   - delete_metric_monitor
   - delete_monitor_environment
   - delete_uptime_monitor
@@ -28,6 +32,7 @@ allowedTools:
   - find_dashboards
   - find_dropped_events
   - find_dsns
+  - find_inbox_items
   - find_metric_monitors
   - find_monitors
   - find_organizations
@@ -44,6 +49,7 @@ allowedTools:
   - get_doc
   - get_event_attachment
   - get_event_stacktrace
+  - get_explore_saved_query
   - get_issue_activity
   - get_issue_breadcrumbs
   - get_issue_details
@@ -67,6 +73,7 @@ allowedTools:
   - render_issue_chart
   - render_sentry_chart
   - search_agent_conversations
+  - search_agent_names
   - search_attributes
   - search_docs
   - search_errors
@@ -80,7 +87,10 @@ allowedTools:
   - submit_feedback_to_sentry_team
   - unlink_issue
   - update_alert_rule
+  - update_attribute
+  - update_dashboard
   - update_dsn
+  - update_explore_saved_query
   - update_issue
   - update_metric_monitor
   - update_project

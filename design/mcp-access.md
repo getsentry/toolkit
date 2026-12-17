@@ -49,9 +49,14 @@ each session reaches only the Sentry data and tools that they chose.
 - A scoped session works only on its org or project, and a token minted for a
   scoped URL does not work on a broader one. Traces and spans are the
   exception: they are looked up across the org, so a project-scoped session
-  can get spans from other projects the user can access, and the consent
-  screen says so.
+  can get spans from other projects the user can access.
+- A project-scoped session does not list the inbox tools. The inbox spans
+  every project, and Sentry cannot narrow it to one.
 - Refreshing access never widens it.
+- Every remote sign-in asks Sentry for the same permissions. Experimental
+  mode, the URL, and skills never change what Sentry's consent screen asks
+  for. A permission that only an unreleased feature needs is something a user
+  asks for at `sentry auth login`, not something every sign-in asks for.
 - A sign-in hint never skips the Sentry MCP approval screen or Sentry's
   consent screen. A hinted connection always shows Sentry's consent screen,
   even when the user approved Sentry MCP before.
@@ -66,4 +71,9 @@ each session reaches only the Sentry data and tools that they chose.
 
 ## Gaps
 
-None.
+- In an organization that turned off "Let Members Create Projects", only
+  Owners, Managers, and Team Admins can create projects in Sentry, but a
+  remote HTTP session cannot create one for anyone, even with the
+  `project-management` skill. This breaks "Sentry decides what a user can do"
+  and "each session can narrow it further with skills": the session is
+  narrower than the user's role, and the user did not choose that.

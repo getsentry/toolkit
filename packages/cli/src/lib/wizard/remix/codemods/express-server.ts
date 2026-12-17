@@ -18,6 +18,7 @@ export async function findCustomExpressServerImplementation() {
   ];
 
   for (const filePath of possiblePaths) {
+    // oxlint-disable-next-line no-await-in-loop -- checks candidates in priority order and stops at the first match
     const filename = await findFile(filePath);
 
     if (!filename) {
@@ -30,6 +31,7 @@ export async function findCustomExpressServerImplementation() {
       continue;
     }
 
+    // oxlint-disable-next-line no-await-in-loop -- checks candidates in priority order and stops at the first match
     const fileMod = await loadFile(filename);
     const createRequestHandlerImport = fileMod.imports.$items.find(
       (imp) =>

@@ -4,10 +4,14 @@
  */
 import type { EventsTimeSeriesResponse } from "../../../api-client/schema";
 import { UserInputError } from "../../../errors";
+import { isLowConfidence } from "../confidence";
 import { maskQuotedRegions } from "../search-events/utils";
 import type { ChartResult } from "./schema";
 
 export type TimeSeries = EventsTimeSeriesResponse["timeSeries"][number];
+
+/** Top groups plotted when a chart is split by an attribute. */
+export const MAX_CHART_SERIES = 5;
 
 const INTERVAL_UNITS: [unit: string, ms: number][] = [
   ["d", 86_400_000],
@@ -83,6 +87,16 @@ export function seriesTotal(entry: TimeSeries): number {
   );
 }
 
+/** A grouped series' group value, or its aggregate when not grouped. */
+export function seriesLabel(series: TimeSeries): string {
+  if (!series.groupBy?.length) return series.yAxis;
+  return series.groupBy
+    .map(({ value }) =>
+      value === null || value === "" ? "(none)" : String(value),
+    )
+    .join(", ");
+}
+
 function indexesWhere<T>(items: readonly T[], test: (item: T) => boolean) {
   return items.flatMap((item, index) => (test(item) ? [index] : []));
 }
@@ -125,6 +139,7 @@ export function toChart(
       count: count ?? (isCount(entry.yAxis) ? total : null),
       total,
       values,
+      lowConfidence: indexesWhere(entry.values, isLowConfidence),
     };
   });
 
@@ -140,6 +155,7 @@ export function toChart(
         series: peaked.label,
         time: new Date(bucket.timestamp).toISOString(),
         value,
+        lowConfidence: peaked.lowConfidence.includes(index),
       };
     }
   }

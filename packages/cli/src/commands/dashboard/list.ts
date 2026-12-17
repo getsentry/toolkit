@@ -23,7 +23,7 @@ import {
 } from "../../lib/db/pagination.js";
 import { filterFields } from "../../lib/formatters/json.js";
 import { colorTag } from "../../lib/formatters/markdown.js";
-import { CommandOutput } from "../../lib/formatters/output.js";
+import { CommandOutput, listOf } from "../../lib/formatters/output.js";
 import { type Column, writeTable } from "../../lib/formatters/table.js";
 import { fuzzyMatch } from "../../lib/fuzzy.js";
 import {
@@ -300,6 +300,7 @@ async function fetchDashboards(
   // always uses one page size and resumes mid-page via afterId bookmarks.
   // oxlint-disable-next-line sentry-cli/no-manual-pagination
   for (let page = 0; page < MAX_PAGINATION_PAGES; page++) {
+    // oxlint-disable-next-line no-await-in-loop -- each page needs the cursor from the page before
     const { data, nextCursor } = await listDashboardsPaginated(orgSlug, {
       perPage: opts.perPage,
       cursor: serverCursor,
@@ -419,7 +420,7 @@ export const listCommand = buildListCommand("dashboard", {
   output: {
     human: formatDashboardListHuman,
     jsonTransform: jsonTransformDashboardList,
-    schema: DashboardListItemSchema,
+    schema: listOf(DashboardListItemSchema),
   },
   parameters: {
     positional: dashboardListArguments(() => sentry`dashboard list <org>/`),

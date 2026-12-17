@@ -453,13 +453,19 @@ export function resetUpdateNotificationState(): void {
 }
 
 /**
- * Check if update checking is disabled via environment variable, or because
- * persistence is off for this invocation.
+ * Check if update checking is disabled via environment variable
+ * (`SENTRY_CLI_NO_UPDATE_CHECK=1`, or v3's `SENTRY_DISABLE_UPDATE_CHECK` set
+ * to `1` or `true`), or because persistence is off for this invocation.
  * Checked at runtime to support test isolation.
  */
 function isUpdateCheckDisabled(): boolean {
+  const env = getEnv();
+  const v3Disable = env["SENTRY_DISABLE_UPDATE_CHECK"];
   return (
-    getEnv()["SENTRY_CLI_NO_UPDATE_CHECK"] === "1" || isPersistenceDisabled()
+    env["SENTRY_CLI_NO_UPDATE_CHECK"] === "1" ||
+    v3Disable === "1" ||
+    v3Disable === "true" ||
+    isPersistenceDisabled()
   );
 }
 

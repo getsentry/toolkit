@@ -11,6 +11,7 @@ out
 dist
 dist-bin
 dist-wheel
+dist-maven
 dist-build
 # Scratch output of script/lib/split-bundle.ts
 .split-*

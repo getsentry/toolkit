@@ -119,6 +119,7 @@ function run(
 
 async function waitFor(check: () => boolean): Promise<void> {
   while (!check()) {
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
 }

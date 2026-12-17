@@ -1,9 +1,11 @@
+import { execFileSync } from "node:child_process";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as fs from "node:fs";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as os from "node:os";
 import path from "node:path";
 import process from "node:process";
+import { log } from "@clack/prompts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   PBXNativeTarget,
@@ -42,8 +44,8 @@ vi.mock("@clack/prompts", () => ({
 }));
 
 // The macOS system helpers are only available on macOS. As the test suite also
-// runs on other platforms, mock them there. The path to the Xcode.app can be
-// different on different machines.
+// runs on other platforms, mock them there with the values `xcodebuild` gives for
+// the `project-with-synchronized-folders` fixture.
 vi.mock(
   "../../../../src/lib/wizard/apple/macos-system-helper.js",
   async (importOriginal) =>
@@ -51,22 +53,36 @@ vi.mock(
       ? await importOriginal()
       : {
           MacOSSystemHelpers: {
-            findSDKRootDirectoryPath: vi.fn(
-              () =>
-                "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk",
-            ),
-            findDeveloperDirectoryPath: vi.fn(
-              () => "/Applications/Xcode.app/Contents/Developer",
-            ),
-            readXcodeBuildSettings: vi.fn(() => ({
-              CONFIGURATION_BUILD_DIR: path.join(
+            findSDKRootDirectoryPath: vi.fn(() => mockSdkRootPath),
+            findDeveloperDirectoryPath: vi.fn(() => mockDeveloperDirPath),
+            readXcodeBuildSettings: vi.fn(() => {
+              const buildDir = path.join(
                 appleProjectsPath,
-                "project-with-synchronized-folders/build/Release-unknown",
-              ),
-            })),
+                "project-with-synchronized-folders/build",
+              );
+              return {
+                BUILD_DIR: buildDir,
+                TARGET_BUILD_DIR: path.join(buildDir, "Release-unknown"),
+              };
+            }),
           },
         },
 );
+
+const mockDeveloperDirPath = "/Applications/Xcode.app/Contents/Developer";
+const mockSdkRootPath = `${mockDeveloperDirPath}/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk`;
+// Xcode can be installed anywhere, such as `/Applications/Xcode_27.2.app` on
+// GitHub's runners, so on macOS expect the paths of the selected Xcode.
+const developerDirPath =
+  process.platform === "darwin"
+    ? execFileSync("xcode-select", ["--print-path"], {
+        encoding: "utf8",
+      }).trim()
+    : mockDeveloperDirPath;
+const sdkRootPath =
+  process.platform === "darwin"
+    ? execFileSync("xcrun", ["--show-sdk-path"], { encoding: "utf8" }).trim()
+    : mockSdkRootPath;
 
 const appleProjectsPath = path.resolve(
   __dirname,
@@ -95,6 +111,10 @@ const singleTargetProjectPath = path.join(
 const multiTargetProjectPath = path.join(
   appleProjectsPath,
   "spm-swiftui-multi-targets/Project.xcodeproj/project.pbxproj",
+);
+const noFrameworksBuildPhaseProjectPath = path.join(
+  appleProjectsPath,
+  "xcodegen-no-frameworks-build-phase/Project.xcodeproj/project.pbxproj",
 );
 const projectData: SentryProjectData = {
   id: "1234567890",
@@ -968,13 +988,14 @@ describe("XcodeManager", () => {
           ];
 
           // -- Act --
-          xcodeProject.updateXcodeProject(
+          const result = xcodeProject.updateXcodeProject(
             projectData,
             "Project",
             sentrySwiftPackageProductLinkOptions,
           );
 
           // -- Assert --
+          expect(result).toEqual({ linked: true });
           expect(frameworksBuildPhase.files).toEqual([
             {
               value: "123",
@@ -1078,13 +1099,14 @@ describe("XcodeManager", () => {
 
         it("should add the SPM reference to the target", () => {
           // -- Act --
-          xcodeProject.updateXcodeProject(
+          const result = xcodeProject.updateXcodeProject(
             projectData,
             "Project",
             sentrySwiftPackageProductLinkOptions,
           );
 
           // -- Assert --
+          expect(result).toEqual({ linked: true });
           // Get the target
           const target = xcodeProject.objects.PBXNativeTarget?.[
             "D4E604CC2D50CEEC00CAB00F"
@@ -1215,6 +1237,34 @@ describe("XcodeManager", () => {
               comment: "Sentry",
             }),
           ]);
+        });
+
+        it("should report the package as not linked when the target has no Frameworks build phase", () => {
+          // -- Arrange --
+          // XcodeGen adds a Frameworks build phase only to targets with
+          // linked dependencies.
+          fs.copyFileSync(noFrameworksBuildPhaseProjectPath, tempProjectPath);
+          const noFrameworksProject = new XcodeProject(tempProjectPath);
+
+          // -- Act --
+          const result = noFrameworksProject.updateXcodeProject(
+            projectData,
+            "Project",
+            sentrySwiftPackageProductLinkOptions,
+          );
+
+          // -- Assert --
+          expect(result).toEqual({ linked: false });
+          expect(log.step).not.toHaveBeenCalledWith(
+            sentrySwiftPackageProductLinkOptions.successMessage,
+          );
+          expect(
+            getTargetByName(noFrameworksProject, "Project")
+              .packageProductDependencies,
+          ).toEqual([]);
+          expect(
+            noFrameworksProject.objects.XCRemoteSwiftPackageReference,
+          ).toBeUndefined();
         });
       });
     });
@@ -1720,14 +1770,17 @@ describe("XcodeManager", () => {
           );
           // Path relative to the SDK
           expect(files).toContain(
-            "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/SDKSettings.plist",
+            path.join(sdkRootPath, "../MacOSX.sdk/SDKSettings.plist"),
           );
           // Path relative to the developer directory
-          expect(files).toContain(
-            "/Applications/Xcode.app/Contents/Developer/usr/bin/git",
-          );
+          expect(files).toContain(path.join(developerDirPath, "usr/bin/git"));
           // Path relative to the build products directory
-          // NOT SUPPORTED YET
+          expect(files).toContain(
+            path.join(
+              xcodeProject.baseDir,
+              "build/Debug-iphonesimulator/Project.app/git",
+            ),
+          );
 
           // Path relative to the project
           expect(files).toContain(
@@ -1771,7 +1824,7 @@ describe("XcodeManager", () => {
           // );
 
           // Assert that there are no other file paths in the list
-          expect(files).toHaveLength(12);
+          expect(files).toHaveLength(13);
         });
       });
     });
@@ -2080,17 +2133,20 @@ describe("XcodeManager", () => {
         // -- Assert --
         // The list should reflect exactly the list of `files` in the `PBXSourcesBuildPhase` in the project.pbxproj file
         expect(files).toEqual([
+          // Path relative to the build products directory
+          path.join(
+            xcodeProject.baseDir,
+            "build/Debug-iphonesimulator/Project.app/git",
+          ),
+
           // Absolute paths
           "/System/Library/CoreServices/SystemVersion.plist",
 
-          // Path relative to the build directory
-          // NOT SUPPORTED YET
-
           // Path relative to the SDK
-          "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/SDKSettings.plist",
+          path.join(sdkRootPath, "../MacOSX.sdk/SDKSettings.plist"),
 
           // Path relative to the developer directory
-          "/Applications/Xcode.app/Contents/Developer/usr/bin/git",
+          path.join(developerDirPath, "usr/bin/git"),
 
           path.join(
             xcodeProject.baseDir,

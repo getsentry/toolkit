@@ -1,3 +1,4 @@
 **
 !dist-bin/sentry-linux-amd64
 !dist-bin/sentry-linux-arm64
+!docker-entrypoint.sh

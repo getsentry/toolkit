@@ -17,6 +17,7 @@
     SENTRY_INIT             Set to 1 to run `sentry init` after installing
     SENTRY_NO_MODIFY_PATH   Set to 1 to leave the user PATH unchanged
     SENTRY_CLI_NO_TELEMETRY Set to 1 to disable installer error reporting
+    DO_NOT_TRACK            Same as SENTRY_CLI_NO_TELEMETRY
 
   For the nightly channel, install stable first and then run
   `sentry cli upgrade nightly`.
@@ -309,10 +310,17 @@ function Install-SentryCli {
     return 0
   }
 
+  # Whether a boolean environment variable is on: any value except an empty or
+  # false-like one (0, false, f, n, no, off; -contains ignores case), as the
+  # CLI reads its telemetry opt-outs.
+  function Test-EnvFlag([string]$Value) {
+    return -not (@('', '0', 'false', 'f', 'n', 'no', 'off') -contains $Value)
+  }
+
   # Fire-and-forget error report via the envelope API, mirroring the bash
   # installer. Uses the CLI's public write-only DSN. No PII collected.
   function Send-InstallError([string]$Message) {
-    if ($env:SENTRY_CLI_NO_TELEMETRY -eq '1') { return }
+    if ((Test-EnvFlag $env:SENTRY_CLI_NO_TELEMETRY) -or (Test-EnvFlag $env:DO_NOT_TRACK)) { return }
     try {
       $dsnKey = '1188a86f3f8168f089450587b00bca66'
       $projectId = '4510776311808000'

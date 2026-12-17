@@ -4,6 +4,8 @@
  * Tests for sentry issue list and get commands.
  */
 
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
 import {
   afterAll,
   afterEach,
@@ -18,6 +20,9 @@ import { createE2EContext, type E2EContext } from "../fixture.js";
 import { cleanupTestDir, createTestConfigDir } from "../helpers.js";
 import {
   createSentryMockServer,
+  TEST_DSN,
+  TEST_FEEDBACK_SHORT_ID,
+  TEST_ISSUE_SHORT_ID,
   TEST_ORG,
   TEST_PROJECT,
   TEST_TOKEN,
@@ -135,5 +140,77 @@ describe("sentry issue view", () => {
 
     expect(result.exitCode).toBe(EXIT.RESOLUTION);
     expect(result.stderr + result.stdout).toMatch(/not found|error/i);
+  });
+
+  describe("a short ID's suffix, in the project of the detected DSN", () => {
+    const publicKey = new URL(TEST_DSN).username;
+    // A directory of its own, so that only SENTRY_DSN names a project
+    const runWithDsn = async (dsn: string) => {
+      const cwd = join(testConfigDir, "app");
+      await mkdir(cwd);
+      return await ctx.run(["issue", "view", "1A", "--json"], {
+        cwd,
+        env: { SENTRY_DSN: dsn },
+      });
+    };
+
+    test("a self-hosted DSN, which names no org", async () => {
+      await ctx.setAuthToken(TEST_TOKEN);
+
+      const result = await runWithDsn(
+        `http://${publicKey}@${new URL(mockServer.url).host}/300001`,
+      );
+
+      expect(result.exitCode).toBe(0);
+      expect(JSON.parse(result.stdout)).toMatchObject({
+        shortId: TEST_ISSUE_SHORT_ID,
+      });
+    });
+
+    test("a SaaS DSN that is not cached: the short ID takes the project slug", async () => {
+      await ctx.setAuthToken(TEST_TOKEN);
+
+      const result = await runWithDsn(
+        `https://${publicKey}@o100001.ingest.sentry.io/300001`,
+      );
+
+      expect(result.exitCode).toBe(0);
+      expect(JSON.parse(result.stdout)).toMatchObject({
+        shortId: TEST_ISSUE_SHORT_ID,
+      });
+    });
+  });
+
+  test("searches for quoted text with spaces", async () => {
+    await ctx.setAuthToken(TEST_TOKEN);
+
+    const result = await ctx.run(
+      ["issue", "view", "Cannot read property", "--json"],
+      { env: { SENTRY_ORG: TEST_ORG } },
+    );
+
+    expect(result.exitCode).toBe(0);
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      shortId: TEST_ISSUE_SHORT_ID,
+    });
+  });
+
+  test("still takes several IDs", async () => {
+    await ctx.setAuthToken(TEST_TOKEN);
+
+    const result = await ctx.run([
+      "issue",
+      "view",
+      TEST_ISSUE_SHORT_ID,
+      `${TEST_ORG}/${TEST_FEEDBACK_SHORT_ID}`,
+      "--json",
+    ]);
+
+    expect(result.exitCode).toBe(0);
+    expect(
+      JSON.parse(result.stdout).map(
+        (issue: { shortId: string }) => issue.shortId,
+      ),
+    ).toEqual([TEST_ISSUE_SHORT_ID, TEST_FEEDBACK_SHORT_ID]);
   });
 });

@@ -91,7 +91,11 @@ prove that the environment copy works before the repository copy is deleted.
 
 ### eval.yml
 
-Runs evaluation tests against the MCP server.
+Runs evaluation tests against the MCP server. `scripts/sentry-evals.mjs` then
+uploads the results to [Sentry Evals](https://evals.sentry.dev) as one run of
+the `sentry-mcp` dataset, tagged with the PR or commit. It needs the
+`SENTRY_EVALS_API_KEY` secret; without it, as on fork PRs, the upload is
+skipped.
 
 ### pr-risk-jev.yml
 
@@ -156,7 +160,7 @@ token pushes the branch and opens the PR, so `test.yml` runs on it.
   branch by hand are lost.
 - The PR is never merged automatically.
 
-### release.yml and merge-jobs.yml
+### release.yml and build.yml
 
 `release.yml` prepares a release of one package with Craft. Its `product`
 choice is a directory under `packages/`, such as `cli`, `http`, or `logger`.
@@ -164,14 +168,27 @@ GitHub cannot fill a choice from `.craft.yml`, so
 `scripts/workflow-policy.test.mjs` fails when the options and the `packages/`
 workspaces in `.craft.yml` differ.
 
-`merge-jobs.yml` runs on `main` and on every release branch. It lists the
-Craft workspaces that use the default artifact provider with
-`scripts/npm-library-workspaces.mjs`, packs each one in a parallel matrix job,
-and merges the tarballs into the artifact named after the commit, where Craft
-reads them. `test.yml` runs the tests on the same commits. The CLI sets its own
-artifact provider: it ships platform binaries, a Homebrew formula, the docs
-site, and `@sentry/mcp-server` along with its npm package, all built by
-`cli-build.yml`.
+`build.yml` builds the packages Craft releases, on `main` and on every release
+branch. Its `changes` job runs `getsentry/craft/affected-workspaces`, which
+picks the Craft workspaces whose changelog would list the commit and every
+workspace that depends on a package it changes. A push compares against the
+branch's previous head, and a new release branch against `main`. A file
+outside every package, such as under `docs/` or `.github/`, a manual run, or a
+force push builds everything. `scripts/build-scope.mjs` then splits the picked
+workspaces into the CLI and npm libraries.
+
+The CLI ships platform binaries, a Homebrew formula, the docs site, and
+`@sentry/mcp-server` along with its npm package, and sets its own artifact
+provider, with named artifacts from this workflow. Its jobs run when
+`packages/cli` or one of its changelog's `includePaths` is picked. Every other
+Craft workspace is an npm library: `build-libraries` builds and packs the
+picked ones with `scripts/pack-npm-libraries.mjs` and uploads them as the
+artifact named after the commit, where Craft's default artifact provider reads
+them. On release branches, both npm jobs sign every tarball with
+`getsentry/craft/attest-npm`, so its npm provenance points at this
+repository's build rather than getsentry/publish, and upload each
+`<tarball>.sigstore` next to its tarball. `test.yml` runs the tests on the
+same commits.
 
 To publish another package from `packages/`, add its directory name to the
 `packages/{...}` workspace key in `.craft.yml` and to `release.yml`'s
@@ -207,6 +224,10 @@ other fields are:
 - `enabled`: `false` removes the package from the matrix.
 - `roles`: names that `node scripts/ci-projects.mjs --roles NAME` resolves to
   the package name and path, so a specialized workflow need not hard-code them.
+
+The `npmRuntime` job also packs and installs the package's one workspace
+optional dependency, such as the CLI's `@sentry/cli-sqlite-wasm`, so a version
+the registry doesn't have yet still installs.
 
 For example, `@sentry/logger` checks its packed tarball from a clean consumer
 project:

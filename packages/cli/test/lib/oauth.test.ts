@@ -17,6 +17,7 @@ import {
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { SENTRY_SCOPES } from "../../src/lib/api-scope.js";
 import { ValidationError } from "../../src/lib/errors.js";
+import { logger } from "../../src/lib/logger.js";
 import {
   OAUTH_SCOPES,
   exchangeSetupCode,
@@ -31,6 +32,7 @@ const knownScopeArb = constantFrom(...SENTRY_SCOPES);
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe("performDeviceFlow polling", () => {
@@ -119,6 +121,82 @@ describe("performDeviceFlow polling", () => {
   });
 });
 
+describe("device code request scopes", () => {
+  const deviceCode = {
+    device_code: "test-code",
+    user_code: "ABCD",
+    verification_uri: "https://sentry.example/oauth/device/",
+    interval: 1,
+    expires_in: 30,
+  };
+
+  function unknownScope(scope: string): Response {
+    return Response.json(
+      { error: "invalid_scope", error_description: `Unknown scope: ${scope}` },
+      { status: 400 },
+    );
+  }
+
+  function requestedScopes(fetchMock: ReturnType<typeof vi.fn>): string[][] {
+    return fetchMock.mock.calls.map(([, init]) =>
+      (new URLSearchParams(String(init.body)).get("scope") ?? "").split(" "),
+    );
+  }
+
+  test("drops optional scopes a server doesn't know from the default login", async () => {
+    // Fake timers keep the poll that follows from reaching the network.
+    vi.useFakeTimers();
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(unknownScope("saved_query:read"))
+      .mockResolvedValueOnce(unknownScope("saved_query:write"))
+      .mockResolvedValueOnce(Response.json(deviceCode))
+      .mockReturnValue(new Promise(() => undefined));
+    vi.stubGlobal("fetch", fetchMock);
+    const onUserCode = vi.fn();
+
+    void performDeviceFlow({ onUserCode }, 30_000);
+    await vi.waitFor(() => expect(onUserCode).toHaveBeenCalledOnce());
+    const [first, second, third] = requestedScopes(fetchMock);
+    const baseline = [...OAUTH_SCOPES, "org:tokens", "org:ci"];
+    expect(first).toEqual([
+      ...baseline,
+      "saved_query:read",
+      "saved_query:write",
+    ]);
+    expect(second).toEqual([...baseline, "saved_query:write"]);
+    expect(third).toEqual(baseline);
+  });
+
+  test.each([
+    ["an elevation that needs it", [...OAUTH_SCOPES, "org:tokens"].join(" ")],
+    // `token create` and the wizard need exactly the default set.
+    [
+      "an elevation that needs every default scope",
+      [...OAUTH_SCOPES, "org:tokens", "org:ci"].join(" "),
+    ],
+    ["an explicit scope list", "org:read org:tokens"],
+  ])("keeps an unknown token scope in %s", async (_case, scope) => {
+    const fetchMock = vi.fn().mockResolvedValue(unknownScope("org:tokens"));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      performDeviceFlow({ onUserCode: vi.fn() }, 30_000, scope),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  test("does not drop default scopes a server rejects", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(unknownScope("alerts:write"));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      performDeviceFlow({ onUserCode: vi.fn() }, 30_000),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+});
+
 describe("resolveOAuthScopeString", () => {
   test("default scopes include Team Admin for project creation", () => {
     expect(OAUTH_SCOPES).toContain("team:admin");
@@ -129,9 +207,16 @@ describe("resolveOAuthScopeString", () => {
     expect(OAUTH_SCOPES).not.toContain("org:admin");
   });
 
-  test("default (no selection) returns the full OAUTH_SCOPES set", () => {
-    expect(resolveOAuthScopeString()).toBe(OAUTH_SCOPES.join(" "));
-    expect(resolveOAuthScopeString({})).toBe(OAUTH_SCOPES.join(" "));
+  test("default (no selection) asks for OAUTH_SCOPES and optional scopes", () => {
+    const defaults = [
+      ...OAUTH_SCOPES,
+      "org:tokens",
+      "org:ci",
+      "saved_query:read",
+      "saved_query:write",
+    ].join(" ");
+    expect(resolveOAuthScopeString()).toBe(defaults);
+    expect(resolveOAuthScopeString({})).toBe(defaults);
   });
 
   test("readOnly returns only :read scopes from OAUTH_SCOPES", () => {
@@ -178,15 +263,15 @@ describe("resolveOAuthScopeString", () => {
     );
   });
 
-  test("throws ValidationError with field 'scope' for unknown scope", () => {
-    try {
-      resolveOAuthScopeString({ scopes: ["not:a:scope"] });
-      expect.unreachable("should have thrown");
-    } catch (error) {
-      expect(error).toBeInstanceOf(ValidationError);
-      expect((error as ValidationError).field).toBe("scope");
-      expect((error as ValidationError).message).toContain("not:a:scope");
-    }
+  test("requests an unknown scope, with one warning", () => {
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => undefined);
+    expect(
+      resolveOAuthScopeString({
+        scopes: ["org:read", "Brand:New", "brand:new"],
+      }),
+    ).toBe("org:read brand:new");
+    expect(warn).toHaveBeenCalledOnce();
+    expect(warn.mock.calls[0]?.[0]).toContain('"brand:new"');
   });
 
   test("throws ValidationError when scopes resolve to empty", () => {

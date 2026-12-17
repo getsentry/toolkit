@@ -97,7 +97,10 @@ function lookback(columnText: string, j: number, str: string): boolean {
  * Split an aggregate's argument list on top-level commas. Commas inside
  * quoted strings, `tags[...]`, and backtick search filters stay put.
  */
-function parseArguments(columnText: string): string[] {
+function parseArguments(
+  columnText: string,
+  singleCall: boolean,
+): string[] | null {
   const args: string[] = [];
 
   let quoted = false;
@@ -110,6 +113,15 @@ function parseArguments(columnText: string): string[] {
 
   while (j < columnText.length) {
     const char = columnText[j];
+    if (
+      singleCall &&
+      !quoted &&
+      !inTag &&
+      !inFilter &&
+      (char === "(" || char === ")")
+    ) {
+      return null;
+    }
     if (!inFilter && !inTag && i === j && char === '"') {
       quoted = true;
     } else if (
@@ -142,6 +154,9 @@ function parseArguments(columnText: string): string[] {
     j += 1;
   }
 
+  if (singleCall && (quoted || inTag || inFilter)) {
+    return null;
+  }
   if (i !== j) {
     args.push(columnText.substring(i).trim());
   }
@@ -149,22 +164,34 @@ function parseArguments(columnText: string): string[] {
   return args;
 }
 
-/**
- * Parse an aggregate field into its name and arguments, or `null` when the
- * field is not a function call.
- */
-export function parseFunction(field: string): ParsedFunction | null {
+function parseFunctionExpression(
+  field: string,
+  singleCall: boolean,
+): ParsedFunction | null {
   const call = matchFunctionCall(field);
   if (!call) {
     return null;
   }
   const { name } = call;
-  const args = parseArguments(call.args);
+  const args = parseArguments(call.args, singleCall);
+  if (!args) {
+    return null;
+  }
   const firstArgument = args[0] ?? "";
   if (isSearchFilterArgument(firstArgument) && name.endsWith(IF_SUFFIX)) {
     return { name, arguments: args, filter: firstArgument.slice(1, -1) };
   }
   return { name, arguments: args };
+}
+
+/** Parse an aggregate field using Sentry's Discover field conventions. */
+export function parseFunction(field: string): ParsedFunction | null {
+  return parseFunctionExpression(field, false);
+}
+
+/** Parse one aggregate call, allowing parentheses inside delimited arguments. */
+export function parseSingleFunction(field: string): ParsedFunction | null {
+  return parseFunctionExpression(field, true);
 }
 
 /** Whether a field is an aggregate function such as `count()`. */

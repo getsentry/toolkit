@@ -12,8 +12,10 @@ import { readFile } from "node:fs/promises";
 import type { Breadcrumb, Event, StackFrame } from "@sentry/core";
 import { uuid4 } from "@sentry/core";
 import { ValidationError } from "../errors.js";
+import { mapBounded } from "../fan-out.js";
 import { logger } from "../logger.js";
 import { omitUndefined } from "../omit-undefined.js";
+import { CONCURRENCY_LIMIT } from "../scan/constants.js";
 
 const log = logger.withTag("bash-hook.traceback");
 
@@ -120,30 +122,38 @@ export function parseTracebackContent(content: string): TracebackData {
  * Enrich stack frames with source context from the original files.
  *
  * Reads each frame's source file and attaches ±5 lines of context around
- * the error line. File contents are cached to avoid redundant reads.
+ * the error line. Each distinct file is read once.
  */
 async function enrichFramesWithSourceContext(
   frames: StackFrame[],
 ): Promise<void> {
-  const sourceCache = new Map<string, string[] | null>();
+  const filenames = new Set(
+    frames.flatMap((frame) =>
+      frame.filename && frame.lineno ? [frame.filename] : [],
+    ),
+  );
+  const sources = new Map(
+    await mapBounded(
+      filenames,
+      async (filename) => {
+        try {
+          const content = await readFile(filename, "utf-8");
+          return [filename, content.split("\n")] as const;
+        } catch (err) {
+          log.debug(`Could not read source file ${filename}`, err);
+          return [filename, null] as const;
+        }
+      },
+      CONCURRENCY_LIMIT,
+    ),
+  );
 
   for (const frame of frames) {
     if (!(frame.filename && frame.lineno)) {
       continue;
     }
 
-    let lines = sourceCache.get(frame.filename);
-    if (lines === undefined) {
-      try {
-        const content = await readFile(frame.filename, "utf-8");
-        lines = content.split("\n");
-      } catch (err) {
-        log.debug(`Could not read source file ${frame.filename}`, err);
-        lines = null;
-      }
-      sourceCache.set(frame.filename, lines);
-    }
-
+    const lines = sources.get(frame.filename);
     if (!lines) {
       continue;
     }

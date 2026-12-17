@@ -168,6 +168,20 @@ function ensureCacheDir() {
   }
 }
 
+/** Whether `outputPath` holds a custom namespace, not one from OpenTelemetry. */
+function isCustomNamespace(outputPath: string): boolean {
+  if (!existsSync(outputPath)) {
+    return false;
+  }
+  const existingJson: unknown = JSON.parse(readFileSync(outputPath, "utf8"));
+  return (
+    typeof existingJson === "object" &&
+    existingJson !== null &&
+    "custom" in existingJson &&
+    existingJson.custom === true
+  );
+}
+
 async function fetchYamlContent(namespace: string): Promise<string | null> {
   ensureCacheDir();
 
@@ -319,31 +333,30 @@ async function generateNamespaceFiles() {
     custom?: boolean;
   }> = [];
 
-  for (const namespace of KNOWN_NAMESPACES) {
+  const namespaces = KNOWN_NAMESPACES.map((namespace) => {
     const outputPath = resolve(
       DATA_DIR,
       `${namespace.replace(/-/g, "_")}.json`,
     );
+    return { namespace, outputPath, custom: isCustomNamespace(outputPath) };
+  });
+  const fetched = await Promise.all(
+    namespaces.map(async (entry) => ({
+      ...entry,
+      yamlContent: entry.custom
+        ? null
+        : await fetchYamlContent(entry.namespace),
+    })),
+  );
 
-    // Check if file exists and has custom content (not from OpenTelemetry)
-    if (existsSync(outputPath)) {
-      const existingContent = readFileSync(outputPath, "utf8");
-      const existingJson: unknown = JSON.parse(existingContent);
-
-      // Skip if this appears to be a custom namespace (not from OpenTelemetry)
-      if (
-        typeof existingJson === "object" &&
-        existingJson !== null &&
-        "custom" in existingJson &&
-        existingJson.custom === true
-      ) {
-        console.log(`⏭️  Skipping custom namespace: ${namespace}`);
-        skipped++;
-        continue;
-      }
+  for (const { namespace, outputPath, custom, yamlContent } of fetched) {
+    // Skip a custom namespace (not from OpenTelemetry)
+    if (custom) {
+      console.log(`⏭️  Skipping custom namespace: ${namespace}`);
+      skipped++;
+      continue;
     }
 
-    const yamlContent = await fetchYamlContent(namespace);
     if (!yamlContent) {
       console.log(`⏭️  Skipping ${namespace} (no registry.yaml found)`);
       skipped++;

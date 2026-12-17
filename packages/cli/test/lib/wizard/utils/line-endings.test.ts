@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fixLineEndings } from "../../../../src/lib/wizard/utils/line-endings.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
-import * as git from "../../../../src/lib/wizard/utils/git.js";
+import * as git from "../../../../src/lib/git.js";
 
 describe("fixLineEndings", () => {
   let tmpDir: string;

@@ -133,6 +133,10 @@ const PLATFORM_ALIASES: ReadonlyMap<string, string> = new Map([
   ["csharp", "dotnet"],
   ["javascript-cloudflare", "node-cloudflare-workers"],
   ["javascript-cloudflare-workers", "node-cloudflare-workers"],
+  ["cloudflare", "node-cloudflare-workers"],
+  ["javascript-bun", "bun"],
+  ["javascript-capacitor", "capacitor"],
+  ["javascript-deno", "deno"],
 ]);
 
 export const ParamPlatform = z

@@ -242,6 +242,7 @@ async function filterToProject(
     ...requested,
     ...url.searchParams.getAll("projectSlug"),
   ]) {
+    // oxlint-disable-next-line no-await-in-loop -- stops at the first project outside the scope, before more lookups are sent
     if (!(await anyScopeProject(context, [project]))) {
       throw outsideScope(subject, scope);
     }
@@ -299,12 +300,14 @@ async function lookUpFirst(
     return;
   }
   for (const attempt of widerQuery ? [query, widerQuery] : [query]) {
+    // oxlint-disable-next-line no-await-in-loop -- sends the wider query only when the first one does not list the item
     const response = await context.send(
       `${context.api}${path}${attempt ? `?${attempt}` : ""}`,
     );
     if (!response.ok) {
       return response;
     }
+    // oxlint-disable-next-line no-await-in-loop -- sends the wider query only when the first one does not list the item
     if (listed !== undefined && lists(await readJson(response), listed)) {
       foundInScope.add(key);
     }
@@ -373,6 +376,7 @@ async function applyRule(
         throw outsideScope(subject, scope);
       }
       for (const target of targets) {
+        // oxlint-disable-next-line no-await-in-loop -- returns the first failed lookup, before more lookups are sent
         const failed = await lookUpFirst(context, target);
         if (failed) {
           return { input, response: failed, verify: NOTHING_TO_VERIFY };

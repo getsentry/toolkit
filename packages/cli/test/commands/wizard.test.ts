@@ -55,10 +55,17 @@ import {
   INTEGRATION_IDS,
   runWizard,
 } from "../../src/lib/wizard/run.js";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { WIZARD_QUESTIONS } from "../../src/generated/wizard-questions.js";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { Readable } from "node:stream";
 import {
-  answerOrAsk,
-  WIZARD_ANSWER_FLAG_NAMES,
+  givenAnswer,
+  WIZARD_ANSWER_FLAGS,
+  WIZARD_YES_NO_IDS,
   type WizardAnswerFlag,
+  type WizardQuestionId,
 } from "../../src/lib/wizard/utils/answers.js";
 import type { WizardOptions } from "../../src/lib/wizard/utils/types.js";
 import type { Writer } from "../../src/types/index.js";
@@ -132,7 +139,8 @@ describe("sentry wizard flags", () => {
       "force",
       "app-target",
       "hosted-test-target",
-      ...WIZARD_ANSWER_FLAG_NAMES,
+      "answers",
+      ...WIZARD_YES_NO_IDS,
     ]);
     for (const name of ownFlags) {
       expect(flags[name]?.hidden).toBeUndefined();
@@ -184,7 +192,7 @@ describe("parseWizardArguments", () => {
   test("a bare slug alone is read as an integration, so it must be one", () => {
     expect(() => parseWizardArguments(["my-project"])).toThrow(
       new ValidationError(
-        "Unknown integration 'my-project'. Pick one of: reactNative, flutter, ios, appleSnapshots, angular, android, nextjs, nuxt, remix, reactRouter, sveltekit, cloudflare, sourcemaps.\n" +
+        "Unknown integration 'my-project'. Pick one of: react-native, flutter, ios, apple-snapshots, angular, android, nextjs, nuxt, remix, react-router, sveltekit, cloudflare, sourcemaps.\n" +
           "  To name an org or project instead, write it as <org>/<project>, <org>/ or /<project>.\n" +
           "  Usage: sentry wizard [<org>/<project>] [<integration>]",
         "integration",
@@ -211,9 +219,38 @@ describe("parseWizardArguments", () => {
     );
   });
 
-  test("integration ids are matched exactly", () => {
-    expect(() => parseWizardArguments(["NextJS"])).toThrow(
-      "Unknown integration 'NextJS'.",
+  test.each([
+    "react-native",
+    "reactNative",
+    "ReactNative",
+    "react_native",
+    "REACT-NATIVE",
+    "reactnative",
+  ])("%s is the react-native integration", (spelling) => {
+    expect(parseWizardArguments([spelling])).toEqual({
+      target: { type: "auto-detect" },
+      integration: "react-native",
+    });
+    expect(parseWizardArguments(["my-org/my-project", spelling])).toEqual({
+      target: { type: "explicit", org: "my-org", project: "my-project" },
+      integration: "react-native",
+    });
+  });
+
+  test("any spelling of an integration is never a target", () => {
+    expect(() => parseWizardArguments(["NextJS", "remix"])).toThrow(
+      "'NextJS' is an integration, and the wizard sets up one at a time.",
+    );
+  });
+
+  test("integrations match only case and -, _ or . differences", () => {
+    for (const spelling of ["NextJS", "next.js", "Next.js", "next-js"]) {
+      expect(parseWizardArguments([spelling])).toMatchObject({
+        integration: "nextjs",
+      });
+    }
+    expect(() => parseWizardArguments(["next js"])).toThrow(
+      "Unknown integration 'next js'.",
     );
     expect(() => parseWizardArguments(["nextjs,remix"])).toThrow(
       "Unknown integration 'nextjs,remix'.",
@@ -254,7 +291,7 @@ describe("sentry wizard", () => {
 
     await runWizardCommand(
       { "app-target": "App", "hosted-test-target": "AppTests" },
-      "appleSnapshots",
+      "apple-snapshots",
     );
 
     expect(runAppleSnapshotsWizard).toHaveBeenCalledWith(
@@ -274,21 +311,39 @@ describe("sentry wizard", () => {
     });
   });
 
+  const SHARED = Object.keys(WIZARD_ANSWER_FLAGS) as WizardAnswerFlag[];
+
   /**
-   * Run `sentry wizard` from its command line and return the answer each
-   * flag gave `flow` (the Next.js flow by default): `true`/`false`, or
-   * `"asked"` when unset.
+   * Run `sentry wizard` from its command line and return the answer `flow`
+   * (the Next.js flow by default) got for each of `ids`, or `"asked"` when
+   * nothing answered it.
+   *
+   * @param stdin - What the command reads as standard input
    */
   async function answersSeenByFlow(
     argv: string[],
     flow = runNextjsWizard,
-  ): Promise<Record<WizardAnswerFlag, boolean | "asked">> {
-    const seen: Partial<Record<WizardAnswerFlag, boolean | "asked">> = {};
+    ids: readonly WizardQuestionId[] = SHARED,
+    stdin: NodeJS.ReadableStream = process.stdin,
+  ): Promise<Partial<Record<WizardQuestionId, unknown>>> {
+    const seen: Partial<Record<WizardQuestionId, unknown>> = {};
     flow.mockImplementation(async () => {
-      for (const flag of WIZARD_ANSWER_FLAG_NAMES) {
-        const ask = vi.fn(async () => true);
-        const answer = await answerOrAsk(flag, ask);
-        seen[flag] = ask.mock.calls.length > 0 ? "asked" : answer;
+      for (const id of ids) {
+        const { answer, ...question } = WIZARD_QUESTIONS[id] as {
+          answer: string;
+          values?: readonly unknown[];
+        };
+        const prompt =
+          answer === "boolean"
+            ? "confirm"
+            : answer === "text"
+              ? "text"
+              : answer === "choices"
+                ? "multiselect"
+                : "select";
+        const options = (question.values ?? []).map((value) => ({ value }));
+        const given = givenAnswer(prompt, { id, message: id, options });
+        seen[id] = given ? given.value : "asked";
       }
     });
     const context = {
@@ -296,7 +351,7 @@ describe("sentry wizard", () => {
       env: process.env,
       stdout: { write: vi.fn<Writer["write"]>(() => true) },
       stderr: { write: vi.fn<Writer["write"]>(() => true) },
-      stdin: process.stdin,
+      stdin,
       cwd: "/tmp",
       homeDir: "/tmp",
       configDir: "/tmp",
@@ -306,7 +361,7 @@ describe("sentry wizard", () => {
       scanner: { caseStyle: "allow-kebab-for-camel" },
     });
     await run(app, argv, context);
-    return seen as Record<WizardAnswerFlag, boolean | "asked">;
+    return seen;
   }
 
   test("--<flag> answers yes, --no-<flag> answers no, and an unset flag asks", async () => {
@@ -314,7 +369,7 @@ describe("sentry wizard", () => {
       "nextjs",
       "--replay",
       "--no-logs",
-      "--no-example-page",
+      "--no-example",
     ]);
 
     expect(seen).toEqual({
@@ -322,9 +377,18 @@ describe("sentry wizard", () => {
       replay: true,
       logs: false,
       profiling: "asked",
+      feedback: "asked",
       "instrumentation-api": "asked",
-      "example-page": false,
-      "example-component": "asked",
+      example: false,
+      "pod-install": "asked",
+      "update-packages": "asked",
+      "run-formatters": "asked",
+      mcp: "asked",
+      "continue-unsupported": "asked",
+      "modify-config": "asked",
+      "install-package": "asked",
+      "build-command-confirmed": "asked",
+      force: "asked",
     });
   });
 
@@ -353,6 +417,106 @@ describe("sentry wizard", () => {
     expect(Object.values(seen).every((answer) => answer === "asked")).toBe(
       true,
     );
+  });
+
+  describe("--answers", () => {
+    let dir: string;
+    beforeEach(() => {
+      dir = mkdtempSync(path.join(tmpdir(), "wizard-answers-"));
+    });
+    afterEach(() => {
+      rmSync(dir, { recursive: true, force: true });
+    });
+
+    /** Write `answers` as JSON to a file and return its path. */
+    function answersFile(answers: unknown): string {
+      const file = path.join(dir, "answers.json");
+      writeFileSync(
+        file,
+        typeof answers === "string" ? answers : JSON.stringify(answers),
+      );
+      return file;
+    }
+
+    const IDS = ["tracing", "replay", "build-tool", "project-name"] as const;
+
+    test("answers questions of every kind from a file, and a flag wins over it", async () => {
+      const file = answersFile({
+        tracing: true,
+        replay: true,
+        "build-tool": "vite",
+        "project-name": "my-app",
+      });
+
+      const seen = await answersSeenByFlow(
+        ["nextjs", "--answers", file, "--no-replay"],
+        runNextjsWizard,
+        IDS,
+      );
+
+      expect(seen).toEqual({
+        tracing: true,
+        replay: false,
+        "build-tool": "vite",
+        "project-name": "my-app",
+      });
+    });
+
+    test("--answers - reads the answers from standard input", async () => {
+      const seen = await answersSeenByFlow(
+        ["nextjs", "--answers", "-"],
+        runNextjsWizard,
+        IDS,
+        Readable.from([
+          JSON.stringify({ tracing: false, "build-tool": "tsc" }),
+        ]),
+      );
+
+      expect(seen).toEqual({
+        tracing: false,
+        replay: "asked",
+        "build-tool": "tsc",
+        "project-name": "asked",
+      });
+    });
+
+    test.each([
+      ["not JSON", "{", "is not valid JSON"],
+      ["not an object", "[]", "must hold a JSON object keyed by question id"],
+      [
+        "an unknown id",
+        { "no-such-question": true },
+        '"no-such-question", which no wizard asks',
+      ],
+      [
+        "a yes/no answer that isn't true or false",
+        { tracing: "yes" },
+        'The answer to "tracing" must be true or false.',
+      ],
+      [
+        "an option no prompt offers",
+        { "build-tool": "parcel" },
+        'The answer to "build-tool" must be one of: "angular"',
+      ],
+      [
+        "text that isn't a string",
+        { "project-name": 1 },
+        'The answer to "project-name" must be text.',
+      ],
+    ])("rejects %s before a flow starts", async (_, answers, message) => {
+      const file = answersFile(answers);
+
+      await expect(
+        runWizardCommand({ answers: file }, "nextjs"),
+      ).rejects.toThrow(message);
+      expect(runNextjsWizard).not.toHaveBeenCalled();
+    });
+
+    test("rejects a file it can't read", async () => {
+      await expect(
+        runWizardCommand({ answers: path.join(dir, "missing.json") }, "nextjs"),
+      ).rejects.toThrow("Could not read the --answers file");
+    });
   });
 
   test.each([
@@ -384,7 +548,7 @@ describe("sentry wizard", () => {
 
   test.each([
     ["remix", runRemixWizard],
-    ["reactRouter", runReactRouterWizard],
+    ["react-router", runReactRouterWizard],
     ["sveltekit", runSvelteKitWizard],
   ])("runs the %s wizard", async (integration, runner) => {
     await runWizardCommand({}, "acme/my-project", integration);

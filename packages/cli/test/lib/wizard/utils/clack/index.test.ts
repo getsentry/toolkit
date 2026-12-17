@@ -14,8 +14,8 @@ import {
   answerFlagBrief,
   answerFlagQuestion,
   setWizardAnswers,
-  WIZARD_ANSWER_FLAG_NAMES,
   WIZARD_ANSWER_FLAGS,
+  type WizardAnswerFlag,
 } from "../../../../../src/lib/wizard/utils/answers.js";
 import { WizardExitError } from "../../../../../src/lib/errors.js";
 
@@ -28,7 +28,7 @@ import type { PackageManager } from "../../../../../src/lib/wizard/utils/package
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as PackageManagerUtils from "../../../../../src/lib/wizard/utils/package-manager.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
-import * as GitUtils from "../../../../../src/lib/wizard/utils/git.js";
+import * as GitUtils from "../../../../../src/lib/git.js";
 
 import {
   NPM,
@@ -85,8 +85,9 @@ vi.mock("@clack/prompts", () => ({
 }));
 const clackMock = clack as Mocked<typeof clack>;
 
-vi.mock("../../../../../src/lib/wizard/utils/git.js", () => ({
-  isInGitRepo: vi.fn(),
+vi.mock("../../../../../src/lib/git.js", async () => ({
+  ...(await vi.importActual("../../../../../src/lib/git.js")),
+  isInsideGitWorkTree: vi.fn(),
   getUncommittedOrUntrackedFilePaths: vi.fn(),
 }));
 
@@ -615,7 +616,7 @@ describe("confirmContinueIfNoOrDirtyGitRepo", () => {
 
   describe("non-interactive mode", () => {
     it("aborts without prompting when the project is not a git repository", async () => {
-      (GitUtils.isInGitRepo as Mock).mockReturnValue(false);
+      (GitUtils.isInsideGitWorkTree as Mock).mockReturnValue(false);
 
       await expect(
         confirmContinueIfNoOrDirtyGitRepo({
@@ -635,7 +636,7 @@ describe("confirmContinueIfNoOrDirtyGitRepo", () => {
     });
 
     it("aborts without prompting when the repository has uncommitted or untracked files", async () => {
-      (GitUtils.isInGitRepo as Mock).mockReturnValue(true);
+      (GitUtils.isInsideGitWorkTree as Mock).mockReturnValue(true);
       (GitUtils.getUncommittedOrUntrackedFilePaths as Mock).mockReturnValue([
         "src/index.ts",
       ]);
@@ -666,7 +667,7 @@ describe("confirmContinueIfNoOrDirtyGitRepo", () => {
 
   describe("interactive mode (default)", () => {
     it("prompts to continue when the project is not a git repository", async () => {
-      (GitUtils.isInGitRepo as Mock).mockReturnValue(false);
+      (GitUtils.isInsideGitWorkTree as Mock).mockReturnValue(false);
       mockUserResponse(clack.confirm as Mock, true);
 
       await confirmContinueIfNoOrDirtyGitRepo({
@@ -685,7 +686,7 @@ describe("confirmContinueIfNoOrDirtyGitRepo", () => {
     });
 
     it("prompts to continue when the repository has uncommitted or untracked files", async () => {
-      (GitUtils.isInGitRepo as Mock).mockReturnValue(true);
+      (GitUtils.isInsideGitWorkTree as Mock).mockReturnValue(true);
       (GitUtils.getUncommittedOrUntrackedFilePaths as Mock).mockReturnValue([
         "src/index.ts",
       ]);
@@ -714,7 +715,7 @@ describe("confirmContinueIfNoOrDirtyGitRepo", () => {
     });
 
     it("does not prompt or abort for a clean git repository", async () => {
-      (GitUtils.isInGitRepo as Mock).mockReturnValue(true);
+      (GitUtils.isInsideGitWorkTree as Mock).mockReturnValue(true);
       (GitUtils.getUncommittedOrUntrackedFilePaths as Mock).mockReturnValue([]);
 
       await confirmContinueIfNoOrDirtyGitRepo({
@@ -770,20 +771,50 @@ describe("questions a flag answers", () => {
   });
 
   it.each([true, false])(
-    "--example-page and --example-component answer the example questions (%s)",
+    "--example answers both example questions (%s)",
     async (answer) => {
-      setWizardAnswers({
-        "example-page": answer,
-        "example-component": !answer,
-      });
+      setWizardAnswers({ example: answer });
 
       expect(await askShouldCreateExamplePage()).toBe(answer);
-      expect(await askShouldCreateExampleComponent()).toBe(!answer);
+      expect(await askShouldCreateExampleComponent()).toBe(answer);
       expect(clackMock.select).not.toHaveBeenCalled();
     },
   );
 
-  it.each(WIZARD_ANSWER_FLAG_NAMES)(
+  it.each([true, false])(
+    "--update-packages answers the update question of an installed package (%s)",
+    async (answer) => {
+      setWizardAnswers({ "update-packages": answer });
+      const spawn = vi.spyOn(ChildProcess, "spawn");
+
+      await installPackage({
+        alreadyInstalled: true,
+        packageName: "@sentry/react-native",
+        packageManager: NPM,
+      });
+
+      expect(clackMock.confirm).not.toHaveBeenCalled();
+      expect(spawn.mock.calls.map(([, args]) => args)).toEqual(
+        answer ? [["install", "@sentry/react-native"]] : [],
+      );
+    },
+  );
+
+  it("an installed package's update question is asked without --update-packages", async () => {
+    mockUserResponse(clack.confirm as Mock, false);
+    const spawn = vi.spyOn(ChildProcess, "spawn");
+
+    await installPackage({
+      alreadyInstalled: true,
+      packageName: "@sentry/react-native",
+      packageManager: NPM,
+    });
+
+    expect(clackMock.confirm).toHaveBeenCalledTimes(1);
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it.each(Object.keys(WIZARD_ANSWER_FLAGS) as WizardAnswerFlag[])(
     "--%s's help and prompt show the same question",
     (flag) => {
       const { label, question } = WIZARD_ANSWER_FLAGS[flag];

@@ -10,6 +10,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runFlutterWizard } from "../../../../src/lib/wizard/flutter/flutter-wizard.js";
 import { reportCliError } from "../../../../src/lib/error-reporting.js";
+import { execute } from "../../../../src/lib/wizard/utils/bash.js";
 import { WizardExitError } from "../../../../src/lib/errors.js";
 import {
   featureSelectionPrompt,
@@ -20,6 +21,10 @@ import type { WizardOptions } from "../../../../src/lib/wizard/utils/types.js";
 
 vi.mock("../../../../src/lib/error-reporting.js", () => ({
   reportCliError: vi.fn(),
+}));
+// No Flutter SDK by default; tests that need one set `flutter --version`.
+vi.mock("../../../../src/lib/wizard/utils/bash.js", () => ({
+  execute: vi.fn().mockRejectedValue(new Error("flutter: not found")),
 }));
 vi.mock("../../../../src/lib/wizard/utils/release-registry.js", () => ({
   fetchSdkVersion: vi.fn().mockResolvedValue("9.0.0"),
@@ -77,6 +82,7 @@ describe("runFlutterWizard", () => {
     rmSync(projectDir, { recursive: true });
     vi.mocked(reportCliError).mockClear();
     vi.mocked(showCopyPasteInstructions).mockClear();
+    vi.mocked(execute).mockClear();
     vi.restoreAllMocks();
   });
 
@@ -126,6 +132,30 @@ describe("runFlutterWizard", () => {
     },
   );
 
+  it("points the outro at a debug run and a build that writes the obfuscation map", async () => {
+    const outro = vi.spyOn(clack, "outro");
+    writeFileSync(path.join(projectDir, "pubspec.yaml"), PUBSPEC);
+    mkdirSync(path.join(projectDir, "lib"));
+    writeFileSync(
+      path.join(projectDir, "lib", "main.dart"),
+      "import 'package:flutter/material.dart';\n\nvoid main() {\n  runApp(const MyApp());\n}\n",
+    );
+
+    await runFlutterWizard(OPTIONS);
+
+    const message = outro.mock.calls[0]?.[0] ?? "";
+    expect(message).toContain(
+      "test error that will trigger when the app starts in debug mode",
+    );
+    expect(message).toContain(
+      "flutter build apk --obfuscate --split-debug-info=build/debug-info --extra-gen-snapshot-options=--save-obfuscation-map=build/app/obfuscation.map.json",
+    );
+    expect(message).toContain("dart run sentry_dart_plugin");
+    expect(
+      readFileSync(path.join(projectDir, "pubspec.yaml"), "utf8"),
+    ).toContain("dart_symbol_map_path: build/app/obfuscation.map.json");
+  });
+
   it("exits when the feature prompt is cancelled", async () => {
     writeFileSync(path.join(projectDir, "pubspec.yaml"), PUBSPEC);
     mkdirSync(path.join(projectDir, "lib"));
@@ -158,5 +188,35 @@ describe("runFlutterWizard", () => {
     expect(readFileSync(mainFile, "utf8")).toBe(main);
     expect(reportCliError).not.toHaveBeenCalled();
     expect(outro.mock.calls[0]?.[0]).not.toContain("test error");
+  });
+
+  it("adds sentry_flutter 9.x when the Flutter SDK is older than 3.44", async () => {
+    vi.mocked(execute).mockResolvedValueOnce(
+      JSON.stringify({ frameworkVersion: "3.41.9", dartSdkVersion: "3.11.5" }),
+    );
+    writeFileSync(path.join(projectDir, "pubspec.yaml"), PUBSPEC);
+
+    await runFlutterWizard(OPTIONS);
+
+    expect(readFileSync(path.join(projectDir, "pubspec.yaml"), "utf8")).toMatch(
+      /^ {2}sentry_flutter: \^9\.30\.2$/m,
+    );
+  });
+
+  it("doesn't check the Flutter SDK when pubspec.yaml has sentry_flutter", async () => {
+    writeFileSync(
+      path.join(projectDir, "pubspec.yaml"),
+      PUBSPEC.replace(
+        "    sdk: flutter\n",
+        "    sdk: flutter\n  sentry_flutter: ^8.0.0\n",
+      ),
+    );
+
+    await runFlutterWizard(OPTIONS);
+
+    expect(execute).not.toHaveBeenCalled();
+    expect(readFileSync(path.join(projectDir, "pubspec.yaml"), "utf8")).toMatch(
+      /^ {2}sentry_flutter: \^8\.0\.0$/m,
+    );
   });
 });

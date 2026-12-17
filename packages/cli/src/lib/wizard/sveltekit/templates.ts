@@ -88,7 +88,7 @@ ${
 }
 ${getDataCollectionBlock(reduceDataCollection)}
 
-  // uncomment the line below to enable Spotlight (https://spotlightjs.com)
+  // uncomment the line below to enable Spotlight (https://cli.sentry.dev/commands/local/)
   // spotlight: import.meta.env.DEV,
 });`
     : ``;
@@ -127,7 +127,7 @@ ${
       ? `${getDataCollectionSnippet("  ")}
 `
       : ""
-  }  // uncomment the line below to enable Spotlight (https://spotlightjs.com)
+  }  // uncomment the line below to enable Spotlight (https://cli.sentry.dev/commands/local/)
   // spotlight: import.meta.env.DEV,
 });`;
 }

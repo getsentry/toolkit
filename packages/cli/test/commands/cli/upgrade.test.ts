@@ -937,13 +937,15 @@ describe("sentry cli upgrade — curl full upgrade path (child_process.spawn spy
     rmSync(testDir, { recursive: true, force: true });
 
     // Clean up any temp binary files written to the redirected install path
-    for (const suffix of ["", ".download", ".old", ".lock"]) {
-      try {
-        await unlink(join(spawnBinDir, `${binName}${suffix}`));
-      } catch {
-        // Ignore
-      }
-    }
+    await Promise.all(
+      ["", ".download", ".old", ".lock"].map(async (suffix) => {
+        try {
+          await unlink(join(spawnBinDir, `${binName}${suffix}`));
+        } catch {
+          // Ignore
+        }
+      }),
+    );
     clearInstallInfo();
   });
 
@@ -1520,6 +1522,7 @@ describe("sentry cli upgrade — curl full upgrade path (child_process.spawn spy
           homeDir: testDir,
         });
 
+        // oxlint-disable-next-line no-await-in-loop -- each method swaps the shared fetch mock
         await run(
           app,
           ["cli", "upgrade", "--method", method, "1.2.3"],
@@ -1749,13 +1752,15 @@ describe("sentry cli upgrade — migrateToStandaloneForNightly (child_process.sp
     migrateSpawnSpy.mockRestore();
     rmSync(testDir, { recursive: true, force: true });
 
-    for (const suffix of ["", ".download", ".old", ".lock"]) {
-      try {
-        await unlink(join(migrateBinDir, `${migrateBinName}${suffix}`));
-      } catch {
-        // Ignore
-      }
-    }
+    await Promise.all(
+      ["", ".download", ".old", ".lock"].map(async (suffix) => {
+        try {
+          await unlink(join(migrateBinDir, `${migrateBinName}${suffix}`));
+        } catch {
+          // Ignore
+        }
+      }),
+    );
     clearInstallInfo();
   });
 

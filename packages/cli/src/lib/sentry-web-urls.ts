@@ -1,6 +1,7 @@
 /** Credential-aware web links without importing auth into the pure URL helpers. */
 import { getApiBaseUrl } from "./sentry-client.js";
 import {
+  buildAttributeDetailsUrl as buildAttributeDetailsUrlPure,
   buildBillingUrl as buildBillingUrlPure,
   buildDashboardsListUrl as buildDashboardsListUrlPure,
   buildDashboardUrl as buildDashboardUrlPure,
@@ -47,6 +48,24 @@ export function buildOrgUrl(orgSlug: string): string {
 
 export function buildProjectUrl(orgSlug: string, projectSlug: string): string {
   return render(() => buildProjectUrlPure(orgSlug, projectSlug));
+}
+
+export function buildAttributeDetailsUrl(
+  orgSlug: string,
+  projectSlug: string,
+  attributeType: string,
+  attributeName: string,
+  source: string,
+): string {
+  return render(() =>
+    buildAttributeDetailsUrlPure(
+      orgSlug,
+      projectSlug,
+      attributeType,
+      attributeName,
+      source,
+    ),
+  );
 }
 
 export function buildIssueUrl(orgSlug: string, issueId: string): string {

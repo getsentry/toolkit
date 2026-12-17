@@ -111,6 +111,7 @@ describe("getPlatformBinaryName", () => {
     ["sentry-linux-arm64", "linux", "arm64", glibcLdd],
     ["sentry-linux-x64", "linux", "x64", glibcLdd],
     ["sentry-linux-x64-musl", "linux", "x64", muslLdd],
+    ["sentry-linux-arm64-musl", "linux", "arm64", muslLdd],
     ["sentry-windows-arm64.exe", "win32", "arm64", glibcLdd],
     ["sentry-windows-x64.exe", "win32", "x64", glibcLdd],
   ])("names %s on %s %s", async (expected, os, cpu, ldd) => {

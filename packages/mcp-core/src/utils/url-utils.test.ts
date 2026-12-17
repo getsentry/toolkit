@@ -3,6 +3,7 @@ import {
   extractConversationIdFromSearchQuery,
   getAIConversationUrl,
   getEventsExplorerUrl,
+  getExploreSavedQueriesUrl,
   getInvestigationUrl,
   getIssuesSearchUrl,
   getIssueUrl,
@@ -12,6 +13,7 @@ import {
   getReleaseUrl,
   getReplaysSearchUrl,
   getReplayUrl,
+  getSeerAutoReloadUrl,
   getTraceMetricsExploreUrl,
   getTraceUrl,
   getUptimeMonitorUrl,
@@ -166,6 +168,14 @@ describe("url-utils", () => {
       );
       expect(result).toBe(
         "http://sentry.internal:9000/organizations/myorg/issues/PROJ-123",
+      );
+    });
+  });
+
+  describe("getSeerAutoReloadUrl", () => {
+    it("links the org's billing settings on a dedicated host", () => {
+      expect(getSeerAutoReloadUrl("acme.my.sentry.io", "myorg")).toBe(
+        "https://acme.my.sentry.io/settings/myorg/billing/overview/#open-seer-auto-reload-modal",
       );
     });
   });
@@ -626,5 +636,22 @@ describe("url-utils", () => {
         "https://my-org.sentry.io/monitors/12345/",
       );
     });
+  });
+});
+
+describe("getExploreSavedQueriesUrl", () => {
+  it.each([
+    ["Errors and latency", 'name:"Errors and latency"'],
+    ["http.server:p95", 'name:"http.server:p95"'],
+    ['Checkout "fast" path', 'name:"Checkout"'],
+    ["C:\\temp\\", 'name:"C:\\temp"'],
+  ])("searches for %j as one quoted name", (name, query) => {
+    const url = new URL(
+      getExploreSavedQueriesUrl("sentry.io", "test-org", name, "https"),
+    );
+    expect(url.origin + url.pathname).toBe(
+      "https://test-org.sentry.io/explore/saved-queries/",
+    );
+    expect(url.searchParams.get("query")).toBe(query);
   });
 });

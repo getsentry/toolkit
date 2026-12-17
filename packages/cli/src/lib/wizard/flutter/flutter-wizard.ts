@@ -5,7 +5,7 @@
  * Ported from sentry-wizard's `src/flutter`.
  */
 
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import chalk from "chalk";
 import { Sentry, traceStep, withTelemetry } from "../telemetry.js";
@@ -19,12 +19,24 @@ import {
 } from "../utils/clack/index.js";
 import { offerProjectScopedMcpConfig } from "../utils/clack/mcp-config.js";
 import { clack } from "../utils/clack/prompts.js";
+import { debug } from "../utils/debug.js";
 import { findFilesWithName } from "../utils/files.js";
 import { fixLineEndings } from "../utils/line-endings.js";
 import { fetchSdkVersion } from "../utils/release-registry.js";
 import type { WizardOptions } from "../utils/types.js";
-import { addProperties, patchMain, patchPubspec } from "./code-tools.js";
-import { initSnippetColored, pubspecSnippetColored } from "./templates.js";
+import {
+  addProperties,
+  hasWebPlatform,
+  patchMain,
+  patchPubspec,
+  SENTRY_FLUTTER_DEPENDENCY,
+} from "./code-tools.js";
+import { chooseSentryFlutterVersion } from "./sdk-requirements.js";
+import {
+  dartSymbolMapPath,
+  initSnippetColored,
+  pubspecSnippetColored,
+} from "./templates.js";
 
 /** Docs on how the Sentry Dart plugin reads its auth token. */
 const DART_PLUGIN_AUTH_TOKEN_DOCS =
@@ -81,8 +93,21 @@ async function runFlutterWizardWithTelemetry(
     )} file.`,
   );
 
-  const flutterVersion = await fetchSdkVersion("sentry.dart.flutter");
-  const flutterVersionOrAny = flutterVersion ? `^${flutterVersion}` : "any";
+  const latestFlutterVersion = await fetchSdkVersion("sentry.dart.flutter");
+  const latestFlutterVersionOrAny = latestFlutterVersion
+    ? `^${latestFlutterVersion}`
+    : "any";
+  const pubspec = readPubspec(pubspecFile);
+  // The Flutter SDK only decides the version when the wizard adds sentry_flutter.
+  const flutterVersionOrAny = SENTRY_FLUTTER_DEPENDENCY.test(pubspec)
+    ? latestFlutterVersionOrAny
+    : await traceStep("Check Flutter SDK version", () =>
+        chooseSentryFlutterVersion({
+          projectDir,
+          pubspec,
+          latestVersionOrAny: latestFlutterVersionOrAny,
+        }),
+      );
 
   const pluginVersion = await fetchSdkVersion("sentry.dart.plugin");
   const pluginVersionOrAny = pluginVersion ? `^${pluginVersion}` : "any";
@@ -109,6 +134,7 @@ async function runFlutterWizardWithTelemetry(
         pluginVersionOrAny,
         selectedProject.slug,
         selectedProject.organization.slug,
+        { uploadSourceMaps: hasWebPlatform(projectDir) },
       ),
       hint: "This ensures the Sentry SDK and plugin can be imported.",
     });
@@ -182,7 +208,7 @@ Set the ${chalk.cyan(
     : `https://${selectedProject.organization.slug}.sentry.io/issues/?project=${selectedProject.id}`;
 
   const testStep = mainPatched
-    ? "to test the setup - we've added a test error that will trigger on app start"
+    ? "to test the setup - we've added a test error that will trigger when the app starts in debug mode"
     : "after adding the snippet above to check the setup";
 
   clack.outro(`${chalk.greenBright(
@@ -192,9 +218,9 @@ Set the ${chalk.cyan(
     ${chalk.cyan("Next steps:")}
     1. Run ${chalk.bold("flutter run")} ${testStep}
     2. For production builds, run ${chalk.bold(
-      "flutter build apk --obfuscate --split-debug-info=build/debug-info",
+      `flutter build apk --obfuscate --split-debug-info=build/debug-info --extra-gen-snapshot-options=--save-obfuscation-map=${dartSymbolMapPath}`,
     )} (or ios/macos) then ${chalk.bold(
-      "flutter pub run sentry_dart_plugin",
+      "dart run sentry_dart_plugin",
     )} to upload debug symbols
     3. View your ${mainPatched ? "test error" : "errors"} and transaction data at ${issuesPageLink}
     
@@ -203,4 +229,17 @@ Set the ${chalk.cyan(
     - Performance Monitoring: https://docs.sentry.io/platforms/dart/guides/flutter/performance/
     - Integrations: https://docs.sentry.io/platforms/dart/guides/flutter/integrations/
   `);
+}
+
+/**
+ * `pubspec.yaml`'s content, or `""` when it can't be read: `patchPubspec`
+ * reports that failure when it writes the file.
+ */
+function readPubspec(pubspecFile: string): string {
+  try {
+    return readFileSync(pubspecFile, "utf8");
+  } catch (error) {
+    debug("Could not read pubspec.yaml.", error);
+    return "";
+  }
 }

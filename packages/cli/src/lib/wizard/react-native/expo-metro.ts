@@ -53,13 +53,17 @@ export async function addSentryToExpoMetroConfig() {
     return await showInstructions(metroConfigPath);
   }
 
-  let didPatch = false;
+  let outcome: ExpoMetroPatchOutcome = "error";
   try {
-    didPatch = patchMetroInMemory(mod, metroConfigPath);
+    outcome = patchMetroInMemory(mod, metroConfigPath);
   } catch (e) {
     reportCliError(new Error("Unable to patch expo metro config"));
   }
-  if (!didPatch) {
+  if (outcome === "already-configured") {
+    Sentry.setTag("expo-metro-config", "already-configured");
+    return undefined;
+  }
+  if (outcome === "error") {
     Sentry.setTag("expo-metro-config", "patch-error");
     clack.log.error(
       `Could not patch ${chalk.cyan(
@@ -86,19 +90,30 @@ export async function addSentryToExpoMetroConfig() {
   }
 }
 
+/**
+ * What {@link patchMetroInMemory} did: changed the config, found Sentry
+ * already in it (a second run), or couldn't change it.
+ */
+type ExpoMetroPatchOutcome = "patched" | "already-configured" | "error";
+
+/**
+ * Replaces `getDefaultConfig` with `getSentryExpoConfig` in the parsed Metro
+ * config. Logs why when it doesn't patch; the caller shows the manual steps
+ * only for `"error"`.
+ */
 export function patchMetroInMemory(
   mod: ProxifiedModule,
   metroConfigPath: string,
-): boolean {
+): ExpoMetroPatchOutcome {
   const ast = mod.$ast as t.Program;
 
   if (hasSentryContent(ast)) {
-    clack.log.warn(
+    clack.log.info(
       `The ${chalk.cyan(
         metroConfigPath,
       )} file already has Sentry configuration.`,
     );
-    return false;
+    return "already-configured";
   }
 
   // Set in the visitor below, which TypeScript can't follow.
@@ -162,12 +177,12 @@ export function patchMetroInMemory(
     clack.log.warn(
       `Could not find \`getDefaultConfig\` in ${chalk.cyan(metroConfigPath)}.`,
     );
-    return false;
+    return "error";
   }
 
   addSentryExpoConfigRequire(ast, metroConfigPath);
 
-  return true;
+  return "patched";
 }
 
 export function addSentryExpoConfigRequire(

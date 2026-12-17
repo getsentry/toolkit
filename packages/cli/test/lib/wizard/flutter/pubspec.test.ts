@@ -1,5 +1,6 @@
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -77,12 +78,35 @@ dev_dependencies:
 flutter:
   uses-material-design: true
 
-sentry:
-  upload_debug_symbols: true
-  upload_source_maps: true
-  project: my-app
-  org: my-org
-`);
+${pubspecOptions("my-app", "my-org", { uploadSourceMaps: false })}`);
+    });
+
+    it("uploads source maps only when the project has a web/ folder", () => {
+      const pubspec = "name: flutter_example\n";
+      writeFileSync(pubspecFile, pubspec);
+      patchPubspec(pubspecFile, "^9.0.0", "^3.0.0", "my-app", "my-org");
+      expect(readFileSync(pubspecFile, "utf8")).not.toContain(
+        "upload_source_maps",
+      );
+
+      mkdirSync(path.join(tmpDir, "web"));
+      writeFileSync(pubspecFile, pubspec);
+      patchPubspec(pubspecFile, "^9.0.0", "^3.0.0", "my-app", "my-org");
+      expect(readFileSync(pubspecFile, "utf8")).toMatch(
+        /^ {2}upload_source_maps: true$/m,
+      );
+    });
+
+    it("tolerates a missing previous release commit and uploads the Dart symbol map", () => {
+      writeFileSync(pubspecFile, "name: flutter_example\n");
+
+      patchPubspec(pubspecFile, "^9.0.0", "^3.0.0", "my-app", "my-org");
+
+      const patched = readFileSync(pubspecFile, "utf8");
+      expect(patched).toMatch(/^ {2}ignore_missing: true$/m);
+      expect(patched).toMatch(
+        /^ {2}dart_symbol_map_path: build\/app\/obfuscation\.map\.json$/m,
+      );
     });
 
     it("changes nothing that is already there", () => {
@@ -115,7 +139,7 @@ sentry:
 
       expect(readFileSync(pubspecFile, "utf8")).toBe(
         "name: flutter_example\n\ndependencies:\n  sentry_flutter: ^9.0.0\n  flutter:\n    sdk: flutter\n\ndev_dependencies:\n  sentry_dart_plugin: ^3.0.0\n\n" +
-          pubspecOptions("my-app", "my-org"),
+          pubspecOptions("my-app", "my-org", { uploadSourceMaps: false }),
       );
     });
 
@@ -145,7 +169,7 @@ sentry:
       ).toBe(true);
 
       expect(readFileSync(pubspecFile, "utf8")).toContain(
-        pubspecOptions("my-app", "my-org"),
+        pubspecOptions("my-app", "my-org", { uploadSourceMaps: false }),
       );
     });
 
@@ -166,6 +190,17 @@ sentry:
       );
       expect(readFileSync(path.join(tmpDir, ".gitignore"), "utf8")).toBe(
         "build/\nsentry.properties\n",
+      );
+    });
+
+    it("adds sentry.properties to .gitignore once when run twice", () => {
+      writeFileSync(path.join(tmpDir, ".gitignore"), "build/\n");
+
+      addProperties(pubspecFile, "sntrys_token");
+      addProperties(pubspecFile, "sntrys_token");
+
+      expect(readFileSync(path.join(tmpDir, ".gitignore"), "utf8")).toBe(
+        "build/\n\nsentry.properties\n",
       );
     });
 

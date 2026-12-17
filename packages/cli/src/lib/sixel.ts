@@ -12,10 +12,15 @@
  *     the fixed-pixel image actually fits the current column width.
  *   - Kitty graphics query (`ESC _ G ... a=q ... ESC \`) — an `OK` reply means
  *     the terminal speaks the newer kitty protocol, preferred over sixel.
+ *   - Background color query (`ESC ] 11 ; ? ESC \` → `ESC ] 11 ; rgb:R/G/B`).
+ *     Text drawn into an image cannot follow the terminal's foreground color,
+ *     so the renderers pick a text color that contrasts with this background.
+ *     A terminal that does not answer it adds no delay, because DA1 still ends
+ *     the reply.
  *   - Cursor position reports (`ESC [ 6 n`) just before and after the kitty
- *     query, with autowrap off in between. Some terminals (macOS Terminal.app)
- *     print an APC string's body instead of ignoring it; if the cursor moved,
- *     the printed text is erased.
+ *     and background queries, with autowrap off in between. Some terminals
+ *     (macOS Terminal.app) print an APC string's body instead of ignoring it;
+ *     if the cursor moved, the printed text is erased.
  * The probe is gated behind an interactive TTY, honors plain-output/opt-out
  * signals, has a short timeout, restores terminal state, and never throws.
  * The result is cached for the process.
@@ -27,7 +32,10 @@
  * supports it too (otherwise tmux replaces the image with a text placeholder).
  * The outer terminal's cursor isn't visible through tmux, so when passthrough
  * is on and kitty wasn't detected, the tmux client is redrawn instead, which
- * paints over anything the outer terminal printed.
+ * paints over anything the outer terminal printed. The background query goes
+ * to tmux itself, not through passthrough. tmux parses OSC 11 and either
+ * answers with the pane's background or drops the query, which leaves the
+ * background unknown.
  */
 
 import { execFileSync, execSync } from "node:child_process";
@@ -64,6 +72,11 @@ export type SixelCaps = {
    * must then be wrapped for passthrough and drawn with Unicode placeholders.
    */
   tmux?: boolean;
+  /**
+   * The terminal's default background color as 0-255 RGB channels, from the
+   * OSC 11 reply. Undefined when the terminal did not answer the query.
+   */
+  background?: [number, number, number];
 };
 
 /** Shared "no graphics" result. */
@@ -203,6 +216,17 @@ const KITTY_RE = /\x1b_G[^\x1b]*;OK/;
  */
 const KITTY_QUERY = "\x1b_Gi=4271,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\";
 
+/** OSC 11 query for the default background color. */
+const BACKGROUND_QUERY = "\x1b]11;?\x1b\\";
+
+/**
+ * OSC 11 reply: `ESC ] 11 ; rgb:R/G/B` ended by ST or BEL. Each channel has 1
+ * to 4 hex digits. Some terminals send `rgba:R/G/B/A`; the alpha is ignored.
+ */
+const BACKGROUND_RE =
+  // oxlint-disable-next-line no-control-regex -- parsing terminal escapes
+  /\x1b\]11;rgba?:([0-9a-f]{1,4})\/([0-9a-f]{1,4})\/([0-9a-f]{1,4})(?:\/[0-9a-f]{1,4})?(?:\x07|\x1b\\)/i;
+
 /** What tmux reports about the pane and the terminal it is attached to. */
 export type TmuxInfo = {
   /** `allow-passthrough` is `on` or `all`, so DCS passthrough reaches the terminal. */
@@ -250,13 +274,13 @@ function detectTmux(): TmuxInfo | undefined {
 /**
  * The probe queries to send, and how many Primary DA replies end the reply.
  *
- * Outside tmux the cell-size and kitty queries go first and DA1 last, so DA1 is
- * the drain sentinel. The kitty query is bracketed by cursor position requests,
- * with autowrap off in between, so {@link kittyQueryCleanup} can tell whether
- * the terminal printed it.
- * Inside tmux, tmux answers cell size and DA1 immediately, while passthrough
- * queries round-trip to the outer terminal; a second,
- * passthrough DA1 after the kitty query is the sentinel for that round-trip.
+ * Outside tmux the cell-size, kitty and background queries go first and DA1
+ * last, so DA1 is the drain sentinel. The kitty and background queries are
+ * bracketed by cursor position requests, with autowrap off in between, so
+ * {@link kittyQueryCleanup} can tell whether the terminal printed them.
+ * Inside tmux, tmux answers cell size, background and DA1 immediately, while
+ * passthrough queries round-trip to the outer terminal; a second, passthrough
+ * DA1 after the kitty query is the sentinel for that round-trip.
  * Without passthrough the kitty query is not sent at all, because tmux would
  * otherwise set the pane title to the query text.
  * @internal Exported for tests.
@@ -267,22 +291,22 @@ export function probeQueries(tmux: TmuxInfo | undefined): {
 } {
   if (!tmux) {
     return {
-      query: `\x1b[16t${CPR_QUERY}${AUTOWRAP_OFF}${KITTY_QUERY}${AUTOWRAP_ON}${CPR_QUERY}\x1b[c`,
+      query: `\x1b[16t${CPR_QUERY}${AUTOWRAP_OFF}${KITTY_QUERY}${BACKGROUND_QUERY}${AUTOWRAP_ON}${CPR_QUERY}\x1b[c`,
       sentinels: 1,
     };
   }
   if (!tmux.passthrough) {
-    return { query: "\x1b[16t\x1b[c", sentinels: 1 };
+    return { query: `\x1b[16t${BACKGROUND_QUERY}\x1b[c`, sentinels: 1 };
   }
   return {
-    query: `\x1b[16t\x1b[c${wrapTmuxPassthrough(`${KITTY_QUERY}\x1b[c`)}`,
+    query: `\x1b[16t${BACKGROUND_QUERY}\x1b[c${wrapTmuxPassthrough(`${KITTY_QUERY}\x1b[c`)}`,
     sentinels: 2,
   };
 }
 
 /**
- * The escape string that erases the kitty query when the terminal printed it
- * instead of ignoring it, or `""` when it didn't. Compares the cursor position
+ * The escape string that erases the kitty and background queries when the
+ * terminal printed them instead of ignoring them, or `""` when it didn't. Compares the cursor position
  * reports sent just before and after the query (see {@link probeQueries}): if
  * the cursor moved, the query was printed from the first position, so this
  * moves back there and clears to the end of the line. Autowrap is off while
@@ -363,7 +387,33 @@ export function parseSixelCaps(reply: string): SixelCaps {
     caps.cellHeight = Number(size[1]);
     caps.cellWidth = Number(size[2]);
   }
+  const background = parseBackgroundColor(reply);
+  if (background) {
+    caps.background = background;
+  }
   return caps;
+}
+
+/**
+ * The background color in an OSC 11 reply, scaled to 0-255 per channel, or
+ * `undefined` when the reply has none. Pure; exported for tests.
+ * @internal
+ */
+export function parseBackgroundColor(
+  reply: string,
+): [number, number, number] | undefined {
+  const match = reply.match(BACKGROUND_RE);
+  if (!match) {
+    return;
+  }
+  const [, red = "", green = "", blue = ""] = match;
+  return [scaleHexChannel(red), scaleHexChannel(green), scaleHexChannel(blue)];
+}
+
+/** Scale an X11 color channel of 1 to 4 hex digits to 0-255. */
+function scaleHexChannel(hex: string): number {
+  const max = 16 ** hex.length - 1;
+  return Math.round((Number.parseInt(hex, 16) / max) * 255);
 }
 
 /**
@@ -562,6 +612,15 @@ export function canRenderKitty(): boolean {
     return false;
   }
   return detectSixelCaps().kitty === true;
+}
+
+/**
+ * The terminal's default background color as 0-255 RGB channels, or
+ * `undefined` when the terminal did not report it or graphics are not
+ * available. Renderers use it to pick a readable text color for images.
+ */
+export function terminalBackground(): [number, number, number] | undefined {
+  return detectSixelCaps().background;
 }
 
 /**

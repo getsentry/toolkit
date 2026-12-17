@@ -201,6 +201,7 @@ async function processDir(
     if (isCancelled()) {
       return;
     }
+    // oxlint-disable-next-line no-await-in-loop -- entries are cheap to process and cancellation is checked between them; directories are the unit of concurrency
     const result = await processEntry(entry, frame, ctx);
     if (result !== null) {
       push(result);
@@ -297,6 +298,7 @@ async function* walkFilesImpl(opts: WalkOptions): AsyncGenerator<WalkEntry> {
  */
 async function* walkSerial(ctx: WalkContext): AsyncGenerator<WalkEntry> {
   const { cfg, matcher, stack } = ctx;
+  // oxlint-disable no-await-in-loop -- sequential by design (poll/retry/stream/cursor); use walkParallel for the concurrent path
   while (stack.length > 0) {
     checkAborted(cfg.signal);
     const frame = stack.pop() as DirFrame;
@@ -325,6 +327,7 @@ async function* walkSerial(ctx: WalkContext): AsyncGenerator<WalkEntry> {
       }
     }
   }
+  // oxlint-enable no-await-in-loop
 }
 
 /**
@@ -459,11 +462,13 @@ async function* walkParallel(ctx: WalkContext): AsyncGenerator<WalkEntry> {
           if (activeWorkers === 0) {
             return;
           }
+          // oxlint-disable-next-line no-await-in-loop -- the coordinator waits for the next wake-up before it drains the queue again
           await workerAwake;
           continue;
         }
         activeWorkers += 1;
         try {
+          // oxlint-disable-next-line no-await-in-loop -- the coordinator waits for the next wake-up before it drains the queue again
           await processDir(frame, ctx, push, () => cancelled);
         } finally {
           activeWorkers -= 1;
@@ -522,6 +527,7 @@ async function* walkParallel(ctx: WalkContext): AsyncGenerator<WalkEntry> {
       if (stack.length === 0 && activeWorkers === 0) {
         break;
       }
+      // oxlint-disable-next-line no-await-in-loop -- the coordinator waits for the next wake-up before it drains the queue again
       await consumerAwake;
       resetConsumerAwake();
     }

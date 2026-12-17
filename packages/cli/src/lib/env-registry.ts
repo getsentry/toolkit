@@ -97,7 +97,7 @@ export const ENV_VAR_REGISTRY: readonly EnvVarEntry[] = [
     name: "SENTRY_DSN",
     description:
       "Sentry DSN for project auto-detection. This is the same DSN you use in `Sentry.init()`. The CLI resolves it to determine your organization and project.\n\nThe CLI also detects DSNs from `.env` files and source code automatically — see [DSN Auto-Detection](../features/#dsn-auto-detection).",
-    example: "https://key@o123.ingest.us.sentry.io/456",
+    example: "https://examplePublicKey@o0.ingest.sentry.io/0",
     topLevel: true,
     briefDescription: "DSN used to auto-detect org + project.",
   },
@@ -226,6 +226,26 @@ export const ENV_VAR_REGISTRY: readonly EnvVarEntry[] = [
     example: "/path/to/corporate-ca.pem",
     selfHosted: true,
   },
+  {
+    name: "HTTPS_PROXY",
+    description:
+      "Proxy URL for HTTPS requests. The lowercase `https_proxy` also works and wins when both are set. " +
+      "The standalone binary and Node.js 24.14+ honor it without `NODE_USE_ENV_PROXY`; " +
+      "on older Node.js, set `NODE_USE_ENV_PROXY=1` (Node.js 22.21+).",
+    example: "http://proxy.example.com:3128",
+  },
+  {
+    name: "HTTP_PROXY",
+    description:
+      "Proxy URL for plain HTTP requests, such as to a self-hosted Sentry on `http://`. The lowercase `http_proxy` also works.",
+    example: "http://proxy.example.com:3128",
+  },
+  {
+    name: "NO_PROXY",
+    description:
+      "Comma-separated hosts that skip the proxy. The lowercase `no_proxy` also works.",
+    example: "localhost,.internal.example.com",
+  },
   // -- Display --
   {
     name: "SENTRY_PLAIN_OUTPUT",
@@ -286,25 +306,31 @@ export const ENV_VAR_REGISTRY: readonly EnvVarEntry[] = [
   {
     name: "SENTRY_CLI_NO_TELEMETRY",
     description:
-      "Disable CLI telemetry (error tracking for the CLI itself). The CLI sends anonymized error reports to help improve reliability — set this to opt out.",
+      "Disable CLI telemetry (error tracking for the CLI itself). The CLI sends anonymized error reports to help improve reliability — set this to opt out.\n\nAny value turns telemetry off (`1`, `true`, `yes`, `on`) except an empty or false-like one (`0`, `false`, `no`, `off`). A false-like value doesn't turn telemetry on: `DO_NOT_TRACK` and `sentry cli defaults telemetry` still apply.",
     example: "1",
     devGuide: "Disable CLI telemetry (error tracking)",
   },
   {
     name: "DO_NOT_TRACK",
     description:
-      "Industry-standard opt-out for telemetry. When set to `1`, the CLI disables all telemetry, equivalent to `SENTRY_CLI_NO_TELEMETRY=1`.",
+      "Industry-standard opt-out for telemetry. When set, the CLI disables all telemetry, equivalent to `SENTRY_CLI_NO_TELEMETRY=1`. It reads values the same way as `SENTRY_CLI_NO_TELEMETRY`: `1`, `true`, or any other value opts out, but an empty or false-like value (`0`, `false`, `no`, `off`) doesn't.",
     example: "1",
   },
   {
     name: "SENTRY_PIPELINE",
     description:
-      "Identifies the Sentry build plugin that invoked the CLI (e.g., `sentry-webpack-plugin/3.0.0`). Used internally by `sentry build upload` to attribute uploads to the correct plugin. You typically don't need to set this manually — it is set automatically by Sentry build integrations.",
+      "Identifies the Sentry integration that invoked the CLI (e.g., `sentry-webpack-plugin/3.0.0`). The CLI appends it to the User-Agent of its requests, and `sentry build upload` also records it to attribute uploads to the correct plugin. Characters other than letters, digits, spaces, and `._+@/-` are replaced, and the value is cut to 128 characters. You typically don't need to set this manually — it is set automatically by Sentry build integrations.",
   },
   {
     name: "SENTRY_CLI_NO_UPDATE_CHECK",
     description:
       "Disable the automatic update check that runs periodically in the background.",
+    example: "1",
+  },
+  {
+    name: "SENTRY_DISABLE_UPDATE_CHECK",
+    description:
+      "Legacy alias for `SENTRY_CLI_NO_UPDATE_CHECK`, from sentry-cli v3. Set to `1` or `true`.",
     example: "1",
   },
   // -- Cache & pagination --

@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-build
-version: 0.52.0-dev.0
+version: 4.9.0-dev.0
 description: Manage mobile build artifacts
 requires:
   bins: ["sentry"]
@@ -11,7 +11,7 @@ requires:
 
 Manage mobile build artifacts
 
-### `sentry build upload <path...>`
+### `sentry build upload <org/project/path...>`
 
 Upload builds to a project
 
@@ -19,7 +19,7 @@ Upload builds to a project
 
 | Argument | Description |
 |----------|-------------|
-| `<path...>` | Path(s) to the build(s) to upload (APK, AAB, IPA, or XCArchive) |
+| `<org/project/path...>` | [&lt;org&gt;/&lt;project&gt;] &lt;build&gt;... (APK, AAB, IPA, or XCArchive) |
 
 **Flags:**
 - `--build-configuration <value> - Build configuration for the upload (defaults to the current version)`
@@ -73,7 +73,8 @@ Download a build artifact
 | `<build-id>` | ID of the build to download |
 
 **Flags:**
-- `-o, --output <value> - Output path (default: preprod_artifact_<build-id>.<ext> in the current directory)`
+- `-o, --output <value> - Output path, or - for stdout (default: the artifact's name in the current directory)`
+- `-f, --force - Replace the output file if it already exists`
 
 **Examples:**
 
@@ -83,6 +84,9 @@ sentry build download 1234567890
 
 # Download to a specific path
 sentry build download 1234567890 --output ./app.ipa
+
+# Write the artifact to stdout
+sentry build download 1234567890 --output - > app.ipa
 
 # Output the result as JSON
 sentry build download 1234567890 --json

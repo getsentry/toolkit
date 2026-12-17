@@ -149,19 +149,51 @@ export function getCliEnvironment(version: string = CLI_VERSION): string {
   return "production";
 }
 
+/** Characters outside the allowlist for a `SENTRY_PIPELINE` value. */
+const PIPELINE_DISALLOWED_RE = /[^A-Za-z0-9._+@/ -]+/g;
+const SPACE_RUN_RE = / +/g;
+const MAX_PIPELINE_LENGTH = 128;
+
+/**
+ * Clean a `SENTRY_PIPELINE` value for use in the User-Agent header.
+ *
+ * Replaces anything outside `[A-Za-z0-9._+@/ -]` with a space, collapses
+ * whitespace, and caps the length, so a bad value can neither make the
+ * header invalid nor put control characters in server logs.
+ *
+ * @returns The cleaned value, or undefined if nothing is left
+ * @internal Exported for testing
+ */
+export function sanitizePipeline(
+  pipeline: string | undefined,
+): string | undefined {
+  const cleaned = pipeline
+    ?.replace(PIPELINE_DISALLOWED_RE, " ")
+    .replace(SPACE_RUN_RE, " ")
+    .trim()
+    .slice(0, MAX_PIPELINE_LENGTH)
+    .trimEnd();
+  return cleaned || undefined;
+}
+
 /**
  * Generate the User-Agent string for API requests.
- * Format: sentry-cli/<version> (<os>-<arch>) <runtime>/<version>
+ * Format: sentry-cli/<version> (<os>-<arch>) <runtime>/<version> [<pipeline>]
+ *
+ * The integration in `SENTRY_PIPELINE` goes last, as in sentry-cli v2: Sentry
+ * identifies CLI requests by the `sentry-cli/<version>` prefix.
  *
  * @example "sentry-cli/0.5.0 (linux-x64) bun/1.3.13"
- * @example "sentry-cli/0.5.0 (darwin-arm64) node/22.12.0"
+ * @example "sentry-cli/0.5.0 (darwin-arm64) node/22.12.0 github-action-release/3.9.2"
  */
 export function getUserAgent(): string {
   const runtime =
     typeof process.versions["bun"] !== "undefined"
       ? `bun/${process.versions["bun"]}`
       : `node/${process.versions.node}`;
-  return `sentry-cli/${CLI_VERSION} (${process.platform}-${process.arch}) ${runtime}`;
+  const userAgent = `sentry-cli/${CLI_VERSION} (${process.platform}-${process.arch}) ${runtime}`;
+  const pipeline = sanitizePipeline(getEnv()["SENTRY_PIPELINE"]);
+  return pipeline ? `${userAgent} ${pipeline}` : userAgent;
 }
 
 /**

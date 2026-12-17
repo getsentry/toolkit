@@ -204,6 +204,27 @@ describe("a value flag does not swallow --help", () => {
   );
 });
 
+describe("a value flag takes a -word value", () => {
+  // The patch lets a flag waiting for its value take `-word` (two or more
+  // letters), so `--sort -count` works. Stock Stricli reads `-count` as the
+  // alias batch `-c -o -u -n -t` and fails with "No alias registered".
+  test("--release -beta passes -beta as the value", async () => {
+    const { stdout, stderr } = await runApp([
+      "bash-hook",
+      "--release",
+      "-beta",
+    ]);
+    expect(stderr).not.toContain("No alias registered");
+    expect(stdout).toContain("--release '-beta'");
+  });
+
+  test("a single-letter alias after a value flag is still a flag", async () => {
+    const { stderr, exitCode } = await runApp(["bash-hook", "--release", "-v"]);
+    expect(exitCode).toBe(ExitCode.InvalidArgument);
+    expect(stderr).toContain("Expected input for flag --release");
+  });
+});
+
 describe("escape sequence is still respected", () => {
   test("a global flag after -- is not treated as a top-level flag", async () => {
     // After `--`, tokens are positional/pass-through. `bash-hook` takes no
@@ -238,6 +259,24 @@ describe("--version at any route depth", () => {
     const { stdout, stderr } = await runApp(["issue", "list", "--version"]);
     expect(stderr).not.toContain(NO_COMMAND_REGISTERED);
     expect(stdout).toBe(versionLine);
+  });
+
+  test("-V before the command prints the version, as in sentry-cli v3", async () => {
+    expect((await runApp(["-V"])).stdout).toBe(versionLine);
+    expect((await runApp(["--log-level", "info", "-V"])).stdout).toBe(
+      versionLine,
+    );
+    // A v3 command after it doesn't run
+    expect(
+      (await runApp(["-V", "--verbose", "upload-dif", "./out"])).stdout,
+    ).toBe(versionLine);
+  });
+
+  test("-V after a command is the command's own alias", async () => {
+    // `local run` takes -V for --verify
+    const { stdout } = await runApp(["local", "run", "-V", "--help"]);
+    expect(stdout).not.toBe(versionLine);
+    expect(stdout).toContain("--verify");
   });
 
   test("a value flag without its value does not swallow --version", async () => {

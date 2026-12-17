@@ -10,6 +10,7 @@ import {
   applyDefaultOrganization,
   isOrganizationSlugRequired,
 } from "../../internal/tool-helpers/default-organization";
+import { isPlainObject } from "../../internal/type-guards";
 import { type Skill, isEnabledBySkills } from "../../skills";
 import type { ProjectCapabilities, ServerContext } from "../../types";
 import {
@@ -20,6 +21,7 @@ import {
 import {
   type ToolConfig,
   type DescriptionContext,
+  isToolInDistribution,
   isToolVisibleInMode,
   resolveDescription,
 } from "../types";
@@ -106,6 +108,8 @@ function isAllowedBySkills({
   );
 }
 
+const INBOX_TOOL_NAMES = new Set(["find_inbox_items"]);
+
 function isHiddenByConstraints({
   key,
   context,
@@ -116,7 +120,10 @@ function isHiddenByConstraints({
   return (
     (key === "find_organizations" && !!context.constraints.organizationSlug) ||
     (key === "find_projects" && !!context.constraints.projectSlug) ||
-    (key === "create_project" && !!context.constraints.projectSlug)
+    (key === "create_project" && !!context.constraints.projectSlug) ||
+    // The inbox spans every project and Sentry cannot filter it by one, so a
+    // project-scoped session cannot keep to its project.
+    (INBOX_TOOL_NAMES.has(key) && !!context.constraints.projectSlug)
   );
 }
 
@@ -153,6 +160,22 @@ export function getFilteredInputSchema(
   return schema;
 }
 
+export function getToolInputSchema(tool: ToolConfig, context: ServerContext) {
+  const schema = z.object(getFilteredInputSchema(tool, context));
+  const { validateRawInput } = tool;
+  if (!validateRawInput) return schema;
+
+  return z.preprocess((input, ctx) => {
+    if (isPlainObject(input)) {
+      const message = validateRawInput(input);
+      if (message !== undefined) {
+        ctx.addIssue({ code: "custom", message });
+      }
+    }
+    return input;
+  }, schema);
+}
+
 export function injectConstraintParams(
   params: Record<string, unknown>,
   tool: ToolConfig,
@@ -187,6 +210,10 @@ export function getAvailableTools({
     }
 
     if (!isToolVisibleInMode(tool, experimentalMode)) {
+      continue;
+    }
+
+    if (!isToolInDistribution(tool, context.distribution)) {
       continue;
     }
 
@@ -290,9 +317,7 @@ export function prepareToolParams({
   params: Record<string, unknown>;
   context: ServerContext;
 }): Record<string, unknown> {
-  const filteredInputSchema = getFilteredInputSchema(tool, context);
-  const schema = z.object(filteredInputSchema);
-  const parsed = schema.safeParse(params);
+  const parsed = getToolInputSchema(tool, context).safeParse(params);
 
   if (!parsed.success) {
     throw new UserInputError(

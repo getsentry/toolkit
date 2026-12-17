@@ -20,6 +20,8 @@
  *     (from the `@form` lines in grammar/issue-argument.pegjs)
  *   - library-usage.md: `sdk.run()` sample (translated from command
  *     `docs.examples`)
+ *   - commands/wizard.md fragment: every wizard question, by id (from
+ *     `src/generated/wizard-questions.ts`)
  *
  * Unlike generate-command-docs.ts (which produces gitignored files from scratch),
  * this script edits committed files in-place between marker pairs.
@@ -40,6 +42,7 @@ import { parse as parseIssueSyntax } from "../src/generated/issue-argument-gramm
 import { buildOrgAwareAliases } from "../src/lib/alias.js";
 import { parseSelector } from "../src/lib/arg-parsing.js";
 import { exampleSteps } from "../src/lib/command-example.js";
+import { WIZARD_QUESTIONS } from "../src/generated/wizard-questions.js";
 import { AGENT_DISPLAY_NAMES } from "../src/lib/detect-agent.js";
 import { ENV_VAR_REGISTRY, type EnvVarEntry } from "../src/lib/env-registry.js";
 import {
@@ -341,7 +344,7 @@ function extractNodeVersion(): string {
  * `devEngines.runtime.version`, falling back to `engines.node`.
  *
  * The published package supports a lower Node.js floor than local
- * development: consumers on older Node.js use a bundled WASM SQLite driver,
+ * development: consumers on older Node.js use a WASM SQLite driver,
  * but contributors run the sources directly (Node type stripping) against `node:sqlite`,
  * which requires Node.js 22.15+. This keeps the two floors independent.
  */
@@ -541,16 +544,20 @@ function generateSelfHostedEnvVarsTable(): string {
  * adding or removing build targets.
  */
 const PLATFORM_ROWS: readonly [string, string, string][] = [
-  ["macOS", "x64, arm64 (Apple Silicon)", ""],
+  [
+    "macOS",
+    "x64, arm64 (Apple Silicon)",
+    "macOS 13.5 or later. On older macOS, use <code>npm install -g sentry</code> with Node.js 22",
+  ],
   [
     "Linux (glibc)",
     "x64, arm64",
-    "Debian, Ubuntu, Fedora, Arch, and most others",
+    "glibc 2.28 or later: Debian 10, Ubuntu 20.04, RHEL 8, and most others. Older systems get the newest v3 (<code>sentry-cli</code> 3.x)",
   ],
   [
     "Linux (musl)",
-    "x64",
-    "Alpine: run <code>apk add libstdc++ libatomic</code> first",
+    "x64, arm64",
+    "Alpine: needs <code>bash</code> and <code>libstdc++</code>; the installer prints the exact <code>apk add</code> line",
   ],
   ["Windows", "x64, arm64", "Via PowerShell, Git Bash, MSYS2, or WSL"],
 ];
@@ -615,6 +622,40 @@ function generateDetectedAgents(): string {
   const names: string[] = Object.values(AGENT_DISPLAY_NAMES);
   const last = names.pop();
   return `The CLI detects ${names.join(", ")}, and ${last}.`;
+}
+
+// ---------------------------------------------------------------------------
+// Section: Wizard Questions (commands/wizard.md fragment)
+// ---------------------------------------------------------------------------
+
+/** What an answer of each kind looks like in `--answers`. */
+const WIZARD_ANSWER_LABELS = {
+  boolean: "`true` or `false`",
+  choice: "one option",
+  choices: "a list of options",
+  text: "text",
+} as const;
+
+/**
+ * Generate the table of every question the wizards ask, by id, with the
+ * answer `--answers` takes, from the prompts' ids.
+ */
+function generateWizardQuestions(): string {
+  const cell = (text: string) => text.replaceAll("|", "\\|");
+  const rows = Object.entries(WIZARD_QUESTIONS).map(([id, spec]) => {
+    const question: {
+      answer: keyof typeof WIZARD_ANSWER_LABELS;
+      question: string;
+      values?: readonly (string | number | boolean)[];
+    } = spec;
+    const answer = question.values
+      ? `${WIZARD_ANSWER_LABELS[question.answer]}: ${question.values.map((value) => `\`${JSON.stringify(value)}\``).join(", ")}`
+      : WIZARD_ANSWER_LABELS[question.answer];
+    return `| \`${id}\` | ${answer} | ${cell(question.question)} |`;
+  });
+  return ["| Id | Answer | Question |", "| --- | --- | --- |", ...rows].join(
+    "\n",
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -1078,6 +1119,11 @@ export async function emit({ check }: { check: boolean }): Promise<void> {
       generate: generateTargetSyntax,
     },
     {
+      filePath: `${DOCS_FRAGMENTS}/commands/wizard.md`,
+      sectionName: "wizard-questions",
+      generate: generateWizardQuestions,
+    },
+    {
       filePath: "CONTRIBUTING.md",
       sectionName: "target-syntax",
       generate: generateTargetSyntax,
@@ -1144,6 +1190,7 @@ export async function emit({ check }: { check: boolean }): Promise<void> {
   let staleCount = 0;
 
   for (const section of sections) {
+    // oxlint-disable-next-line no-await-in-loop -- several sections live in one file, so each read-modify-write must finish before the next
     const original = await readFile(section.filePath, "utf-8");
     const generated = section.generate();
     const updated = replaceMarkerSection(
@@ -1158,6 +1205,7 @@ export async function emit({ check }: { check: boolean }): Promise<void> {
         logger.error(`STALE: ${section.filePath} [${section.sectionName}]`);
         staleCount += 1;
       } else {
+        // oxlint-disable-next-line no-await-in-loop -- several sections live in one file, so each read-modify-write must finish before the next
         await writeFile(section.filePath, updated);
         logger.info(`Updated: ${section.filePath} [${section.sectionName}]`);
       }

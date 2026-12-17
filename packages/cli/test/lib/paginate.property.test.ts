@@ -98,6 +98,7 @@ async function walk(
   // Each call returns at least one row while rows remain.
   for (let call = 0; call <= total; call += 1) {
     const limit = limits[call % limits.length] ?? 1;
+    // oxlint-disable-next-line no-await-in-loop -- each call resumes from the last cursor
     const result = await paginate({ limit, cursor }, fetchPage);
     // A resumed walk keeps its first page size, so a much larger later limit
     // can stop at MAX_PAGINATION_PAGES; it must still make progress.

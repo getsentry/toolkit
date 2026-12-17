@@ -15,6 +15,12 @@ import * as path from "node:path";
 import * as childProcess from "node:child_process";
 import { WizardExitError } from "../../../../../src/lib/errors.js";
 import { offerProjectScopedMcpConfig } from "../../../../../src/lib/wizard/utils/clack/mcp-config.js";
+import {
+  answerFlagQuestion,
+  setWizardAnswers,
+} from "../../../../../src/lib/wizard/utils/answers.js";
+import { Sentry } from "../../../../../src/lib/wizard/telemetry.js";
+import { terminal } from "../../../../../src/lib/wizard/utils/clack/prompts.js";
 
 /** The error `fs.promises.readFile` rejects with for a missing file. */
 function fileNotFound(): NodeJS.ErrnoException {
@@ -82,9 +88,12 @@ describe("mcp-config", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    // A person at a terminal, who is asked whether to copy to the clipboard.
+    vi.spyOn(terminal, "attached").mockReturnValue(true);
   });
 
   afterEach(() => {
+    setWizardAnswers({});
     vi.restoreAllMocks();
   });
 
@@ -92,7 +101,7 @@ describe("mcp-config", () => {
     it("should return early if user declines MCP config", async () => {
       const { clack, clackUtils } = await getMocks();
 
-      vi.mocked(clack.select).mockResolvedValue("no");
+      vi.mocked(clack.select).mockResolvedValue(false);
       vi.mocked(clackUtils.abortIfCancelled).mockImplementation(
         (value: unknown) => Promise.resolve(value),
       );
@@ -101,15 +110,13 @@ describe("mcp-config", () => {
 
       expect(clack.select).toHaveBeenCalledWith(
         expect.objectContaining({
-          message: expect.stringContaining(
-            "Optionally add a project-scoped MCP server configuration",
-          ) as string,
+          message: answerFlagQuestion("mcp"),
           options: expect.arrayContaining([
-            expect.objectContaining({ value: "yes" }),
-            expect.objectContaining({ value: "no" }),
+            expect.objectContaining({ value: true }),
+            expect.objectContaining({ value: false }),
             expect.objectContaining({ value: "explain" }),
           ]) as unknown[],
-          initialValue: "yes",
+          initialValue: true,
         }),
       );
     });
@@ -117,7 +124,7 @@ describe("mcp-config", () => {
     it("should configure for Cursor when selected", async () => {
       const { clack, clackUtils } = await getMocks();
 
-      vi.mocked(clack.select).mockResolvedValueOnce("yes");
+      vi.mocked(clack.select).mockResolvedValueOnce(true);
       vi.mocked(clack.multiselect).mockResolvedValueOnce(["cursor"]);
       vi.mocked(clackUtils.abortIfCancelled).mockImplementation(
         (value: unknown) => Promise.resolve(value),
@@ -164,7 +171,7 @@ describe("mcp-config", () => {
     it("should configure for VS Code when selected", async () => {
       const { clack, clackUtils } = await getMocks();
 
-      vi.mocked(clack.select).mockResolvedValueOnce("yes");
+      vi.mocked(clack.select).mockResolvedValueOnce(true);
       vi.mocked(clack.multiselect).mockResolvedValueOnce(["vscode"]);
       vi.mocked(clackUtils.abortIfCancelled).mockImplementation(
         (value: unknown) => Promise.resolve(value),
@@ -194,7 +201,7 @@ describe("mcp-config", () => {
     it("should configure for Claude Code when selected", async () => {
       const { clack, clackUtils } = await getMocks();
 
-      vi.mocked(clack.select).mockResolvedValueOnce("yes");
+      vi.mocked(clack.select).mockResolvedValueOnce(true);
       vi.mocked(clack.multiselect).mockResolvedValueOnce(["claudeCode"]);
       vi.mocked(clackUtils.abortIfCancelled).mockImplementation(
         (value: unknown) => Promise.resolve(value),
@@ -224,7 +231,7 @@ describe("mcp-config", () => {
     it("should update existing Cursor config file", async () => {
       const { clack, clackUtils } = await getMocks();
 
-      vi.mocked(clack.select).mockResolvedValueOnce("yes");
+      vi.mocked(clack.select).mockResolvedValueOnce(true);
       vi.mocked(clack.multiselect).mockResolvedValueOnce(["cursor"]);
       vi.mocked(clackUtils.abortIfCancelled).mockImplementation(
         (value: unknown) => Promise.resolve(value),
@@ -269,7 +276,7 @@ describe("mcp-config", () => {
     it("should update existing VS Code config file", async () => {
       const { clack, clackUtils } = await getMocks();
 
-      vi.mocked(clack.select).mockResolvedValueOnce("yes");
+      vi.mocked(clack.select).mockResolvedValueOnce(true);
       vi.mocked(clack.multiselect).mockResolvedValueOnce(["vscode"]);
       vi.mocked(clackUtils.abortIfCancelled).mockImplementation(
         (value: unknown) => Promise.resolve(value),
@@ -309,7 +316,7 @@ describe("mcp-config", () => {
     it("should update existing Claude Code config file", async () => {
       const { clack, clackUtils } = await getMocks();
 
-      vi.mocked(clack.select).mockResolvedValueOnce("yes");
+      vi.mocked(clack.select).mockResolvedValueOnce(true);
       vi.mocked(clack.multiselect).mockResolvedValueOnce(["claudeCode"]);
       vi.mocked(clackUtils.abortIfCancelled).mockImplementation(
         (value: unknown) => Promise.resolve(value),
@@ -345,7 +352,7 @@ describe("mcp-config", () => {
     it("should configure for OpenCode when selected", async () => {
       const { clack, clackUtils } = await getMocks();
 
-      vi.mocked(clack.select).mockResolvedValueOnce("yes");
+      vi.mocked(clack.select).mockResolvedValueOnce(true);
       vi.mocked(clack.multiselect).mockResolvedValueOnce(["openCode"]);
       vi.mocked(clackUtils.abortIfCancelled).mockImplementation(
         (value: unknown) => Promise.resolve(value),
@@ -391,7 +398,7 @@ describe("mcp-config", () => {
     it("should update existing OpenCode config file", async () => {
       const { clack, clackUtils } = await getMocks();
 
-      vi.mocked(clack.select).mockResolvedValueOnce("yes");
+      vi.mocked(clack.select).mockResolvedValueOnce(true);
       vi.mocked(clack.multiselect).mockResolvedValueOnce(["openCode"]);
       vi.mocked(clackUtils.abortIfCancelled).mockImplementation(
         (value: unknown) => Promise.resolve(value),
@@ -429,7 +436,7 @@ describe("mcp-config", () => {
     it("should handle file write errors gracefully for OpenCode", async () => {
       const { clack, clackUtils } = await getMocks();
 
-      vi.mocked(clack.select).mockResolvedValueOnce("yes");
+      vi.mocked(clack.select).mockResolvedValueOnce(true);
       vi.mocked(clack.multiselect).mockResolvedValueOnce(["openCode"]);
       vi.mocked(clackUtils.abortIfCancelled).mockImplementation(
         (value: unknown) => Promise.resolve(value),
@@ -463,7 +470,7 @@ describe("mcp-config", () => {
     it("shows the fallback instead of overwriting an unparseable config", async () => {
       const { clack, clackUtils } = await getMocks();
 
-      vi.mocked(clack.select).mockResolvedValueOnce("yes");
+      vi.mocked(clack.select).mockResolvedValueOnce(true);
       vi.mocked(clack.multiselect).mockResolvedValueOnce(["cursor"]);
       vi.mocked(clackUtils.abortIfCancelled).mockImplementation(
         (value: unknown) => Promise.resolve(value),
@@ -489,7 +496,7 @@ describe("mcp-config", () => {
     it("lets a WizardExitError from an editor's setup stop the wizard", async () => {
       const { clack, clackUtils } = await getMocks();
 
-      vi.mocked(clack.select).mockResolvedValueOnce("yes");
+      vi.mocked(clack.select).mockResolvedValueOnce(true);
       vi.mocked(clack.multiselect).mockResolvedValueOnce(["cursor", "vscode"]);
       vi.mocked(clackUtils.abortIfCancelled).mockImplementation(
         (value: unknown) => Promise.resolve(value),
@@ -510,7 +517,7 @@ describe("mcp-config", () => {
     it("should handle file write errors gracefully for Cursor", async () => {
       const { clack, clackUtils } = await getMocks();
 
-      vi.mocked(clack.select).mockResolvedValueOnce("yes");
+      vi.mocked(clack.select).mockResolvedValueOnce(true);
       vi.mocked(clack.multiselect).mockResolvedValueOnce(["cursor"]);
       vi.mocked(clackUtils.abortIfCancelled).mockImplementation(
         (value: unknown) => Promise.resolve(value),
@@ -544,7 +551,7 @@ describe("mcp-config", () => {
     it("should handle file write errors gracefully for VS Code", async () => {
       const { clack, clackUtils } = await getMocks();
 
-      vi.mocked(clack.select).mockResolvedValueOnce("yes");
+      vi.mocked(clack.select).mockResolvedValueOnce(true);
       vi.mocked(clack.multiselect).mockResolvedValueOnce(["vscode"]);
       vi.mocked(clackUtils.abortIfCancelled).mockImplementation(
         (value: unknown) => Promise.resolve(value),
@@ -574,7 +581,7 @@ describe("mcp-config", () => {
     it("should handle file write errors gracefully for Claude Code", async () => {
       const { clack, clackUtils } = await getMocks();
 
-      vi.mocked(clack.select).mockResolvedValueOnce("yes");
+      vi.mocked(clack.select).mockResolvedValueOnce(true);
       vi.mocked(clack.multiselect).mockResolvedValueOnce(["claudeCode"]);
       vi.mocked(clackUtils.abortIfCancelled).mockImplementation(
         (value: unknown) => Promise.resolve(value),
@@ -604,7 +611,7 @@ describe("mcp-config", () => {
     it("should handle update errors and show copy-paste instructions", async () => {
       const { clack, clackUtils } = await getMocks();
 
-      vi.mocked(clack.select).mockResolvedValueOnce("yes");
+      vi.mocked(clack.select).mockResolvedValueOnce(true);
       vi.mocked(clack.multiselect).mockResolvedValueOnce(["cursor"]);
       vi.mocked(clackUtils.abortIfCancelled).mockImplementation(
         (value: unknown) => Promise.resolve(value),
@@ -641,7 +648,7 @@ describe("mcp-config", () => {
     it("should handle mkdirSync errors", async () => {
       const { clack, clackUtils } = await getMocks();
 
-      vi.mocked(clack.select).mockResolvedValueOnce("yes");
+      vi.mocked(clack.select).mockResolvedValueOnce(true);
       vi.mocked(clack.multiselect).mockResolvedValueOnce(["cursor"]);
       vi.mocked(clackUtils.abortIfCancelled).mockImplementation(
         (value: unknown) => Promise.resolve(value),
@@ -669,7 +676,7 @@ describe("mcp-config", () => {
     it("should create config with empty servers/mcpServers when existing config lacks them", async () => {
       const { clack, clackUtils } = await getMocks();
 
-      vi.mocked(clack.select).mockResolvedValueOnce("yes");
+      vi.mocked(clack.select).mockResolvedValueOnce(true);
       vi.mocked(clack.multiselect).mockResolvedValueOnce(["vscode"]);
       vi.mocked(clackUtils.abortIfCancelled).mockImplementation(
         (value: unknown) => Promise.resolve(value),
@@ -705,7 +712,7 @@ describe("mcp-config", () => {
       const { clack, clackUtils } = await getMocks();
 
       vi.mocked(clack.select)
-        .mockResolvedValueOnce("yes")
+        .mockResolvedValueOnce(true)
         .mockResolvedValueOnce(true); // For the clipboard copy prompt
       vi.mocked(clack.multiselect).mockResolvedValueOnce(["jetbrains"]);
 
@@ -758,7 +765,7 @@ describe("mcp-config", () => {
       const { clack, clackUtils } = await getMocks();
 
       vi.mocked(clack.select)
-        .mockResolvedValueOnce("yes")
+        .mockResolvedValueOnce(true)
         .mockResolvedValueOnce(true); // For the clipboard copy prompt
       vi.mocked(clack.multiselect).mockResolvedValueOnce(["other"]);
 
@@ -812,7 +819,7 @@ describe("mcp-config", () => {
       const { clack, clackUtils } = await getMocks();
 
       vi.mocked(clack.select)
-        .mockResolvedValueOnce("yes")
+        .mockResolvedValueOnce(true)
         .mockResolvedValueOnce(true); // For clipboard copy prompt
       vi.mocked(clack.multiselect).mockResolvedValueOnce(["jetbrains"]);
 
@@ -898,7 +905,7 @@ describe("mcp-config", () => {
       const { clack, clackUtils } = await getMocks();
 
       vi.mocked(clack.select)
-        .mockResolvedValueOnce("yes")
+        .mockResolvedValueOnce(true)
         .mockResolvedValueOnce(false); // User declines to copy to clipboard
       vi.mocked(clack.multiselect).mockResolvedValueOnce(["jetbrains"]);
 
@@ -969,7 +976,7 @@ describe("mcp-config", () => {
     it("should configure multiple editors when selected", async () => {
       const { clack, clackUtils } = await getMocks();
 
-      vi.mocked(clack.select).mockResolvedValueOnce("yes");
+      vi.mocked(clack.select).mockResolvedValueOnce(true);
       vi.mocked(clack.multiselect).mockResolvedValueOnce([
         "cursor",
         "vscode",
@@ -1022,7 +1029,7 @@ describe("mcp-config", () => {
     it("should return early when no editors are selected", async () => {
       const { clack, clackUtils } = await getMocks();
 
-      vi.mocked(clack.select).mockResolvedValueOnce("yes");
+      vi.mocked(clack.select).mockResolvedValueOnce(true);
       vi.mocked(clack.multiselect).mockResolvedValueOnce([]);
       vi.mocked(clackUtils.abortIfCancelled).mockImplementation(
         (value: unknown) => Promise.resolve(value),
@@ -1042,7 +1049,7 @@ describe("mcp-config", () => {
     it("should handle mixed success and failure for multiple editors", async () => {
       const { clack, clackUtils } = await getMocks();
 
-      vi.mocked(clack.select).mockResolvedValueOnce("yes");
+      vi.mocked(clack.select).mockResolvedValueOnce(true);
       vi.mocked(clack.multiselect).mockResolvedValueOnce(["cursor", "vscode"]);
       vi.mocked(clackUtils.abortIfCancelled).mockImplementation(
         (value: unknown) => Promise.resolve(value),
@@ -1075,6 +1082,82 @@ describe("mcp-config", () => {
           filename: path.join(".vscode", "mcp.json"),
         }),
       );
+    });
+  });
+
+  describe("--mcp and --no-mcp", () => {
+    it("--no-mcp skips the MCP setup without a prompt", async () => {
+      const { clack } = await getMocks();
+      const setTag = vi.spyOn(Sentry, "setTag");
+      setWizardAnswers({ mcp: false });
+
+      await offerProjectScopedMcpConfig();
+
+      expect(clack.select).not.toHaveBeenCalled();
+      expect(clack.multiselect).not.toHaveBeenCalled();
+      expect(clack.log.info).toHaveBeenCalledWith(
+        "MCP server configuration: no (--no-mcp)",
+      );
+      expect(setTag).toHaveBeenCalledWith("mcp-choice", "no");
+      expect(setTag).toHaveBeenCalledWith("mcp-configured", false);
+    });
+
+    it("--mcp skips the first question and asks for the editors", async () => {
+      const { clack } = await getMocks();
+      const setTag = vi.spyOn(Sentry, "setTag");
+      setWizardAnswers({ mcp: true });
+      vi.mocked(clack.multiselect).mockResolvedValueOnce([]);
+
+      await offerProjectScopedMcpConfig();
+
+      expect(clack.select).not.toHaveBeenCalled();
+      expect(clack.multiselect).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: "Which editor(s) do you want to configure?",
+        }),
+      );
+      expect(clack.log.info).toHaveBeenCalledWith(
+        "MCP server configuration: yes (--mcp)",
+      );
+      expect(setTag).toHaveBeenCalledWith("mcp-choice", "yes");
+      expect(setTag).toHaveBeenCalledWith("mcp-configured", true);
+    });
+
+    it("asks the three-choice question when neither flag is set", async () => {
+      const { clack } = await getMocks();
+      const setTag = vi.spyOn(Sentry, "setTag");
+      vi.mocked(clack.select)
+        .mockResolvedValueOnce("explain")
+        .mockResolvedValueOnce(false);
+
+      await offerProjectScopedMcpConfig();
+
+      expect(clack.select).toHaveBeenNthCalledWith(
+        1,
+        expect.objectContaining({
+          message: answerFlagQuestion("mcp"),
+          options: [
+            expect.objectContaining({ label: "Yes", value: true }),
+            expect.objectContaining({ label: "No", value: false }),
+            expect.objectContaining({
+              label: "What is MCP?",
+              value: "explain",
+            }),
+          ],
+        }),
+      );
+      expect(clack.select).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({
+          message: "Would you like to configure MCP for your IDE now?",
+        }),
+      );
+      expect(setTag).toHaveBeenCalledWith("mcp-choice", "explain");
+      expect(setTag).toHaveBeenCalledWith(
+        "mcp-configured-after-explain",
+        false,
+      );
+      expect(setTag).toHaveBeenCalledWith("mcp-configured", false);
     });
   });
 });

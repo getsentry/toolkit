@@ -57,14 +57,17 @@ async function main() {
     `https://ghcr.io/token?scope=repository:${REPOSITORY}:pull`,
   );
   let failed = false;
-  for (const tag of ["nightly", `nightly-${version}`]) {
-    const manifest = await getJson(
-      `https://ghcr.io/v2/${REPOSITORY}/manifests/${tag}`,
-      {
+  const tags = ["nightly", `nightly-${version}`];
+  const manifests = await Promise.all(
+    tags.map((tag) =>
+      getJson(`https://ghcr.io/v2/${REPOSITORY}/manifests/${tag}`, {
         Authorization: `Bearer ${token}`,
         Accept: "application/vnd.oci.image.manifest.v1+json",
-      },
-    );
+      }),
+    ),
+  );
+  for (const [index, tag] of tags.entries()) {
+    const manifest = manifests[index];
     for (const problem of checkNightlyManifest(manifest, { version, files })) {
       console.error(`::error::${tag}: ${problem}`);
       failed = true;

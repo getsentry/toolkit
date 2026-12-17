@@ -4,54 +4,55 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { useRef, useState } from "react";
-import { ReceiverControls } from "./receiver-controls.tsx";
+import { CaptureActionBar, ReceiverControls } from "./receiver-controls.tsx";
 import { LocalSettings } from "./local-settings.tsx";
 import { ThemeProvider } from "./theme-provider.tsx";
 
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
-});
-const connection = {
-  label: "Connected to local receiver",
-  tone: "success",
-} as const;
-
-test("mobile receiver actions dismiss with Escape and restore keyboard focus", async () => {
-  render(
-    <ReceiverControls
-      connection={connection}
-      retainedItemCount={2}
-      onClear={vi.fn()}
-    />,
-  );
-  const trigger = screen.getByRole("button", { name: "Capture actions" });
-  fireEvent.click(trigger);
-  const dialog = await screen.findByRole("dialog", {
-    name: "Capture actions",
-  });
-  fireEvent.keyDown(dialog, { key: "Escape" });
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  await waitFor(() => expect(document.activeElement).toBe(trigger));
-});
-
-test("mobile Settings opens the shared modal without its closing popover stealing focus", async () => {
+// The bottom sheet (vaul) reads matchMedia, which jsdom lacks.
+function stubMatchMedia() {
   vi.stubGlobal("matchMedia", (media: string) => ({
     media,
     matches: false,
     addListener: () => undefined,
     removeListener: () => undefined,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
   }));
+}
+beforeEach(stubMatchMedia);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+test("mobile receiver actions open in a bottom sheet that dismisses with Escape and restores focus", async () => {
+  render(<ReceiverControls retainedItemCount={2} onClear={vi.fn()} />);
+  const trigger = screen.getByRole("button", { name: "Capture actions" });
+  fireEvent.click(trigger);
+  const dialog = await screen.findByRole("dialog", {
+    name: "Capture actions",
+  });
+  // It opens as a bottom sheet, like the phone detail drawer.
+  expect(dialog.getAttribute("data-slot")).toBe("drawer-content");
+  await waitFor(() =>
+    expect(dialog.contains(document.activeElement)).toBe(true),
+  );
+  fireEvent.keyDown(dialog, { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await waitFor(() => expect(document.activeElement).toBe(trigger));
+});
+
+test("mobile Settings opens the shared modal without the closing sheet stealing focus", async () => {
   function ViewerActions() {
     const [open, setOpen] = useState(false);
     const ref = useRef<HTMLButtonElement | null>(null);
     return (
       <ThemeProvider attribute="class" defaultTheme="light">
         <ReceiverControls
-          connection={connection}
           retainedItemCount={2}
           onClear={vi.fn()}
           onOpenSettings={(trigger) => {
@@ -94,7 +95,6 @@ test("mobile actions prevent empty clears and duplicate close requests", async (
   const add = vi.fn();
   render(
     <ReceiverControls
-      connection={connection}
       retainedItemCount={0}
       onClear={clear}
       onCloseSession={close}
@@ -125,7 +125,6 @@ test("mobile disconnect returns to connections without clearing or closing", asy
   const close = vi.fn();
   render(
     <ReceiverControls
-      connection={connection}
       retainedItemCount={2}
       onClear={clear}
       onCloseSession={close}
@@ -146,11 +145,7 @@ test("capture deletion requires its own capability and receives the stable trigg
   const clear = vi.fn();
   const remove = vi.fn();
   const { rerender } = render(
-    <ReceiverControls
-      connection={connection}
-      retainedItemCount={2}
-      onClear={clear}
-    />,
+    <ReceiverControls retainedItemCount={2} onClear={clear} />,
   );
   const trigger = screen.getByRole("button", { name: "Capture actions" });
   fireEvent.click(trigger);
@@ -162,7 +157,6 @@ test("capture deletion requires its own capability and receives the stable trigg
   expect(remove).not.toHaveBeenCalled();
   rerender(
     <ReceiverControls
-      connection={connection}
       retainedItemCount={2}
       onClear={clear}
       onDeleteCapturedEvents={remove}
@@ -175,4 +169,70 @@ test("capture deletion requires its own capability and receives the stable trigg
   expect(remove).toHaveBeenCalledWith(trigger);
   expect(trigger.isConnected).toBe(true);
   expect(clear).toHaveBeenCalledOnce();
+});
+
+test("header capture actions keep their place and say why one is unavailable", () => {
+  const clear = vi.fn();
+  const remove = vi.fn();
+  const { rerender } = render(
+    <CaptureActionBar
+      retainedItemCount={0}
+      onClear={clear}
+      deleteUnavailableReason="Saved captures keep their events until they expire."
+    />,
+  );
+  expect(
+    screen.getByRole("button", { name: "Clear view" }).hasAttribute("disabled"),
+  ).toBe(true);
+  const unavailable = screen.getByRole("button", {
+    name: "Delete captured events",
+  });
+  expect(unavailable.getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(unavailable);
+  expect(remove).not.toHaveBeenCalled();
+  expect(
+    screen
+      .getByRole("button", { name: "Stop capture" })
+      .getAttribute("aria-disabled"),
+  ).toBe("true");
+  rerender(
+    <CaptureActionBar
+      retainedItemCount={2}
+      onClear={clear}
+      onDeleteCapturedEvents={remove}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Clear view" }));
+  expect(clear).toHaveBeenCalledOnce();
+  const deleteButton = screen.getByRole("button", {
+    name: "Delete captured events",
+  });
+  expect(deleteButton.hasAttribute("aria-disabled")).toBe(false);
+  fireEvent.click(deleteButton);
+  // The confirmation dialog returns focus to the button that opened it.
+  expect(remove).toHaveBeenCalledWith(deleteButton);
+});
+
+test("the mobile menu leaves out capture actions while the viewer is connecting", async () => {
+  const stop = vi.fn();
+  render(
+    <ReceiverControls
+      retainedItemCount={2}
+      onClear={vi.fn()}
+      onCloseSession={stop}
+      onAddReceiver={vi.fn()}
+      hideCaptureActions
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Capture actions" }));
+  const menu = await screen.findByRole("dialog", { name: "Capture actions" });
+  expect(
+    within(menu).getByRole("button", { name: "Switch receiver" }),
+  ).not.toBeNull();
+  expect(
+    within(menu).queryByRole("button", { name: "Stop capture" }),
+  ).toBeNull();
+  expect(
+    within(menu).queryByRole("button", { name: "Delete captured events" }),
+  ).toBeNull();
 });

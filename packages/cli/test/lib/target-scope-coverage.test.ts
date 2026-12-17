@@ -35,8 +35,9 @@ const WITHOUT_SENTRY_CREDENTIAL = [
   "lib/objectstore.ts",
   // Local servers: Sentry Local and the React Native bundler.
   "commands/local/daemon.ts",
+  "commands/local/output-capture.ts",
   "commands/local/server.ts",
-  "commands/react-native/xcode.ts",
+  "commands/sourcemap/react-native/xcode.ts",
   // `sentry wizard`: Sentry's public release registry, and example code
   // it writes into the user's project.
   "lib/wizard/utils/release-registry.ts",

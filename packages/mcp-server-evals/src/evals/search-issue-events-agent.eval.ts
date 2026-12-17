@@ -96,6 +96,45 @@ describeEval("search-issue-events-agent", {
           sort: "-timestamp",
         },
       },
+      {
+        // Explicit filters stay as written, even custom tags the issue's tag
+        // list does not include. Renaming terminal_id to device found nothing.
+        input: "environment:production store:853 terminal_id:T-100",
+        expectedTools: [],
+        expected: {
+          query: (value: unknown) =>
+            typeof value === "string" &&
+            ["environment:production", "store:853", "terminal_id:T-100"].every(
+              (token) => value.includes(token),
+            ) &&
+            !value.includes("device:"),
+          sort: "-timestamp",
+        },
+      },
+      {
+        // A negated filter is not dropped.
+        input: "!server_name:web-1 environment:production",
+        expectedTools: [],
+        expected: {
+          query: (value: unknown) =>
+            typeof value === "string" &&
+            value.includes("!server_name:web-1") &&
+            value.includes("environment:production"),
+          sort: "-timestamp",
+        },
+      },
+      {
+        // A timestamp filter stays in the query.
+        input: "environment:production timestamp:>=2026-01-01T00:00:00Z",
+        expectedTools: [],
+        expected: {
+          query: (value: unknown) =>
+            typeof value === "string" &&
+            value.includes("environment:production") &&
+            value.includes("timestamp:>=2026-01-01T00:00:00Z"),
+          sort: "-timestamp",
+        },
+      },
     ];
   },
   task: async (input) => {

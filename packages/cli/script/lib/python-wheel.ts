@@ -5,6 +5,10 @@
  * holds one platform's binary as a data script, so pip puts a `sentry` (or
  * `sentry.exe`) command on PATH and needs no Python code to run it.
  * See https://packaging.python.org/en/latest/specifications/binary-distribution-format/
+ *
+ * The `sentry-cli` command only says the command is now `sentry`. It is a
+ * console script, so pip writes a launcher for it on every platform,
+ * `sentry-cli.exe` on Windows.
  */
 
 import { createHash } from "node:crypto";
@@ -12,6 +16,30 @@ import { type Zippable, zipSync } from "fflate";
 
 /** Distribution name, normalized for wheel file names. */
 const DISTRIBUTION = "sentry_cli";
+
+/** What the `sentry-cli` console script prints. */
+export const SENTRY_CLI_RENAMED_MESSAGE = `Error: sentry-cli is now sentry. Sentry CLI v4 renamed the command and changed some commands and flags.
+Update your scripts: https://cli.sentry.dev/migrating-from-v3/
+Or stay on v3:
+  npm:     npm install @sentry/cli@3
+  pip:     pip install "sentry-cli<4"
+  get-cli: curl -sL https://sentry.io/get-cli/ | SENTRY_CLI_VERSION=3 sh
+`;
+
+/** Not 127, which shells use for "command not found". */
+export const SENTRY_CLI_RENAMED_EXIT_CODE = 1;
+
+/** Python module behind the `sentry-cli` console script. */
+const SHIM_MODULE = "sentry_cli_renamed";
+
+// A JSON string of ASCII text is also a valid Python string literal.
+const SHIM_SOURCE = `import sys
+
+
+def main():
+    sys.stderr.write(${JSON.stringify(SENTRY_CLI_RENAMED_MESSAGE)})
+    return ${SENTRY_CLI_RENAMED_EXIT_CODE}
+`;
 
 type WheelTarget = {
   /** Wheel platform tag. */
@@ -21,7 +49,7 @@ type WheelTarget = {
 };
 
 /**
- * One wheel per binary target except linux-x64-musl. That binary needs
+ * One wheel per binary target except the musl ones. Those binaries need
  * libstdc++ and libatomic from the system, which a wheel can't declare, so
  * there is no musllinux wheel. The glibc binaries embed Node's official builds
  * and need glibc 2.28. macOS ones need 13.5, but pip only matches `_0` tags
@@ -119,10 +147,14 @@ export function buildWheel(input: WheelInput): {
     "",
   ].join("\n");
 
+  const entryPoints = `[console_scripts]\nsentry-cli = ${SHIM_MODULE}:main\n`;
+
   const files: [path: string, data: Uint8Array][] = [
     [`${prefix}.data/scripts/${target.exe}`, input.binary],
+    [`${SHIM_MODULE}.py`, encoder.encode(SHIM_SOURCE)],
     [`${distInfo}/METADATA`, encoder.encode(metadata)],
     [`${distInfo}/WHEEL`, encoder.encode(wheel)],
+    [`${distInfo}/entry_points.txt`, encoder.encode(entryPoints)],
     [`${distInfo}/LICENSE.md`, encoder.encode(input.license)],
   ];
   const recordPath = `${distInfo}/RECORD`;

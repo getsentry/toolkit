@@ -12,6 +12,11 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { packNpmAlias } from "../../script/lib/npm-alias.js";
 
+/** Prints the name that it runs as, the way `bin.ts` reads it. */
+const BIN = `#!/usr/bin/env node
+console.log(require("node:path").basename(process.argv[1]));
+`;
+
 describe("packNpmAlias", () => {
   let dir: string;
 
@@ -38,7 +43,7 @@ describe("packNpmAlias", () => {
         scripts: { prepack: "exit 1" },
       }),
     );
-    writeFileSync(join(source, "dist", "bin.cjs"), "#!/usr/bin/env node\n");
+    writeFileSync(join(source, "dist", "bin.cjs"), BIN);
     writeFileSync(join(source, "README.md"), "# sentry\n");
     execFileSync(
       "npm",
@@ -71,7 +76,7 @@ describe("packNpmAlias", () => {
     expect(manifest).toMatchObject({
       name: "@sentry/cli",
       version: "4.0.0",
-      bin: { sentry: "./dist/bin.cjs" },
+      bin: { sentry: "./dist/bin.cjs", "sentry-cli": "./dist/bin.cjs" },
       publishConfig: { access: "public" },
     });
     expect(readFileSync(join(extracted, "package", "README.md"), "utf-8")).toBe(
@@ -79,6 +84,29 @@ describe("packNpmAlias", () => {
     );
     expect(
       readFileSync(join(extracted, "package", "dist", "bin.cjs"), "utf-8"),
-    ).toBe("#!/usr/bin/env node\n");
+    ).toBe(BIN);
+  });
+
+  // Both bins name one file, so npx still runs `sentry` for a bare
+  // `npx @sentry/cli`. With two files it fails: "could not determine
+  // executable to run".
+  test("npx runs sentry by default and sentry-cli on request", async () => {
+    const readme = join(dir, "alias-README.md");
+    writeFileSync(readme, "# @sentry/cli\n");
+    await packNpmAlias(packSentry(), readme, dir);
+    const spec = `file:${join(dir, "sentry-cli-4.0.0.tgz")}`;
+    const npx = (args: string[]) =>
+      execFileSync("npx", ["--yes", ...args], {
+        cwd: dir,
+        encoding: "utf-8",
+        env: {
+          ...process.env,
+          npm_config_cache: join(dir, "npm-cache"),
+          npm_config_update_notifier: "false",
+        },
+      }).trim();
+
+    expect(npx([spec])).toBe("sentry");
+    expect(npx(["--package", spec, "sentry-cli"])).toBe("sentry-cli");
   });
 });

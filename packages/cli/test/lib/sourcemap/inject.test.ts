@@ -162,13 +162,15 @@ describe("injectDirectory — discovery", () => {
     const originalCwd = process.cwd();
     process.chdir(dir);
     try {
-      for (const relDir of ["./", ".", "./."]) {
-        const results = await injectDirectory(relDir, { dryRun: true });
-        expect(results).toHaveLength(1);
-        // The jsPath must still be absolute — consumers expect
-        // absolute paths for downstream file ops.
-        expect(results[0]?.jsPath).toMatch(/^\//);
-      }
+      await Promise.all(
+        ["./", ".", "./."].map(async (relDir) => {
+          const results = await injectDirectory(relDir, { dryRun: true });
+          expect(results).toHaveLength(1);
+          // The jsPath must still be absolute — consumers expect
+          // absolute paths for downstream file ops.
+          expect(results[0]?.jsPath).toMatch(/^\//);
+        }),
+      );
     } finally {
       process.chdir(originalCwd);
     }
@@ -622,6 +624,7 @@ describe("injectDirectory — pre-existing sourcemap debug ID", () => {
     writeFileSync(`${jsPath}.map`, map);
 
     for (const dryRun of [true, false]) {
+      // oxlint-disable-next-line no-await-in-loop -- the dry run must go before the real run
       const results = await injectDirectory(dir, {
         extensions: [".bundle"],
         dryRun,
@@ -633,6 +636,69 @@ describe("injectDirectory — pre-existing sourcemap debug ID", () => {
       expect(readFileSync(jsPath)).toEqual(bundle);
       expect(readFileSync(`${jsPath}.map`, "utf-8")).toBe(map);
     }
+  });
+
+  // getsentry/toolkit#3212: the snippet made the bytecode invalid, and the
+  // Android app crashed on launch.
+  test("skips Hermes bundles without a debug ID, writing neither file", async () => {
+    const jsPath = join(dir, "index.android.bundle");
+    const bundle = Buffer.from("c61fbc03c103191f60000000", "hex");
+    const map = JSON.stringify(BASE_MAP);
+    writeFileSync(jsPath, bundle);
+    writeFileSync(`${jsPath}.map`, map);
+
+    for (const dryRun of [true, false]) {
+      // oxlint-disable-next-line no-await-in-loop -- the dry run must report what the real run does
+      const results = await injectDirectory(dir, {
+        extensions: [".bundle"],
+        dryRun,
+      });
+      expect(results).toEqual([
+        expect.objectContaining({
+          debugId: "",
+          injected: false,
+          skipReason: "hermes_bytecode",
+        }),
+      ]);
+      expect(readFileSync(jsPath)).toEqual(bundle);
+      expect(readFileSync(`${jsPath}.map`, "utf-8")).toBe(map);
+    }
+  });
+
+  test("skips Hermes bundles with an inline map and no debug ID", async () => {
+    const jsPath = join(dir, "index.android.bundle");
+    const bundle = Buffer.concat([
+      Buffer.from("c61fbc03c103191f60000000", "hex"),
+      Buffer.from(`\n//# sourceMappingURL=${toDataUrl(BASE_MAP)}\n`),
+    ]);
+    writeFileSync(jsPath, bundle);
+
+    const [result] = await injectDirectory(dir, { extensions: [".bundle"] });
+
+    expect(result).toMatchObject({
+      debugId: "",
+      injected: false,
+      skipReason: "hermes_bytecode",
+    });
+    expect(readFileSync(jsPath)).toEqual(bundle);
+    // The unchanged map is still uploaded.
+    expect(JSON.parse(result?.injectedMapContent?.toString() ?? "")).toEqual(
+      BASE_MAP,
+    );
+  });
+
+  test("still injects into a .bundle file that is plain JavaScript", async () => {
+    const jsPath = join(dir, "index.android.bundle");
+    writeFileSync(jsPath, "console.log(1)\n");
+    writeFileSync(`${jsPath}.map`, JSON.stringify(BASE_MAP));
+
+    const [result] = await injectDirectory(dir, { extensions: [".bundle"] });
+
+    expect(result?.injected).toBe(true);
+    expect(result?.skipReason).toBeUndefined();
+    expect(readFileSync(jsPath, "utf-8")).toContain(
+      getDebugIdSnippet(result?.debugId ?? ""),
+    );
   });
 });
 
@@ -700,6 +766,7 @@ describe.each(["external", "inline"] as const)(
         }
 
         for (const options of [{ dryRun: true }, {}]) {
+          // oxlint-disable-next-line no-await-in-loop -- the dry run must go before the real run
           expect((await injectDirectory(dir, options))[0]).toMatchObject({
             debugId,
             injected: false,
@@ -1071,6 +1138,106 @@ describe("injectDirectory — Bun bundles", () => {
       (results[0]?.injectedMapContent ?? Buffer.alloc(0)).toString(),
     );
     expect(uploaded.mappings).toBe(";;AAAA");
+  });
+});
+
+describe("injectDirectory — directives", () => {
+  let dir: string;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "sentry-inject-directive-"));
+  });
+
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  const MAPPINGS = "AAAA;AACA";
+  /** Throws a TypeError in strict mode and is a silent no-op otherwise. */
+  const STRICT_PROBE = "Object.freeze(module.exports).x = 1;";
+
+  /** Write `app.js` with an external map, inject, and return the result. */
+  async function inject(source: string) {
+    const jsPath = join(dir, "app.js");
+    writeFileSync(jsPath, `${source}\n//# sourceMappingURL=app.js.map\n`);
+    writeFileSync(
+      `${jsPath}.map`,
+      JSON.stringify({ version: 3, sources: ["app.ts"], mappings: MAPPINGS }),
+    );
+    const results = await injectDirectory(dir);
+    const js = readFileSync(jsPath, "utf-8");
+    const hashbang = js.startsWith("#!")
+      ? js.slice(0, js.indexOf("\n") + 1)
+      : "";
+    return {
+      js,
+      hashbang,
+      snippet: getDebugIdSnippet(results[0]?.debugId ?? ""),
+      mappings: JSON.parse(readFileSync(`${jsPath}.map`, "utf-8")).mappings,
+      run: () =>
+        runInNewContext(js.slice(hashbang.length), { module: { exports: {} } }),
+    };
+  }
+
+  test.each([
+    ["on its own line", `"use strict";\n${STRICT_PROBE}`, `"use strict";`],
+    ["single-quoted", `'use strict';\n${STRICT_PROBE}`, `'use strict';`],
+    [
+      "sharing a line with code",
+      `"use strict";${STRICT_PROBE}\n`,
+      `"use strict";`,
+    ],
+    [
+      "after comments",
+      `/* banner */\n// more\n"use strict";\n${STRICT_PROBE}`,
+      `"use strict";`,
+    ],
+    [
+      "after a hashbang",
+      `#!/usr/bin/env node\n"use strict";\n${STRICT_PROBE}`,
+      `"use strict";`,
+    ],
+    [
+      "after another directive",
+      `"use client";\n// note\n"use strict";\n${STRICT_PROBE}`,
+      `"use client";"use strict";`,
+    ],
+  ])("keeps strict mode for a directive %s", async (_, source, prologue) => {
+    const { js, hashbang, snippet, mappings, run } = await inject(source);
+
+    // The original is untouched below one added line.
+    const body = source.slice(hashbang.length);
+    expect(js.startsWith(`${hashbang}${prologue}${snippet}\n${body}\n`)).toBe(
+      true,
+    );
+    expect(run).toThrow("not extensible");
+    expect(mappings).toBe(hashbang ? "AAAA;;AACA" : ";AAAA;AACA");
+  });
+
+  test.each([
+    ['"use client"', `"use client";\nexport const a = 1;`],
+    ["'use server'", `'use server';\nexport async function f() {}`],
+  ])("keeps a %s directive first", async (_, source) => {
+    const { js, snippet } = await inject(source);
+    const directive = source.slice(0, source.indexOf("\n"));
+
+    expect(js.startsWith(`${directive}${snippet}\n${source}\n`)).toBe(true);
+  });
+
+  test.each([
+    ["no directive", "var a = 1;"],
+    ["a string assigned to a variable", 'var s = "use strict";'],
+    ["a string that starts an expression", '"use strict".length;'],
+    ["a string continued on the next line", '"use strict"\n.length;'],
+    ["a directive after the first statement", 'var a = 1;\n"use strict";'],
+    ["a commented-out directive", '// "use strict";'],
+    ["an escaped spelling", '"use\\x20strict";'],
+  ])("leaves a file sloppy with %s", async (_, opening) => {
+    const source = `${opening}\n${STRICT_PROBE}`;
+    const { js, snippet, run } = await inject(source);
+
+    expect(js.startsWith(`${snippet}\n${source}\n`)).toBe(true);
+    expect(run).not.toThrow();
   });
 });
 

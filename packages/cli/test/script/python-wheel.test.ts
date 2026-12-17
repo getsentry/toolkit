@@ -1,8 +1,14 @@
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { unzipSync } from "fflate";
 import { describe, expect, test } from "vitest";
 import {
   buildWheel,
+  SENTRY_CLI_RENAMED_EXIT_CODE,
+  SENTRY_CLI_RENAMED_MESSAGE,
   toPep440Version,
   WHEEL_TARGETS,
 } from "../../script/lib/python-wheel.js";
@@ -65,7 +71,7 @@ describe("buildWheel", () => {
     );
   });
 
-  test("has a wheel for every standalone binary but linux-x64-musl", () => {
+  test("has a wheel for every standalone binary but the musl ones", () => {
     expect(Object.keys(WHEEL_TARGETS).sort()).toEqual([
       "darwin-arm64",
       "darwin-x64",
@@ -84,12 +90,42 @@ describe("buildWheel", () => {
       "sentry_cli-4.0.0.dist-info/METADATA",
       "sentry_cli-4.0.0.dist-info/RECORD",
       "sentry_cli-4.0.0.dist-info/WHEEL",
+      "sentry_cli-4.0.0.dist-info/entry_points.txt",
+      "sentry_cli_renamed.py",
     ]);
     expect(files["sentry_cli-4.0.0.data/scripts/sentry"]).toEqual(binary);
 
     const windows = unzipSync(build("windows-x64").contents);
     expect(windows["sentry_cli-4.0.0.data/scripts/sentry.exe"]).toEqual(binary);
   });
+
+  test("installs a sentry-cli command that only says it is now sentry", () => {
+    const host = `${process.platform === "darwin" ? "darwin" : "linux"}-${process.arch === "arm64" ? "arm64" : "x64"}`;
+    const wheel = build(host);
+    const dir = mkdtempSync(join(tmpdir(), "sentry-wheel-test-"));
+    try {
+      const wheelPath = join(dir, wheel.filename);
+      writeFileSync(wheelPath, wheel.contents);
+      const venv = join(dir, "venv");
+      execFileSync("python3", ["-m", "venv", venv]);
+      execFileSync(join(venv, "bin", "pip"), [
+        "install",
+        "--quiet",
+        "--no-index",
+        "--no-deps",
+        wheelPath,
+      ]);
+
+      const run = spawnSync(join(venv, "bin", "sentry-cli"), ["--version"], {
+        encoding: "utf8",
+      });
+      expect(run.status).toBe(SENTRY_CLI_RENAMED_EXIT_CODE);
+      expect(run.stderr).toBe(SENTRY_CLI_RENAMED_MESSAGE);
+      expect(run.stdout).toBe("");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
 
   test("marks only the command executable", () => {
     const attrs = externalAttrs(build("linux-x64").contents);

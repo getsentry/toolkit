@@ -6,11 +6,13 @@
  */
 
 import { spawn } from "node:child_process";
-import { existsSync, readdirSync } from "node:fs";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { build } from "esbuild";
 import { beforeAll, describe, expect, test } from "vitest";
+import pkg from "../../package.json" with { type: "json" };
 import { hasWizardRunner, INTEGRATION_IDS } from "../../src/lib/wizard/run.js";
 import { BUNDLE_BIN_PATH, ensureBundleBuilt } from "./bundle-setup.js";
 
@@ -50,6 +52,7 @@ async function spawnCollect(
 }
 
 const ROOT_DIR = join(import.meta.dirname, "../..");
+const JS_FILE_RE = /\.[cm]?js$/;
 
 describe("npm bundle", () => {
   beforeAll(async () => {
@@ -134,6 +137,29 @@ describe("npm bundle", () => {
     const output = stdout + stderr;
     expect(output.length).toBeGreaterThan(0);
   }, 15_000); // Allow up to 15s for cold Node.js JIT startup on slow CI runners
+
+  test("npm package leaves the WASM SQLite driver to its optional dependency", async () => {
+    const { stdout, exitCode } = await spawnCollect(
+      "npm",
+      ["pack", "--dry-run", "--json", "--ignore-scripts"],
+      { cwd: ROOT_DIR },
+    );
+    expect(exitCode).toBe(0);
+    const [pack] = JSON.parse(stdout) as [{ files: { path: string }[] }];
+    const paths = pack.files.map((file) => file.path);
+    expect(paths).toContain("dist/bin.cjs");
+    expect(paths.filter((path) => path.includes("sqlite3-wasm"))).toEqual([]);
+
+    // The driver's Emscripten glue calls sqlite3_open_v2 through cwrap.
+    const scripts = paths.filter((path) => JS_FILE_RE.test(path));
+    const sources = await Promise.all(
+      scripts.map((path) => readFile(join(ROOT_DIR, path), "utf-8")),
+    );
+    const withGlue = scripts.filter((_, index) =>
+      sources[index]?.includes("open_v2"),
+    );
+    expect(withGlue).toEqual([]);
+  }, 60_000);
 
   test("bundle exercises SQLite and auth DB (auth status)", async () => {
     // Run `auth status` without a token — exercises SQLite initialization,
@@ -227,6 +253,20 @@ describe("npm bundle", () => {
     expect(loaded.filter((name) => name.startsWith("chunk-"))).toEqual([]);
   }, 15_000);
 
+  test("only dist/complete.cjs carries the completion engine", () => {
+    // `dist/bin.cjs` runs `__complete` from `dist/complete.cjs`, so no CLI
+    // chunk needs a copy. The marker is a completion description from
+    // `src/lib/complete.ts`; `complete.cjs` has it, so the check is live.
+    const marker = "every IPv4 interface";
+    const dist = join(ROOT_DIR, "dist");
+    const withMarker = readdirSync(dist).filter(
+      (name) =>
+        name.endsWith(".cjs") &&
+        readFileSync(join(dist, name), "utf-8").includes(marker),
+    );
+    expect(withMarker).toEqual(["complete.cjs"]);
+  });
+
   test("a command loads only its own chunks", async () => {
     // `dist/bin.cjs` runs `cli.cjs`, whose commands are chunks of their own
     const { stdout, stderr, exitCode } = await spawnCollect(
@@ -266,6 +306,96 @@ describe("npm bundle", () => {
     // Not every command: well under half of the CLI's chunks
     expect(readChunks.length).toBeLessThan(chunks.length / 2);
   }, 15_000);
+
+  test("debug-files parses with the Brotli-compressed DIF parser WASM", async () => {
+    // A copy of dist/ outside the repository, run without the NODE_PATH of
+    // the pnpm bin shims, can't fall back to the installed @sentry/symbolic,
+    // so the parser must come from dist/vendor/symbolic_bg.wasm.br.
+    const dir = await mkdtemp(join(tmpdir(), "sentry-dist-"));
+    try {
+      await cp(join(ROOT_DIR, "dist"), join(dir, "dist"), { recursive: true });
+      const symbols = join(dir, "example.sym");
+      await writeFile(
+        symbols,
+        [
+          "MODULE Linux x86_64 0F13A5DA412AFBF7C8662048F3294F3D0 example",
+          "FUNC 1000 10 0 main",
+        ].join("\n"),
+      );
+      const { stdout, stderr, exitCode } = await spawnCollect(
+        "node",
+        [join(dir, "dist/bin.cjs"), "debug-files", "check", symbols, "--json"],
+        {
+          cwd: dir,
+          env: {
+            ...process.env,
+            NODE_PATH: "",
+            SENTRY_CONFIG_DIR: join(dir, "config"),
+            SENTRY_CLI_NO_TELEMETRY: "1",
+          },
+        },
+      );
+
+      expect(stderr).toBe("");
+      expect(exitCode).toBe(0);
+      expect(JSON.parse(stdout)).toMatchObject({
+        fileFormat: "breakpad",
+        objects: [{ debugId: "0f13a5da-412a-fbf7-c866-2048f3294f3d" }],
+      });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  test("an ES module bundle that inlines the library runs commands", async () => {
+    // A consumer that bundles `sentry` into its own ES module, instead of
+    // loading it from node_modules, has to follow every chunk require. The
+    // output lives where no chunk of dist/ is. esbuild needs the usual
+    // `require` banner for the Node built-ins in CommonJS code.
+    const dir = await mkdtemp(join(tmpdir(), "sentry-inlined-"));
+    try {
+      const entry = join(dir, "app.mjs");
+      await writeFile(
+        entry,
+        [
+          `import createSentrySDK from ${JSON.stringify(join(ROOT_DIR, "dist/index.mjs"))};`,
+          'const sdk = createSentrySDK({ token: "" });',
+          'console.log(JSON.stringify(await sdk.run("--version")));',
+        ].join("\n"),
+      );
+      const outfile = join(dir, "out/app.mjs");
+      await build({
+        entryPoints: [entry],
+        outfile,
+        bundle: true,
+        platform: "node",
+        format: "esm",
+        logLevel: "silent",
+        banner: {
+          js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);',
+        },
+      });
+      const { stdout, stderr, exitCode } = await spawnCollect(
+        "node",
+        [outfile],
+        {
+          cwd: dir,
+          env: {
+            ...process.env,
+            NODE_PATH: "",
+            SENTRY_CONFIG_DIR: join(dir, "config"),
+            SENTRY_CLI_NO_TELEMETRY: "1",
+          },
+        },
+      );
+
+      expect(stderr).toBe("");
+      expect(exitCode).toBe(0);
+      expect(JSON.parse(stdout)).toBe(pkg.version);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
 
   // Each wizard is a lazy chunk, and a dependency that esbuild leaves as a
   // runtime require() only fails once that chunk loads. `xcode` → `simple-plist`

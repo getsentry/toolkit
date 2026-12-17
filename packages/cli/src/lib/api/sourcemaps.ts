@@ -19,8 +19,9 @@
 import { readFile, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ApiError, ValidationError } from "../errors.js";
+import { ApiError } from "../errors.js";
 import { resolveOrgRegion } from "../region.js";
+import { isHermesBytecode } from "../sourcemap/hermes.js";
 import { ZipWriter } from "../sourcemap/zip.js";
 import {
   assembleArtifactBundle,
@@ -108,30 +109,6 @@ export type UploadOptions = {
 /** Default cap on server-side processing wait (5 minutes), matching the legacy CLI. */
 export const DEFAULT_UPLOAD_MAX_WAIT_MS = 300_000;
 
-/**
- * Translate `--wait`/`--wait-for` flags into {@link UploadOptions} wait config.
- *
- * `--wait` blocks until fully processed; `--wait-for <secs>` does the same but
- * caps the poll. Either flag enables waiting.
- */
-export function resolveUploadWait(flags: {
-  wait?: boolean;
-  "wait-for"?: number;
-}): { wait: boolean; maxWaitMs: number } {
-  const waitFor = flags["wait-for"];
-  if (waitFor !== undefined && (!Number.isFinite(waitFor) || waitFor <= 0)) {
-    throw new ValidationError(
-      "--wait-for must be a positive number of seconds.",
-      "wait-for",
-    );
-  }
-  return {
-    wait: flags.wait === true || waitFor !== undefined,
-    maxWaitMs:
-      waitFor !== undefined ? waitFor * 1000 : DEFAULT_UPLOAD_MAX_WAIT_MS,
-  };
-}
-
 // ── Helpers ─────────────────────────────────────────────────────────
 
 /**
@@ -141,6 +118,23 @@ export function resolveUploadWait(flags: {
  */
 function urlToBundlePath(url: string): string {
   return url.startsWith("~/") ? `_/_/${url.slice(2)}` : `_/${url}`;
+}
+
+/**
+ * Read the bytes to store for `file`.
+ *
+ * Hermes bytecode is stored as an empty entry. Symbolicator reads a minified
+ * source as UTF-8 text, so bytecode counts as a missing source and the frame
+ * is never mapped. With an empty entry it applies the source map, which is
+ * all a Hermes frame (`1:<bytecode offset>`) needs.
+ */
+async function readEntry(file: ArtifactFile): Promise<Buffer> {
+  // Prefer in-memory content (inline sourcemaps); otherwise read from disk.
+  const bytes = file.content ?? (await readFile(file.path));
+  if (file.type === "minified_source" && isHermesBytecode(bytes)) {
+    return Buffer.alloc(0);
+  }
+  return bytes;
 }
 
 // ── API Functions ───────────────────────────────────────────────────
@@ -212,8 +206,7 @@ export async function buildArtifactBundle(
     await zip.addEntries(
       files.map((file) => ({
         name: urlToBundlePath(file.url),
-        // Prefer in-memory content (inline sourcemaps); otherwise read from disk.
-        read: async () => file.content ?? (await readFile(file.path)),
+        read: () => readEntry(file),
       })),
     );
 

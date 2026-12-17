@@ -43,7 +43,7 @@ vi.mock("../../../src/lib/resolve-target.js", async (importOriginal) => {
 import * as resolveTarget from "../../../src/lib/resolve-target.js";
 import { ApiError, ValidationError } from "../../../src/lib/errors.js";
 import { parsePeriod } from "../../../src/lib/time-range.js";
-import { useTestConfigDir, at, must } from "../../helpers.js";
+import { useTestConfigDir, at, loadCommand, must } from "../../helpers.js";
 
 useTestConfigDir("attribute-list-");
 
@@ -112,20 +112,13 @@ function flags(overrides: Record<string, unknown> = {}) {
   };
 }
 
-/** The loaded command function, typed for direct `.call` in tests. */
-type ListFunc = (
-  this: unknown,
-  flags: Record<string, unknown>,
-  ...args: unknown[]
-) => Promise<void>;
-
 async function run(
   flagOverrides: Record<string, unknown>,
   target?: string,
   filter?: string,
 ): Promise<string> {
   const { context, stdoutWrite } = createMockContext();
-  const func = (await listCommand.loader()) as unknown as ListFunc;
+  const func = await loadCommand(listCommand);
   await func.call(context, flags(flagOverrides), target, filter);
   return stdoutWrite.mock.calls.map((c) => c[0]).join("");
 }
@@ -510,6 +503,7 @@ describe("listCommand.func", () => {
     const collected: string[] = [];
     for (let index = 0; index < 5; index++) {
       const page = JSON.parse(
+        // oxlint-disable-next-line no-await-in-loop -- each page uses the cursor the last page stored
         await run(
           {
             json: true,
@@ -560,6 +554,7 @@ describe("listCommand.func", () => {
     const cursorLengths: number[] = [];
     for (let index = 0; index < 30; index++) {
       const page = JSON.parse(
+        // oxlint-disable-next-line no-await-in-loop -- each page uses the cursor the last page stored
         await run(
           {
             json: true,

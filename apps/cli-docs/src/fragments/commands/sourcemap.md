@@ -15,6 +15,22 @@ unchanged, along with any debug IDs they already carry, including one they only
 register at runtime.
 Binary bundles with an existing debug ID in their sourcemap are left unchanged.
 
+Hermes bytecode bundles are never modified, since adding JavaScript to them
+would make the app crash on launch. Their debug ID comes from the Sentry React
+Native Metro plugin, which adds it before Hermes compiles the bundle. Without
+one, `inject` skips the bundle and reports why, and `upload` uploads the bundle
+and its sourcemap without a debug ID and warns. Events then match them by
+release and dist only. Without `--release` nothing can match the upload, and
+the warning says so.
+
+## Target
+
+`sentry sourcemap upload my-org/my-project ./dist` uploads to that project.
+The target is optional: a lone argument is always the directory, so
+`sourcemap upload dist --allow-empty` never looks up a project named `dist`.
+Without a target, the org and project come from `SENTRY_ORG`/`SENTRY_PROJECT`,
+`.sentryclirc`, defaults, or a DSN.
+
 ## Resolving sourcemap linkage
 
 Use `sentry sourcemap resolve` to debug why `sentry sourcemap upload` may
@@ -51,3 +67,48 @@ Outside CI it exits once Sentry accepts the upload. Pass `--wait` or
 `--no-wait` to choose, and `--wait=<seconds>` to change the limit
 (`--wait=0` waits with no limit). Attach the value with `=`: `--wait 600`
 reads `600` as the directory.
+
+## React Native build steps
+
+`sourcemap react-native gradle` and `sourcemap react-native xcode` upload the
+bundle and sourcemap from the Android and iOS build of a React Native app. The
+React Native SDK's build scripts call them.
+
+### Xcode build step (`sourcemap react-native xcode`)
+
+`sourcemap react-native xcode` runs inside an Xcode "Bundle React Native code
+and images" build phase. It has three modes:
+
+- **release build** — wraps the RN build script (standing in for
+  `NODE_BINARY`/`HERMES_CLI_PATH`) to capture the produced bundle + sourcemap
+  (including the Hermes combined sourcemap), then uploads them.
+- **simulator build with `--allow-fetch`** — downloads the bundle + sourcemap
+  from the running packager, then uploads.
+- **debug build** — just runs the build script.
+
+Release/distribution come from `SENTRY_RELEASE`/`SENTRY_DIST` or the app's
+`Info.plist` (`<CFBundleIdentifier>@<CFBundleShortVersionString>+<CFBundleVersion>`),
+unless `--no-auto-release` is set. When run outside an Xcode build phase the
+release is discovered via `xcodebuild`; `--allow-xcode-infoplist-preprocessing`
+enables `cc`-based `INFOPLIST_PREPROCESS` handling. Pass extra build-script
+arguments after the flags.
+
+### Notes on `react-native`
+
+- `sourcemap react-native gradle` is normally invoked automatically by the
+  [sentry-android-gradle-plugin](https://docs.sentry.io/platforms/react-native/sourcemaps/);
+  you rarely run it by hand.
+- It injects a debug ID into both the bundle and its sourcemap, then uploads
+  them under the `~/<filename>` convention. Without `--release` the files are
+  matched by debug ID; with `--release` they are also uploaded for each
+  `--dist`.
+- A Hermes bytecode bundle is never modified. It uploads with the debug ID the
+  Sentry React Native Metro plugin added, or, like `sourcemap react-native
+  xcode`, without one and with a warning. Events then match it by release and
+  dist only, and without `--release` nothing can match it.
+- In CI the commands wait up to five minutes for the server to finish
+  processing the upload and exit non-zero if it fails; elsewhere they exit once
+  Sentry accepts the upload. `--wait` or `--no-wait` overrides that,
+  `--wait=<seconds>` changes the limit and `--wait=0` waits with no limit.
+- Indexed/file RAM bundles (a pre-Hermes format that React Native has since
+  deprecated) are not supported — use a plain or Hermes bundle.

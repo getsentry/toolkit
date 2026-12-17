@@ -10,6 +10,8 @@
  * all.
  */
 
+import { readFile } from "node:fs/promises";
+import { text } from "node:stream/consumers";
 import type { SentryContext } from "../context.js";
 import { sentry } from "../lib/app-identity.js";
 import {
@@ -17,7 +19,11 @@ import {
   parseOrgProjectInput,
 } from "../lib/arg-parsing.js";
 import { buildCommand } from "../lib/command.js";
-import { ORG_PROJECT_TARGET, parseText } from "../lib/completion-target.js";
+import {
+  ORG_PROJECT_TARGET,
+  parseFilePath,
+  parseText,
+} from "../lib/completion-target.js";
 import { getEnv } from "../lib/env.js";
 import { ValidationError, WizardExitError } from "../lib/errors.js";
 import { parseBoolValue } from "../lib/parse-bool.js";
@@ -29,15 +35,17 @@ import { applySentryUrlContext } from "../lib/sentry-url-parser.js";
 import { isTelemetryEnabled } from "../lib/telemetry.js";
 import {
   INTEGRATION_IDS,
+  resolveIntegrationId,
   runWizard,
   type WizardIntegration,
 } from "../lib/wizard/run.js";
 import {
   answerFlagBrief,
+  parseWizardAnswers,
   setWizardAnswers,
-  WIZARD_ANSWER_FLAG_NAMES,
-  type WizardAnswerFlag,
+  WIZARD_YES_NO_IDS,
   type WizardAnswers,
+  type WizardFlagId,
 } from "../lib/wizard/utils/answers.js";
 import { topLevelBrief } from "../top-level-briefs.js";
 
@@ -48,14 +56,16 @@ type WizardFlags = {
   readonly force: boolean;
   readonly "app-target"?: string;
   readonly "hosted-test-target"?: string;
-} & Readonly<WizardAnswers>;
+  readonly answers?: string;
+} & Readonly<Partial<Record<WizardFlagId, boolean>>>;
 
 /**
- * One optional boolean flag per `WIZARD_ANSWER_FLAGS` entry. Unset asks
- * the question; `--<flag>` answers yes and `--no-<flag>` answers no.
+ * One optional boolean flag per yes/no question the wizards ask, generated
+ * from their prompts. Unset asks the question; `--<id>` answers yes and
+ * `--no-<id>` answers no.
  */
 const answerFlags = Object.fromEntries(
-  WIZARD_ANSWER_FLAG_NAMES.map((name) => [
+  WIZARD_YES_NO_IDS.map((name) => [
     name,
     {
       kind: "boolean",
@@ -64,7 +74,7 @@ const answerFlags = Object.fromEntries(
     } as const,
   ]),
 ) as Record<
-  WizardAnswerFlag,
+  WizardFlagId,
   {
     readonly kind: "boolean";
     readonly brief: string;
@@ -75,10 +85,32 @@ const answerFlags = Object.fromEntries(
 /** The questions `flags` answer, leaving out the flags that are unset. */
 function answersFromFlags(flags: WizardFlags): WizardAnswers {
   return Object.fromEntries(
-    WIZARD_ANSWER_FLAG_NAMES.flatMap((name) =>
+    WIZARD_YES_NO_IDS.flatMap((name) =>
       flags[name] === undefined ? [] : [[name, flags[name]]],
     ),
   );
+}
+
+/**
+ * The answers in the `--answers` file at `path`, or on stdin for `-`.
+ *
+ * @throws {ValidationError} When the file can't be read or its answers
+ *   don't fit the questions
+ */
+async function readAnswersFile(
+  path: string,
+  stdin: NodeJS.ReadStream,
+): Promise<WizardAnswers> {
+  let content: string;
+  try {
+    content = path === "-" ? await text(stdin) : await readFile(path, "utf-8");
+  } catch (error) {
+    throw new ValidationError(
+      `Could not read the --answers file ${path}: ${(error as Error).message}`,
+      "answers",
+    );
+  }
+  return parseWizardAnswers(content);
 }
 
 /** Parsed `sentry wizard` arguments. */
@@ -93,11 +125,6 @@ export type WizardInput = {
 
 /** The arguments of `sentry wizard`. */
 export type WizardArguments = BoundArguments<WizardInput, WizardInput>;
-
-/** Whether `value` is exactly one of {@link INTEGRATION_IDS}. */
-function isIntegrationId(value: string): value is WizardIntegration {
-  return (INTEGRATION_IDS as readonly string[]).includes(value);
-}
 
 /**
  * The error for an argument in the integration position that names none.
@@ -123,7 +150,9 @@ function unknownIntegration(value: string, hint = ""): ValidationError {
  *   target form, including a bare project or org slug, except an
  *   integration id.
  *
- * A bare integration id is never a target, in either position: an org or
+ * Integrations match in any case and with or without `-`/`_`/`.` separators
+ * (`react-native`, `reactNative`, `react_native`, `next.js`). A bare integration, in
+ * any of these spellings, is never a target, in either position: an org or
  * project spelled like one is written `<org>/nextjs`, `nextjs/` or
  * `/nextjs`.
  *
@@ -141,9 +170,11 @@ export function parseWizardArguments(args: readonly string[]): WizardInput {
   if (first === undefined) {
     return { target: { type: "auto-detect" } };
   }
+  const firstIntegration = resolveIntegrationId(first);
+  let integration: WizardIntegration | undefined;
   if (second === undefined) {
-    if (isIntegrationId(first)) {
-      return { target: { type: "auto-detect" }, integration: first };
+    if (firstIntegration) {
+      return { target: { type: "auto-detect" }, integration: firstIntegration };
     }
     if (!first.includes("/")) {
       throw unknownIntegration(
@@ -151,21 +182,24 @@ export function parseWizardArguments(args: readonly string[]): WizardInput {
         "  To name an org or project instead, write it as <org>/<project>, <org>/ or /<project>.\n",
       );
     }
-  } else if (isIntegrationId(first)) {
+  } else if (firstIntegration) {
     throw new ValidationError(
       `'${first}' is an integration, and the wizard sets up one at a time.\n` +
         `  To name a project or org called '${first}', write it as <org>/${first}, ${first}/ or /${first}.\n` +
         `  Usage: ${usageHint()}`,
       "integration",
     );
-  } else if (!isIntegrationId(second)) {
-    throw unknownIntegration(second);
+  } else {
+    integration = resolveIntegrationId(second);
+    if (!integration) {
+      throw unknownIntegration(second);
+    }
   }
   const { parsed, baseUrl } = parseOrgProjectInput(first);
   return {
     target: parsed,
     ...(baseUrl && { baseUrl }),
-    ...(second !== undefined && { integration: second }),
+    ...(integration && { integration }),
   };
 }
 
@@ -194,12 +228,21 @@ export const wizardCommand = buildCommand({
       "create the Sentry project to send data to. Pass `<org>/<project>` " +
       "first to skip those questions, or `<org>/` to pick only the project. " +
       "Pass an integration, such as `nextjs`, to skip the integration " +
-      `picker. Integrations: ${INTEGRATION_IDS.join(", ")}.\n\n` +
+      `picker. Integrations: ${INTEGRATION_IDS.join(", ")}. Any case and ` +
+      "`-`, `_` or `.` separators work, so `reactNative` and `react_native` " +
+      "are `react-native`, and `next.js` is `nextjs`.\n\n" +
       "An integration id is never read as a project or org, and a single " +
       "bare word is always read as an integration. To name a project or " +
       "org, write it with a `/`: `my-org/my-project`, `my-org/`, or " +
       "`/my-project` (for a project spelled like an integration, " +
       "`my-org/nextjs`).\n\n" +
+      "Every question has an id. A yes/no question's flag is named after " +
+      "it: `--replay` answers yes and `--no-replay` answers no, in every " +
+      "wizard that asks it. `--answers <file>` answers any question, from a " +
+      "JSON object keyed by question id, such as " +
+      '`{"tracing": true, "package-manager": "pnpm"}`; `--answers -` reads ' +
+      "it from standard input. A flag wins over the file, and the wizard " +
+      "still asks the questions nothing answered.\n\n" +
       "Set `SENTRY_SPOTLIGHT=1` to set up Spotlight for local development " +
       "instead, without a Sentry account or login. Use the global " +
       "`--verbose` flag for the wizard's debug output.\n\n" +
@@ -218,6 +261,11 @@ export const wizardCommand = buildCommand({
       {
         description: "Set up Next.js for a known org and project",
         run: "wizard my-org/my-project nextjs",
+      },
+      {
+        description:
+          "Set up Next.js without a terminal, with the answers in a file",
+        run: "wizard my-org/my-project nextjs --answers answers.json",
       },
       {
         description: "Set up Next.js for Spotlight, without a Sentry account",
@@ -253,14 +301,22 @@ export const wizardCommand = buildCommand({
         parse: parseText,
         optional: true,
         brief:
-          "Xcode app target that SnapshotPreviews uses, instead of picking one (appleSnapshots only)",
+          "Xcode app target that SnapshotPreviews uses, instead of picking one (apple-snapshots only)",
       },
       "hosted-test-target": {
         kind: "parsed",
         parse: parseText,
         optional: true,
         brief:
-          "Hosted XCTest target that renders the snapshots, instead of picking one (appleSnapshots only)",
+          "Hosted XCTest target that renders the snapshots, instead of picking one (apple-snapshots only)",
+      },
+      answers: {
+        kind: "parsed",
+        parse: parseFilePath,
+        optional: true,
+        placeholder: "file",
+        brief:
+          'JSON file of answers to the wizard\'s questions, keyed by question id ("-" reads standard input)',
       },
       ...answerFlags,
     },
@@ -269,7 +325,11 @@ export const wizardCommand = buildCommand({
   // oxlint-disable-next-line require-yield -- The wizard prints its own interactive output; the command yields none.
   async *func(this: SentryContext, flags: WizardFlags, args: WizardArguments) {
     const { target, integration } = await args.resolved;
-    setWizardAnswers(answersFromFlags(flags));
+    const fromFile =
+      flags.answers === undefined
+        ? {}
+        : await readAnswersFile(flags.answers, this.stdin);
+    setWizardAnswers(answersFromFlags(flags), fromFile);
     try {
       await runWizard({
         integration,

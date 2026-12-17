@@ -1,16 +1,31 @@
 import { describe, expect, test, vi, beforeEach, afterEach } from "vitest";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { stripVTControlCharacters } from "node:util";
 import {
   addWithSentryToAppConfigJson,
+  getSentryAppConfigJsonCodeSnippet,
   isExpoCNG,
+  patchExpoAppConfig,
 } from "../../../../src/lib/wizard/react-native/expo.js";
 import { type RNCliSetupConfigContent } from "../../../../src/lib/wizard/react-native/react-native-wizard.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as fs from "node:fs";
 import { isFolderInGitignore } from "../../../../src/lib/wizard/react-native/git.js";
+import { showCopyPasteInstructions } from "../../../../src/lib/wizard/utils/clack/index.js";
+import { clack } from "../../../../src/lib/wizard/utils/clack/prompts.js";
 
-// Mock modules
-vi.mock("fs");
+// Mock modules. `existsSync` is a mock that the isExpoCNG tests stub; the rest
+// of `node:fs` stays real for the tests that patch files in a temp directory.
+vi.mock("node:fs", async (importOriginal) => {
+  const actual = await importOriginal<typeof fs>();
+  return { ...actual, existsSync: vi.fn() };
+});
 vi.mock("../../../../src/lib/wizard/react-native/git.js");
+vi.mock("../../../../src/lib/wizard/utils/clack/index.js", async () => ({
+  ...(await vi.importActual("../../../../src/lib/wizard/utils/clack/index.js")),
+  showCopyPasteInstructions: vi.fn(),
+}));
 
 describe("expo", () => {
   const MOCK_CONFIG: RNCliSetupConfigContent = {
@@ -29,26 +44,73 @@ describe("expo", () => {
   });
 
   describe("addWithSentryToAppConfigJson", () => {
-    test("do not add if sentry-expo present", () => {
-      const appConfigJson = `{
-        "expo": {
-          "plugins": ["sentry-expo"]
-        }
-      }`;
+    test.each([
+      ["sentry-expo", `["sentry-expo"]`],
+      ["@sentry/react-native/expo", `["@sentry/react-native/expo"]`],
+      [
+        "@sentry/react-native with options",
+        `[["@sentry/react-native", { "organization": "my-org" }]]`,
+      ],
+    ])("reports an already configured %s plugin", (_name, plugins) => {
+      const appConfigJson = `{ "expo": { "plugins": ${plugins} } }`;
       expect(
         addWithSentryToAppConfigJson(appConfigJson, MOCK_CONFIG),
-      ).toBeNull();
+      ).toStrictEqual({ status: "already-configured" });
     });
 
-    test("do not add if sentry-react-native/expo present", () => {
-      const appConfigJson = `{
-        "expo": {
-          "plugins": ["@sentry/react-native/expo"]
-        }
-      }`;
+    test("adds the plugin when another value only mentions its name", () => {
+      const result = addWithSentryToAppConfigJson(
+        `{ "expo": { "name": "sentry-expo-demo", "plugins": [] } }`,
+        MOCK_CONFIG,
+      );
+      expect(result.status).toBe("patched");
       expect(
-        addWithSentryToAppConfigJson(appConfigJson, MOCK_CONFIG),
-      ).toBeNull();
+        JSON.parse(result.status === "patched" ? result.content : "{}"),
+      ).toStrictEqual({
+        expo: {
+          name: "sentry-expo-demo",
+          plugins: [
+            [
+              "@sentry/react-native/expo",
+              {
+                url: "https://sentry.mock/",
+                organization: "sentry-mock",
+                project: "project-mock",
+              },
+            ],
+          ],
+        },
+      });
+    });
+
+    test("configures an @sentry/react-native array entry without options", () => {
+      const result = addWithSentryToAppConfigJson(
+        `{ "expo": { "plugins": [["@sentry/react-native"]] } }`,
+        MOCK_CONFIG,
+      );
+      expect(result.status).toBe("patched");
+      expect(
+        JSON.parse(result.status === "patched" ? result.content : "{}"),
+      ).toStrictEqual({
+        expo: {
+          plugins: [
+            [
+              "@sentry/react-native/expo",
+              {
+                url: "https://sentry.mock/",
+                organization: "sentry-mock",
+                project: "project-mock",
+              },
+            ],
+          ],
+        },
+      });
+    });
+
+    test("reports an error when app.json does not parse", () => {
+      expect(
+        addWithSentryToAppConfigJson(`{ "expo": `, MOCK_CONFIG),
+      ).toStrictEqual({ status: "error" });
     });
 
     test("configures the plugin entry that npx expo install added", () => {
@@ -58,7 +120,10 @@ describe("expo", () => {
         }
       }`;
       const result = addWithSentryToAppConfigJson(appConfigJson, MOCK_CONFIG);
-      expect(JSON.parse(result ?? "{}")).toStrictEqual({
+      expect(result.status).toBe("patched");
+      expect(
+        JSON.parse(result.status === "patched" ? result.content : "{}"),
+      ).toStrictEqual({
         expo: {
           plugins: [
             "expo-router",
@@ -74,17 +139,6 @@ describe("expo", () => {
           ],
         },
       });
-    });
-
-    test("do not add if @sentry/react-native is present with options", () => {
-      const appConfigJson = `{
-        "expo": {
-          "plugins": [["@sentry/react-native", { "organization": "my-org" }]]
-        }
-      }`;
-      expect(
-        addWithSentryToAppConfigJson(appConfigJson, MOCK_CONFIG),
-      ).toBeNull();
     });
 
     test.each([
@@ -103,7 +157,7 @@ describe("expo", () => {
     ])("do not add if plugins is not an array", (appConfigJson) => {
       expect(
         addWithSentryToAppConfigJson(appConfigJson, MOCK_CONFIG),
-      ).toBeNull();
+      ).toStrictEqual({ status: "error" });
     });
 
     test.each([
@@ -122,7 +176,10 @@ describe("expo", () => {
       ],
     ])("add sentry react native expo plugin configuration", (appConfigJson) => {
       const result = addWithSentryToAppConfigJson(appConfigJson, MOCK_CONFIG);
-      expect(JSON.parse(result ?? "{}")).toStrictEqual({
+      expect(result.status).toBe("patched");
+      expect(
+        JSON.parse(result.status === "patched" ? result.content : "{}"),
+      ).toStrictEqual({
         expo: {
           plugins: [
             [
@@ -136,6 +193,142 @@ describe("expo", () => {
           ],
         },
       });
+    });
+  });
+
+  describe("getSentryAppConfigJsonCodeSnippet", () => {
+    test("nests the plugin under expo.plugins", () => {
+      // Strip the diff colors so the snippet parses as JSON.
+      const snippet = stripVTControlCharacters(
+        getSentryAppConfigJsonCodeSnippet(MOCK_CONFIG),
+      );
+      expect(JSON.parse(snippet)).toStrictEqual({
+        expo: {
+          name: "my app",
+          plugins: [
+            [
+              "@sentry/react-native/expo",
+              {
+                url: "https://sentry.mock/",
+                project: "project-mock",
+                organization: "sentry-mock",
+              },
+            ],
+          ],
+        },
+      });
+    });
+  });
+
+  describe("patchExpoAppConfig", () => {
+    let dir: string;
+    let cwd: string;
+
+    beforeEach(async () => {
+      const actualFs = await vi.importActual<typeof fs>("node:fs");
+      vi.mocked(fs.existsSync).mockImplementation(actualFs.existsSync);
+      vi.spyOn(clack.log, "info").mockImplementation(() => {});
+      vi.spyOn(clack.log, "success").mockImplementation(() => {});
+      vi.spyOn(clack.log, "error").mockImplementation(() => {});
+      cwd = process.cwd();
+      dir = fs.mkdtempSync(path.join(tmpdir(), "rn-expo-config-"));
+      process.chdir(dir);
+    });
+
+    afterEach(() => {
+      process.chdir(cwd);
+      fs.rmSync(dir, { recursive: true, force: true });
+    });
+
+    test("adds the plugin to app.json", async () => {
+      fs.writeFileSync("app.json", `{ "expo": { "name": "my app" } }`);
+
+      await patchExpoAppConfig(MOCK_CONFIG);
+
+      expect(JSON.parse(fs.readFileSync("app.json", "utf-8"))).toStrictEqual({
+        expo: {
+          name: "my app",
+          plugins: [
+            [
+              "@sentry/react-native/expo",
+              {
+                url: "https://sentry.mock/",
+                project: "project-mock",
+                organization: "sentry-mock",
+              },
+            ],
+          ],
+        },
+      });
+      expect(clack.log.success).toHaveBeenCalledWith(
+        expect.stringContaining("app.json"),
+      );
+      expect(showCopyPasteInstructions).not.toHaveBeenCalled();
+    });
+
+    test.each([
+      ["@sentry/react-native/expo", `["@sentry/react-native/expo"]`],
+      [
+        "@sentry/react-native with options",
+        `[["@sentry/react-native", { "organization": "my-org" }]]`,
+      ],
+    ])(
+      "says an already configured %s plugin is set up, without instructions",
+      async (_name, plugins) => {
+        const content = `{ "expo": { "plugins": ${plugins} } }`;
+        fs.writeFileSync("app.json", content);
+
+        await patchExpoAppConfig(MOCK_CONFIG);
+
+        expect(clack.log.info).toHaveBeenCalledWith(
+          expect.stringContaining("already set up in"),
+        );
+        expect(clack.log.error).not.toHaveBeenCalled();
+        expect(showCopyPasteInstructions).not.toHaveBeenCalled();
+        expect(fs.readFileSync("app.json", "utf-8")).toBe(content);
+      },
+    );
+
+    test("shows app.json instructions when app.json does not parse", async () => {
+      fs.writeFileSync("app.json", `{ "expo": `);
+
+      await patchExpoAppConfig(MOCK_CONFIG);
+
+      expect(clack.log.error).toHaveBeenCalledWith(
+        expect.stringContaining("Unable to patch"),
+      );
+      expect(clack.log.error).not.toHaveBeenCalledWith(
+        expect.stringContaining("app.config.json"),
+      );
+      expect(showCopyPasteInstructions).toHaveBeenCalledWith(
+        expect.objectContaining({ filename: "app.json" }),
+      );
+    });
+
+    test("shows instructions for app.config.ts and leaves app.json alone", async () => {
+      const appJson = `{ "expo": { "name": "my app" } }`;
+      fs.writeFileSync("app.json", appJson);
+      fs.writeFileSync(
+        "app.config.ts",
+        `export default ({ config }) => config;\n`,
+      );
+
+      await patchExpoAppConfig(MOCK_CONFIG);
+
+      expect(fs.readFileSync("app.json", "utf-8")).toBe(appJson);
+      expect(showCopyPasteInstructions).toHaveBeenCalledTimes(1);
+      const [args] = vi.mocked(showCopyPasteInstructions).mock.calls[0] ?? [];
+      expect(args).toMatchObject({
+        filename: "app.config.ts",
+        hint: expect.stringContaining("in your existing config"),
+      });
+      const snippet =
+        args && "codeSnippet" in args
+          ? stripVTControlCharacters(args.codeSnippet)
+          : "";
+      expect(snippet).toContain("export default {");
+      expect(snippet).toContain(`"@sentry/react-native/expo",`);
+      expect(snippet).toContain(`organization: "sentry-mock",`);
     });
   });
 

@@ -125,6 +125,7 @@ const BOUND_TARGET_TYPES = new Set([
   "ProjectBoundTarget",
   "ReleaseTarget",
   "AlertRuleArgument",
+  "AttributeViewArguments",
   "BoundArguments",
   "ConversationArguments",
   "DashboardArguments",
@@ -144,6 +145,7 @@ const BOUND_TARGET_TYPES = new Set([
   "TraceLogsArguments",
   "TraceViewArguments",
   "TrialStartArguments",
+  "UploadArguments",
   "WidgetAddArguments",
 ]);
 
@@ -467,10 +469,16 @@ function isInvocationSafe(node) {
 
 /**
  * Sanctioned raw API transports for `sentry-cli/no-manual-api-request`, keyed by
- * a path under `packages/cli/src/`. `true` exempts the whole file; a list names
- * the top-level functions allowed to call the helpers. Each entry needs a reason.
+ * a path under `packages/cli/src/`. `true` exempts the whole file, for the
+ * transport itself and for hosts that aren't the Sentry API. A list names the
+ * top-level functions allowed to call the helpers. Each entry needs a reason.
+ *
+ * The function lists are frozen and only shrink
+ * (`test/lib/lint-rules/manual-api-request-exceptions.test.ts`). A Sentry API route
+ * with no generated operation gets published in getsentry/sentry, then called
+ * through the `@sentry/api` operation that follows.
  */
-const MANUAL_API_REQUEST_EXCEPTIONS = new Map([
+export const MANUAL_API_REQUEST_EXCEPTIONS = new Map([
   // Defines apiRequest, apiRequestToRegion and apiRequestToRegionNoContent.
   ["lib/api/infrastructure.ts", true],
   // Re-exports the infrastructure helpers.
@@ -483,6 +491,8 @@ const MANUAL_API_REQUEST_EXCEPTIONS = new Map([
   ["lib/api/projects.ts", ["findProjectByDsnKeyOnOldServer"]],
   // `replay list --json` prints `info_ids`/`warning_ids`, which the generated field enum omits.
   ["lib/api/replays.ts", ["fetchReplayPage"]],
+  // `attributes/details/` isn't in the SDK.
+  ["lib/api/traces.ts", ["getTraceItemAttributeDetails"]],
   // getsentry billing (`/customers/{org}/`, `/product-trial/`) stays private.
   ["lib/api/trials.ts", ["getCustomerTrialInfo", "startProductTrial"]],
   [
@@ -539,6 +549,38 @@ const LOCALE_DATE_METHODS = [
   "toLocaleDateString",
   "toLocaleTimeString",
 ];
+
+/**
+ * Upload flags that every command defines from one shared constant in
+ * `src/lib/upload-flags.ts`, keyed by flag name.
+ */
+const SHARED_UPLOAD_FLAGS = new Map([
+  ["wait", "WAIT_FLAG"],
+  ["no-wait", "NO_WAIT_FLAG"],
+  ["ignore-file", "IGNORE_FILE_FLAG"],
+  ["ext", "EXT_FLAG"],
+  ["ignore", "IGNORE_FLAG"],
+]);
+
+/**
+ * True unless `value` is an inline flag object. An inline object passes only
+ * when it spreads the shared constant first and then overrides just `brief`.
+ */
+function usesSharedFlag(value, shared) {
+  if (value.type !== "ObjectExpression") return true;
+  const [first, ...rest] = value.properties;
+  return (
+    first?.type === "SpreadElement" &&
+    first.argument.type === "Identifier" &&
+    first.argument.name === shared &&
+    rest.every(
+      (p) =>
+        p.type === "Property" &&
+        !p.computed &&
+        (p.key.name ?? p.key.value) === "brief",
+    )
+  );
+}
 
 const rules = {
   "no-silent-catch": rule(
@@ -678,14 +720,15 @@ const rules = {
               if (
                 call(node, "query") &&
                 node.arguments.length > 0 &&
-                /(?:SELECT value FROM|DELETE FROM) metadata/.test(
+                /(?:SELECT value FROM|DELETE FROM) (?:cache_)?metadata/.test(
                   context.sourceCode.getText(node.arguments[0]),
                 )
               )
                 report(node);
               if (
                 node.callee.name === "runUpsert" &&
-                node.arguments[1]?.value === "metadata"
+                (node.arguments[1]?.value === "metadata" ||
+                  node.arguments[1]?.value === "cache_metadata")
               )
                 report(node);
             },
@@ -1101,6 +1144,55 @@ const rules = {
                 node.callee.object.callee.name === "Date"
               )
                 report(node);
+            },
+          }
+        : {},
+  ),
+  "no-ad-hoc-timestamp-parse": rule(
+    "Parse user-typed timestamps with parseTimestamp() (flag parser) or " +
+      "tryParseTimestamp() from src/lib/time-range.ts instead of Date.parse() " +
+      "or new Date(flags.…). They take the same formats everywhere: Unix " +
+      "seconds or milliseconds, ISO 8601, and RFC 2822.",
+    (_context, file, report) =>
+      file.includes("/src/commands/")
+        ? {
+            CallExpression(node) {
+              if (
+                call(node, "parse") &&
+                node.callee.object.type === "Identifier" &&
+                node.callee.object.name === "Date"
+              )
+                report(node);
+            },
+            NewExpression(node) {
+              const [arg] = node.arguments;
+              if (
+                node.callee.type === "Identifier" &&
+                node.callee.name === "Date" &&
+                arg?.type === "MemberExpression" &&
+                arg.object.type === "Identifier" &&
+                arg.object.name === "flags"
+              )
+                report(node);
+            },
+          }
+        : {},
+  ),
+  "use-shared-upload-flags": rule(
+    "Define --wait, --no-wait, --ignore-file, --ext and --ignore with " +
+      "WAIT_FLAG, NO_WAIT_FLAG, IGNORE_FILE_FLAG, EXT_FLAG and IGNORE_FLAG " +
+      "from src/lib/upload-flags.ts so the upload commands cannot diverge. " +
+      "Spread the constant and override only `brief` when a command needs " +
+      "its own help text.",
+    (_context, file, report) =>
+      file.includes("/src/commands/")
+        ? {
+            Property(node) {
+              if (node.computed) return;
+              const shared = SHARED_UPLOAD_FLAGS.get(
+                node.key.name ?? node.key.value,
+              );
+              if (shared && !usesSharedFlag(node.value, shared)) report(node);
             },
           }
         : {},

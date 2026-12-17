@@ -386,14 +386,16 @@ describe("sentry mcp <org>/<project> target", () => {
   });
 
   it("rejects flags that conflict with the target", async () => {
-    for (const args of [
-      ["acme/", "--org=other"],
-      ["acme/web", "--project=api"],
-      ["acme/", "--organization-slug=other"],
-    ]) {
-      const { flags, scope } = await parseMcpArgs(args);
-      expect(() => mergeMcpArgs(flags, {}, scope)).toThrow(ValidationError);
-    }
+    await Promise.all(
+      [
+        ["acme/", "--org=other"],
+        ["acme/web", "--project=api"],
+        ["acme/", "--organization-slug=other"],
+      ].map(async (args) => {
+        const { flags, scope } = await parseMcpArgs(args);
+        expect(() => mergeMcpArgs(flags, {}, scope)).toThrow(ValidationError);
+      }),
+    );
   });
 });
 

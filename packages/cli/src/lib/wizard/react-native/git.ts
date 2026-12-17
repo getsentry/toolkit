@@ -2,32 +2,36 @@
  * Check and update a React Native project's `.gitignore`.
  */
 
-import { promises } from "node:fs";
+import { existsSync, promises } from "node:fs";
+import { gitignoreHasEntry } from "../../git.js";
 import { debug } from "../utils/debug.js";
 
 const GITIGNORE_FILENAME = ".gitignore";
 
-export async function addToGitignore(filepath: string): Promise<boolean> {
-  /**
-   * Don't check whether the given file is ignored because:
-   * 1. It's tricky to check it without git.
-   * 2. Git might not be installed or accessible.
-   * 3. It's convenient to use a module to interact with git, but it would
-   *    increase the size x2 approximately. Docs say to run the Wizard without
-   *    installing it, and duplicating the size would slow the set-up down.
-   * 4. The Wizard is meant to be run once.
-   * 5. A message is logged informing users it's been added to the gitignore.
-   * 6. It will be added to the gitignore as many times as it runs - not a big
-   *    deal.
-   * 7. It's straightforward to remove it from the gitignore.
-   */
+/** What {@link addToGitignore} did. */
+type GitignoreUpdate = "added" | "already-listed" | "failed";
+
+/**
+ * Appends `filepath` to the project's `.gitignore`, creating the file when
+ * there is none, unless a line already lists it, so a second run doesn't
+ * add it again.
+ */
+export async function addToGitignore(
+  filepath: string,
+): Promise<GitignoreUpdate> {
   try {
+    const content = existsSync(GITIGNORE_FILENAME)
+      ? await promises.readFile(GITIGNORE_FILENAME, "utf8")
+      : "";
+    if (gitignoreHasEntry(content, filepath)) {
+      return "already-listed";
+    }
     await promises.appendFile(GITIGNORE_FILENAME, `\n${filepath}\n`);
-    return true;
+    return "added";
   } catch (error) {
     // The caller tells the user to add the path to .gitignore themselves.
     debug(error);
-    return false;
+    return "failed";
   }
 }
 

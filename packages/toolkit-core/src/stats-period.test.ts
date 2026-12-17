@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { statsIntervalToSeconds, statsPeriodToSeconds } from "./stats-period";
+import {
+  outcomesIntervalToSeconds,
+  statsIntervalToSeconds,
+  statsPeriodToSeconds,
+} from "./stats-period";
 
 describe("statsPeriodToSeconds", () => {
   it.each([
@@ -30,4 +34,23 @@ describe("statsIntervalToSeconds", () => {
   it.each(["", "1hr", "1.5h", "h"])("rejects %s", (interval) => {
     expect(statsIntervalToSeconds(interval)).toBeUndefined();
   });
+});
+
+describe("outcomesIntervalToSeconds", () => {
+  it.each([
+    ["1m", 60],
+    ["15m", 900],
+    ["1h", 3600],
+    ["6h", 21_600],
+    ["1d", 86_400],
+  ])("parses %s", (interval, seconds) => {
+    expect(outcomesIntervalToSeconds(interval)).toBe(seconds);
+  });
+
+  it.each(["30s", "0m", "7m", "5h", "2d", "1w", "1hr"])(
+    "rejects %s",
+    (interval) => {
+      expect(outcomesIntervalToSeconds(interval)).toBeUndefined();
+    },
+  );
 });

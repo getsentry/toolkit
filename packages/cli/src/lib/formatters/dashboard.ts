@@ -29,6 +29,7 @@ import {
   type GraphicsRendererPreference,
   graphicsCellSize,
   selectGraphicsFormat,
+  terminalBackground,
   terminalPixelWidth,
   tmuxKittyPlacement,
 } from "../sixel.js";
@@ -36,6 +37,7 @@ import { SERIES_PALETTE } from "./chart-core.js";
 import { COLORS, muted, terminalLink } from "./colors.js";
 import { renderMarkdown } from "./markdown.js";
 import type { HumanRenderer } from "./output.js";
+import { textColorForBackground } from "./pixel-canvas.js";
 import { isPlainOutput } from "./plain-detect.js";
 import { formatDashboardSavedTransformations } from "./saved-transformations.js";
 import { renderDashboardAsSixel } from "./sixel-dashboard.js";
@@ -2275,6 +2277,7 @@ function logDashboardGraphicsRenderer(render: DashboardGraphicsRender): void {
   const details = [
     `requested=${render.rendererPreference}`,
     `capabilities: kitty=${caps.kitty === true ? "yes" : "no"}, sixel=${caps.supported ? "yes" : "no"}`,
+    `background=${caps.background ? `rgb(${caps.background.join(",")})` : "unknown"}`,
     `terminal: stdout TTY=${process.stdout.isTTY ? "yes" : "no"}, stdin TTY=${process.stdin.isTTY ? "yes" : "no"}`,
     `plain output=${isPlainOutput() ? "yes" : "no"}`,
     `columns=${render.termWidth ?? "unavailable"}`,
@@ -2374,6 +2377,7 @@ function renderCompleteDashboardAsGraphics(
     pixelWidth,
     cellWidth,
     cellHeight: cell.cellHeight,
+    textColor: textColorForBackground(terminalBackground()),
     renderTextContent(widget, innerWidth, contentHeight) {
       return renderContentLines({
         widget,

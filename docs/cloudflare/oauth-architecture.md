@@ -450,7 +450,7 @@ When upgrading the provider, port it and run
 
 When a constrained OAuth request includes `resource=/mcp/{org}` or
 `resource=/mcp/{org}/{project}`, the approval page surfaces that scope to the
-user as a "Session scope" banner before permissions are granted.
+user as a "Scoped to {org} / {project}" line before permissions are granted.
 
 Note: These describe the MCP OAuth server, not Sentry's OAuth endpoints.
 

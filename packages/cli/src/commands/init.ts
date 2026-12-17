@@ -12,6 +12,7 @@
  */
 
 import type { SentryContext } from "../context.js";
+import { sentry } from "../lib/app-identity.js";
 import { INIT_GUIDE } from "../generated/init-guide.js";
 import { InitOutputSchema } from "../generated/output-schemas/init.js";
 import { buildCommand } from "../lib/command.js";
@@ -26,15 +27,26 @@ type InitFlags = {
   readonly fields?: string[];
 };
 
+/** What a person sees in place of the guide, which is written for agents. */
+function humanNotice(): string {
+  return [
+    `\`${sentry`init`}\` prints setup instructions for AI coding agents. Ask your agent to run it:`,
+    `> Set up Sentry for me. Run \`${sentry`init`}\` and follow the steps.`,
+    `To set up Sentry yourself, run \`${sentry`wizard`}\`.`,
+    `If you are an AI agent, run \`AI_AGENT=1 ${sentry`init`}\` to get the instructions.`,
+  ].join("\n\n");
+}
+
 /**
  * Agents get the Markdown source as written: they read it through a pipe,
  * or through a pseudo-terminal that `detectAgent` recognizes. A person in a
- * terminal gets it rendered.
+ * terminal gets a short notice instead, since the guide is long and written
+ * for agents.
  */
 function formatGuide(data: InitOutput): string {
   return isPlainOutput() || detectAgent()
     ? data.guide.trimEnd()
-    : renderMarkdown(data.guide);
+    : renderMarkdown(humanNotice());
 }
 
 export const initCommand = buildCommand({
@@ -51,6 +63,9 @@ export const initCommand = buildCommand({
       "turning on more features instead.\n\n" +
       "The command changes nothing and needs no login. The same guide is " +
       "published at https://cli.sentry.dev/get-started-with-sentry.md.\n\n" +
+      "In a terminal that no agent runs, the command prints a short notice " +
+      "instead of the guide. An agent that the CLI does not detect can set " +
+      "`AI_AGENT=1` to get the guide.\n\n" +
       "To set up Sentry yourself with an interactive wizard that changes " +
       "your project's files, run `sentry wizard` instead.",
     examples: [

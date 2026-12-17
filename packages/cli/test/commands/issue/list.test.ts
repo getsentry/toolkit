@@ -5,6 +5,8 @@
  * in src/commands/issue/list.ts
  */
 
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { listCommand } from "../../../src/commands/issue/list.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- namespace needed for vi.spyOn on mocked module
@@ -2360,3 +2362,174 @@ describe("issue list: comma-separated project slugs", () => {
 // ---------------------------------------------------------------------------
 // sanitizeQuery — tests moved to test/lib/search-query.test.ts
 // ---------------------------------------------------------------------------
+
+describe("issue list: DSN projects missing from the cache", () => {
+  // A SaaS DSN that is not in the project cache resolves to its numeric org
+  // and project IDs. The aliases were built from those IDs (`451077-17r`
+  // instead of `c-17r`), and the footer listed `1 / 4510776311808000`.
+  // Aliases start from the issue short IDs, and the slugs resolve alongside
+  // the issue fetch.
+  const PROJECTS = [
+    { id: "4510776311808000", slug: "cli", shortId: "CLI-17R" },
+    { id: "4510798755856384", slug: "cli-website", shortId: "CLI-WEBSITE-4" },
+  ];
+  const ORG = {
+    id: "1",
+    slug: "test-org",
+    name: "Test Org",
+    links: { regionUrl: DEFAULT_SENTRY_URL },
+  };
+  const getProjectMock = vi.mocked(projectsApi.getProject);
+  const flags = {
+    limit: 10,
+    sort: "date" as const,
+    period: parsePeriod("90d"),
+    json: false,
+    compact: true,
+  };
+
+  beforeEach(async () => {
+    setDefaultOrganization(null);
+    setDefaultProject(null);
+    getProjectMock.mockClear();
+    const root = getConfigDir();
+    await writeFile(
+      join(root, "package.json"),
+      JSON.stringify({ private: true, workspaces: ["apps/*"] }),
+    );
+    await Promise.all(
+      PROJECTS.map(async (project) => {
+        const dir = join(root, "apps", project.slug);
+        await mkdir(dir, { recursive: true });
+        await writeFile(
+          join(dir, ".env"),
+          `SENTRY_DSN=https://${"a".repeat(32)}@o1.ingest.us.sentry.io/${project.id}\n`,
+        );
+      }),
+    );
+  });
+
+  /**
+   * Serve the issues and project endpoints. Project lookups answer only once
+   * the issues were requested, so a lookup that runs before the fetch
+   * instead of alongside it never finishes.
+   */
+  function mockApi(options: { nextCursor?: string } = {}) {
+    const { promise: issuesRequested, resolve } = Promise.withResolvers<void>();
+    const issueCursors: (string | null)[] = [];
+    globalThis.fetch = mockFetch(async (input, init) => {
+      const url = new URL(new Request(input, init).url);
+      if (url.pathname === "/api/0/organizations/") {
+        return Response.json([ORG]);
+      }
+      if (/^\/api\/0\/organizations\/(1|test-org)\/$/.test(url.pathname)) {
+        return Response.json(ORG);
+      }
+      if (url.pathname.endsWith("/issues/")) {
+        resolve();
+        issueCursors.push(url.searchParams.get("cursor"));
+        const ids = url.searchParams.getAll("project");
+        // The issues name no project, so the aliases can only come from the
+        // short IDs or the resolved slugs.
+        return Response.json(
+          PROJECTS.filter((p) => ids.includes(p.id)).map((p) =>
+            mockIssue({ id: p.id, shortId: p.shortId }),
+          ),
+          options.nextCursor
+            ? {
+                headers: {
+                  Link: `<https://sentry.io/api/0/>; rel="next"; results="true"; cursor="${options.nextCursor}"`,
+                },
+              }
+            : undefined,
+        );
+      }
+      const projectMatch = /^\/api\/0\/projects\/[^/]+\/(\d+)\/$/.exec(
+        url.pathname,
+      );
+      const project = PROJECTS.find((p) => p.id === projectMatch?.[1]);
+      if (project) {
+        await issuesRequested;
+        return Response.json({
+          id: project.id,
+          slug: project.slug,
+          name: project.slug,
+          organization: ORG,
+        });
+      }
+      return Response.json({ detail: "Not found" }, { status: 404 });
+    });
+    return { issueCursors };
+  }
+
+  test("builds aliases from short IDs and names projects by slug", async () => {
+    mockApi();
+    const { context, stdout, stderr } = createContext();
+    await func.call(context, flags, undefined);
+    const output = `${stdout.output}\n${stderr.output}`;
+
+    expect(stdout.output).toMatch(/\bc-17r\b/);
+    expect(stdout.output).toMatch(/\bw-4\b/);
+    expect(stdout.output).not.toContain("ALIAS column");
+    expect(output).toContain("Test Org / cli (from");
+    expect(output).toContain("Test Org / cli-website (from");
+    expect(output).not.toMatch(/\b\d{3,}-[0-9a-z]+\b|\b1 \/ \d+/);
+    expect(getProjectMock).toHaveBeenCalledTimes(PROJECTS.length);
+    expect(getProjectByAlias("c")).toEqual({
+      orgSlug: "test-org",
+      projectSlug: "cli",
+    });
+  });
+
+  test("leaves projects whose fetch failed out of the footer", async () => {
+    // A DSN for a project the user cannot read, such as a docs example
+    // (`123 / 456`), fails its fetch and must not be listed as found.
+    const dir = join(getConfigDir(), "apps", "example");
+    await mkdir(dir, { recursive: true });
+    await writeFile(
+      join(dir, ".env"),
+      `SENTRY_DSN=https://${"b".repeat(32)}@o123.ingest.us.sentry.io/456\n`,
+    );
+    mockApi();
+    const served = globalThis.fetch;
+    globalThis.fetch = mockFetch(async (input, init) => {
+      if (new Request(input, init).url.includes("/organizations/123/issues/")) {
+        return Response.json({ detail: "Not found" }, { status: 404 });
+      }
+      return await served(input, init);
+    });
+
+    const { context, stdout, stderr } = createContext();
+    await func.call(context, flags, undefined);
+    const output = `${stdout.output}\n${stderr.output}`;
+
+    expect(output).toContain("Issues from 2 projects");
+    expect(output).toContain("Found 2 Sentry projects:");
+    expect(output).toContain("Test Org / cli (from");
+    expect(output).toContain("Test Org / cli-website (from");
+    expect(output).not.toContain("123 / 456");
+  });
+
+  test("resumes the cursor once the slugs are cached", async () => {
+    // The first page runs on a cold cache and caches the slugs, so the next
+    // page starts from slug targets. Their cursor must still be found.
+    const { issueCursors } = mockApi({ nextCursor: "1735689600:0:1" });
+    await func.call(createContext().context, flags, undefined);
+    expect(issueCursors.length).toBeGreaterThan(0);
+    expect(issueCursors.slice(0, PROJECTS.length)).toEqual([null, null]);
+
+    getProjectMock.mockClear();
+    issueCursors.length = 0;
+    await func.call(
+      createContext().context,
+      { ...flags, cursor: "next" },
+      undefined,
+    );
+
+    expect(getProjectMock).not.toHaveBeenCalled();
+    expect(issueCursors.length).toBeGreaterThan(0);
+    expect(issueCursors.every((cursor) => cursor === "1735689600:0:1")).toBe(
+      true,
+    );
+  });
+});

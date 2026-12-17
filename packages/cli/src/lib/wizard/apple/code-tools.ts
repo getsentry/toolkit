@@ -12,7 +12,11 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
-import { getObjcSnippet, getSwiftSnippet } from "./templates.js";
+import {
+  getObjcSnippet,
+  getSwiftSnippet,
+  type SnippetOptions,
+} from "./templates.js";
 import { clack } from "../utils/clack/prompts.js";
 import { debug } from "../utils/debug.js";
 
@@ -82,8 +86,7 @@ function findAppDidFinishLaunchingWithOptions(files: string[]): string | null {
 
 export function addCodeSnippetToProject(
   files: string[],
-  dsn: string,
-  enableLogs: boolean,
+  snippetOptions: SnippetOptions,
 ): boolean {
   const appDelegate = findAppDidFinishLaunchingWithOptions(files);
   if (!appDelegate) {
@@ -96,8 +99,8 @@ export function addCodeSnippetToProject(
   const importStatement = isSwift ? "import Sentry\n" : "@import Sentry;\n";
   const checkForSentryInit = isSwift ? "SentrySDK.start" : "[SentrySDK start";
   let codeSnippet = isSwift
-    ? getSwiftSnippet(dsn, enableLogs)
-    : getObjcSnippet(dsn, enableLogs);
+    ? getSwiftSnippet(snippetOptions)
+    : getObjcSnippet(snippetOptions);
 
   Sentry.setTag("code-language", isSwift ? "swift" : "objc");
   Sentry.setTag(
@@ -108,7 +111,7 @@ export function addCodeSnippetToProject(
   if (fileContent.includes(checkForSentryInit)) {
     //already initialized
     clack.log.info(
-      "Sentry is already initialized in your AppDelegate. Skipping adding the code snippet.",
+      `Sentry is already initialized in ${appDelegate}. Skipping adding the code snippet.`,
     );
     return true;
   }
@@ -150,11 +153,13 @@ export function addCodeSnippetToProject(
   if (newFileContent.indexOf(importStatement) < 0) {
     const firstImport = /^[ \t]*import +\w+.*$/m.exec(newFileContent);
     if (firstImport) {
+      // `firstImport` ends before its line's newline, so the new line starts
+      // with one and drops the statement's own.
       const importIndex = firstImport.index + firstImport[0].length;
       newFileContent =
         newFileContent.slice(0, importIndex) +
         "\n" +
-        importStatement +
+        importStatement.trimEnd() +
         newFileContent.slice(importIndex);
     } else {
       newFileContent = importStatement + newFileContent;
