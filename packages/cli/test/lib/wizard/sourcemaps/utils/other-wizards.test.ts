@@ -1,9 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import {
-  hasWizardRunner,
-  runWizard,
-} from "../../../../../src/lib/wizard/run.js";
+import { runWizard } from "../../../../../src/lib/wizard/run.js";
 import { checkIfMoreSuitableWizardExistsAndAskForRedirect } from "../../../../../src/lib/wizard/sourcemaps/utils/other-wizards.js";
 import { getPackageDotJson } from "../../../../../src/lib/wizard/utils/clack/index.js";
 import type { WizardOptions } from "../../../../../src/lib/wizard/utils/types.js";
@@ -22,7 +19,6 @@ vi.mock("../../../../../src/lib/wizard/utils/clack/index.js", async () => ({
   getPackageDotJson: vi.fn(),
 }));
 vi.mock("../../../../../src/lib/wizard/run.js", () => ({
-  hasWizardRunner: vi.fn(),
   runWizard: vi.fn().mockResolvedValue(undefined),
 }));
 
@@ -41,8 +37,7 @@ describe("checkIfMoreSuitableWizardExistsAndAskForRedirect", () => {
     });
   });
 
-  it("offers the framework wizard when this version has it", async () => {
-    vi.mocked(hasWizardRunner).mockReturnValue(true);
+  it("offers the framework wizard", async () => {
     selectMock.mockResolvedValueOnce("redirect");
 
     const wizard = await checkIfMoreSuitableWizardExistsAndAskForRedirect();
@@ -54,16 +49,5 @@ describe("checkIfMoreSuitableWizardExistsAndAskForRedirect", () => {
       integration: "sveltekit",
       wizardOptions: options,
     });
-  });
-
-  it("only offers to continue or stop when this version lacks the wizard", async () => {
-    vi.mocked(hasWizardRunner).mockReturnValue(false);
-    selectMock.mockResolvedValueOnce("continue");
-
-    const wizard = await checkIfMoreSuitableWizardExistsAndAskForRedirect();
-
-    expect(offeredChoices()).toEqual(["continue", "stop"]);
-    expect(wizard).toBeUndefined();
-    expect(runWizard).not.toHaveBeenCalled();
   });
 });
