@@ -5,7 +5,7 @@
     "description": "Read-only access to core Sentry data: issues, events, traces, replays, releases, saved Explore queries, cron monitors, uptime monitors, metric monitors, profiles, documentation, and project metadata",
     "defaultEnabled": true,
     "order": 1,
-    "toolCount": 54,
+    "toolCount": 55,
     "tools": [
       {
         "name": "find_alert_rules",
@@ -111,6 +111,11 @@
         "name": "get_explore_saved_query",
         "description": "Retrieve an Explore saved query by ID, including filters, project scope, interval, and each chart's ordered transformations. Returns the saved configuration and a link to open it from Saved Queries.",
         "requiredScopes": ["project:read", "saved_query:read"]
+      },
+      {
+        "name": "get_investigation",
+        "description": "Get one Seer investigation by ID: its title, summary, run status, and findings, block by block. Use it for an investigation link from Sentry, Slack, or an automation.",
+        "requiredScopes": ["org:read"]
       },
       {
         "name": "get_issue_activity",
@@ -285,7 +290,7 @@
     "description": "Sentry's AI debugger that helps you analyze, root cause, and fix issues",
     "defaultEnabled": true,
     "order": 2,
-    "toolCount": 20,
+    "toolCount": 21,
     "tools": [
       {
         "name": "analyze_issue_with_seer",
@@ -316,6 +321,11 @@
         "name": "get_event_stacktrace",
         "description": "Get the full stack trace (stacktrace) of one thread in a Sentry event, such as a non-crashed thread listed in the issue details. Lists the threads when the selector matches none or several. For an event with no threads, returns its event-level stacktrace.",
         "requiredScopes": ["event:read"]
+      },
+      {
+        "name": "get_investigation",
+        "description": "Get one Seer investigation by ID: its title, summary, run status, and findings, block by block. Use it for an investigation link from Sentry, Slack, or an automation.",
+        "requiredScopes": ["org:read"]
       },
       {
         "name": "get_issue_details",

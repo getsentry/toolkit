@@ -25,6 +25,13 @@ export type Constraints = {
   projectSlug?: string | null;
   regionUrl?: string | null;
   projectCapabilities?: ProjectCapabilities | null;
+  /**
+   * The scoped organization's feature flags for this user, such as
+   * `investigations`. Sentry lists only flags registered with
+   * `api_expose=True`. Null or absent when unknown, such as a session with no
+   * organization scope, so tools that need a flag stay listed.
+   */
+  organizationFeatures?: readonly string[] | null;
 };
 
 /**

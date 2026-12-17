@@ -9,6 +9,7 @@ import {
   getOrganizationIssueAutofixState,
   getOrganizationIssueEvent,
   getOrganizationIssueTag,
+  getOrganizationNotebook,
   listOrganizationInbox,
   listOrganizationInboxCount,
   listOrganizationIssueEvents,
@@ -189,6 +190,7 @@ import {
   FlamegraphSchema,
   InboxCountSchema,
   InboxItemListSchema,
+  InvestigationSchema,
   IssueActivityListResponseSchema,
   IssueAlertRuleListSchema,
   IssueAlertRuleSchema,
@@ -269,6 +271,7 @@ import type {
   Flamegraph,
   InboxFilters,
   InboxItemList,
+  Investigation,
   Issue,
   IssueActivityList,
   IssueAlertRule,
@@ -4781,6 +4784,33 @@ export class SentryApiService {
       items: InboxItemListSchema.parse(data),
       nextCursor: nextPageCursor(response),
     };
+  }
+
+  /**
+   * Retrieves one Seer investigation, with its blocks in order. Sentry
+   * answers 404 when the investigation does not exist, and also when the
+   * organization does not have investigations (`organizations:investigations`
+   * plus open membership).
+   */
+  async getInvestigation(
+    {
+      organizationSlug,
+      investigationId,
+    }: { organizationSlug: string; investigationId: string },
+    opts?: RequestOptions,
+  ): Promise<Investigation> {
+    const { data } = await getOrganizationNotebook({
+      client: this.sdkClient(
+        apiPath`/organizations/${organizationSlug}/notebooks/${investigationId}/`,
+        opts?.host,
+      ),
+      path: {
+        organization_id_or_slug: organizationSlug,
+        notebook_id: investigationId,
+      },
+      throwOnError: true,
+    });
+    return InvestigationSchema.parse(data);
   }
 
   /** Counts the authenticated user's inbox items that match the filters. */

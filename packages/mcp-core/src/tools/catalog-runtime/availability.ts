@@ -88,6 +88,20 @@ function hasRequiredCapabilities({
   );
 }
 
+function hasRequiredFeatures({
+  tool,
+  context,
+}: {
+  tool: ToolConfig;
+  context: ServerContext;
+}): boolean {
+  const features = context.constraints.organizationFeatures;
+  if (!features || !tool.requiredFeatures?.length) {
+    return true;
+  }
+  return tool.requiredFeatures.every((feature) => features.includes(feature));
+}
+
 function isAllowedBySkills({
   tool,
   context,
@@ -108,7 +122,9 @@ function isAllowedBySkills({
   );
 }
 
-const INBOX_TOOL_NAMES = new Set(["find_inbox_items"]);
+// The inbox and investigations span every project, and Sentry cannot filter
+// them by one, so a project-scoped session cannot keep to its project.
+const ORG_WIDE_TOOL_NAMES = new Set(["find_inbox_items", "get_investigation"]);
 
 function isHiddenByConstraints({
   key,
@@ -121,9 +137,7 @@ function isHiddenByConstraints({
     (key === "find_organizations" && !!context.constraints.organizationSlug) ||
     (key === "find_projects" && !!context.constraints.projectSlug) ||
     (key === "create_project" && !!context.constraints.projectSlug) ||
-    // The inbox spans every project and Sentry cannot filter it by one, so a
-    // project-scoped session cannot keep to its project.
-    (INBOX_TOOL_NAMES.has(key) && !!context.constraints.projectSlug)
+    (ORG_WIDE_TOOL_NAMES.has(key) && !!context.constraints.projectSlug)
   );
 }
 
@@ -226,6 +240,10 @@ export function getAvailableTools({
     }
 
     if (!hasRequiredCapabilities({ tool, context })) {
+      continue;
+    }
+
+    if (!hasRequiredFeatures({ tool, context })) {
       continue;
     }
 

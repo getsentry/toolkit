@@ -37,6 +37,11 @@ export type CachedConstraints = {
   projectSlug?: string | null;
   /** Null for org-only entries or a project verification timeout. */
   projectCapabilities: NullableProjectCapabilities;
+  /**
+   * The org's `api_expose` feature flags for this user. Null when Sentry did
+   * not list them; absent on entries written before it.
+   */
+  organizationFeatures?: string[] | null;
   cachedAt: number;
 };
 
@@ -184,6 +189,7 @@ export async function verifyConstraintsAccess(
           projectSlug: cached.projectSlug ?? (projectSlug || null),
           regionUrl: cached.regionUrl,
           projectCapabilities: cached.projectCapabilities,
+          organizationFeatures: cached.organizationFeatures ?? null,
         },
       };
     }
@@ -202,9 +208,11 @@ export async function verifyConstraintsAccess(
       // Only the project lookup has a time limit, to avoid blocking on slow
       // API responses.
       projectTimeoutMs: CAPABILITIES_TIMEOUT_MS,
-      // Only `links.regionUrl` is used; skip serializing every project and
-      // team in the organization.
+      // Only `links.regionUrl` and `features` are used; skip serializing
+      // every project and team in the organization.
       detailed: false,
+      // Tools with `requiredFeatures` are hidden when the org lacks one.
+      includeFeatureFlags: true,
     },
   );
 
@@ -225,6 +233,8 @@ export async function verifyConstraintsAccess(
       eventId,
     };
   }
+
+  const organizationFeatures = organization.value.features ?? null;
 
   // Verify project access if specified
   let projectCapabilities: NullableProjectCapabilities = null;
@@ -285,6 +295,7 @@ export async function verifyConstraintsAccess(
           regionUrl: regionUrl || null,
           projectSlug: verifiedProjectSlug,
           projectCapabilities,
+          organizationFeatures,
           cachedAt: Date.now(),
         },
         isProjectTimeout
@@ -301,6 +312,7 @@ export async function verifyConstraintsAccess(
       projectSlug: verifiedProjectSlug ?? (projectSlug || null),
       regionUrl: regionUrl || null,
       projectCapabilities,
+      organizationFeatures,
     },
   };
 }

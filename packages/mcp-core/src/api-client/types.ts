@@ -71,6 +71,7 @@ import type {
   InboxItemEventSchema,
   InboxItemListSchema,
   InboxItemSchema,
+  InvestigationSchema,
   ErrorEventSchema,
   EventAttachmentListSchema,
   EventAttachmentSchema,
@@ -368,6 +369,7 @@ export type UserReportList = z.infer<typeof UserReportListSchema>;
 export type InboxItem = z.infer<typeof InboxItemSchema>;
 export type InboxItemEvent = z.infer<typeof InboxItemEventSchema>;
 export type InboxItemList = z.infer<typeof InboxItemListSchema>;
+export type Investigation = z.infer<typeof InvestigationSchema>;
 export type InboxCount = z.infer<typeof InboxCountSchema>;
 
 type InboxQuery = NonNullable<ListOrganizationInboxData["query"]>;

@@ -8588,6 +8588,135 @@
     "surface": "direct"
   },
   {
+    "name": "get_investigation",
+    "title": "Get Investigation",
+    "description": "Get one Seer investigation by ID: its title, summary, run status, and findings, block by block. Use it for an investigation link from Sentry, Slack, or an automation.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "organizationSlug": {
+          "type": "string",
+          "description": "The organization slug, from `find_organizations`. In `org/project` notation, the part before the slash."
+        },
+        "regionUrl": {
+          "default": null,
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "The organization's region URL from `find_organizations`, e.g. `https://us.sentry.io`. Omit for self-hosted Sentry."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "investigationId": {
+          "type": "string",
+          "pattern": "^\\d+$",
+          "description": "The numeric investigation ID, such as `42` in `/seer/investigations/42/`."
+        },
+        "fresh": {
+          "description": "Bypass cached reads.",
+          "type": "boolean"
+        }
+      },
+      "required": ["organizationSlug", "investigationId"]
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "organizationSlug": {
+          "type": "string"
+        },
+        "investigationId": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "summary": {
+          "type": ["string", "null"]
+        },
+        "summaryDescription": {
+          "type": ["string", "null"]
+        },
+        "status": {
+          "type": "string",
+          "description": "`active` or `archived`."
+        },
+        "workflowStatus": {
+          "description": "The status of Seer's latest run on the investigation.",
+          "type": ["string", "null"]
+        },
+        "dateCreated": {
+          "type": "string"
+        },
+        "dateUpdated": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "blocks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "description": "`text` for Markdown, `query` for a data query, or `embed` for a widget."
+              },
+              "title": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string",
+                "description": "The latest Markdown of a text block, or the query of a query block."
+              },
+              "finding": {
+                "description": "What a widget block found, and its source.",
+                "type": ["string", "null"]
+              },
+              "outputStatus": {
+                "type": "string",
+                "description": "`available`, `notRun`, or the status of the latest run."
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "title",
+              "text",
+              "finding",
+              "outputStatus"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "organizationSlug",
+        "investigationId",
+        "title",
+        "summary",
+        "summaryDescription",
+        "status",
+        "workflowStatus",
+        "dateCreated",
+        "dateUpdated",
+        "url",
+        "blocks"
+      ],
+      "additionalProperties": false
+    },
+    "requiredScopes": ["org:read"],
+    "skills": ["inspect", "seer"],
+    "surface": "direct"
+  },
+  {
     "name": "get_issue_activity",
     "title": "Get Issue Activity",
     "description": "Get the activity feed and comments of a Sentry issue: who resolved, ignored, assigned, or commented on it, and when.",

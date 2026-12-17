@@ -149,6 +149,7 @@ describe("verifyConstraintsAccess", () => {
         projectSlug: null,
         regionUrl: "https://us.sentry.io",
         projectCapabilities: null,
+        organizationFeatures: null,
       });
     }
   });
@@ -170,6 +171,7 @@ describe("verifyConstraintsAccess", () => {
           logs: false,
           traces: false,
         },
+        organizationFeatures: null,
       });
     }
   });
@@ -208,11 +210,12 @@ describe("verifyConstraintsAccess", () => {
           logs: true,
           traces: false,
         },
+        organizationFeatures: null,
       },
     });
   });
 
-  it("requests the organization without its projects and teams", async () => {
+  it("requests the organization's feature flags without its projects and teams", async () => {
     const requested: URL[] = [];
     const originalFetch = globalThis.fetch;
     vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
@@ -227,8 +230,54 @@ describe("verifyConstraintsAccess", () => {
 
     expect(result.ok).toBe(true);
     expect(requested.map((url) => `${url.pathname}${url.search}`)).toEqual([
-      "/api/0/organizations/sentry-mcp-evals/?detailed=0",
+      "/api/0/organizations/sentry-mcp-evals/?include_feature_flags=1&detailed=0",
     ]);
+  });
+
+  it("returns and caches the organization's feature flags", async () => {
+    const originalFetch = globalThis.fetch;
+    vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url = new URL(input instanceof Request ? input.url : input);
+      if (url.pathname === "/api/0/organizations/sentry-mcp-evals/") {
+        return Promise.resolve(
+          Response.json({
+            id: "1",
+            slug: "sentry-mcp-evals",
+            name: "Sentry MCP Evals",
+            links: {
+              regionUrl: "https://us.sentry.io",
+              organizationUrl: "https://sentry-mcp-evals.sentry.io",
+            },
+            features: ["investigations", "seer-explorer"],
+          }),
+        );
+      }
+      return originalFetch(input, init);
+    });
+    const kv = createMockKV();
+    const cache: CacheOptions = {
+      kv,
+      userId: "features-user",
+      waitUntil: vi.fn(),
+    };
+    const constraints = {
+      organizationSlug: "sentry-mcp-evals",
+      projectSlug: null,
+    };
+    const options = { accessToken: token, sentryHost: host, cache };
+
+    const result = await verifyConstraintsAccess(constraints, options);
+
+    expect(result).toMatchObject({
+      ok: true,
+      constraints: {
+        organizationFeatures: ["investigations", "seer-explorer"],
+      },
+    });
+    await nthCall(vi.mocked(cache.waitUntil), 0)[0];
+    vi.mocked(globalThis.fetch).mockClear();
+    expect(await verifyConstraintsAccess(constraints, options)).toEqual(result);
+    expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 
   it("fails when org does not exist", async () => {
@@ -470,6 +519,7 @@ describe("verifyConstraintsAccess", () => {
           ...constraints,
           regionUrl: "https://us.sentry.io",
           projectCapabilities: null,
+          organizationFeatures: null,
         },
       });
       // Upstream slowness is a handled fail-open: a warning log, not an issue.
@@ -587,6 +637,7 @@ describe("verifyConstraintsAccess", () => {
             logs: true,
             traces: false,
           },
+          organizationFeatures: null,
         });
       }
 
@@ -627,6 +678,7 @@ describe("verifyConstraintsAccess", () => {
             logs: false,
             traces: false,
           },
+          organizationFeatures: null,
         });
       }
 
@@ -732,6 +784,7 @@ describe("verifyConstraintsAccess", () => {
           projectSlug: null,
           regionUrl: "https://us.sentry.io",
           projectCapabilities: null,
+          organizationFeatures: null,
         });
       }
 

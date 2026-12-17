@@ -83,6 +83,7 @@ import searchAgentConversations from "./search-agent-conversations";
 import searchAgentNames from "./search-agent-names";
 import addIssueNote from "./add-issue-note";
 import findInboxItems from "./find-inbox-items";
+import getInvestigation from "./get-investigation";
 import onboardingStatusUpdate from "./onboarding-status-update";
 import searchAttributes from "./search-attributes";
 import updateAttribute from "./update-attribute";
@@ -229,6 +230,7 @@ const catalogTools = withFreshReadInputs({
   search_ai_conversations: legacySearchAIConversations,
   add_issue_note: addIssueNote,
   find_inbox_items: findInboxItems,
+  get_investigation: getInvestigation,
   onboarding_status_update: onboardingStatusUpdate,
   submit_feedback_to_sentry_team: submitFeedbackToSentryTeam,
 } as const satisfies Record<string, ToolConfig>);

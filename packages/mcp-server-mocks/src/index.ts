@@ -40,6 +40,7 @@ import eventsTraceMetricsAggregateFixture from "./fixtures/events-tracemetrics-a
 import eventsTraceMetricsEmptyFixture from "./fixtures/events-tracemetrics-empty.json" with { type: "json" };
 import flamegraphFixture from "./fixtures/flamegraph.json" with { type: "json" };
 import inboxItemsFixture from "./fixtures/inbox-items.json" with { type: "json" };
+import investigationFixture from "./fixtures/investigation.json" with { type: "json" };
 import issueFixture from "./fixtures/issue.json" with { type: "json" };
 import issueActivityFixture from "./fixtures/issue-activity.json" with { type: "json" };
 import issueCommentsFixture from "./fixtures/issue-comments.json" with { type: "json" };
@@ -1795,6 +1796,17 @@ export const restHandlers: HttpHandler[] = buildHandlers([
     path: "/api/0/organizations/:org/inbox/",
     fetch: ({ request }) =>
       HttpResponse.json(filterInboxItems(new URL(request.url))),
+  },
+  {
+    method: "get",
+    path: "/api/0/organizations/:org/notebooks/:notebookId/",
+    fetch: ({ params }) =>
+      params["notebookId"] === investigationFixture.id
+        ? HttpResponse.json(investigationFixture)
+        : HttpResponse.json(
+            { detail: "The requested resource does not exist" },
+            { status: 404 },
+          ),
   },
   {
     method: "get",

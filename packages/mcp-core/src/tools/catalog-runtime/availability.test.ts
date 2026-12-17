@@ -171,6 +171,45 @@ describe("catalog availability", () => {
     }
   });
 
+  it("hides a tool when the scoped organization lacks one of its requiredFeatures", () => {
+    const toolNames = (constraints: Partial<ServerContext["constraints"]>) =>
+      getSearchableTools({
+        tools: catalogTools,
+        context: getServerContext({
+          grantedSkills: new Set<Skill>(["inspect"]),
+          constraints,
+        }),
+        experimentalMode: false,
+        useDefaultSurfacePolicy: true,
+      }).map(({ tool }) => tool.name);
+
+    expect(
+      toolNames({
+        organizationSlug: "my-org",
+        organizationFeatures: ["investigations"],
+      }),
+    ).toContain("get_investigation");
+    expect(
+      toolNames({ organizationSlug: "my-org", organizationFeatures: [] }),
+    ).not.toContain("get_investigation");
+    // Unknown flags, such as an unscoped session, keep the tool listed and
+    // leave the decision to Sentry's API.
+    expect(toolNames({ organizationFeatures: null })).toContain(
+      "get_investigation",
+    );
+    expect(toolNames({ organizationSlug: "my-org" })).toContain(
+      "get_investigation",
+    );
+    // Investigations span every project, so a project scope cannot hold them.
+    expect(
+      toolNames({
+        organizationSlug: "my-org",
+        projectSlug: "my-project",
+        organizationFeatures: ["investigations"],
+      }),
+    ).not.toContain("get_investigation");
+  });
+
   it("injects organization constraints for project creation", () => {
     const context = getProjectManagementContext({
       organizationSlug: "my-org",
