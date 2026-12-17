@@ -363,7 +363,7 @@ function untaggedParser(value) {
 
 /**
  * Top-level routes of the CLI, read from `src/command-manifest.ts` (one
- * `name: route(…)` or `name: hidden(…)` entry each). Only `sentry <route>`
+ * `name: group(…)`, `name: command(…)`, or `name: hidden(…)` entry each). Only `sentry <route>`
  * is a command; `sentry binary` or `sentry v1.2` is prose.
  */
 const ROUTE_NAMES = new Set(
@@ -371,7 +371,7 @@ const ROUTE_NAMES = new Set(
     ...readFileSync(
       new URL("../src/command-manifest.ts", import.meta.url),
       "utf-8",
-    ).matchAll(/^ {2}"?([a-z][a-z0-9-]*)"?: (?:route|hidden)\(/gm),
+    ).matchAll(/^ {2}"?([a-z][a-z0-9-]*)"?: (?:group|command|hidden)\(/gm),
   ].map(([, routeName]) => routeName),
 );
 
