@@ -61,11 +61,13 @@ URL and pass `--url <url>`.
 If they don't, offer to create one on sentry.io with `sentry auth signup`, and only
 go ahead when they say yes:
 
-1. Ask for their email, their name, and a name for their organization. Ask
-   whether they agree to Sentry's Terms of Service (https://sentry.io/terms/)
-   and Privacy Policy (https://sentry.io/privacy/), and pass `--agree-terms`
-   only if they do.
-2. Run `sentry auth signup <email> --name "<name>" --org "<organization>" --agree-terms --json`.
+1. Ask for their email, their name, a name for their organization, and whether
+   Sentry should store their data in the United States (`--region us`) or the
+   European Union (`--region de`). Don't pick a region for them. Ask whether
+   they agree to Sentry's Terms of Service (https://sentry.io/terms/) and
+   Privacy Policy (https://sentry.io/privacy/), and pass `--agree-terms` only
+   if they do.
+2. Run `sentry auth signup <email> --name "<name>" --org "<organization>" --region <us|de> --agree-terms --json`.
    Sentry emails them a code.
 3. Ask them for the code, then run `sentry auth signup verify <code> --json`. That
    creates the account and logs the CLI in.
