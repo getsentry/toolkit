@@ -4,7 +4,7 @@
 
 import { text } from "@sentry/toolkit-core/markdown";
 import { sentry } from "../app-identity.js";
-import type { PlatformInfo } from "../platforms.js";
+import type { PlatformInfo } from "../release-registry.js";
 import { muted } from "./colors.js";
 import { mdKvTable, renderMarkdown } from "./markdown.js";
 import { formatTable } from "./table.js";

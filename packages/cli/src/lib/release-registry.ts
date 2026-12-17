@@ -10,11 +10,7 @@ import { object, record, safeParse, string } from "valibot";
 import { getUserAgent } from "./constants.js";
 import { customFetch } from "./custom-ca.js";
 import { logger } from "./logger.js";
-import {
-  OTHER_PLATFORM,
-  type PlatformInfo,
-  type RegistryPlatform,
-} from "./platforms.js";
+import { OTHER_PLATFORM, type RegistryPlatform } from "./platforms.js";
 import {
   parseRegistryPlatforms,
   RELEASE_REGISTRY_URL,
@@ -23,6 +19,11 @@ import { fetchPublicWithCache } from "./response-cache.js";
 import { WIZARD_INTEGRATIONS, type WizardIntegration } from "./wizard/run.js";
 
 const log = logger.withTag("release-registry");
+
+/** A {@link RegistryPlatform} and the `sentry wizard` integration that sets it up. */
+export type PlatformInfo = RegistryPlatform & {
+  readonly wizard: WizardIntegration | null;
+};
 
 /** How long to wait for the registry before falling back. */
 const REGISTRY_TIMEOUT_MS = 5000;

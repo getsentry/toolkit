@@ -9,7 +9,6 @@
  */
 
 import { levenshtein } from "./fuzzy.js";
-import type { WizardIntegration } from "./wizard/run.js";
 
 /** A Sentry platform and the SDK that sets it up, as the release registry lists it. */
 export type RegistryPlatform = {
@@ -23,11 +22,6 @@ export type RegistryPlatform = {
   readonly version: string | null;
   readonly repoUrl: string | null;
   readonly docsUrl: string | null;
-};
-
-/** A {@link RegistryPlatform} and the `sentry wizard` integration that sets it up. */
-export type PlatformInfo = RegistryPlatform & {
-  readonly wizard: WizardIntegration | null;
 };
 
 /** `other`, which Sentry accepts for a project on no listed platform. */
