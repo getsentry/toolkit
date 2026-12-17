@@ -336,7 +336,7 @@
       "apps": [
         {
           "path": "",
-          "platforms": ["javascript-sveltekit"],
+          "platforms": ["javascript-sveltekit", "node-cloudflare-workers"],
           "source": "auto",
           "sdks": ["@sentry/sveltekit"]
         }
@@ -4515,7 +4515,7 @@
       "apps": [
         {
           "path": "apps/web",
-          "platforms": ["javascript-nuxt"],
+          "platforms": ["javascript-nuxt", "node-cloudflare-workers"],
           "source": "auto",
           "sdks": ["@sentry/nuxt"]
         }
@@ -5373,7 +5373,7 @@
       "apps": [
         {
           "path": "pkgs/web",
-          "platforms": ["javascript-sveltekit"],
+          "platforms": ["javascript-sveltekit", "node-cloudflare-workers"],
           "source": "auto",
           "sdks": ["@sentry/sveltekit"]
         }
@@ -7440,7 +7440,7 @@
         },
         {
           "path": "packages/site",
-          "platforms": ["javascript-sveltekit"],
+          "platforms": ["javascript-sveltekit", "node-cloudflare-workers"],
           "source": "auto",
           "sdks": ["@sentry/sveltekit"]
         }
@@ -14011,7 +14011,7 @@
       "apps": [
         {
           "path": "",
-          "platforms": ["javascript-sveltekit"],
+          "platforms": ["javascript-sveltekit", "node-cloudflare-workers"],
           "source": "auto",
           "sdks": ["@sentry/sveltekit"]
         }
@@ -14185,7 +14185,7 @@
       "apps": [
         {
           "path": "",
-          "platforms": ["javascript-nuxt"],
+          "platforms": ["javascript-nuxt", "node-cloudflare-workers"],
           "source": "auto",
           "sdks": ["@sentry/nuxt"]
         }
@@ -14353,7 +14353,7 @@
       "apps": [
         {
           "path": "",
-          "platforms": ["javascript-sveltekit"],
+          "platforms": ["javascript-sveltekit", "node-cloudflare-workers"],
           "source": "auto",
           "sdks": ["@sentry/sveltekit"]
         },
@@ -20068,7 +20068,7 @@
       "apps": [
         {
           "path": "",
-          "platforms": ["javascript-sveltekit"],
+          "platforms": ["javascript-sveltekit", "node-cloudflare-workers"],
           "source": "auto",
           "sdks": ["@sentry/sveltekit"]
         }
@@ -21997,7 +21997,7 @@
         },
         {
           "path": "apps/frontend",
-          "platforms": ["javascript-sveltekit"],
+          "platforms": ["javascript-sveltekit", "node-cloudflare-workers"],
           "source": "auto",
           "sdks": ["@sentry/sveltekit"]
         }
@@ -22249,7 +22249,7 @@
       "apps": [
         {
           "path": "",
-          "platforms": ["javascript-nuxt"],
+          "platforms": ["javascript-nuxt", "node-cloudflare-workers"],
           "source": "auto",
           "sdks": ["@sentry/nuxt"]
         }
@@ -25588,7 +25588,7 @@
       "apps": [
         {
           "path": "",
-          "platforms": ["javascript-sveltekit"],
+          "platforms": ["javascript-sveltekit", "node-cloudflare-workers"],
           "source": "auto",
           "sdks": ["@sentry/sveltekit"]
         }
@@ -34340,7 +34340,7 @@
       "apps": [
         {
           "path": "",
-          "platforms": ["javascript-sveltekit"],
+          "platforms": ["javascript-sveltekit", "node-cloudflare-workers"],
           "source": "auto",
           "sdks": ["@sentry/sveltekit"]
         }
@@ -38522,7 +38522,7 @@
       "apps": [
         {
           "path": "",
-          "platforms": ["javascript-sveltekit"],
+          "platforms": ["javascript-sveltekit", "node-cloudflare-workers"],
           "source": "auto",
           "sdks": ["@sentry/sveltekit"]
         }
@@ -38534,7 +38534,7 @@
       "apps": [
         {
           "path": "",
-          "platforms": ["javascript-sveltekit"],
+          "platforms": ["javascript-sveltekit", "node-cloudflare-workers"],
           "source": "auto",
           "sdks": ["@sentry/sveltekit"]
         }
@@ -38768,7 +38768,7 @@
       "apps": [
         {
           "path": "",
-          "platforms": ["javascript-nuxt"],
+          "platforms": ["javascript-nuxt", "node-cloudflare-workers"],
           "source": "auto",
           "sdks": ["@sentry/nuxt"]
         }
@@ -40718,7 +40718,7 @@
       "apps": [
         {
           "path": "projects/client",
-          "platforms": ["javascript-sveltekit"],
+          "platforms": ["javascript-sveltekit", "node-cloudflare-workers"],
           "source": "auto",
           "sdks": ["@sentry/sveltekit"]
         }
@@ -42461,7 +42461,7 @@
       "apps": [
         {
           "path": "",
-          "platforms": ["javascript-sveltekit"],
+          "platforms": ["javascript-sveltekit", "node-cloudflare-workers"],
           "source": "auto",
           "sdks": ["@sentry/sveltekit"]
         }

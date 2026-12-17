@@ -21,6 +21,7 @@
  * Usage:
  *   pnpm run collect:platform-corpus                 # search, label, and write
  *   pnpm run collect:platform-corpus --search-only   # fill the search cache only
+ *   pnpm run collect:platform-corpus --runtime-markers # only add marked runtimes to existing rows
  */
 
 import { execFileSync } from "node:child_process";
@@ -35,6 +36,7 @@ import {
 } from "../src/lib/platform-detect/manifests.js";
 import {
   type AutoCorpusApp,
+  type CorpusApp,
   type CorpusRepo,
   readCorpus,
 } from "./lib/platform-corpus.js";
@@ -43,7 +45,12 @@ import {
   type Label,
   labelManifest,
 } from "./lib/platform-corpus-labels.js";
-import { corpusQueries } from "./lib/platform-corpus-search.js";
+import {
+  type CorpusQuery,
+  corpusQueries,
+  markerOf,
+  markerQueries,
+} from "./lib/platform-corpus-search.js";
 import { CACHE_DIR, gitFileSource } from "./lib/platform-corpus-source.js";
 
 const AUTO_PATH = "script/platform-corpus-auto.json";
@@ -94,12 +101,12 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/** Run every corpus query, resuming from the cache. */
-async function search(): Promise<Hit[]> {
+/** Run corpus queries, resuming from the cache. */
+async function search(queries: readonly CorpusQuery[]): Promise<Hit[]> {
   const cache: SearchCache = existsSync(HITS_PATH)
     ? (JSON.parse(await readFile(HITS_PATH, "utf-8")) as SearchCache)
     : { done: [], hits: [] };
-  for (const query of corpusQueries()) {
+  for (const query of queries) {
     if (cache.done.includes(query.q)) {
       continue;
     }
@@ -151,7 +158,59 @@ async function search(): Promise<Hit[]> {
     // oxlint-disable-next-line no-await-in-loop -- save progress after each query so a rerun resumes
     await writeFile(HITS_PATH, JSON.stringify(cache));
   }
-  return cache.hits;
+  const asked = new Set(queries.map((query) => query.q));
+  return cache.hits.filter((hit) => asked.has(hit.query));
+}
+
+/**
+ * Add the runtime a marker hit names to the auto-labeled app that holds the
+ * hit: the deepest app directory above it that has the marker's framework.
+ */
+function applyRuntimeMarkers(
+  repos: readonly CorpusRepo[],
+  hits: readonly Hit[],
+): CorpusRepo[] {
+  const byRepo = new Map<string, Hit[]>();
+  for (const hit of hits) {
+    if (!EXCLUDED_PATH_RE.test(hit.path)) {
+      byRepo.set(hit.repo, [...(byRepo.get(hit.repo) ?? []), hit]);
+    }
+  }
+  let added = 0;
+  const result = repos.map((entry) => {
+    const runtimes = new Map<CorpusApp, Set<string>>();
+    for (const hit of byRepo.get(entry.repo) ?? []) {
+      const marker = markerOf(hit.query);
+      const holder =
+        marker &&
+        entry.apps
+          .filter(
+            (app) =>
+              app.source === "auto" &&
+              app.platforms.includes(marker.framework) &&
+              (app.path === "" || hit.path.startsWith(`${app.path}/`)),
+          )
+          .sort((x, y) => y.path.length - x.path.length)[0];
+      if (marker && holder && !holder.platforms.includes(marker.runtime)) {
+        runtimes.set(
+          holder,
+          (runtimes.get(holder) ?? new Set()).add(marker.runtime),
+        );
+      }
+    }
+    added += runtimes.size;
+    return {
+      ...entry,
+      apps: entry.apps.map((app) => {
+        const extra = runtimes.get(app);
+        return extra
+          ? { ...app, platforms: [...app.platforms, ...extra].sort() }
+          : app;
+      }),
+    };
+  });
+  log.info(`Runtime markers added a runtime to ${added} apps`);
+  return result;
 }
 
 type RepoMeta = {
@@ -582,12 +641,32 @@ async function labelLibrary(
   return;
 }
 
+async function writeCorpus(repos: readonly CorpusRepo[]): Promise<void> {
+  const sorted = [...repos].sort((a, b) => a.repo.localeCompare(b.repo));
+  await writeFile(AUTO_PATH, `${JSON.stringify({ repos: sorted }, null, 2)}\n`);
+  log.info(`Wrote ${sorted.length} repositories to ${AUTO_PATH}`);
+}
+
 mkdirSync(CACHE_DIR, { recursive: true });
 const human = await readCorpus(HUMAN_PATH);
 const existing = existsSync(AUTO_PATH) ? await readCorpus(AUTO_PATH) : [];
 const skip = new Set([...human, ...existing].map((r) => r.repo));
 
-const hits = plausibleHits(await search(), skip);
+const searched = await search(
+  process.argv.includes("--runtime-markers")
+    ? markerQueries()
+    : corpusQueries(),
+);
+const markerHits = searched.filter((hit) => markerOf(hit.query));
+if (process.argv.includes("--runtime-markers")) {
+  // Only refresh runtimes on the existing rows.
+  await writeCorpus(applyRuntimeMarkers(existing, markerHits));
+  process.exit(0);
+}
+const hits = plausibleHits(
+  searched.filter((hit) => !markerOf(hit.query)),
+  skip,
+);
 log.info(`${hits.length} search hits`);
 if (process.argv.includes("--search-only")) {
   process.exit(0);
@@ -648,6 +727,4 @@ for (const entry of [...labeled, ...libraries]) {
     merged.set(entry.repo, entry);
   }
 }
-const repos = [...merged.values()].sort((a, b) => a.repo.localeCompare(b.repo));
-await writeFile(AUTO_PATH, `${JSON.stringify({ repos }, null, 2)}\n`);
-log.info(`Wrote ${repos.length} repositories to ${AUTO_PATH}`);
+await writeCorpus(applyRuntimeMarkers([...merged.values()], markerHits));

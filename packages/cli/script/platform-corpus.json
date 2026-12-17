@@ -1410,11 +1410,11 @@
         },
         {
           "path": "apps/share",
-          "platforms": ["javascript-react-router"]
+          "platforms": ["javascript-react-router", "node-cloudflare-workers"]
         },
         {
           "path": "apps/auth",
-          "platforms": ["javascript-react-router"]
+          "platforms": ["javascript-react-router", "node-cloudflare-workers"]
         },
         {
           "path": "packages/database",
