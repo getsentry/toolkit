@@ -112,7 +112,7 @@ List decoded events for a Local session
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `events` | array | Decoded envelopes, newest first |
+| `events` | array | Decoded envelopes, oldest first |
 
 ### `sentry local event view <session event...>`
 

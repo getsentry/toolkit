@@ -213,7 +213,7 @@ export const LocalEventSummarySchema = object({
 export const LocalEventListSchema = object({
   events: pipe(
     array(LocalEventSummarySchema),
-    description("Decoded envelopes, newest first"),
+    description("Decoded envelopes, oldest first"),
   ),
 });
 
