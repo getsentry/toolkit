@@ -72,6 +72,33 @@ describe("detectPlatforms", () => {
     expect(react?.features).toContain("superseded");
   });
 
+  test("an Expo app supersedes React Native", async () => {
+    const [app] = await detectPlatforms(
+      memorySource({
+        "package.json": pkg({ expo: "52", "react-native": "0.76" }),
+      }),
+      { model: KEEP_ALL, keepAll: true },
+    );
+    const reactNative = app?.candidates.find(
+      (c) => c.platform === "react-native",
+    );
+    expect(app?.candidates[0]?.platform).toBe("expo");
+    expect(reactNative?.features).toContain("superseded");
+  });
+
+  test("a React Native app with committed native shells isn't an Expo app", async () => {
+    const [app] = await detectPlatforms(
+      memorySource({
+        "package.json": pkg({ expo: "52", "react-native": "0.76" }),
+        "ios/App.xcodeproj/project.pbxproj": "",
+        "android/app/build.gradle": "plugins { id 'com.android.application' }",
+      }),
+      { model: KEEP_ALL, keepAll: true },
+    );
+    expect(app?.candidates.map((c) => c.platform)).not.toContain("expo");
+    expect(app?.candidates[0]?.platform).toBe("react-native");
+  });
+
   test("a React Native app supersedes its own native shells", async () => {
     const apps = await detectPlatforms(
       memorySource({

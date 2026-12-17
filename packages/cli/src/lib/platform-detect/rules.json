@@ -134,7 +134,21 @@
           "path": "app.config.ts"
         }
       ],
-      "supersedes": ["javascript-react", "node", "apple-ios", "android"]
+      "none": [
+        {
+          "match_dir": "ios"
+        },
+        {
+          "match_dir": "android"
+        }
+      ],
+      "supersedes": [
+        "javascript-react",
+        "node",
+        "react-native",
+        "apple-ios",
+        "android"
+      ]
     },
     {
       "platform": "react-native",
