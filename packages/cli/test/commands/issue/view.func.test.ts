@@ -102,6 +102,69 @@ const VIEW_FLAGS = {
   fresh: false,
 } as const;
 
+describe("issue view context", () => {
+  beforeEach(() => {
+    vi.spyOn(issueUtils, "resolveIssue").mockResolvedValue({
+      org: "test-org",
+      issue: sampleIssue(),
+    });
+    vi.spyOn(apiClient, "getLatestEvent").mockResolvedValue(sampleEvent());
+    vi.spyOn(apiClient, "listReplayIdsForIssue").mockResolvedValue([]);
+    vi.spyOn(apiClient, "getAutofixState").mockResolvedValue({
+      status: "PROCESSING",
+      steps: [],
+    });
+    vi.spyOn(apiClient, "listAppIssueLinks").mockResolvedValue([]);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  async function viewJson(flags: Record<string, unknown> = {}) {
+    const { context, stdoutWrite } = createMockContext();
+    const func = await loadCommand(viewCommand);
+    await func.call(context, { ...VIEW_FLAGS, ...flags }, "CLI-123");
+    return JSON.parse(stdoutWrite.mock.calls.map((call) => call[0]).join(""));
+  }
+
+  test("adds only the context that --fields names", async () => {
+    const parsed = await viewJson({ fields: ["shortId", "seer"] });
+
+    expect(parsed).toEqual({
+      shortId: "CLI-123",
+      seer: {
+        status: "PROCESSING",
+        rootCause: null,
+        solution: null,
+        failureReason: null,
+      },
+    });
+    expect(apiClient.listAppIssueLinks).not.toHaveBeenCalled();
+  });
+
+  test("looks up no context without --fields", async () => {
+    const parsed = await viewJson();
+
+    expect(apiClient.getAutofixState).not.toHaveBeenCalled();
+    expect(apiClient.listAppIssueLinks).not.toHaveBeenCalled();
+    expect(parsed).not.toHaveProperty("seer");
+    expect(parsed).not.toHaveProperty("externalIssues");
+  });
+
+  test("looks up no context in human output", async () => {
+    const { context } = createMockContext();
+    const func = await loadCommand(viewCommand);
+    await func.call(
+      context,
+      { ...VIEW_FLAGS, json: false, fields: ["seer"] },
+      "CLI-123",
+    );
+
+    expect(apiClient.getAutofixState).not.toHaveBeenCalled();
+  });
+});
+
 describe("issue view replay integration", () => {
   let resolveIssueSpy: ReturnType<typeof vi.spyOn>;
   let getLatestEventSpy: ReturnType<typeof vi.spyOn>;
