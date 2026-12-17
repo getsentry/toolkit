@@ -404,7 +404,6 @@ pnpmfileChecksum: sha256-Ov3KZHuKeE0QxRj4zRZgvSDmIYPKMRpTDJcVa6X3RPs=
 patchedDependencies:
   '@cloudflare/workers-oauth-provider@0.10.3': b344570966186aa3fd016da543e99aabf3abd9a7b1cb6ba1ad038239e4305efa
   '@stricli/core@1.2.8': 9e4597470900d9652fe132b82d5d05961d15e6dba829fb510aca3712f8d264d4
-  postject@1.0.0-alpha.6: 9dcb893bd535a2e722c0992b87d8642a80b5fa0d3fcbc1d034c7570615c5d420
 
 importers:
 
@@ -815,8 +814,8 @@ importers:
         specifier: ^0.8.3
         version: 0.8.3
       fossilize:
-        specifier: ^0.13.0
-        version: 0.13.0
+        specifier: ^0.13.1
+        version: 0.13.1
       hono:
         specifier: 'catalog:'
         version: 4.13.18
@@ -6481,8 +6480,8 @@ packages:
     resolution: {integrity: sha512-buRG0fpBtRHSTCOASe6hD258tEubFoRLb4ZNA6NxMVHNw2gOcwHo9wyablzMzOA5z9xA9L1KNjk/Nt6MT9aYow==}
     engines: {node: '>= 0.6'}
 
-  fossilize@0.13.0:
-    resolution: {integrity: sha512-m08Ilqo27dnr3U+xk2cPPuKpxXbJm6tIL8TlF+ttr1N/ssG/T5nX/Tx77kooJLHE1txhI0tTke0+JyfvkHbdlw==}
+  fossilize@0.13.1:
+    resolution: {integrity: sha512-70EqlK6K6GJ/r6B6xmS3Er3kN1eb+k2Wb9NAPm7jneLVfk+/wo4phDAwHnZguyBnX3OqTaExroNYmAdeEexj5w==}
     engines: {node: '>=18'}
     hasBin: true
 
@@ -13663,7 +13662,7 @@ snapshots:
 
   forwarded@0.2.0: {}
 
-  fossilize@0.13.0:
+  fossilize@0.13.1:
     dependencies:
       '@stricli/auto-complete': 1.3.0
       '@stricli/core': 1.2.8(patch_hash=9e4597470900d9652fe132b82d5d05961d15e6dba829fb510aca3712f8d264d4)
@@ -13672,7 +13671,7 @@ snapshots:
       macho-unsign: 2.0.6
       p-limit: 6.2.0
       portable-executable-signature: 2.0.6
-      postject: 1.0.0-alpha.6(patch_hash=9dcb893bd535a2e722c0992b87d8642a80b5fa0d3fcbc1d034c7570615c5d420)
+      postject: 1.0.0-alpha.6
       tar-stream: 3.2.1
       xz-decompress: 0.2.3
       yauzl: 3.4.0
@@ -15260,7 +15259,7 @@ snapshots:
       picocolors: 1.1.1
       source-map-js: 1.2.2
 
-  postject@1.0.0-alpha.6(patch_hash=9dcb893bd535a2e722c0992b87d8642a80b5fa0d3fcbc1d034c7570615c5d420):
+  postject@1.0.0-alpha.6:
     dependencies:
       commander: 9.5.0
 

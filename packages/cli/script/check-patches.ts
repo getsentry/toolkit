@@ -85,9 +85,7 @@ function parsePatchedDependencies(source: string): Record<string, string> {
 /**
  * Resolvers rooted at this package first, then at every other workspace
  * package, so a patch for a dependency only another package uses (such as
- * `mcp-cloudflare`'s OAuth provider) still finds that package's copy. The
- * last one is rooted at fossilize, for the `postject` it injects SEA blobs
- * with.
+ * `mcp-cloudflare`'s OAuth provider) still finds that package's copy.
  */
 const resolvers = [
   createRequire(import.meta.url),
@@ -98,8 +96,6 @@ const resolvers = [
       .filter((manifest) => existsSync(manifest))
       .map((manifest) => createRequire(manifest)),
   ),
-  // fossilize only exports an ESM entry, which require.resolve can't see.
-  createRequire(import.meta.resolve("fossilize")),
 ];
 
 /** Resolve a package's main entry from the first workspace package that has it. */
@@ -272,13 +268,6 @@ for (const [index, [key, patchPath]] of patchEntries.entries()) {
  * `--sort -count` sorts descending. Pure insertion, guarded by the
  * `isDashWordValue` required marker. Its absence means `--sort -count` fails
  * with "No alias registered for -c".
- *
- * postject (Mach-O header growth): when SEA injection grows the header, the
- * patch moves `__thread_bss`, `__init_offsets`, and `__unwind_info` along with
- * the code they point at. Pure insertion, guarded by the
- * `fixMachOShiftedSections` required marker. Its absence means darwin-x64
- * binaries on some Node releases crash at launch, which the build's Mach-O
- * layout check then fails on.
  */
 const CONTENT_ASSERTIONS: ReadonlyArray<{
   /** Installed file to inspect, relative to the resolved node_modules dir. */
@@ -388,12 +377,6 @@ const CONTENT_ASSERTIONS: ReadonlyArray<{
     requiredMarker: "isDashWordValue",
     description:
       "@stricli/core CJS: `-word` flag values missing (`--sort -count` will fail with 'No alias registered for -c')",
-  },
-  {
-    file: "postject/dist/api.js",
-    requiredMarker: "fixMachOShiftedSections",
-    description:
-      "postject: Mach-O header growth fix missing (darwin-x64 binaries can crash at launch)",
   },
 ];
 
