@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { UserInputError } from "../../errors";
 import { apiServiceFromContext } from "../../internal/tool-helpers/api";
 import { defineTool } from "../../internal/tool-helpers/define";
 import { ParamOrganizationSlug, ParamRegionUrl } from "../../schema";
@@ -42,12 +41,6 @@ export default defineTool({
     openWorldHint: true,
   },
   async handler(params, context: ServerContext) {
-    if (!params.organizationSlug || !params.snapshotId) {
-      throw new UserInputError(
-        "Provide both organizationSlug and snapshotId. Use get_sentry_resource for snapshot URLs.",
-      );
-    }
-
     setTargetTagsAndAttributes(params);
 
     const apiService = apiServiceFromContext(context, {

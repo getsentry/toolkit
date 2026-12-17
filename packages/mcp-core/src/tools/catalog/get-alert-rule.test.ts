@@ -384,7 +384,7 @@ describe("get_alert_rule", () => {
     expect(listRequestUrl).toBeDefined();
     const listParams = new URL(listRequestUrl ?? "").searchParams;
     expect(listParams.get("query")).toBe('name:"*Notify backend team*"');
-    expect(listParams.get("projectSlug")).toBe("cloudflare-mcp");
+    expect(listParams.get("project")).toBe("cloudflare-mcp");
     expect(getStructuredContent(result)).toMatchObject({
       alertRule: { triggers: issueAlertRule.triggers },
     });

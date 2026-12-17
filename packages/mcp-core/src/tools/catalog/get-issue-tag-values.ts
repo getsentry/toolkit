@@ -75,19 +75,6 @@ export default defineTool({
       regionUrl: params.regionUrl ?? undefined,
     });
 
-    // Validate that we have the minimum required parameters
-    if (!params.issueUrl && !params.issueId) {
-      throw new UserInputError(
-        "Either `issueId` or `issueUrl` must be provided",
-      );
-    }
-
-    if (!params.issueUrl && !params.organizationSlug) {
-      throw new UserInputError(
-        "`organizationSlug` is required when providing `issueId`",
-      );
-    }
-
     const { organizationSlug: orgSlug, issueId: parsedIssueId } =
       parseIssueParams({
         organizationSlug: params.organizationSlug,
