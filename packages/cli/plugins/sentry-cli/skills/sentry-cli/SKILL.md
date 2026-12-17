@@ -475,7 +475,7 @@ Manage Sentry issues
 - `sentry issue archive <issue...>` — Archive (ignore) one or more issues
 - `sentry issue assign <issue assignee...>` — Assign one or more issues to a user or team
 - `sentry issue unassign <issue...>` — Clear the assignee of one or more issues
-- `sentry issue priority <issue priority...>` — Set the priority of one or more issues
+- `sentry issue prioritize <issue priority...>` — Set the priority of one or more issues
 - `sentry issue comment <issue text...>` — Add a comment to an issue
 - `sentry issue merge <issue...>` — Merge 2+ issues into a single canonical group
 - `sentry issue link <issue> <url>` — Link an existing external issue
@@ -758,15 +758,15 @@ Work with Sentry cron monitors
 
 → Full flags and examples: `references/monitor.md`
 
-### Snapshots
+### Snapshot
 
 Manage and compare snapshots
 
-- `sentry snapshots diff <base-dir> <head-dir>` — Compare two directories of snapshot images
-- `sentry snapshots download [<snapshot-id|app-id>]` — Download baseline snapshot images
-- `sentry snapshots upload <org/project/directory...>` — Upload snapshots to a project
+- `sentry snapshot diff <base-dir> <head-dir>` — Compare two directories of snapshot images
+- `sentry snapshot download [<snapshot-id|app-id>]` — Download baseline snapshot images
+- `sentry snapshot upload <org/project/directory...>` — Upload snapshots to a project
 
-→ Full flags and examples: `references/snapshots.md`
+→ Full flags and examples: `references/snapshot.md`
 
 ### Sourcemap
 
@@ -793,7 +793,7 @@ List and view spans in projects or traces
 
 Check Sentry service status
 
-- `sentry status show` — Show Sentry service status
+- `sentry status view` — View Sentry service status
 
 → Full flags and examples: `references/status.md`
 

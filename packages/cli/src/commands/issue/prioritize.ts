@@ -1,5 +1,5 @@
 /**
- * sentry issue priority
+ * sentry issue prioritize
  *
  * Set the priority of one or more issues. Mirrors the priority picker in the
  * Sentry web UI.
@@ -28,7 +28,7 @@ import {
   updateIssues,
 } from "./status-update.js";
 
-const log = logger.withTag("issue.priority");
+const log = logger.withTag("issue.prioritize");
 
 type PriorityFlags = {
   readonly json: boolean;
@@ -58,9 +58,10 @@ function formatPrioritized(issue: SentryIssue): string {
   return `${muted(`Priority set to ${issue.priority ?? "unknown"}`)}\n\n${formatIssueDetails(issue)}`;
 }
 
-const usageHint = () => sentry`issue priority <issue> [<issue>...] <priority>`;
+const usageHint = () =>
+  sentry`issue prioritize <issue> [<issue>...] <priority>`;
 
-export const priorityCommand = buildCommand({
+export const prioritizeCommand = buildCommand({
   docs: {
     brief: "Set the priority of one or more issues",
     fullDescription:
@@ -69,15 +70,15 @@ export const priorityCommand = buildCommand({
     examples: [
       {
         description: "Raise an issue to high priority",
-        run: "issue priority CLI-G5 high",
+        run: "issue prioritize CLI-G5 high",
       },
       {
         description: "Lower several issues",
-        run: "issue priority CLI-G5 CLI-G6 low",
+        run: "issue prioritize CLI-G5 CLI-G6 low",
       },
       {
         description: "Set the priority and say why in a comment on the issue",
-        run: 'issue priority CLI-G5 high --reason "Blocks checkout"',
+        run: 'issue prioritize CLI-G5 high --reason "Blocks checkout"',
       },
     ],
   },

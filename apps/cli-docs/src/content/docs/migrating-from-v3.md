@@ -312,7 +312,7 @@ to the new names.
 Upload commands take the org and project as an optional first argument, as
 other v4 commands do, instead of `-o` and `-p`: `sourcemap upload`,
 `debug-files upload`, `debug-files proguard upload`,
-`debug-files dart-symbol-map upload`, `build upload`, `snapshots upload` and
+`debug-files dart-symbol-map upload`, `build upload`, `snapshot upload` and
 `code-mappings upload`. `sentry-cli upload-dif -o my-org -p my-project ./build`
 becomes `sentry debug-files upload my-org/my-project ./build`, and v4 runs the
 v3 line that way. A first argument that is an existing file or directory is

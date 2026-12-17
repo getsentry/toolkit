@@ -140,9 +140,13 @@ const MANIFEST = {
   log: group(() => import("./commands/log/index.js"), "logRoute"),
   mcp: command(() => import("./commands/mcp.js"), "mcpCommand"),
   monitor: group(() => import("./commands/monitor/index.js"), "monitorRoute"),
-  snapshots: group(
-    () => import("./commands/snapshots/index.js"),
-    "snapshotsRoute",
+  snapshot: group(
+    () => import("./commands/snapshot/index.js"),
+    "snapshotRoute",
+  ),
+  snapshots: hidden(
+    () => import("./commands/snapshot/index.js"),
+    "snapshotRoute",
   ),
   sourcemap: group(
     () => import("./commands/sourcemap/index.js"),

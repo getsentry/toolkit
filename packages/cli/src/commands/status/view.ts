@@ -1,5 +1,5 @@
 /**
- * sentry status show
+ * sentry status view
  *
  * Report the current status of Sentry's services by querying the public
  * Statuspage backend at https://status.sentry.io. Useful when the Sentry API
@@ -18,17 +18,17 @@ import { parseUrl } from "../../lib/completion-target.js";
 import { formatSentryStatus } from "../../lib/formatters/human.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
 
-type ShowFlags = {
+type ViewFlags = {
   readonly json: boolean;
   readonly url: string;
   readonly fields?: string[];
 };
 
-export const showCommand = buildCommand({
+export const viewCommand = buildCommand({
   // Checking the public status page requires no Sentry credentials.
   auth: false,
   docs: {
-    brief: "Show Sentry service status",
+    brief: "View Sentry service status",
     fullDescription:
       "Report the current status of Sentry's services using the public " +
       "status page (https://status.sentry.io) as the backend.\n\n" +
@@ -62,7 +62,7 @@ export const showCommand = buildCommand({
       },
     },
   },
-  async *func(this: SentryContext, flags: ShowFlags) {
+  async *func(this: SentryContext, flags: ViewFlags) {
     const status = await fetchSentryStatus(flags.url);
     yield new CommandOutput(status);
 

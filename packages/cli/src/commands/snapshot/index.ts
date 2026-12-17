@@ -1,5 +1,5 @@
 /**
- * `sentry snapshots` — manage and compare preprod snapshot images.
+ * `sentry snapshot` — manage and compare preprod snapshot images.
  *
  * Exposes `upload`, `download`, and `diff`.
  */
@@ -10,13 +10,13 @@ import { diffCommand } from "./diff.js";
 import { downloadCommand } from "./download.js";
 import { uploadCommand } from "./upload.js";
 
-export const snapshotsRoute = buildRouteMap({
+export const snapshotRoute = buildRouteMap({
   routes: {
     diff: diffCommand,
     download: downloadCommand,
     upload: uploadCommand,
   },
   docs: {
-    brief: topLevelBrief("snapshots"),
+    brief: topLevelBrief("snapshot"),
   },
 });

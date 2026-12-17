@@ -1,5 +1,5 @@
 ---
-name: sentry-cli-snapshots
+name: sentry-cli-snapshot
 version: 4.9.0-dev.0
 description: Manage and compare snapshots
 requires:
@@ -7,11 +7,11 @@ requires:
   auth: true
 ---
 
-# Snapshots Commands
+# Snapshot Commands
 
 Manage and compare snapshots
 
-### `sentry snapshots diff <base-dir> <head-dir>`
+### `sentry snapshot diff <base-dir> <head-dir>`
 
 Compare two directories of snapshot images
 
@@ -33,16 +33,16 @@ Compare two directories of snapshot images
 
 ```bash
 # Compare two directories of snapshot images locally
-sentry snapshots diff ./baseline ./head
+sentry snapshot diff ./baseline ./head
 
 # Exit non-zero if any images changed, with a custom threshold
-sentry snapshots diff ./baseline ./head --fail-on-diff --threshold 0.02
+sentry snapshot diff ./baseline ./head --fail-on-diff --threshold 0.02
 
 # Write diff masks to a directory
-sentry snapshots diff ./baseline ./head --output ./diffs/
+sentry snapshot diff ./baseline ./head --output ./diffs/
 ```
 
-### `sentry snapshots download [<snapshot-id|app-id>]`
+### `sentry snapshot download [<snapshot-id|app-id>]`
 
 Download baseline snapshot images
 
@@ -60,16 +60,16 @@ Download baseline snapshot images
 
 ```bash
 # Download a specific baseline snapshot by ID
-sentry snapshots download 1234567890
+sentry snapshot download 1234567890
 
 # Download the latest baseline for an app, filtered by branch
-sentry snapshots download my-app --branch main
+sentry snapshot download my-app --branch main
 
 # Extract images to a specific directory
-sentry snapshots download my-app --output ./baseline/
+sentry snapshot download my-app --output ./baseline/
 ```
 
-### `sentry snapshots upload <org/project/directory...>`
+### `sentry snapshot upload <org/project/directory...>`
 
 Upload snapshots to a project
 
@@ -100,13 +100,13 @@ Upload snapshots to a project
 
 ```bash
 # Upload a folder of screenshots as a snapshot for an app
-sentry snapshots upload ./screenshots --app-id com.example.app
+sentry snapshot upload ./screenshots --app-id com.example.app
 
 # Upload only a subset of images (removals/renames not inferred on PRs)
-sentry snapshots upload ./screenshots --app-id my-app --selective
+sentry snapshot upload ./screenshots --app-id my-app --selective
 
 # Only flag images that differ by more than 1%
-sentry snapshots upload ./screenshots --app-id my-app --diff-threshold 0.01
+sentry snapshot upload ./screenshots --app-id my-app --diff-threshold 0.01
 ```
 
 All commands also support `--json`, `--fields`, `--help`, `--log-level`, and `--verbose` flags.

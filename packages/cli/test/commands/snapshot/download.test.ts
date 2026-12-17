@@ -1,5 +1,5 @@
 /**
- * Tests for `sentry snapshots download`.
+ * Tests for `sentry snapshot download`.
  *
  * Drives the command via its wrapper `loader()`. Org resolution and the
  * snapshot API are spied; extraction runs for real against an in-memory ZIP
@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { strToU8, zipSync } from "fflate";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { downloadCommand } from "../../../src/commands/snapshots/download.js";
+import { downloadCommand } from "../../../src/commands/snapshot/download.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as preprod from "../../../src/lib/api/preprod-artifacts.js";
 import { ContextError, ValidationError } from "../../../src/lib/errors.js";
@@ -56,7 +56,7 @@ async function* streamOf(buffer: Uint8Array): AsyncIterable<Uint8Array> {
   }
 }
 
-describe("snapshots download", () => {
+describe("snapshot download", () => {
   let downloadSpy: ReturnType<typeof vi.spyOn>;
   let latestSpy: ReturnType<typeof vi.spyOn>;
   let waitSpy: ReturnType<typeof vi.spyOn>;

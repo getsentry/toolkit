@@ -1,5 +1,5 @@
 /**
- * Tests for `sentry snapshots upload`.
+ * Tests for `sentry snapshot upload`.
  *
  * Drives the command via its wrapper `loader()`. Org/project resolution, the
  * upload-options + create-snapshot API, and the objectstore HEAD/PUT primitives
@@ -19,7 +19,7 @@ import {
   test,
   vi,
 } from "vitest";
-import { uploadCommand } from "../../../src/commands/snapshots/upload.js";
+import { uploadCommand } from "../../../src/commands/snapshot/upload.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as preprod from "../../../src/lib/api/preprod-artifacts.js";
 import { ValidationError } from "../../../src/lib/errors.js";
@@ -74,7 +74,7 @@ const UPLOAD_OPTIONS = {
   },
 };
 
-describe("snapshots upload", () => {
+describe("snapshot upload", () => {
   let existsSpy: ReturnType<typeof vi.spyOn>;
   let putSpy: MockInstance<(typeof objectstore)["putObjects"]>;
   let createSpy: ReturnType<typeof vi.spyOn>;

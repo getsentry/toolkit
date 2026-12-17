@@ -69,7 +69,7 @@ toolkit/
 │       │   │   ├── event/       # analytics, download, list, send, view
 │       │   │   ├── feedback/    # list, resolve, spam, unresolve, view
 │       │   │   ├── integration/ # delete, list
-│       │   │   ├── issue/       # activity, archive, assign, comment, events, explain, link, list, merge, plan, priority, resolve, tags, unassign, unlink, unresolve, user-reports, view
+│       │   │   ├── issue/       # activity, archive, assign, comment, events, explain, link, list, merge, plan, prioritize, resolve, tags, unassign, unlink, unresolve, user-reports, view
 │       │   │   ├── local/       # close, create, list, reset, restart, retention, run, serve, start, status, stop, view
 │       │   │   ├── log/         # list, tail, view
 │       │   │   ├── member/      # list
@@ -80,10 +80,10 @@ toolkit/
 │       │   │   ├── release/     # archive, create, delete, deploy, deploys, finalize, list, propose-version, restore, set-commits, view
 │       │   │   ├── replay/      # download, list, view
 │       │   │   ├── repo/        # list
-│       │   │   ├── snapshots/   # diff, download, upload
+│       │   │   ├── snapshot/    # diff, download, upload
 │       │   │   ├── sourcemap/   # gradle, inject, resolve, upload, xcode
 │       │   │   ├── span/        # list, view
-│       │   │   ├── status/      # show
+│       │   │   ├── status/      # view
 │       │   │   ├── team/        # create, link, list, unlink
 │       │   │   ├── token/       # create, delete, list
 │       │   │   ├── trace/       # list, logs, view

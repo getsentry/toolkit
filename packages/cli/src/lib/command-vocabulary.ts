@@ -52,6 +52,7 @@ export const VERBS = [
   "merge",
   "plan",
   "print",
+  "prioritize",
   "propose",
   "query",
   "refresh",
