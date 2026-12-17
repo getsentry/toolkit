@@ -11,9 +11,12 @@ import type {
   ConversationListItem,
   ConversationStats,
 } from "../../types/conversation.js";
+import { logger } from "../logger.js";
 import { colorTag, mdKvTable, renderMarkdown } from "./markdown.js";
 import { type Column, formatTable } from "./table.js";
 import { formatLocalDateTime } from "./time-utils.js";
+
+const log = logger.withTag("formatters.conversation");
 
 // ---------------------------------------------------------------------------
 // List formatter
@@ -166,7 +169,7 @@ export type ConversationTurn = {
 
 function numeric(value: string | number | null | undefined): number {
   if (typeof value === "number") {
-    return value;
+    return Number.isFinite(value) ? value : 0;
   }
   if (typeof value === "string") {
     const parsed = Number(value);
@@ -201,10 +204,12 @@ function getOperationType(span: AgentConversationSpan): string | undefined {
 }
 
 function parseJson(value: string): unknown {
-  // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
   try {
     return JSON.parse(value);
-  } catch {
+  } catch (error) {
+    log.debug(
+      `Treating non-JSON conversation message payload as plain text: ${error instanceof Error ? error.message : String(error)}`,
+    );
     return value;
   }
 }
@@ -245,7 +250,10 @@ function stringifyContent(value: unknown): string | null {
       return r["message"];
     }
   }
-  return value === null ? null : JSON.stringify(value);
+  if (value === null || value === undefined) {
+    return null;
+  }
+  return JSON.stringify(value);
 }
 
 function collectMessages(value: unknown): { role?: string; content: string }[] {
@@ -373,6 +381,9 @@ export function extractTurns(
 // ---------------------------------------------------------------------------
 
 function formatDuration(ms: number): string {
+  if (!Number.isFinite(ms) || ms < 0) {
+    return "0ms";
+  }
   if (ms < 1000) {
     return `${ms}ms`;
   }
@@ -383,7 +394,11 @@ function formatEpoch(ts: number): string {
   if (!Number.isFinite(ts) || ts === 0) {
     return "—";
   }
-  return new Date(ts * 1000).toISOString();
+  const date = new Date(ts * 1000);
+  if (Number.isNaN(date.getTime())) {
+    return "—";
+  }
+  return date.toISOString();
 }
 
 function appendContentBlock(
@@ -535,6 +550,17 @@ export function buildTranscriptResult(
         totalCost: stats.totalCost,
       }
     : {};
+  let minStart = Number.POSITIVE_INFINITY;
+  let maxFinish = Number.NEGATIVE_INFINITY;
+  for (const s of spans) {
+    if (Number.isFinite(s["precise.start_ts"])) {
+      minStart = Math.min(minStart, s["precise.start_ts"]);
+    }
+    if (Number.isFinite(s["precise.finish_ts"])) {
+      maxFinish = Math.max(maxFinish, s["precise.finish_ts"]);
+    }
+  }
+
   return {
     conversationId,
     org,
@@ -548,19 +574,7 @@ export function buildTranscriptResult(
     traceIds: [...new Set(spans.map((s) => s.trace))].sort(),
     spanCount: spans.length,
     projects: [...new Set(spans.map((s) => s.project))].sort(),
-    startTimestamp:
-      spans.length > 0
-        ? spans.reduce(
-            (min, s) => Math.min(min, s["precise.start_ts"]),
-            Number.POSITIVE_INFINITY,
-          )
-        : 0,
-    endTimestamp:
-      spans.length > 0
-        ? spans.reduce(
-            (max, s) => Math.max(max, s["precise.finish_ts"]),
-            Number.NEGATIVE_INFINITY,
-          )
-        : 0,
+    startTimestamp: Number.isFinite(minStart) ? minStart : 0,
+    endTimestamp: Number.isFinite(maxFinish) ? maxFinish : 0,
   };
 }

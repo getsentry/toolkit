@@ -618,4 +618,62 @@ describe("extractTurns: content extraction edge cases", () => {
     const turns = extractTurns([span]);
     expect(turns).toHaveLength(1);
   });
+
+  test("normalizes non-finite numeric token counts to 0", () => {
+    const nanSpan = makeSpan({
+      span_id: "nan-span",
+      "gen_ai.usage.total_tokens": Number.NaN,
+    });
+    const infSpan = makeSpan({
+      span_id: "inf-span",
+      "gen_ai.usage.total_tokens": Number.POSITIVE_INFINITY,
+    });
+    const okSpan = makeSpan({
+      span_id: "ok-span",
+      "gen_ai.usage.total_tokens": 50,
+    });
+    const result = buildTranscriptResult("conv-tokens", "my-org", [
+      nanSpan,
+      infSpan,
+      okSpan,
+    ]);
+    expect(result.turns.map((t) => t.totalTokens)).toEqual([0, 0, 50]);
+    expect(result.totalTokens).toBe(50);
+  });
+
+  test("handles out-of-range epochs and invalid durations without throwing", () => {
+    const span = makeSpan({
+      "precise.start_ts": 1e20,
+      "precise.finish_ts": 1e20 - 5,
+    });
+    const transcript = buildTranscriptResult("conv-epoch", "my-org", [span]);
+    const output = formatTranscriptResult(transcript);
+    expect(output).toContain("—");
+    expect(output).toContain("0ms");
+    expect(output).not.toContain("NaN");
+  });
+
+  test("ignores non-finite span timestamps when computing transcript bounds", () => {
+    const bad = makeSpan({
+      span_id: "bad-ts",
+      "precise.start_ts": Number.NaN,
+      "precise.finish_ts": Number.NaN,
+    });
+    const good = makeSpan({
+      span_id: "good-ts",
+      "precise.start_ts": 1_700_000_000,
+      "precise.finish_ts": 1_700_000_010,
+    });
+
+    const mixed = buildTranscriptResult("conv-mixed", "my-org", [bad, good]);
+    expect(mixed.startTimestamp).toBe(1_700_000_000);
+    expect(mixed.endTimestamp).toBe(1_700_000_010);
+
+    const allBad = buildTranscriptResult("conv-all-bad", "my-org", [bad]);
+    expect(allBad.startTimestamp).toBe(0);
+    expect(allBad.endTimestamp).toBe(0);
+    const rendered = formatTranscriptResult(allBad);
+    expect(rendered).toContain("0ms");
+    expect(rendered).not.toContain("NaN");
+  });
 });
