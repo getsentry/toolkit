@@ -1,5 +1,5 @@
 /**
- * sentry project platform
+ * sentry project set-platform
  *
  * Change a project's platform.
  */
@@ -19,7 +19,7 @@ import {
 import type { SentryProject } from "../../types/index.js";
 import { formatUpdatedProject } from "./updated.js";
 
-type PlatformFlags = { readonly json: boolean; readonly fields?: string[] };
+type SetPlatformFlags = { readonly json: boolean; readonly fields?: string[] };
 
 /**
  * Check a platform against the known ones.
@@ -39,7 +39,7 @@ function assertValidPlatform(platform: string): void {
   );
 }
 
-export const platformCommand = buildCommand({
+export const setPlatformCommand = buildCommand({
   docs: {
     brief: "Change a project's platform",
     fullDescription:
@@ -48,7 +48,7 @@ export const platformCommand = buildCommand({
     examples: [
       {
         description: "Change the platform",
-        run: "project platform my-org/web javascript-nextjs",
+        run: "project set-platform my-org/web javascript-nextjs",
       },
     ],
   },
@@ -76,7 +76,7 @@ export const platformCommand = buildCommand({
   },
   async *func(
     this: SentryContext,
-    _flags: PlatformFlags,
+    _flags: SetPlatformFlags,
     target: ProjectBoundTarget,
     platform: string,
   ) {

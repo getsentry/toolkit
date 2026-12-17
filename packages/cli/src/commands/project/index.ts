@@ -3,8 +3,8 @@ import { topLevelBrief } from "../../top-level-briefs.js";
 import { createCommand } from "./create.js";
 import { deleteCommand } from "./delete.js";
 import { listCommand } from "./list.js";
-import { platformCommand } from "./platform.js";
 import { renameCommand } from "./rename.js";
+import { setPlatformCommand } from "./set-platform.js";
 import { viewCommand } from "./view.js";
 
 export const projectRoute = buildRouteMap({
@@ -12,8 +12,8 @@ export const projectRoute = buildRouteMap({
     create: createCommand,
     delete: deleteCommand,
     list: listCommand,
-    platform: platformCommand,
     rename: renameCommand,
+    "set-platform": setPlatformCommand,
     view: viewCommand,
   },
   defaultCommand: "view",

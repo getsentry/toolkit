@@ -1,9 +1,9 @@
 /**
- * Project Rename and Platform Command Tests
+ * Project Rename and Set-Platform Command Tests
  */
 
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { platformCommand } from "../../../src/commands/project/platform.js";
+import { setPlatformCommand } from "../../../src/commands/project/set-platform.js";
 import { renameCommand } from "../../../src/commands/project/rename.js";
 import { loadCommand } from "../../helpers.js";
 
@@ -81,10 +81,10 @@ describe("project rename", () => {
   });
 });
 
-describe("project platform", () => {
+describe("project set-platform", () => {
   test("sets the platform", async () => {
     const { context, output } = createMockContext();
-    const func = await loadCommand(platformCommand);
+    const func = await loadCommand(setPlatformCommand);
     await func.call(context, { json: true }, "acme/web", "javascript-nextjs");
 
     expect(updateSpy).toHaveBeenCalledWith("acme", "web", {
@@ -97,7 +97,7 @@ describe("project platform", () => {
 
   test("rejects an unknown platform before calling the API", async () => {
     const { context } = createMockContext();
-    const func = await loadCommand(platformCommand);
+    const func = await loadCommand(setPlatformCommand);
     await expect(
       func.call(context, { json: false }, "acme/web", "pyhton"),
     ).rejects.toThrow("Unknown platform 'pyhton'");
