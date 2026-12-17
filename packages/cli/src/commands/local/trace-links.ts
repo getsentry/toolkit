@@ -1,13 +1,12 @@
 /**
  * Trace links between services, for `local run --verify` with several
  * commands or `--session`: a segment (a transaction, or a streamed segment
- * span) whose parent span is in another segment. That is what a service that continues another service's
- * trace sends, such as a backend request started by a browser `fetch`.
- *
- * Dependency-free, like `span-segments.ts`, which it reads streamed span
- * batches with.
+ * span) whose parent span is in another segment. That is what a service that
+ * continues another service's trace sends, such as a backend request started
+ * by a browser `fetch`.
  */
 
+import { record, text, traceId as traceIdOf } from "./event-summary.js";
 import { groupSpansBySegment, type SegmentSpan } from "./span-segments.js";
 
 /** A decoded envelope as the Local stream sends it: header and items. */
@@ -42,24 +41,6 @@ type EnvelopeSpans = {
   /** Segments that name a parent span, with their trace ID. */
   segments: { traceId: string; segment: SegmentStart }[];
 };
-
-const TRACE_ID_RE = /^[0-9a-f]{32}$/i;
-
-function record(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
-}
-
-function text(value: unknown): string | undefined {
-  return typeof value === "string" && value ? value : undefined;
-}
-
-function traceIdOf(value: unknown): string | undefined {
-  return typeof value === "string" && TRACE_ID_RE.test(value)
-    ? value.toLowerCase()
-    : undefined;
-}
 
 /** Read one span into `out`, as a segment start when `isSegment`. */
 function addSpan(
