@@ -138,6 +138,7 @@ export function createExecuteTool(getTools: () => ToolRegistry) {
         {};
 
       if (!name) {
+        // oxlint-disable-next-line toolkit/no-handler-input-checks -- predates this rule
         throw new UserInputError(
           "Missing `name`. Pass the tool to run as `name` and its arguments as `arguments`, for example execute_sentry_tool(name='find_projects', arguments={}).",
         );
@@ -157,6 +158,7 @@ export function createExecuteTool(getTools: () => ToolRegistry) {
         (name === SEARCH_TOOL_NAME ? tools[SEARCH_TOOL_NAME] : undefined);
 
       if (!matchedTool) {
+        // oxlint-disable-next-line toolkit/no-handler-input-checks -- predates this rule
         throw new UserInputError(
           `Tool "${name}" is not available in this session. Use search_sentry_tools to find an executable tool.`,
         );

@@ -849,7 +849,7 @@ that fits your use case):
 When `--limit` exceeds `API_MAX_PER_PAGE` (100), list commands MUST transparently
 fetch multiple pages to fill the requested limit. Always do this with
 `paginate()` from `src/lib/api/infrastructure.ts`; never write the cursor loop
-yourself. The `sentry-cli/no-manual-pagination` lint rule rejects loops that
+yourself. The `toolkit/no-manual-pagination` lint rule rejects loops that
 follow cursors and count toward a limit.
 
 ```typescript

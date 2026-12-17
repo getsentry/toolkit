@@ -43,6 +43,7 @@ export default defineTool({
   },
   async handler(params, context: ServerContext) {
     if (!params.organizationSlug || !params.snapshotId) {
+      // oxlint-disable-next-line toolkit/no-handler-input-checks -- predates this rule
       throw new UserInputError(
         "Provide both organizationSlug and snapshotId. Use get_sentry_resource for snapshot URLs.",
       );

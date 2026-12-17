@@ -2057,6 +2057,7 @@ export class SentryApiService {
     }
 
     const response = await this.request(
+      // oxlint-disable-next-line toolkit/use-generated-operation -- predates this rule
       apiPath`/organizations/${organizationSlug}/workflows/` +
         `?${searchQuery.toString()}`,
       undefined,
@@ -2108,6 +2109,7 @@ export class SentryApiService {
     }
 
     const body = await this.requestJSON(
+      // oxlint-disable-next-line toolkit/use-generated-operation -- predates this rule
       apiPath`/organizations/${organizationSlug}/workflows/${ruleId}/`,
       undefined,
       opts,
@@ -2155,6 +2157,7 @@ export class SentryApiService {
     opts?: RequestOptions,
   ): Promise<Detector> {
     const body = await this.requestJSON(
+      // oxlint-disable-next-line toolkit/use-generated-operation -- predates this rule
       apiPath`/organizations/${organizationSlug}/detectors/${detectorId}/`,
       undefined,
       opts,
@@ -2253,6 +2256,7 @@ export class SentryApiService {
     if (query) search.set("query", query);
     if (cursor) search.set("cursor", cursor);
     const response = await this.request(
+      // oxlint-disable-next-line toolkit/use-generated-operation -- predates this rule
       `${apiPath`/organizations/${organizationSlug}/detectors/`}?${search}`,
       undefined,
       opts,
@@ -2285,6 +2289,7 @@ export class SentryApiService {
     }
     if (cursor) search.set("cursor", cursor);
     const response = await this.request(
+      // oxlint-disable-next-line toolkit/use-generated-operation -- predates this rule
       `${apiPath`/organizations/${organizationSlug}/available-actions/`}?${search}`,
       undefined,
       opts,
@@ -2843,6 +2848,7 @@ export class SentryApiService {
     opts?: RequestOptions,
   ): Promise<{ detector: Detector; monitor: Monitor }> {
     const response = await this.requestJSON(
+      // oxlint-disable-next-line toolkit/one-wrapper-per-operation -- posts a cron detector body; createMetricMonitor posts a metric one
       apiPath`/organizations/${organizationSlug}/projects/${projectSlug}/detectors/`,
       {
         method: "POST",
@@ -3169,9 +3175,11 @@ export class SentryApiService {
 
     const body = await this.requestJSON(
       searchQuery.toString()
-        ? apiPath`/organizations/${organizationSlug}/tags/` +
+        ? // oxlint-disable-next-line toolkit/use-generated-operation -- predates this rule
+          apiPath`/organizations/${organizationSlug}/tags/` +
             `?${searchQuery.toString()}`
-        : apiPath`/organizations/${organizationSlug}/tags/`,
+        : // oxlint-disable-next-line toolkit/use-generated-operation -- predates this rule
+          apiPath`/organizations/${organizationSlug}/tags/`,
       undefined,
       opts,
     );
@@ -3402,14 +3410,24 @@ export class SentryApiService {
     if (examples !== undefined) updateData.examples = examples;
 
     const queryParams = new URLSearchParams({ project });
-    const body = await this.requestJSON(
-      `${contextPath}?${queryParams.toString()}`,
-      {
-        method: "PUT",
-        body: JSON.stringify(updateData),
-      },
-      opts,
-    );
+    let body: unknown;
+    try {
+      body = await this.requestJSON(
+        `${contextPath}?${queryParams.toString()}`,
+        {
+          method: "PUT",
+          body: JSON.stringify(updateData),
+        },
+        opts,
+      );
+    } catch (error) {
+      if (error instanceof ApiNotFoundError && !error.detail) {
+        throw new ApiNotFoundError(
+          "This organization can't store attribute context. Context editing is not enabled for this organization OR this organization does not have traces, logs or metrics set up.",
+        );
+      }
+      throw error;
+    }
     return TraceItemAttributeSavedContextListSchema.parse(body).contexts;
   }
 
@@ -3464,6 +3482,7 @@ export class SentryApiService {
     }
 
     const response = await this.request(
+      // oxlint-disable-next-line toolkit/use-generated-operation -- predates this rule
       apiPath`/organizations/${organizationSlug}/events/validate/` +
         `?${queryParams.toString()}`,
       undefined,
@@ -3521,6 +3540,7 @@ export class SentryApiService {
     }
     const suffix = queryParams.toString();
     const body = await this.requestJSON(
+      // oxlint-disable-next-line toolkit/use-generated-operation -- predates this rule
       apiPath`/organizations/${organizationSlug}/environments/` +
         (suffix ? `?${suffix}` : ""),
       undefined,
@@ -3558,6 +3578,7 @@ export class SentryApiService {
     applyTimeParams(queryParams, statsPeriod, start, end);
 
     const url =
+      // oxlint-disable-next-line toolkit/use-generated-operation -- predates this rule
       apiPath`/organizations/${organizationSlug}/trace-items/attributes/` +
       `?${queryParams.toString()}`;
 
@@ -3978,6 +3999,7 @@ export class SentryApiService {
     opts?: RequestOptions,
   ): Promise<SentryAppInstallationList> {
     return await this.listIssueLinkPages(
+      // oxlint-disable-next-line toolkit/use-generated-operation -- predates this rule
       apiPath`/organizations/${organizationSlug}/sentry-app-installations/`,
       SentryAppInstallationListSchema,
       "listing Sentry App installations",
@@ -3990,6 +4012,7 @@ export class SentryApiService {
     opts?: RequestOptions,
   ): Promise<SentryAppComponentList> {
     return await this.listIssueLinkPages(
+      // oxlint-disable-next-line toolkit/use-generated-operation -- predates this rule
       apiPath`/organizations/${organizationSlug}/sentry-app-components/` +
         "?filter=issue-link",
       SentryAppComponentListSchema,
@@ -4020,6 +4043,7 @@ export class SentryApiService {
     if (dependentData !== undefined)
       params.set("dependentData", JSON.stringify(dependentData));
     const body = await this.requestJSON(
+      // oxlint-disable-next-line toolkit/use-generated-operation -- predates this rule
       apiPath`/sentry-app-installations/${installationUuid}/external-requests/` +
         `?${params.toString()}`,
       undefined,
@@ -4291,6 +4315,7 @@ export class SentryApiService {
     if (sdkName) query.set("sdkName", sdkName);
 
     const body = await this.requestJSON(
+      // oxlint-disable-next-line toolkit/use-generated-operation -- predates this rule
       apiPath`/projects/${organizationSlug}/${projectSlug}/stacktrace-link/` +
         `?${query.toString()}`,
       omitUndefined({ signal }),
@@ -4320,6 +4345,7 @@ export class SentryApiService {
     opts?: RequestOptions,
   ): Promise<SourceMapDebug> {
     const body = await this.requestJSON(
+      // oxlint-disable-next-line toolkit/use-generated-operation -- predates this rule
       apiPath`/projects/${organizationSlug}/${projectSlug}/events/${eventId}/source-map-debug/`,
       omitUndefined({ signal }),
       opts,
@@ -4448,6 +4474,7 @@ export class SentryApiService {
     }
 
     const downloadPath =
+      // oxlint-disable-next-line toolkit/use-generated-operation -- predates this rule
       apiPath`/projects/${organizationSlug}/${projectSlug}/events/${eventId}/attachments/${attachmentId}/` +
       `?download=1`;
 
@@ -4744,6 +4771,7 @@ export class SentryApiService {
     opts?: RequestOptions,
   ): Promise<IssueActivityList> {
     const body = await this.requestJSON(
+      // oxlint-disable-next-line toolkit/use-generated-operation -- predates this rule
       apiPath`/organizations/${organizationSlug}/issues/${issueId}/activities/`,
       undefined,
       opts,
@@ -4768,6 +4796,7 @@ export class SentryApiService {
       searchQuery.set("per_page", String(limit));
     }
 
+    // oxlint-disable-next-line toolkit/use-generated-operation -- predates this rule
     const path = apiPath`/organizations/${organizationSlug}/issues/${issueId}/notes/`;
     const body = await this.requestJSON(
       searchQuery.toString() ? `${path}?${searchQuery.toString()}` : path,
@@ -4945,6 +4974,7 @@ export class SentryApiService {
     }
 
     const apiUrl =
+      // oxlint-disable-next-line toolkit/use-generated-operation -- predates this rule
       apiPath`/organizations/${organizationSlug}/events/` +
       `?${queryParams.toString()}`;
     return await this.requestJSON(apiUrl, undefined, opts);
@@ -5041,6 +5071,7 @@ export class SentryApiService {
     queryParams.set("referrer", SENTRY_MCP_SEARCH_EVENTS_REFERRER);
 
     const apiUrl =
+      // oxlint-disable-next-line toolkit/use-generated-operation -- predates this rule
       apiPath`/organizations/${organizationSlug}/events-timeseries/` +
       `?${queryParams.toString()}`;
     const body = await this.requestJSON(apiUrl, undefined, opts);
@@ -5160,6 +5191,7 @@ export class SentryApiService {
     queryParams.set("referrer", SENTRY_MCP_SEARCH_EVENTS_REFERRER);
 
     const apiUrl =
+      // oxlint-disable-next-line toolkit/use-generated-operation -- predates this rule
       apiPath`/organizations/${organizationSlug}/events-dropped/` +
       `?${queryParams.toString()}`;
     const body = await this.requestJSON(apiUrl, undefined, opts);
@@ -5333,6 +5365,7 @@ export class SentryApiService {
 
       // oxlint-disable-next-line no-await-in-loop -- cursor pagination: each page needs the previous page's cursor
       const response = await this.request(
+        // oxlint-disable-next-line toolkit/use-generated-operation -- predates this rule
         apiPath`/organizations/${organizationSlug}/agents/conversations/${conversationId}/` +
           `?${queryParams.toString()}`,
         undefined,
@@ -5422,6 +5455,7 @@ export class SentryApiService {
     }
 
     const response = await this.request(
+      // oxlint-disable-next-line toolkit/use-generated-operation -- predates this rule
       apiPath`/organizations/${organizationSlug}/agents/conversations/` +
         `?${queryParams.toString()}`,
       undefined,

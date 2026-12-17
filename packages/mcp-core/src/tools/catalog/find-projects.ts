@@ -54,6 +54,7 @@ export default defineTool({
     const organizationSlug = params.organizationSlug;
 
     if (!organizationSlug) {
+      // oxlint-disable-next-line toolkit/no-handler-input-checks -- predates this rule
       throw new UserInputError(
         "Organization slug is required. Please provide an organizationSlug parameter.",
       );

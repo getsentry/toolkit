@@ -97,6 +97,7 @@ export default defineTool({
 
     let docUrl = resolveDocUrl(params.path);
     if (!docUrl) {
+      // oxlint-disable-next-line toolkit/no-handler-input-checks -- predates this rule
       throw new UserInputError(
         `Invalid documentation path. Use a docs path or an https URL on: ${ALLOWED_HOSTS.join(", ")}`,
       );

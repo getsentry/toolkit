@@ -77,12 +77,14 @@ export default defineTool({
 
     // Validate that we have the minimum required parameters
     if (!params.issueUrl && !params.issueId) {
+      // oxlint-disable-next-line toolkit/no-handler-input-checks -- predates this rule
       throw new UserInputError(
         "Either `issueId` or `issueUrl` must be provided",
       );
     }
 
     if (!params.issueUrl && !params.organizationSlug) {
+      // oxlint-disable-next-line toolkit/no-handler-input-checks -- predates this rule
       throw new UserInputError(
         "`organizationSlug` is required when providing `issueId`",
       );

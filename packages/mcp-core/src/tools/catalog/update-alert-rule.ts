@@ -150,6 +150,7 @@ export default defineTool({
         params.removeDetectorIds,
       ].every((value) => value === undefined)
     ) {
+      // oxlint-disable-next-line toolkit/no-handler-input-checks -- predates this rule
       throw new UserInputError(
         "Provide at least one field to update on the alert rule.",
       );

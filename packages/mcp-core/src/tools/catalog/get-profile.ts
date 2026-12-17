@@ -181,12 +181,14 @@ export default defineTool({
     const { organizationSlug, projectSlugOrId, transactionName } = resolved;
 
     if (!projectSlugOrId) {
+      // oxlint-disable-next-line toolkit/no-handler-input-checks -- predates this rule
       throw new UserInputError(
         "Project is required. Please provide a projectSlugOrId parameter or include it in the profile URL.",
       );
     }
 
     if (!transactionName) {
+      // oxlint-disable-next-line toolkit/no-handler-input-checks -- predates this rule
       throw new UserInputError(
         "Transaction name is required for flamegraph analysis. Please provide a transactionName parameter.",
       );

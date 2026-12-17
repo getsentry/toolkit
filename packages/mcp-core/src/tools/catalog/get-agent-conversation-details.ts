@@ -914,6 +914,7 @@ export default defineTool({
     });
 
     if ((params.start && !params.end) || (!params.start && params.end)) {
+      // oxlint-disable-next-line toolkit/no-handler-input-checks -- predates this rule
       throw new UserInputError("`start` and `end` must be provided together.");
     }
 

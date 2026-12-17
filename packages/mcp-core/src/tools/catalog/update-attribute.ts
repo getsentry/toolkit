@@ -8,7 +8,6 @@ import {
 } from "../../schema";
 import { SEARCH_ATTRIBUTES_DATASETS } from "../support/search-attributes/config";
 import {
-  ApiNotFoundError,
   ApiValidationError,
   TraceItemAttributeTypeSchema,
   type TraceItemType,
@@ -125,12 +124,14 @@ export default defineTool({
     });
 
     if (params.delete) {
+      // oxlint-disable-next-line toolkit/no-handler-input-checks -- predates this rule
       throw new UserInputError(
         "update_attribute does not support context deletion yet.",
       );
     }
 
     if (attributeType === "array") {
+      // oxlint-disable-next-line toolkit/no-handler-input-checks -- predates this rule
       throw new UserInputError(
         "Sentry can't store context for array attributes.",
       );
@@ -141,6 +142,7 @@ export default defineTool({
         dataset === "metrics" ? "tracemetrics" : dataset,
     );
     if (!firstDataset) {
+      // oxlint-disable-next-line toolkit/no-handler-input-checks -- predates this rule
       throw new UserInputError("Pass at least one dataset in `datasets`.");
     }
 
@@ -163,11 +165,6 @@ export default defineTool({
         }),
       });
     } catch (error) {
-      if (error instanceof ApiNotFoundError && !error.detail) {
-        throw new ApiNotFoundError(
-          "This organization can't store attribute context. Context editing is not enabled for this organization OR this organization does not have traces, logs or metrics set up.",
-        );
-      }
       if (error instanceof ApiValidationError) {
         const fieldErrors = fieldErrorsSchema.safeParse(error.responseBody);
         if (fieldErrors.success) {

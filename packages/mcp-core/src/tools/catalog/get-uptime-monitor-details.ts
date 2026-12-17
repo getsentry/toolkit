@@ -124,11 +124,13 @@ export default defineTool({
     const start = params.start;
     const end = params.end;
     if ((start && !end) || (!start && end)) {
+      // oxlint-disable-next-line toolkit/no-handler-input-checks -- predates this rule
       throw new UserInputError("`start` and `end` must be provided together.");
     }
     const hasAbsoluteTimeRange = start !== undefined || end !== undefined;
     const requestedPeriod = params.period?.trim() || undefined;
     if (hasAbsoluteTimeRange && requestedPeriod) {
+      // oxlint-disable-next-line toolkit/no-handler-input-checks -- predates this rule
       throw new UserInputError(
         "`period` cannot be combined with `start` and `end`.",
       );

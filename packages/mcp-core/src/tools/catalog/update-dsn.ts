@@ -138,6 +138,7 @@ export default defineTool({
       params.loaderHasLogsAndMetrics !== undefined;
 
     if (!hasUpdates) {
+      // oxlint-disable-next-line toolkit/no-handler-input-checks -- predates this rule
       throw new UserInputError(
         "At least one setting must be provided to update. Provide one or more of: name, isActive, rateLimitWindow + rateLimitCount, disableRateLimit, browserSdkVersion, or loader options.",
       );
@@ -149,6 +150,7 @@ export default defineTool({
       (params.rateLimitWindow === undefined &&
         params.rateLimitCount !== undefined)
     ) {
+      // oxlint-disable-next-line toolkit/no-handler-input-checks -- predates this rule
       throw new UserInputError(
         "Both rateLimitWindow and rateLimitCount must be provided together to set a rate limit.",
       );
@@ -159,6 +161,7 @@ export default defineTool({
       (params.rateLimitWindow !== undefined ||
         params.rateLimitCount !== undefined)
     ) {
+      // oxlint-disable-next-line toolkit/no-handler-input-checks -- predates this rule
       throw new UserInputError(
         "Cannot both set a rate limit and disable it at the same time.",
       );

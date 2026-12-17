@@ -654,6 +654,7 @@ export default defineTool({
   },
   async handler(params, context: ServerContext) {
     if (params.packageNames && !params.eventId) {
+      // oxlint-disable-next-line toolkit/no-handler-input-checks -- predates this rule
       throw new UserInputError(
         "`packageNames` requires an explicit `eventId`.",
       );
@@ -666,6 +667,7 @@ export default defineTool({
       const orgSlug = params.organizationSlug;
       const eventId = params.eventId; // Capture eventId for type safety
       if (!orgSlug) {
+        // oxlint-disable-next-line toolkit/no-handler-input-checks -- predates this rule
         throw new UserInputError(
           "`organizationSlug` is required when providing `eventId`",
         );

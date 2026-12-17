@@ -633,6 +633,7 @@ export default defineTool({
       (resolved.type !== "event" ||
         !ParamEventId.safeParse(resolved.eventId).success)
     ) {
+      // oxlint-disable-next-line toolkit/no-handler-input-checks -- predates this rule
       throw new UserInputError(
         "`packageNames` requires an event URL or resourceType='event' with a 32-character hexadecimal event ID.",
       );

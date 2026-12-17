@@ -100,6 +100,7 @@ export default defineTool({
   },
   async handler(params, context) {
     if (isPlaceholder(params.description)) {
+      // oxlint-disable-next-line toolkit/no-handler-input-checks -- predates this rule
       throw new UserInputError(
         "`description` is a placeholder. Describe what you tried and what went wrong, or skip this tool if there is nothing to report.",
       );
