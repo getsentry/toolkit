@@ -113,6 +113,14 @@ export const ProjectCreateOutputSchema = looseObject({
         object({
           platform: pipe(string(), description("Platform display name")),
           docsUrl: pipe(string(), description("Setup guide")),
+          wizard: optional(
+            pipe(
+              string(),
+              description(
+                "Wizard command that sets up the project, when the platform has a setup wizard",
+              ),
+            ),
+          ),
           signals: pipe(
             array(ProjectSetupSignalSchema),
             description("Signals the platform supports"),

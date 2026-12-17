@@ -7,7 +7,7 @@
  */
 
 import { isatty } from "node:tty";
-import { ValidationError } from "../errors.js";
+import { ValidationError, WizardExitError } from "../errors.js";
 import type { AppleSnapshotsWizardOptions } from "./apple/options.js";
 import { abortIfCancelled } from "./utils/clack/index.js";
 import { clack } from "./utils/clack/prompts.js";
@@ -19,25 +19,43 @@ import { CLI_VERSION } from "../constants.js";
  * them. The ids are kebab-case, like the CLI's commands; any other spelling
  * of one, such as `@sentry/wizard -i`'s `reactNative`, resolves through
  * {@link resolveIntegrationId}.
+ *
+ * `platform` is the Sentry platform of the projects the integration sets
+ * up: the wizard creates new projects with it, and `project create` offers
+ * the wizard for projects with it.
  */
 export const WIZARD_INTEGRATIONS = [
-  { id: "react-native", label: "React Native" },
-  { id: "flutter", label: "Flutter" },
-  { id: "ios", label: "iOS" },
+  { id: "react-native", label: "React Native", platform: "react-native" },
+  { id: "flutter", label: "Flutter", platform: "flutter" },
+  { id: "ios", label: "iOS", platform: "apple-ios" },
   { id: "apple-snapshots", label: "Apple Snapshots" },
-  { id: "angular", label: "Angular" },
-  { id: "android", label: "Android" },
-  { id: "nextjs", label: "Next.js" },
-  { id: "nuxt", label: "Nuxt" },
-  { id: "remix", label: "Remix" },
-  { id: "react-router", label: "React Router" },
-  { id: "sveltekit", label: "SvelteKit" },
-  { id: "cloudflare", label: "Cloudflare" },
+  { id: "angular", label: "Angular", platform: "javascript-angular" },
+  { id: "android", label: "Android", platform: "android" },
+  { id: "nextjs", label: "Next.js", platform: "javascript-nextjs" },
+  { id: "nuxt", label: "Nuxt", platform: "javascript-nuxt" },
+  { id: "remix", label: "Remix", platform: "javascript-remix" },
+  {
+    id: "react-router",
+    label: "React Router",
+    platform: "javascript-react-router",
+  },
+  { id: "sveltekit", label: "SvelteKit", platform: "javascript-sveltekit" },
+  {
+    id: "cloudflare",
+    label: "Cloudflare",
+    platform: "node-cloudflare-workers",
+  },
   { id: "sourcemaps", label: "Configure Source Maps Upload" },
 ] as const;
 
 /** An integration id `sentry wizard` accepts. */
 export type WizardIntegration = (typeof WIZARD_INTEGRATIONS)[number]["id"];
+
+/** Sentry platform identifiers of the wizards, used for new projects. */
+export type WizardPlatform = Extract<
+  (typeof WIZARD_INTEGRATIONS)[number],
+  { platform: string }
+>["platform"];
 
 /**
  * Every integration id `sentry wizard` accepts. The Cordova and Electron
@@ -158,6 +176,21 @@ export function hasWizardRunner(integration: WizardIntegration): boolean {
   return integration in WIZARD_RUNNERS;
 }
 
+/**
+ * The integration whose wizard sets up projects of the Sentry `platform`,
+ * or `undefined` when no wizard in this version does.
+ */
+export function wizardForPlatform(
+  platform: string,
+): WizardIntegration | undefined {
+  const integration = WIZARD_INTEGRATIONS.find(
+    (entry) => "platform" in entry && entry.platform === platform,
+  );
+  return integration && hasWizardRunner(integration.id)
+    ? integration.id
+    : undefined;
+}
+
 /** What `sentry wizard` passes to {@link runWizard}. */
 export type RunWizardArgs = {
   /** The integration to set up; prompts for one when unset. */
@@ -186,6 +219,22 @@ export async function runWizard(args: RunWizardArgs): Promise<void> {
     );
   }
   await runner(args.wizardOptions, args.appleSnapshotsTargets ?? {});
+}
+
+/**
+ * Run a wizard as `sentry wizard` does: like {@link runWizard}, but a wizard
+ * that stops itself, after explaining why, sets the exit code instead of
+ * throwing.
+ */
+export async function launchWizard(args: RunWizardArgs): Promise<void> {
+  try {
+    await runWizard(args);
+  } catch (error) {
+    if (!(error instanceof WizardExitError)) {
+      throw error;
+    }
+    process.exitCode = error.exitCode;
+  }
 }
 
 /** Ask which integration to set up, out of the ones that have a flow. */

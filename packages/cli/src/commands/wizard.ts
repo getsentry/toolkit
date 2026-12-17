@@ -25,7 +25,7 @@ import {
   parseText,
 } from "../lib/completion-target.js";
 import { getEnv } from "../lib/env.js";
-import { ValidationError, WizardExitError } from "../lib/errors.js";
+import { ValidationError } from "../lib/errors.js";
 import { parseBoolValue } from "../lib/parse-bool.js";
 import {
   type BoundArguments,
@@ -35,8 +35,8 @@ import { applySentryUrlContext } from "../lib/sentry-url-parser.js";
 import { isTelemetryEnabled } from "../lib/telemetry.js";
 import {
   INTEGRATION_IDS,
+  launchWizard,
   resolveIntegrationId,
-  runWizard,
   type WizardIntegration,
 } from "../lib/wizard/run.js";
 import {
@@ -330,27 +330,19 @@ export const wizardCommand = buildCommand({
         ? {}
         : await readAnswersFile(flags.answers, this.stdin);
     setWizardAnswers(answersFromFlags(flags), fromFile);
-    try {
-      await runWizard({
-        integration,
-        wizardOptions: {
-          telemetryEnabled: isTelemetryEnabled(),
-          target,
-          forceInstall: flags.force,
-          ignoreGitChanges: flags.force,
-          spotlight: isSpotlightEnabled(),
-        },
-        appleSnapshotsTargets: {
-          appTarget: flags["app-target"],
-          hostedTestTarget: flags["hosted-test-target"],
-        },
-      });
-    } catch (error) {
-      if (!(error instanceof WizardExitError)) {
-        throw error;
-      }
-      // The wizard already explained why it stopped.
-      process.exitCode = error.exitCode;
-    }
+    await launchWizard({
+      integration,
+      wizardOptions: {
+        telemetryEnabled: isTelemetryEnabled(),
+        target,
+        forceInstall: flags.force,
+        ignoreGitChanges: flags.force,
+        spotlight: isSpotlightEnabled(),
+      },
+      appleSnapshotsTargets: {
+        appTarget: flags["app-target"],
+        hostedTestTarget: flags["hosted-test-target"],
+      },
+    });
   },
 });
