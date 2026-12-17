@@ -20,17 +20,49 @@ Start the Local control-plane daemon
 - `--host <value> - Loopback host - (default: "localhost")`
 - `--port <value> - Control-plane port - (default: "8969")`
 
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `host` | string | Loopback host the daemon listens on |
+| `pid` | number | Daemon process ID |
+| `port` | number | Control-plane port |
+| `version` | number | Discovery protocol version |
+
 ### `sentry local daemon status`
 
 Show Local control-plane status
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `daemon` | object \| null | The running daemon; null when none runs |
 
 ### `sentry local daemon stop`
 
 Stop the Local control-plane daemon
 
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `stopped` | boolean | Whether a running daemon was stopped |
+| `reason` | string | Why nothing was stopped (not running) |
+| `capturingSessions` | array | Open sessions the stop ended; their apps still send to it |
+
 ### `sentry local daemon restart`
 
 Restart the Local control-plane daemon
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `host` | string | Loopback host the daemon listens on |
+| `pid` | number | Daemon process ID |
+| `port` | number | Control-plane port |
+| `version` | number | Discovery protocol version |
 
 ### `sentry local envelope list <session...>`
 
