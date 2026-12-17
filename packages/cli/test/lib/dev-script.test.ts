@@ -945,4 +945,26 @@ describe("detectDevCommand: Rust, Ruby, and PHP", () => {
     const result = await detectDevCommand(tmpDir);
     expect(result!.source).toBe("Cargo.toml");
   });
+
+  test("falls through without throwing ENOTDIR when Gemfile coexists with a regular bin file", async () => {
+    await writeFile(join(tmpDir, "Gemfile"), 'gem "rake"\n');
+    await writeFile(join(tmpDir, "bin"), "#!/bin/sh\n");
+    await writeFile(
+      join(tmpDir, "package.json"),
+      JSON.stringify({ scripts: { dev: "vite" } }),
+    );
+    const result = await detectDevCommand(tmpDir);
+    expect(result).toEqual({
+      args: ["vite"],
+      source: "package.json scripts.dev",
+    });
+  });
+
+  test("ignores go.mod and compose directories", async () => {
+    await mkdir(join(tmpDir, "go.mod"));
+    await mkdir(join(tmpDir, "docker-compose.yml"));
+    await mkdir(join(tmpDir, "compose.yml"));
+    const result = await detectDevCommand(tmpDir);
+    expect(result).toBeNull();
+  });
 });
