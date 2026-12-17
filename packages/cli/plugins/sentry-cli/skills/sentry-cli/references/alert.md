@@ -282,7 +282,7 @@ sentry alert metrics view my-org/'P95 latency alert'
 sentry alert metrics view my-org/12345 --json
 ```
 
-### `sentry alert metrics create <target>`
+### `sentry alert metrics create <org>/<project>[,<project>...] <name> <query> <trigger...>`
 
 Create a metric alert rule
 
@@ -290,16 +290,12 @@ Create a metric alert rule
 
 | Argument | Description |
 |----------|-------------|
-| `<target>` | Target project or organization |
+| `<org>/<project>[,<project>...] <name> <query> <trigger...>` | &lt;org&gt;/&lt;project&gt;[,&lt;project&gt;...], the rule name, the query, then trigger JSON |
 
 **Flags:**
-- `--name <value> - Rule name`
-- `--query <value> - Metric query filter string`
-- `--aggregate <value> - Aggregate expression (for example count(), p95(span.duration))`
-- `--dataset <value> - Dataset: errors, events, spans, logs, metrics, sessions (error-events is errors; transaction(s) routes to spans)`
-- `--time-window <value> - Evaluation window in minutes`
-- `-t, --trigger <value>... - Trigger object JSON (repeatable, or pass one JSON array)`
-- `-p, --project <value>... - Project slug filter (repeatable or comma-separated)`
+- `--aggregate <value> - Aggregate expression (for example count(), p95(span.duration)) - (default: "count()")`
+- `--dataset <value> - Dataset: errors, events, spans, logs, metrics, sessions (error-events is errors; transaction(s) routes to spans) - (default: "spans")`
+- `--time-window <value> - Evaluation window in minutes - (default: "60")`
 - `--environment <value> - Environment filter`
 - `--owner <value> - Owner value accepted by Sentry API`
 - `--workflow <value>... - Alert (workflow) id to notify (repeatable or comma-separated)`
@@ -319,11 +315,14 @@ Create a metric alert rule
 **Examples:**
 
 ```bash
-# Alert when P95 span duration goes above 500ms
-sentry alert metrics create my-org/ --name 'P95 latency' --project my-project --query 'environment:prod' --aggregate 'p95(span.duration)' --dataset spans --time-window 5 --trigger '{"alertThreshold":500}'
+# Alert when more than 100 spans match in an hour
+sentry alert metrics create my-org/my-project 'Checkout errors' 'span.status:internal_error' '{"alertThreshold":100}'
+
+# Alert when P95 span duration goes above 500ms across two projects
+sentry alert metrics create my-org/web,api 'P95 latency' 'environment:prod' '{"alertThreshold":500}' --aggregate 'p95(span.duration)' --time-window 5
 
 # Preview an alert on any matching log line that notifies through an existing alert
-sentry alert metrics create my-org/ --name 'AI chat failures' --project my-project --query 'action:ai.chat result:error' --aggregate 'count()' --dataset logs --time-window 5 --trigger '{"alertThreshold":0,"resolveThreshold":0}' --workflow 12345 --dry-run
+sentry alert metrics create my-org/my-project 'AI chat failures' 'action:ai.chat result:error' '{"alertThreshold":0,"resolveThreshold":0}' --dataset logs --time-window 5 --workflow 12345 --dry-run
 ```
 
 ### `sentry alert metrics delete <org/rule-id-or-name>`

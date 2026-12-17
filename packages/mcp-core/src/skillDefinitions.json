@@ -2,10 +2,10 @@
   {
     "id": "inspect",
     "name": "Inspect Issues & Events",
-    "description": "Read-only access to core Sentry data: issues, events, traces, replays, releases, cron monitors, uptime monitors, metric monitors, profiles, documentation, and project metadata",
+    "description": "Read-only access to core Sentry data: issues, events, traces, replays, releases, saved Explore queries, cron monitors, uptime monitors, metric monitors, profiles, documentation, and project metadata",
     "defaultEnabled": true,
     "order": 1,
-    "toolCount": 52,
+    "toolCount": 54,
     "tools": [
       {
         "name": "find_alert_rules",
@@ -21,6 +21,11 @@
         "name": "find_dropped_events",
         "description": "Find events Sentry dropped before storing them (SDK sampling, filters, rate limits, quota, spike protection), as dropped and accepted volume over time by outcome and reason. Each drop is tagged intentional (sampling, filters) or unintentional (quota, abuse). Use it to explain flat, low, or missing data that searches, charts, and dashboards cannot show; no drops means the data is complete.",
         "requiredScopes": ["event:read"]
+      },
+      {
+        "name": "find_inbox_items",
+        "description": "List the user's Sentry inbox: issues and investigations where they or their team were assigned or mentioned, a Seer pull request is ready for review, or an investigation finished. Returns each item's title, issue short ID, latest activity, and read state. Start here when asked what needs attention or what to work on next in Sentry.",
+        "requiredScopes": ["inbox:read"]
       },
       {
         "name": "find_metric_monitors",
@@ -101,6 +106,11 @@
         "name": "get_event_stacktrace",
         "description": "Get the full stack trace (stacktrace) of one thread in a Sentry event, such as a non-crashed thread listed in the issue details. Lists the threads when the selector matches none or several. For an event with no threads, returns its event-level stacktrace.",
         "requiredScopes": ["event:read"]
+      },
+      {
+        "name": "get_explore_saved_query",
+        "description": "Retrieve an Explore saved query by ID, including filters, project scope, interval, and each chart's ordered transformations. Returns the saved configuration and a link to open it from Saved Queries.",
+        "requiredScopes": ["project:read", "saved_query:read"]
       },
       {
         "name": "get_issue_activity",
@@ -431,12 +441,17 @@
     "description": "Resolve, assign, and update issues",
     "defaultEnabled": false,
     "order": 4,
-    "toolCount": 29,
+    "toolCount": 30,
     "tools": [
       {
         "name": "add_issue_note",
         "description": "Add a comment (note) to a Sentry issue's activity feed, visible to the whole team. Use it to record findings or decisions; never post secrets or credentials.",
         "requiredScopes": ["event:write"]
+      },
+      {
+        "name": "find_inbox_items",
+        "description": "List the user's Sentry inbox: issues and investigations where they or their team were assigned or mentioned, a Seer pull request is ready for review, or an investigation finished. Returns each item's title, issue short ID, latest activity, and read state. Start here when asked what needs attention or what to work on next in Sentry.",
+        "requiredScopes": ["inbox:read"]
       },
       {
         "name": "find_organizations",
@@ -583,10 +598,10 @@
   {
     "id": "project-management",
     "name": "Manage Projects & Teams",
-    "description": "Create and modify projects, teams, DSNs, cron monitors and their environments, uptime monitors, metric monitors, alert rules, and dashboards",
+    "description": "Create and modify projects, teams, DSNs, saved Explore queries, cron monitors and their environments, uptime monitors, metric monitors, alert rules, and dashboards",
     "defaultEnabled": false,
     "order": 5,
-    "toolCount": 28,
+    "toolCount": 30,
     "tools": [
       {
         "name": "add_team_to_project",
@@ -607,6 +622,11 @@
         "name": "create_dsn",
         "description": "Create an additional DSN (client key) for an existing Sentry project, such as a separate production key. Returns the new key's ID, name, and DSN. create_project already provisions a DSN for a new project.",
         "requiredScopes": ["project:write"]
+      },
+      {
+        "name": "create_explore_saved_query",
+        "description": "Save an Explore query with its dataset, project filters, time range, interval, and ordered chart transformations. Use get_explore_saved_query to retrieve it by ID.",
+        "requiredScopes": ["project:read", "saved_query:write"]
       },
       {
         "name": "create_metric_monitor",
@@ -707,6 +727,15 @@
         "name": "update_dsn",
         "description": "Update a DSN (client key) on a Sentry project: rename it, activate or deactivate it, set or remove its rate limit, or change JavaScript Loader Script options. Returns the settings Sentry saved; tell the user if any requested setting did not change.",
         "requiredScopes": ["project:write"]
+      },
+      {
+        "name": "update_explore_saved_query",
+        "description": "Update an Explore saved query by ID. Omitted top-level fields keep their saved values. Supplying query replaces the entire query list. Copy the saved list before editing a chart and use transformations: [] to clear its pipeline.",
+        "requiredScopes": [
+          "project:read",
+          "saved_query:read",
+          "saved_query:write"
+        ]
       },
       {
         "name": "update_metric_monitor",

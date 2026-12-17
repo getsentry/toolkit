@@ -618,7 +618,7 @@ describe("search_attributes", () => {
       const output = await search({ dataset: "spans", limit: 5 });
 
       expect(output.attributes).toHaveLength(5);
-      expect(output.totalAttributes).toBe(38);
+      expect(output.totalAttributes).toBe(41);
     });
 
     it("treats a blank query as no query", async () => {
@@ -655,7 +655,7 @@ describe("search_attributes", () => {
           deprecated: true,
           replacementKey: "http.response.status_code",
         },
-        totalAttributes: 38,
+        totalAttributes: 41,
         notes: ["Use a key with `search_traces` to query its values."],
       });
       expect(keys(output.attributes)).toEqual([

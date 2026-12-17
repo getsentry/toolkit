@@ -171,6 +171,8 @@ describe("app", () => {
           "alerts:write",
           "dashboard:read",
           "dashboard:write",
+          "saved_query:read",
+          "saved_query:write",
         ],
         bearer_methods_supported: ["header"],
       });
@@ -196,6 +198,8 @@ describe("app", () => {
           "alerts:write",
           "dashboard:read",
           "dashboard:write",
+          "saved_query:read",
+          "saved_query:write",
         ],
         bearer_methods_supported: ["header"],
       });
@@ -221,6 +225,8 @@ describe("app", () => {
           "alerts:write",
           "dashboard:read",
           "dashboard:write",
+          "saved_query:read",
+          "saved_query:write",
         ],
         bearer_methods_supported: ["header"],
       });
@@ -246,6 +252,8 @@ describe("app", () => {
           "alerts:write",
           "dashboard:read",
           "dashboard:write",
+          "saved_query:read",
+          "saved_query:write",
         ],
         bearer_methods_supported: ["header"],
       });
@@ -271,6 +279,8 @@ describe("app", () => {
           "alerts:write",
           "dashboard:read",
           "dashboard:write",
+          "saved_query:read",
+          "saved_query:write",
         ],
         bearer_methods_supported: ["header"],
       });
@@ -299,6 +309,8 @@ describe("app", () => {
           "alerts:write",
           "dashboard:read",
           "dashboard:write",
+          "saved_query:read",
+          "saved_query:write",
         ],
         bearer_methods_supported: ["header"],
       });
@@ -330,6 +342,8 @@ describe("app", () => {
           "alerts:write",
           "dashboard:read",
           "dashboard:write",
+          "saved_query:read",
+          "saved_query:write",
         ],
         response_types_supported: ["code"],
         response_modes_supported: ["query"],

@@ -7,6 +7,7 @@ import {
   envelopeRoute,
   eventRoute,
   sessionRoute,
+  traceRoute,
 } from "../../../src/commands/local/management.js";
 import { classifySilenced } from "../../../src/lib/error-reporting.js";
 import { CliError, EXIT, ResolutionError } from "../../../src/lib/errors.js";
@@ -16,6 +17,8 @@ const CONTROL_TOKEN = "control-token";
 const plane = createLocalControlPlane({ controlToken: CONTROL_TOKEN });
 /** Replaces the control plane's answer, as a daemon from an older CLI would. */
 let daemonResponse: Response | undefined;
+/** Paths that answer 404, as on a daemon from before they existed. */
+let missingRoutes: RegExp | undefined;
 
 // Send control requests to an in-memory control plane instead of a daemon.
 vi.mock("../../../src/commands/local/daemon.js", async (importOriginal) => ({
@@ -23,6 +26,9 @@ vi.mock("../../../src/commands/local/daemon.js", async (importOriginal) => ({
   ensureLocalDaemon: () => Promise.resolve({ token: CONTROL_TOKEN }),
   requestLocalDaemon: (_state: unknown, path: string, init: RequestInit = {}) =>
     daemonResponse ??
+    (missingRoutes?.test(path)
+      ? new Response(null, { status: 404 })
+      : undefined) ??
     plane.app.request(`${CONTROL_PLANE_PREFIX}${path}`, {
       ...init,
       headers: { Authorization: `Bearer ${CONTROL_TOKEN}` },
@@ -595,5 +601,78 @@ describe("local event view with an event ID prefix", () => {
       'Local event "bbbb" not found in session "prefix-short".',
     );
     expect(message).toContain("at least 8 characters");
+  });
+});
+
+describe("local trace commands", () => {
+  afterEach(() => {
+    missingRoutes = undefined;
+  });
+
+  test("view a trace by a prefix and draw its span tree", async () => {
+    const session = plane.sessionStore.create({ label: "traces", cwd: "/t" });
+    const traceId = "feedface0000000000000000000000aa";
+    const response = await plane.app.request(`/stream/${session.id}`, {
+      method: "POST",
+      body: [
+        { event_id: "t1" },
+        { type: "transaction" },
+        {
+          type: "transaction",
+          transaction: "GET /orders",
+          start_timestamp: 1_700_000_000,
+          timestamp: 1_700_000_001,
+          contexts: {
+            trace: { trace_id: traceId, span_id: "root", op: "http.server" },
+          },
+        },
+      ]
+        .map((line) => JSON.stringify(line))
+        .join("\n"),
+    });
+    expect(response.status).toBe(200);
+
+    const listed = await runCommand(traceRoute, "list", false, "traces");
+    expect(listed.error).toBeUndefined();
+    expect(listed.stdout).toContain("feedface");
+    const viewed = await runCommand(
+      traceRoute,
+      "view",
+      false,
+      "traces",
+      "feedface",
+    );
+    expect(viewed.error).toBeUndefined();
+    expect(viewed.stdout).toContain("http.server — GET /orders");
+  });
+
+  test("say when a trace is not in the session, or the session is gone", async () => {
+    plane.sessionStore.create({ label: "notrace", cwd: "/n" });
+    const missing = await commandError(
+      traceRoute,
+      "view",
+      "notrace",
+      "deadbeef",
+    );
+    expect(missing).toBeInstanceOf(ResolutionError);
+    expect((missing as Error).message).toContain(
+      'Local trace "deadbeef" not found in session "notrace".',
+    );
+    const gone = await commandError(traceRoute, "list", "ghost");
+    expect((gone as Error).message).toContain(
+      'Local session "ghost" not found.',
+    );
+  });
+
+  test("ask to restart a daemon too old to have trace routes", async () => {
+    plane.sessionStore.create({ label: "olddaemon", cwd: "/o" });
+    missingRoutes = /\/traces/;
+    for (const error of [
+      await commandError(traceRoute, "list", "olddaemon"),
+      await commandError(traceRoute, "view", "olddaemon", "deadbeef"),
+    ]) {
+      expect(error).toBeInstanceOf(CliError);
+      expect((error as Error).message).toContain("local daemon restart");
+    }
   });
 });

@@ -39,6 +39,7 @@ import eventsTraceMetricsFixture from "./fixtures/events-tracemetrics.json" with
 import eventsTraceMetricsAggregateFixture from "./fixtures/events-tracemetrics-aggregate.json" with { type: "json" };
 import eventsTraceMetricsEmptyFixture from "./fixtures/events-tracemetrics-empty.json" with { type: "json" };
 import flamegraphFixture from "./fixtures/flamegraph.json" with { type: "json" };
+import inboxItemsFixture from "./fixtures/inbox-items.json" with { type: "json" };
 import issueFixture from "./fixtures/issue.json" with { type: "json" };
 import issueActivityFixture from "./fixtures/issue-activity.json" with { type: "json" };
 import issueCommentsFixture from "./fixtures/issue-comments.json" with { type: "json" };
@@ -118,6 +119,35 @@ function eventsSpansResponse(url: URL): Response {
     return HttpResponse.json("Invalid fields", { status: 400 });
   }
   return HttpResponse.json(eventsSpansFixture);
+}
+
+/**
+ * Applies the inbox filters (`src/sentry/inbox/filters.py`) to the fixture.
+ * With both `event_type` and `recipient`, one event must match both, as in
+ * Sentry. Team event types are the `*.team_*` ones.
+ */
+function filterInboxItems(url: URL): typeof inboxItemsFixture {
+  const subjectTypes = url.searchParams.getAll("subject_type");
+  const eventTypes = url.searchParams.getAll("event_type");
+  const recipients = url.searchParams.getAll("recipient");
+  const isRead = url.searchParams.get("is_read");
+  // Sentry leaves archived items out unless asked for them.
+  const isArchived = url.searchParams.get("is_archived") === "true";
+  return inboxItemsFixture.filter(
+    (item) =>
+      (subjectTypes.length === 0 || subjectTypes.includes(item.subject.type)) &&
+      ((eventTypes.length === 0 && recipients.length === 0) ||
+        item.eventTypes.some(
+          (eventType) =>
+            (eventTypes.length === 0 || eventTypes.includes(eventType)) &&
+            (recipients.length === 0 ||
+              recipients.includes(
+                eventType.includes(".team_") ? "team" : "user",
+              )),
+        )) &&
+      item.isArchived === isArchived &&
+      (isRead === null || item.isUnread === (isRead === "false")),
+  );
 }
 
 /**
@@ -203,7 +233,12 @@ const TRACE_ITEM_ATTRIBUTES_WITH_CONTEXT_BY_DATASET: Record<
     name: string;
     attributeType: string;
     attributeSource: { source_type: string };
-    context?: { isDeprecated?: boolean; replacementAttribute?: string };
+    context?: {
+      brief?: string;
+      examples?: string[];
+      isDeprecated?: boolean;
+      replacementAttribute?: string;
+    };
   }[]
 > = {
   spans: [
@@ -240,6 +275,9 @@ const TRACE_ITEM_ATTRIBUTES_WITH_CONTEXT_BY_DATASET: Record<
 
 const MOCK_ATTRIBUTE_LAST_SEEN = "2025-07-15T09:30:00+00:00";
 
+const savedExploreQueries = new Map<string, Record<string, unknown>>();
+const savedExplorePath = "/api/0/organizations/sentry-mcp-evals/explore/saved/";
+
 type IssueUpdateBody = {
   assignedTo?: unknown;
   ignoreCount?: number;
@@ -268,6 +306,14 @@ type ClientKeyUpdateBody = {
     hasFeedback?: boolean;
     hasLogsAndMetrics?: boolean;
   };
+};
+
+type AttributeContextUpdateBody = {
+  datasets: (keyof typeof TRACE_ITEM_ATTRIBUTES_WITH_CONTEXT_BY_DATASET)[];
+  attributeType: string;
+  brief?: string;
+  additionalContext?: string | null;
+  examples?: string[];
 };
 
 function buildMockIgnoredStatusDetails(
@@ -499,6 +545,37 @@ export const restHandlers: HttpHandler[] = buildHandlers([
         widgets: [],
         isFavorited: false,
       }),
+  },
+  {
+    method: "post",
+    path: savedExplorePath,
+    fetch: async ({ request }) => {
+      const definition = await readJsonBody(request);
+      const id = String(42 + savedExploreQueries.size);
+      savedExploreQueries.set(id, definition);
+      return savedExploreQueryResponse(id, 201);
+    },
+  },
+  {
+    method: "get",
+    path: `${savedExplorePath}:id/`,
+    fetch: ({ params }) => savedExploreQueryResponse(String(params["id"])),
+  },
+  {
+    method: "put",
+    path: `${savedExplorePath}:id/`,
+    fetch: async ({ request, params }) => {
+      const id = String(params["id"]);
+      const definition = await readJsonBody(request);
+      const previous = savedExploreQueries.get(id);
+      if (previous) {
+        savedExploreQueries.set(id, {
+          queryPriority: previous["queryPriority"],
+          ...definition,
+        });
+      }
+      return savedExploreQueryResponse(id);
+    },
   },
   {
     method: "post",
@@ -1466,6 +1543,89 @@ export const restHandlers: HttpHandler[] = buildHandlers([
     },
   },
   {
+    // Saves context only for user-defined attributes the dataset has seen,
+    // and saves none if any dataset is rejected. A user-defined attribute's
+    // fixture context stands in for its stored context.
+    method: "put",
+    path: "/api/0/organizations/sentry-mcp-evals/trace-items/attributes/:key/context/",
+    fetch: async ({ request, params }) => {
+      const key = String(params["key"]);
+      const project = new URL(request.url).searchParams.get("project");
+      const body = (await request.json()) as AttributeContextUpdateBody;
+      const datasets = [...new Set(body.datasets)];
+
+      const attributes = [];
+      for (const dataset of datasets) {
+        const named = TRACE_ITEM_ATTRIBUTES_WITH_CONTEXT_BY_DATASET[
+          dataset
+        ].filter(
+          (attribute) => attribute.key === key || attribute.name === key,
+        );
+        if (
+          named.some(
+            ({ attributeSource }) => attributeSource.source_type !== "user",
+          )
+        ) {
+          return HttpResponse.json(
+            {
+              detail: `\`${key}\` is a reserved sentry attribute in ${dataset}, therefore its context cannot be changed.`,
+            },
+            { status: 400 },
+          );
+        }
+        const attribute = named.find(
+          ({ attributeType }) => attributeType === body.attributeType,
+        );
+        if (!attribute) {
+          return HttpResponse.json(
+            { detail: `Attribute \`${key}\` was not found in ${dataset}.` },
+            { status: 400 },
+          );
+        }
+        attributes.push({
+          dataset,
+          stored: attribute.context?.brief ? attribute.context : null,
+        });
+      }
+
+      const created = attributes.filter(({ stored }) => !stored);
+      const [firstCreated] = created.map(({ dataset }) => dataset).sort();
+      if (firstCreated && body.brief === undefined) {
+        return HttpResponse.json(
+          {
+            brief: [
+              `A brief is required to create context for ${firstCreated}.`,
+            ],
+          },
+          { status: 400 },
+        );
+      }
+
+      return HttpResponse.json(
+        {
+          contexts: attributes.map(({ dataset, stored }, index) => ({
+            id: String(index + 1),
+            attributeKey: key,
+            dataset,
+            attributeType: body.attributeType,
+            project: project === "-1" ? null : "4509109104082945",
+            brief: body.brief ?? stored?.brief ?? null,
+            additionalContext:
+              body.additionalContext === undefined
+                ? null
+                : body.additionalContext || null,
+            examples: body.examples ?? stored?.examples ?? [],
+            dateCreated: stored
+              ? "2025-07-01T12:00:00+00:00"
+              : "2025-07-15T09:30:00.000001+00:00",
+            dateUpdated: "2025-07-15T09:30:00.000004+00:00",
+          })),
+        },
+        { status: created.length > 0 ? 201 : 200 },
+      );
+    },
+  },
+  {
     method: "get",
     path: "/api/0/organizations/sentry-mcp-evals/issues/PEATED-A8/autofix/",
     fetch: () => HttpResponse.json(autofixStateFixture),
@@ -1629,6 +1789,20 @@ export const restHandlers: HttpHandler[] = buildHandlers([
     method: "get",
     path: "/api/0/organizations/:org/issues/:issueId/notes/",
     fetch: () => HttpResponse.json(issueCommentsFixture),
+  },
+  {
+    method: "get",
+    path: "/api/0/organizations/:org/inbox/",
+    fetch: ({ request }) =>
+      HttpResponse.json(filterInboxItems(new URL(request.url))),
+  },
+  {
+    method: "get",
+    path: "/api/0/organizations/:org/inbox/count/",
+    fetch: ({ request }) =>
+      HttpResponse.json({
+        count: filterInboxItems(new URL(request.url)).length,
+      }),
   },
   {
     method: "post",
@@ -2317,6 +2491,26 @@ function stringField(
 ): string | undefined {
   const value = body[key];
   return typeof value === "string" ? value : undefined;
+}
+
+function savedExploreQueryResponse(id: string, status = 200) {
+  const definition = savedExploreQueries.get(id);
+  if (!definition) {
+    return HttpResponse.json(
+      { detail: "Saved query not found." },
+      { status: 404 },
+    );
+  }
+  return HttpResponse.json(
+    {
+      projects: [],
+      ...definition,
+      id,
+      expired: false,
+      queryPriority: definition["queryPriority"] ?? "normal",
+    },
+    { status },
+  );
 }
 // Export utilities for creating mock servers
 export { setupMockServer, startMockServer } from "./utils";

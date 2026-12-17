@@ -82,7 +82,7 @@ MCP_ADD_SCOPES=event:write             # Add to default scopes (keeps defaults) 
 
 # LLM provider configuration for AI-powered search tools
 OPENAI_API_KEY=your-openai-key         # Use OpenAI for AI-powered search tools
-OPENAI_MODEL=gpt-5                     # OpenAI model to use (default: "gpt-5")
+OPENAI_MODEL=gpt-6-luna                # OpenAI model to use (default: "gpt-6-luna")
 OPENROUTER_API_KEY=your-openrouter-key # Or use OpenRouter for AI-powered search tools
 OPENROUTER_MODEL=openai/gpt-5.6-luna   # OpenRouter model to use (default: "openai/gpt-5.6-luna")
 OPENROUTER_REASONING_EFFORT=high       # OpenRouter reasoning effort: "none", "minimal", "low", "medium", "high", "xhigh" ("max" aliases xhigh), or "" to omit (default: "high")

@@ -1,15 +1,19 @@
 /**
- * Human output for `local session list`, `local event list`, and
- * `local envelope list`. `--json` prints the control plane's answer as is.
+ * Human output for `local session list`, `local event list`,
+ * `local trace list`, and `local envelope list`. `--json` prints the control
+ * plane's answer as is.
  */
 
 import { tableCell } from "@sentry/toolkit-core/markdown";
 import { uniqueEventIdPrefixes } from "../../commands/local/event-lookup.js";
 import type { LocalSession } from "../../commands/local/session-store.js";
+import type { LocalTraceSummary } from "../../commands/local/trace-tree.js";
 import { sanitize } from "./local.js";
+import { formatSpanCounts } from "./local-trace.js";
 import { colorTag } from "./markdown.js";
 import { type Column, formatTable } from "./table.js";
 import { formatLocalTime, formatRelativeTime } from "./time-utils.js";
+import { formatTraceDuration } from "./trace.js";
 
 /** One `local event list` entry, as the control plane describes it. */
 type LocalEventListEntry = {
@@ -108,6 +112,52 @@ export function formatLocalEventList(data: Record<string, unknown>): string {
     },
   ];
   return formatTable(events, columns, { truncate: true });
+}
+
+/**
+ * Format `local trace list` output as a table. Each trace shows the shortest
+ * ID prefix (8 or more characters) that `local trace view` opens.
+ */
+export function formatLocalTraceList(data: Record<string, unknown>): string {
+  const traces = listOf<LocalTraceSummary>(data, "traces");
+  if (traces.length === 0) {
+    return "No traces found.";
+  }
+  const prefixes = uniqueEventIdPrefixes(traces.map(({ traceId }) => traceId));
+  const columns: Column<LocalTraceSummary>[] = [
+    {
+      header: "TRACE",
+      value: ({ traceId }) => cell(prefixes.get(traceId) ?? traceId),
+      shrinkable: false,
+    },
+    { header: "ROOT", value: ({ root }) => cell(root) },
+    {
+      header: "DURATION",
+      value: ({ durationMs }) =>
+        durationMs === undefined ? MISSING : formatTraceDuration(durationMs),
+      shrinkable: false,
+    },
+    {
+      header: "SPANS",
+      value: ({ spanCount, failedSpanCount }) =>
+        formatSpanCounts(spanCount, failedSpanCount),
+      shrinkable: false,
+    },
+    {
+      header: "ERRORS",
+      value: ({ errorCount }) => String(errorCount),
+      shrinkable: false,
+    },
+    {
+      header: "TIME",
+      value: ({ startTimestamp }) =>
+        startTimestamp === undefined
+          ? MISSING
+          : formatLocalTime(startTimestamp * 1000),
+      shrinkable: false,
+    },
+  ];
+  return formatTable(traces, columns, { truncate: true });
 }
 
 const ENVELOPE_COLUMNS: Column<LocalEnvelopeListEntry>[] = [
