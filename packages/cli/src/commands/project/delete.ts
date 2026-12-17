@@ -71,31 +71,38 @@ async function buildPermissionError(
   // org listing has already been fetched during this session.
   let orgRole = getCachedOrgRole(orgSlug);
   if (!orgRole) {
-    // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
     try {
       const org = await getOrganization(orgSlug);
-      orgRole = (org as Record<string, unknown>)["orgRole"] as
-        | string
-        | undefined;
-    } catch {
+      const rawRole = (org as Record<string, unknown>)["orgRole"];
+      orgRole = typeof rawRole === "string" ? rawRole : undefined;
+    } catch (error) {
       // Fall through to generic message
+      log.debug("Failed to fetch org role for permission hint", {
+        orgSlug,
+        error,
+      });
     }
   }
 
-  if (orgRole && ["member", "billing"].includes(orgRole)) {
+  const normalizedRole = orgRole?.trim().toLowerCase();
+
+  if (normalizedRole && ["member", "billing"].includes(normalizedRole)) {
     return new ApiError(
       `Permission denied: cannot delete ${label}.\n\n` +
-        `Your organization role is '${orgRole}'. ` +
+        `Your organization role is '${normalizedRole}'. ` +
         `Project deletion requires a ${rolesWithAccess} role.\n` +
         "  Contact an org admin to change your role or delete the project for you.",
       403,
     );
   }
 
-  if (orgRole && ["manager", "owner", "admin"].includes(orgRole)) {
+  if (
+    normalizedRole &&
+    ["manager", "owner", "admin"].includes(normalizedRole)
+  ) {
     return new ApiError(
       `Permission denied: cannot delete ${label}.\n\n` +
-        `Your org role ('${orgRole}') should have permission. ` +
+        `Your org role ('${normalizedRole}') should have permission. ` +
         "If using a custom auth token, ensure it includes the 'project:admin' scope.",
       403,
     );
