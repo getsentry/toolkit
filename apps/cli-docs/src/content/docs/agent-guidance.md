@@ -97,12 +97,12 @@ sentry issue view PROJECT-123 --json --fields event.id,event.title,event.dateCre
 sentry issue view PROJECT-123 --json | jq '.event.entries[] | select(.type == "request") | .data | {url, method}'
 ```
 
-To chart an error issue's events and users over time, filter the errors dataset
-in `explore` by the issue. This works only for error issues: other issue types,
-such as performance issues, are not in the errors dataset and chart as zeros.
+To chart an error issue's events and users over time, filter `event explore`
+by the issue. This works only for error issues: other issue types, such as
+performance issues, have no events there and chart as zeros.
 
 ```bash
-sentry explore my-org/my-project -q "issue:PROJECT-123" -F "count()" \
+sentry event explore my-org/my-project -q "issue:PROJECT-123" -F "count()" \
   -F "count_unique(user)" --period 14d --time-series 4h
 ```
 

@@ -431,6 +431,9 @@ sentry event explore my-org/cli -F title -F "count()" -q "error.type:TypeError" 
 # Hourly errors for the 9 releases with the most errors
 sentry event explore my-org/cli -F release -F "count()" --time-series 1h --period 24h
 
+# Events and users of one error issue over 14 days, as on its issue page (error issues only)
+sentry event explore my-org/cli -q "issue:CLI-1A" -F "count()" -F "count_unique(user)" --period 14d --time-series 4h
+
 # Error counts in 15-minute buckets over the last hour
 sentry event explore my-org/cli --time-series 15m --period 1h
 
