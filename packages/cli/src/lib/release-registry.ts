@@ -6,7 +6,7 @@
  * come from the snapshot this CLI was built with.
  */
 
-import { nullable, object, optional, record, safeParse, string } from "valibot";
+import { object, record, safeParse, string } from "valibot";
 import { getUserAgent } from "./constants.js";
 import { customFetch } from "./custom-ca.js";
 import { logger } from "./logger.js";
@@ -15,33 +15,17 @@ import {
   type PlatformInfo,
   type RegistryPlatform,
 } from "./platforms.js";
+import {
+  parseRegistryPlatforms,
+  RELEASE_REGISTRY_URL,
+} from "./registry-platforms.js";
 import { fetchPublicWithCache } from "./response-cache.js";
 import { WIZARD_INTEGRATIONS, type WizardIntegration } from "./wizard/run.js";
 
 const log = logger.withTag("release-registry");
 
-/** Base URL of the release registry. */
-export const RELEASE_REGISTRY_URL =
-  "https://release-registry.services.sentry.io";
-
 /** How long to wait for the registry before falling back. */
 const REGISTRY_TIMEOUT_MS = 5000;
-
-const RegistryPackageSchema = object({
-  canonical: string(),
-  version: string(),
-  repo_url: optional(string()),
-  main_docs_url: optional(string()),
-});
-
-/** `/platforms`: each Sentry platform ID, its SDK ID, and that SDK's latest release. */
-const RegistryPlatformsSchema = record(
-  string(),
-  object({
-    sdk: nullable(string()),
-    latest: nullable(RegistryPackageSchema),
-  }),
-);
 
 /** `/sdks`: each SDK ID and its latest release. */
 const RegistrySdksSchema = record(string(), object({ version: string() }));
@@ -93,28 +77,6 @@ export async function fetchSdkVersion(
     log.debug("Failed to fetch the latest SDK version", error);
   }
   return;
-}
-
-/**
- * Flatten the registry's `/platforms` response, sorted by platform ID.
- *
- * @throws When `data` isn't a `/platforms` response
- */
-export function parseRegistryPlatforms(data: unknown): RegistryPlatform[] {
-  const parsed = safeParse(RegistryPlatformsSchema, data);
-  if (!parsed.success) {
-    throw new Error("Release registry sent unexpected platform data");
-  }
-  return Object.entries(parsed.output)
-    .map(([platform, { sdk, latest }]) => ({
-      platform,
-      sdk,
-      package: latest?.canonical ?? null,
-      version: latest?.version ?? null,
-      repoUrl: latest?.repo_url ?? null,
-      docsUrl: latest?.main_docs_url ?? null,
-    }))
-    .sort((a, b) => a.platform.localeCompare(b.platform));
 }
 
 /**

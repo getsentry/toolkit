@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 import {
   parseRegistryPlatforms,
   RELEASE_REGISTRY_URL,
-} from "../src/lib/release-registry.js";
+} from "../src/lib/registry-platforms.js";
 
 const PACKAGE_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const OUT_PATH = join(

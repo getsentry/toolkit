@@ -162,7 +162,7 @@ function platformSnapshotFiles(): StepFiles {
   return {
     inputs: [
       "script/generate-platform-snapshot.ts",
-      "src/lib/release-registry.ts",
+      "src/lib/registry-platforms.ts",
     ],
     outputs: ["src/generated/platform-snapshot.json"],
   };
