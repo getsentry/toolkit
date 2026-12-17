@@ -181,7 +181,7 @@ describe("buildUsageTip", () => {
   test("metrics: points at metric explore", () => {
     expectTipWithCommand(
       buildUsageTip("tracemetrics", "my-org", undefined, items),
-      "sentry metric explore my-org/ -m <metric> -F 'tags[cart.total,number]'",
+      "sentry metric explore my-org/ <metric> -F 'tags[cart.total,number]'",
     );
   });
 
