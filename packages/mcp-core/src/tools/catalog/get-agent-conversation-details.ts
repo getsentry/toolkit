@@ -3,7 +3,6 @@
 // oriented instead of mirroring every raw span attribute.
 import { z } from "zod";
 import type { AIConversationSpan, SentryApiService } from "../../api-client";
-import { UserInputError } from "../../errors";
 import { omitUndefined } from "../../internal/type-guards";
 import { apiServiceFromContext } from "../../internal/tool-helpers/api";
 import { defineTool } from "../../internal/tool-helpers/define";
@@ -912,10 +911,6 @@ export default defineTool({
       organizationSlug: params.organizationSlug,
       aiConversationId: params.conversationId,
     });
-
-    if ((params.start && !params.end) || (!params.start && params.end)) {
-      throw new UserInputError("`start` and `end` must be provided together.");
-    }
 
     const apiService = apiServiceFromContext(context, {
       regionUrl: params.regionUrl ?? undefined,

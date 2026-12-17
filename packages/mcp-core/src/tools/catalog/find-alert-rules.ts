@@ -162,6 +162,7 @@ export default defineTool({
     const includeIssue = params.kind !== "metric";
     const includeMetric = params.kind !== "issue";
     if (params.cursor && includeIssue && includeMetric) {
+      // oxlint-disable-next-line toolkit/no-handler-input-checks -- kind='all' merges two endpoints, and one cursor can't page both
       throw new UserInputError(
         "cursor cannot be used with `kind='all'` when both issue and metric alert rules are included. Retry with `kind='issue'` or `kind='metric'` using a cursor from the same alert rule family.",
       );
