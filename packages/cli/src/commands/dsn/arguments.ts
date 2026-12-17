@@ -178,7 +178,6 @@ export function dsnKeyPositional(options: {
   /** Command path, such as "dsn rename" */
   readonly command: string;
   readonly usageHint: LazyCommand;
-  readonly placeholder: string;
   readonly brief: string;
   /**
    * Whether `<key>` is the name of a key to create, so a public DSN is not
@@ -187,13 +186,18 @@ export function dsnKeyPositional(options: {
   readonly newKey?: boolean;
   readonly value?: {
     readonly label: string;
+    /** Its placeholder in the usage line, such as `new-name` */
+    readonly name: string;
     readonly parse: (raw: string) => unknown;
   };
 }) {
   const { command, usageHint, value } = options;
   const parseOptions = { dsn: !options.newKey };
   return boundArguments({
-    placeholder: options.placeholder,
+    args: [
+      { name: options.newKey ? "name" : "key", prefix: "org/project" },
+      ...(value ? [{ name: value.name }] : []),
+    ],
     brief: options.brief,
     kind: ORG_PROJECT_TARGET,
     parse: (args): ParsedDsnKey<unknown> => {

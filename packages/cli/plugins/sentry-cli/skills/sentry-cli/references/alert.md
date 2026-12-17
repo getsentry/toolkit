@@ -282,7 +282,7 @@ sentry alert metrics view my-org/'P95 latency alert'
 sentry alert metrics view my-org/12345 --json
 ```
 
-### `sentry alert metrics create <org>/<project>[,<project>...] <name> <query> <trigger...>`
+### `sentry alert metrics create <org>/<project> <name> <query> <trigger...>`
 
 Create a metric alert rule
 
@@ -290,7 +290,7 @@ Create a metric alert rule
 
 | Argument | Description |
 |----------|-------------|
-| `<org>/<project>[,<project>...] <name> <query> <trigger...>` | &lt;org&gt;/&lt;project&gt;[,&lt;project&gt;...], the rule name, the query, then trigger JSON |
+| `<org>/<project> <name> <query> <trigger...>` | &lt;org&gt;/&lt;project&gt;[,&lt;project&gt;...], the rule name, the query, then trigger JSON |
 
 **Flags:**
 - `--aggregate <value> - Aggregate expression (for example count(), p95(span.duration)) - (default: "count()")`
