@@ -55,12 +55,15 @@ import { loadCommand, useTestConfigDir } from "../../helpers.js";
 
 useTestConfigDir("test-project-create-wizard-");
 
-function createMockContext(): SentryContext {
+function createMockContext(
+  stdout = vi.fn<Writer["write"]>(() => true),
+  stderr = vi.fn<Writer["write"]>(() => true),
+): SentryContext {
   return {
     process,
     env: process.env,
-    stdout: { write: vi.fn<Writer["write"]>(() => true) },
-    stderr: { write: vi.fn<Writer["write"]>(() => true) },
+    stdout: { write: stdout },
+    stderr: { write: stderr },
     stdin: process.stdin,
     cwd: "/tmp",
     homeDir: "/tmp",
@@ -74,13 +77,26 @@ describe("project create wizard offer", () => {
   const isattySpy = vi.mocked(tty.isatty);
   const isCiSpy = vi.mocked(ci.isCi);
 
+  /** Run `project create` and return everything it wrote. */
   async function create(
     flags: Record<string, unknown>,
     ...specs: string[]
-  ): Promise<void> {
+  ): Promise<string> {
     const func = await loadCommand(createCommand);
-    await func.call(createMockContext(), { json: false, ...flags }, ...specs);
+    const stdout = vi.fn<Writer["write"]>(() => true);
+    const stderr = vi.fn<Writer["write"]>(() => true);
+    await func.call(
+      createMockContext(stdout, stderr),
+      { json: false, ...flags },
+      ...specs,
+    );
+    return [...stdout.mock.calls, ...stderr.mock.calls]
+      .map(([chunk]) => String(chunk))
+      .join("");
   }
+
+  const WIZARD_HINT =
+    "Run `sentry wizard acme-corp/web nextjs` in your app's directory";
 
   beforeEach(() => {
     setOrgRegion("acme-corp", DEFAULT_SENTRY_URL);
@@ -111,7 +127,7 @@ describe("project create wizard offer", () => {
   });
 
   test("runs the wizard for the new project on yes", async () => {
-    await create({}, "web:javascript-nextjs");
+    const output = await create({}, "web:javascript-nextjs");
 
     expect(promptSpy).toHaveBeenCalledWith(
       "Run the Next.js wizard in this directory now?",
@@ -125,14 +141,16 @@ describe("project create wizard offer", () => {
         }),
       }),
     );
+    expect(output).not.toContain(WIZARD_HINT);
   });
 
   test("doesn't run the wizard on no", async () => {
     promptSpy.mockResolvedValue(false);
-    await create({}, "web:javascript-nextjs");
+    const output = await create({}, "web:javascript-nextjs");
 
     expect(promptSpy).toHaveBeenCalled();
     expect(launchSpy).not.toHaveBeenCalled();
+    expect(output).toContain(WIZARD_HINT);
   });
 
   test.each([
@@ -144,24 +162,34 @@ describe("project create wizard offer", () => {
     expect(promptSpy).not.toHaveBeenCalled();
   });
 
-  test("doesn't ask without a terminal", async () => {
+  test("names the wizard command instead of asking without a terminal", async () => {
     isattySpy.mockReturnValue(false);
-    await create({}, "web:javascript-nextjs");
+    const output = await create({}, "web:javascript-nextjs");
 
     expect(promptSpy).not.toHaveBeenCalled();
+    expect(output).toContain(WIZARD_HINT);
   });
 
-  test("doesn't ask in CI", async () => {
+  test("names the wizard command instead of asking in CI", async () => {
     isCiSpy.mockReturnValue(true);
-    await create({}, "web:javascript-nextjs");
+    const output = await create({}, "web:javascript-nextjs");
 
     expect(promptSpy).not.toHaveBeenCalled();
+    expect(output).toContain(WIZARD_HINT);
   });
 
-  test("doesn't ask for a platform without a wizard", async () => {
-    await create({}, "api:python");
+  test("keeps the hint out of --json output", async () => {
+    const output = await create({ json: true }, "web:javascript-nextjs");
+
+    expect(output).not.toContain(WIZARD_HINT);
+    expect(output).toContain('"wizard"');
+  });
+
+  test("doesn't ask or hint for a platform without a wizard", async () => {
+    const output = await create({}, "api:python");
 
     expect(promptSpy).not.toHaveBeenCalled();
+    expect(output).not.toContain("in your app's directory");
   });
 
   test("doesn't ask when creating several projects", async () => {

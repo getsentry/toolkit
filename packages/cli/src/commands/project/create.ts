@@ -894,8 +894,17 @@ function projectSetup(
   }
   return {
     ...setup,
-    wizard: sentry`wizard ${orgSlug}/${projectSlug} ${integration}`,
+    wizard: wizardCommand(orgSlug, projectSlug, integration),
   };
+}
+
+/** The `sentry wizard` command that sets up a project with `integration`. */
+function wizardCommand(
+  orgSlug: string,
+  projectSlug: string,
+  integration: WizardIntegration,
+): string {
+  return sentry`wizard ${orgSlug}/${projectSlug} ${integration}`;
 }
 
 /**
@@ -916,11 +925,13 @@ function canPrompt(flags: CreateFlags): boolean {
  * Ask whether to run `integration`'s wizard for the new project in the
  * current directory (default no), and run it through `sentry wizard`'s code
  * path on yes.
+ *
+ * @returns Whether the wizard ran
  */
 async function offerWizard(
   result: ProjectCreatedResult,
   integration: WizardIntegration,
-): Promise<void> {
+): Promise<boolean> {
   const label = WIZARD_INTEGRATIONS.find(({ id }) => id === integration)?.label;
   const answer = await prompt(
     `Run the ${label ?? integration} wizard in this directory now?`,
@@ -928,7 +939,7 @@ async function offerWizard(
   );
   // clack resolves to its cancel symbol on Ctrl+C.
   if (answer !== true) {
-    return;
+    return false;
   }
   await launchWizard({
     integration,
@@ -944,6 +955,7 @@ async function offerWizard(
       spotlight: false,
     },
   });
+  return true;
 }
 
 export const createCommand = buildCommand({
@@ -970,7 +982,8 @@ export const createCommand = buildCommand({
       "a setup wizard, it also gives the `sentry wizard` command for the project,\n" +
       "and in a terminal, after creating one project, asks whether to run it in\n" +
       "the current directory (default no). It never asks with --json, in CI, or\n" +
-      "without a terminal.",
+      "without a terminal; then, or when you answer no, a closing hint names\n" +
+      "the wizard command to run later.",
     examples: [
       {
         description: "Create a project (every project is a name:platform pair)",
@@ -1124,14 +1137,21 @@ export const createCommand = buildCommand({
     yield new CommandOutput(buildProjectCreateOutput(results, parsed.length));
 
     // The wizard sets up the current directory, so it's offered only for a
-    // single new project.
+    // single new project. When it can't be offered or is declined, the
+    // footer names the command to run later.
     const [only] = results;
     const integration =
       results.length === 1 && only && !only.dryRun
         ? wizardForPlatform(only.requestedPlatform)
         : undefined;
-    if (only && integration && canPrompt(flags)) {
-      await offerWizard(only, integration);
+    if (!(only && integration)) {
+      return;
     }
+    if (canPrompt(flags) && (await offerWizard(only, integration))) {
+      return;
+    }
+    return {
+      hint: `Run \`${wizardCommand(only.orgSlug, only.project.slug, integration)}\` in your app's directory to set up the SDK`,
+    };
   },
 });
