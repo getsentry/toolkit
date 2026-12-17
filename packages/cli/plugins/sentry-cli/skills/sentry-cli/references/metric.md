@@ -23,7 +23,6 @@ Query aggregate metric data
 
 **Flags:**
 - `-F, --field <value>... - API field or aggregate (repeatable). E.g., title, "count()", "p50(span.duration)"`
-- `--agg <value> - Aggregation of the metric (sum, avg, count, p50, p95, etc.) - (default: "sum")`
 - `-q, --query <value> - Search query (Sentry search syntax)`
 - `-s, --sort <value> - Sort field (prefix with - for desc, e.g., "-count()")`
 - `-e, --environment <value>... - Environment filter (repeatable, comma-separated)`
@@ -36,6 +35,9 @@ Query aggregate metric data
 **Examples:**
 
 ```bash
+# List the metrics to pick from
+sentry metric explore my-org/ --period 7d
+
 # Sum a custom metric (e.g., LLM token usage) across an organization
 sentry metric explore my-org/llm.token_usage --period 7d
 
@@ -43,10 +45,10 @@ sentry metric explore my-org/llm.token_usage --period 7d
 sentry metric explore my-org/seer/llm.token_usage -F gen_ai.request.model --period 7d
 
 # Use a different metric aggregation (default is sum)
-sentry metric explore my-org/cache.hit_rate --agg avg
+sentry metric explore my-org/ 'avg(cache.hit_rate)'
 
 # A metric over time using its discovered type and unit
-sentry metric explore my-org/cli/cache.hit_rate --agg avg -b -t 1h
+sentry metric explore my-org/cli 'avg(cache.hit_rate)' -b -t 1h
 
 # A metric whose name has no dot, after the target
 sentry metric explore my-org/ button_click --period 24h

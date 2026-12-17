@@ -2,7 +2,8 @@
  * Tests for `sentry bash-hook` command.
  *
  * Tests the script output mode (template substitution) and the shellQuote helper.
- * The --send-event mode is tested indirectly via traceback.test.ts.
+ * The send-event mode (`--traceback <path>`) is tested indirectly via
+ * traceback.test.ts.
  */
 
 import { run } from "@stricli/core";
@@ -161,24 +162,27 @@ describe("bashHookCommand (script output mode)", () => {
   });
 });
 
-describe("bashHookCommand (send-event validation)", () => {
-  test("--send-event without --traceback fails", async () => {
+describe("bashHookCommand (send-event mode)", () => {
+  test("--traceback alone selects send-event mode", async () => {
+    // A missing traceback file fails in send-event mode instead of printing
+    // the script, without --send-event or --log.
     const { exitCode, output } = await runBashHook([
-      "--send-event",
-      "--log",
-      "/tmp/test.log",
+      "--traceback",
+      "/tmp/sentry-bash-hook-missing.traceback",
     ]);
     expect(exitCode).not.toBe(0);
     expect(output).toBe("");
   });
 
-  test("--send-event without --log fails", async () => {
-    const { exitCode, output } = await runBashHook([
-      "--send-event",
-      "--traceback",
-      "/tmp/test.traceback",
-    ]);
-    expect(exitCode).not.toBe(0);
-    expect(output).toBe("");
+  test("--send-event alone is a no-op", async () => {
+    const { exitCode, output } = await runBashHook(["--send-event"]);
+    expect(exitCode).toBe(0);
+    expect(output).toContain("_sentry_traceback");
+  });
+
+  test("the generated callback does not pass --send-event", async () => {
+    const { output } = await runBashHook([]);
+    expect(output).toContain("bash-hook --traceback");
+    expect(output).not.toContain("--send-event");
   });
 });

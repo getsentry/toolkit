@@ -100,15 +100,18 @@ export async function triggerRootCauseAnalysis(
  *
  * @param orgSlug - The organization slug
  * @param issueId - The numeric Sentry issue ID
+ * @param signal - Aborts the request, including its retries
  * @returns The autofix state, or null if no autofix has been run
  */
 export async function getAutofixState(
   orgSlug: string,
   issueId: string,
+  signal?: AbortSignal,
 ): Promise<AutofixState | null> {
   const result = await getOrganizationIssueAutofixState({
     ...getOrgSdkConfig(),
     path: { organization_id_or_slug: orgSlug, issue_id: issueId },
+    ...(signal && { signal }),
   });
   const data = unwrapValidatedResult(
     result,

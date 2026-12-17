@@ -89,11 +89,14 @@ notation as an ID: `my-org/llm.token_usage`, `my-org/cli/llm.token_usage`, or
 project auto-detected. Only a name with a dot can share an argument with the
 target, since no org or project slug has one, so a name such as `button_click`
 goes after a separate target: `my-org/ button_click`. The CLI auto-resolves the
-metric's type and unit, and `--agg` picks the aggregation (`sum` by default).
+metric's type and unit. Put the aggregation around the name, as in `--field`:
+`my-org/ 'p95(llm.token_usage)'`. A bare name sums the metric. With no metric
+and no `--field` aggregate, the command lists the metrics to pick from.
 
 ```bash
 sentry metric explore my-org/llm.token_usage --period 7d
-sentry metric explore my-org/cli/cache.hit_rate --agg avg -F release
+sentry metric explore my-org/cli 'avg(cache.hit_rate)' -F release
+sentry metric explore my-org/ --period 7d   # list the metrics to pick from
 ```
 
 You can also use the raw tracemetrics format in `--field`, with a plain target:

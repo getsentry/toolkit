@@ -90,36 +90,33 @@ describe("snapshots download", () => {
     await rm(tmpDir, { recursive: true, force: true });
   });
 
-  test("downloads a snapshot by --snapshot-id and extracts images", async () => {
+  test("downloads a snapshot by its numeric ID and extracts images", async () => {
     const out = join(tmpDir, "base");
     const harness = createContext();
     const func = await loadCommand(downloadCommand);
 
-    await func.call(harness.context, {
-      "snapshot-id": "snap-1",
-      output: out,
-    });
+    await func.call(harness.context, { output: out }, "1234");
 
     expect(waitSpy).toHaveBeenCalledWith(
       "test-org",
-      "snap-1",
+      "1234",
       expect.any(Function),
     );
-    expect(downloadSpy).toHaveBeenCalledWith("test-org", "snap-1");
+    expect(downloadSpy).toHaveBeenCalledWith("test-org", "1234");
     expect(latestSpy).not.toHaveBeenCalled();
-    expect(harness.output()).toContain("snap-1");
+    expect(harness.output()).toContain("1234");
     expect(harness.output()).toContain("2");
   });
 
-  test("resolves the latest baseline by --app-id", async () => {
+  test("resolves the latest baseline of an app ID", async () => {
     const harness = createContext();
     const func = await loadCommand(downloadCommand);
 
-    await func.call(harness.context, {
-      "app-id": "my-app",
-      branch: "main",
-      output: join(tmpDir, "base"),
-    });
+    await func.call(
+      harness.context,
+      { branch: "main", output: join(tmpDir, "base") },
+      "my-app",
+    );
 
     expect(latestSpy).toHaveBeenCalledWith("test-org", "my-app", {
       branch: "main",
@@ -128,30 +125,38 @@ describe("snapshots download", () => {
     expect(downloadSpy).toHaveBeenCalledWith("test-org", "resolved-art");
   });
 
-  test("rejects when both --app-id and --snapshot-id are given", async () => {
+  test.each([
+    [{ "snapshot-id": "snap-1" }, "snap-1", false],
+    [{ "app-id": "123" }, "resolved-art", true],
+  ])("still takes the hidden %o flag", async (flags, downloaded, latest) => {
+    const func = await loadCommand(downloadCommand);
+    await func.call(createContext().context, {
+      ...flags,
+      output: join(tmpDir, "base"),
+    });
+
+    expect(downloadSpy).toHaveBeenCalledWith("test-org", downloaded);
+    expect(latestSpy).toHaveBeenCalledTimes(latest ? 1 : 0);
+  });
+
+  test("rejects a positional together with an ID flag", async () => {
     const func = await loadCommand(downloadCommand);
     await expect(
-      func.call(createContext().context, {
-        "app-id": "a",
-        "snapshot-id": "s",
-      }),
+      func.call(createContext().context, { "app-id": "a" }, "1234"),
     ).rejects.toThrow(ValidationError);
   });
 
-  test("rejects when neither --app-id nor --snapshot-id is given", async () => {
-    const func = await loadCommand(downloadCommand);
-    await expect(func.call(createContext().context, {})).rejects.toThrow(
-      ContextError,
-    );
-  });
-
-  test("rejects --branch without --app-id", async () => {
+  test("rejects a missing snapshot or app ID", async () => {
     const func = await loadCommand(downloadCommand);
     await expect(
-      func.call(createContext().context, {
-        "snapshot-id": "s",
-        branch: "main",
-      }),
+      func.call(createContext().context, { branch: "main" }),
+    ).rejects.toThrow(ContextError);
+  });
+
+  test("rejects --branch with a snapshot ID", async () => {
+    const func = await loadCommand(downloadCommand);
+    await expect(
+      func.call(createContext().context, { branch: "main" }, "1234"),
     ).rejects.toThrow(ValidationError);
   });
 });
