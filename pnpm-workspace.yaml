@@ -25,7 +25,7 @@ allowBuilds:
   workerd: true
 
 overrides:
-  "@ai-sdk/provider-utils@4": ^4.0.33
+  "@ai-sdk/provider-utils@4": ^4.0.69
   "@babel/core@7": ^7.29.6
   "express-rate-limit@8>ip-address": 10.7.4
   "js-yaml@3.15.2>argparse": 2.0.1
@@ -58,7 +58,7 @@ catalog:
   "@ast-grep/cli": ^0.51.2
   "@ai-sdk/anthropic": ^3.0.137
   "@ai-sdk/mcp": ^1.0.16
-  "@ai-sdk/openai": ^3.0.23
+  "@ai-sdk/openai": ^3.0.148
   "@ai-sdk/react": ^3.0.232
   "@cloudflare/vite-plugin": 1.67.0
   "@cloudflare/vitest-plugin": 1.4.12
@@ -71,7 +71,7 @@ catalog:
   "@modelcontextprotocol/server": 2.4.0
   "@radix-ui/react-accordion": ^1.2.20
   "@radix-ui/react-slot": ^1.2.3
-  "@sentry/api": 3.38.0
+  "@sentry/api": 4.0.0
   "@sentry/cloudflare": 11.27.0
   "@sentry/core": 11.27.0
   "@sentry/node": 11.27.0
@@ -107,7 +107,7 @@ catalog:
   open: ^10.1.2
   playwright-core: 1.65.1
   oxfmt: 0.78.0
-  oxlint: 1.93.0
+  oxlint: 1.98.0
   react: ^19.2.8
   react-dom: ^19.2.8
   react-markdown: ^9.1.0
@@ -142,7 +142,6 @@ catalogs:
 
 minimumReleaseAgeExclude:
   - "@ai-sdk/gateway@3.0.153"
-  - "@ai-sdk/provider-utils@4.0.40"
   - "@ai-sdk/react@3.0.232"
   - ai@6.0.230
   - agents@0.20.1
@@ -163,10 +162,10 @@ minimumReleaseAgeExclude:
   - "@sentry/server-runtime-injection@11.27.0"
   - "@sentry/server-utils@11.27.0"
   - "@sentry/vite-plugin@11.27.0"
-  - "@sentry/api@3.38.0"
+  - "@sentry/api@4.0.0"
   - miniflare@5.20261101.0-beta
   - wrangler@4.156.1
-  - "@sentry/symbolic@14.0.0-alpha.5"
+  - "@sentry/symbolic@14.0.0-alpha.8"
   - "@vitest-evals/core@0.18.0"
   - "@vitest-evals/report-ui@0.18.0"
   - vitest-evals@0.18.0
@@ -179,4 +178,4 @@ minimumReleaseAgeExclude:
   - "@tsrs/linux-x64-musl@7.1.0-beta.tsrs3"
   - "@tsrs/win32-arm64@7.1.0-beta.tsrs3"
   - "@tsrs/win32-x64@7.1.0-beta.tsrs3"
-  - fossilize@0.13.0
+  - fossilize@0.13.0 || 0.13.1

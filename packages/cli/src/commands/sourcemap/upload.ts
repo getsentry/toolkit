@@ -38,6 +38,10 @@ import {
 } from "../../lib/sourcemap/inject.js";
 import { stripArtifactSources } from "../../lib/sourcemap/strip-sources.js";
 import {
+  discoverWasmModules,
+  uploadWasmModules,
+} from "../../lib/sourcemap/wasm.js";
+import {
   EXT_FLAG,
   IGNORE_FILE_FLAG,
   IGNORE_FLAG,
@@ -67,8 +71,10 @@ type UploadCommandResult = {
   release?: string | undefined;
   /** Distribution identifier, if provided. */
   dist?: string | undefined;
-  /** Number of file pairs uploaded. */
+  /** Number of JavaScript file pairs uploaded. */
   filesUploaded: number;
+  /** Number of WebAssembly modules uploaded with their source map. */
+  wasmModulesUploaded: number;
 };
 
 /** Format human-readable output for upload results. */
@@ -81,6 +87,9 @@ function formatUploadResult(data: UploadCommandResult): string {
     rows.push(["Project", data.project]);
   }
   rows.push(["Files uploaded", String(data.filesUploaded)]);
+  if (data.wasmModulesUploaded > 0) {
+    rows.push(["WebAssembly modules", String(data.wasmModulesUploaded)]);
+  }
   if (data.release) {
     rows.push(["Release", data.release]);
   }
@@ -254,7 +263,12 @@ export const uploadCommand = buildCommand({
       "uploaded without one, so events match it by release and dist (and " +
       "nothing matches it without --release).\n" +
       `${uploadTargetDescription(true)}\n\n` +
-      "Exits with an error if zero JS + sourcemap pairs are discovered " +
+      "WebAssembly modules with a source map next to them (app.wasm + " +
+      "app.wasm.map) are uploaded too, as debug files, so Sentry can " +
+      "symbolicate their frames. A module without a build id gets one, " +
+      "unless --no-rewrite is set.\n\n" +
+      "Exits with an error if zero JS + sourcemap pairs and no WebAssembly " +
+      "module with a source map are discovered " +
       "(typical cause: bundler not emitting .map files). Pass " +
       "--allow-empty to suppress this check for directories that may " +
       "legitimately be empty or missing.\n\n" +
@@ -440,7 +454,14 @@ export const uploadCommand = buildCommand({
           target.include,
         );
 
-    if (pairs.length === 0) {
+    const wasmModules = missing
+      ? []
+      : await discoverWasmModules(target.dir, {
+          ignoreMatcher,
+          include: target.include,
+        });
+
+    if (pairs.length === 0 && wasmModules.length === 0) {
       if (!flags["allow-empty"]) {
         const diag = await diagnoseEmptyDiscovery(target.dir, {
           extensions,
@@ -455,6 +476,7 @@ export const uploadCommand = buildCommand({
         release: flags.release,
         dist: flags.dist,
         filesUploaded: 0,
+        wasmModulesUploaded: 0,
       });
       return {
         hint: missing
@@ -531,12 +553,24 @@ export const uploadCommand = buildCommand({
       });
     }
 
-    await uploadSourcemaps({
+    // A build output with only wasm modules has no artifact bundle to send.
+    if (artifactFiles.length > 0) {
+      await uploadSourcemaps({
+        org,
+        project,
+        release,
+        dist: flags.dist,
+        files: artifactFiles,
+        wait,
+        maxWaitMs,
+      });
+    }
+
+    const wasm = await uploadWasmModules({
+      modules: wasmModules,
       org,
       project,
-      release,
-      dist: flags.dist,
-      files: artifactFiles,
+      rewrite: !flags["no-rewrite"],
       wait,
       maxWaitMs,
     });
@@ -554,7 +588,22 @@ export const uploadCommand = buildCommand({
       release,
       dist: flags.dist,
       filesUploaded,
+      wasmModulesUploaded: wasm.modulesUploaded,
     });
+
+    const problems = [
+      ...wasm.skipped.map((m) => `${m.path} was not uploaded: ${m.reason}`),
+      ...wasm.failures.map(
+        (r) => `${r.name}: ${r.state}${r.detail ? ` (${r.detail})` : ""}`,
+      ),
+    ];
+    if (problems.length > 0) {
+      // A module that isn't uploaded can't be symbolicated, so CI must notice.
+      this.process.exitCode = 1;
+      return {
+        hint: `WebAssembly upload incomplete: ${problems.join("; ")}`,
+      };
+    }
     return;
   },
 });
