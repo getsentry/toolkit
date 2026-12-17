@@ -418,9 +418,19 @@ export function detectSwappedTrialArgs(
  * validateLimit("0", 1, 1000)   // throws
  * validateLimit("abc", 1, 1000) // throws
  */
+/** Matches a base-10 signed integer string (no trailing junk or decimals). */
+const SIGNED_INTEGER_RE = /^[+-]?\d+$/;
+
 export function validateLimit(value: string, min = 1, max = 1000): number {
-  const num = Number.parseInt(value, 10);
-  if (Number.isNaN(num) || num < min || num > max) {
+  const trimmed = value.trim();
+  if (!SIGNED_INTEGER_RE.test(trimmed)) {
+    throw new ValidationError(
+      `--limit must be between ${min} and ${max}`,
+      "limit",
+    );
+  }
+  const num = Number(trimmed);
+  if (!Number.isSafeInteger(num) || num < min || num > max) {
     throw new ValidationError(
       `--limit must be between ${min} and ${max}`,
       "limit",
@@ -528,15 +538,19 @@ export const SPAN_DEPTH_KEYWORDS = ["all", "no"] as const;
  * parseSpanDepth("foo")  // 3 (default)
  */
 export function parseSpanDepth(input: string): number {
-  const lower = input.toLowerCase();
+  const trimmed = input.trim();
+  const lower = trimmed.toLowerCase();
   if (lower === "all") {
     return Number.POSITIVE_INFINITY;
   }
   if (lower === "no") {
     return 0;
   }
-  const n = Number(input);
-  if (Number.isNaN(n)) {
+  if (!ALL_DIGITS_RE.test(trimmed)) {
+    return DEFAULT_SPAN_DEPTH;
+  }
+  const n = Number(trimmed);
+  if (!Number.isSafeInteger(n)) {
     return DEFAULT_SPAN_DEPTH;
   }
   return n;

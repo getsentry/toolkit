@@ -16,8 +16,10 @@ import {
   parseListTargetInput,
   parseOrgProjectArg,
   parseSlashSeparatedArg,
+  parseSpanDepth,
   rejectIssueCommandTokenListTarget,
   splitNewlineArg,
+  validateLimit,
 } from "../../src/lib/arg-parsing.js";
 import { parseIssueArg } from "../../src/lib/issue-arguments.js";
 import { stripDsnOrgPrefix } from "../../src/lib/dsn/index.js";
@@ -1956,5 +1958,53 @@ describe("parseCursorFlag", () => {
   test("accepts strings with digits and other characters", () => {
     expect(parseCursorFlag("123abc")).toBe("123abc");
     expect(parseCursorFlag("abc123")).toBe("abc123");
+  });
+});
+
+describe("validateLimit", () => {
+  test("accepts valid base-10 integers including trimmed whitespace", () => {
+    expect(validateLimit("1")).toBe(1);
+    expect(validateLimit(" 50 ")).toBe(50);
+    expect(validateLimit("1000")).toBe(1000);
+  });
+
+  test("rejects trailing characters, decimals, scientific notation, and hex", () => {
+    for (const invalid of [
+      "50abc",
+      "10.5",
+      "10e2",
+      "0x10",
+      "   ",
+      "99999999999999999999",
+    ]) {
+      expect(() => validateLimit(invalid)).toThrow(ValidationError);
+    }
+  });
+});
+
+describe("parseSpanDepth", () => {
+  test("parses keywords and non-negative integers with whitespace trimming", () => {
+    expect(parseSpanDepth("all")).toBe(Number.POSITIVE_INFINITY);
+    expect(parseSpanDepth(" ALL ")).toBe(Number.POSITIVE_INFINITY);
+    expect(parseSpanDepth("no")).toBe(0);
+    expect(parseSpanDepth(" NO ")).toBe(0);
+    expect(parseSpanDepth("0")).toBe(0);
+    expect(parseSpanDepth(" 5 ")).toBe(5);
+  });
+
+  test("falls back to default depth for empty, negative, fractional, or non-decimal input", () => {
+    for (const invalid of [
+      "",
+      "   ",
+      "-1",
+      "1.5",
+      "Infinity",
+      "-Infinity",
+      "0x10",
+      "foo",
+      "99999999999999999999",
+    ]) {
+      expect(parseSpanDepth(invalid)).toBe(3);
+    }
   });
 });
