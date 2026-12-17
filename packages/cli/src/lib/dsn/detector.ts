@@ -132,6 +132,28 @@ export async function detectDsn(cwd: string): Promise<DetectedDsn | null> {
 }
 
 /**
+ * Combine filesystem-derived DSNs with the live `SENTRY_DSN` environment
+ * variable (lowest priority) and compute the final detection result.
+ *
+ * Environment variables have no filesystem mtime and can change between
+ * invocations without modifying any files, so they are always overlaid live
+ * rather than served from the mtime-validated filesystem cache.
+ */
+function mergeLiveEnvDsn(fileDsns: readonly DetectedDsn[]): DsnDetectionResult {
+  const all = fileDsns.filter((d) => d.source !== "env");
+  const envDsn = detectFromEnv();
+  if (envDsn && !all.some((d) => d.raw === envDsn.raw)) {
+    all.push(envDsn);
+  }
+  return {
+    primary: all[0] ?? null,
+    all,
+    hasMultiple: all.length > 1,
+    fingerprint: createDsnFingerprint(all),
+  };
+}
+
+/**
  * Detect all DSNs in a directory (supports monorepos)
  *
  * Unlike detectDsn, this finds ALL DSNs from all sources.
@@ -185,17 +207,12 @@ export async function detectAllDsns(cwd: string): Promise<DsnDetectionResult> {
   const cachedDetection = await getCachedDetection(projectRoot);
 
   if (cachedDetection) {
-    // Cache hit! Return cached result
-    return {
-      primary: cachedDetection.allDsns[0] ?? null,
-      all: cachedDetection.allDsns,
-      hasMultiple: cachedDetection.allDsns.length > 1,
-      fingerprint: cachedDetection.fingerprint,
-    };
+    // Cache hit! Overlay live env var since env vars have no file mtime.
+    return mergeLiveEnvDsn(cachedDetection.allDsns);
   }
 
   // 3. Full scan (cache miss)
-  const allDsns: DetectedDsn[] = [];
+  const fileDsns: DetectedDsn[] = [];
   const seenRawDsns = new Set<string>();
   const allSourceMtimes: Record<string, number> = {};
   const allDirMtimes: Record<string, number> = {};
@@ -203,7 +220,7 @@ export async function detectAllDsns(cwd: string): Promise<DsnDetectionResult> {
   // Helper to add DSN if not duplicate
   const addDsn = (dsn: DetectedDsn) => {
     if (!seenRawDsns.has(dsn.raw)) {
-      allDsns.push(dsn);
+      fileDsns.push(dsn);
       seenRawDsns.add(dsn.raw);
     }
   };
@@ -228,44 +245,31 @@ export async function detectAllDsns(cwd: string): Promise<DsnDetectionResult> {
   }
   Object.assign(allSourceMtimes, envMtimes);
 
-  // 3c. Check env var (lowest priority) - no mtime for env vars
-  const envDsn = detectFromEnv();
-  if (envDsn) {
-    addDsn(envDsn);
-  }
-
-  // 4. Compute fingerprint and cache result
-  const fingerprint = createDsnFingerprint(allDsns);
-
-  // Get project root directory mtime for quick invalidation
-  // when files are added/removed at root level
+  // 4. Cache filesystem-derived DSNs only; SENTRY_DSN is overlaid live below
+  // because environment variables have no file mtime.
   let rootDirMtime = 0;
-  // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
   try {
     const stats = await stat(projectRoot);
     rootDirMtime = Math.floor(stats.mtimeMs);
-  } catch {
+  } catch (error) {
     // Can't stat - still cache but validation will fail on next lookup
+    log.debug(
+      `Failed to stat project root ${projectRoot} for DSN cache:`,
+      error,
+    );
   }
 
-  // Store in cache
+  // Store filesystem scan result in cache
   setCachedDetection(projectRoot, {
-    fingerprint,
-    allDsns,
+    fingerprint: createDsnFingerprint(fileDsns),
+    allDsns: fileDsns,
     sourceMtimes: allSourceMtimes,
     dirMtimes: allDirMtimes,
     rootDirMtime,
   });
 
-  // Multiple DSNs is valid in monorepos (different packages/apps)
-  const hasMultiple = allDsns.length > 1;
-
-  return {
-    primary: allDsns[0] ?? null,
-    all: allDsns,
-    hasMultiple,
-    fingerprint,
-  };
+  // 3c. Overlay live env var (lowest priority)
+  return mergeLiveEnvDsn(fileDsns);
 }
 
 /**
@@ -321,7 +325,6 @@ async function verifyFileDsnCache(
 
   const filePath = join(cwd, cached.sourcePath);
 
-  // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
   try {
     // Guard: skip non-regular files (FIFOs, sockets, etc.) that would block.
     // 1Password streams secrets via symlinked named pipes; Bun.file().text()
@@ -339,8 +342,9 @@ async function verifyFileDsnCache(
     if (foundDsn && parseDsn(foundDsn)) {
       return createDetectedDsn(foundDsn, cached.source, cached.sourcePath);
     }
-  } catch {
+  } catch (error) {
     // File doesn't exist or can't read
+    log.debug(`Failed to verify cached DSN file ${filePath}:`, error);
   }
 
   return null;
