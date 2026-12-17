@@ -390,6 +390,8 @@ View details of one or more issues
 | `org` | string \| null | Organization slug |
 | `replayIds` | array | Related Session Replay IDs |
 | `trace` | object \| null | Trace context from the latest event's span tree |
+| `seer` | object \| null | The issue's existing Seer analysis; null when it has none. Fetched only when --fields names it, and never starts a run |
+| `externalIssues` | array | Tickets linked through Sentry Apps. Fetched only when --fields names it |
 
 **Examples:**
 
@@ -417,6 +419,9 @@ sentry issue view FRONT-ABC BACK-2 -w
 
 # Allow more than 5 browser tabs
 sentry issue view FRONT-ABC BACK-2 API-3 WEB-4 IOS-5 OPS-6 -w --force
+
+# Get the issue's existing Seer root cause as JSON
+sentry issue view FRONT-ABC --json --fields shortId,seer
 
 # Full JSON (issue fields + latest event + trace/replay context)
 sentry issue view FRONT-ABC --json

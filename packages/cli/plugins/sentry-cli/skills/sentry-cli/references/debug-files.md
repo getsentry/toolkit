@@ -297,8 +297,8 @@ Add build ids to WebAssembly modules and split out debug data
 **Flags:**
 - `-o, --out <value> - Path to the output wasm file (default: modify input in place)`
 - `-d, --debug-out <value> - Path to the output debug wasm file (default: debug data stays in the input)`
-- `--strip - Strip the file of debug info`
-- `--strip-names - Strip the file of symbol names (only with --strip)`
+- `--strip[=<value>] - Strip debug info (default), symbol names, or all from the file`
+- `--no-strip - Keep debug info and symbol names in the file (the default)`
 - `-q, --quiet - Do not print the build id`
 - `--build-id <value> - Explicit build id to use, as a UUID`
 - `--external-dwarf-url <value> - URL for browsers to fetch the separate DWARF debug symbol file`
@@ -316,7 +316,7 @@ BUILD_ID=$(sentry debug-files wasm split app.wasm)
 sentry debug-files wasm split app.wasm --debug-out app.debug.wasm --strip
 
 # Also drop function names from the shipped binary
-sentry debug-files wasm split app.wasm -d app.debug.wasm --strip --strip-names
+sentry debug-files wasm split app.wasm -d app.debug.wasm --strip=all
 
 # Point browsers at a companion served from a CDN
 sentry debug-files wasm split app.wasm -o dist/app.wasm -d dist/app.debug.wasm --strip --external-dwarf-url https://cdn.example.com/debug/app.debug.wasm
