@@ -195,6 +195,43 @@ sentry auth refresh --read-only
 sentry auth refresh --json
 ```
 
+### `sentry auth signup start [<email>]`
+
+Start a signup
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `[<email>]` | Email for the new account (default: git config user.email) |
+
+**Flags:**
+- `--name <value> - Your name`
+- `--org <value> - Name of the organization to create`
+- `--region <value> - Where Sentry stores your data (default: Sentry picks)`
+- `--agree-terms - Agree to Sentry's Terms of Service and Privacy Policy`
+- `--force - Replace the stored login for this server`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `status` | string | code_sent: Sentry emailed a code that finishes the signup. signed_up: the account exists and the CLI is logged in |
+| `email` | string | Email of the new account |
+| `codeExpiresAt` | string | When the emailed code stops working (ISO 8601) |
+| `account` | object |  |
+
+**Examples:**
+
+```bash
+# Sign up, answering questions
+sentry auth signup
+
+# Sign up without prompts (for agents), then finish with the emailed code
+sentry auth signup jane@example.com --name "Jane Doe" --org Acme --agree-terms --json
+sentry auth signup verify AB12CD34 --json
+```
+
 ### `sentry auth signup verify <code>`
 
 Finish a signup with the emailed code

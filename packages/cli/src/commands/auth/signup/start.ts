@@ -33,7 +33,10 @@ import {
   SignupCodeError,
   startSignup,
 } from "../../../lib/signup/flow.js";
-import { savePendingSignup } from "../../../lib/signup/pending.js";
+import {
+  clearPendingSignup,
+  savePendingSignup,
+} from "../../../lib/signup/pending.js";
 import type {
   SignupOutput,
   SignupResult,
@@ -296,6 +299,9 @@ export const startCommand = buildCommand({
     }
 
     const details = await promptForDetails(flags, email);
+    // A new signup abandons any earlier two-step one, whose code could
+    // otherwise replace this login later through `auth signup verify`.
+    clearPendingSignup();
     log.info("Solving the signup challenge (a few seconds)...");
     const verificationId = await startSignup(host, details);
     log.info(`We emailed a code to ${details.email}.`);

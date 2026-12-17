@@ -10,6 +10,6 @@ export const signupRoute = buildRouteMap({
     fullDescription:
       "Create a Sentry account on sentry.io and log the CLI in to it.\n\n" +
       "Commands:\n  start   Start a signup (default)\n  verify  Finish a signup with the emailed code",
-    hideRoute: { start: true },
+    hideRoute: {},
   },
 });
