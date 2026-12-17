@@ -205,6 +205,11 @@ function parseGemfile(content: string): ManifestDependencies {
       );
       continue;
     }
+    // Other blocks that an `end` closes; a trailing `if`/`unless` starts none.
+    if (/^(?:if|unless|case|begin|while|until)\b/.test(line)) {
+      groups.push(false);
+      continue;
+    }
     if (line === "end" && groups.length > 0) {
       groups.pop();
       continue;
