@@ -695,6 +695,23 @@ export default defineTool({
         projectSlug: context.constraints.projectSlug,
       });
       // For this call, we might want to provide context if it fails
+      const eventRequest = apiService
+        .getEventForIssue({
+          organizationSlug: orgSlug,
+          issueId: String(issue.id),
+          eventId,
+        })
+        // Optionally enhance 404 errors with parameter context
+        .catch((error) => {
+          if (error instanceof ApiNotFoundError) {
+            throw enhanceNotFoundError(error, {
+              organizationSlug: orgSlug,
+              issueId: String(issue.id),
+              eventId,
+            });
+          }
+          throw error;
+        });
       const [
         {
           event,
@@ -706,39 +723,29 @@ export default defineTool({
         },
         { autofixState, externalIssues, relatedReplayIds, relatedIssues },
       ] = await Promise.all([
-        apiService
-          .getEventForIssue({
+        eventRequest.then(async (event) => ({
+          event,
+          ...(await fetchEventEnrichment({
+            apiService,
             organizationSlug: orgSlug,
-            issueId: String(issue.id),
-            eventId,
-          })
-          // Optionally enhance 404 errors with parameter context
-          .catch((error) => {
-            if (error instanceof ApiNotFoundError) {
-              throw enhanceNotFoundError(error, {
-                organizationSlug: orgSlug,
-                issueId: String(issue.id),
-                eventId,
-              });
-            }
-            throw error;
-          })
-          .then(async (event) => ({
             event,
-            ...(await fetchEventEnrichment({
-              apiService,
-              organizationSlug: orgSlug,
-              event,
-              issue,
-            })),
+            issue,
           })),
+        })),
         fetchIssueEnrichmentData({
           apiService,
           organizationSlug: orgSlug,
           issue,
           seerEnabled: isSeerGranted(context),
-          // same_trace follows the event's trace, so it must be the event shown
-          eventId,
+          // same_trace follows the event's trace, so it must be the event shown.
+          // /related/ takes only event IDs, so an alias such as `recommended`
+          // (from an event URL) waits for the ID of the event it selected.
+          eventId: ParamEventId.safeParse(eventId).success
+            ? eventId
+            : eventRequest.then(
+                (event) => event.id,
+                () => undefined,
+              ),
         }),
       ]);
 
@@ -978,7 +985,7 @@ async function fetchIssueEnrichmentData({
   issue: Issue;
   seerEnabled: boolean;
   /** The event the response shows; related issues come from the latest event when omitted. */
-  eventId?: string;
+  eventId?: string | Promise<string | undefined>;
 }): Promise<{
   autofixState: AutofixRunState | undefined;
   externalIssues: ExternalIssueList | undefined;
@@ -1025,14 +1032,14 @@ async function maybeFetchRelatedIssues({
   apiService: SentryApiService;
   organizationSlug: string;
   issueId: string;
-  eventId?: string | undefined;
+  eventId?: string | Promise<string | undefined> | undefined;
 }): Promise<RelatedIssues | undefined> {
   try {
     return await apiService.getRelatedIssues({
       organizationSlug,
       issueId,
       types: ISSUE_DETAILS_RELATED_TYPES,
-      eventId,
+      eventId: await eventId,
       limit: MAX_RELATED_ISSUES,
     });
   } catch (error) {
