@@ -2,7 +2,7 @@ import { createChallenge } from "altcha-lib";
 import { deriveKey } from "altcha-lib/algorithms/scrypt";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { getAuthConfig } from "../../../src/lib/db/auth.js";
-import { ApiError } from "../../../src/lib/errors.js";
+import { ApiError, ConfigError } from "../../../src/lib/errors.js";
 import {
   finishSignup,
   getSignupHost,
@@ -10,11 +10,7 @@ import {
   startSignup,
 } from "../../../src/lib/signup/flow.js";
 import { resetLoginTrustAnchorForTesting } from "../../../src/lib/token-host.js";
-import {
-  resetHostScopingState,
-  useEnvSandbox,
-  useTestConfigDir,
-} from "../../helpers.js";
+import { useEnvSandbox, useTestConfigDir } from "../../helpers.js";
 
 useTestConfigDir("signup-");
 useEnvSandbox([
@@ -54,19 +50,18 @@ function stubFetch(...responses: Response[]) {
 }
 
 describe("getSignupHost", () => {
-  afterEach(resetHostScopingState);
-
-  test("uses SENTRY_URL from startup", async () => {
-    await resetHostScopingState();
-    process.env["SENTRY_URL"] = host;
-    expect(getSignupHost()).toBe(host);
+  test("signs up on sentry.io by default", () => {
+    expect(getSignupHost()).toBe("https://sentry.io");
   });
 
-  test("ignores a URL set after startup, such as one from .sentryclirc", async () => {
-    await resetHostScopingState();
+  test("signs up on sentry.io when configured for a sentry.io region", () => {
+    process.env["SENTRY_URL"] = "https://de.sentry.io";
     expect(getSignupHost()).toBe("https://sentry.io");
-    process.env["SENTRY_URL"] = "https://attacker.example.com";
-    expect(getSignupHost()).toBe("https://sentry.io");
+  });
+
+  test("refuses when configured for another instance", () => {
+    process.env["SENTRY_URL"] = "https://sentry.example.com";
+    expect(() => getSignupHost()).toThrow(ConfigError);
   });
 });
 
@@ -104,11 +99,11 @@ describe("startSignup", () => {
     expect(JSON.parse(body.proofOfWork.challenge)).toEqual(challenge);
   });
 
-  test("explains that self-hosted servers can't sign up", async () => {
+  test("explains when Sentry hasn't turned on CLI signup", async () => {
     stubFetch(new Response("", { status: 404 }));
 
     await expect(startSignup(host, details)).rejects.toThrow(
-      "doesn't support signing up from the CLI",
+      "isn't available yet",
     );
   });
 });

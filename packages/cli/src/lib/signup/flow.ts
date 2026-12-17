@@ -4,11 +4,10 @@
  * @module
  */
 
-import { DEFAULT_SENTRY_URL } from "../constants.js";
-import { getBootConfiguredSentryUrl } from "../env-token-host.js";
-import { ApiError, ValidationError } from "../errors.js";
+import { DEFAULT_SENTRY_URL, getConfiguredSentryUrl } from "../constants.js";
+import { ApiError, ConfigError, ValidationError } from "../errors.js";
 import { getClientId, resolveOAuthScopeString } from "../oauth.js";
-import { normalizeHttpOrigin } from "../sentry-urls.js";
+import { isSentrySaasUrl } from "../sentry-urls.js";
 import { bootstrapAuthentication } from "../setup-code.js";
 import type { SignupResult } from "../../output-schemas/signup.js";
 import {
@@ -22,13 +21,20 @@ import { solveSignupChallenge } from "./proof-of-work.js";
 /** How long Sentry keeps a pending signup and its code. */
 export const SIGNUP_CODE_LIFETIME_HOURS = 2;
 
-/** The Sentry instance to sign up on: SENTRY_URL, else sentry.io. */
+/**
+ * The Sentry instance to sign up on, which is always sentry.io. Refuses when
+ * the CLI is configured for another instance, because self-hosted instances
+ * have no signup flow and a signup there would go somewhere unexpected.
+ */
 export function getSignupHost(): string {
-  // Only the startup environment, never a URL a repo's .sentryclirc applied
-  // later: that host would receive the emailed code and could redeem the new
-  // account's setup code itself.
-  const configured = getBootConfiguredSentryUrl();
-  return (configured && normalizeHttpOrigin(configured)) ?? DEFAULT_SENTRY_URL;
+  const configured = getConfiguredSentryUrl();
+  if (configured && !isSentrySaasUrl(configured)) {
+    throw new ConfigError(
+      `Signing up from the CLI only works for sentry.io, but the CLI is configured for ${configured}.`,
+      "Create accounts on a self-hosted instance through its web UI.",
+    );
+  }
+  return DEFAULT_SENTRY_URL;
 }
 
 /**

@@ -69,7 +69,7 @@ async function postSignupJson<T>(
   const data: unknown = await response.json().catch(() => undefined);
   if (response.status === 404) {
     throw new CliError(
-      `${host} doesn't support signing up from the CLI. Sign up at https://sentry.io/signup/ instead.`,
+      "Signing up from the CLI isn't available yet. Sign up at https://sentry.io/signup/ instead.",
     );
   }
   if (!response.ok) {
