@@ -112,12 +112,17 @@ sentry issue view PROJECT-123 --json | jq '.event.entries[] | select(.type == "r
 
 When the user has no Sentry account and wants one on sentry.io, sign them up
 in two steps, so each fits in one tool call. Ask for their email, name,
-organization name, and whether they agree to the Terms of Service and Privacy
-Policy first; pass `--agree-terms` only if they do.
+organization name, whether Sentry should store their data in the US or the EU
+(`--region us` or `--region de`), and whether they agree to the Terms of Service
+and Privacy Policy first; pass `--agree-terms` only if they do.
+
+For the email, suggest one you already know rather than asking cold, such
+as `git config user.email` or an address they've used with you, and let
+them confirm or change it.
 
 ```bash
 # 1. Creates the pending signup; Sentry emails the user a code
-sentry auth signup jane@example.com --name "Jane Doe" --org "Acme" --agree-terms --json
+sentry auth signup jane@example.com --name "Jane Doe" --org "Acme" --region us --agree-terms --json
 
 # 2. Ask the user for the code from their email, then finish. This creates
 # the account and logs the CLI in.
