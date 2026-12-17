@@ -83,7 +83,7 @@ toolkit/
 │       │   │   ├── sourcemap/   # gradle, inject, resolve, upload, xcode
 │       │   │   ├── span/        # list, view
 │       │   │   ├── status/      # show
-│       │   │   ├── team/        # list
+│       │   │   ├── team/        # create, link, list, unlink
 │       │   │   ├── token/       # create, delete, list
 │       │   │   ├── trace/       # list, logs, view
 │       │   │   ├── trial/       # list, start

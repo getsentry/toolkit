@@ -1013,3 +1013,39 @@ export function splitNewlineArg(arg: string): string[] {
     .map((s) => s.trim())
     .filter((s) => s.length > 0);
 }
+
+/**
+ * Org slug: lowercase alphanumeric, hyphens and underscores, starting and
+ * ending alphanumeric. New Sentry orgs can't use underscores, but older ones
+ * may have them.
+ */
+const ORG_SLUG_RE = /^[a-z0-9](?:[a-z0-9_-]*[a-z0-9])?$/;
+
+/**
+ * Parse `[<org>/]<value>`.
+ *
+ * Splits on the first `/` when the part before it looks like an org slug, so
+ * a value such as a token name can contain `/` when the org is given
+ * explicitly.
+ *
+ * @param arg - Raw positional, e.g. `my-org/github-actions`
+ * @param label - What the value is, for the error, e.g. "Token name"
+ * @param usageHint - Usage line for the error
+ * @throws {ContextError} When the value is empty
+ */
+export function parseOrgScopedArg(
+  arg: string | undefined,
+  label: string,
+  usageHint: string,
+): { value: string; orgSlug?: string } {
+  const trimmed = arg?.trim() ?? "";
+  const slash = trimmed.indexOf("/");
+  const prefix = slash > 0 ? trimmed.slice(0, slash) : "";
+  const parsed = ORG_SLUG_RE.test(prefix)
+    ? { orgSlug: prefix, value: trimmed.slice(slash + 1).trim() }
+    : { value: trimmed };
+  if (!parsed.value) {
+    throw new ContextError(label, usageHint, []);
+  }
+  return parsed;
+}
