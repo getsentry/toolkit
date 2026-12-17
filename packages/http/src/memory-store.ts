@@ -1,7 +1,7 @@
 /**
  * In-memory {@link CacheStore} with a byte budget, for one process and for
  * tests. Evicts least recently used entries first. Holds no timers: expired
- * entries are dropped when read, or evicted like any other entry.
+ * entries are dropped when read, or before live entries are evicted.
  */
 
 import type { CacheEntry, CacheStore } from "./store.js";
@@ -103,16 +103,24 @@ export function createMemoryStore(
       if (
         !(ttlMs > 0) ||
         stored > maxEntryBytes ||
-        entry.body.rawSize > maxRawBytes ||
+        !(entry.body.rawSize >= 0 && entry.body.rawSize <= maxRawBytes) ||
         size > maxBytes
       ) {
         return;
+      }
+      const now = Date.now();
+      if (bytes + size > maxBytes) {
+        for (const [candidate, slot] of slots) {
+          if (now >= slot.expiresAt) {
+            remove(candidate);
+          }
+        }
       }
       const body = { ...entry.body, bytes: ownBytes(entry.body.bytes) };
       slots.set(key, {
         entry: { ...entry, body },
         size,
-        expiresAt: Date.now() + ttlMs,
+        expiresAt: now + ttlMs,
       });
       bytes += size;
       // The new entry is last and fits on its own, so this stops before it.
