@@ -380,6 +380,11 @@ its exception lists hold commands that predate them and only shrink.
   `ValidationError` that says a flag requires, or only works with, another
   flag, or that a flag is required ("--x is required", "specify --x or
   --y"). Its `DEPENDENT_FLAG_EXCEPTIONS` list is frozen and only shrinks.
+- **A switch that can take a value is `inlineOnly`, with a `--no-` flag.**
+  `--wait`/`--wait=600`/`--no-wait` and `--strip`/`--strip=all`/`--no-strip`:
+  the value attaches with `=`, so a bare flag never swallows the next
+  argument. Use `WAIT_FLAG` and `NO_WAIT_FLAG` in `src/lib/upload-flags.ts` as
+  the model, and reject the pair together.
 - **Magic identifiers start with `@`**: `@latest`, `@most_frequent`,
   `@me`. The prefix keeps them apart from IDs and names, so `me` is still a
   username. Reject an unknown `@` form instead of sending it on.

@@ -297,7 +297,8 @@ Add build ids to WebAssembly modules and split out debug data
 **Flags:**
 - `-o, --out <value> - Path to the output wasm file (default: modify input in place)`
 - `-d, --debug-out <value> - Path to the output debug wasm file (default: debug data stays in the input)`
-- `--strip <value> - Strip debug info (default), symbol names, or all from the file`
+- `--strip[=<value>] - Strip debug info (default), symbol names, or all from the file`
+- `--no-strip - Keep debug info and symbol names in the file (the default)`
 - `-q, --quiet - Do not print the build id`
 - `--build-id <value> - Explicit build id to use, as a UUID`
 - `--external-dwarf-url <value> - URL for browsers to fetch the separate DWARF debug symbol file`

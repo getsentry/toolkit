@@ -9,8 +9,11 @@
 import { mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { run as stricliRun } from "@stricli/core";
 import { describe, expect, test } from "vitest";
+import { app } from "../../../../src/app.js";
 import { wasmSplitCommand } from "../../../../src/commands/debug-files/wasm/split.js";
+import type { SentryContext } from "../../../../src/context.js";
 import { ValidationError } from "../../../../src/lib/errors.js";
 import { parseSections } from "../../../../src/lib/wasm/binary.js";
 import {
@@ -214,8 +217,34 @@ describe("--strip", () => {
     expect(parseStrip("")).toBe("debug");
   });
 
-  test("an input file read as the --strip value names the fix", () => {
-    expect(() => parseStrip("app.wasm")).toThrow(/put --strip after the file/);
+  test("rejects an unknown strip mode", () => {
+    expect(() => parseStrip("everything")).toThrow(ValidationError);
+  });
+
+  test.each([
+    [["--strip"], ["name", "build_id"]],
+    [["--strip=names"], [".debug_info", "build_id"]],
+    [["--no-strip"], ["name", ".debug_info", "build_id"]],
+  ])("%o before the input file keeps %o", async (args, kept) => {
+    const path = await writeModule(debugModule());
+    const { context } = createContext();
+
+    await stricliRun(
+      app,
+      ["debug-files", "wasm", "split", ...args, path],
+      context as unknown as SentryContext,
+    );
+
+    expect(context.process.exitCode).toBeFalsy();
+    expect(await customNames(path)).toEqual(kept);
+  });
+
+  test("rejects --strip with --no-strip", async () => {
+    const path = await writeModule(debugModule());
+
+    await expect(
+      run({ strip: "debug", "no-strip": true }, path),
+    ).rejects.toThrow(ValidationError);
   });
 });
 

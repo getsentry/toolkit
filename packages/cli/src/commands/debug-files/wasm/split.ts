@@ -43,8 +43,7 @@ function parseStripMode(value: string): StripMode {
   const mode = value === "" ? "debug" : value;
   if (!(STRIP_MODES as readonly string[]).includes(mode)) {
     throw new ValidationError(
-      `Invalid --strip value '${value}': use debug, names, or all. ` +
-        "A bare --strip right before the input file reads the file as its value: put --strip after the file, or write --strip=debug.",
+      `Invalid --strip value '${value}': use debug, names, or all.`,
       "strip",
     );
   }
@@ -57,6 +56,7 @@ type WasmSplitFlags = {
   "debug-out"?: string;
   strip?: StripMode;
   "strip-names": boolean;
+  "no-strip"?: boolean;
   quiet: boolean;
   json?: boolean;
   "build-id"?: string;
@@ -90,6 +90,9 @@ export const wasmSplitCommand = buildCommand({
       "The debug companion is a complete copy of the module, captured before " +
       "stripping. DWARF offsets are relative to the code section, so a " +
       "companion missing it cannot be symbolicated.\n\n" +
+      "`--strip` drops debug info; `--strip=names` drops symbol names and " +
+      "`--strip=all` drops both. Attach the value with `=`: `--strip names` " +
+      "reads `names` as the input file.\n\n" +
       "This is a drop-in replacement for Symbolicator's `wasm-split` binary.",
     examples: [
       {
@@ -157,7 +160,13 @@ export const wasmSplitCommand = buildCommand({
         placeholder: "debug|names|all",
         brief: "Strip debug info (default), symbol names, or all from the file",
         optional: true,
-        inferEmpty: true,
+        inlineOnly: true,
+      },
+      "no-strip": {
+        kind: "boolean",
+        brief: "Keep debug info and symbol names in the file (the default)",
+        default: false,
+        optional: true,
       },
       // Symbolicator's wasm-split spelling of --strip=names.
       "strip-names": {
@@ -202,6 +211,13 @@ export const wasmSplitCommand = buildCommand({
 
     if (flags.quiet && flags.json) {
       throw new ValidationError("--quiet cannot be used with --json.", "quiet");
+    }
+
+    if (flags["no-strip"] && (flags.strip || flags["strip-names"])) {
+      throw new ValidationError(
+        "--strip and --no-strip cannot be used together.",
+        "strip",
+      );
     }
 
     const explicitBuildId = parseExplicitBuildId(flags["build-id"]);
