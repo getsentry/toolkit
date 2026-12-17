@@ -89,7 +89,6 @@ const FROZEN: readonly string[] = [
   "sentry local trace view",
   "sentry log view",
   "sentry platform list",
-  "sentry project create",
   "sentry project delete",
   "sentry release propose-version",
   "sentry replay download",
