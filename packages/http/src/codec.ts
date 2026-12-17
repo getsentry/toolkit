@@ -115,6 +115,11 @@ export function createBodyCodec(zlib: ZlibRuntime = nodeZlib): BodyCodec {
       if (body.dictId !== undefined) {
         return;
       }
+      if (!Number.isSafeInteger(body.rawSize) || body.rawSize < 0) {
+        throw new RangeError(
+          `Cached body has invalid rawSize: ${body.rawSize}`,
+        );
+      }
       const raw = await decompress(body);
       if (raw && raw.byteLength !== body.rawSize) {
         throw new Error(
