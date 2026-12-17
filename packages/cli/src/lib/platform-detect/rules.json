@@ -578,7 +578,9 @@
       "base_platform": "apple",
       "some": [
         {
-          "match_dir": ".xcodeproj"
+          "match_dir": ".xcodeproj",
+          "path": "project.pbxproj",
+          "match_content": "SDKROOT = iphoneos|SUPPORTED_PLATFORMS = \"[^\"]*iphoneos"
         },
         {
           "path": "Podfile",
@@ -595,6 +597,11 @@
       "base_platform": "apple",
       "some": [
         {
+          "match_dir": ".xcodeproj",
+          "path": "project.pbxproj",
+          "match_content": "SDKROOT = macosx|SUPPORTED_PLATFORMS = \"[^\"]*macosx"
+        },
+        {
           "path": "Podfile",
           "match_content": "platform\\s*:osx\\b"
         },
@@ -607,6 +614,11 @@
     {
       "platform": "dotnet-aspnetcore",
       "base_platform": "dotnet",
+      "every": [
+        {
+          "match_package": "sdk:Microsoft.NET.Sdk.Web"
+        }
+      ],
       "some": [
         {
           "match_package": "sdk:Microsoft.NET.Sdk.Web"
