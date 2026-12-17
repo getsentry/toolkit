@@ -95,7 +95,7 @@ describeEval("search-attributes-list", {
       expected: {
         resultType: "list",
         best: null,
-        allAttributeKeys: (keys: string[]) => keys.length === 21,
+        allAttributeKeys: (keys: string[]) => keys.length === 23,
       },
     },
     {
@@ -242,6 +242,40 @@ describeEval("search-attributes-logs", {
       // only have their names.
       input: "Which service wrote the log?",
       expected: { best: "custom.service" },
+    },
+    {
+      // custom.job_id is stored as a string and as a number, under the keys
+      // custom.job_id and tags[custom.job_id,number]. They're separate
+      // attributes with no descriptions, so both come back and neither is
+      // best.
+      input: "custom.job_id",
+      expected: {
+        best: null,
+        matchedKeys: matchesAll([
+          "custom.job_id",
+          "tags[custom.job_id,number]",
+        ]),
+      },
+    },
+    {
+      // The same, asked in plain English
+      input: "Which attribute holds the job's ID?",
+      expected: {
+        best: null,
+        matchedKeys: matchesAll([
+          "custom.job_id",
+          "tags[custom.job_id,number]",
+        ]),
+      },
+    },
+    {
+      // Naming the type picks that one
+      input: "the numeric custom.job_id",
+      expected: { best: "tags[custom.job_id,number]" },
+    },
+    {
+      input: "custom.job_id, the string one",
+      expected: { best: "custom.job_id" },
     },
   ],
   beforeEach: () => mswServer.use(attributeManagementOrganization),
