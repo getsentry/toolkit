@@ -143,6 +143,16 @@ describe("fuzzyMatch: unit tests", () => {
     expect(result.length).toBe(2);
   });
 
+  test("maxResults of 0 or negative returns empty array", () => {
+    expect(fuzzyMatch("", candidates, { maxResults: 0 })).toEqual([]);
+    expect(fuzzyMatch("sen", candidates, { maxResults: 0 })).toEqual([]);
+    expect(fuzzyMatch("", candidates, { maxResults: -1 })).toEqual([]);
+    expect(fuzzyMatch("sen", candidates, { maxResults: -2 })).toEqual([]);
+    expect(fuzzyMatch("sen", candidates, { maxResults: Number.NaN })).toEqual(
+      [],
+    );
+  });
+
   test("no matches returns empty array", () => {
     const result = fuzzyMatch("zzzzzzzzz", candidates);
     expect(result).toEqual([]);
