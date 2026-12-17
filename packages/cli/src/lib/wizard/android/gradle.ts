@@ -27,7 +27,7 @@ import { debug } from "../utils/debug.js";
 import { Sentry } from "../telemetry.js";
 import { clack } from "../utils/clack/prompts.js";
 import chalk from "chalk";
-import { fetchSdkVersion } from "../utils/release-registry.js";
+import { fetchSdkVersion } from "../../release-registry.js";
 import { isRegularFile } from "../../fs-utils.js";
 import {
   normalizeCatalogAlias,

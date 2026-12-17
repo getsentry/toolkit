@@ -21,12 +21,14 @@ const WITHOUT_SENTRY_CREDENTIAL = [
   "lib/oauth.ts",
   // Telemetry envelopes, to the DSN.
   "lib/envelope/transport.ts",
-  // CLI upgrades, release notes and Sentry's status page.
+  // CLI upgrades, release notes, Sentry's status page and its public release
+  // registry.
   "lib/binary.ts",
   "lib/delta-upgrade.ts",
   "lib/ghcr.ts",
   "lib/release-notes.ts",
   "lib/api/status-page.ts",
+  "lib/release-registry.ts",
   // Services outside the Sentry API: `sentry init`'s docs agent and the
   // games leaderboard.
   "lib/docs-service.ts",
@@ -38,9 +40,7 @@ const WITHOUT_SENTRY_CREDENTIAL = [
   "commands/local/output-capture.ts",
   "commands/local/server.ts",
   "commands/sourcemap/react-native/xcode.ts",
-  // `sentry wizard`: Sentry's public release registry, and example code
-  // it writes into the user's project.
-  "lib/wizard/utils/release-registry.ts",
+  // `sentry wizard`: example code it writes into the user's project.
   "lib/wizard/cloudflare/templates.ts",
   "lib/wizard/nextjs/templates.ts",
   "lib/wizard/nuxt/templates.ts",

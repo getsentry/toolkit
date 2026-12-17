@@ -18,44 +18,49 @@ import { CLI_VERSION } from "../constants.js";
  * The integrations `sentry wizard` accepts, in the order the picker lists
  * them. The ids are kebab-case, like the CLI's commands; any other spelling
  * of one, such as `@sentry/wizard -i`'s `reactNative`, resolves through
- * {@link resolveIntegrationId}.
- *
- * `platform` is the Sentry platform of the projects the integration sets
- * up: the wizard creates new projects with it, and `project create` offers
- * the wizard for projects with it.
+ * {@link resolveIntegrationId}. `platforms` are the Sentry platform IDs each
+ * one sets up, which `sentry platform list` shows and for which `project
+ * create` offers the wizard. The first is the platform the wizard creates
+ * new projects with.
  */
 export const WIZARD_INTEGRATIONS = [
-  { id: "react-native", label: "React Native", platform: "react-native" },
-  { id: "flutter", label: "Flutter", platform: "flutter" },
-  { id: "ios", label: "iOS", platform: "apple-ios" },
-  { id: "apple-snapshots", label: "Apple Snapshots" },
-  { id: "angular", label: "Angular", platform: "javascript-angular" },
-  { id: "android", label: "Android", platform: "android" },
-  { id: "nextjs", label: "Next.js", platform: "javascript-nextjs" },
-  { id: "nuxt", label: "Nuxt", platform: "javascript-nuxt" },
-  { id: "remix", label: "Remix", platform: "javascript-remix" },
+  {
+    id: "react-native",
+    label: "React Native",
+    platforms: ["react-native", "expo"],
+  },
+  { id: "flutter", label: "Flutter", platforms: ["flutter"] },
+  { id: "ios", label: "iOS", platforms: ["apple-ios"] },
+  { id: "apple-snapshots", label: "Apple Snapshots", platforms: [] },
+  { id: "angular", label: "Angular", platforms: ["javascript-angular"] },
+  { id: "android", label: "Android", platforms: ["android"] },
+  { id: "nextjs", label: "Next.js", platforms: ["javascript-nextjs"] },
+  { id: "nuxt", label: "Nuxt", platforms: ["javascript-nuxt"] },
+  { id: "remix", label: "Remix", platforms: ["javascript-remix"] },
   {
     id: "react-router",
     label: "React Router",
-    platform: "javascript-react-router",
+    platforms: ["javascript-react-router"],
   },
-  { id: "sveltekit", label: "SvelteKit", platform: "javascript-sveltekit" },
+  { id: "sveltekit", label: "SvelteKit", platforms: ["javascript-sveltekit"] },
   {
     id: "cloudflare",
     label: "Cloudflare",
-    platform: "node-cloudflare-workers",
+    platforms: ["node-cloudflare-workers", "node-cloudflare-pages"],
   },
-  { id: "sourcemaps", label: "Configure Source Maps Upload" },
+  { id: "sourcemaps", label: "Configure Source Maps Upload", platforms: [] },
 ] as const;
 
 /** An integration id `sentry wizard` accepts. */
 export type WizardIntegration = (typeof WIZARD_INTEGRATIONS)[number]["id"];
 
 /** Sentry platform identifiers of the wizards, used for new projects. */
-export type WizardPlatform = Extract<
-  (typeof WIZARD_INTEGRATIONS)[number],
-  { platform: string }
->["platform"];
+export type WizardPlatform =
+  (typeof WIZARD_INTEGRATIONS)[number]["platforms"] extends infer Platforms
+    ? Platforms extends readonly [infer First, ...unknown[]]
+      ? First
+      : never
+    : never;
 
 /**
  * Every integration id `sentry wizard` accepts. The Cordova and Electron
@@ -183,8 +188,8 @@ export function hasWizardRunner(integration: WizardIntegration): boolean {
 export function wizardForPlatform(
   platform: string,
 ): WizardIntegration | undefined {
-  const integration = WIZARD_INTEGRATIONS.find(
-    (entry) => "platform" in entry && entry.platform === platform,
+  const integration = WIZARD_INTEGRATIONS.find((entry) =>
+    entry.platforms.some((covered: string) => covered === platform),
   );
   return integration && hasWizardRunner(integration.id)
     ? integration.id

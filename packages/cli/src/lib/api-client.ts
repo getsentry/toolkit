@@ -254,11 +254,12 @@ export {
   triggerSolutionPlanning,
 } from "./api/seer.js";
 export {
-  addMemberToTeam,
+  addTeamToProject,
   createTeam,
   listProjectTeams,
   listTeams,
   listTeamsPaginated,
+  removeTeamFromProject,
 } from "./api/teams.js";
 export type {
   FetchMultiSpanDetailsOptions,
