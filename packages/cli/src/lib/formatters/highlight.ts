@@ -19,7 +19,10 @@
 
 import { createRequire } from "node:module";
 import chalk from "chalk";
+import { logger } from "../logger.js";
 import { COLORS } from "./colors.js";
+
+const log = logger.withTag("highlight");
 
 /** Build-time switch; undefined (enabled) outside bundles that define it. */
 declare const __SENTRY_CLI_SYNTAX_HIGHLIGHT__: boolean | undefined;
@@ -44,10 +47,19 @@ function loadCliHighlight(): CliHighlight | undefined {
 
 /**
  * Whether `highlightCode` can highlight `language`. False when highlighting
- * is compiled out.
+ * is compiled out or unavailable.
  */
 export function supportsHighlightLanguage(language: string): boolean {
-  return loadCliHighlight()?.supportsLanguage(language) ?? false;
+  const normalized = language.trim();
+  if (!normalized) {
+    return false;
+  }
+  try {
+    return loadCliHighlight()?.supportsLanguage(normalized) ?? false;
+  } catch (error) {
+    log.debug("Failed to check highlight language support", error);
+    return false;
+  }
 }
 
 /**
@@ -55,17 +67,19 @@ export function supportsHighlightLanguage(language: string): boolean {
  * language is unknown, highlighting fails, or highlighting is compiled out.
  */
 export function highlightCode(code: string, language?: string): string {
-  // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
+  const normalizedLanguage = language?.trim() || undefined;
   try {
     const highlighter = loadCliHighlight();
     if (highlighter) {
       return highlighter.highlight(code, {
-        ...(language !== undefined && { language }),
+        ...(normalizedLanguage !== undefined && {
+          language: normalizedLanguage,
+        }),
         ignoreIllegals: true,
       });
     }
-  } catch {
-    // Fall through to the uniform color below.
+  } catch (error) {
+    log.debug("Syntax highlighting failed, falling back to plain color", error);
   }
   return chalk.hex(COLORS.yellow)(code);
 }

@@ -6,7 +6,10 @@ import { createRequire } from "node:module";
 import chalk from "chalk";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { COLORS } from "../../../src/lib/formatters/colors.js";
-import { highlightCode } from "../../../src/lib/formatters/highlight.js";
+import {
+  highlightCode,
+  supportsHighlightLanguage,
+} from "../../../src/lib/formatters/highlight.js";
 
 const require = createRequire(import.meta.url);
 const cliHighlightPath = require.resolve("cli-highlight");
@@ -48,5 +51,31 @@ describe("highlightCode", () => {
     const expected = chalk.hex(COLORS.yellow)(CODE);
     expect(expected).not.toBe(CODE);
     expect(highlightCode(CODE, "python")).toBe(expected);
+  });
+
+  test("treats blank language hints as auto-detect instead of falling back", () => {
+    const autoDetected = highlight(CODE, { ignoreIllegals: true });
+    expect(highlightCode(CODE, "   ")).toBe(autoDetected);
+    expect(highlightCode(CODE, "")).toBe(autoDetected);
+  });
+
+  test("falls back to uniform yellow for unknown languages", () => {
+    const expected = chalk.hex(COLORS.yellow)(CODE);
+    expect(highlightCode(CODE, "not-a-real-language-xyz")).toBe(expected);
+  });
+});
+
+describe("supportsHighlightLanguage", () => {
+  test("recognizes trimmed known languages and rejects blank or unknown ones", () => {
+    expect(supportsHighlightLanguage("python")).toBe(true);
+    expect(supportsHighlightLanguage(" python ")).toBe(true);
+    expect(supportsHighlightLanguage("")).toBe(false);
+    expect(supportsHighlightLanguage("   ")).toBe(false);
+    expect(supportsHighlightLanguage("not-a-real-language-xyz")).toBe(false);
+  });
+
+  test("returns false when highlighting is compiled out", () => {
+    vi.stubGlobal("__SENTRY_CLI_SYNTAX_HIGHLIGHT__", false);
+    expect(supportsHighlightLanguage("python")).toBe(false);
   });
 });
