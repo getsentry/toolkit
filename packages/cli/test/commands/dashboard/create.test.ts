@@ -193,4 +193,60 @@ describe("dashboard create", () => {
 
     expect(fetchProjectIdSpy).toHaveBeenCalledWith("my-org", "my-project");
   });
+
+  test("rejects blank or whitespace-only titles", async () => {
+    const { context } = createMockContext();
+    const func = await loadCommand(createCommand);
+
+    const singleErr = parseFailure(
+      await rejection(func.call(context, { json: false }, "   ")),
+    );
+    expect(singleErr).toBeInstanceOf(ValidationError);
+    expect(singleErr.message).toContain("Dashboard title is required");
+
+    const targetedErr = parseFailure(
+      await rejection(func.call(context, { json: false }, "my-org/", "   ")),
+    );
+    expect(targetedErr).toBeInstanceOf(ValidationError);
+    expect(targetedErr.message).toContain("Dashboard title is required");
+    expect(createDashboardSpy).not.toHaveBeenCalled();
+  });
+
+  test("skips failed project ID enrichment without aborting dashboard creation", async () => {
+    const getProjectSpy = vi
+      .spyOn(apiClient, "getProject")
+      .mockRejectedValue(new Error("project lookup failed"));
+    resolveAllTargetsSpy.mockResolvedValue({
+      targets: [
+        {
+          org: "acme-corp",
+          project: "existing",
+          orgDisplay: "acme-corp",
+          projectDisplay: "existing",
+          projectId: 42,
+        },
+        {
+          org: "acme-corp",
+          project: "missing-id",
+          orgDisplay: "acme-corp",
+          projectDisplay: "missing-id",
+        },
+      ],
+    });
+
+    try {
+      const { context } = createMockContext();
+      const func = await loadCommand(createCommand);
+      await func.call(context, { json: false }, "My Dashboard");
+
+      expect(getProjectSpy).toHaveBeenCalledWith("acme-corp", "missing-id");
+      expect(createDashboardSpy).toHaveBeenCalledWith("acme-corp", {
+        title: "My Dashboard",
+        widgets: [],
+        projects: [42],
+      });
+    } finally {
+      getProjectSpy.mockRestore();
+    }
+  });
 });
