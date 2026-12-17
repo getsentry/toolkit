@@ -75,7 +75,7 @@ export default defineTool({
     let created: Detector;
     try {
       created = await withAlertWritePermissionHint("Metric Monitor", () =>
-        api.createMetricMonitor({
+        api.createDetector({
           organizationSlug: params.organizationSlug,
           projectSlug: params.projectSlug,
           body,
