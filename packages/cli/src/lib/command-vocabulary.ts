@@ -130,7 +130,7 @@ export const COMMAND_NAME_EXCEPTIONS: Readonly<Record<string, string>> = {
   "auth token": "Prints the stored token, as `gh auth token` does",
   "auth whoami": "Reads as the action it runs",
   "cli completion": "Prints the completion script, as `gh completion` does",
-  "cli feedback": "Reads as the action it runs: `sentry cli feedback <text>`",
+  "cli feedback": "Reads as the action it runs, with the feedback as its words",
   "debug-files proguard uuid": "Keeps the sentry-cli v3 name",
   "dsn loader": "Changes the Loader Script settings of a key",
   "dsn rate-limit": "Sets or removes the rate limit of a key",
