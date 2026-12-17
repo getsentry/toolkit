@@ -1,10 +1,17 @@
 import { createChallenge, verifySolution } from "altcha-lib";
 import { deriveKey } from "altcha-lib/algorithms/scrypt";
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import {
   MAX_CHALLENGE_COST,
   solveSignupChallenge,
 } from "../../../src/lib/signup/proof-of-work.js";
+
+const { distribution } = vi.hoisted(() => ({ distribution: vi.fn() }));
+
+vi.mock("@sentry/node", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@sentry/node")>();
+  return { ...original, metrics: { ...original.metrics, distribution } };
+});
 
 const SECRET = "test-secret";
 
@@ -22,6 +29,10 @@ function makeChallenge(overrides: { cost?: number; memoryCost?: number } = {}) {
 }
 
 describe("solveSignupChallenge", () => {
+  afterEach(() => {
+    distribution.mockReset();
+  });
+
   test("returns a solution the server accepts", async () => {
     const challenge = await makeChallenge();
     const attempts: number[] = [];
@@ -39,6 +50,11 @@ describe("solveSignupChallenge", () => {
       hmacSignatureSecret: SECRET,
     });
     expect(result.verified).toBe(true);
+    expect(distribution).toHaveBeenCalledWith(
+      "signup.proof_of_work.duration_ms",
+      expect.any(Number),
+      { attributes: { result: "solved" } },
+    );
   });
 
   test("refuses a challenge above the cost limit without solving it", async () => {
@@ -73,5 +89,10 @@ describe("solveSignupChallenge", () => {
     await expect(
       solveSignupChallenge(challenge, { timeoutMs: 50 }),
     ).rejects.toThrow("took too long");
+    expect(distribution).toHaveBeenCalledWith(
+      "signup.proof_of_work.duration_ms",
+      expect.any(Number),
+      { attributes: { result: "timeout" } },
+    );
   });
 });

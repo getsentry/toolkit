@@ -8,10 +8,12 @@
  * @module
  */
 
+import { metrics } from "@sentry/node";
 import type { Challenge, ChallengeParameters } from "altcha-lib";
 import { solveChallenge } from "altcha-lib";
 import { deriveKey } from "altcha-lib/algorithms/scrypt";
 import { CliError, TimeoutError } from "../errors.js";
+import { withTracingSpan } from "../telemetry.js";
 
 /**
  * The most work the CLI agrees to do. Sentry's challenges are well below these
@@ -64,7 +66,8 @@ export function assertSolvableChallenge(parameters: ChallengeParameters): void {
  * Solve a signup challenge.
  *
  * `onAttempt` runs after each key derivation with the number tried so far, for
- * progress output.
+ * progress output. Records how long solving took, so the server's difficulty
+ * can be tuned against real machines.
  */
 export async function solveSignupChallenge(
   challenge: Challenge,
@@ -72,24 +75,40 @@ export async function solveSignupChallenge(
 ): Promise<ProofOfWork> {
   assertSolvableChallenge(challenge.parameters);
 
-  let attempts = 0;
-  const solution = await solveChallenge({
-    challenge,
-    deriveKey: async (parameters, salt, password) => {
-      const result = await deriveKey(parameters, salt, password);
-      attempts += 1;
-      options.onAttempt?.(attempts);
-      return result;
+  return await withTracingSpan(
+    "solve signup challenge",
+    "signup.proof_of_work",
+    async (span) => {
+      const startedAt = performance.now();
+      let attempts = 0;
+      const solution = await solveChallenge({
+        challenge,
+        deriveKey: async (parameters, salt, password) => {
+          const result = await deriveKey(parameters, salt, password);
+          attempts += 1;
+          options.onAttempt?.(attempts);
+          return result;
+        },
+        timeout: options.timeoutMs ?? SOLVE_TIMEOUT_MS,
+      });
+      const result = solution === null ? "timeout" : "solved";
+      span.setAttribute("signup.proof_of_work.attempts", attempts);
+      span.setAttribute("signup.proof_of_work.result", result);
+      metrics.distribution(
+        "signup.proof_of_work.duration_ms",
+        performance.now() - startedAt,
+        { attributes: { result } },
+      );
+      if (solution === null) {
+        throw new TimeoutError(
+          "Solving the signup challenge took too long. Try again.",
+        );
+      }
+      return {
+        challenge: JSON.stringify(challenge),
+        derivedKey: solution.derivedKey,
+      };
     },
-    timeout: options.timeoutMs ?? SOLVE_TIMEOUT_MS,
-  });
-  if (solution === null) {
-    throw new TimeoutError(
-      "Solving the signup challenge took too long. Try again.",
-    );
-  }
-  return {
-    challenge: JSON.stringify(challenge),
-    derivedKey: solution.derivedKey,
-  };
+    { "signup.proof_of_work.cost": challenge.parameters.cost },
+  );
 }
