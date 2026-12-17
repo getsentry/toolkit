@@ -35,13 +35,14 @@ afterEach(() => {
 
 /** Stub fetch with one response per call and return the recorded requests. */
 function stubFetch(...responses: Response[]) {
-  const fetchMock = vi.fn();
+  const fetchMock =
+    vi.fn<(url: string, init: RequestInit) => Promise<Response>>();
   for (const response of responses) {
     fetchMock.mockResolvedValueOnce(response);
   }
   vi.stubGlobal("fetch", fetchMock);
   return () =>
-    fetchMock.mock.calls.map(([url, init]: [string, RequestInit]) => ({
+    fetchMock.mock.calls.map(([url, init]) => ({
       url,
       body: typeof init.body === "string" ? init.body : "",
     }));
