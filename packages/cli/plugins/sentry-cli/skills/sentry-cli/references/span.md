@@ -1,7 +1,7 @@
 ---
 name: sentry-cli-span
 version: 4.9.0-dev.0
-description: List and view spans in projects or traces
+description: List, view, and query spans in projects or traces
 requires:
   bins: ["sentry"]
   auth: true
@@ -9,7 +9,7 @@ requires:
 
 # Span Commands
 
-List and view spans in projects or traces
+List, view, and query spans in projects or traces
 
 ### `sentry span list <org/project/trace-id...>`
 
@@ -105,6 +105,64 @@ sentry span view abc123def456abc123def456abc12345 a1b2c3d4e5f67890 b2c3d4e5f6789
 
 # Specify the organization and project explicitly
 sentry span view my-org/backend/abc123def456abc123def456abc12345 a1b2c3d4e5f67890
+```
+
+### `sentry span explore [<target>]`
+
+Query aggregate span data
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `[<target>]` | &lt;org&gt;/ (all projects), &lt;org&gt;/&lt;project&gt;, or &lt;project&gt; (search) |
+
+**Flags:**
+- `-F, --field <value>... - API field or aggregate (repeatable). E.g., title, "count()", "p50(span.duration)"`
+- `-q, --query <value> - Search query (Sentry search syntax)`
+- `-s, --sort <value> - Sort field (prefix with - for desc, e.g., "-count()")`
+- `-e, --environment <value>... - Environment filter (repeatable, comma-separated)`
+- `-n, --limit <value> - Number of table rows (1-1000, default: 25), or of groups in a grouped time series (1-10, default: 9)`
+- `-b, --time-series <value> - Query time series (default: auto; optional bucket duration, e.g., 15m)`
+- `-t, --period <value> - Time range: "7d", "2024-01-01..2024-02-01", ">=2024-01-01" - (default: "24h")`
+- `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
+- `-c, --cursor <value> - Navigate pages: "next", "prev", "first" (or raw cursor string)`
+
+**Examples:**
+
+```bash
+# Span operation latency
+sentry span explore my-org/cli -F span.op -F "p50(span.duration)" -F "p95(span.duration)" --period 1h
+
+# Top spans by count
+sentry span explore my-org/cli -F span.op -F "count()" --sort "-count()"
+
+# Combine span filters while keeping the project scope
+sentry span explore my-org/cli -F "count()" -q "span.op:http.client OR span.status:internal_error"
+
+# Transactions by count
+sentry span explore my-org/cli -F transaction -F "count()" -q is_transaction:true
+
+# Most used agent tools, with their failure rates
+sentry span explore my-org/my-agent -F gen_ai.tool.name -F "count()" -F "failure_rate()" -q "gen_ai.operation.type:tool" --sort "-count()" --period 7d
+
+# Agent tools ranked by failed calls, not failure rate
+sentry span explore my-org/my-agent -F gen_ai.tool.name -F "count()" -F "failure_rate()" -F "equation|failure_rate() * count()" -q "gen_ai.operation.type:tool" --sort "-equation|failure_rate() * count()" --period 7d
+
+# Agent model calls, tokens, and cost in USD by model
+sentry span explore my-org/my-agent -F gen_ai.request.model -F "count()" -F "sum(gen_ai.usage.total_tokens)" -F "sum(gen_ai.cost.total_tokens)" -q "gen_ai.operation.type:ai_client" --sort "-sum(gen_ai.cost.total_tokens)" --period 7d
+
+# Agent runs, conversations, p95 latency, and failure rate by agent
+sentry span explore my-org/my-agent -F gen_ai.agent.name -F "count()" -F "count_unique(gen_ai.conversation.id)" -F "p95(span.duration)" -F "failure_rate()" -q "gen_ai.operation.type:agent" --sort "-count()" --period 7d
+
+# Daily calls to one agent tool
+sentry span explore my-org/my-agent -F "count()" -q "gen_ai.operation.type:tool gen_ai.tool.name:search_issues" --time-series 1d --period 7d
+
+# p95 latency over time for the 3 slowest span operations
+sentry span explore my-org/cli -F span.op -F "p95(span.duration)" --sort "-p95(span.duration)" -n 3 --time-series
+
+# Latency over time with automatic bucket duration, as JSON
+sentry span explore my-org/cli -F "p95(span.duration)" --time-series --period 24h --json
 ```
 
 All commands also support `--json`, `--fields`, `--help`, `--log-level`, and `--verbose` flags.

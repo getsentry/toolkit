@@ -1,4 +1,30 @@
+---
+title: Explore Queries
+description: Query aggregate errors, spans, logs, metrics, and replays as tables and time series
+---
 
+Each dataset of Sentry's Explore page has its own command:
+
+| Command | Queries |
+|---------|---------|
+| [`sentry event explore`](/commands/event/) | Error events |
+| [`sentry span explore`](/commands/span/) | Spans and transactions, for performance analysis |
+| [`sentry log explore`](/commands/log/) | Structured log entries |
+| [`sentry metric explore`](/commands/metric/) | Custom and built-in metrics |
+| [`sentry replay explore`](/commands/replay/) | Session replay recordings, by field |
+
+They share their flags: `--field` (`-F`) picks columns and aggregates,
+`--query` (`-q`) filters, `--sort` (`-s`) and `--limit` (`-n`) rank and cut the
+rows, and `--period` (`-t`) sets the time range. Results default to a table.
+
+```bash
+sentry span explore my-org/cli -F span.op -F "p95(span.duration)" --sort "-p95(span.duration)"
+```
+
+To query transactions, use `sentry span explore` with `-q is_transaction:true`.
+
+`sentry explore --dataset <dataset>` still works: it runs the matching command and
+prints a warning that names it.
 
 ## Time series
 
@@ -14,19 +40,25 @@ When omitting the value, place an explicit target before the flag.
 Use `--period` (`-t`) to set the overall time range. Each invocation returns a
 snapshot and exits; it does not follow live data.
 
-Temporal queries support errors, spans, logs, and metrics. Metrics require
+Temporal queries work with every command but `sentry replay explore`. Metrics require
 `--metric` or an explicit aggregate in the raw tracemetrics format described
-below. Grouping columns, replays, `--sort`, `--limit`, and `--cursor` are not
-supported in temporal mode. Use a tabular query to break down a series by a field
-or inspect individual events.
+below. `--cursor` is table-only.
+
+A non-aggregate `--field` splits each aggregate into one series per top group,
+such as `-F release -F "count()"`. The CLI asks for the top 9 groups, as the
+Explore page does; `--limit` (`-n`) picks 1 to 10. `--sort` ranks the groups,
+and without it they rank by the first aggregate, descending. Each aggregate also
+gets an "Other" series for the events outside the top groups. `--sort` and
+`--limit` need a grouping field in temporal mode.
 
 JSON output includes `timeSeries`, `meta`, and `dataset`. Each series retains its
-bucket timestamps, values, and available sampling or completeness metadata.
+bucket timestamps, values, and available sampling or completeness metadata. A
+grouped series names its group in `groupBy`, with `meta.order` and `meta.isOther`.
 Null values remain null, and incomplete buckets remain marked as incomplete;
 recent buckets may still be waiting for ingestion or for the interval to end.
 Temporal output has no pagination cursor.
 
-In terminals with Kitty or Sixel graphics support, each numeric aggregate gets
+In terminals with Kitty or Sixel graphics support, each numeric series gets
 its own chart with a value axis, UTC time labels, and a colored aggregate legend,
 using the same presentation as dashboard charts. Null and incomplete buckets leave
 gaps; a table below the chart retains their timestamps, original values, and
@@ -44,23 +76,15 @@ Graphics do not change `--json` or `--fields`.
 
 ## Metrics
 
-Use `--metric` (`-m`) to query metrics by name. The CLI auto-resolves the metric's type and unit.
-You can also use the raw tracemetrics format: `aggregation(value,metric_name,metric_type,unit)`.
-
-## Datasets
-
-| Dataset | Description |
-|---------|-------------|
-| `errors` | Error events (default) |
-| `spans` | Span/transaction data for performance analysis |
-| `metrics` | Custom and built-in metrics |
-| `logs` | Structured log entries |
-| `replays` | Session replay recordings |
+`sentry metric explore` takes `--metric` (`-m`) to query a metric by name. The CLI
+auto-resolves the metric's type and unit, and `--agg` picks the aggregation (`sum`
+by default). You can also use the raw tracemetrics format in `--field`:
+`aggregation(value,metric_name,metric_type,unit)`.
 
 ## Rejected expressions
 
-Aggregate support depends on the selected dataset. When Sentry rejects a known
-expression supplied through `--field` or `--sort`, Explore preserves the backend
+Aggregate support depends on the dataset. When Sentry rejects a known
+expression supplied through `--field` or `--sort`, the CLI preserves the backend
 detail and explains how to correct that expression. It does not rewrite or rerun
 the query.
 

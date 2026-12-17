@@ -132,7 +132,7 @@ export function buildUsageTip(
   const { key } = example;
   if (dataset === "tracemetrics") {
     const target = project ? `${org}/${project}` : `${org}/`;
-    return `Tip: Group metrics with: ${sentry`explore ${target} --dataset metrics -m <metric> -F ${shellQuote(key)}`}`;
+    return `Tip: Group metrics with: ${sentry`metric explore ${target} -m <metric> -F ${shellQuote(key)}`}`;
   }
   const target = project ? `${org}/${project}` : `${org}/<project>`;
   const command = dataset === "logs" ? "log list" : "span list";
@@ -258,7 +258,7 @@ export const listCommand = buildListCommand("attribute", {
       },
       {
         description: "Group a metric by a discovered attribute",
-        run: "explore my-org/ --dataset metrics -m llm.token_usage -F gen_ai.request.model",
+        run: "metric explore my-org/ -m llm.token_usage -F gen_ai.request.model",
       },
       {
         description: "Select fields as JSON",

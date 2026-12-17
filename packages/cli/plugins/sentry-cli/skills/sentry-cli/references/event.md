@@ -1,7 +1,7 @@
 ---
 name: sentry-cli-event
 version: 4.9.0-dev.0
-description: View, list, and send Sentry events
+description: View, list, query, and send Sentry events
 requires:
   bins: ["sentry"]
   auth: true
@@ -9,7 +9,7 @@ requires:
 
 # Event Commands
 
-View, list, and send Sentry events
+View, list, query, and send Sentry events
 
 ### `sentry event view <org/project/event-id...>`
 
@@ -384,6 +384,58 @@ sentry event attachment download abc123def456abc123def456abc12345 123456 --outpu
 
 # Write the attachment to stdout
 sentry event attachment download abc123def456abc123def456abc12345 123456 --output - > screenshot.png
+```
+
+### `sentry event explore [<target>]`
+
+Query aggregate error data
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `[<target>]` | &lt;org&gt;/ (all projects), &lt;org&gt;/&lt;project&gt;, or &lt;project&gt; (search) |
+
+**Flags:**
+- `-F, --field <value>... - API field or aggregate (repeatable). E.g., title, "count()", "p50(span.duration)"`
+- `-q, --query <value> - Search query (Sentry search syntax)`
+- `-s, --sort <value> - Sort field (prefix with - for desc, e.g., "-count()")`
+- `-e, --environment <value>... - Environment filter (repeatable, comma-separated)`
+- `-n, --limit <value> - Number of table rows (1-1000, default: 25), or of groups in a grouped time series (1-10, default: 9)`
+- `-b, --time-series <value> - Query time series (default: auto; optional bucket duration, e.g., 15m)`
+- `-t, --period <value> - Time range: "7d", "2024-01-01..2024-02-01", ">=2024-01-01" - (default: "24h")`
+- `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
+- `-c, --cursor <value> - Navigate pages: "next", "prev", "first" (or raw cursor string)`
+
+**Examples:**
+
+```bash
+# Top errors in the last 24 hours, scoped to a project
+sentry event explore my-org/cli
+
+# All projects in an organization
+sentry event explore my-org/
+
+# Bare project slug (searches across organizations)
+sentry event explore cli
+
+# Auto-detect the project from DSN/config
+sentry event explore
+
+# Errors with user impact for a specific UTC window
+sentry event explore my-org/cli -F title -F "count()" -F "count_unique(user)" --period "2024-01-15T00:00:00Z..2024-01-16T00:00:00Z"
+
+# Filter by error type (combined with the project filter)
+sentry event explore my-org/cli -F title -F "count()" -q "error.type:TypeError" --period 1h
+
+# Hourly errors for the 9 releases with the most errors
+sentry event explore my-org/cli -F release -F "count()" --time-series 1h --period 24h
+
+# Error counts in 15-minute buckets over the last hour
+sentry event explore my-org/cli --time-series 15m --period 1h
+
+# Pipe JSON to jq
+sentry event explore my-org/cli -F title -F "count()" --json | jq '.data[:5]'
 ```
 
 All commands also support `--json`, `--fields`, `--help`, `--log-level`, and `--verbose` flags.

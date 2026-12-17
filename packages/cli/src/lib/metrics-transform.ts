@@ -51,7 +51,7 @@ export function resolveMetricField(
     throw new ResolutionError(
       `Aggregation '${agg}'`,
       `not recognized. Valid aggregations: ${[...VALID_AGGS].join(", ")}`,
-      sentry`explore my-org/ -m ${metricName} --agg sum --dataset metrics`,
+      sentry`metric explore my-org/ -m ${metricName} --agg sum`,
     );
   }
 
@@ -67,7 +67,7 @@ export function resolveMetricField(
     throw new ResolutionError(
       `Metric '${metricName}'`,
       "not found in this project",
-      sentry`explore my-org/ -m ${metricName} --dataset metrics --period 7d`,
+      sentry`metric explore my-org/ -m ${metricName} --period 7d`,
       suggestions.length > 0
         ? [`Similar metrics: ${suggestions.join(", ")}`]
         : ["Use a wider --period to search for older metrics"],

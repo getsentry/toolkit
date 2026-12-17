@@ -2,7 +2,7 @@
  * Replay Search
  *
  * Field resolution, normalization, and replay ID extraction utilities
- * shared by replay commands and explore --dataset replays.
+ * shared by the replay commands, including `replay explore`.
  */
 
 import {
@@ -25,7 +25,7 @@ type SchemaNode = {
   readonly entries?: Readonly<Record<string, SchemaNode>>;
 };
 
-/** Default field set for replay rows shown in `sentry explore --dataset replays`. */
+/** Default field set for replay rows shown in `sentry replay explore`. */
 export const DEFAULT_REPLAY_EXPLORE_FIELDS = [
   "id",
   "started_at",

@@ -70,7 +70,7 @@ describe("completions", () => {
     test("fish descriptions keep their parentheses", () => {
       const script = getCompletionScript("fish");
       expect(script).toContain(
-        '-a "explore" -d "Query aggregate event data (Explore)"',
+        '-a "archive" -d "Archive (ignore) one or more issues"',
       );
     });
   });
