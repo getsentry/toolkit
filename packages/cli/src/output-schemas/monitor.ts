@@ -6,10 +6,13 @@ import {
   array,
   boolean,
   description,
+  type InferOutput,
   looseObject,
   nullable,
   number,
+  object,
   optional,
+  picklist,
   pipe,
   string,
   union,
@@ -118,3 +121,22 @@ export const SentryMonitorSchema = pipe(
 
 /** JSON output of `monitor list`: a cron monitor and the org it came from. */
 export const MonitorListItemSchema = orgListItemSchema(SentryMonitorSchema);
+
+/** `monitor run --json`: how the wrapped command ended, written after it exits. */
+export const MonitorRunOutputSchema = object({
+  monitorSlug: pipe(string(), description("Monitor slug")),
+  checkInId: pipe(string(), description("ID of the run's check-ins")),
+  environment: pipe(string(), description("Environment of the check-ins")),
+  status: pipe(
+    picklist(["ok", "error"]),
+    description("Status of the closing check-in: ok when the command exited 0"),
+  ),
+  exitCode: pipe(
+    number(),
+    description("Exit code of the command (128+N when killed by signal N)"),
+  ),
+  duration: pipe(number(), description("Run time in seconds")),
+});
+
+/** Data `monitor run --json` writes. */
+export type MonitorRunOutput = InferOutput<typeof MonitorRunOutputSchema>;
