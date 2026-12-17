@@ -100,7 +100,7 @@ describe("find_alert_rules", () => {
     );
 
     const issueParams = new URL(issueRequestUrl ?? "").searchParams;
-    expect(issueParams.get("projectSlug")).toBe("cloudflare-mcp");
+    expect(issueParams.get("project")).toBe("cloudflare-mcp");
     expect(issueParams.get("query")).toBe('name:"*backend*"');
     expect(metricRequestUrls).toHaveLength(1);
     const [metricRequestUrl] = metricRequestUrls;
@@ -237,7 +237,7 @@ describe("find_alert_rules", () => {
     );
 
     expect(requests).toHaveLength(1);
-    expect(requests[0]?.searchParams.get("projectSlug")).toBeNull();
+    expect(requests[0]?.searchParams.get("project")).toBeNull();
     expect(requests[0]?.searchParams.get("cursor")).toBe("workflow-page-1");
     expect(getStructuredContent(result)).toMatchObject({
       issueRules: [{ id: "123" }],
@@ -346,7 +346,7 @@ describe("find_alert_rules", () => {
       { ...context, constraints: { projectSlug: "cloudflare-mcp" } },
     );
 
-    expect(requestUrl?.searchParams.get("projectSlug")).toBe("cloudflare-mcp");
+    expect(requestUrl?.searchParams.get("project")).toBe("cloudflare-mcp");
   });
 
   it.each([null, "error"])(

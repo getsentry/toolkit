@@ -991,25 +991,13 @@ export default defineTool({
       regionUrl: params.regionUrl ?? undefined,
     });
 
-    // Validate that we have the minimum required parameters
-    if (!params.issueUrl && !params.issueId) {
-      throw new UserInputError(
-        "Either `issueId` or `issueUrl` must be provided",
-      );
-    }
-
-    if (!params.issueUrl && !params.organizationSlug) {
-      throw new UserInputError(
-        "`organizationSlug` is required when providing `issueId`",
-      );
-    }
-
     // Validate that at least one update parameter is provided
     if (
       params.status === undefined &&
       params.assignedTo === undefined &&
       params.priority === undefined
     ) {
+      // oxlint-disable-next-line toolkit/no-handler-input-checks -- without status, assignedTo or priority the tool never calls Sentry
       throw new UserInputError(
         "At least one of `status`, `assignedTo`, or `priority` must be provided to update the issue",
       );

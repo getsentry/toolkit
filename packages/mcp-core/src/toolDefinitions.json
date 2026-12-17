@@ -11616,8 +11616,9 @@
           "type": ["string", "number"]
         },
         "transactionName": {
-          "description": "Exact, case-sensitive transaction name, such as /api/users or POST /graphql. Required; find names with search_traces.",
-          "type": "string"
+          "type": "string",
+          "minLength": 1,
+          "description": "Exact, case-sensitive transaction name, such as /api/users or POST /graphql. Find names with search_traces."
         },
         "period": {
           "default": "7d",
@@ -11646,7 +11647,8 @@
           "description": "Bypass cached reads.",
           "type": "boolean"
         }
-      }
+      },
+      "required": ["transactionName"]
     },
     "outputSchema": {
       "type": "object",

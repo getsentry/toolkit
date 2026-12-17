@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { describe, it, expect, vi } from "vitest";
 import { UserInputError } from "../../errors";
 import getDoc, { resolveDocUrl } from "./get-doc.js";
@@ -390,25 +391,12 @@ describe("get_doc", () => {
     ).rejects.toThrow("Failed to fetch documentation: Internal Server Error");
   });
 
-  it("validates domain whitelist", async () => {
-    // Test with absolute URL that would resolve to a different domain
-    await expect(
-      getDoc.handler(
-        {
-          path: "https://malicious.com/test.md",
-        },
-        {
-          constraints: {
-            organizationSlug: null,
-          },
-          accessToken: "access-token",
-          userId: "1",
-        },
-      ),
-    ).rejects.toThrow(
-      new UserInputError(
-        "Invalid documentation path. Use a docs path or an https URL on: docs.sentry.io, develop.sentry.io, cli.sentry.dev, mcp.sentry.dev",
-      ),
+  it("validates domain whitelist", () => {
+    const result = z
+      .object(getDoc.inputSchema)
+      .safeParse({ path: "https://malicious.com/test.md" });
+    expect(result.error?.issues[0]?.message).toBe(
+      "Invalid documentation path. Use a docs path or an https URL on: docs.sentry.io, develop.sentry.io, cli.sentry.dev, mcp.sentry.dev",
     );
   });
 
