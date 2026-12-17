@@ -1,0 +1,868 @@
+{
+  "repos": [
+    {
+      "repo": "calcom/cal.com",
+      "sha": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "apps": [
+        {
+          "path": "apps/web",
+          "platforms": ["javascript-nextjs"]
+        },
+        {
+          "path": "apps/api/v2",
+          "platforms": ["node-nestjs"]
+        },
+        {
+          "path": "packages/ui",
+          "platforms": []
+        },
+        {
+          "path": "packages/features",
+          "platforms": []
+        },
+        {
+          "path": "packages/app-store",
+          "platforms": []
+        }
+      ]
+    },
+    {
+      "repo": "formbricks/formbricks",
+      "sha": "0c8ecd84c6e93e0fd7021f9a33bb4a277cbdb62e",
+      "apps": [
+        {
+          "path": "apps/web",
+          "platforms": ["javascript-nextjs"]
+        },
+        {
+          "path": "packages/survey-ui",
+          "platforms": []
+        }
+      ]
+    },
+    {
+      "repo": "langfuse/langfuse",
+      "sha": "10899e67f6aff4ae32d1a1b3bf9272452e01eac6",
+      "apps": [
+        {
+          "path": "web",
+          "platforms": ["javascript-nextjs"]
+        },
+        {
+          "path": "worker",
+          "platforms": ["node-express"]
+        },
+        {
+          "path": "packages/shared",
+          "platforms": []
+        }
+      ]
+    },
+    {
+      "repo": "dubinc/dub",
+      "sha": "d491d094ff6d0285916338ce9df27a21690df4e8",
+      "apps": [
+        {
+          "path": "apps/web",
+          "platforms": ["javascript-nextjs"]
+        },
+        {
+          "path": "packages/ui",
+          "platforms": []
+        },
+        {
+          "path": "packages/utils",
+          "platforms": []
+        }
+      ]
+    },
+    {
+      "repo": "documenso/documenso",
+      "sha": "995552ad0c9a1864037315faaa77c1f60dcdbdc7",
+      "apps": [
+        {
+          "path": "apps/remix",
+          "platforms": ["javascript-react-router"]
+        },
+        {
+          "path": "packages/lib",
+          "platforms": []
+        },
+        {
+          "path": "packages/ui",
+          "platforms": []
+        }
+      ]
+    },
+    {
+      "repo": "excalidraw/excalidraw",
+      "sha": "0d0121807d4ba7ec50b87f70f2cfcb9dc8817a91",
+      "apps": [
+        {
+          "path": "excalidraw-app",
+          "platforms": ["javascript-react"]
+        },
+        {
+          "path": "packages/excalidraw",
+          "platforms": []
+        }
+      ]
+    },
+    {
+      "repo": "twentyhq/twenty",
+      "sha": "aff048d5f27b8147e4aa27228120633fd4d51b90",
+      "apps": [
+        {
+          "path": "packages/twenty-front",
+          "platforms": ["javascript-react"]
+        },
+        {
+          "path": "packages/twenty-server",
+          "platforms": ["node-nestjs"]
+        },
+        {
+          "path": "packages/twenty-ui",
+          "platforms": []
+        }
+      ]
+    },
+    {
+      "repo": "getsentry/sentry",
+      "sha": "834f970a1ffd133ad0ec3f37b0a00ef7712ca3b1",
+      "apps": [
+        {
+          "path": "",
+          "platforms": ["python-django", "javascript-react"]
+        }
+      ]
+    },
+    {
+      "repo": "PostHog/posthog",
+      "sha": "91bf421c3992a75773e7b2a5194978f76b57fa22",
+      "apps": [
+        {
+          "path": "",
+          "platforms": ["python-django"]
+        },
+        {
+          "path": "frontend",
+          "platforms": ["javascript-react"]
+        },
+        {
+          "path": "products/actions",
+          "platforms": []
+        }
+      ]
+    },
+    {
+      "repo": "saleor/saleor",
+      "sha": "b53cd6818e1bfa31037f27285a248bd89aa1dd06",
+      "apps": [
+        {
+          "path": "",
+          "platforms": ["python-django"]
+        }
+      ]
+    },
+    {
+      "repo": "zulip/zulip",
+      "sha": "2f4bc597cccfbdd0cd1d05aae38767e1063a512d",
+      "apps": [
+        {
+          "path": "",
+          "platforms": ["python-django"]
+        }
+      ]
+    },
+    {
+      "repo": "netbox-community/netbox",
+      "sha": "9f974d42e3adeb946749cb50c9a0d7de282fbea8",
+      "apps": [
+        {
+          "path": "",
+          "platforms": ["python-django"]
+        }
+      ]
+    },
+    {
+      "repo": "paperless-ngx/paperless-ngx",
+      "sha": "695bb149d4cb60dd3095d52b2f19eec17f2cb954",
+      "apps": [
+        {
+          "path": "",
+          "platforms": ["python-django"]
+        },
+        {
+          "path": "src-ui",
+          "platforms": ["javascript-angular"]
+        }
+      ]
+    },
+    {
+      "repo": "fastapi/full-stack-fastapi-template",
+      "sha": "a79cf1cd4c4b3884b24a9361844726736ae423fb",
+      "apps": [
+        {
+          "path": "backend",
+          "platforms": ["python-fastapi"]
+        },
+        {
+          "path": "frontend",
+          "platforms": ["javascript-react"]
+        }
+      ]
+    },
+    {
+      "repo": "polarsource/polar",
+      "sha": "34d32e091832ca11cf1613f52970a41d6dfcc4cf",
+      "apps": [
+        {
+          "path": "server",
+          "platforms": ["python-fastapi"]
+        },
+        {
+          "path": "clients/apps/web",
+          "platforms": ["javascript-nextjs"]
+        },
+        {
+          "path": "clients/apps/app",
+          "platforms": ["expo"]
+        },
+        {
+          "path": "clients/packages/ui",
+          "platforms": []
+        }
+      ]
+    },
+    {
+      "repo": "open-webui/open-webui",
+      "sha": "f8e9e6cef585b4bb83029d717ac4bef47ddb2a28",
+      "apps": [
+        {
+          "path": "",
+          "platforms": ["javascript-sveltekit", "python-fastapi"]
+        }
+      ]
+    },
+    {
+      "repo": "Netflix/dispatch",
+      "sha": "dd2837e82a0bf5565b1b4b4b91ea30b7262d4061",
+      "apps": [
+        {
+          "path": "",
+          "platforms": ["python-fastapi"]
+        }
+      ]
+    },
+    {
+      "repo": "CTFd/CTFd",
+      "sha": "0cead44aa696f0e72eea19072ad269e60781dafc",
+      "apps": [
+        {
+          "path": "",
+          "platforms": ["python-flask"]
+        }
+      ]
+    },
+    {
+      "repo": "apache/superset",
+      "sha": "f9b69249057ad080de07758d009fda9e2c7edf89",
+      "apps": [
+        {
+          "path": "",
+          "platforms": ["python-flask"]
+        },
+        {
+          "path": "superset-frontend",
+          "platforms": ["javascript-react"]
+        },
+        {
+          "path": "superset-frontend/packages/superset-ui-core",
+          "platforms": []
+        }
+      ]
+    },
+    {
+      "repo": "getredash/redash",
+      "sha": "4b6a2fad4c304960cc3a3c97d38184a86f6335fc",
+      "apps": [
+        {
+          "path": "",
+          "platforms": ["python-flask", "javascript-react"]
+        },
+        {
+          "path": "viz-lib",
+          "platforms": []
+        }
+      ]
+    },
+    {
+      "repo": "discourse/discourse",
+      "sha": "7210195d0ceef142f6ab9fbd4db0b0bf6d3a0737",
+      "apps": [
+        {
+          "path": "",
+          "platforms": ["ruby-rails"]
+        }
+      ]
+    },
+    {
+      "repo": "mastodon/mastodon",
+      "sha": "80261bcaf4938051107342a941666f4016374013",
+      "apps": [
+        {
+          "path": "",
+          "platforms": ["ruby-rails", "javascript-react"]
+        },
+        {
+          "path": "streaming",
+          "platforms": ["node-express"]
+        }
+      ]
+    },
+    {
+      "repo": "forem/forem",
+      "sha": "4259a1248e31d6be2b171f79350e5094d9cf8bc3",
+      "apps": [
+        {
+          "path": "",
+          "platforms": ["ruby-rails"]
+        }
+      ]
+    },
+    {
+      "repo": "chatwoot/chatwoot",
+      "sha": "72d6ab4a8e425e985977260b99b19754fe733069",
+      "apps": [
+        {
+          "path": "",
+          "platforms": ["ruby-rails", "javascript-vue"]
+        }
+      ]
+    },
+    {
+      "repo": "maybe-finance/maybe",
+      "sha": "77b5469832758d1cbee1a940f3012a1ae1c74cd3",
+      "apps": [
+        {
+          "path": "",
+          "platforms": ["ruby-rails"]
+        }
+      ]
+    },
+    {
+      "repo": "laravel/laravel",
+      "sha": "238e7861b16b8ee97a20488fc239e4c614e2793e",
+      "apps": [
+        {
+          "path": "",
+          "platforms": ["php-laravel"]
+        }
+      ]
+    },
+    {
+      "repo": "koel/koel",
+      "sha": "b230470855604277d0e5262a66fe609c87078f1d",
+      "apps": [
+        {
+          "path": "",
+          "platforms": ["php-laravel", "javascript-vue"]
+        }
+      ]
+    },
+    {
+      "repo": "monicahq/monica",
+      "sha": "4ac6feb0736663b9ca781658f055b97670e6356b",
+      "apps": [
+        {
+          "path": "",
+          "platforms": ["php-laravel"]
+        }
+      ]
+    },
+    {
+      "repo": "firefly-iii/firefly-iii",
+      "sha": "cd430f8ae07307cae3160da032c806d2ea2fdb34",
+      "apps": [
+        {
+          "path": "",
+          "platforms": ["php-laravel"]
+        }
+      ]
+    },
+    {
+      "repo": "BookStackApp/BookStack",
+      "sha": "173fd868bc41f676d291984c444b8acca4537c36",
+      "apps": [
+        {
+          "path": "",
+          "platforms": ["php-laravel"]
+        }
+      ]
+    },
+    {
+      "repo": "symfony/demo",
+      "sha": "fe7df848585e029f9385d9c36a7bdbfc0d2e9f2f",
+      "apps": [
+        {
+          "path": "",
+          "platforms": ["php-symfony"]
+        }
+      ]
+    },
+    {
+      "repo": "wallabag/wallabag",
+      "sha": "b881210856e95c32b3ca52414f522fc275db17e4",
+      "apps": [
+        {
+          "path": "",
+          "platforms": ["php-symfony"]
+        }
+      ]
+    },
+    {
+      "repo": "kimai/kimai",
+      "sha": "8db457a923c75492d3f165dde7bd46ee8b8dd051",
+      "apps": [
+        {
+          "path": "",
+          "platforms": ["php-symfony"]
+        }
+      ]
+    },
+    {
+      "repo": "spring-projects/spring-petclinic",
+      "sha": "3be767b4d6ebde5e331302c546d31a3e6884737c",
+      "apps": [
+        {
+          "path": "",
+          "platforms": ["java-spring-boot"]
+        }
+      ]
+    },
+    {
+      "repo": "jhipster/jhipster-sample-app",
+      "sha": "cd6f935f6733d51b7051d1f50d418263ebc0dcd2",
+      "apps": [
+        {
+          "path": "",
+          "platforms": ["java-spring-boot", "javascript-angular"]
+        }
+      ]
+    },
+    {
+      "repo": "halo-dev/halo",
+      "sha": "5779d175b81f800b6f633d157833fe0825d1a35a",
+      "apps": [
+        {
+          "path": "application",
+          "platforms": ["java-spring-boot"]
+        },
+        {
+          "path": "ui",
+          "platforms": ["javascript-vue"]
+        },
+        {
+          "path": "api",
+          "platforms": []
+        },
+        {
+          "path": "ui/packages/shared",
+          "platforms": []
+        }
+      ]
+    },
+    {
+      "repo": "photoprism/photoprism",
+      "sha": "720ecdb35c55241efed29caa05f5be4e653a11de",
+      "apps": [
+        {
+          "path": "",
+          "platforms": ["go-gin"]
+        },
+        {
+          "path": "frontend",
+          "platforms": ["javascript-vue"]
+        }
+      ]
+    },
+    {
+      "repo": "go-gitea/gitea",
+      "sha": "16dd9ee2a243503cec801788c0b041fddb0161d2",
+      "apps": [
+        {
+          "path": "",
+          "platforms": ["go", "javascript-vue"]
+        }
+      ]
+    },
+    {
+      "repo": "teamhanko/hanko",
+      "sha": "c0d362f9e56eec50e5650e0f35798299ba1653e8",
+      "apps": [
+        {
+          "path": "backend",
+          "platforms": ["go-echo"]
+        }
+      ]
+    },
+    {
+      "repo": "immich-app/immich",
+      "sha": "b4a369daf9d9e7b7c356e7b0f7f5434e2f1820fa",
+      "apps": [
+        {
+          "path": "server",
+          "platforms": ["node-nestjs"]
+        },
+        {
+          "path": "web",
+          "platforms": ["javascript-sveltekit"]
+        },
+        {
+          "path": "mobile",
+          "platforms": ["flutter"]
+        },
+        {
+          "path": "machine-learning",
+          "platforms": ["python-fastapi"]
+        },
+        {
+          "path": "mobile/packages/ui",
+          "platforms": []
+        }
+      ]
+    },
+    {
+      "repo": "novuhq/novu",
+      "sha": "d23a61bd3a1c89ca183fcf0a65b468541dc48f4d",
+      "apps": [
+        {
+          "path": "apps/api",
+          "platforms": ["node-nestjs"]
+        },
+        {
+          "path": "apps/worker",
+          "platforms": ["node-nestjs"]
+        },
+        {
+          "path": "apps/dashboard",
+          "platforms": ["javascript-react"]
+        },
+        {
+          "path": "packages/react",
+          "platforms": []
+        },
+        {
+          "path": "libs/application-generic",
+          "platforms": []
+        }
+      ]
+    },
+    {
+      "repo": "TryGhost/Ghost",
+      "sha": "317154712f0fa35805a292c5e0aaa9e9fbdd22f7",
+      "apps": [
+        {
+          "path": "ghost",
+          "platforms": ["node-express"]
+        },
+        {
+          "path": "clients/admin",
+          "platforms": ["javascript-react"]
+        },
+        {
+          "path": "clients/shade",
+          "platforms": []
+        }
+      ]
+    },
+    {
+      "repo": "directus/directus",
+      "sha": "da8aba029ac2243d23e90780b115c305216cff41",
+      "apps": [
+        {
+          "path": "api",
+          "platforms": ["node-express"]
+        },
+        {
+          "path": "app",
+          "platforms": ["javascript-vue"]
+        },
+        {
+          "path": "packages/utils",
+          "platforms": []
+        }
+      ]
+    },
+    {
+      "repo": "mattermost/mattermost-mobile",
+      "sha": "e483d90b80e7ddb892767a4a647d530badcb0067",
+      "apps": [
+        {
+          "path": "",
+          "platforms": ["react-native"]
+        }
+      ]
+    },
+    {
+      "repo": "bluesky-social/social-app",
+      "sha": "f6749a86db13a78bd0d238018bae011a4bf8add0",
+      "apps": [
+        {
+          "path": "",
+          "platforms": ["expo"]
+        },
+        {
+          "path": "bskylink",
+          "platforms": ["node-express"]
+        }
+      ]
+    },
+    {
+      "repo": "rainbow-me/rainbow",
+      "sha": "855be06282adc3984e5ccf021d482b05b858d5ea",
+      "apps": [
+        {
+          "path": "",
+          "platforms": ["react-native"]
+        }
+      ]
+    },
+    {
+      "repo": "AppFlowy-IO/AppFlowy",
+      "sha": "8fcee27d9bd93aad4ee0191d5d8d915d6a9a4e93",
+      "apps": [
+        {
+          "path": "frontend/appflowy_flutter",
+          "platforms": ["flutter"]
+        }
+      ]
+    },
+    {
+      "repo": "localsend/localsend",
+      "sha": "c9c3e3fc01fbf96a835838b067a30f51787344bc",
+      "apps": [
+        {
+          "path": "app",
+          "platforms": ["flutter"]
+        },
+        {
+          "path": "packages/localsend_isolates",
+          "platforms": []
+        }
+      ]
+    },
+    {
+      "repo": "nextcloud/android",
+      "sha": "07c5b97d07dacb43d81a9ce294ed98a8cbedd9c2",
+      "apps": [
+        {
+          "path": "app",
+          "platforms": ["android"]
+        }
+      ]
+    },
+    {
+      "repo": "AntennaPod/AntennaPod",
+      "sha": "3ba7f7d7caa931238bb46afd4deff78bab4e1af2",
+      "apps": [
+        {
+          "path": "app",
+          "platforms": ["android"]
+        }
+      ]
+    },
+    {
+      "repo": "signalapp/Signal-Android",
+      "sha": "1597362f0c575b3f5b2c73b552f9e458d70ede6d",
+      "apps": [
+        {
+          "path": "app",
+          "platforms": ["android"]
+        }
+      ]
+    },
+    {
+      "repo": "wordpress-mobile/WordPress-iOS",
+      "sha": "42cd036ceedcc634a32d9bcc63819579bc79f340",
+      "apps": [
+        {
+          "path": "",
+          "platforms": ["apple-ios"]
+        },
+        {
+          "path": "Modules",
+          "platforms": []
+        }
+      ]
+    },
+    {
+      "repo": "home-assistant/iOS",
+      "sha": "28551ae2c63c89863cd56923f63ce5edf4f663f4",
+      "apps": [
+        {
+          "path": "",
+          "platforms": ["apple-ios"]
+        },
+        {
+          "path": "Sources/HAModels",
+          "platforms": []
+        }
+      ]
+    },
+    {
+      "repo": "mastodon/mastodon-ios",
+      "sha": "1d1b5013bcba87240343b5e5400a9fad0f03e42c",
+      "apps": [
+        {
+          "path": "",
+          "platforms": ["apple-ios"]
+        },
+        {
+          "path": "MastodonSDK",
+          "platforms": []
+        }
+      ]
+    },
+    {
+      "repo": "element-hq/element-x-ios",
+      "sha": "22c0758a7c2f12622ca3ffb0202649673d4c0bff",
+      "apps": [
+        {
+          "path": "",
+          "platforms": ["apple-ios"]
+        },
+        {
+          "path": "compound-ios",
+          "platforms": []
+        }
+      ]
+    },
+    {
+      "repo": "bitwarden/server",
+      "sha": "9ae415235022a73e52acc72ad4453c421606ab82",
+      "apps": [
+        {
+          "path": "src/Api",
+          "platforms": ["dotnet-aspnetcore"]
+        },
+        {
+          "path": "src/Identity",
+          "platforms": ["dotnet-aspnetcore"]
+        }
+      ]
+    },
+    {
+      "repo": "jellyfin/jellyfin",
+      "sha": "27d2979675cb06fb4a456ffd319f8ad414297892",
+      "apps": [
+        {
+          "path": "Jellyfin.Server",
+          "platforms": ["dotnet-aspnetcore"]
+        }
+      ]
+    },
+    {
+      "repo": "dotnet/eShop",
+      "sha": "f75cb1d7f56b6a65dbe0eb578a3e8317a542d6bd",
+      "apps": [
+        {
+          "path": "src/WebApp",
+          "platforms": ["dotnet-aspnetcore"]
+        },
+        {
+          "path": "src/Catalog.API",
+          "platforms": ["dotnet-aspnetcore"]
+        },
+        {
+          "path": "src/ClientApp",
+          "platforms": ["dotnet-maui"]
+        }
+      ]
+    },
+    {
+      "repo": "nuxt/nuxt.com",
+      "sha": "1481b13bfd02120475168b9b4e818f79b9f72471",
+      "apps": [
+        {
+          "path": "",
+          "platforms": ["javascript-nuxt"]
+        }
+      ]
+    },
+    {
+      "repo": "elk-zone/elk",
+      "sha": "8b6ffc779891afa4282fd50545e90719a5e575b7",
+      "apps": [
+        {
+          "path": "",
+          "platforms": ["javascript-nuxt"]
+        }
+      ]
+    },
+    {
+      "repo": "withastro/docs",
+      "sha": "83d45e8deef04b641e77e1e1df98211cf85eb12f",
+      "apps": [
+        {
+          "path": "",
+          "platforms": ["javascript-astro"]
+        }
+      ]
+    },
+    {
+      "repo": "remix-run/indie-stack",
+      "sha": "56abb93bf81f635b574d9ca23eed05602699458a",
+      "apps": [
+        {
+          "path": "",
+          "platforms": ["javascript-remix"]
+        }
+      ]
+    },
+    {
+      "repo": "outline/outline",
+      "sha": "9ec8babb8d2df425148f14b6779425e134430f58",
+      "apps": [
+        {
+          "path": "",
+          "platforms": ["javascript-react", "node-koa"]
+        }
+      ]
+    },
+    {
+      "repo": "vercel/commerce",
+      "sha": "f7521d57d29f0eb3d23c1399cf9bb299d61fcd21",
+      "apps": [
+        {
+          "path": "",
+          "platforms": ["javascript-nextjs"]
+        }
+      ]
+    },
+    {
+      "repo": "huggingface/chat-ui",
+      "sha": "cb524e11a5d6f3fb3ab0b7f5e1b051ce43667d48",
+      "apps": [
+        {
+          "path": "",
+          "platforms": ["javascript-sveltekit"]
+        }
+      ]
+    },
+    {
+      "repo": "sveltejs/svelte.dev",
+      "sha": "a3a3e006da3982659e6b02fd6e89ccac17e08615",
+      "apps": [
+        {
+          "path": "apps/svelte.dev",
+          "platforms": ["javascript-sveltekit"]
+        },
+        {
+          "path": "packages/site-kit",
+          "platforms": []
+        }
+      ]
+    }
+  ]
+}

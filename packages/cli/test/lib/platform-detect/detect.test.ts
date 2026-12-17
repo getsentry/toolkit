@@ -1,0 +1,160 @@
+/**
+ * Platform detection tests over in-memory file trees. Co-location and
+ * supersession cases follow Sentry's repository detector tests
+ * (tests/sentry/integrations/github/test_multi_platform_detection.py in
+ * getsentry/sentry), whose rule format the bundled rules use.
+ */
+
+import { describe, expect, test } from "vitest";
+import {
+  type DetectedApp,
+  detectPlatforms,
+  type FileSource,
+  type FrameworkDef,
+} from "../../../src/lib/platform-detect/detect.js";
+import type { PlatformModel } from "../../../src/lib/platform-detect/scorer.js";
+
+function memorySource(files: Record<string, string>): FileSource {
+  return {
+    files: Object.keys(files),
+    async read(paths) {
+      return new Map(
+        paths.flatMap((p) => (files[p] === undefined ? [] : [[p, files[p]]])),
+      );
+    },
+  };
+}
+
+/** Keeps every candidate, so tests see what the rules matched. */
+const KEEP_ALL: PlatformModel = {
+  version: 1,
+  bias: 0,
+  weights: { superseded: -10 },
+  thresholds: { high: 0.9, medium: 0.6, low: 0.01 },
+};
+
+function platformsByApp(apps: DetectedApp[]): Record<string, string[]> {
+  return Object.fromEntries(
+    apps.map((app) => [app.path, app.candidates.map((c) => c.platform)]),
+  );
+}
+
+function pkg(dependencies: Record<string, string>, extra: object = {}): string {
+  return JSON.stringify({ dependencies, ...extra });
+}
+
+describe("detectPlatforms", () => {
+  test("finds each app of a monorepo in its own directory, without superseded platforms", async () => {
+    const apps = await detectPlatforms(
+      memorySource({
+        "apps/web/package.json": pkg({ next: "15", react: "19" }),
+        "apps/web/next.config.ts": "",
+        "backend/pyproject.toml": '[project]\ndependencies = ["fastapi"]\n',
+        "node_modules/vue/package.json": pkg({ vue: "3" }),
+      }),
+      { model: KEEP_ALL },
+    );
+    expect(platformsByApp(apps)).toEqual({
+      backend: ["python-fastapi"],
+      "apps/web": ["javascript-nextjs"],
+    });
+  });
+
+  test("a superseded platform scores lower than the one superseding it", async () => {
+    const [app] = await detectPlatforms(
+      memorySource({ "package.json": pkg({ next: "15", react: "19" }) }),
+      { model: KEEP_ALL, keepAll: true },
+    );
+    const react = app?.candidates.find(
+      (c) => c.platform === "javascript-react",
+    );
+    expect(app?.candidates[0]?.platform).toBe("javascript-nextjs");
+    expect(react?.features).toContain("superseded");
+  });
+
+  test("a React Native app supersedes its own native shells", async () => {
+    const apps = await detectPlatforms(
+      memorySource({
+        "package.json": pkg({ "react-native": "0.76" }),
+        "ios/App.xcodeproj/project.pbxproj": "",
+        "android/app/build.gradle": "plugins { id 'com.android.application' }",
+      }),
+      { model: KEEP_ALL, keepAll: true },
+    );
+    for (const platform of ["apple-ios", "android"]) {
+      const shell = apps
+        .flatMap((a) => a.candidates)
+        .find((c) => c.platform === platform);
+      expect(shell?.features).toContain("superseded");
+    }
+  });
+
+  test("`every` rules must match in the same directory", async () => {
+    const frameworks: FrameworkDef[] = [
+      {
+        platform: "dotnet-aspnetcore",
+        base_platform: "dotnet",
+        every: [{ match_ext: ".csproj" }, { path: "appsettings.json" }],
+      },
+    ];
+    const scattered = await detectPlatforms(
+      memorySource({
+        "tools/deploy/deploy.csproj": "",
+        "backend/appsettings.json": "",
+      }),
+      { frameworks, model: KEEP_ALL },
+    );
+    expect(scattered).toEqual([]);
+    const together = await detectPlatforms(
+      memorySource({
+        "apps/web/web.csproj": "",
+        "apps/web/appsettings.json": "",
+      }),
+      { frameworks, model: KEEP_ALL },
+    );
+    expect(platformsByApp(together)).toEqual({
+      "apps/web": ["dotnet-aspnetcore"],
+    });
+  });
+
+  test("content rules read only the files they name", async () => {
+    const apps = await detectPlatforms(
+      memorySource({ Podfile: "platform :ios, '15.0'\n" }),
+      { model: KEEP_ALL },
+    );
+    expect(platformsByApp(apps)).toEqual({ "": ["apple-ios"] });
+  });
+
+  test("lists the Sentry SDKs an app depends on, not other @sentry packages", async () => {
+    const [app] = await detectPlatforms(
+      memorySource({
+        "package.json": pkg({
+          react: "19",
+          "@sentry/react": "10",
+          "@sentry/vite-plugin": "4",
+        }),
+      }),
+      { model: KEEP_ALL },
+    );
+    expect(app?.sentrySdks).toEqual(["@sentry/react"]);
+  });
+
+  test("drops candidates below the low threshold unless keepAll is set", async () => {
+    const files = { "package.json": pkg({}) };
+    const strict: PlatformModel = {
+      ...KEEP_ALL,
+      weights: { fallback: -10 },
+    };
+    expect(
+      await detectPlatforms(memorySource(files), { model: strict }),
+    ).toEqual([]);
+    const kept = await detectPlatforms(memorySource(files), {
+      model: strict,
+      keepAll: true,
+    });
+    expect(kept[0]?.candidates[0]).toMatchObject({
+      platform: "node",
+      level: "low",
+    });
+  });
+});
