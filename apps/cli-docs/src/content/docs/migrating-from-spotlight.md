@@ -67,9 +67,9 @@ For example, `spotlight tail errors logs` becomes `sentry local -f error -f log`
 | `-A, --allowed-origin <origin>` | Same flag, with stricter values; see [Browser origins](#browser-origins) |
 | — | `-H, --host` on `serve`, `--host` on `run` |
 
-By default, `sentry local` writes the tail to standard
-error. With `--json`, it writes NDJSON records to standard output and keeps
-status messages on standard error. See [JSON output](/commands/local/#json-output)
+By default, `sentry local` writes the tail to standard error. With `--json`,
+it writes JSON records to standard output, one per line (NDJSON) when piped,
+and keeps status messages on standard error. See [JSON output](/commands/local/#json-output)
 for the record format.
 
 ## `sentry local run`

@@ -90,7 +90,7 @@ import {
   LOCAL_TAIL_OUTPUT,
   parseFilter,
   parsePort,
-  printLocalEventLine,
+  writeTailLine,
   tryListen,
 } from "./server.js";
 import {
@@ -109,6 +109,8 @@ import {
   createLocalRetentionBuffer,
   OPTIONAL_MAX_ENVELOPES_FLAG,
 } from "./retention-buffer.js";
+import { createRecordStream } from "./record-stream.js";
+import type { LocalObservation } from "../../output-schemas/local.js";
 import {
   createTraceLinkTracker,
   type TraceLink,
@@ -131,7 +133,8 @@ type RunFlags = {
   readonly verify: boolean;
   readonly timeout: number;
   readonly filter?: readonly FilterValue[];
-  readonly json: boolean;
+  /** Set from `-F json` too, like `info --config-status-json` does */
+  json: boolean;
   readonly fields?: string[];
   /** Hidden: `-F json` is `--json`. */
   readonly format: FormatValue;
@@ -416,7 +419,7 @@ async function startBackgroundServer({
             replays,
           );
       for (const line of formatLines) {
-        printLocalEventLine(line, output);
+        writeTailLine(line, output);
       }
     } catch (err) {
       logger.debug(
@@ -728,10 +731,10 @@ export const runCommand = buildCommand({
       "Pass several quoted commands, such as 'npm run dev' 'python\n" +
       "manage.py runserver', to start them together through the shell. The\n" +
       "run ends when the first one exits and stops the others.\n\n" +
-      "Use --json to stream versioned NDJSON records to stdout\n" +
-      "for agents. Use -A <origin> to let a browser app on a custom dev\n" +
-      "origin, such as https://myapp.local, send to the server. Use --open\n" +
-      "to launch the Sentry Local UI.",
+      "Use --json to stream versioned JSON records to stdout for agents,\n" +
+      "one per line when piped. Use -A <origin> to let a browser app on a\n" +
+      "custom dev origin, such as https://myapp.local, send to the server.\n" +
+      "Use --open to launch the Sentry Local UI.",
     examples: [
       {
         description: "Run a Node.js dev server with the local server enabled",
@@ -774,7 +777,7 @@ export const runCommand = buildCommand({
       },
       {
         description:
-          "Stream agent-relevant NDJSON without SDK housekeeping envelopes",
+          "Stream agent-relevant JSON records without SDK housekeeping envelopes",
         run: "local run --json -f error -f transaction -f log -f ai -- npm run dev",
       },
     ],
@@ -863,7 +866,12 @@ export const runCommand = buildCommand({
     },
   },
   auth: false,
+  streams: true,
   async *func(this: SentryContext, flags: RunFlags, ...rawArgs: string[]) {
+    // `-F json` is the hidden spelling of `--json` from before it existed.
+    if (flags.format === "json") {
+      flags.json = true;
+    }
     if (flags.open && flags.verify) {
       throw new ValidationError("--open cannot be used with --verify.", "open");
     }
@@ -891,9 +899,9 @@ export const runCommand = buildCommand({
     let daemonStreamUrl: string | undefined;
     let daemonDsn: string | undefined;
 
-    // `-F json` is the hidden spelling of `--json` from before it existed.
-    const useJson = flags.json || flags.format === "json";
-    const output: JsonOutput = { useJson, jsonFields: flags.fields };
+    const useJson = flags.json;
+    const records = createRecordStream<LocalObservation>();
+    const output: JsonOutput = { useJson, onRecord: records.push };
     const activeFilters = new Set(flags.filter);
     // With --verify, a run of several apps, or a session run, waits for a
     // trace that links two services, then stops the apps. Only what arrives
@@ -1180,7 +1188,7 @@ export const runCommand = buildCommand({
     let spawnFailed = false;
     try {
       // The run ends with the first app that exits; the others are stopped.
-      exit = await Promise.race(
+      const firstExit = Promise.race(
         children.map(
           (child, index) =>
             new Promise<ChildExit>((done, fail) => {
@@ -1208,6 +1216,7 @@ export const runCommand = buildCommand({
             }),
         ),
       );
+      exit = yield* records.until(firstExit);
     } finally {
       if (timeoutId !== undefined) {
         clearTimeout(timeoutId);
@@ -1244,6 +1253,8 @@ export const runCommand = buildCommand({
       await tail.cleanup();
       await releaseSession(spawnFailed);
     }
+    // The records that came in while the run wound down
+    yield* records.until(Promise.resolve());
 
     const exitCode = exit.signal
       ? signalExitCode(exit.signal)
@@ -1610,7 +1621,7 @@ async function* runWithVerify(
   }
 
   let child: ChildProcess;
-  const useJson = flags.json || flags.format === "json";
+  const useJson = flags.json;
   const ownGroup = startsOwnProcessGroup();
   try {
     const [cmd = "", ...cmdArgs] = wrangler.args;

@@ -139,7 +139,7 @@ sentry local -f ai
 # Suppress per-envelope tail output
 sentry local --quiet
 
-# Stream NDJSON for scripts and agents
+# Stream JSON records for scripts and agents
 sentry local --json
 
 # Let a browser app on a custom dev origin send events
@@ -318,7 +318,7 @@ sentry local run --open -- npm run dev
 # Let a browser app on a custom dev origin send events
 sentry local run -A https://myapp.local -- npm run dev
 
-# Stream agent-relevant NDJSON without SDK housekeeping envelopes
+# Stream agent-relevant JSON records without SDK housekeeping envelopes
 sentry local run --json -f error -f transaction -f log -f ai -- npm run dev
 ```
 

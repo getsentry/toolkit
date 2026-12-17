@@ -142,6 +142,13 @@ afterEach(async () => {
   }
 });
 
+/** The record the tail tests post, trimmed to `--fields type,event_id,message` */
+const TAIL_RECORD = {
+  type: "message",
+  event_id: "event-123",
+  message: "JSON tail failure",
+};
+
 function makeContext(cwd?: string) {
   return {
     stdout: { write: vi.fn<Writer["write"]>(() => true) },
@@ -1552,67 +1559,62 @@ setInterval(() => {}, 1000);
     expect(output).not.toContain("Could not attach to the event stream");
   });
 
-  test("writes normalized NDJSON to stdout when following an existing server", async () => {
-    // A one-command agent workflow uses `local run --json`, including when
-    // another process already owns the local receiver. `--fields` trims each
-    // record.
-    const buffer = createLocalRetentionBuffer(10).buffer;
-    const { server, port } = await tryListen(buildApp(buffer), 0, "127.0.0.1");
-    const savedFetch = globalThis.fetch;
-    const realFetch = (globalThis as { __originalFetch?: typeof fetch })
-      .__originalFetch;
-    if (realFetch) {
-      globalThis.fetch = realFetch;
-    }
-
-    const stdoutWrites: string[] = [];
-    const stdoutSpy = vi
-      .spyOn(process.stdout, "write")
-      .mockImplementation((chunk: string | Uint8Array) => {
-        stdoutWrites.push(chunk.toString());
-        return true;
-      });
-
-    try {
-      await fetch(`http://127.0.0.1:${port}/stream`, {
-        method: "POST",
-        headers: { "Content-Type": SENTRY_CONTENT_TYPE },
-        body: '{"sdk":{"name":"sentry.javascript.node"}}\n{"type":"session"}\n{"timestamp":"2026-09-07T00:00:00Z"}\n{"type":"event","event_id":"event-123"}\n{"event_id":"event-123","timestamp":1750000000,"message":"JSON tail failure"}',
-      });
-
-      const func = (await runCommand.loader()) as unknown as RunFunc;
-      await func.call(
-        makeContext(),
-        {
-          port,
-          host: "127.0.0.1",
-          verify: false,
-          timeout: 0,
-          json: true,
-          fields: ["type", "event_id", "message"],
-          format: "human",
-          attributes: false,
-          filter: ["error"],
-        },
-        "sleep",
-        "1",
+  test.each([
+    { isTTY: false, written: `${JSON.stringify(TAIL_RECORD)}\n` },
+    { isTTY: true, written: `${JSON.stringify(TAIL_RECORD, null, 2)}\n` },
+  ])(
+    "writes the record when following an existing server (TTY: $isTTY)",
+    async ({ isTTY, written }) => {
+      // A one-command agent workflow uses `local run --json`, including when
+      // another process already owns the local receiver. `--fields` trims each
+      // record; it is one line when piped, and pretty-printed on a terminal.
+      const buffer = createLocalRetentionBuffer(10).buffer;
+      const { server, port } = await tryListen(
+        buildApp(buffer),
+        0,
+        "127.0.0.1",
       );
-    } finally {
-      stdoutSpy.mockRestore();
-      globalThis.fetch = savedFetch;
-      await shutdownServer(server);
-    }
+      const savedFetch = globalThis.fetch;
+      const realFetch = (globalThis as { __originalFetch?: typeof fetch })
+        .__originalFetch;
+      if (realFetch) {
+        globalThis.fetch = realFetch;
+      }
 
-    const records = stdoutWrites
-      .join("")
-      .trim()
-      .split("\n")
-      .filter(Boolean)
-      .map((line) => JSON.parse(line) as Record<string, unknown>);
-    expect(records).toEqual([
-      { type: "message", event_id: "event-123", message: "JSON tail failure" },
-    ]);
-  });
+      const ctx = makeContext();
+      Object.assign(ctx.stdout, { isTTY });
+      try {
+        await fetch(`http://127.0.0.1:${port}/stream`, {
+          method: "POST",
+          headers: { "Content-Type": SENTRY_CONTENT_TYPE },
+          body: '{"sdk":{"name":"sentry.javascript.node"}}\n{"type":"session"}\n{"timestamp":"2026-09-07T00:00:00Z"}\n{"type":"event","event_id":"event-123"}\n{"event_id":"event-123","timestamp":1750000000,"message":"JSON tail failure"}',
+        });
+
+        const func = (await runCommand.loader()) as unknown as RunFunc;
+        await func.call(
+          ctx,
+          {
+            port,
+            host: "127.0.0.1",
+            verify: false,
+            timeout: 0,
+            json: true,
+            fields: ["type", "event_id", "message"],
+            format: "human",
+            attributes: false,
+            filter: ["error"],
+          },
+          "sleep",
+          "1",
+        );
+      } finally {
+        globalThis.fetch = savedFetch;
+        await shutdownServer(server);
+      }
+
+      expect(ctx.stdout.write.mock.calls).toEqual([[written]]);
+    },
+  );
 
   test("routes child output away from the NDJSON channel with -F json", async () => {
     const func = (await runCommand.loader()) as unknown as RunFunc;
@@ -1722,10 +1724,11 @@ setInterval(() => {}, 1000);
           stderr.push(chunk.toString());
           return true;
         });
+      const ctx = makeContext();
       try {
         const func = (await runCommand.loader()) as unknown as RunFunc;
         await func.call(
-          makeContext(),
+          ctx,
           {
             port: 0,
             host: "127.0.0.1",
@@ -1744,7 +1747,9 @@ setInterval(() => {}, 1000);
         globalThis.fetch = savedFetch;
       }
 
-      const records = stdout
+      expect(stdout).toEqual([]);
+      const records = ctx.stdout.write.mock.calls
+        .map(([chunk]) => String(chunk))
         .join("")
         .trim()
         .split("\n")

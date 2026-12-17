@@ -231,7 +231,7 @@ To watch only agent activity, filter to the `ai` item type with `-f ai`, and add
 
 ## JSON output
 
-Use `--json` for machine-readable NDJSON output, one JSON object per envelope item. `--fields` keeps only the fields you list in each record, such as `--fields type,message,trace_id`. The older `-F json` (`--format json`) still works.
+Use `--json` for machine-readable output, one JSON object per envelope item. When standard output is piped or redirected, each record is one line (NDJSON); on a terminal, records are pretty-printed. `--fields` keeps only the fields you list in each record, such as `--fields type,message,trace_id`. The older `-F json` (`--format json`) still works.
 
 `local run` supports the same JSON, attribute, and filter options while it
 starts your app and injects the receiver URL. For an agent-friendly stream
@@ -255,7 +255,7 @@ An event whose payload is not JSON is a `"type":"invalid"` record with
 `"level":"invalid"`, in this stream and in `event list`. `-f error` still shows
 it, but `--verify` does not count it as an event from your app.
 
-In JSON mode, event records are versioned NDJSON on standard output. Startup,
+In JSON mode, event records are versioned JSON on standard output. Startup,
 connection, and shutdown messages stay on standard error, so an agent can pipe
 the evidence stream without parsing terminal status text. Records include
 `schema_version`, `trace_id`, and, when supplied by the SDK, `event_id` and
@@ -267,7 +267,7 @@ ANSI color codes, so colored log output from tools like werkzeug or uvicorn
 comes through as plain text. Transaction records add `failed_span_count` when any of their spans failed. Log records list only custom attributes, like the tail; add `-a` to also
 get the attributes the SDK adds (except `sentry.*`). `level` is the value the
 SDK sent, so logs use `warn` and events use `warning`. In `local run --json`, the wrapped app's standard output is also forwarded to standard error,
-leaving standard output exclusively for NDJSON observations. Each line of the
+leaving standard output exclusively for JSON records. Each line of the
 app's output is also a `log` record there, with `log.iostream` in its
 `attributes` (see [App output as logs](#app-output-as-logs)).
 

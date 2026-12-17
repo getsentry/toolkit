@@ -24,7 +24,6 @@ import {
 import { stringifyUnknown } from "../errors.js";
 import { logger } from "../logger.js";
 import { blue, bold, cyan, green, muted, red, yellow } from "./colors.js";
-import { filterFields } from "./json.js";
 import { stripAnsi } from "./plain-detect.js";
 import type {
   AttributeSource,
@@ -1329,16 +1328,6 @@ function sanitizeJsonValue(value: unknown): unknown {
     );
   }
   return value;
-}
-
-/** Keep only the `--fields` of one NDJSON record. */
-export function selectJsonFields(
-  line: string,
-  fields: readonly string[] | undefined,
-): string {
-  return fields?.length
-    ? JSON.stringify(filterFields(JSON.parse(line) as unknown, [...fields]))
-    : line;
 }
 
 /** Serialize one versioned local observation as an NDJSON record. */
