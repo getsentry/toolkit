@@ -90,7 +90,7 @@ describe("detectPlatforms", () => {
     const [app] = await detectPlatforms(
       memorySource({
         "package.json": pkg({ expo: "52", "react-native": "0.76" }),
-        "ios/App.xcodeproj/project.pbxproj": "",
+        "ios/App.xcodeproj/project.pbxproj": "SDKROOT = iphoneos;",
         "android/app/build.gradle": "plugins { id 'com.android.application' }",
       }),
       { model: KEEP_ALL, keepAll: true },
@@ -103,7 +103,7 @@ describe("detectPlatforms", () => {
     const apps = await detectPlatforms(
       memorySource({
         "package.json": pkg({ "react-native": "0.76" }),
-        "ios/App.xcodeproj/project.pbxproj": "",
+        "ios/App.xcodeproj/project.pbxproj": "SDKROOT = iphoneos;",
         "android/app/build.gradle": "plugins { id 'com.android.application' }",
       }),
       { model: KEEP_ALL, keepAll: true },
@@ -142,6 +142,31 @@ describe("detectPlatforms", () => {
     expect(platformsByApp(together)).toEqual({
       "apps/web": ["dotnet-aspnetcore"],
     });
+  });
+
+  test("an Xcode project's platform comes from its SDKROOT", async () => {
+    const apps = await detectPlatforms(
+      memorySource({
+        "Mac/Mac.xcodeproj/project.pbxproj": "SDKROOT = macosx;",
+        "Phone/Phone.xcodeproj/project.pbxproj": "SDKROOT = iphoneos;",
+      }),
+      { model: KEEP_ALL },
+    );
+    expect(platformsByApp(apps)).toEqual({
+      Mac: ["apple-macos"],
+      Phone: ["apple-ios"],
+    });
+  });
+
+  test("appsettings.json alone doesn't make a .NET app ASP.NET Core", async () => {
+    const [worker] = await detectPlatforms(
+      memorySource({
+        "Worker.csproj": '<Project Sdk="Microsoft.NET.Sdk.Worker"></Project>',
+        "appsettings.json": "{}",
+      }),
+      { model: KEEP_ALL, keepAll: true },
+    );
+    expect(worker?.candidates.map((c) => c.platform)).toEqual(["dotnet"]);
   });
 
   test("content rules read only the files they name", async () => {
