@@ -108,6 +108,17 @@ describe("parseManifest", () => {
     ).toEqual([]);
   });
 
+  test("project.pbxproj: target SDKs, without simulators", () => {
+    const content = [
+      "SDKROOT = iphoneos;",
+      "SDKROOT = watchos;",
+      'SUPPORTED_PLATFORMS = "macosx iphonesimulator";',
+    ].join("\n");
+    expect(
+      deps("App/App.xcodeproj/project.pbxproj", content).dependencies,
+    ).toEqual(["sdk:iphoneos", "sdk:macosx", "sdk:watchos"]);
+  });
+
   test("pom.xml: parent and test scope", () => {
     const content = `<project>
       <parent><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-parent</artifactId></parent>
@@ -188,5 +199,6 @@ describe("manifestScope", () => {
     expect(manifestScope("requirements/prod.txt")).toBe("");
     expect(manifestScope("server/requirements/prod.txt")).toBe("server");
     expect(manifestScope("gradle/libs.versions.toml")).toBe("");
+    expect(manifestScope("App/App.xcodeproj/project.pbxproj")).toBe("App");
   });
 });

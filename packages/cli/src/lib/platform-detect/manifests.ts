@@ -351,6 +351,25 @@ function parseCsproj(content: string): ManifestDependencies {
   return deps;
 }
 
+/**
+ * Xcode projects: the SDKs their targets build for (`SDKROOT`,
+ * `SUPPORTED_PLATFORMS`) become `sdk:<name>`, such as `sdk:iphoneos`, the
+ * way a `.csproj` file's `Sdk` does.
+ */
+function parsePbxproj(content: string): ManifestDependencies {
+  const deps = emptyDeps();
+  for (const m of content.matchAll(
+    /\b(?:SDKROOT = (\w+)|SUPPORTED_PLATFORMS = "([^"]*)")/g,
+  )) {
+    for (const sdk of (m[1] ?? m[2] ?? "").split(/\s+/)) {
+      if (sdk && !sdk.endsWith("simulator")) {
+        deps.dependencies.add(`sdk:${sdk}`);
+      }
+    }
+  }
+  return deps;
+}
+
 const PARSERS_BY_NAME: Readonly<Record<string, Parser>> = {
   "package.json": parsePackageJson,
   "composer.json": parseComposerJson,
@@ -363,6 +382,7 @@ const PARSERS_BY_NAME: Readonly<Record<string, Parser>> = {
   "build.gradle": parseGradle,
   "build.gradle.kts": parseGradle,
   "libs.versions.toml": parseGradle,
+  "project.pbxproj": parsePbxproj,
 };
 
 /** Ecosystem (`base_platform` of a rule) of each manifest parser. */
@@ -378,6 +398,7 @@ const ECOSYSTEM_BY_PARSER = new Map<Parser, string>([
   [parsePomXml, "java"],
   [parseGradle, "java"],
   [parseCsproj, "dotnet"],
+  [parsePbxproj, "apple"],
 ]);
 
 function parserFor(path: string): Parser | undefined {
@@ -402,18 +423,18 @@ export function isManifest(path: string): boolean {
 /**
  * Directories whose files describe the directory above them: a
  * `requirements/` folder of pinned files, Gradle's `gradle/` folder of
- * version catalogs.
+ * version catalogs, and an Xcode project's `.xcodeproj` bundle.
  */
 const DELEGATING_DIRS = new Set(["requirements", "gradle"]);
 
 /**
  * The directory a manifest describes ('' = root): its own, or the one above
- * a `requirements/` or `gradle/` folder.
+ * a delegating folder.
  */
 export function manifestScope(path: string): string {
   const dir = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
   const base = dir.slice(dir.lastIndexOf("/") + 1);
-  if (DELEGATING_DIRS.has(base)) {
+  if (DELEGATING_DIRS.has(base) || base.endsWith(".xcodeproj")) {
     return dir.includes("/") ? dir.slice(0, dir.lastIndexOf("/")) : "";
   }
   return dir;

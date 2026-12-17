@@ -687,8 +687,12 @@
       "sha": "42cd036ceedcc634a32d9bcc63819579bc79f340",
       "apps": [
         {
-          "path": "",
+          "path": "WordPress",
           "platforms": ["apple-ios"]
+        },
+        {
+          "path": "",
+          "platforms": []
         },
         {
           "path": "Modules",

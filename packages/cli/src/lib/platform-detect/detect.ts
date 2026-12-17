@@ -44,11 +44,7 @@ type DetectorRule = {
   readonly match_content?: string;
   /** Dependency name in the ecosystem's manifests; a trailing `*` matches a prefix */
   readonly match_package?: string;
-  /**
-   * Directory name; a leading `.` matches a suffix (`.xcodeproj`). With
-   * `path`, the file at that path in the directory must exist (and match
-   * `match_content`, if set).
-   */
+  /** Directory name; a leading `.` matches a suffix (`.xcodeproj`) */
   readonly match_dir?: string;
   /** File extension, such as `.csproj` */
   readonly match_ext?: string;
@@ -298,32 +294,10 @@ function matchRule(
 
   if (rule.match_dir !== undefined) {
     const name = rule.match_dir;
-    const pattern =
-      rule.match_content === undefined
-        ? undefined
-        : new RegExp(rule.match_content);
     for (const dir of index.dirs) {
       const base = baseName(dir);
-      if (!(name.startsWith(".") ? base.endsWith(name) : base === name)) {
-        continue;
-      }
-      if (rule.path === undefined) {
+      if (name.startsWith(".") ? base.endsWith(name) : base === name) {
         add(parentDir(dir), { kind: "layout", detail: `${dir}/` });
-        continue;
-      }
-      const file = `${dir}/${rule.path}`;
-      const content = index.contents.get(file);
-      if (
-        pattern
-          ? content !== undefined && pattern.test(content)
-          : index.files.includes(file)
-      ) {
-        // A project file inside the directory, such as an Xcode project's
-        // project.pbxproj, declares the platform the way a config file does.
-        add(parentDir(dir), {
-          kind: "configFile",
-          detail: pattern ? `${file} (content)` : file,
-        });
       }
     }
     return found;
