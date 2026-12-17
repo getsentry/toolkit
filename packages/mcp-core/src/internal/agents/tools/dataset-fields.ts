@@ -118,7 +118,7 @@ async function listDatasetTags(
   dataset: DatasetType,
   projectId: string | undefined,
 ): Promise<DatasetTag[]> {
-  const listTags = (tagDataset: DatasetType) =>
+  const listTags = (tagDataset: Exclude<DatasetType, "errors">) =>
     apiService.listTags({
       organizationSlug,
       dataset: tagDataset,
@@ -127,7 +127,8 @@ async function listDatasetTags(
     });
 
   if (dataset !== "search_issues") {
-    return await listTags(dataset);
+    // Sentry's tags API has no errors dataset; error tags live in events.
+    return await listTags(dataset === "errors" ? "events" : dataset);
   }
 
   const [issuePlatformTags, errorTags] = await Promise.all([

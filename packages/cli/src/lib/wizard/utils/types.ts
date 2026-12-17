@@ -1,10 +1,46 @@
 /**
- * Types shared by the setup wizards: the options `sentry wizard` passes to a
- * flow, the Sentry project a flow sets up, and feature prompts.
+ * Types shared by the setup wizards: the integration each flow registers, the
+ * options `sentry wizard` passes to a flow, the Sentry project a flow sets up,
+ * and feature prompts.
  */
 
 import type { ParsedOrgProject } from "../../arg-parsing.js";
+import type { AppleSnapshotsWizardOptions } from "../apple/options.js";
 import type { WizardAnswerFlag } from "./answers.js";
+
+/** `--app-target` and `--hosted-test-target`, which only Apple Snapshots reads. */
+export type AppleSnapshotsTargets = Pick<
+  AppleSnapshotsWizardOptions,
+  "appTarget" | "hostedTestTarget"
+>;
+
+/**
+ * An integration `sentry wizard` accepts. Each one exports its definition as
+ * `integration` from an `integration.ts` in its own directory, and
+ * `script/generate-wizard-integrations.ts` collects them into
+ * `src/generated/wizard-integrations.ts`. Adding an integration takes no
+ * edit outside its directory.
+ */
+export type WizardIntegrationDefinition = {
+  /**
+   * Kebab-case, like the CLI's commands. Other spellings, such as
+   * `@sentry/wizard -i`'s `reactNative`, resolve to it.
+   */
+  readonly id: string;
+  /** The name the integration picker shows. */
+  readonly label: string;
+  /** The Sentry platform IDs it sets up, which `sentry platform list` shows. */
+  readonly platforms: readonly string[];
+  /**
+   * Runs the flow. It loads the flow with a dynamic `import()`, so a run
+   * loads only the flow it needs (and its heavy dependencies, such as
+   * magicast).
+   */
+  readonly run: (
+    options: WizardOptions,
+    appleSnapshotsTargets: AppleSnapshotsTargets,
+  ) => Promise<void>;
+};
 
 export interface SentryProjectData {
   id: string;

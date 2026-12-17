@@ -1,7 +1,13 @@
 /** Local control-plane management and agent query commands. */
 
 import { basename } from "node:path";
+import type { InferOutput } from "valibot";
 import type { SentryContext } from "../../context.js";
+import {
+  LocalDaemonStateSchema,
+  LocalDaemonStatusSchema,
+  LocalDaemonStopSchema,
+} from "../../generated/output-schemas/local.js";
 import { buildCommand } from "../../lib/command.js";
 import {
   choiceParser,
@@ -43,6 +49,11 @@ import {
 import { parsePort } from "./server.js";
 import { AMBIGUOUS_TRACE_CODE } from "./trace-tree.js";
 import { logger } from "../../lib/logger.js";
+import type {
+  LocalDaemonPublicState,
+  LocalDaemonStatusSchema as LocalDaemonStatusSchemaSource,
+  LocalDaemonStopSchema as LocalDaemonStopSchemaSource,
+} from "../../output-schemas/local.js";
 import { redactCredentialText } from "../../lib/credential-redaction.js";
 
 import {
@@ -74,7 +85,7 @@ function publicDaemonState({
   pid,
   port,
   version,
-}: LocalDaemonState): ControlResult {
+}: LocalDaemonState): LocalDaemonPublicState {
   return { host, pid, port, version };
 }
 
@@ -547,9 +558,16 @@ async function stopLocalDaemon(state: LocalDaemonState): Promise<void> {
   await waitForLocalDaemonShutdown(state);
 }
 
+/** Human and JSON output of `local daemon start` and `restart`. */
+const DAEMON_STATE_OUTPUT = {
+  human: (data: LocalDaemonPublicState) => formatLocalControlResult(data),
+  schema: LocalDaemonStateSchema,
+};
+
 const daemonStartCommand = buildCommand({
   docs: { brief: "Start the Local control-plane daemon" },
   ...CONTROL_COMMAND_DEFAULTS,
+  output: DAEMON_STATE_OUTPUT,
   parameters: {
     flags: {
       foreground: {
@@ -572,6 +590,11 @@ const daemonStartCommand = buildCommand({
 const daemonStatusCommand = buildCommand({
   docs: { brief: "Show Local control-plane status" },
   ...CONTROL_COMMAND_DEFAULTS,
+  output: {
+    human: (data: InferOutput<typeof LocalDaemonStatusSchemaSource>) =>
+      formatLocalControlResult(data),
+    schema: LocalDaemonStatusSchema,
+  },
   parameters: { flags: {} },
   async *func() {
     const daemon = await getRunningLocalDaemon();
@@ -584,6 +607,11 @@ const daemonStatusCommand = buildCommand({
 const daemonStopCommand = buildCommand({
   docs: { brief: "Stop the Local control-plane daemon" },
   ...CONTROL_COMMAND_DEFAULTS,
+  output: {
+    human: (data: InferOutput<typeof LocalDaemonStopSchemaSource>) =>
+      formatLocalControlResult(data),
+    schema: LocalDaemonStopSchema,
+  },
   parameters: { flags: {} },
   async *func() {
     const state = await getRunningLocalDaemon();
@@ -605,6 +633,7 @@ const daemonStopCommand = buildCommand({
 const daemonRestartCommand = buildCommand({
   docs: { brief: "Restart the Local control-plane daemon" },
   ...CONTROL_COMMAND_DEFAULTS,
+  output: DAEMON_STATE_OUTPUT,
   parameters: { flags: {} },
   async *func() {
     const state = await getRunningLocalDaemon();
