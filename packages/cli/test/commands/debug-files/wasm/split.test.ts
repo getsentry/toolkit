@@ -31,7 +31,6 @@ import { loadCommand } from "../../../helpers.js";
 
 /** Flags the command sees when the user passes none. */
 const NO_FLAGS = {
-  strip: false,
   "strip-names": false,
   quiet: false,
 } as const;
@@ -161,7 +160,7 @@ describe("build id", () => {
 describe("writing", () => {
   test("modifies the input in place when --out is absent", async () => {
     const path = await writeModule(debugModule());
-    await run({ strip: true }, path);
+    await run({ strip: "debug" }, path);
 
     expect(await customNames(path)).toEqual(["name", "build_id"]);
   });
@@ -171,7 +170,7 @@ describe("writing", () => {
     const original = await readFile(path);
     const out = join(path, "..", "out.wasm");
 
-    await run({ strip: true, out }, path);
+    await run({ strip: "debug", out }, path);
 
     expect(toHex(await readFile(path))).toBe(toHex(original));
     expect(await customNames(out)).toEqual(["name", "build_id"]);
@@ -193,12 +192,39 @@ describe("writing", () => {
   });
 });
 
+describe("--strip", () => {
+  test.each([
+    [{ strip: "debug" }, ["name", "build_id"]],
+    [{ strip: "names" }, [".debug_info", "build_id"]],
+    [{ strip: "all" }, ["build_id"]],
+    [{ "strip-names": true }, [".debug_info", "build_id"]],
+    [{ strip: "debug", "strip-names": true }, ["build_id"]],
+  ])("%o keeps %o", async (flags, kept) => {
+    const path = await writeModule(debugModule());
+    await run(flags, path);
+
+    expect(await customNames(path)).toEqual(kept);
+  });
+
+  const stripFlag = wasmSplitCommand.parameters.flags?.["strip"];
+  const parseStrip = (value: string) =>
+    (stripFlag as { parse: (input: string) => string }).parse(value);
+
+  test("a bare --strip means debug", () => {
+    expect(parseStrip("")).toBe("debug");
+  });
+
+  test("an input file read as the --strip value names the fix", () => {
+    expect(() => parseStrip("app.wasm")).toThrow(/put --strip after the file/);
+  });
+});
+
 describe("splitting", () => {
   test("--debug-out writes a companion that keeps the code section", async () => {
     const path = await writeModule(debugModule());
     const debugOut = join(path, "..", "app.debug.wasm");
 
-    await run({ "debug-out": debugOut, strip: true }, path);
+    await run({ "debug-out": debugOut, strip: "debug" }, path);
 
     const companion = parseSections(await readFile(debugOut));
     expect(companion.some((entry) => entry.id === CODE_SECTION_ID)).toBe(true);

@@ -134,7 +134,7 @@ export function splitWasm(
   };
 }
 
-/** Whether `--strip` or `--strip-names` drops this section. */
+/** Whether `--strip` (debug info, names, or all) drops this section. */
 function isStrippable(
   section: WasmSection,
   { strip = false, stripNames = false }: SplitWasmOptions,

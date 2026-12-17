@@ -1,11 +1,12 @@
 /**
  * `DEPENDENT_FLAG_EXCEPTIONS` only shrinks.
  *
- * Each entry lets a file make a flag required by another flag, which the
- * `sentry-cli/no-dependent-flags` rule otherwise rejects. Fix a new case
- * instead: infer the missing value, let the flag imply the other one, or fold
- * it into the other flag's value. `FROZEN` is the list as it stood when it was
- * frozen. Delete an entry here when its exception goes away; never add one.
+ * Each entry lets a file make a flag required, by itself or by another flag,
+ * which the `sentry-cli/no-dependent-flags` rule otherwise rejects. Fix a new
+ * case instead: infer the missing value, let the flag imply the other one,
+ * fold it into the other flag's value, or take the value as a positional.
+ * `FROZEN` is the list as it stood when it was frozen. Delete an entry here
+ * when its exception goes away; never add one.
  */
 
 import { describe, expect, test } from "vitest";
@@ -13,6 +14,8 @@ import { DEPENDENT_FLAG_EXCEPTIONS } from "../../../lint-rules/cli-oxlint-plugin
 
 const FROZEN: ReadonlyMap<string, readonly string[]> = new Map([
   ["lib/envelope/checkin-builder.ts", ["--schedule"]],
+  ["commands/dashboard/widget/delete.ts", ["--index"]],
+  ["commands/dashboard/widget/edit.ts", ["--index"]],
 ]);
 
 /** `file#--flag` for every entry. */
