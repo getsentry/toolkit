@@ -52,11 +52,13 @@ import {
   resolveAttachmentEvent,
 } from "./list.js";
 
-const ARGS: readonly PositionalArg[] = [
+/** The arguments of `download` and `view`: an event, then one attachment. */
+export const ATTACHMENT_ARGS: readonly PositionalArg[] = [
   { name: "event-id", prefix: "org/project" },
   { name: "attachment" },
 ];
-const usageHint = () => sentry`event attachment download ${formatArgs(ARGS)}`;
+const usageHint = () =>
+  sentry`event attachment download ${formatArgs(ATTACHMENT_ARGS)}`;
 
 /** An event and one of its attachments, as `download` and `view` take them. */
 export type AttachmentInput = {
@@ -208,7 +210,7 @@ export const downloadCommand = buildCommand({
   },
   parameters: {
     positional: boundArguments({
-      args: ARGS,
+      args: ATTACHMENT_ARGS,
       brief:
         "[<org>/<project>/]<event-id> <attachment> - The event, and the attachment's numeric ID or file name",
       kind: ORG_PROJECT_TARGET,
