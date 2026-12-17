@@ -118,4 +118,17 @@ describe("analyzeWorkspaces", () => {
       dependedOn: ["android/core/data", "dotnet/src/Core", "go/pkg/core"],
     });
   });
+
+  test("Gradle include lists across lines, but not includeBuild", () => {
+    expect(
+      graph({
+        "settings.gradle.kts":
+          'includeBuild("build-logic")\ninclude(\n  ":app",\n  ":lib"\n)\ninclude \':tool\'\n',
+        "app/build.gradle.kts": "",
+        "lib/build.gradle.kts": "",
+        "tool/build.gradle": "",
+        "build-logic/build.gradle.kts": "",
+      }).members,
+    ).toEqual(["app", "lib", "tool"]);
+  });
 });
