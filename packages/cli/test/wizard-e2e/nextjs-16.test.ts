@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import {
   checkEnvBuildPlugin,
@@ -9,6 +9,7 @@ import {
   checkIfRunsOnDevMode,
   checkIfRunsOnProdMode,
   checkPackageJson,
+  commitAll,
   createIsolatedTestEnv,
   getWizardCommand,
   KEYS,
@@ -81,9 +82,9 @@ describe("NextJS-16 with cacheComponents", () => {
     checkFileExists(`${projectDir}/app/api/sentry-example-api/route.ts`);
   });
 
-  test("config files created", () => {
+  test("server config created, edge config skipped (no edge runtime usage)", () => {
     checkFileExists(`${projectDir}/sentry.server.config.ts`);
-    checkFileExists(`${projectDir}/sentry.edge.config.ts`);
+    expect(existsSync(`${projectDir}/sentry.edge.config.ts`)).toBe(false);
   });
 
   test("global error file exists", () => {
@@ -181,9 +182,9 @@ describe("NextJS-16 with Prettier, Biome, and ESLint", () => {
     checkPackageJson(projectDir, "@sentry/nextjs");
   });
 
-  test("config files created", () => {
+  test("server config created, edge config skipped (no edge runtime usage)", () => {
     checkFileExists(`${projectDir}/sentry.server.config.ts`);
-    checkFileExists(`${projectDir}/sentry.edge.config.ts`);
+    expect(existsSync(`${projectDir}/sentry.edge.config.ts`)).toBe(false);
   });
 
   test("global error file exists", () => {
@@ -202,14 +203,13 @@ describe("NextJS-16 with Prettier, Biome, and ESLint", () => {
   if (process.env.NEXT_RUNTIME === "nodejs") {
     await import("./sentry.server.config");
   }
-
-  if (process.env.NEXT_RUNTIME === "edge") {
-    await import("./sentry.edge.config");
-  }
 }
 
 export const onRequestError = Sentry.captureRequestError;`,
     ]);
+    expect(
+      readFileSync(`${projectDir}/instrumentation.ts`, "utf-8"),
+    ).not.toContain("sentry.edge.config");
   });
 
   test("next.config file contains Sentry wrapper", () => {
@@ -231,5 +231,95 @@ export const onRequestError = Sentry.captureRequestError;`,
 
   test("lints correctly", async () => {
     await checkIfLints(projectDir);
+  });
+});
+
+describe("NextJS-16 with Edge middleware", () => {
+  let wizardExitCode: number;
+
+  const { projectDir, cleanup } = createIsolatedTestEnv("nextjs-16-test-app");
+
+  beforeAll(async () => {
+    // `middleware.ts` still runs on the Edge runtime in Next.js 16, so the
+    // wizard keeps creating the edge config for this project.
+    writeFileSync(
+      `${projectDir}/middleware.ts`,
+      `import { NextResponse } from "next/server";
+
+export function middleware() {
+  return NextResponse.next();
+}
+
+export const config = { matcher: "/:path*" };
+`,
+    );
+    // Commit it so the wizard sees a clean working tree.
+    commitAll(projectDir);
+
+    wizardExitCode = await withEnv({ cwd: projectDir })
+      .defineInteraction()
+      .whenAsked("Please select your package manager", {
+        timeout: 300_000,
+      })
+      .respondWith(KEYS.ENTER) // Select npm (first option)
+      .expectOutput("Installing @sentry/nextjs")
+      .whenAsked(
+        "Do you want to reduce this to avoid sending personally identifiable information",
+        {
+          timeout: 300_000, // package installation can take a while in CI
+        },
+      )
+      .respondWith(KEYS.ENTER) // No
+      .whenAsked(
+        "Do you want to route Sentry requests in the browser through your Next.js server",
+      )
+      .respondWith(KEYS.ENTER)
+      .whenAsked("to track the performance of your application?")
+      .respondWith(KEYS.ENTER)
+      .whenAsked(
+        "to get a video-like reproduction of errors during a user session?",
+      )
+      .respondWith(KEYS.ENTER)
+      .whenAsked("Do you want to create an example page")
+      .respondWith(KEYS.ENTER)
+      .whenAsked("Are you using a CI/CD tool")
+      .respondWith(KEYS.DOWN, KEYS.ENTER) // Select No
+      .whenAsked("Do you want to add a project-scoped")
+      .respondWith(KEYS.DOWN, KEYS.ENTER) // Skip MCP config
+      .whenAsked("Looks like you have Prettier and Biome in your project")
+      .respondWith(KEYS.DOWN, KEYS.ENTER) // Skip formatter run
+      .expectOutput("Successfully installed the Sentry Next.js SDK!")
+      .run(getWizardCommand("nextjs"));
+  });
+
+  afterAll(() => {
+    cleanup();
+  });
+
+  test("exits with exit code 0", () => {
+    expect(wizardExitCode).toBe(0);
+  });
+
+  test("server and edge config files created", () => {
+    checkFileExists(`${projectDir}/sentry.server.config.ts`);
+    checkFileExists(`${projectDir}/sentry.edge.config.ts`);
+  });
+
+  test("instrumentation file loads the edge config", () => {
+    checkFileContents(`${projectDir}/instrumentation.ts`, [
+      `export async function register() {
+  if (process.env.NEXT_RUNTIME === "nodejs") {
+    await import("./sentry.server.config");
+  }
+
+  if (process.env.NEXT_RUNTIME === "edge") {
+    await import("./sentry.edge.config");
+  }
+}`,
+    ]);
+  });
+
+  test("builds correctly", async () => {
+    await checkIfBuilds(projectDir);
   });
 });

@@ -254,7 +254,7 @@ function fuzzyMatch(expected: unknown, actual: unknown): boolean {
   }
 
   // Handle primitives - fuzzy match allows type coercion (e.g., "1" matches 1)
-  // Intentional for fuzzy matching with type coercion
+  // oxlint-disable-next-line eqeqeq -- fuzzy matching relies on loose-equality type coercion
   return expected == actual;
 }
 
@@ -295,7 +295,13 @@ function formatValue(value: unknown): string {
   if (value === null) return "null";
   if (value instanceof RegExp) return value.toString();
   if (typeof value === "string") return `"${value}"`;
-  if (typeof value === "object") return JSON.stringify(value);
+  if (typeof value === "object") {
+    return JSON.stringify(value, (_key, nested: unknown) =>
+      nested instanceof RegExp || typeof nested === "function"
+        ? formatValue(nested)
+        : nested,
+    );
+  }
   if (
     typeof value === "number" ||
     typeof value === "boolean" ||

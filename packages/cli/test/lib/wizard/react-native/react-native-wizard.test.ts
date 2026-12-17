@@ -9,7 +9,11 @@ import {
   findXcodeProject,
 } from "../../../../src/lib/wizard/react-native/react-native-wizard.js";
 
-const mocks = vi.hoisted(() => ({ confirm: vi.fn(), isatty: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  confirm: vi.fn(),
+  isatty: vi.fn(),
+  warn: vi.fn(),
+}));
 
 vi.mock("node:tty", async (importOriginal) => ({
   ...(await importOriginal<typeof import("node:tty")>()),
@@ -20,7 +24,7 @@ vi.mock("@clack/prompts", () => ({
   confirm: mocks.confirm,
   isCancel: (value: unknown) => typeof value === "symbol",
   cancel: vi.fn(),
-  log: { step: vi.fn() },
+  log: { step: vi.fn(), warn: mocks.warn },
 }));
 
 describe("confirmFirstSentryException", () => {
@@ -54,6 +58,9 @@ describe("confirmFirstSentryException", () => {
       "skipped",
     );
     expect(mocks.confirm).not.toHaveBeenCalled();
+    expect(mocks.warn).toHaveBeenCalledWith(
+      expect.stringContaining("Follow-up: Send a test event"),
+    );
   });
 });
 

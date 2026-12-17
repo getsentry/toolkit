@@ -125,6 +125,8 @@ export default defineTool({
         sortBy: sort,
         limit: params.limit,
         statsPeriod: period,
+        // Occurrences and users should match the query's event filters.
+        filteredCounts: true,
       });
     } catch (error) {
       if (!(error instanceof ApiValidationError)) {

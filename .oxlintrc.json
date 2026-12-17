@@ -29,6 +29,51 @@
       }
     ],
     "typescript/return-await": ["error", "always"],
+    "block-scoped-var": "error",
+    "no-case-declarations": "error",
+    "no-fallthrough": "error",
+    "no-prototype-builtins": "error",
+    "no-self-compare": "error",
+    "no-sequences": "error",
+    "no-useless-constructor": "error",
+    "no-useless-computed-key": "error",
+    "no-var": "error",
+    "no-return-assign": "error",
+    "no-lone-blocks": "error",
+    "no-new-func": "error",
+    "no-extend-native": "error",
+    "no-array-constructor": "error",
+    "radix": "error",
+    "yoda": "error",
+    "prefer-rest-params": "error",
+    "typescript/ban-ts-comment": ["error", { "minimumDescriptionLength": 10 }],
+    "typescript/consistent-type-exports": "error",
+    "typescript/dot-notation": [
+      "error",
+      { "allowIndexSignaturePropertyAccess": true }
+    ],
+    "typescript/prefer-for-of": "error",
+    "typescript/prefer-function-type": "error",
+    "typescript/no-unsafe-function-type": "error",
+    "typescript/adjacent-overload-signatures": "error",
+    "typescript/consistent-generic-constructors": "error",
+    "typescript/consistent-type-assertions": "error",
+    "typescript/related-getter-setter-pairs": "error",
+    "unicorn/throw-new-error": "error",
+    "unicorn/error-message": "error",
+    "unicorn/prefer-node-protocol": "error",
+    "unicorn/prefer-date-now": "error",
+    "unicorn/prefer-array-flat-map": "error",
+    "unicorn/prefer-string-trim-start-end": "error",
+    "unicorn/no-instanceof-builtins": "error",
+    "unicorn/no-abusive-eslint-disable": "error",
+    "unicorn/require-module-specifiers": "error",
+    "typescript/switch-exhaustiveness-check": [
+      "error",
+      { "considerDefaultExhaustiveForUnions": true }
+    ],
+    "prefer-arrow-callback": ["error", { "allowNamedFunctions": true }],
+    "eqeqeq": ["error", "always", { "null": "ignore" }],
     "typescript/no-floating-promises": [
       "error",
       {
@@ -136,6 +181,12 @@
       "files": ["packages/mcp-cloudflare/src/client/**/*.tsx"],
       "rules": {
         "jsx-a11y/no-static-element-interactions": "off"
+      }
+    },
+    {
+      "files": ["packages/mcp-cloudflare/**/*.{ts,tsx,js,mjs,cjs}"],
+      "rules": {
+        "typescript/no-unnecessary-condition": "error"
       }
     },
     {
@@ -252,10 +303,67 @@
       }
     },
     {
+      "files": ["apps/docs-mcp/**/*.{ts,tsx,js,mjs,cjs}"],
+      "rules": {
+        "typescript/no-unnecessary-condition": "error"
+      }
+    },
+    {
       "files": ["packages/cli/src/**/*.ts"],
       "rules": {
         "typescript/no-explicit-any": "error",
         "typescript/no-non-null-assertion": "error"
+      }
+    },
+    {
+      "files": ["packages/cli/src/lib/wizard/**/*.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@stricli/core",
+                "importNames": ["buildCommand", "buildRouteMap"],
+                "message": "Import the CLI command and route-map wrappers instead; they provide telemetry and standard aliases."
+              },
+              {
+                "name": "@clack/prompts",
+                "message": "Use `clack` from utils/clack/prompts.ts: its question prompts take an id, so flags and --answers can answer them, and `clack.atTerminal` asks the steps only a person at a terminal can do."
+              }
+            ],
+            "patterns": [
+              {
+                "group": ["**/clack/prompts.js", "./prompts.js"],
+                "importNames": ["terminal"],
+                "message": "`terminal` asks without reading flags or --answers. Use `clack` instead; only tests stub `terminal`."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/cli/src/lib/wizard/utils/clack/prompts.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@stricli/core",
+                "importNames": ["buildCommand", "buildRouteMap"],
+                "message": "Import the CLI command and route-map wrappers instead; they provide telemetry and standard aliases."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/mcp-test-client/**/*.{ts,tsx,js,mjs,cjs}"],
+      "rules": {
+        "typescript/no-unnecessary-condition": "error"
       }
     },
     {
@@ -278,6 +386,7 @@
         "packages/smoke-tests/**/*.{ts,tsx,js,mjs,cjs}",
         "packages/toolkit-core/**/*.{ts,tsx,js,mjs,cjs}",
         "apps/games-api/**/*.{ts,tsx,js,mjs,cjs}",
+        "apps/local/**/*.{ts,tsx,js,mjs,cjs}",
         "scripts/**/*.{ts,js,mjs,cjs}",
         ".github/**/*.{ts,js,mjs,cjs}",
         "vitest.workspace.ts"

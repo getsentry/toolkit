@@ -249,6 +249,7 @@ async function selectOrganization(
 
   return await abortIfCancelled(
     clack.select({
+      id: "org",
       maxItems: 12,
       message: "Select your Sentry organization.",
       options: [...orgs]
@@ -287,6 +288,7 @@ async function selectProject(
   );
   const selection = await abortIfCancelled(
     clack.select<SentryProject | typeof CREATE_PROJECT>({
+      id: "project",
       maxItems: 12,
       message: "Select your Sentry project.",
       options: [
@@ -318,6 +320,7 @@ async function createProject(
 ): Promise<SentryProject> {
   const name = await abortIfCancelled(
     clack.text({
+      id: "project-name",
       message: "What should the new project be called?",
       initialValue: slugify(process.cwd().split(/[\\/]/).pop() ?? ""),
       validate: (value) =>

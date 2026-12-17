@@ -1367,16 +1367,19 @@ describe("loginCommand.func scope selection (--read-only / --scope)", () => {
     expect(runInteractiveLoginSpy).not.toHaveBeenCalled();
   });
 
-  test("invalid --scope value throws ValidationError", async () => {
+  test("an unknown --scope value is still requested", async () => {
     const { context } = createContext();
-    await expect(
-      func.call(context, {
-        force: false,
-        timeout: 900,
-        scope: ["not:a:scope"],
-      }),
-    ).rejects.toBeInstanceOf(ValidationError);
-    expect(runInteractiveLoginSpy).not.toHaveBeenCalled();
+    await func.call(context, {
+      force: false,
+      timeout: 900,
+      scope: ["org:read", "brand:new"],
+    });
+
+    expect(runInteractiveLoginSpy).toHaveBeenCalledTimes(1);
+    const opts = runInteractiveLoginSpy.mock.calls[0]?.[0] as {
+      scope?: string;
+    };
+    expect(opts.scope).toBe("org:read brand:new");
   });
 
   test("--read-only forwards the read-only scope set to runInteractiveLogin", async () => {

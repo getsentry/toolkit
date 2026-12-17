@@ -9,10 +9,13 @@ import {
   getOrganizationIssueAutofixState,
   getOrganizationIssueEvent,
   getOrganizationIssueTag,
+  listOrganizationInbox,
+  listOrganizationInboxCount,
   listOrganizationIssueEvents,
   listOrganizationIssueExternalIssues,
   listOrganizationIssueIntegrations,
   listOrganizationIssues,
+  listOrganizationTimeseriesAnnotations,
   listProjectEventAttachments,
   listProjectMembers,
 } from "@sentry/api";
@@ -105,6 +108,7 @@ import {
   getAIConversationUrl as getAIConversationUrlUtil,
   getContinuousProfileUrl as getContinuousProfileUrlUtil,
   getDashboardUrl as getDashboardUrlUtil,
+  getExploreSavedQueriesUrl,
   getInvestigationUrl as getInvestigationUrlUtil,
   getIssueUrl as getIssueUrlUtil,
   getLogUrl as getLogUrlUtil,
@@ -128,7 +132,21 @@ import {
   type TimeSeriesQuery,
 } from "../utils/time-series";
 import { getUserAgent } from "../version";
+import {
+  createDashboard,
+  deleteDashboard,
+  updateDashboard,
+} from "./dashboards/client";
+import type {
+  Dashboard,
+  DashboardListItem,
+  DashboardWrite,
+} from "./dashboards/types";
 import { fetchEveryPage } from "./pagination";
+import {
+  type ExploreSavedQueryWrite,
+  exploreSavedQueryResponse,
+} from "./explore-saved-query";
 import { isLegacySpeedscopeProfile } from "./types";
 import {
   AgenticOnboardingRunSchema,
@@ -154,6 +172,8 @@ import {
   ExternalIssueListSchema,
   ExternalIssueSchema,
   FlamegraphSchema,
+  InboxCountSchema,
+  InboxItemListSchema,
   IssueActivityListResponseSchema,
   IssueAlertRuleListSchema,
   IssueAlertRuleSchema,
@@ -195,6 +215,7 @@ import {
   TeamListSchema,
   ProjectMemberListSchema,
   TeamSchema,
+  TimeseriesAnnotationListSchema,
   TraceMetaSchema,
   TraceSchema,
   TransactionProfileResponseSchema,
@@ -221,8 +242,6 @@ import type {
   ClientKeyList,
   CommitList,
   CommitterList,
-  Dashboard,
-  DashboardListItem,
   DeployList,
   Detector,
   Event,
@@ -232,6 +251,8 @@ import type {
   ExternalIssue,
   ExternalIssueList,
   Flamegraph,
+  InboxFilters,
+  InboxItemList,
   Issue,
   IssueActivityList,
   IssueAlertRule,
@@ -323,6 +344,26 @@ type ExplorerUrlParams = ExplorerAggregateParams & {
   start?: string | undefined;
   end?: string | undefined;
 };
+
+/**
+ * The inbox filters that list and count share, as Sentry's query params
+ * (`src/sentry/inbox/filters.py`).
+ */
+function inboxQuery(filters: InboxFilters) {
+  return omitUndefined({
+    subject_type: filters.subjectTypes,
+    event_type: filters.eventTypes,
+    recipient: filters.recipients,
+    is_read: booleanQueryParam(filters.isRead),
+    is_archived: booleanQueryParam(filters.isArchived),
+  });
+}
+
+function booleanQueryParam(
+  value: boolean | undefined,
+): "true" | "false" | undefined {
+  return value === undefined ? undefined : value ? "true" : "false";
+}
 
 function formatWorkflowNameQuery(query: string): string {
   const escapedQuery = query.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
@@ -438,6 +479,10 @@ export type TraceItemAttributeDetails = {
   name: string;
   stats: Partial<Record<TraceItemType, TraceItemAttributeDatasetStats>>;
 };
+
+export type TraceItemAttributeSavedContext = z.infer<
+  typeof TraceItemAttributeSavedContextSchema
+>;
 
 export type TraceItemAttributeValidationResult = {
   valid: boolean;
@@ -650,6 +695,24 @@ const TraceItemAttributeDetailsSchema = z
       ...(changelog && { changelog }),
     }),
   );
+
+/** Context a user saved for a custom attribute; `project` is null org-wide. */
+const TraceItemAttributeSavedContextSchema = z.object({
+  id: z.string(),
+  attributeKey: z.string(),
+  dataset: z.string().nullable(),
+  attributeType: z.string().nullable(),
+  project: z.string().nullable(),
+  brief: z.string().nullable(),
+  additionalContext: z.string().nullable(),
+  examples: z.array(z.string()),
+  dateCreated: z.string(),
+  dateUpdated: z.string(),
+});
+
+const TraceItemAttributeSavedContextListSchema = z.object({
+  contexts: z.array(TraceItemAttributeSavedContextSchema),
+});
 
 /**
  * Sentry API client service for interacting with Sentry's REST API.
@@ -1735,6 +1798,64 @@ export class SentryApiService {
       { organizationSlug, dashboardId },
       DashboardSchema,
     );
+  }
+
+  async getExploreSavedQuery(organizationSlug: string, id: string) {
+    const body = await this.requestJSON(
+      apiPath`/organizations/${organizationSlug}/explore/saved/${id}/`,
+    );
+    return exploreSavedQueryResponse.parse(body);
+  }
+
+  getExploreSavedQueriesUrl(organizationSlug: string, name: string) {
+    return getExploreSavedQueriesUrl(
+      this.host,
+      organizationSlug,
+      name,
+      this.protocol,
+    );
+  }
+
+  async saveExploreQuery(
+    organizationSlug: string,
+    definition: ExploreSavedQueryWrite,
+    id?: string,
+  ) {
+    const path = id
+      ? apiPath`/organizations/${organizationSlug}/explore/saved/${id}/`
+      : apiPath`/organizations/${organizationSlug}/explore/saved/`;
+    const body = await this.requestJSON(path, {
+      method: id ? "PUT" : "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(definition),
+    });
+    return exploreSavedQueryResponse.parse(body);
+  }
+
+  async createDashboard(
+    params: { organizationSlug: string; body: DashboardWrite },
+    opts?: RequestOptions,
+  ): Promise<Dashboard> {
+    return await createDashboard(this.target(opts?.host), params);
+  }
+
+  /** Replaces the widget list: existing widgets left out of `body.widgets` are deleted. */
+  async updateDashboard(
+    params: {
+      organizationSlug: string;
+      dashboardId: string;
+      body: DashboardWrite;
+    },
+    opts?: RequestOptions,
+  ): Promise<Dashboard> {
+    return await updateDashboard(this.target(opts?.host), params);
+  }
+
+  async deleteDashboard(
+    params: { organizationSlug: string; dashboardId: string },
+    opts?: RequestOptions,
+  ): Promise<void> {
+    await deleteDashboard(this.target(opts?.host), params);
   }
 
   /**
@@ -3200,6 +3321,98 @@ export class SentryApiService {
     return TraceItemAttributeDetailsSchema.parse(body);
   }
 
+  /**
+   * Create, update, or delete the context (a brief description, notes, and
+   * example values) saved for a custom attribute in one or more datasets,
+   * scoped to one project or the whole organization.
+   *
+   * Sentry saves every dataset or none. It answers 400 when any dataset is
+   * rejected: for Sentry-defined attributes and for attributes it hasn't seen
+   * in that dataset's stored data. It answers 404 when the org lacks the logs,
+   * explore, or trace metrics features.
+   *
+   * With `delete: true` it deletes the context from every dataset instead.
+   * Sentry doesn't check stored data for a delete and succeeds when there is
+   * no context to delete. Deleting a project's context makes the attribute
+   * fall back to any org-wide context.
+   *
+   * @param params Update parameters
+   * @param params.organizationSlug Organization identifier
+   * @param params.attributeKey The custom attribute's key
+   * @param params.datasets Trace item datasets to save or delete the same context in
+   * @param params.attributeType The attribute's stored type
+   * @param params.project Project ID or slug, or `-1` for the whole organization
+   * @param params.delete Delete the context instead of saving it
+   * @param params.brief Short description, at most 280 characters
+   * @param params.additionalContext Longer notes; `null` clears them, omit to keep them
+   * @param params.examples Example values; omit to keep the stored ones
+   * @param opts Request options
+   * @returns The saved context for each dataset, in the order sent; empty after a delete
+   */
+  async updateTraceItemAttributeContext(
+    params: {
+      organizationSlug: string;
+      attributeKey: string;
+      datasets: [TraceItemType, ...TraceItemType[]];
+      // Sentry only stores context for these types.
+      attributeType: Exclude<TraceItemAttributeType, "array">;
+      project: string;
+    } & (
+      | { delete: true }
+      | {
+          delete?: false | undefined;
+          brief?: string;
+          additionalContext?: string | null | undefined;
+          examples?: string[] | undefined;
+        }
+    ),
+    opts?: RequestOptions,
+  ): Promise<TraceItemAttributeSavedContext[]> {
+    const { organizationSlug, attributeKey, datasets, attributeType, project } =
+      params;
+    const contextPath = apiPath`/organizations/${organizationSlug}/trace-items/attributes/${attributeKey}/context/`;
+
+    if (params.delete) {
+      const queryParams = new URLSearchParams({ project, attributeType });
+      for (const dataset of datasets) queryParams.append("dataset", dataset);
+      await this.request(
+        `${contextPath}?${queryParams.toString()}`,
+        { method: "DELETE" },
+        opts,
+      );
+      return [];
+    }
+
+    const { brief, additionalContext, examples } = params;
+    // Always `datasets`, even for one, so Sentry always answers with a list.
+    // Sentry keeps the stored value of any optional field left out.
+    const updateData: {
+      datasets: TraceItemType[];
+      attributeType: string;
+      brief?: string;
+      additionalContext?: string | null;
+      examples?: string[];
+    } = { datasets, attributeType };
+    if (additionalContext !== undefined) {
+      updateData.additionalContext = additionalContext;
+    }
+    if (brief !== undefined) {
+      updateData.brief = brief;
+    }
+    if (examples !== undefined) updateData.examples = examples;
+
+    const queryParams = new URLSearchParams({ project });
+    const body = await this.requestJSON(
+      `${contextPath}?${queryParams.toString()}`,
+      {
+        method: "PUT",
+        body: JSON.stringify(updateData),
+      },
+      opts,
+    );
+    return TraceItemAttributeSavedContextListSchema.parse(body).contexts;
+  }
+
   async validateEvents(
     {
       organizationSlug,
@@ -3392,12 +3605,19 @@ export class SentryApiService {
       sortBy,
       limit = 10,
       statsPeriod = DEFAULT_SEARCH_ISSUES_PERIOD,
+      filteredCounts = false,
     }: {
       organizationSlug: string;
       projectId?: string | undefined;
       query?: string | null;
       sortBy?: "user" | "freq" | "date" | "new" | "recommended";
       limit?: number;
+      /**
+       * Also return each issue's `filtered` counts: events that match the
+       * query's event filters, such as `environment:`. Sentry runs the extra
+       * Snuba query only when the query has event filters.
+       */
+      filteredCounts?: boolean;
       /**
        * Controls the search time window - which issues are included in results.
        * Note: this is NOT the sparkline/stats period (that would be groupStatsPeriod).
@@ -3422,7 +3642,16 @@ export class SentryApiService {
         // only when the parameter is missing.
         query: query ?? "",
         project: projectId ? [projectId] : undefined,
-        collapse: ["unhandled" as const],
+        // Skip the Snuba queries behind fields the caller doesn't read: the
+        // unhandled flag, the `lifetime` counts, and the `filtered` counts
+        // unless asked for. The top-level count, userCount, firstSeen, and
+        // lastSeen stay. Don't collapse `stats`: that drops those top-level
+        // fields too.
+        collapse: [
+          "unhandled" as const,
+          "lifetime" as const,
+          ...(filteredCounts ? [] : ["filtered" as const]),
+        ],
       }),
       throwOnError: true,
     });
@@ -4446,6 +4675,64 @@ export class SentryApiService {
     return IssueCommentSchema.parse(body);
   }
 
+  /**
+   * Lists a page of the authenticated user's inbox items, most recent
+   * activity first. Sentry answers 404 when the organization lacks the
+   * `organizations:universal-inbox` feature, and 403 `user-required` for a
+   * token with no user behind it, such as an org auth token.
+   */
+  async listInboxItems(
+    {
+      organizationSlug,
+      filters = {},
+      limit = 25,
+      cursor,
+    }: {
+      organizationSlug: string;
+      filters?: InboxFilters;
+      limit?: number;
+      cursor?: string | undefined;
+    },
+    opts?: RequestOptions,
+  ): Promise<{ items: InboxItemList; nextCursor: string | null }> {
+    const { data, response } = await listOrganizationInbox({
+      client: this.sdkClient(
+        apiPath`/organizations/${organizationSlug}/inbox/`,
+        opts?.host,
+      ),
+      path: { organization_id_or_slug: organizationSlug },
+      query: omitUndefined({ ...inboxQuery(filters), per_page: limit, cursor }),
+      throwOnError: true,
+    });
+    return {
+      items: InboxItemListSchema.parse(data),
+      nextCursor: nextPageCursor(response),
+    };
+  }
+
+  /** Counts the authenticated user's inbox items that match the filters. */
+  async countInboxItems(
+    {
+      organizationSlug,
+      filters = {},
+    }: {
+      organizationSlug: string;
+      filters?: InboxFilters;
+    },
+    opts?: RequestOptions,
+  ): Promise<number> {
+    const { data } = await listOrganizationInboxCount({
+      client: this.sdkClient(
+        apiPath`/organizations/${organizationSlug}/inbox/count/`,
+        opts?.host,
+      ),
+      path: { organization_id_or_slug: organizationSlug },
+      query: inboxQuery(filters),
+      throwOnError: true,
+    });
+    return InboxCountSchema.parse(data).count;
+  }
+
   async getIssueActivity(
     {
       organizationSlug,
@@ -4758,6 +5045,64 @@ export class SentryApiService {
       `?${queryParams.toString()}`;
     const body = await this.requestJSON(apiUrl, undefined, opts);
     return EventsTimeSeriesResponseSchema.parse(body);
+  }
+
+  /**
+   * Lists the newest timeseries annotations that overlap a window, newest
+   * first. An annotation is an external event, not telemetry, that could
+   * change how much data Sentry receives, such as a release, a feature flag
+   * change, or an outage. Sentry 404s when the organization does not have the
+   * annotations feature.
+   *
+   * @param params.projectId Numeric project ID; `-1` for every project the
+   *   user can access. Org-wide and global annotations come back either way.
+   * @param params.scopes Annotation scopes to include, such as `errors` and
+   *   `global`
+   * @param params.limit Maximum rows (Sentry allows 1-100)
+   * @returns The rows, and a cursor when older rows exist
+   * @see https://github.com/getsentry/sentry/blob/master/src/sentry/timeseries_annotations/endpoints/organization_timeseries_annotation_endpoint.py
+   */
+  async listTimeseriesAnnotations(
+    {
+      organizationSlug,
+      projectId,
+      scopes,
+      limit,
+      statsPeriod,
+      start,
+      end,
+    }: {
+      organizationSlug: string;
+      projectId: number;
+      scopes: readonly string[];
+      limit: number;
+      statsPeriod?: string | undefined;
+      start?: string | undefined;
+      end?: string | undefined;
+    },
+    opts?: RequestOptions,
+  ) {
+    const { data, response } = await listOrganizationTimeseriesAnnotations({
+      client: this.sdkClient(
+        apiPath`/organizations/${organizationSlug}/timeseries-annotations/`,
+        opts?.host,
+      ),
+      path: { organization_id_or_slug: organizationSlug },
+      query: omitUndefined({
+        per_page: limit,
+        project: [projectId],
+        scope: [...scopes],
+        statsPeriod,
+        start,
+        end,
+        sort: "-timestamp" as const,
+      }),
+      throwOnError: true,
+    });
+    return {
+      annotations: TimeseriesAnnotationListSchema.parse(data),
+      nextCursor: nextPageCursor(response),
+    };
   }
 
   async getDroppedEvents(

@@ -67,6 +67,27 @@ function quotePbxString(value: string): string {
   return `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 }
 
+/**
+ * Whether `updateScriptBuildPhase` would leave `buildPhase` unchanged: its
+ * script, input paths, and shell already hold what it would write, compared
+ * as the project stores them.
+ */
+function isScriptBuildPhaseUpToDate(
+  buildPhase: PBXShellScriptBuildPhase,
+  script: string,
+  inputPaths: string[],
+): boolean {
+  const currentInputPaths = buildPhase.inputPaths ?? [];
+  return (
+    buildPhase.shellScript === quotePbxString(script) &&
+    buildPhase.shellPath === "/bin/sh" &&
+    currentInputPaths.length === inputPaths.length &&
+    currentInputPaths.every((inputPath, index) => {
+      return inputPath === inputPaths[index];
+    })
+  );
+}
+
 function stripAppExtension(value: string | undefined): string | undefined {
   return value?.endsWith(".app") ? value.slice(0, -".app".length) : value;
 }
@@ -488,6 +509,7 @@ export class XcodeProject {
       sentryProject.slug,
       uploadSource,
     );
+    const inputPaths = [scriptInputPath];
 
     if (!xcObjects.PBXShellScriptBuildPhase) {
       xcObjects.PBXShellScriptBuildPhase = {};
@@ -544,21 +566,35 @@ export class XcodeProject {
     }
 
     if (existingSentryBuildPhaseId && existingSentryBuildPhase) {
-      // Update existing build phase instead of adding a new one
-      // This call is idempotent, so it will not add a new build phase if it already exists
-      this.updateScriptBuildPhase(existingSentryBuildPhaseId, shellScript, [
-        scriptInputPath,
-      ]);
-      clack.log.step(
-        `Updated existing Sentry upload script for "${targetName}" build phase`,
-      );
+      if (
+        isScriptBuildPhaseUpToDate(
+          existingSentryBuildPhase,
+          shellScript,
+          inputPaths,
+        )
+      ) {
+        clack.log.step(
+          `Target "${targetName}" already has the Sentry upload script`,
+        );
+      } else {
+        // Update the existing build phase, such as an older sentry-cli one,
+        // instead of adding a second one.
+        this.updateScriptBuildPhase(
+          existingSentryBuildPhaseId,
+          shellScript,
+          inputPaths,
+        );
+        clack.log.step(
+          `Updated existing Sentry upload script for "${targetName}" build phase`,
+        );
+      }
     } else {
       // Add new build phase to the target
       this.addScriptBuildPhase(
         targetKey,
         "Upload Debug Symbols to Sentry",
         shellScript,
-        [scriptInputPath],
+        inputPaths,
       );
       clack.log.step(
         `Added Sentry upload script to "${targetName}" build phase`,

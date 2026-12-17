@@ -30,6 +30,17 @@ List attribute keys for spans, logs, or metrics
 - `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
 - `-c, --cursor <value> - Navigate pages: "next", "prev", "first" (or raw cursor string)`
 
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `name` | string | Attribute display name |
+| `key` | string | Exact key for --query and --fields |
+| `type` | string | string, number, boolean, or array |
+| `source` | string | sentry (built in) or user (custom) |
+| `aliases` | array | Other names for the attribute |
+| `context` | object | Description, examples, unit, and deprecation |
+
 **Examples:**
 
 ```bash

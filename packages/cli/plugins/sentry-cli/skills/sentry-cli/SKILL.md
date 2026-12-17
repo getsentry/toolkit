@@ -514,7 +514,7 @@ Manage Sentry alert rules
 - `sentry alert issues edit <org/project/rule-id-or-name>` — Edit an issue alert rule
 - `sentry alert metrics list [<target>]` — List metric alert rules
 - `sentry alert metrics view <org/rule-id-or-name>` — View a metric alert rule
-- `sentry alert metrics create <target>` — Create a metric alert rule
+- `sentry alert metrics create <org>/<project>[,<project>...] <name> <query> <trigger...>` — Create a metric alert rule
 - `sentry alert metrics delete <org/rule-id-or-name>` — Delete a metric alert rule
 - `sentry alert metrics edit <org/rule-id-or-name>` — Edit a metric alert rule
 
@@ -533,7 +533,7 @@ Explore span, log, and metric attributes
 
 Manage mobile build artifacts
 
-- `sentry build upload <path...>` — Upload builds to a project
+- `sentry build upload <org/project/path...>` — Upload builds to a project
 - `sentry build download <build-id>` — Download a build artifact
 
 → Full flags and examples: `references/build.md`
@@ -557,7 +557,7 @@ CLI-related commands
 
 Manage code mappings for stack trace linking
 
-- `sentry code-mappings upload <path>` — Upload code mappings for stack trace linking
+- `sentry code-mappings upload <org/project/path...>` — Upload code mappings for stack trace linking
 
 → Full flags and examples: `references/code-mappings.md`
 
@@ -576,13 +576,13 @@ Work with debug information files
 
 - `sentry debug-files check <path>` — Inspect a debug information file
 - `sentry debug-files find <id...>` — Locate debug files for given debug identifiers
-- `sentry debug-files upload <path...>` — Upload debug information files to Sentry
+- `sentry debug-files upload <org/project/path...>` — Upload debug information files to Sentry
 - `sentry debug-files print-sources <path>` — List the source files a debug file references
 - `sentry debug-files bundle-sources <path>` — Bundle a debug file's source files for source context
 - `sentry debug-files bundle-jvm <path>` — Create a JVM source bundle for source context
-- `sentry debug-files proguard upload <path...>` — Upload ProGuard/R8 mapping files to Sentry
+- `sentry debug-files proguard upload <org/project/path...>` — Upload ProGuard/R8 mapping files to Sentry
 - `sentry debug-files proguard uuid <path>` — Compute the UUID for a ProGuard mapping file
-- `sentry debug-files dart-symbol-map upload <path>` — Upload a Dart/Flutter symbol map to Sentry
+- `sentry debug-files dart-symbol-map upload <org/project/path...>` — Upload a Dart/Flutter symbol map to Sentry
 - `sentry debug-files wasm split <input>` — Add build ids to WebAssembly modules and split out debug data
 
 → Full flags and examples: `references/debug-files.md`
@@ -598,7 +598,7 @@ Manage Sentry dashboards
 - `sentry dashboard widget edit <org/project/dashboard...>` — Edit a widget in a dashboard
 - `sentry dashboard widget delete <org/project/dashboard...>` — Delete a widget from a dashboard
 - `sentry dashboard revisions <org/dashboard...>` — List dashboard revisions
-- `sentry dashboard restore <org/dashboard...>` — Restore a dashboard revision
+- `sentry dashboard restore [<org/project>] <dashboard> <revision>` — Restore a dashboard revision
 
 → Full flags and examples: `references/dashboard.md`
 
@@ -613,9 +613,15 @@ Search and query current Sentry documentation
 
 ### Dsn
 
-Find Sentry DSNs
+Manage Sentry DSNs
 
 - `sentry dsn list [<org/project>]` — List DSNs
+- `sentry dsn create <org/project/name...>` — Create a DSN
+- `sentry dsn rename <org/project/key new-name...>` — Rename a DSN
+- `sentry dsn enable <org/project/key...>` — Enable a DSN
+- `sentry dsn disable <org/project/key...>` — Disable a DSN
+- `sentry dsn rate-limit <org/project/key limit...>` — Set or remove a DSN's rate limit
+- `sentry dsn loader <org/project/key...>` — Change a DSN's Loader Script settings
 
 → Full flags and examples: `references/dsn.md`
 
@@ -743,7 +749,7 @@ Manage and compare snapshots
 
 - `sentry snapshots diff <base-dir> <head-dir>` — Compare two directories of snapshot images
 - `sentry snapshots download` — Download baseline snapshot images
-- `sentry snapshots upload <path>` — Upload snapshots to a project
+- `sentry snapshots upload <org/project/directory...>` — Upload snapshots to a project
 
 → Full flags and examples: `references/snapshots.md`
 
@@ -752,7 +758,7 @@ Manage and compare snapshots
 Manage sourcemaps
 
 - `sentry sourcemap inject <directory>` — Inject debug IDs into JavaScript files and sourcemaps
-- `sentry sourcemap upload <directory>` — Upload sourcemaps to Sentry
+- `sentry sourcemap upload <org/project/directory...>` — Upload sourcemaps to Sentry
 - `sentry sourcemap resolve <directory>` — Resolve and report sourcemap linkage for JavaScript files
 - `sentry sourcemap react-native gradle` — Upload a React Native bundle + sourcemap (Gradle build step)
 - `sentry sourcemap react-native xcode <script-arg...>` — Upload React Native sourcemaps (Xcode build step)
@@ -838,6 +844,8 @@ Sentry for local development
 - `sentry local session view <session...>` — View a Local telemetry session
 - `sentry local session close <session...>` — Close a Local telemetry session
 - `sentry local session reset <session...>` — Clear a Local telemetry session
+- `sentry local trace list <session...>` — List traces in a Local session
+- `sentry local trace view <session trace-id...>` — View a Local trace as a span tree
 - `sentry local run <command...>` — Run a command with the local dev server enabled
 
 → Full flags and examples: `references/local.md`

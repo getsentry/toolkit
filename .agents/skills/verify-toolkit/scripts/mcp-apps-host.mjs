@@ -3,8 +3,8 @@
 // no LLM: start the mock stdio server, call the tools, read their shared
 // `ui://` view, and mount the view in a headless browser through the ext-apps
 // AppBridge, the way Claude or VS Code does. Screenshots the chart in light and
-// dark, after the range picker calls the tool again through the host, in
-// fullscreen, split by an attribute, and for one issue. The grouped
+// dark, with its annotations, after the range picker calls the tool again
+// through the host, in fullscreen, split by an attribute, and for one issue. The grouped
 // chart is p95 by release over 7 days at 1h, where the mock has busy releases
 // and sparse ones whose p95 is higher, as in getsentry/toolkit#2451. Writes
 // evidence and one PASS or FAIL line per check to checks.txt in --out. See
@@ -281,6 +281,22 @@ try {
     "view-theme",
     lightBg !== darkBg,
     `host theme light=${lightBg} dark=${darkBg} -> ${dark}`,
+  );
+
+  await mount("light", ERRORS_CHART, errorsResult);
+  const expected = errorsResult.structuredContent.annotations;
+  const markLabels = await frame.locator(".annotation text").allTextContents();
+  await frame.locator(".annotations summary").click();
+  const listed = await frame.locator(".annotations li").allInnerTexts();
+  const annotationsShot = await shot("chart-annotations.png");
+  check(
+    "annotations",
+    expected.length > 0 &&
+      markLabels.join(",") ===
+        expected.map((_, n) => String(n + 1)).join(",") &&
+      listed.length === expected.length &&
+      listed.every((item, n) => item.includes(expected[n].title)),
+    `marks ${markLabels.join(", ")} on the chart; list "${listed.join(" | ")}" -> ${annotationsShot}`,
   );
 
   await mount("light", ERRORS_CHART, errorsResult);

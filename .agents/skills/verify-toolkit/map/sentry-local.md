@@ -9,6 +9,8 @@ its events queryable after the app exits, and stopping the daemon ends every ses
 
 - `verify-receives` `sentry local run --verify` exits 0 once the wrapped app sends an event. Proof: `drive`.
 - `verify-no-event` `sentry local run --verify` exits 64 with `Process exited before sending any events` when the app exits without sending one. Proof: `drive`.
+- `verify-session-trace` `sentry local run --session <name> --verify` exits 0 only once a trace in the session has a segment whose parent span another segment sent, and stops the app; separate traces fail with what arrived instead. Proof: `test` with `pnpm --filter sentry exec vitest run test/commands/local/run.test.ts -t "and --verify"`.
+- `verify-commands-trace` `sentry local run --verify -- '<command>' '<command>'` starts both commands, exits 0 once one continues the other's trace and stops both, and fails with what arrived when the traces never cross, including when the receiver it attaches to already held a crossing trace from an earlier run; a run whose first command exits stops the rest with that exit code. Proof: `test` with `pnpm --filter sentry exec vitest run test/commands/local/run.test.ts -t "several commands"`.
 - `session-retained` Events that an app sent under `local run --session` stay listed by `local event list` after the app exits. Proof: `drive`.
 - `event-list-summary` Each `local event list --json` entry has `envelopeId`, `eventId`, `itemTypes`, and `type`, and an SDK error also has `level` and its message as `title`. Proof: `drive`.
 - `missing-session-exit` A query for a session that does not exist exits 23, names the session, and suggests `sentry local session list`, with and without `--json`. Proof: `drive`.

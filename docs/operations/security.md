@@ -62,7 +62,7 @@ When we redirect to Sentry OAuth, we always request the shared Sentry scope set
 defined in `packages/mcp-core/src/scopes.ts`:
 
 ```text
-org:read project:write team:write event:write alerts:write
+org:read project:write team:write event:write alerts:write dashboard:read dashboard:write saved_query:read saved_query:write
 ```
 
 We ask Sentry for this broader shared token because:
@@ -73,6 +73,33 @@ We ask Sentry for this broader shared token because:
 
 This token is therefore a server-side capability token for talking to Sentry,
 not the final permission boundary presented to the MCP client.
+
+### Adding a Sentry Scope
+
+The scopes we ask Sentry for by default are one fixed set per surface:
+
+- Remote MCP: `SCOPES` in `packages/mcp-core/src/scopes.ts`.
+- CLI login: `OAUTH_SCOPES` and `OAUTH_OPTIONAL_SCOPES` in
+  `packages/cli/src/lib/oauth.ts`.
+
+A new scope in these sets costs users: Sentry shows its consent screen again
+the next time each user authorizes remote MCP, and a new `OAUTH_SCOPES` entry makes every CLI
+login stale, so it is re-authorized on upgrade (getsentry/toolkit#2567 undid
+that for `user_preference:*`). Older self-hosted Sentry also rejects a login
+that asks for a scope it doesn't know. So:
+
+1. A feature needs no toolkit change before launch. `sentry auth login
+   --scope` and `sentry auth refresh --scope` request any scope, with a
+   warning when the CLI doesn't know it, and `sentry mcp --experimental` uses
+   that login. The CLI's `SENTRY_SCOPES` comes from `@sentry/api`, so once
+   Sentry's list has the scope, the next `@sentry/api` bump adds completion,
+   drops the warning, and lets 403 hints name it. An MCP tool can name the
+   command in its own 403: `sentry mcp` sets `loginWithScopesCommand` on the
+   server context for a stored login (see `withInboxErrors`).
+2. Add it to a default set only when the feature that needs it launches.
+3. Do not add a second scope set, or pick scopes per connection from
+   experimental mode, the resource URL, or skills. `authorize.test.ts` checks
+   that the remote server asks for exactly `SCOPES` on every connection.
 
 ### Downstream MCP Restrictions
 

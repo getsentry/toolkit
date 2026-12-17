@@ -29,6 +29,9 @@ import {
 import { featureSelectionPrompt } from "../utils/clack/index.js";
 import { gitignoreHasEntry } from "../../git.js";
 
+/** Matches the `sentry_flutter` entry of a `pubspec.yaml`. */
+export const SENTRY_FLUTTER_DEPENDENCY = /^[ \t]*sentry_flutter:/m;
+
 export function patchPubspec(
   pubspecFile: string | null,
   sentryDartFlutterVersion: string,
@@ -43,7 +46,7 @@ export function patchPubspec(
 
     let pubspecContent = readFileSync(pubspecFile, "utf8");
 
-    if (!/^[ \t]*sentry_flutter:/m.test(pubspecContent)) {
+    if (!SENTRY_FLUTTER_DEPENDENCY.test(pubspecContent)) {
       pubspecContent = addToSection(
         pubspecContent,
         "dependencies",

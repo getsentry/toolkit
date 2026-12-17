@@ -1133,6 +1133,52 @@ describe("Local control plane", () => {
     await stream.body?.cancel();
   });
 
+  test("an open session's stream sends its lifecycle event after replaying retained envelopes", async () => {
+    const controlPlane = createLocalControlPlane({
+      controlToken: CONTROL_TOKEN,
+    });
+    const created = await controlPlane.app.request("/_local/v1/sessions", {
+      method: "POST",
+      headers: { ...controlHeaders(), "Content-Type": "application/json" },
+      body: JSON.stringify({ label: "web", cwd: "/work/web" }),
+    });
+    const session = (await created.json()) as {
+      ingestUrl: string;
+      streamUrl: string;
+    };
+    for (const id of ["event-1", "event-2"]) {
+      // oxlint-disable-next-line no-await-in-loop -- keeps arrival order
+      await controlPlane.app.request(session.ingestUrl, {
+        method: "POST",
+        body: `{"event_id":"${id}"}\n{"type":"event"}\n{"message":"${id}"}`,
+      });
+    }
+
+    const stream = await controlPlane.app.request(session.streamUrl);
+    const reader = stream.body!.getReader();
+    const events: string[] = [];
+    let text = "";
+    while (!events.includes("sentry.local.session")) {
+      // oxlint-disable-next-line no-await-in-loop -- reads one SSE chunk at a time
+      const { value, done } = await reader.read();
+      if (done) throw new Error("Session stream ended");
+      text += new TextDecoder().decode(value);
+      for (let end = text.indexOf("\n\n"); end !== -1;) {
+        const type = text.slice(0, end).match(/^event: (.+)$/m)?.[1];
+        if (type) events.push(type);
+        text = text.slice(end + 2);
+        end = text.indexOf("\n\n");
+      }
+    }
+    await reader.cancel();
+
+    expect(events).toEqual([
+      "application/x-sentry-envelope",
+      "application/x-sentry-envelope",
+      "sentry.local.session",
+    ]);
+  });
+
   test("indexes decoded events by their Sentry event ID", async () => {
     const controlPlane = createLocalControlPlane({
       controlToken: CONTROL_TOKEN,
@@ -1160,6 +1206,77 @@ describe("Local control plane", () => {
       { headers: controlHeaders() },
     );
     expect(viewed.status).toBe(200);
+  });
+
+  test("lists a session's traces and opens one by a prefix of its ID", async () => {
+    const controlPlane = createLocalControlPlane({
+      controlToken: CONTROL_TOKEN,
+    });
+    const created = await controlPlane.app.request("/_local/v1/sessions", {
+      method: "POST",
+      headers: { ...controlHeaders(), "Content-Type": "application/json" },
+      body: JSON.stringify({ label: "web", cwd: "/work/web" }),
+    });
+    const session = (await created.json()) as { id: string; ingestUrl: string };
+    const traceId = "0123456789abcdef0123456789abcdef";
+    const transaction = {
+      type: "transaction",
+      transaction: "GET /orders",
+      start_timestamp: 1_700_000_000,
+      timestamp: 1_700_000_001,
+      contexts: {
+        trace: { trace_id: traceId, span_id: "root", op: "http.server" },
+      },
+      spans: [
+        {
+          span_id: "child",
+          parent_span_id: "root",
+          op: "db",
+          description: "SELECT 1",
+          start_timestamp: 1_700_000_000.1,
+          timestamp: 1_700_000_000.9,
+          status: "internal_error",
+        },
+      ],
+    };
+    await controlPlane.app.request(session.ingestUrl, {
+      method: "POST",
+      body: `{"event_id":"t1"}\n{"type":"transaction"}\n${JSON.stringify(transaction)}`,
+    });
+    const tracesPath = `/_local/v1/sessions/${session.id}/traces`;
+
+    const listed = await controlPlane.app.request(tracesPath, {
+      headers: controlHeaders(),
+    });
+    await expect(listed.json()).resolves.toEqual({
+      traces: [
+        expect.objectContaining({
+          traceId,
+          root: "GET /orders",
+          spanCount: 2,
+          failedSpanCount: 1,
+        }),
+      ],
+    });
+
+    const viewed = await controlPlane.app.request(
+      `${tracesPath}/${traceId.slice(0, 8)}`,
+      { headers: controlHeaders() },
+    );
+    await expect(viewed.json()).resolves.toMatchObject({
+      traceId,
+      spans: [
+        {
+          span_id: "root",
+          children: [{ span_id: "child", status: "internal_error" }],
+        },
+      ],
+    });
+
+    const missing = await controlPlane.app.request(`${tracesPath}/ffffffff`, {
+      headers: controlHeaders(),
+    });
+    expect(missing.status).toBe(404);
   });
 
   test("gives each replay segment its own event ID", async () => {

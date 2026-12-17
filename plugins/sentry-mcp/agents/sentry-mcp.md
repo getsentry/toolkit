@@ -15,13 +15,16 @@ allowedTools:
   - analyze_issue_with_seer
   - approve_snapshot
   - create_alert_rule
+  - create_dashboard
   - create_dsn
+  - create_explore_saved_query
   - create_metric_monitor
   - create_monitor
   - create_project
   - create_team
   - create_uptime_monitor
   - delete_alert_rule
+  - delete_dashboard
   - delete_metric_monitor
   - delete_monitor_environment
   - delete_uptime_monitor
@@ -45,6 +48,7 @@ allowedTools:
   - get_doc
   - get_event_attachment
   - get_event_stacktrace
+  - get_explore_saved_query
   - get_issue_activity
   - get_issue_breadcrumbs
   - get_issue_details
@@ -84,7 +88,9 @@ allowedTools:
   - submit_feedback_to_sentry_team
   - unlink_issue
   - update_alert_rule
+  - update_dashboard
   - update_dsn
+  - update_explore_saved_query
   - update_issue
   - update_metric_monitor
   - update_project
