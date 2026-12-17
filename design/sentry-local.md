@@ -12,7 +12,8 @@ account.
   receiver's address, so Node.js and Python servers send to it with no setup.
 - Agents are first-class users. An agent can capture a run, query it after the
   app exits, and pick which event to open from a JSON summary, without viewing
-  every event.
+  every event. It can read a whole trace, across every process in a session,
+  without parsing envelopes.
 - Telemetry stays on the machine and is temporary. It lives in memory, is
   reachable only over loopback unless the user binds a receiver to another
   interface, and ends when the daemon stops.
@@ -24,8 +25,8 @@ account.
   starts a receiver and tails its events.
 - `sentry local run --verify`, which checks that an app's SDK sends events.
 - `--session <name>` on `run` and `serve`, and the `sentry local session`,
-  `sentry local event`, and `sentry local envelope` commands that query a
-  session.
+  `sentry local event`, `sentry local trace`, and `sentry local envelope`
+  commands that query a session.
 - `sentry local daemon start|status|stop|restart`.
 - The browser viewer at <https://local.sentry.dev/>, opened with `--open`.
 
@@ -64,7 +65,10 @@ account.
 - A session name reads from its newest open session, or its newest session
   when none is open. Close, reset, and retention changes refuse a name that
   several open sessions share. A session ID always selects that session.
-- A missing or evicted session, event, or envelope is a not-found error that
+- `local trace view` joins a trace's spans from every process in the session
+  into one tree, and shows failed spans and the trace's errors and logs in it.
+  The tail line counts failed spans too.
+- A missing or evicted session, event, trace, or envelope is a not-found error that
   names what is missing and the list command to run
   (`sentry-local#missing-session-exit`).
 - `local run` leaves the app the terminal by default. With

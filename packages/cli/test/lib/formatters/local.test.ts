@@ -346,6 +346,28 @@ describe("formatTransactionItem", () => {
     expect(result).toContain("[3 spans]");
   });
 
+  test("counts failed child spans", () => {
+    const event = {
+      timestamp: 1_700_000_001,
+      start_timestamp: 1_700_000_000,
+      transaction: "daemon: start",
+      contexts: { trace: { op: "function", status: "ok" } },
+      spans: [
+        { status: "internal_error" },
+        { status: "ok" },
+        { status: "cancelled" },
+      ],
+    };
+    const result = stripAnsi(formatTransactionItem(event, browserHeader));
+    expect(result).toContain("[3 spans, 1 failed]");
+    expect(
+      JSON.parse(at(formatItemJson("transaction", event, {}), 0)),
+    ).toMatchObject({
+      span_count: 3,
+      failed_span_count: 1,
+    });
+  });
+
   test("uses singular span for count of 1", () => {
     const event = {
       timestamp: 1_700_000_001,
@@ -576,6 +598,17 @@ describe("formatSingleLog", () => {
     expect(alphaIdx).toBeGreaterThan(-1);
     expect(alphaIdx).toBeLessThan(midIdx);
     expect(midIdx).toBeLessThan(zetaIdx);
+  });
+
+  test("surfaces the log's own trace_id", () => {
+    const traceId = "abcdef0123456789abcdef0123456789";
+    const log = { level: "warn", body: "hello", trace_id: traceId };
+    expect(stripAnsi(formatSingleLog(log, "[SERVER]  "))).toContain(
+      "[trace:abcdef01]",
+    );
+    expect(
+      JSON.parse(at(formatItemJson("log", { items: [log] }, {}), 0)).trace_id,
+    ).toBe(traceId);
   });
 
   test("surfaces trace ID from sentry.trace.trace_id attribute", () => {

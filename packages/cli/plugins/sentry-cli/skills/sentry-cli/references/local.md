@@ -182,6 +182,26 @@ Clear a Local telemetry session
 |----------|-------------|
 | `<session...>` | Session ID or name |
 
+### `sentry local trace list <session...>`
+
+List traces in a Local session
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `<session...>` | Session ID or name |
+
+### `sentry local trace view <session trace-id...>`
+
+View a Local trace as a span tree
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `<session trace-id...>` | Session and trace ID, or its first 8+ characters |
+
 ### `sentry local run <command...>`
 
 Run a command with the local dev server enabled
