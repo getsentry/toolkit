@@ -267,7 +267,8 @@ export const tailCommand = buildCommand({
     fullDescription:
       "Stream new logs as they arrive, like `tail -f`. Polls until Ctrl+C.\n\n" +
       "Prints the logs of the last minute, then every new log on each poll. " +
-      "With --json, writes one JSON object per line (JSONL).\n\n" +
+      "With --json, writes one JSON object per log: one per line (JSONL) " +
+      "when piped, pretty-printed on a terminal.\n\n" +
       `${TARGET_PATTERN_NOTE}\n\n` +
       "Pass a 32-character trace ID instead of a project to stream a trace's logs.",
     examples: [
