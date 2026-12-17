@@ -63,6 +63,11 @@ describe("parseManifest", () => {
       "end",
       "group :development, :test do",
       '  gem "rspec-rails"',
+      '  if RUBY_PLATFORM.include?("darwin")',
+      '    gem "terminal-notifier"',
+      "  end",
+      '  gem "debug" if ENV["DEBUG"]',
+      '  gem "rubocop"',
       "end",
       "group :production do",
       '  gem "pg"',
@@ -70,7 +75,7 @@ describe("parseManifest", () => {
     ].join("\n");
     expect(deps("Gemfile", content)).toEqual({
       dependencies: ["jdbc", "pg", "rails"],
-      devDependencies: ["rspec-rails"],
+      devDependencies: ["debug", "rspec-rails", "rubocop", "terminal-notifier"],
     });
   });
 
