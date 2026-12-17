@@ -72,13 +72,56 @@ export const GO_INTEGRATIONS = [
   "http",
 ];
 
+/**
+ * Setup code that runs a framework SDK on a runtime the SDK covers, from
+ * each framework's Cloudflare guide on docs.sentry.io. The app needs no
+ * `@sentry/cloudflare` dependency, but its guide set includes the runtime.
+ */
+export const RUNTIME_MARKERS: readonly {
+  readonly marker: string;
+  readonly framework: string;
+  readonly runtime: string;
+}[] = [
+  {
+    marker: "initCloudflareSentryHandle",
+    framework: "javascript-sveltekit",
+    runtime: "node-cloudflare-workers",
+  },
+  {
+    marker: "sentryCloudflareNitroPlugin",
+    framework: "javascript-nuxt",
+    runtime: "node-cloudflare-workers",
+  },
+  {
+    marker: "@sentry/nextjs/cloudflare",
+    framework: "javascript-nextjs",
+    runtime: "node-cloudflare-workers",
+  },
+];
+
 function q(text: string, pages: number): CorpusQuery {
   return { q: text, pages };
 }
 
+/** Queries for {@link RUNTIME_MARKERS} in source files. */
+export function markerQueries(): CorpusQuery[] {
+  return RUNTIME_MARKERS.flatMap(({ marker }) =>
+    ["TypeScript", "JavaScript"].map((language) =>
+      q(`"${marker}" language:${language}`, 3),
+    ),
+  );
+}
+
+/** The runtime marker a query searches for, if any. */
+export function markerOf(
+  query: string,
+): (typeof RUNTIME_MARKERS)[number] | undefined {
+  return RUNTIME_MARKERS.find(({ marker }) => query.startsWith(`"${marker}"`));
+}
+
 /** Every query the collector runs, in order. */
 export function corpusQueries(): CorpusQuery[] {
-  const queries: CorpusQuery[] = [];
+  const queries: CorpusQuery[] = [...markerQueries()];
   for (const [pkg, pages] of Object.entries(NPM_SDKS)) {
     queries.push(q(`"${pkg}" filename:package.json`, pages));
   }
