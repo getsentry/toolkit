@@ -4,7 +4,9 @@
  */
 
 import {
+  DEFAULT_RETRYABLE_STATUSES,
   fetchWithRetry,
+  isIdempotentRequest,
   parseRetryAfterMs,
   type RetryOptions,
 } from "./retry.js";
@@ -64,8 +66,15 @@ export function withRetry(
       options.idempotent === true ||
       options.isIdempotent?.({ method, url }) === true;
     const signal =
-      init?.signal ?? (input instanceof Request ? input.signal : undefined);
-    const replay = await replayable(input, init);
+      init?.signal !== undefined
+        ? (init.signal ?? undefined)
+        : input instanceof Request
+          ? input.signal
+          : undefined;
+    const canRetry = mayRetry(method, idempotent, options);
+    const replay = canRetry
+      ? await replayable(input, init, signal)
+      : () => ({ input, init });
 
     return await fetchWithRetry(
       async () => {
@@ -93,6 +102,66 @@ export function withRetry(
   };
 }
 
+/** Whether this request could ever execute more than one attempt under `options`. */
+function mayRetry(
+  method: string,
+  idempotent: boolean,
+  options: RetryingFetchOptions,
+): boolean {
+  if (!(options.policy.maxRetries > 0)) {
+    return false;
+  }
+  if (isIdempotentRequest(method, idempotent)) {
+    return true;
+  }
+  const statuses = options.retryableStatuses ?? DEFAULT_RETRYABLE_STATUSES;
+  for (const replay of statuses.values()) {
+    if (replay === "any") {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Buffer a single-use `ReadableStream` body for replay, aborting and canceling
+ * the reader if `signal` is already aborted or aborts mid-read.
+ */
+async function readStream(
+  stream: ReadableStream<Uint8Array>,
+  signal?: AbortSignal,
+): Promise<Uint8Array<ArrayBuffer>> {
+  signal?.throwIfAborted();
+  const reader = stream.getReader();
+  const onAbort = () => {
+    reader.cancel(signal?.reason).catch(() => undefined);
+  };
+  signal?.addEventListener("abort", onAbort, { once: true });
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      signal?.throwIfAborted();
+      if (done) {
+        break;
+      }
+      chunks.push(value);
+      total += value.byteLength;
+    }
+  } finally {
+    signal?.removeEventListener("abort", onAbort);
+    reader.releaseLock();
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return merged;
+}
+
 /**
  * A fresh `(input, init)` pair per attempt: `fetch` consumes a body, so a
  * retry would otherwise throw `Request body already used`. A `Request` is
@@ -103,13 +172,14 @@ export function withRetry(
 async function replayable(
   input: Request | string | URL,
   init: RequestInit | undefined,
+  signal?: AbortSignal,
 ): Promise<
   () => { input: Request | string | URL; init: RequestInit | undefined }
 > {
   const body = init?.body;
   const nextInit =
     body instanceof ReadableStream
-      ? { ...init, body: await new Response(body).arrayBuffer() }
+      ? { ...init, body: await readStream(body, signal) }
       : init;
   return input instanceof Request
     ? () => ({ input: input.clone(), init: nextInit })
