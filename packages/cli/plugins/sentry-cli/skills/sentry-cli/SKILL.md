@@ -621,8 +621,9 @@ Find Sentry DSNs
 
 ### Platform
 
-List and view Sentry platforms and their SDKs
+List, view, and detect Sentry platforms and their SDKs
 
+- `sentry platform detect [<path>]` — Detect the Sentry platforms of the apps in a directory
 - `sentry platform list` — List all valid Sentry platform identifiers
 - `sentry platform view <platform>` — View the SDK that sets up a Sentry platform
 
