@@ -30,6 +30,7 @@ const MAX_FOCUSED_CHILD_SPANS = 40;
 const MAX_QUEUED_CHILDREN_PER_PARENT = 24;
 const MINIMUM_DURATION_THRESHOLD_MS = 10;
 const MIN_AVG_DURATION_MS = 5;
+const TRACE_LOOKBACK_DAYS = 14;
 const MAX_AI_CONVERSATION_REFERENCES = 3;
 
 interface TraceSummary {
@@ -108,7 +109,7 @@ export default defineTool({
     const traceMeta = await apiService.getTraceMeta({
       organizationSlug: params.organizationSlug,
       traceId: params.traceId,
-      statsPeriod: "14d", // Fixed stats period
+      statsPeriod: `${TRACE_LOOKBACK_DAYS}d`,
     });
 
     const traceFetchLimit = getTraceFetchLimit(
@@ -126,7 +127,7 @@ export default defineTool({
       organizationSlug: params.organizationSlug,
       traceId: params.traceId,
       limit: traceFetchLimit,
-      statsPeriod: "14d", // Fixed stats period
+      statsPeriod: `${TRACE_LOOKBACK_DAYS}d`,
     });
 
     const summary = {
@@ -736,6 +737,15 @@ function formatTraceOverviewOutput({
   sections.push(`**Performance Issues**: ${summary.performanceIssues ?? 0}`);
   sections.push(`**Logs**: ${summary.logs ?? 0}`);
 
+  if (summary.spanCount === 0) {
+    sections.push("");
+    sections.push("## Response Notes");
+    sections.push("");
+    sections.push(
+      `- Sentry stored no spans for this trace in the last ${TRACE_LOOKBACK_DAYS} days. Logs and metrics keep their trace ID even when the trace's spans were not sampled, and browser SDKs give logs and metrics recorded outside a span the page's trace ID, which can cover hours. A trace ID from a log or metric sample does not mean the trace has spans.`,
+    );
+  }
+
   // Show operation breakdown with detailed stats if we have trace data
   if (trace.length > 0) {
     const operationStats = calculateOperationStats(trace);
@@ -845,7 +855,7 @@ function formatFocusedSpanOutput({
     }
 
     throw new UserInputError(
-      `Span \`${spanId}\` was not found in trace \`${traceId}\`.`,
+      `Span \`${spanId}\` was not found in trace \`${traceId}\`. Sentry stored ${summary.spanCount} spans for this trace in the last ${TRACE_LOOKBACK_DAYS} days, and this is not one of them. Error events, breadcrumbs, logs, and outgoing request headers keep span IDs even when those spans were not sampled or sent, so a span ID taken from them does not mean Sentry stored that span.`,
     );
   }
 

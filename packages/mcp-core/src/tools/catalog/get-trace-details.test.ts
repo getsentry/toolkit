@@ -382,6 +382,7 @@ describe("get_trace_details", () => {
 
     expect(result).toContain("**Total Spans**: 112");
     expect(result).not.toContain("**Scope**:");
+    expect(result).not.toContain("Sentry stored no spans for this trace");
   });
 
   it("handles empty trace response", async () => {
@@ -427,6 +428,12 @@ describe("get_trace_details", () => {
     expect(result).toContain("## Summary");
     expect(result).not.toContain("## Operation Breakdown");
     expect(result).not.toContain("## Overview");
+    expect(result).toContain(
+      "Sentry stored no spans for this trace in the last 14 days.",
+    );
+    expect(result).toContain(
+      "A trace ID from a log or metric sample does not mean the trace has spans.",
+    );
   });
 
   it("handles trace meta responses with missing count fields", async () => {
@@ -1326,6 +1333,55 @@ describe("get_trace_details", () => {
       /was not found in the fetched portion of trace .*Fetched 10000 of 20000 spans\./,
     );
   }, 60_000);
+
+  it("explains that a span ID from an error event may never have been stored", async () => {
+    const traceId = "e4d1aae7216b47ff8117cf4e09ce9d0e";
+
+    mswServer.use(
+      ...httpGetRegional(
+        `https://sentry.io/api/0/organizations/sentry-mcp-evals/trace-meta/${traceId}/`,
+        () =>
+          HttpResponse.json({
+            logs: 0,
+            errors: 1,
+            performance_issues: 0,
+            span_count: 1,
+            transaction_child_count_map: [],
+            span_count_map: {},
+          }),
+      ),
+      ...httpGetRegional(
+        `https://sentry.io/api/0/organizations/sentry-mcp-evals/trace/${traceId}/`,
+        () =>
+          HttpResponse.json([
+            buildTraceSpan({
+              eventId: "a".repeat(32),
+              spanId: "aaaaaaaaaaaaaaaa",
+            }),
+          ]),
+      ),
+    );
+
+    await expect(
+      getTraceDetails.handler(
+        {
+          organizationSlug: "sentry-mcp-evals",
+          traceId,
+          spanId: "ffffffffffffffff",
+          regionUrl: null,
+        },
+        {
+          constraints: {
+            organizationSlug: null,
+          },
+          accessToken: "access-token",
+          userId: "1",
+        },
+      ),
+    ).rejects.toThrow(
+      /Sentry stored 1 spans for this trace in the last 14 days, and this is not one of them\. Error events, breadcrumbs, logs, and outgoing request headers keep span IDs even when those spans were not sampled or sent/,
+    );
+  });
 
   it("renders a focused span with child snapshot and attributes", async () => {
     mswServer.use(
