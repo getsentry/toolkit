@@ -135,7 +135,7 @@ namedArguments
     { return { target: `${o}/`, ids: [] }; }
   // `[<org>/]<project>/<id-or-name>` for a kind whose items live in a
   // project: everything after the project is the ID or the name, and
-  // `<org>/<project>/` alone names only the project
+  // `[<org>/]<project>/` alone names only the project
   / &{ return inProject; } sep t:$(orgSlug "/" orgSlug) "/" " "* i:idSegment end
     { return { ...pathTarget(t), ids: [{ text: text().slice(1), id: i }] }; }
   / &{ return inProject; } sep t:$(orgSlug "/" orgSlug) "/" " "* n:token end
@@ -146,6 +146,8 @@ namedArguments
     { return { ...pathTarget(p), ids: [{ text: text().slice(1), id: i }] }; }
   / &{ return inProject; } sep p:orgSlug "/" " "* n:token end
     { return { ...pathTarget(p), ids: [], name: n }; }
+  / &{ return inProject; } sep p:orgSlug "/" end
+    { return { ...pathTarget(p), ids: [] }; }
   // `<id> <org>/<project> [<id>...]`: reversed; only a real ID can come
   // first
   / !{ return wholeIds; } sep i:segment &{ return isId(i); } sep !idPath

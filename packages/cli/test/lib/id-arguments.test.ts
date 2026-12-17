@@ -567,7 +567,7 @@ describe("in-project kinds", () => {
     expect(inProject(args)).toEqual({ warnings: [], ...expected });
   });
 
-  test("<org>/<project>/ alone names no rule", () => {
-    expect(() => inProject(["acme/web/"])).toThrow(ContextError);
+  test.each(["acme/web/", "web/"])("%s alone names no rule", (input) => {
+    expect(() => inProject([input])).toThrow(ContextError);
   });
 });
