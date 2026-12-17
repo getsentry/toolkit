@@ -179,12 +179,13 @@ describe("parseManifest", () => {
     });
   });
 
-  test("go.mod: require blocks and single lines", () => {
+  test("go.mod: require blocks and single lines; indirect modules are left out", () => {
     const content = [
       "module example.com/app",
       "require github.com/labstack/echo/v4 v4.12.0",
       "require (",
       "\tgithub.com/getsentry/sentry-go v0.30.0",
+      "\tgithub.com/gin-gonic/gin v1.10.0 // indirect",
       "\t// comment",
       ")",
     ].join("\n");
@@ -293,5 +294,18 @@ describe("manifestScope", () => {
     expect(manifestScope("server/requirements/prod.txt")).toBe("server");
     expect(manifestScope("gradle/libs.versions.toml")).toBe("");
     expect(manifestScope("App/App.xcodeproj/project.pbxproj")).toBe("App");
+  });
+
+  test("pyproject: a build backend or classifiers mark a package, Poetry package-mode = false an app", () => {
+    const library = parseManifest(
+      "pyproject.toml",
+      '[project]\nname = "fastapi-cache"\nclassifiers = ["Framework :: FastAPI"]\n\n[build-system]\nrequires = ["hatchling"]\n',
+    );
+    expect([...(library?.traits ?? [])]).toEqual(["published"]);
+    const app = parseManifest(
+      "pyproject.toml",
+      '[tool.poetry]\nname = "api"\npackage-mode = false\n',
+    );
+    expect([...(app?.traits ?? [])]).toEqual(["private"]);
   });
 });

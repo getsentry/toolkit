@@ -36,6 +36,7 @@ import model from "./model.json" with { type: "json" };
 import rules from "./rules.json" with { type: "json" };
 import {
   type DetectionLevel,
+  selectPlatforms,
   levelOf,
   type PlatformModel,
   scoreFeatures,
@@ -108,6 +109,8 @@ export type DetectedApp = {
   /** Directory relative to the detection root ('' = root) */
   readonly path: string;
   readonly candidates: readonly PlatformCandidate[];
+  /** The platforms the app runs on, most likely first; see `selectPlatforms` */
+  readonly platforms: readonly string[];
   /** Sentry SDK packages its manifests already depend on, per the release registry snapshot */
   readonly sentrySdks: readonly string[];
 };
@@ -134,6 +137,12 @@ const log = logger.withTag("platform-detect");
 
 /** The bundled rules. */
 export const FRAMEWORKS: readonly FrameworkDef[] = rules.frameworks;
+
+/**
+ * Platforms that set up the runtime a framework runs on. Calibration copies
+ * them into the model, which `selectPlatforms` reads.
+ */
+export const RUNTIMES: readonly string[] = rules.runtimes;
 
 /** The bundled model. */
 const PLATFORM_MODEL: PlatformModel = model as PlatformModel;
@@ -533,7 +542,8 @@ function isSuperseded(
  * - Evidence: its signal kinds (`dependency`, `configFile`, ...), each kind
  *   per platform (`configFile@javascript-nextjs`), each matched rule
  *   (`sig:javascript-nextjs:file=next.config.js`), `superseded`,
- *   `fallback`, and `platform:<id>`.
+ *   `fallback`, `alone` (a fallback with no framework candidate beside it;
+ *   added by the caller), and `platform:<id>`.
  * - App or library, from the candidate's directory: manifest traits
  *   (`pkg:private`, `pkg:startScript`, ...), `workspaceRoot`,
  *   `workspaceMember`, `dependedOn`, `deployFile`, `entrypoint`, `gemspec`.
@@ -658,6 +668,14 @@ export async function detectPlatforms(
       isSuperseded(candidate, raw),
       index,
     );
+    // A bare-language fallback with no framework beside it: a plain Go or
+    // Node app, or a library.
+    if (
+      candidate.def.fallback &&
+      !raw.some((r) => r.scope === candidate.scope && !r.def.fallback)
+    ) {
+      features.push("alone");
+    }
     const confidence = scoreFeatures(features, scoring);
     const level = levelOf(confidence, scoring);
     if (!(level || options.keepAll)) {
@@ -678,6 +696,7 @@ export async function detectPlatforms(
     .map(([path, candidates]) => ({
       path,
       candidates: candidates.sort(compareCandidates),
+      platforms: selectPlatforms(candidates, scoring),
       sentrySdks: sentrySdksIn(index.manifests.filter((m) => m.scope === path)),
     }))
     .sort(

@@ -27,6 +27,18 @@ export type PlatformModel = {
   readonly weights: Readonly<Record<string, number>>;
   /** Lowest confidence of each level; below `low`, a candidate is dropped */
   readonly thresholds: Readonly<Record<DetectionLevel, number>>;
+  /**
+   * Lowest confidence at which a platform joins an app's platforms. An app
+   * can need several (SvelteKit on Cloudflare Workers), so each platform has
+   * its own threshold; platforms not listed use `thresholds.medium`.
+   */
+  readonly platformThresholds?: Readonly<Record<string, number>>;
+  /**
+   * Platforms that set up the runtime an app's framework runs on, such as
+   * Cloudflare Workers or Electron. One of these can join a framework
+   * platform in an app's set; see `selectPlatforms`.
+   */
+  readonly runtimes?: readonly string[];
 };
 
 /** Probability that a candidate with these features is the right platform. */
@@ -39,6 +51,37 @@ export function scoreFeatures(
     z += model.weights[feature] ?? 0;
   }
   return 1 / (1 + Math.exp(-z));
+}
+
+/**
+ * The platforms of one app: candidates at or above their platform's
+ * threshold, most confident first, at most one per family. A family is a
+ * runtime platform on its own, or the prefix of a platform ID (`javascript`,
+ * `node`, `python`, ...), so SvelteKit can join Cloudflare Workers and a
+ * Django app can join its React frontend, but a Flask app that also depends
+ * on FastAPI gets only the more likely of the two.
+ */
+export function selectPlatforms(
+  candidates: readonly { platform: string; confidence: number }[],
+  model: PlatformModel,
+): string[] {
+  const runtimes = new Set(model.runtimes);
+  const families = new Set<string>();
+  const selected: string[] = [];
+  for (const { platform, confidence } of [...candidates].sort(
+    (a, b) => b.confidence - a.confidence,
+  )) {
+    const family = runtimes.has(platform)
+      ? platform
+      : (platform.split("-")[0] ?? platform);
+    const threshold =
+      model.platformThresholds?.[platform] ?? model.thresholds.medium;
+    if (confidence >= threshold && !families.has(family)) {
+      families.add(family);
+      selected.push(platform);
+    }
+  }
+  return selected;
 }
 
 /** The level of a confidence, or `undefined` below the `low` threshold. */

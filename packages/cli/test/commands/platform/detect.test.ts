@@ -83,6 +83,7 @@ describe("platform detect", () => {
     const [app] = output.apps;
     expect(app.path).toBe("apps/web");
     expect(app.sentrySdks).toEqual(["@sentry/nextjs"]);
+    expect(app.platforms).toEqual(["javascript-nextjs"]);
     expect(app.candidates[0]).toMatchObject({
       platform: "javascript-nextjs",
       sdk: "sentry.javascript.nextjs",
