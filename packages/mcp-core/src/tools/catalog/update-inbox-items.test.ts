@@ -71,6 +71,19 @@ it("archives the entire Inbox only with an explicit all selection", async () => 
   });
 });
 
+it.each([{ itemIds: ["101", "102", "104"] }, { all: true }])(
+  "unarchives only archived items for %j",
+  async (selection) => {
+    // Only 104 is archived, and it is already read.
+    const result = await update({ action: "unarchive", ...selection });
+    expect(result.structuredContent).toEqual({
+      action: "unarchive",
+      selection: selection.itemIds ?? "all",
+      matchedCount: 1,
+    });
+  },
+);
+
 it("rejects the old remove action", async () => {
   await expect(update({ action: "remove", itemIds: ["101"] })).rejects.toThrow(
     z.ZodError,

@@ -14,7 +14,7 @@ import {
   vi,
 } from "vitest";
 import { DEFAULT_SEARCH_ISSUES_PERIOD } from "../constants";
-import { ConfigurationError } from "../errors";
+import { ConfigurationError, UserInputError } from "../errors";
 import { parseSentryUrl } from "../internal/url-helpers";
 import { SentryApiService } from "./client";
 import { setServerVersion } from "../version";
@@ -180,6 +180,26 @@ describe("validateEvents non-JSON responses", () => {
       "Expected JSON response but received HTML",
     );
     await expect(result).rejects.not.toBeInstanceOf(ApiClientError);
+  });
+});
+
+describe("updateInboxItems", () => {
+  afterEach(() => mswServer.resetHandlers());
+
+  it("never sends an empty ID selection as a whole-inbox update", async () => {
+    const api = new SentryApiService({ accessToken: "test-token" });
+    let requests = 0;
+    mswServer.use(
+      http.put("https://sentry.io/api/0/organizations/test-org/inbox/", () => {
+        requests++;
+        return HttpResponse.json({ updatedCount: 1 });
+      }),
+    );
+
+    await expect(
+      api.updateInboxItems("test-org", [], "archive"),
+    ).rejects.toThrow(UserInputError);
+    expect(requests).toBe(0);
   });
 });
 

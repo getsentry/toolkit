@@ -9,8 +9,14 @@ import {
   ParamRegionUrl,
 } from "../../schema";
 import { setTargetTagsAndAttributes } from "../../telem/scope";
+import { withInboxErrors } from "../support/inbox";
 
-const actionSchema = z.enum(["mark_read", "mark_unread", "archive"]);
+const actionSchema = z.enum([
+  "mark_read",
+  "mark_unread",
+  "archive",
+  "unarchive",
+]);
 
 export default defineTool({
   name: "update_inbox_items",
@@ -20,7 +26,7 @@ export default defineTool({
   skills: ["triage"],
   requiredScopes: ["inbox:write"],
   description:
-    "Mark items read or unread, or archive them in your personal Sentry Inbox. Archiving preserves read state and history. New activity returns the item to your Inbox.",
+    "Mark personal Sentry Inbox items read or unread, archive them, or unarchive them. Archiving preserves read state and history. New activity returns the item to your Inbox.",
   inputSchema: {
     organizationSlug: ParamOrganizationSlug,
     regionUrl: ParamRegionUrl.nullable().default(null),
@@ -30,12 +36,14 @@ export default defineTool({
       .max(100)
       .nullable()
       .default(null)
-      .describe("Item IDs from get_inbox."),
+      .describe(
+        'Item IDs from find_inbox_items. For unarchive, list with archived: true and readState: "all".',
+      ),
     all: z
       .boolean()
       .default(false)
       .describe(
-        "Set only when the user asks to change every unarchived item. Omit itemIds.",
+        "Omit itemIds. Use only on explicit request. Unarchive restores every archived item, including earlier archives. Other actions affect every active item.",
       ),
     action: actionSchema,
   },
@@ -64,10 +72,8 @@ export default defineTool({
     const api = apiServiceFromContext(context, {
       regionUrl: regionUrl ?? undefined,
     });
-    const matchedCount = await api.updateInboxItems(
-      organizationSlug,
-      selection,
-      action,
+    const matchedCount = await withInboxErrors(context, () =>
+      api.updateInboxItems(organizationSlug, selection, action),
     );
     return structuredResult({ action, selection, matchedCount });
   },

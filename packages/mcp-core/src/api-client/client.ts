@@ -173,9 +173,7 @@ import {
   ExternalIssueSchema,
   FlamegraphSchema,
   InboxCountSchema,
-  InboxEventSchema,
   InboxItemListSchema,
-  InboxItemOutputSchema,
   IssueActivityListResponseSchema,
   IssueAlertRuleListSchema,
   IssueAlertRuleSchema,
@@ -4735,6 +4733,34 @@ export class SentryApiService {
     return InboxCountSchema.parse(data).count;
   }
 
+  async updateInboxItems(
+    organizationSlug: string,
+    selection: string[] | "all",
+    action: "mark_read" | "mark_unread" | "archive" | "unarchive",
+  ) {
+    const path = apiPath`/organizations/${organizationSlug}/inbox/`;
+    const query = new URLSearchParams();
+    // Without IDs, Sentry updates the entire archive for unarchive or the entire active inbox otherwise.
+    if (selection !== "all") {
+      if (!selection.length) {
+        throw new UserInputError("Select at least one inbox item ID.");
+      }
+      for (const id of selection) query.append("id", id);
+    }
+    const update =
+      action === "archive" || action === "unarchive"
+        ? { isArchived: action === "archive" }
+        : { isRead: action === "mark_read" };
+    const response = await this.requestJSON(
+      query.size ? `${path}?${query}` : path,
+      {
+        method: "PUT",
+        body: JSON.stringify(update),
+      },
+    );
+    return z.object({ updatedCount: z.number() }).parse(response).updatedCount;
+  }
+
   async getIssueActivity(
     {
       organizationSlug,
@@ -5166,132 +5192,6 @@ export class SentryApiService {
       `?${queryParams.toString()}`;
     const body = await this.requestJSON(apiUrl, undefined, opts);
     return DroppedEventsResponseSchema.parse(body);
-  }
-
-  private async requestInbox(
-    organizationSlug: string,
-    path: string,
-    query: URLSearchParams,
-    init?: RequestInit,
-  ) {
-    try {
-      return await this.request(query.size ? `${path}?${query}` : path, init);
-    } catch (error) {
-      if (error instanceof ApiNotFoundError) {
-        throw new ApiNotFoundError(
-          `Inbox is not enabled for '${organizationSlug}', or you cannot access it.`,
-          error.detail,
-          error.responseBody,
-        );
-      }
-      throw error;
-    }
-  }
-
-  async listFilteredInboxItems({
-    organizationSlug,
-    subjectTypes,
-    excludeSubjectTypes,
-    subjectId,
-    eventTypes,
-    excludeEventTypes,
-    recipients,
-    excludeRecipients,
-    isRead,
-    cursor,
-    limit,
-  }: {
-    organizationSlug: string;
-    subjectTypes: string[] | null;
-    excludeSubjectTypes: string[] | null;
-    subjectId: string | null;
-    eventTypes: string[] | null;
-    excludeEventTypes: string[] | null;
-    recipients: ("team" | "user")[] | null;
-    excludeRecipients: ("team" | "user")[] | null;
-    isRead: boolean | null;
-    cursor: string | null;
-    limit: number;
-  }) {
-    const query = new URLSearchParams({ per_page: String(limit) });
-    if (cursor) query.set("cursor", cursor);
-    if (subjectId) query.set("subject_id", subjectId);
-    if (isRead !== null) query.set("is_read", String(isRead));
-    const listFilters = {
-      subject_type: subjectTypes,
-      exclude_subject_type: excludeSubjectTypes,
-      event_type: eventTypes,
-      exclude_event_type: excludeEventTypes,
-      recipient: recipients,
-      exclude_recipient: excludeRecipients,
-    };
-    for (const [key, values] of Object.entries(listFilters)) {
-      for (const value of values ?? []) query.append(key, value);
-    }
-    const response = await this.requestInbox(
-      organizationSlug,
-      apiPath`/organizations/${organizationSlug}/inbox/`,
-      query,
-    );
-    return {
-      items: InboxItemOutputSchema.array().parse(
-        await readJsonResponse(response),
-      ),
-      nextCursor: nextPageCursor(response),
-    };
-  }
-
-  async listInboxItemEvents({
-    organizationSlug,
-    itemId,
-    cursor,
-    limit,
-  }: {
-    organizationSlug: string;
-    itemId: string;
-    cursor: string | null;
-    limit: number;
-  }) {
-    const query = new URLSearchParams({ per_page: String(limit) });
-    if (cursor) query.set("cursor", cursor);
-    const response = await this.requestInbox(
-      organizationSlug,
-      apiPath`/organizations/${organizationSlug}/inbox/${itemId}/events/`,
-      query,
-    );
-    return {
-      events: serializedList(InboxEventSchema).parse(
-        await readJsonResponse(response),
-      ),
-      nextCursor: nextPageCursor(response),
-    };
-  }
-
-  async updateInboxItems(
-    organizationSlug: string,
-    selection: string[] | "all",
-    action: "mark_read" | "mark_unread" | "archive",
-  ) {
-    const path = apiPath`/organizations/${organizationSlug}/inbox/`;
-    const query = new URLSearchParams();
-    // A request without id filters changes every unarchived item in the user's inbox.
-    if (selection !== "all") {
-      if (!selection.length || selection.some((id) => !/^\d+$/.test(id))) {
-        throw new UserInputError("Select at least one numeric inbox item ID.");
-      }
-      for (const id of selection) query.append("id", id);
-    }
-    const update =
-      action === "archive"
-        ? { isArchived: true }
-        : { isRead: action === "mark_read" };
-    const response = await this.requestInbox(organizationSlug, path, query, {
-      method: "PUT",
-      body: JSON.stringify(update),
-    });
-    return z
-      .object({ updatedCount: z.number() })
-      .parse(await readJsonResponse(response)).updatedCount;
   }
 
   // POST https://us.sentry.io/api/0/issues/5485083130/autofix/

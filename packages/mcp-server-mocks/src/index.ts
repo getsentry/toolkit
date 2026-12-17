@@ -39,7 +39,6 @@ import eventsTraceMetricsFixture from "./fixtures/events-tracemetrics.json" with
 import eventsTraceMetricsAggregateFixture from "./fixtures/events-tracemetrics-aggregate.json" with { type: "json" };
 import eventsTraceMetricsEmptyFixture from "./fixtures/events-tracemetrics-empty.json" with { type: "json" };
 import flamegraphFixture from "./fixtures/flamegraph.json" with { type: "json" };
-import inboxItemEventsFixture from "./fixtures/inbox-item-events.json" with { type: "json" };
 import inboxItemsFixture from "./fixtures/inbox-items.json" with { type: "json" };
 import issueFixture from "./fixtures/issue.json" with { type: "json" };
 import issueActivityFixture from "./fixtures/issue-activity.json" with { type: "json" };
@@ -1798,21 +1797,17 @@ export const restHandlers: HttpHandler[] = buildHandlers([
       HttpResponse.json(filterInboxItems(new URL(request.url))),
   },
   {
-    method: "get",
-    path: "/api/0/organizations/sentry-mcp-evals/inbox/:itemId/events/",
-    fetch: ({ params }) =>
-      params["itemId"] === "101"
-        ? HttpResponse.json(inboxItemEventsFixture)
-        : HttpResponse.json(
-            { detail: "The requested resource does not exist" },
-            { status: 404 },
-          ),
-  },
-  {
     method: "put",
-    path: "/api/0/organizations/sentry-mcp-evals/inbox/",
-    fetch: ({ request }) => {
+    path: "/api/0/organizations/:org/inbox/",
+    fetch: async ({ request }) => {
       const url = new URL(request.url);
+      const update = await readJsonBody(request);
+      if (
+        update["isArchived"] === false &&
+        !url.searchParams.has("is_archived")
+      ) {
+        url.searchParams.set("is_archived", "true");
+      }
       const ids = url.searchParams.getAll("id");
       const items = filterInboxItems(url);
       const updatedCount = ids.length
