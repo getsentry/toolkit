@@ -1,6 +1,6 @@
+import { z } from "zod";
 import { captureFeedback } from "@sentry/core";
 import { describe, expect, it, vi } from "vitest";
-import { UserInputError } from "../../errors.js";
 import { createTestContext } from "../../test-utils/context.js";
 import {
   assertStructuredOnlyResult,
@@ -85,21 +85,16 @@ describe("submit_feedback_to_sentry_team", () => {
   // MCP-SERVER-GNB, GMP and GK1 were filler-only reports from three clients.
   it.each(["placeholder", "N/A", "noop", " ... "])(
     "rejects the placeholder description %j",
-    async (description) => {
-      vi.mocked(captureFeedback).mockClear();
-
-      await expect(
-        submitFeedbackToSentryTeam.handler(
-          {
-            task: description,
-            kind: "broken",
-            impact: "friction",
-            description,
-          },
-          createTestContext(),
-        ),
-      ).rejects.toThrow(UserInputError);
-      expect(captureFeedback).not.toHaveBeenCalled();
+    (description) => {
+      const result = z
+        .object(submitFeedbackToSentryTeam.inputSchema)
+        .safeParse({
+          task: description,
+          kind: "broken",
+          impact: "friction",
+          description,
+        });
+      expect(result.error?.issues[0]?.message).toMatch(/is a placeholder/);
     },
   );
 

@@ -137,6 +137,7 @@ export default defineTool({
       hasDefinedUpdate(params.downtimeThreshold);
 
     if (!hasUpdate) {
+      // oxlint-disable-next-line toolkit/no-handler-input-checks -- Sentry's partial PUT accepts {} as a no-op write with an audit entry
       throw new UserInputError(
         "Provide at least one field to update on the uptime monitor.",
       );

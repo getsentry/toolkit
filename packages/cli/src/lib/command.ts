@@ -133,9 +133,11 @@ export type CommandDocumentation =
  *
  * - **Non-streaming**: yield a single `CommandOutput<T>`, optionally
  *   return `{ hint }` for a post-output footer.
- * - **Streaming**: each yield is rendered immediately. Commands that support
- *   `--json` must yield one aggregate value when callers need one parseable
- *   JSON document; individual JSON chunks are pretty-printed, not JSONL.
+ * - **Streaming**: each yield is rendered immediately. With `--json`, a
+ *   command marked `streams` writes each yield on one line (JSONL) when
+ *   stdout is not a TTY, and pretty-printed on a terminal. Other commands
+ *   pretty-print every yield, so they yield one aggregate value when
+ *   callers need one parseable JSON document.
  * - **Void**: return without yielding for early exits (e.g. `--web`).
  *
  * The return value (`CommandReturn`) is captured by the wrapper and
@@ -235,6 +237,9 @@ type LocalCommandBuilderArguments<
    * Mark the command as streaming until stopped: `true` when every run
    * streams (`log tail`), or `{ flag }` when passing that flag switches it
    * into streaming (`dashboard view --refresh`).
+   *
+   * With `--json`, a streaming run writes each yield on one line (JSONL)
+   * when stdout is not a TTY.
    *
    * The library SDK returns an `AsyncIterable` for streaming invocations.
    * The SDK generator and `sdk.run()` both derive that from this marker
@@ -654,6 +659,12 @@ export function buildCommand<
   /** Pending clear-screen — set by ClearScreen token, consumed by next render. */
   let pendingClear = false;
 
+  /** Whether this run streams until stopped, per the `streams` marker. */
+  function isStreaming(flags: Record<string, unknown>): boolean {
+    const { streams } = builderArgs;
+    return streams === true || Boolean(streams && flags[streams.flag]);
+  }
+
   function handleYieldedValue(
     stdout: Writer,
     value: unknown,
@@ -676,6 +687,7 @@ export function buildCommand<
     renderCommandOutput(stdout, value.data, outputConfig, renderer, {
       json: Boolean(flags["json"]),
       fields: flags["fields"] as string[] | undefined,
+      jsonLines: isStreaming(flags) && !stdout.isTTY,
       clearPrefix: pendingClear ? "\x1b[H\x1b[J" : undefined,
     });
     pendingClear = false;
