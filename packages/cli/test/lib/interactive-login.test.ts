@@ -29,6 +29,7 @@ import * as dbInstance from "../../src/lib/db/index.js";
 import * as dbUser from "../../src/lib/db/user.js";
 import {
   buildDeviceFlowDisplay,
+  loginCancelledHint,
   runInteractiveLogin,
 } from "../../src/lib/interactive-login.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
@@ -110,6 +111,30 @@ describe("buildDeviceFlowDisplay", () => {
     const withoutBrowser = buildDeviceFlowDisplay(CODE, URL, false, false);
     // Without browser: extra copy-hint line + blank line
     expect(withoutBrowser.length).toBeGreaterThan(withBrowser.length);
+  });
+});
+
+describe("loginCancelledHint", () => {
+  const saved = process.env["SENTRY_URL"];
+
+  afterEach(() => {
+    if (saved === undefined) {
+      delete process.env["SENTRY_URL"];
+    } else {
+      process.env["SENTRY_URL"] = saved;
+    }
+  });
+
+  test("suggests sentry auth signup on sentry.io", () => {
+    delete process.env["SENTRY_URL"];
+    expect(loginCancelledHint()).toBe(
+      "No Sentry account? Run 'sentry auth signup' to create one.",
+    );
+  });
+
+  test("says nothing for self-hosted", () => {
+    process.env["SENTRY_URL"] = "https://sentry.example.com";
+    expect(loginCancelledHint()).toBeUndefined();
   });
 });
 
@@ -352,6 +377,33 @@ describe("runInteractiveLogin", () => {
       1000,
       undefined,
       "test@example.com",
+    );
+  });
+
+  test("hooks the cancel hint into Ctrl+C while waiting in a terminal", async () => {
+    const wasTTY = process.stdin.isTTY;
+    process.stdin.isTTY = true;
+    performDeviceFlowSpy = vi
+      .spyOn(oauth, "performDeviceFlow")
+      .mockImplementation(async (callbacks) => {
+        await callbacks.onUserCode(
+          "ABCD",
+          "https://sentry.io/auth/device/",
+          "https://sentry.io/auth/device/?user_code=ABCD",
+        );
+        return makeTokenResponse();
+      });
+
+    try {
+      await runInteractiveLogin({ timeout: 1000 });
+    } finally {
+      process.stdin.isTTY = wasTTY;
+    }
+
+    expect(setupCopyKeyListenerSpy).toHaveBeenCalledWith(
+      process.stdin,
+      expect.any(Function),
+      expect.any(Function),
     );
   });
 

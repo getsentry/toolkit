@@ -7,6 +7,7 @@
 
 import type { InferOutput } from "valibot";
 import type { AuthLoginOutputSchema } from "../output-schemas/auth.js";
+import { sentry } from "./app-identity.js";
 import { openBrowser } from "./browser.js";
 import { setupCopyKeyListener } from "./clipboard.js";
 import { getAccountRow } from "./db/accounts.js";
@@ -17,6 +18,7 @@ import { renderInlineMarkdown } from "./formatters/markdown.js";
 import { logger } from "./logger.js";
 import { completeOAuthFlow, performDeviceFlow } from "./oauth.js";
 import { generateQRCode } from "./qrcode.js";
+import { isSaaS } from "./sentry-urls.js";
 import { reportCliError } from "./error-reporting.js";
 
 const log = logger.withTag("auth.login");
@@ -171,6 +173,17 @@ export function buildDeviceFlowDisplay(
 }
 
 /**
+ * Hint for someone who cancels a login while it waits for browser approval:
+ * they may have no account yet. Only for sentry.io, the only place signup
+ * creates accounts.
+ */
+export function loginCancelledHint(): string | undefined {
+  return isSaaS()
+    ? `No Sentry account? Run '${sentry`auth signup`}' to create one.`
+    : undefined;
+}
+
+/**
  * Run the interactive OAuth device flow login.
  *
  * Handles the full device flow including:
@@ -255,6 +268,12 @@ export async function runInteractiveLogin(
             keyListener.cleanup = setupCopyKeyListener(
               process.stdin,
               () => urlToCopy,
+              () => {
+                const hint = loginCancelledHint();
+                if (hint) {
+                  log.info(hint);
+                }
+              },
             );
           }
         },
