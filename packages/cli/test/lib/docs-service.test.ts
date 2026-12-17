@@ -10,8 +10,13 @@ vi.mock("../../src/lib/custom-ca.js", () => ({ customFetch }));
 vi.mock("../../src/lib/db/auth.js", () => ({ refreshToken }));
 vi.mock("../../src/lib/token-host.js", () => ({ getActiveTokenHost }));
 
-import { queryDocs } from "../../src/lib/docs-service.js";
-import { EXIT, HostScopeError, isUserError } from "../../src/lib/errors.js";
+import { listDocs, queryDocs } from "../../src/lib/docs-service.js";
+import {
+  AuthError,
+  EXIT,
+  HostScopeError,
+  isUserError,
+} from "../../src/lib/errors.js";
 
 describe("queryDocs", () => {
   test("refuses a self-hosted token before calling the hosted docs service", async () => {
@@ -161,5 +166,75 @@ describe("queryDocs", () => {
     }).catch((caught: unknown) => caught);
 
     expect(isUserError(error)).toBe(true);
+  });
+});
+
+describe("listDocs", () => {
+  const LIST_URL =
+    "https://sentry-init-agent.getsentry.workers.dev/api/docs/list";
+
+  function okListResponse() {
+    return {
+      ok: true,
+      status: 200,
+      text: vi.fn().mockResolvedValue(JSON.stringify({ results: [] })),
+    };
+  }
+
+  function sentHeaders(): Record<string, string> {
+    const init = customFetch.mock.calls[0]?.[1] as {
+      headers: Record<string, string>;
+    };
+    return init.headers;
+  }
+
+  test("sends the login's token when there is one", async () => {
+    customFetch.mockReset();
+    getActiveTokenHost.mockReturnValueOnce("https://sentry.io");
+    refreshToken.mockResolvedValue({ token: "test-token" });
+    customFetch.mockResolvedValue(okListResponse());
+
+    await expect(listDocs("source maps", 8)).resolves.toEqual({ results: [] });
+    expect(customFetch).toHaveBeenCalledWith(LIST_URL, expect.anything());
+    expect(sentHeaders()).toHaveProperty("Authorization", "Bearer test-token");
+  });
+
+  test("searches anonymously without a login", async () => {
+    customFetch.mockReset();
+    getActiveTokenHost.mockReturnValueOnce(undefined);
+    refreshToken.mockRejectedValue(new AuthError("not_authenticated"));
+    customFetch.mockResolvedValue(okListResponse());
+
+    await expect(listDocs("source maps", 8)).resolves.toEqual({ results: [] });
+    expect(sentHeaders()).not.toHaveProperty("Authorization");
+  });
+
+  test("searches anonymously instead of sending a self-hosted token", async () => {
+    customFetch.mockReset();
+    refreshToken.mockClear();
+    getActiveTokenHost.mockReturnValueOnce("https://sentry.example.com");
+    customFetch.mockResolvedValue(okListResponse());
+
+    await expect(listDocs("source maps", 8)).resolves.toEqual({ results: [] });
+    expect(refreshToken).not.toHaveBeenCalled();
+    expect(sentHeaders()).not.toHaveProperty("Authorization");
+  });
+
+  test("suggests logging in when anonymous search is rate limited", async () => {
+    customFetch.mockReset();
+    getActiveTokenHost.mockReturnValueOnce(undefined);
+    refreshToken.mockRejectedValue(new AuthError("not_authenticated"));
+    customFetch.mockResolvedValue({
+      ok: false,
+      status: 429,
+      text: vi
+        .fn()
+        .mockResolvedValue(JSON.stringify({ error: "Rate limit exceeded" })),
+    });
+
+    await expect(listDocs("source maps", 8)).rejects.toMatchObject({
+      exitCode: EXIT.API,
+      message: expect.stringContaining("sentry auth login"),
+    });
   });
 });
