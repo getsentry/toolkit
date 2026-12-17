@@ -35,11 +35,22 @@ export function hasFullSnapshot(events: RRWebEvent[]): boolean {
   return events.some((event) => event["type"] === EVENT_TYPE_FULL_SNAPSHOT);
 }
 
-/** Recording length in milliseconds, from the first to the last event. */
+/** Recording length in milliseconds, from the first to the last event with a finite timestamp. */
 export function rrwebDurationMs(events: RRWebEvent[]): number {
-  const first = events[0];
-  const last = events.at(-1);
-  return first && last ? timestampOf(last) - timestampOf(first) : 0;
+  let first: number | undefined;
+  let last: number | undefined;
+  for (const event of events) {
+    const ts = finiteTimestampOf(event);
+    if (ts !== undefined) {
+      first ??= ts;
+      last = ts;
+    }
+  }
+  if (first === undefined || last === undefined) {
+    return 0;
+  }
+  const delta = last - first;
+  return Number.isFinite(delta) && delta > 0 ? delta : 0;
 }
 
 /**
@@ -49,13 +60,21 @@ export function rrwebDurationMs(events: RRWebEvent[]): number {
  */
 function normalizeTimestamp(event: RRWebEvent): RRWebEvent {
   const { timestamp } = event;
-  return typeof timestamp === "number" && timestamp < SECONDS_THRESHOLD
+  return typeof timestamp === "number" &&
+    Number.isFinite(timestamp) &&
+    timestamp > 0 &&
+    timestamp < SECONDS_THRESHOLD
     ? { ...event, timestamp: Math.round(timestamp * 1000) }
     : event;
 }
 
+function finiteTimestampOf(event: RRWebEvent): number | undefined {
+  const ts = event["timestamp"];
+  return typeof ts === "number" && Number.isFinite(ts) ? ts : undefined;
+}
+
 function timestampOf(event: RRWebEvent): number {
-  return typeof event["timestamp"] === "number" ? event["timestamp"] : 0;
+  return finiteTimestampOf(event) ?? 0;
 }
 
 const EVENT_TYPE_FULL_SNAPSHOT = 2;

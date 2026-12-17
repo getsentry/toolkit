@@ -98,6 +98,25 @@ describe("toRRWebEvents", () => {
     expect(toRRWebEvents([])).toEqual([]);
     expect(toRRWebEvents([[], []])).toEqual([]);
   });
+
+  test("leaves non-positive and non-finite timestamps unscaled and keeps sort deterministic", () => {
+    const nanEvent = breadcrumb(Number.NaN);
+    const negEvent = breadcrumb(-5);
+    const infEvent = breadcrumb(Number.NEGATIVE_INFINITY);
+    const events = toRRWebEvents([
+      [mouseMove(T0 + 200, 1), nanEvent, fullSnapshot(T0), negEvent, infEvent],
+    ]);
+
+    expect(negEvent.timestamp).toBe(-5);
+    expect(events.find((e) => e === negEvent)?.["timestamp"]).toBe(-5);
+    expect(events.find((e) => e === infEvent)?.["timestamp"]).toBe(
+      Number.NEGATIVE_INFINITY,
+    );
+    const timed = events
+      .filter((e) => e["type"] === 2 || e["type"] === 3)
+      .map((e) => e["timestamp"]);
+    expect(timed).toEqual([T0, T0 + 200]);
+  });
 });
 
 describe("hasFullSnapshot", () => {
@@ -113,5 +132,26 @@ describe("rrwebDurationMs", () => {
       2500,
     );
     expect(rrwebDurationMs([])).toBe(0);
+  });
+
+  test("ignores missing or non-finite endpoint timestamps and clamps negative spans to zero", () => {
+    const missingTs = { type: 5, data: {} };
+    expect(
+      rrwebDurationMs([
+        missingTs,
+        fullSnapshot(T0),
+        mouseMove(T0 + 2500, 1),
+        breadcrumb(Number.NaN),
+      ]),
+    ).toBe(2500);
+    expect(
+      rrwebDurationMs([
+        breadcrumb(Number.NaN),
+        breadcrumb(Number.POSITIVE_INFINITY),
+      ]),
+    ).toBe(0);
+    expect(rrwebDurationMs([mouseMove(T0 + 2500, 1), fullSnapshot(T0)])).toBe(
+      0,
+    );
   });
 });
