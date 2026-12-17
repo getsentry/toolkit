@@ -4,19 +4,27 @@ import {
   ensureSortInFields,
   resolveEventsSort,
 } from "@sentry/toolkit-core/events-sort";
+import {
+  ONE_DAY_SECONDS,
+  statsPeriodToSeconds,
+} from "@sentry/toolkit-core/stats-period";
 import { z } from "zod";
 import {
   ApiValidationError,
   type CrossEventQueries,
+  type Project,
 } from "../../../api-client";
 import { setTargetTagsAndAttributes } from "../../../telem/scope";
 import { UserInputError } from "../../../errors";
 import { hasAgentProvider } from "../../../internal/agents/provider-factory";
 import { apiServiceFromContext } from "../../../internal/tool-helpers/api";
+import { buildMissingDataSideQuests } from "../../../internal/missing-data-side-quests";
 import {
   buildSearchSideQuests,
   hasSearchSideQuests,
+  hasSentData,
   type SearchSideQuests,
+  type SideQuestDataset,
 } from "../../../internal/search-side-quests";
 import {
   ParamOrganizationSlug,
@@ -52,7 +60,7 @@ import {
   TRACE_METRICS_SAMPLE_IDENTITY_FIELDS,
 } from "./config";
 import { buildDroppedEventsNote } from "./dropped-events-note";
-import { tryListProjects } from "./project-list";
+import { tryGetRecentUsage, tryListProjects } from "./side-quest-requests";
 import { EVENT_QUERY_DESCRIPTION } from "./search-syntax";
 import { getFieldRecoveryHints } from "./field-hints";
 import {
@@ -647,20 +655,59 @@ export async function runSearchEvents(
     : null;
   const projectId = project ? String(project.id) : "-1";
 
+  const getMissingDataSideQuests = async (
+    searchedProject: Project,
+    sideQuestDataset: SideQuestDataset,
+  ): Promise<SearchSideQuests> => {
+    const { statsPeriod } = timeParams;
+    // A time series already gets the dropped events note, and an absolute range
+    // can end before the last 24 hours.
+    const usage =
+      explicitTimeSeries || !statsPeriod
+        ? undefined
+        : await tryGetRecentUsage(context, {
+            organizationSlug,
+            regionUrl: params.regionUrl,
+            projectId,
+            dataset: sideQuestDataset,
+          });
+    const sideQuests =
+      usage &&
+      buildMissingDataSideQuests(
+        {
+          dataset: sideQuestDataset,
+          organizationSlug,
+          project: searchedProject,
+          usage,
+        },
+        toolSession,
+      );
+    const searchedSeconds = statsPeriodToSeconds(statsPeriod ?? "") ?? Infinity;
+    return {
+      sideQuests,
+      cannotMatch:
+        sideQuests !== undefined && searchedSeconds <= ONE_DAY_SECONDS,
+    };
+  };
+
   const getSideQuests = async (): Promise<SearchSideQuests> => {
     if (!structured || !hasSearchSideQuests(inputDataset)) {
-      return { neverSent: false };
+      return { cannotMatch: false };
+    }
+    const target = { organizationSlug, regionUrl: params.regionUrl };
+    if (project && hasSentData(project, inputDataset)) {
+      return await getMissingDataSideQuests(project, inputDataset);
     }
     const searched = project
       ? { projects: [project], hasMore: false }
-      : await tryListProjects(context, organizationSlug, params.regionUrl);
+      : await tryListProjects(context, target);
     return searched
       ? await buildSearchSideQuests(
           { dataset: inputDataset, ...searched },
           organizationSlug,
           toolSession,
         )
-      : { neverSent: false };
+      : { cannotMatch: false };
   };
 
   // The request runs exactly as written. When Sentry rejects it or nothing
@@ -1069,10 +1116,10 @@ export async function runSearchEvents(
       eventData.every((row) =>
         aggregateFunctions.every((name) => name in row && !row[name]),
       ));
-  const { sideQuests, neverSent = false } = foundNothing
+  const { sideQuests, cannotMatch = false } = foundNothing
     ? await getSideQuests()
     : {};
-  if (eventData.length === 0 && !neverSent) {
+  if (eventData.length === 0 && !cannotMatch) {
     await suggestForEmptyResult();
   }
 
@@ -1124,9 +1171,9 @@ export async function runSearchEvents(
       fields,
       requestFields: finalRequestFields,
       executedSearch: formatParams.executedSearch,
-      notes: neverSent ? leadingNotes : notesFor(eventData.length),
+      notes: cannotMatch ? leadingNotes : notesFor(eventData.length),
       sideQuests,
-      neverSent,
+      cannotMatch,
       session: { apiService, organizationSlug, ...toolSession },
     });
   }

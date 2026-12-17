@@ -224,7 +224,7 @@ describe("buildSearchSideQuests", () => {
         HELD_OUT_ORG,
         session,
       ),
-    ).toEqual({ neverSent: false });
+    ).toEqual({ cannotMatch: false });
     expect(setAttributes).toHaveBeenCalledWith({
       "app.side_quests.detected": 1,
       "app.side_quests.shown": 0,

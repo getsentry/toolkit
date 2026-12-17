@@ -426,8 +426,8 @@ export function buildStructuredEventsResult(params: {
   executedSearch: ExecutedSearch;
   notes: string[];
   sideQuests?: SideQuest[] | undefined;
-  /** Whether the project never sent this data, so no other query can match. */
-  neverSent?: boolean;
+  /** Whether there's no data to search, so no other query can match. */
+  cannotMatch?: boolean;
   session: StructuredSearchSession;
 }): StructuredToolOutput<TraceItemSearchStructuredContent> {
   const { dataset, eventData, fields, session } = params;
@@ -459,7 +459,7 @@ export function buildStructuredEventsResult(params: {
       results.length === 0
         ? [
             ...params.notes,
-            params.neverSent
+            params.cannotMatch
               ? "No results found."
               : `No results found. ${config.hints.empty}`,
           ]
