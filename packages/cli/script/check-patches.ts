@@ -273,11 +273,12 @@ for (const [index, [key, patchPath]] of patchEntries.entries()) {
  * `isDashWordValue` required marker. Its absence means `--sort -count` fails
  * with "No alias registered for -c".
  *
- * postject (Mach-O thread-local fix): the patch moves `__thread_bss` along
- * with its segment when SEA injection grows the header. Pure insertion,
- * guarded by the `fixMachOZerofillSections` required marker. Its absence means
- * darwin-x64 binaries on some Node releases abort at launch, which the build's
- * thread-local layout check then fails on.
+ * postject (Mach-O header growth): when SEA injection grows the header, the
+ * patch moves `__thread_bss`, `__init_offsets`, and `__unwind_info` along with
+ * the code they point at. Pure insertion, guarded by the
+ * `fixMachOShiftedSections` required marker. Its absence means darwin-x64
+ * binaries on some Node releases crash at launch, which the build's Mach-O
+ * layout check then fails on.
  */
 const CONTENT_ASSERTIONS: ReadonlyArray<{
   /** Installed file to inspect, relative to the resolved node_modules dir. */
@@ -390,9 +391,9 @@ const CONTENT_ASSERTIONS: ReadonlyArray<{
   },
   {
     file: "postject/dist/api.js",
-    requiredMarker: "fixMachOZerofillSections",
+    requiredMarker: "fixMachOShiftedSections",
     description:
-      "postject: Mach-O thread-local fix missing (darwin-x64 binaries can abort with 'unsupported thread-local, larger than 4GB')",
+      "postject: Mach-O header growth fix missing (darwin-x64 binaries can crash at launch)",
   },
 ];
 

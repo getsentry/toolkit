@@ -404,7 +404,7 @@ pnpmfileChecksum: sha256-Ov3KZHuKeE0QxRj4zRZgvSDmIYPKMRpTDJcVa6X3RPs=
 patchedDependencies:
   '@cloudflare/workers-oauth-provider@0.10.3': b344570966186aa3fd016da543e99aabf3abd9a7b1cb6ba1ad038239e4305efa
   '@stricli/core@1.2.8': 9e4597470900d9652fe132b82d5d05961d15e6dba829fb510aca3712f8d264d4
-  postject@1.0.0-alpha.6: 1a0b8eda5c003368860ad8e2b563938f3fe96624ab031100389f60236edfb1f8
+  postject@1.0.0-alpha.6: 9dcb893bd535a2e722c0992b87d8642a80b5fa0d3fcbc1d034c7570615c5d420
 
 importers:
 
@@ -13672,7 +13672,7 @@ snapshots:
       macho-unsign: 2.0.6
       p-limit: 6.2.0
       portable-executable-signature: 2.0.6
-      postject: 1.0.0-alpha.6(patch_hash=1a0b8eda5c003368860ad8e2b563938f3fe96624ab031100389f60236edfb1f8)
+      postject: 1.0.0-alpha.6(patch_hash=9dcb893bd535a2e722c0992b87d8642a80b5fa0d3fcbc1d034c7570615c5d420)
       tar-stream: 3.2.1
       xz-decompress: 0.2.3
       yauzl: 3.4.0
@@ -15260,7 +15260,7 @@ snapshots:
       picocolors: 1.1.1
       source-map-js: 1.2.2
 
-  postject@1.0.0-alpha.6(patch_hash=1a0b8eda5c003368860ad8e2b563938f3fe96624ab031100389f60236edfb1f8):
+  postject@1.0.0-alpha.6(patch_hash=9dcb893bd535a2e722c0992b87d8642a80b5fa0d3fcbc1d034c7570615c5d420):
     dependencies:
       commander: 9.5.0
 
