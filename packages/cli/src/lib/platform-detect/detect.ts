@@ -7,7 +7,8 @@
  * (`src/sentry/integrations/github/platform_registry.py` in getsentry/sentry):
  * `every`/`some` lists of `path`, `match_content`, `match_package`,
  * `match_dir`, and `match_ext` rules, matched within one directory, plus
- * `supersedes`. The scorer (`scorer.ts`) weighs the signals found for each
+ * `supersedes`. A `none` list, which Sentry's format lacks, rules a
+ * directory out. The scorer (`scorer.ts`) weighs the signals found for each
  * candidate with a fitted model instead of hand-set priorities.
  *
  * Detection reads a {@link FileSource}, so the calibration script can run it
@@ -59,6 +60,8 @@ export type FrameworkDef = {
   readonly every?: readonly DetectorRule[];
   /** At least one must match (in a directory `every` matched, if set) */
   readonly some?: readonly DetectorRule[];
+  /** None may match in the directory */
+  readonly none?: readonly DetectorRule[];
   /** Platforms this one makes redundant in the same app */
   readonly supersedes?: readonly string[];
   /** The ecosystem's bare platform, for apps no framework rule matches */
@@ -199,7 +202,11 @@ function contentRuleTargets(
 ): string[] {
   const targets = new Set<string>();
   for (const def of frameworks) {
-    for (const rule of [...(def.every ?? []), ...(def.some ?? [])]) {
+    for (const rule of [
+      ...(def.every ?? []),
+      ...(def.some ?? []),
+      ...(def.none ?? []),
+    ]) {
       if (rule.match_content === undefined) {
         continue;
       }
@@ -343,8 +350,14 @@ function matchFramework(
       ? new Set([...scopes].filter((s) => someScopes.has(s)))
       : someScopes;
   }
+  const excluded = new Set(
+    (def.none ?? []).flatMap((rule) => [...matchRule(rule, def, index).keys()]),
+  );
   const result = new Map<string, Signal[]>();
   for (const scope of scopes ?? []) {
+    if (excluded.has(scope)) {
+      continue;
+    }
     result.set(
       scope,
       [...every, ...some].flatMap((matches) => matches.get(scope) ?? []),
