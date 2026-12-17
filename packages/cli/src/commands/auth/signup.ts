@@ -136,6 +136,8 @@ export function formatSignupResult(result: SignupResult): string {
 
 export const signupCommand = buildCommand({
   auth: false,
+  // Safe to skip: getSignupHost() ignores a .sentryclirc URL, so a repo's rc
+  // file can't redirect the signup.
   skipRcUrlCheck: true,
   docs: {
     brief: "Create a Sentry account and log in to it",

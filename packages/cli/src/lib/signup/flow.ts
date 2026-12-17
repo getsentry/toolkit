@@ -5,6 +5,7 @@
  */
 
 import { metrics } from "@sentry/node";
+import { sentry } from "../app-identity.js";
 import { DEFAULT_SENTRY_URL, getConfiguredSentryUrl } from "../constants.js";
 import { ApiError, ConfigError, ValidationError } from "../errors.js";
 import { getClientId, resolveOAuthScopeString } from "../oauth.js";
@@ -96,7 +97,8 @@ export async function startSignup(
 export class SignupCodeError extends ValidationError {
   constructor(serverMessage: string) {
     super(
-      `${serverMessage}\n\nCodes expire ${SIGNUP_CODE_LIFETIME_HOURS} hours after the signup started.`,
+      `${serverMessage}\n\nCodes expire ${SIGNUP_CODE_LIFETIME_HOURS} hours after the signup started. ` +
+        `If yours may have expired, run '${sentry`auth signup`}' again for a new one.`,
       "code",
     );
     this.name = "SignupCodeError";
