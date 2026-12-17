@@ -72,6 +72,25 @@ describe("readBoundedBody", () => {
 
     await expect(readBoundedBody(request)).resolves.toBeUndefined();
   });
+
+  it("releases the body reader lock after normal reads, oversize cancellation, and stream errors", async () => {
+    const okRequest = post(streamOf(16));
+    await expect(readBoundedBody(okRequest)).resolves.toHaveLength(16);
+    expect(okRequest.body?.locked).toBe(false);
+
+    const oversizedRequest = post(streamOf(MAX_MCP_REQUEST_BODY_BYTES + 1));
+    await expect(readBoundedBody(oversizedRequest)).resolves.toBeUndefined();
+    expect(oversizedRequest.body?.locked).toBe(false);
+
+    const failingStream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.error(new Error("boom"));
+      },
+    });
+    const failingRequest = post(failingStream);
+    await expect(readBoundedBody(failingRequest)).rejects.toThrow("boom");
+    expect(failingRequest.body?.locked).toBe(false);
+  });
 });
 
 describe("boundMcpRequestBody", () => {
