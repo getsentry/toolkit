@@ -3,17 +3,10 @@ import { Link } from "../ui/base";
 import CodeSnippet from "../ui/code-snippet";
 import { Prose } from "../ui/prose";
 import InstallTabs, { Tab } from "./install-tabs";
-import { AmpInstructions } from "./instructions/amp";
-import { AntigravityInstructions } from "./instructions/antigravity";
 import { ClaudeCodeInstructions } from "./instructions/claude-code";
 import { CodexCLIInstructions } from "./instructions/codex-cli";
-import { FxInstructions } from "./instructions/fx";
 import { GrokBuildInstructions } from "./instructions/grok-build";
-import { OpenCodeInstructions } from "./instructions/opencode";
-import { PiInstructions } from "./instructions/pi";
-import { VSCodeInstructions } from "./instructions/vscode";
-import { WarpInstructions } from "./instructions/warp";
-import { ZedInstructions } from "./instructions/zed";
+import { OtherInstructions } from "./instructions/other";
 
 /** Install and log in to the Sentry CLI, before any client-specific step. */
 export function CliInstallSteps() {
@@ -118,7 +111,7 @@ interface CliSetupTabsProps {
 export function CliSetupTabs({ selectedIde, onIdeChange }: CliSetupTabsProps) {
   return (
     <InstallTabs selectedTab={selectedIde} onTabChange={onIdeChange}>
-      {/* Most used clients first; the long tail alphabetized. */}
+      {/* Keep this short enough to fit without scrolling; "Other" covers the rest. */}
       <Tab id="claude-code" title="Claude Code">
         <ClaudeCodeInstructions transport="cli" />
       </Tab>
@@ -131,36 +124,8 @@ export function CliSetupTabs({ selectedIde, onIdeChange }: CliSetupTabsProps) {
         <GrokBuildInstructions transport="cli" />
       </Tab>
 
-      <Tab id="opencode" title="OpenCode">
-        <OpenCodeInstructions transport="cli" />
-      </Tab>
-
-      <Tab id="antigravity" title="Antigravity">
-        <AntigravityInstructions transport="cli" />
-      </Tab>
-
-      <Tab id="zed" title="Zed">
-        <ZedInstructions transport="cli" />
-      </Tab>
-
-      <Tab id="vscode" title="VSCode">
-        <VSCodeInstructions transport="cli" />
-      </Tab>
-
-      <Tab id="pi" title="Pi">
-        <PiInstructions transport="cli" />
-      </Tab>
-
-      <Tab id="amp" title="Amp">
-        <AmpInstructions transport="cli" />
-      </Tab>
-
-      <Tab id="fx" title="fx">
-        <FxInstructions transport="cli" />
-      </Tab>
-
-      <Tab id="warp" title="Warp">
-        <WarpInstructions transport="cli" />
+      <Tab id="other" title="Other">
+        <OtherInstructions transport="cli" />
       </Tab>
     </InstallTabs>
   );

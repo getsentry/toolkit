@@ -332,6 +332,18 @@ const CONTENT_ASSERTIONS: ReadonlyArray<{
   },
   {
     file: "@stricli/core/dist/index.js",
+    requiredMarker: 'input === "-V" && rootLevel',
+    description:
+      "@stricli/core ESM: root `-V` version alias missing (`sentry -V`, as in sentry-cli v3, fails instead of printing the version)",
+  },
+  {
+    file: "@stricli/core/dist/index.cjs",
+    requiredMarker: 'input === "-V" && rootLevel',
+    description:
+      "@stricli/core CJS: root `-V` version alias missing (`sentry -V`, as in sentry-cli v3, fails instead of printing the version)",
+  },
+  {
+    file: "@stricli/core/dist/index.js",
     requiredMarker: "renderHelp",
     description:
       "@stricli/core ESM: pluggable `renderHelp` hook missing (`sentry --help --json` will fall back to text help instead of structured JSON)",

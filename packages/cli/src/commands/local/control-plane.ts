@@ -36,6 +36,7 @@ import {
 } from "./event-lookup.js";
 import { summarizeEnvelope } from "./event-summary.js";
 import type { ParsedReceiverEnvelope } from "./envelope.js";
+import { AMBIGUOUS_TRACE_CODE, findTrace, listTraces } from "./trace-tree.js";
 import { isLoopbackHost, normalizeLocalHostname } from "./loopback.js";
 import {
   buildSSEHandler,
@@ -651,6 +652,9 @@ export function createLocalControlPlane({
           buffer.stream(readerId);
           await sendSession({ state, expiresAt });
         } else {
+          // Replay retained envelopes first, so the session event marks the
+          // end of the replay on an open session too.
+          buffer.stream(readerId);
           await sendSession({ state });
           await finished;
         }
@@ -851,6 +855,50 @@ export function createLocalControlPlane({
       ...describeEvent(match.container, match.parsed),
       envelope: match.parsed.envelope,
     });
+  });
+
+  /** Decoded envelopes of a session, oldest first. */
+  const parsedEnvelopes = (id: string): ParsedReceiverEnvelope[] =>
+    sessionStore
+      .getBuffer(id)
+      .read({ all: true })
+      .flatMap((container) => {
+        const parsed = container.getParsedEnvelope();
+        return parsed ? [parsed] : [];
+      })
+      .reverse();
+
+  app.get(`${CONTROL_PLANE_PREFIX}/sessions/:id/traces`, (c) => {
+    const id = routeSessionId(c);
+    if (!id) {
+      return c.body(null, 404);
+    }
+    return c.json({ traces: listTraces(parsedEnvelopes(id)) });
+  });
+
+  app.get(`${CONTROL_PLANE_PREFIX}/sessions/:id/traces/:traceId`, (c) => {
+    const id = routeSessionId(c);
+    if (!id) {
+      return c.body(null, 404);
+    }
+    const reference = c.req.param("traceId");
+    const found = findTrace(parsedEnvelopes(id), reference);
+    if (!found) {
+      return c.body(null, 404);
+    }
+    if ("matches" in found) {
+      return c.json(
+        {
+          error: `Local trace ID "${reference}" matches more than one trace.`,
+          code: AMBIGUOUS_TRACE_CODE,
+          session: c.req.param("id"),
+          reference,
+          traceIds: found.matches,
+        },
+        409,
+      );
+    }
+    return c.json(found.view);
   });
 
   app.get(`${CONTROL_PLANE_PREFIX}/sessions/:id/envelopes/:envelopeId`, (c) => {

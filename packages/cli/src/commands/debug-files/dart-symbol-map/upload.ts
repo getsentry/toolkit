@@ -1,5 +1,5 @@
 /**
- * sentry debug-files dart-symbol-map upload <path>
+ * sentry debug-files dart-symbol-map upload [<org>/<project>] <path>
  *
  * Upload a Dart/Flutter obfuscation map to Sentry for deobfuscating
  * Dart exception types. The map must be a JSON array of strings with
@@ -8,6 +8,9 @@
  * Requires a `--debug-id` flag to associate the map with a native
  * debug file. The sentry-dart-plugin extracts this from the companion
  * dSYM/ELF file before calling this command.
+ *
+ * The target is an optional first argument (`upload-target.ts`); without it,
+ * org/project are resolved via the standard cascade.
  */
 
 import { readFile } from "node:fs/promises";
@@ -15,13 +18,18 @@ import { basename } from "node:path";
 import type { SentryContext } from "../../../context.js";
 import { uploadDartSymbolMap } from "../../../lib/api/dart-symbols.js";
 import { buildCommand } from "../../../lib/command.js";
-import { parseFilePath, parseText } from "../../../lib/completion-target.js";
-import { ContextError, ValidationError } from "../../../lib/errors.js";
+import { parseText } from "../../../lib/completion-target.js";
+import { ValidationError } from "../../../lib/errors.js";
 import { mdKvTable, renderMarkdown } from "../../../lib/formatters/markdown.js";
 import { CommandOutput } from "../../../lib/formatters/output.js";
 import { logger } from "../../../lib/logger.js";
-import { resolveOrgAndProject } from "../../../lib/resolve-target.js";
 import { sentry } from "../../../lib/app-identity.js";
+import {
+  requireOnePath,
+  type UploadArguments,
+  uploadArguments,
+  uploadTargetDescription,
+} from "../../../lib/upload-target.js";
 
 const log = logger.withTag("dart-symbol-map.upload");
 
@@ -44,7 +52,7 @@ type DartSymbolMapUploadResult = {
 // Formatter
 
 const usageHint = () =>
-  sentry`debug-files dart-symbol-map upload --debug-id <uuid> <path>`;
+  sentry`debug-files dart-symbol-map upload --debug-id <uuid> [<org>/<project>] <path>`;
 
 /** Format human-readable output for upload results. */
 function formatUploadResult(data: DartSymbolMapUploadResult): string {
@@ -159,7 +167,7 @@ async function readMappingFile(path: string): Promise<Buffer<ArrayBuffer>> {
 
 export const uploadCommand = buildCommand({
   // Auth is not required for --no-upload (dry-run mode).
-  // The upload path calls resolveOrgAndProject which triggers auth.
+  // The upload path resolves the target, which triggers auth.
   auth: false,
   docs: {
     brief: "Upload a Dart/Flutter symbol map to Sentry",
@@ -170,6 +178,7 @@ export const uploadCommand = buildCommand({
       "A debug ID (--debug-id) is required to associate the map with its " +
       "companion native debug file (dSYM/ELF). The sentry-dart-plugin " +
       "extracts this automatically.\n\n" +
+      `${uploadTargetDescription(true)}\n\n` +
       "Supported on Sentry SaaS and self-hosted >= 25.8.0.",
     examples: [
       {
@@ -190,16 +199,14 @@ export const uploadCommand = buildCommand({
     human: formatUploadResult,
   },
   parameters: {
-    positional: {
-      kind: "tuple",
-      parameters: [
-        {
-          brief: "Path to the dart symbol map JSON file",
-          parse: parseFilePath,
-          placeholder: "path",
-        },
-      ],
-    },
+    positional: uploadArguments({
+      brief: "[<org>/<project>] <dart symbol map JSON file>",
+      usageHint,
+      single: {
+        name: "path",
+        brief: "Path to the dart symbol map JSON file",
+      },
+    }),
     flags: {
       "debug-id": {
         kind: "parsed",
@@ -223,8 +230,14 @@ export const uploadCommand = buildCommand({
       "debug-id": string;
       "no-upload"?: boolean;
     },
-    mappingPath: string,
+    args: UploadArguments,
   ) {
+    const mappingPath = requireOnePath(
+      args.parsed,
+      "Dart symbol map path",
+      usageHint(),
+    );
+
     // 1. Validate debug ID format
     validateDebugId(flags["debug-id"]);
 
@@ -251,14 +264,7 @@ export const uploadCommand = buildCommand({
     }
 
     // 4. Resolve org/project
-    const resolved = await resolveOrgAndProject({
-      cwd: this.cwd,
-      usageHint: usageHint(),
-    });
-    if (!resolved) {
-      throw new ContextError("Organization and project", usageHint());
-    }
-    const { org, project } = resolved;
+    const { org, project } = await args.resolved;
 
     // 5. Upload
     log.debug(

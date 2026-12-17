@@ -15,6 +15,37 @@ unchanged, along with any debug IDs they already carry, including one they only
 register at runtime.
 Binary bundles with an existing debug ID in their sourcemap are left unchanged.
 
+Hermes bytecode bundles are never modified, since adding JavaScript to them
+would make the app crash on launch. Their debug ID comes from the Sentry React
+Native Metro plugin, which adds it before Hermes compiles the bundle. Without
+one, `inject` skips the bundle and reports why, and `upload` uploads the bundle
+and its sourcemap without a debug ID and warns. Events then match them by
+release and dist only. Without `--release` nothing can match the upload, and
+the warning says so.
+
+## WebAssembly
+
+A WebAssembly module with its source map next to it, `<name>.wasm.map`
+(where Emscripten's `-gsource-map` and dart2wasm write it), needs no flag.
+`sourcemap upload` sends the module and the map as debug files, the same way
+`debug-files upload` does, because Sentry symbolicates WASM frames in its native
+pipeline rather than from artifact bundles.
+
+Sentry matches a WASM frame to the module by the module's build id. A module
+without one gets a random build id from `sourcemap inject`, or from `sourcemap
+upload` unless `--no-rewrite` is passed. The id is appended after the module's
+other sections, so the source map's offsets stay valid. As with JavaScript
+debug IDs, the module you deploy must carry the id, so run `inject` (or
+`upload`) before deploying it. A module that already has a build id keeps it.
+
+## Target
+
+`sentry sourcemap upload my-org/my-project ./dist` uploads to that project.
+The target is optional: a lone argument is always the directory, so
+`sourcemap upload dist --allow-empty` never looks up a project named `dist`.
+Without a target, the org and project come from `SENTRY_ORG`/`SENTRY_PROJECT`,
+`.sentryclirc`, defaults, or a DSN.
+
 ## Resolving sourcemap linkage
 
 Use `sentry sourcemap resolve` to debug why `sentry sourcemap upload` may
@@ -86,6 +117,10 @@ arguments after the flags.
   them under the `~/<filename>` convention. Without `--release` the files are
   matched by debug ID; with `--release` they are also uploaded for each
   `--dist`.
+- A Hermes bytecode bundle is never modified. It uploads with the debug ID the
+  Sentry React Native Metro plugin added, or, like `sourcemap react-native
+  xcode`, without one and with a warning. Events then match it by release and
+  dist only, and without `--release` nothing can match it.
 - In CI the commands wait up to five minutes for the server to finish
   processing the upload and exit non-zero if it fails; elsewhere they exit once
   Sentry accepts the upload. `--wait` or `--no-wait` overrides that,

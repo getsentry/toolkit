@@ -136,6 +136,7 @@ ${troubleshootingDocsLink}
 
   const nextStep = await abortIfCancelled(
     clack.select<"redirect" | "continue" | "stop">({
+      id: "run-framework-wizard",
       message: wizard
         ? `Do you want to run the ${frameworkName} wizard now?`
         : "How do you want to continue?",

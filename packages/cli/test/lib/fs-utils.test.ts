@@ -5,7 +5,17 @@
  * errors (ignored, debug-logged) from unexpected ones (reported to Sentry).
  */
 
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -223,4 +233,63 @@ describe("findFile", () => {
       await findFile(join(dir, "vite.config"), [".js", ".ts"]),
     ).toBeUndefined();
   });
+});
+
+describe("replaceFileContents", () => {
+  let dir: string;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "replace-file-"));
+  });
+
+  afterEach(async () => {
+    await chmod(dir, 0o755);
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  test("replaces the contents and keeps the file's permissions", async () => {
+    const { replaceFileContents } = await import("../../src/lib/fs-utils.js");
+    const path = join(dir, "app.wasm");
+    await writeFile(path, "old");
+    await chmod(path, 0o755);
+
+    await replaceFileContents(path, Buffer.from("new"));
+
+    expect(await readFile(path, "utf-8")).toBe("new");
+    expect((await stat(path)).mode.toString(8).slice(-3)).toBe("755");
+    expect(await readdir(dir)).toEqual(["app.wasm"]);
+  });
+
+  test("updates the file a symlink points to and keeps the link", async () => {
+    const { replaceFileContents } = await import("../../src/lib/fs-utils.js");
+    await mkdir(join(dir, "cache"));
+    const real = join(dir, "cache", "app.wasm");
+    const link = join(dir, "app.wasm");
+    await writeFile(real, "old");
+    await symlink(real, link);
+
+    await replaceFileContents(link, Buffer.from("new"));
+
+    expect(await readFile(real, "utf-8")).toBe("new");
+    expect((await stat(link)).isFile()).toBe(true);
+    expect(await readdir(dir)).toEqual(["app.wasm", "cache"]);
+  });
+
+  test.skipIf(process.getuid?.() === 0)(
+    "leaves the original untouched when the write fails",
+    async () => {
+      const { replaceFileContents } = await import("../../src/lib/fs-utils.js");
+      const path = join(dir, "app.wasm");
+      await writeFile(path, "old");
+      // No new file can be created in a read-only directory.
+      await chmod(dir, 0o555);
+
+      await expect(
+        replaceFileContents(path, Buffer.from("new")),
+      ).rejects.toThrow();
+
+      expect(await readFile(path, "utf-8")).toBe("old");
+      expect(await readdir(dir)).toEqual(["app.wasm"]);
+    },
+  );
 });

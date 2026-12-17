@@ -21,6 +21,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ApiError } from "../errors.js";
 import { resolveOrgRegion } from "../region.js";
+import { isHermesBytecode } from "../sourcemap/hermes.js";
 import { ZipWriter } from "../sourcemap/zip.js";
 import {
   assembleArtifactBundle,
@@ -117,19 +118,6 @@ export const DEFAULT_UPLOAD_MAX_WAIT_MS = 300_000;
  */
 function urlToBundlePath(url: string): string {
   return url.startsWith("~/") ? `_/_/${url.slice(2)}` : `_/${url}`;
-}
-
-/** First bytes of a Hermes bytecode file (`sentry-cli`'s `is_hermes_bytecode`). */
-const HERMES_MAGIC = Buffer.from([
-  0xc6, 0x1f, 0xbc, 0x03, 0xc1, 0x03, 0x19, 0x1f,
-]);
-
-/** Whether `bytes` is a Hermes bytecode bundle, by its magic number. */
-export function isHermesBytecode(bytes: Uint8Array): boolean {
-  return (
-    bytes.length >= HERMES_MAGIC.length &&
-    HERMES_MAGIC.equals(bytes.subarray(0, HERMES_MAGIC.length))
-  );
 }
 
 /**

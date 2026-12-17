@@ -208,7 +208,6 @@ export async function runAgent(
             },
           });
 
-          let currentOutput = "";
           let chunkCount = 0;
 
           for await (const chunk of result.textStream) {
@@ -220,7 +219,6 @@ export async function runAgent(
 
             chunkCount++;
             logStreamWrite(chunk);
-            currentOutput += chunk;
           }
 
           // Surface a provider failure captured during streaming. Throwing

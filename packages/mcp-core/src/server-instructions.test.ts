@@ -34,6 +34,17 @@ describe("buildServerInstructions", () => {
     );
   });
 
+  it("points at the inbox only when find_inbox_items is registered", () => {
+    expect(buildServerInstructions(new Set(["search_issues"]))).not.toContain(
+      "find_inbox_items",
+    );
+    expect(
+      buildServerInstructions(new Set(["search_issues", "find_inbox_items"])),
+    ).toContain(
+      "- For what needs the user's attention or what to work on next in Sentry, start with find_inbox_items",
+    );
+  });
+
   it("skips the catalog gateway rule unless both gateway tools are registered", () => {
     expect(
       buildServerInstructions(new Set(["search_sentry_tools"])),
@@ -52,6 +63,7 @@ describe("buildServerInstructions", () => {
         "search_metrics",
         "search_profiles",
         "search_replays",
+        "find_inbox_items",
         "search_sentry_tools",
         "execute_sentry_tool",
       ]),
