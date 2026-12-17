@@ -221,7 +221,18 @@ async function addToShellConfig(
     }
   }
 
-  const content = await readFile(configFile, "utf-8");
+  let content: string;
+  try {
+    content = await readFile(configFile, "utf-8");
+  } catch (error) {
+    log.debug(`Failed to read ${configFile}:`, error);
+    return {
+      modified: false,
+      configFile: null,
+      message: `Could not read ${configFile}`,
+      manualCommand: command,
+    };
+  }
 
   if (
     content.includes(command) ||
@@ -248,6 +259,8 @@ async function addToShellConfig(
     if (legacyIndex >= 0) {
       lines[legacyIndex] = command;
       newContent = lines.join("\n");
+    } else if (content.length === 0) {
+      newContent = `# sentry\n${command}\n`;
     } else {
       newContent = content.endsWith("\n")
         ? `${content}\n# sentry\n${command}\n`
@@ -339,10 +352,12 @@ export async function addToGitHubPath(
       // File doesn't exist yet — start with empty content
     }
 
-    if (!content.includes(directory)) {
-      const newContent = content.endsWith("\n")
-        ? `${content}${directory}\n`
-        : `${content}\n${directory}\n`;
+    const lines = content.split(/\r?\n/);
+    if (!lines.includes(directory)) {
+      const newContent =
+        content.length === 0 || content.endsWith("\n")
+          ? `${content}${directory}\n`
+          : `${content}\n${directory}\n`;
       await writeFile(env["GITHUB_PATH"], newContent, "utf-8");
     }
     return true;
