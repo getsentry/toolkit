@@ -2453,6 +2453,23 @@ describe("sentry <noun> explore", () => {
       );
     });
 
+    test.each([["/cli"], ["My Project"]])(
+      "%s names a project, and lists its metrics",
+      async (arg) => {
+        const result = await runNounArgs("metric", metricExploreCommand, [arg]);
+
+        expect(result.exitCode).toBe(0);
+        expect(resolveTargetSpy).toHaveBeenCalledWith(
+          expect.objectContaining({ type: "project-search" }),
+          expect.any(String),
+          "metric explore",
+          expect.any(String),
+        );
+        expect(result.getStdout()).toContain("llm.token_usage");
+        expect(queryEventsSpy).not.toHaveBeenCalled();
+      },
+    );
+
     test("a target alone takes raw aggregates", async () => {
       resolveTargetSpy.mockResolvedValue({ org: "test-org", project: "cli" });
 
