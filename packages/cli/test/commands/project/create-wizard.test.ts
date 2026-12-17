@@ -113,10 +113,10 @@ describe("project create wizard offer", () => {
   test("runs the wizard for the new project on yes", async () => {
     await create({}, "web:javascript-nextjs");
 
-    expect(promptSpy).toHaveBeenCalledWith("Run the wizard now?", {
-      type: "confirm",
-      initial: false,
-    });
+    expect(promptSpy).toHaveBeenCalledWith(
+      "Run the Next.js wizard in this directory now?",
+      { type: "confirm", initial: false },
+    );
     expect(launchSpy).toHaveBeenCalledWith(
       expect.objectContaining({
         integration: "nextjs",

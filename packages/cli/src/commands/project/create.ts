@@ -93,6 +93,7 @@ import { isTelemetryEnabled } from "../../lib/telemetry.js";
 import { slugify } from "../../lib/utils.js";
 import {
   launchWizard,
+  WIZARD_INTEGRATIONS,
   type WizardIntegration,
   wizardForPlatform,
 } from "../../lib/wizard/run.js";
@@ -920,10 +921,11 @@ async function offerWizard(
   result: ProjectCreatedResult,
   integration: WizardIntegration,
 ): Promise<void> {
-  const answer = await prompt("Run the wizard now?", {
-    type: "confirm",
-    initial: false,
-  });
+  const label = WIZARD_INTEGRATIONS.find(({ id }) => id === integration)?.label;
+  const answer = await prompt(
+    `Run the ${label ?? integration} wizard in this directory now?`,
+    { type: "confirm", initial: false },
+  );
   // clack resolves to its cancel symbol on Ctrl+C.
   if (answer !== true) {
     return;
