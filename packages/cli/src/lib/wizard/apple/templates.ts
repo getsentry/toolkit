@@ -9,6 +9,10 @@
  * `SENTRY_ORG` and `SENTRY_PROJECT`, which the script exports because CI has
  * no `.sentryclirc` (it is gitignored). Upload failures are Xcode warnings,
  * never build failures.
+ *
+ * The script calls `debug-files`, the old name of `debug-file`, because the
+ * installed `sentry` can be a release from before the rename, and every
+ * release still routes the old name.
  */
 export function getRunScriptTemplate(
   orgSlug: string,
@@ -42,13 +46,13 @@ fi
 
 /**
  * Whether `shellScript` is a Sentry debug-file upload build phase: one that
- * runs `debug-files upload` (the wizard's, which picks `sentry` or `npx
- * sentry` first), or an older one that runs `sentry-cli`.
+ * runs `debug-files upload` or `debug-file upload` (the wizard's, which picks
+ * `sentry` or `npx sentry` first), or an older one that runs `sentry-cli`.
  */
 export function isSentryUploadScript(shellScript: string): boolean {
   return (
     shellScript.includes("sentry-cli") ||
-    /\bdebug-files\s+upload\b/.test(shellScript)
+    /\bdebug-files?\s+upload\b/.test(shellScript)
   );
 }
 

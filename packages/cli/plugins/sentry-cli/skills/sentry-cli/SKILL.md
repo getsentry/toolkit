@@ -262,13 +262,13 @@ sentry agent-conversation view my-org/conv-123 --json
 
 ```bash
 # Add a build id to a wasm module (no auth required)
-sentry debug-files wasm split app.wasm
+sentry debug-file wasm split app.wasm
 
-# Capture the build id for a later debug-files upload
-BUILD_ID=$(sentry debug-files wasm split app.wasm)
+# Capture the build id for a later debug-file upload
+BUILD_ID=$(sentry debug-file wasm split app.wasm)
 
 # Split debug data into a companion and strip the shipped binary
-sentry debug-files wasm split app.wasm --debug-out app.debug.wasm --strip
+sentry debug-file wasm split app.wasm --debug-out app.debug.wasm --strip
 ```
 
 #### Arbitrary API Access
@@ -555,13 +555,13 @@ CLI-related commands
 
 → Full flags and examples: `references/cli.md`
 
-### Code-mappings
+### Code-mapping
 
 Manage code mappings for stack trace linking
 
-- `sentry code-mappings upload <org/project/path...>` — Upload code mappings for stack trace linking
+- `sentry code-mapping upload <org/project/path...>` — Upload code mappings for stack trace linking
 
-→ Full flags and examples: `references/code-mappings.md`
+→ Full flags and examples: `references/code-mapping.md`
 
 ### Agent-conversation
 
@@ -572,22 +572,22 @@ List and view agent conversations
 
 → Full flags and examples: `references/agent-conversation.md`
 
-### Debug-files
+### Debug-file
 
 Work with debug information files
 
-- `sentry debug-files check <path>` — Inspect a debug information file
-- `sentry debug-files find <id...>` — Locate debug files for given debug identifiers
-- `sentry debug-files upload <org/project/path...>` — Upload debug information files to Sentry
-- `sentry debug-files print-sources <path>` — List the source files a debug file references
-- `sentry debug-files bundle-sources <path>` — Bundle a debug file's source files for source context
-- `sentry debug-files bundle-jvm <path>` — Create a JVM source bundle for source context
-- `sentry debug-files proguard upload <org/project/path...>` — Upload ProGuard/R8 mapping files to Sentry
-- `sentry debug-files proguard uuid <path>` — Compute the UUID for a ProGuard mapping file
-- `sentry debug-files dart-symbol-map upload <org/project/path...>` — Upload a Dart/Flutter symbol map to Sentry
-- `sentry debug-files wasm split <input>` — Add build ids to WebAssembly modules and split out debug data
+- `sentry debug-file check <path>` — Inspect a debug information file
+- `sentry debug-file find <id...>` — Locate debug files for given debug identifiers
+- `sentry debug-file upload <org/project/path...>` — Upload debug information files to Sentry
+- `sentry debug-file print-sources <path>` — List the source files a debug file references
+- `sentry debug-file bundle-sources <path>` — Bundle a debug file's source files for source context
+- `sentry debug-file bundle-jvm <path>` — Create a JVM source bundle for source context
+- `sentry debug-file proguard upload <org/project/path...>` — Upload ProGuard/R8 mapping files to Sentry
+- `sentry debug-file proguard uuid <path>` — Compute the UUID for a ProGuard mapping file
+- `sentry debug-file dart-symbol-map upload <org/project/path...>` — Upload a Dart/Flutter symbol map to Sentry
+- `sentry debug-file wasm split <input>` — Add build ids to WebAssembly modules and split out debug data
 
-→ Full flags and examples: `references/debug-files.md`
+→ Full flags and examples: `references/debug-file.md`
 
 ### Dashboard
 

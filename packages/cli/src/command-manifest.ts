@@ -94,17 +94,25 @@ const MANIFEST = {
   auth: group(() => import("./commands/auth/index.js"), "authRoute"),
   build: group(() => import("./commands/build/index.js"), "buildRoute"),
   cli: group(() => import("./commands/cli/index.js"), "cliRoute"),
-  "code-mappings": group(
-    () => import("./commands/code-mappings/index.js"),
-    "codeMappingsRoute",
+  "code-mapping": group(
+    () => import("./commands/code-mapping/index.js"),
+    "codeMappingRoute",
+  ),
+  "code-mappings": hidden(
+    () => import("./commands/code-mapping/index.js"),
+    "codeMappingRoute",
   ),
   "agent-conversation": group(
     () => import("./commands/agent-conversation/index.js"),
     "conversationRoute",
   ),
-  "debug-files": group(
-    () => import("./commands/debug-files/index.js"),
-    "debugFilesRoute",
+  "debug-file": group(
+    () => import("./commands/debug-file/index.js"),
+    "debugFileRoute",
+  ),
+  "debug-files": hidden(
+    () => import("./commands/debug-file/index.js"),
+    "debugFileRoute",
   ),
   dashboard: group(
     () => import("./commands/dashboard/index.js"),
@@ -182,11 +190,11 @@ const MANIFEST = {
   // Old top-level names of commands that moved into a group. Build tooling
   // still calls them, such as the React Native SDK's Xcode and Gradle scripts.
   "dart-symbol-map": hidden(
-    () => import("./commands/debug-files/dart-symbol-map/index.js"),
+    () => import("./commands/debug-file/dart-symbol-map/index.js"),
     "dartSymbolMapRoute",
   ),
   proguard: hidden(
-    () => import("./commands/debug-files/proguard/index.js"),
+    () => import("./commands/debug-file/proguard/index.js"),
     "proguardRoute",
   ),
   "react-native": hidden(
@@ -194,7 +202,7 @@ const MANIFEST = {
     "reactNativeRoute",
   ),
   "wasm-split": hidden(
-    () => import("./commands/debug-files/wasm/split.js"),
+    () => import("./commands/debug-file/wasm/split.js"),
     "wasmSplitCommand",
   ),
   "agent-conversations": hidden(

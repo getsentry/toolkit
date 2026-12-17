@@ -9,11 +9,11 @@ import { whoamiCommand } from "./commands/auth/whoami.js";
 import { bashHookCommand } from "./commands/bash-hook.js";
 import { buildRoute } from "./commands/build/index.js";
 import { cliRoute } from "./commands/cli/index.js";
-import { codeMappingsRoute } from "./commands/code-mappings/index.js";
-import { dartSymbolMapRoute } from "./commands/debug-files/dart-symbol-map/index.js";
+import { codeMappingRoute } from "./commands/code-mapping/index.js";
+import { dartSymbolMapRoute } from "./commands/debug-file/dart-symbol-map/index.js";
 import { dashboardRoute } from "./commands/dashboard/index.js";
 import { listCommand as dashboardListCommand } from "./commands/dashboard/list.js";
-import { debugFilesRoute } from "./commands/debug-files/index.js";
+import { debugFileRoute } from "./commands/debug-file/index.js";
 import { docsRoute } from "./commands/docs/index.js";
 import { dsnRoute } from "./commands/dsn/index.js";
 import { listCommand as dsnListCommand } from "./commands/dsn/list.js";
@@ -41,7 +41,7 @@ import { orgRoute } from "./commands/org/index.js";
 import { listCommand as orgListCommand } from "./commands/org/list.js";
 import { platformRoute } from "./commands/platform/index.js";
 import { listCommand as platformListCommand } from "./commands/platform/list.js";
-import { proguardRoute } from "./commands/debug-files/proguard/index.js";
+import { proguardRoute } from "./commands/debug-file/proguard/index.js";
 import { projectRoute } from "./commands/project/index.js";
 import { listCommand as projectListCommand } from "./commands/project/list.js";
 import { reactNativeRoute } from "./commands/sourcemap/react-native/index.js";
@@ -67,7 +67,7 @@ import { traceRoute } from "./commands/trace/index.js";
 import { listCommand as traceListCommand } from "./commands/trace/list.js";
 import { trialRoute } from "./commands/trial/index.js";
 import { listCommand as trialListCommand } from "./commands/trial/list.js";
-import { wasmSplitCommand } from "./commands/debug-files/wasm/split.js";
+import { wasmSplitCommand } from "./commands/debug-file/wasm/split.js";
 import { wizardCommand } from "./commands/wizard.js";
 import { buildSentryApp, buildSentryRoutes } from "./app-root.js";
 import { registerGraphicsBanner } from "./graphics-banner.js";
@@ -84,9 +84,11 @@ export const routes = buildSentryRoutes({
   auth: authRoute,
   build: buildRoute,
   cli: cliRoute,
-  "code-mappings": codeMappingsRoute,
+  "code-mapping": codeMappingRoute,
+  "code-mappings": codeMappingRoute,
   "agent-conversation": conversationRoute,
-  "debug-files": debugFilesRoute,
+  "debug-file": debugFileRoute,
+  "debug-files": debugFileRoute,
   dashboard: dashboardRoute,
   docs: docsRoute,
   dsn: dsnRoute,

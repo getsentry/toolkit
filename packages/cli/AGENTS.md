@@ -174,16 +174,16 @@ Top-level layout:
   only the CLI needs; the bundle script fails on commands, markdown rendering,
   agent skills, completions, terminal images, and the SQLite WASM fallback.
 - **`src/commands/`** — one directory per command group (`agent-conversation`,
-  `alert`, `auth`, `build`, `cli`, `code-mappings`, `dashboard`,
-  `debug-files`, `docs`, `dsn`, `event`, `feedback`, `integration`, `issue`,
+  `alert`, `auth`, `build`, `cli`, `code-mapping`, `dashboard`,
+  `debug-file`, `docs`, `dsn`, `event`, `feedback`, `integration`, `issue`,
   `local`, `log`, `monitor`, `org`, `platform`, `project`, `release`,
   `replay`, `repo`, `snapshots`, `sourcemap`, `span`, `status`, `team`,
   `token`, `trace`, `trial`) plus standalone command files (`api.ts`,
   `explore.ts`, `help.ts`, `info.ts`, `init.ts`, `mcp.ts`, `schema.ts`, plus
   the hidden `bash-hook.ts`, `send-event.ts`, and `send-envelope.ts`). A
   command for one platform, language, or build tool goes in the group for
-  the artifact it handles, not at the top level: `debug-files proguard`,
-  `debug-files dart-symbol-map`, `debug-files wasm split`, and
+  the artifact it handles, not at the top level: `debug-file proguard`,
+  `debug-file dart-symbol-map`, `debug-file wasm split`, and
   `sourcemap react-native`. When a command moves, keep its old top-level
   name as a hidden route in `app.ts` and the manifest, because build scripts
   call it. The library SDK drops hidden routes, so add the old SDK accessor
@@ -372,7 +372,10 @@ and only shrink.
   the named exceptions. Reuse a verb before adding one. CODEOWNERS asks for a
   review of every change to that file. `src/command-manifest.ts` fails to
   compile on a visible top-level command that `TOP_LEVEL_COMMANDS` doesn't
-  list: use `group()` for a noun and `hidden()` for an alias.
+  list: use `group()` for a noun and `hidden()` for an alias. To rename a
+  shipped command, keep its old name routing (a `hidden()` route or a route
+  alias) and add it to `RENAMED_COMMANDS` in `script/generate-sdk.ts`, which
+  keeps the old SDK accessor and type names as deprecated aliases.
 
 - **One verb subcommand per action.** `issue assign`, `issue prioritize`,
   `issue resolve`, not `issue edit --assignee … --priority …`. A subcommand
@@ -526,9 +529,9 @@ and gets `{ ref, target }` from `await rule.resolved`.
 
 **Upload positionals:** a command that uploads files takes
 `[<org>/<project>] <path>...` from `uploadArguments({ brief, usageHint })` in
-`src/lib/upload-target.ts` (`debug-files upload`, `debug-files proguard
-upload`, `debug-files dart-symbol-map upload`, `sourcemap upload`, `build
-upload`, `snapshot upload`, `code-mappings upload`). The first argument is
+`src/lib/upload-target.ts` (`debug-file upload`, `debug-file proguard
+upload`, `debug-file dart-symbol-map upload`, `sourcemap upload`, `build
+upload`, `snapshot upload`, `code-mapping upload`). The first argument is
 the target only when it is not on disk and is slug-shaped; when it resolves,
 the resolver logs one stderr line saying it was read as the target.
 A command that takes one path passes `single: { name, brief }`: a lone

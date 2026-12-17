@@ -27,11 +27,15 @@ describe("renamed commands in the SDK", () => {
     await sdk.snapshots.diff({ baseDir: "./base", headDir: "./head" });
     await sdk.issue.priority({}, "CLI-G5", "high");
     await sdk.status.show();
+    await sdk["debug-files"].check({ path: "a.dSYM" });
+    await sdk.codeMappings.upload({ path: "mappings.json" });
 
     expect(paths).toEqual([
       ["snapshot", "diff"],
       ["issue", "prioritize"],
       ["status", "view"],
+      ["debug-file", "check"],
+      ["code-mapping", "upload"],
     ]);
   });
 
@@ -41,6 +45,10 @@ describe("renamed commands in the SDK", () => {
     expect(sdk.snapshots).toBe(sdk.snapshot);
     expect(sdk.issue.priority).toBe(sdk.issue.prioritize);
     expect(sdk.status.show).toBe(sdk.status.view);
+    expect(sdk["debug-files"]).toBe(sdk["debug-file"]);
+    expect(sdk.debugFiles).toBe(sdk["debug-file"]);
+    expect(sdk["code-mappings"]).toBe(sdk["code-mapping"]);
+    expect(sdk.codeMappings).toBe(sdk["code-mapping"]);
   });
 
   test.each([
