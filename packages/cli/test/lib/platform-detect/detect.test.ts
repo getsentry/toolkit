@@ -118,6 +118,7 @@ describe("detectPlatforms", () => {
     const apps = await detectPlatforms(
       memorySource({
         "package.json": pkg({ "react-native": "0.76" }),
+        "android/build.gradle": "buildscript { }",
         "ios/App.xcodeproj/project.pbxproj": "SDKROOT = iphoneos;",
         "android/app/build.gradle": "plugins { id 'com.android.application' }",
       }),
@@ -125,6 +126,19 @@ describe("detectPlatforms", () => {
     );
     expect(apps.map((a) => a.path)).toEqual([""]);
     expect(apps[0]?.candidates.map((c) => c.platform)).not.toContain("android");
+  });
+
+  test("an Electron app keeps its renderer framework as a candidate", async () => {
+    const [app] = await detectPlatforms(
+      memorySource({
+        "package.json": pkg({ electron: "33", react: "19" }),
+      }),
+      { model: KEEP_ALL, keepAll: true },
+    );
+    const react = app?.candidates.find(
+      (c) => c.platform === "javascript-react",
+    );
+    expect(react?.features).not.toContain("superseded");
   });
 
   test("a Python Lambda app with serverless.yml isn't a Node Lambda app", async () => {

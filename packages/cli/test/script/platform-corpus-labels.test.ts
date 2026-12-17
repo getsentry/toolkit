@@ -91,6 +91,14 @@ describe("labelManifest", () => {
         "gin",
       ),
     ).toMatchObject({ platforms: ["go-gin"], pending: false });
+    // net/http has no platform of its own, so the row waits for a person.
+    expect(
+      label(
+        "go.mod",
+        "module x\n\nrequire github.com/getsentry/sentry-go v0.30.0\n",
+        "http",
+      ),
+    ).toEqual({ platforms: ["go"], sdks: ["sentry-go/http"], pending: true });
   });
 
   test("React Native with Expo is Expo", () => {

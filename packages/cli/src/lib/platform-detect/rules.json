@@ -250,12 +250,7 @@
           "match_package": "electron"
         }
       ],
-      "supersedes": [
-        "javascript-react",
-        "javascript-vue",
-        "javascript-svelte",
-        "node"
-      ]
+      "supersedes": ["node"]
     },
     {
       "platform": "javascript-angular",

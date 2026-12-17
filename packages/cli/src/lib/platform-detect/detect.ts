@@ -536,16 +536,15 @@ function isSuperseded(
 }
 
 /**
- * Whether a cross-platform app above this candidate depends on its framework
- * and owns this directory as its native shell, such as `android/` under a
- * React Native app. A shell isn't an app of its own, so detection drops its
- * directory.
+ * The cross-platform app above this candidate, if one depends on its
+ * framework and owns this directory as its native shell, such as
+ * `android/app` under a React Native app.
  */
-function isNativeShell(
+function shellOwner(
   candidate: RawCandidate,
   all: readonly RawCandidate[],
-): boolean {
-  return all.some(
+): RawCandidate | undefined {
+  return all.find(
     (other) =>
       other.scope !== candidate.scope &&
       other.def.base_platform !== candidate.def.base_platform &&
@@ -681,12 +680,23 @@ export async function detectPlatforms(
     }
   }
 
-  const shells = new Set(
-    raw.filter((c) => isNativeShell(c, raw)).map((c) => c.scope),
-  );
+  // A native shell isn't an app of its own: drop its directory and the
+  // ones between it and its owner, such as `android/` with its root
+  // build.gradle.
+  const shells = raw.flatMap((c) => {
+    const owner = shellOwner(c, raw);
+    return owner ? [{ shell: c.scope, owner: owner.scope }] : [];
+  });
+  const inShell = (scope: string) =>
+    shells.some(
+      ({ shell, owner }) =>
+        scope !== owner &&
+        isAncestorOrSelf(owner, scope) &&
+        isAncestorOrSelf(scope, shell),
+    );
   const byScope = new Map<string, PlatformCandidate[]>();
   for (const candidate of raw) {
-    if (shells.has(candidate.scope)) {
+    if (inShell(candidate.scope)) {
       continue;
     }
     const features = candidateFeatures(
