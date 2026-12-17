@@ -12,19 +12,33 @@
  * never reject — a shutdown error here would otherwise mask the command's
  * outcome.
  */
-const GLOBAL_DISPATCHER = Symbol.for("undici.globalDispatcher.1");
+import { logger } from "./logger.js";
 
-type ClosableDispatcher = { destroy?: () => Promise<void> };
+const GLOBAL_DISPATCHER = Symbol.for("undici.globalDispatcher.1");
+const log = logger.withTag("close-dispatcher");
 
 export async function closeGlobalDispatcher(): Promise<void> {
   const dispatcher = (globalThis as Record<PropertyKey, unknown>)[
     GLOBAL_DISPATCHER
-  ] as ClosableDispatcher | undefined;
+  ];
 
-  // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
+  if (
+    typeof dispatcher !== "object" ||
+    dispatcher === null ||
+    !("destroy" in dispatcher) ||
+    typeof dispatcher.destroy !== "function"
+  ) {
+    return;
+  }
+
   try {
-    await dispatcher?.destroy?.();
-  } catch {
+    await (dispatcher.destroy as (this: object) => Promise<void> | void).call(
+      dispatcher,
+    );
+  } catch (error) {
     // Socket teardown errors are irrelevant once we're on the way out.
+    log.debug("Failed to close global HTTP dispatcher during shutdown", {
+      error,
+    });
   }
 }
