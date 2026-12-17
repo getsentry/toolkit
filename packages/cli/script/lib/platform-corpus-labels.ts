@@ -151,7 +151,13 @@ function simpleLabel(
   if (matched.length > 0) {
     return {
       platforms: [...new Set(matched.map(([, p]) => p))].sort(),
-      sdks: matched.map(([dep]) => String(dep)),
+      sdks: [...deps]
+        .filter((d) =>
+          matched.some(([dep]) =>
+            typeof dep === "string" ? d === dep : dep.test(d),
+          ),
+        )
+        .sort(),
       pending: false,
     };
   }

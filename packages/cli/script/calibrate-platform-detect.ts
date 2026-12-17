@@ -124,7 +124,8 @@ const FAMILIES: Readonly<Record<string, (feature: string) => boolean>> = {
     !(f.includes("@") || f.startsWith("sig:") || f.startsWith("pkg:")) &&
     !APP_FEATURES.has(f),
   app: (f) => f.startsWith("pkg:") || APP_FEATURES.has(f),
-  kindByPlatform: (f) => f.includes("@"),
+  // Rule features can hold an `@` too, in scoped package names.
+  kindByPlatform: (f) => !f.startsWith("sig:") && f.includes("@"),
   rules: (f) => f.startsWith("sig:"),
 };
 const MODEL_FAMILIES = ["evidence", "app", "kindByPlatform", "rules"];
