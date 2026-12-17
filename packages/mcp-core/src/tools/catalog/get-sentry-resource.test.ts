@@ -225,6 +225,38 @@ describe("get_sentry_resource", () => {
     });
   });
 
+  // ─── URL mode: URLs on another Sentry ──────────────────────────────────────
+  describe("URL mode — URLs on another Sentry", () => {
+    it.each([
+      {
+        name: "a self-hosted URL on the hosted server",
+        url: "https://sentry.mycompany.com/organizations/my-org/issues/123/",
+        context: {},
+        message:
+          "This URL is on sentry.mycompany.com, but this MCP server reads sentry.io",
+      },
+      {
+        name: "a sentry.io URL on a self-hosted server",
+        url: "https://my-org.sentry.io/issues/PROJECT-123/",
+        context: { sentryHost: "sentry.internal:9000" },
+        message:
+          "This URL is on my-org.sentry.io, but this MCP server reads sentry.internal:9000",
+      },
+    ])("rejects $name", async ({ url, context, message }) => {
+      await expect(
+        getSentryResource.handler(
+          {
+            resourceType: undefined,
+            resourceId: undefined,
+            organizationSlug: undefined,
+            url,
+          },
+          { ...baseContext, ...context },
+        ),
+      ).rejects.toThrow(message);
+    });
+  });
+
   // ─── URL mode: event URLs ─────────────────────────────────────────────────
   describe("URL mode — event URLs", () => {
     it("resolves event from /issues/{id}/events/{eventId}", async () => {
