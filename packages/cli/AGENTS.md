@@ -356,8 +356,21 @@ library-mode runner that executes the whole application.
 
 ### Command Shape
 
-`test/lib/command-shape.test.ts` walks the route tree and enforces both rules;
-its exception lists hold commands that predate them and only shrink.
+`test/lib/command-shape.test.ts` walks the route tree and enforces the first
+three rules; the exception lists in the test hold commands that predate them
+and only shrink.
+
+- **`sentry <singular-noun> <verb>`.** A top-level route is a group named
+  after a singular noun. A new command goes under a noun (`auth signup`, not
+  `signup`); add a hidden top-level route for a shortcut, as `whoami` does
+  for `auth whoami`. A command's last word is a verb from `VERBS`, or a
+  plural noun for a collection of the noun before it (`issue events`).
+  `src/lib/command-vocabulary.ts` holds the verbs, their synonyms
+  (`show` → `view`, `remove` → `delete`), the few top-level commands, and
+  the named exceptions. Reuse a verb before adding one. CODEOWNERS asks for a
+  review of every change to that file. `src/command-manifest.ts` fails to
+  compile on a visible top-level command that `TOP_LEVEL_COMMANDS` doesn't
+  list: use `group()` for a noun and `hidden()` for an alias.
 
 - **One verb subcommand per action.** `issue assign`, `issue priority`,
   `issue resolve`, not `issue edit --assignee … --priority …`. A subcommand
