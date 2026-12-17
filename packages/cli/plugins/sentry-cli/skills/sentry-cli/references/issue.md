@@ -128,7 +128,7 @@ List events for a specific issue
 | `tags` | array | Tags attached to the event |
 | `tags[].query` | string | Search query that matches this tag's user, such as user.email:"user@example.com". Only set for user tags |
 | `tags[].key` | string | Tag key |
-| `tags[].value` | string | Tag value |
+| `tags[].value` | string \| null | Tag value, or null when ingestion rejected it (`_meta.tags` holds why) |
 | `platform` | string \| null | Platform of the event, such as python or javascript |
 | `dateCreated` | string | When the event occurred (ISO 8601) |
 | `crashFile` | string \| null | Crash report attachment of the event, if any |
