@@ -651,6 +651,9 @@ export function createLocalControlPlane({
           buffer.stream(readerId);
           await sendSession({ state, expiresAt });
         } else {
+          // Replay retained envelopes first, so the session event marks the
+          // end of the replay on an open session too.
+          buffer.stream(readerId);
           await sendSession({ state });
           await finished;
         }

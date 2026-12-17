@@ -44,6 +44,9 @@ its receiver stops after the first envelope.
 
 Each session has one URL, such as `http://127.0.0.1:8969/stream/<id>`. SDKs
 POST envelopes to it and viewers GET its event stream. It carries no key.
+The stream first replays the envelopes the session holds, then sends a
+`sentry.local.session` event, so a reader knows the replay is done. A closed
+session's stream ends there; an open one goes on with new envelopes.
 `local session create <name> --json` returns it as both `ingestUrl` and
 `streamUrl`. The daemon also accepts `<url>/stream`, which PHP's Spotlight
 transport posts to, and `<url>/api/<project>/envelope/`, which Go, Rust, Ruby,

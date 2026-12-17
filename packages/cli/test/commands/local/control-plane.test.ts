@@ -1133,6 +1133,52 @@ describe("Local control plane", () => {
     await stream.body?.cancel();
   });
 
+  test("an open session's stream sends its lifecycle event after replaying retained envelopes", async () => {
+    const controlPlane = createLocalControlPlane({
+      controlToken: CONTROL_TOKEN,
+    });
+    const created = await controlPlane.app.request("/_local/v1/sessions", {
+      method: "POST",
+      headers: { ...controlHeaders(), "Content-Type": "application/json" },
+      body: JSON.stringify({ label: "web", cwd: "/work/web" }),
+    });
+    const session = (await created.json()) as {
+      ingestUrl: string;
+      streamUrl: string;
+    };
+    for (const id of ["event-1", "event-2"]) {
+      // oxlint-disable-next-line no-await-in-loop -- keeps arrival order
+      await controlPlane.app.request(session.ingestUrl, {
+        method: "POST",
+        body: `{"event_id":"${id}"}\n{"type":"event"}\n{"message":"${id}"}`,
+      });
+    }
+
+    const stream = await controlPlane.app.request(session.streamUrl);
+    const reader = stream.body!.getReader();
+    const events: string[] = [];
+    let text = "";
+    while (!events.includes("sentry.local.session")) {
+      // oxlint-disable-next-line no-await-in-loop -- reads one SSE chunk at a time
+      const { value, done } = await reader.read();
+      if (done) throw new Error("Session stream ended");
+      text += new TextDecoder().decode(value);
+      for (let end = text.indexOf("\n\n"); end !== -1;) {
+        const type = text.slice(0, end).match(/^event: (.+)$/m)?.[1];
+        if (type) events.push(type);
+        text = text.slice(end + 2);
+        end = text.indexOf("\n\n");
+      }
+    }
+    await reader.cancel();
+
+    expect(events).toEqual([
+      "application/x-sentry-envelope",
+      "application/x-sentry-envelope",
+      "sentry.local.session",
+    ]);
+  });
+
   test("indexes decoded events by their Sentry event ID", async () => {
     const controlPlane = createLocalControlPlane({
       controlToken: CONTROL_TOKEN,
