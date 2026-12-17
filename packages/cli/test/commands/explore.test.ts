@@ -238,7 +238,6 @@ afterEach(() => {
 
 const DEFAULT_FLAGS = {
   limit: 25,
-  agg: "sum",
   dataset: "errors",
   period: parsePeriod("24h"),
   json: false,
@@ -1790,7 +1789,59 @@ describe("sentry explore", () => {
       );
     });
 
-    test("--metric with --agg uses specified aggregation", async () => {
+    test("--metric takes the aggregation as agg(name)", async () => {
+      resolveTargetSpy.mockResolvedValue({ org: "test-org" });
+      const { context } = createContext();
+
+      await func.call(
+        context,
+        {
+          ...DEFAULT_FLAGS,
+          dataset: "tracemetrics",
+          metric: "p95(cache.hit_rate)",
+        },
+        "test-org/",
+      );
+
+      expect(queryEventsSpy).toHaveBeenCalledWith(
+        "test-org",
+        expect.objectContaining({
+          fields: ["p95(value,cache.hit_rate,distribution,none)"],
+        }),
+      );
+    });
+
+    test("rejects --agg with an aggregation in --metric", async () => {
+      resolveTargetSpy.mockResolvedValue({ org: "test-org" });
+      const { context } = createContext();
+
+      await expect(
+        func.call(
+          context,
+          { ...DEFAULT_FLAGS, metric: "p95(cache.hit_rate)", agg: "avg" },
+          "test-org/",
+        ),
+      ).rejects.toThrow(ValidationError);
+      expect(queryEventsSpy).not.toHaveBeenCalled();
+    });
+
+    test("warns that --agg without --metric has nothing to aggregate", async () => {
+      const stderrSpy = vi.spyOn(process.stderr, "write");
+      const result = await runExploreArgs([
+        "test-org/",
+        "--dataset",
+        "metrics",
+        "--agg",
+        "p95",
+      ]);
+
+      expect(result.exitCode).toBe(0);
+      expect(stderrSpy.mock.calls.join("")).toContain('-m "p95(<metric>)"');
+      expect(queryMetricsMetaSpy).toHaveBeenCalled();
+      stderrSpy.mockRestore();
+    });
+
+    test("the deprecated --metric with --agg uses specified aggregation", async () => {
       resolveTargetSpy.mockResolvedValue({ org: "test-org" });
       const { context } = createContext();
 
