@@ -20,8 +20,8 @@ export type SignupDetails = {
   email: string;
   name: string;
   organizationName: string;
-  /** Data storage region, such as `us` or `de`. */
-  region: string;
+  /** Data storage region, such as `us` or `de`. Sentry picks one when unset. */
+  region?: string;
 };
 
 const ChallengeSchema = looseObject({
@@ -122,7 +122,9 @@ export async function submitSignup(
       email: details.email,
       name: details.name,
       organizationName: details.organizationName,
-      dataStorageLocation: details.region,
+      ...(details.region !== undefined && {
+        dataStorageLocation: details.region,
+      }),
       iAgree: true,
       subscribe: false,
       verificationMethod: "code",
