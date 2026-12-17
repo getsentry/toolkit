@@ -70,6 +70,14 @@ describe("statusColor", () => {
     const result = statusColor("text", "somethingNew");
     expect(stripAnsi(result)).toBe("text");
   });
+
+  test("ignores inherited Object.prototype keys like toString and constructor", () => {
+    for (const protoKey of ["toString", "constructor", "valueOf"]) {
+      const result = statusColor("text", protoKey);
+      expect(typeof result).toBe("string");
+      expect(stripAnsi(result)).toBe("text");
+    }
+  });
 });
 
 describe("levelColor", () => {
@@ -106,6 +114,12 @@ describe("levelColor", () => {
 
   test("undefined returns uncolored text", () => {
     const result = levelColor("text", undefined);
+    expect(result).toBe("text");
+  });
+
+  test("ignores inherited Object.prototype keys like constructor", () => {
+    const result = levelColor("text", "constructor");
+    expect(typeof result).toBe("string");
     expect(result).toBe("text");
   });
 });
@@ -225,5 +239,20 @@ describe("terminalLink", () => {
         delete process.env["SENTRY_PLAIN_OUTPUT"];
       }
     }
+  });
+
+  test("returns plain text when URL is empty or contains control characters", () => {
+    withTTY(() => {
+      expect(terminalLink("display", "")).toBe("display");
+      expect(terminalLink("display", "https://example.com\x07injected")).toBe(
+        "display",
+      );
+      expect(terminalLink("display", "https://example.com\x1b[31m")).toBe(
+        "display",
+      );
+      expect(terminalLink("display", "https://example.com\nnext")).toBe(
+        "display",
+      );
+    });
   });
 });
