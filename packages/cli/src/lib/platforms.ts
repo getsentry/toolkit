@@ -1,15 +1,14 @@
 /**
- * Sentry platform identifiers: the snapshot of the release registry's list
- * that this CLI was built with, the platforms each wizard sets up, and
- * suggestions for a mistyped identifier.
+ * Sentry platform identifiers: their types, `other`, and suggestions for a
+ * mistyped identifier.
  *
  * The live list comes from the registry through `getPlatforms()` in
- * `release-registry.ts`. This module stays free of network code because
+ * `release-registry.ts`, and the list this CLI was built with from
+ * `platform-snapshot.ts`. This module stays free of network code because
  * shell completion imports it.
  */
 
 import { levenshtein } from "./fuzzy.js";
-import snapshot from "./platform-snapshot.json" with { type: "json" };
 import type { WizardIntegration } from "./wizard/run.js";
 
 /** A Sentry platform and the SDK that sets it up, as the release registry lists it. */
@@ -31,13 +30,6 @@ export type PlatformInfo = RegistryPlatform & {
   readonly wizard: WizardIntegration | null;
 };
 
-/**
- * The registry's platforms when this CLI was built: the fallback when the
- * registry can't be reached, and the list shell completion offers.
- * `pnpm run update:platform-snapshot` refreshes it.
- */
-export const PLATFORM_SNAPSHOT: readonly RegistryPlatform[] = snapshot;
-
 /** `other`, which Sentry accepts for a project on no listed platform. */
 export const OTHER_PLATFORM: RegistryPlatform = {
   platform: "other",
@@ -47,33 +39,6 @@ export const OTHER_PLATFORM: RegistryPlatform = {
   repoUrl: null,
   docsUrl: null,
 };
-
-/** The `sentry wizard` integration that sets up each platform it covers. */
-export const WIZARD_PLATFORMS: Readonly<
-  Partial<Record<string, WizardIntegration>>
-> = {
-  android: "android",
-  "apple-ios": "ios",
-  expo: "react-native",
-  flutter: "flutter",
-  "javascript-angular": "angular",
-  "javascript-nextjs": "nextjs",
-  "javascript-nuxt": "nuxt",
-  "javascript-react-router": "react-router",
-  "javascript-remix": "remix",
-  "javascript-sveltekit": "sveltekit",
-  "node-cloudflare-pages": "cloudflare",
-  "node-cloudflare-workers": "cloudflare",
-  "react-native": "react-native",
-};
-
-/** Platform identifiers of {@link PLATFORM_SNAPSHOT}, with `other`. */
-export const SNAPSHOT_PLATFORM_IDS: readonly string[] = [
-  ...PLATFORM_SNAPSHOT,
-  OTHER_PLATFORM,
-]
-  .map((info) => info.platform)
-  .sort();
 
 /** Curated subset shown in help text when platform is missing or invalid. */
 export const COMMON_PLATFORMS = [

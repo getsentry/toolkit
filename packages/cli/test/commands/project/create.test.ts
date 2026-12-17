@@ -24,7 +24,7 @@ vi.mock("../../../src/lib/resolve-target.js");
 // The bundled snapshot stands in for the release registry's platform list.
 vi.mock("../../../src/lib/release-registry.js", async () => {
   const { SNAPSHOT_PLATFORM_IDS } =
-    await import("../../../src/lib/platforms.js");
+    await import("../../../src/lib/platform-snapshot.js");
   return { getPlatformIds: async () => [...SNAPSHOT_PLATFORM_IDS] };
 });
 

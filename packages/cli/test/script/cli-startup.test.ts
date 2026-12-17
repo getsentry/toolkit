@@ -37,9 +37,10 @@ const COMPLETION_PACKAGES = new Set([
 /**
  * Source modules `sentry __complete` loads before it prints anything. Raise it
  * only for a completer that needs the modules: the platform completer reads
- * the bundled platform snapshot (`lib/platform-snapshot.json`).
+ * the bundled platform snapshot (`lib/platform-snapshot.ts` and the JSON it
+ * imports).
  */
-const COMPLETION_MODULE_BUDGET = 51;
+const COMPLETION_MODULE_BUDGET = 52;
 
 /**
  * Bundle what loading `entry` executes, failing on a package import

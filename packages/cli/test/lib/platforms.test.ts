@@ -1,10 +1,10 @@
 import { describe, expect, test } from "vitest";
+import { SNAPSHOT_PLATFORM_IDS } from "../../src/lib/platform-snapshot.js";
 import {
   COMMON_PLATFORMS,
-  SNAPSHOT_PLATFORM_IDS,
   suggestPlatform as suggestFrom,
-  WIZARD_PLATFORMS,
 } from "../../src/lib/platforms.js";
+import { WIZARD_INTEGRATIONS } from "../../src/lib/wizard/run.js";
 
 const suggestPlatform = (invalid: string) =>
   suggestFrom(invalid, SNAPSHOT_PLATFORM_IDS);
@@ -87,7 +87,7 @@ describe("curated platform lists name platforms in the snapshot", () => {
   });
 
   test("every platform with a wizard is valid", () => {
-    for (const p of Object.keys(WIZARD_PLATFORMS)) {
+    for (const p of WIZARD_INTEGRATIONS.flatMap((i) => i.platforms)) {
       expect(SNAPSHOT_PLATFORM_IDS).toContain(p);
     }
   });

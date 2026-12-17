@@ -47,7 +47,8 @@ import type { GitCompletion } from "./git.js";
 import { ValidationError } from "./errors.js";
 import { fuzzyMatch, fuzzyMatchSegments } from "./fuzzy.js";
 import type { CommandCompletions } from "./introspect.js";
-import { COMMON_PLATFORMS, SNAPSHOT_PLATFORM_IDS } from "./platforms.js";
+import { SNAPSHOT_PLATFORM_IDS } from "./platform-snapshot.js";
+import { COMMON_PLATFORMS } from "./platforms.js";
 
 const WHITESPACE_RE = /\s/;
 

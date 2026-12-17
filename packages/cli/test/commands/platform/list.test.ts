@@ -10,7 +10,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { listCommand } from "../../../src/commands/platform/list.js";
 import type { SentryContext } from "../../../src/context.js";
 import { EXIT, OutputError } from "../../../src/lib/errors.js";
-import { SNAPSHOT_PLATFORM_IDS } from "../../../src/lib/platforms.js";
+import { SNAPSHOT_PLATFORM_IDS } from "../../../src/lib/platform-snapshot.js";
 import { loadCommand, useTestConfigDir } from "../../helpers.js";
 import type { Writer } from "../../../src/types/index.js";
 

@@ -12,12 +12,11 @@ import { customFetch } from "./custom-ca.js";
 import { logger } from "./logger.js";
 import {
   OTHER_PLATFORM,
-  PLATFORM_SNAPSHOT,
   type PlatformInfo,
   type RegistryPlatform,
-  WIZARD_PLATFORMS,
 } from "./platforms.js";
 import { fetchPublicWithCache } from "./response-cache.js";
+import { WIZARD_INTEGRATIONS, type WizardIntegration } from "./wizard/run.js";
 
 const log = logger.withTag("release-registry");
 
@@ -129,14 +128,16 @@ export async function getPlatforms(): Promise<PlatformInfo[]> {
     platforms = parseRegistryPlatforms(await fetchRegistryJson("/platforms"));
   } catch (error) {
     log.debug("Using the bundled platform list", error);
-    platforms = PLATFORM_SNAPSHOT;
+    ({ PLATFORM_SNAPSHOT: platforms } = await import("./platform-snapshot.js"));
   }
+  const wizards = new Map<string, WizardIntegration>(
+    WIZARD_INTEGRATIONS.flatMap(({ id, platforms: covered }) =>
+      covered.map((platform) => [platform, id] as const),
+    ),
+  );
   return [...platforms, OTHER_PLATFORM]
     .sort((a, b) => a.platform.localeCompare(b.platform))
-    .map((info) => ({
-      ...info,
-      wizard: WIZARD_PLATFORMS[info.platform] ?? null,
-    }));
+    .map((info) => ({ ...info, wizard: wizards.get(info.platform) ?? null }));
 }
 
 /** The IDs of {@link getPlatforms}. */
