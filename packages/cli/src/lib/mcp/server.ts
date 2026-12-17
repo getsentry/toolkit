@@ -39,6 +39,7 @@ import { getAppIdentity } from "../app-identity.js";
 import { CLI_VERSION, SENTRY_CLI_DSN } from "../constants.js";
 import { getUserInfo } from "../db/user.js";
 import { logger } from "../logger.js";
+import { loginWithScopesCommand } from "../oauth.js";
 import { isTelemetryEnabled } from "../telemetry.js";
 import { redactTelemetryEnvelope } from "../telemetry/credential-redaction.js";
 import { clearStoredEnvelopes } from "../telemetry/offline-store.js";
@@ -66,6 +67,11 @@ export type McpServeOptions = {
    * `refreshAccessToken` is omitted.
    */
   credentialRouter?: CredentialRouter;
+  /**
+   * Whether the credential is a stored login, which `auth refresh --scope`
+   * can give another scope. A static token can't get one that way.
+   */
+  storedLogin?: boolean;
   env: NodeJS.ProcessEnv;
 };
 
@@ -485,6 +491,7 @@ export async function serveMcpStdio(
     ...(options.credentialRouter && {
       credentialRouter: options.credentialRouter,
     }),
+    ...(options.storedLogin && { loginWithScopesCommand }),
   };
 
   const server = buildServer({

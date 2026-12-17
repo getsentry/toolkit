@@ -38,7 +38,7 @@ import {
 import { logger } from "./logger.js";
 import { normalizeHttpOrigin } from "./sentry-urls.js";
 import { getActiveTokenHost, isLoginTrustAnchorFor } from "./token-host.js";
-import { getLoginCommand } from "./app-identity.js";
+import { getLoginCommand, sentry } from "./app-identity.js";
 
 /**
  * Get the Sentry instance URL for OAuth endpoints.
@@ -118,6 +118,15 @@ const OAUTH_OPTIONAL_SCOPES: ReadonlySet<string> = new Set([
 
 /** Space-joined scope string for OAuth requests (full default set). */
 const SCOPES = [...OAUTH_SCOPES, ...OAUTH_OPTIONAL_SCOPES].join(" ");
+
+/**
+ * The command that logs in again with the default scopes plus `scopes`.
+ * `auth refresh --scope` grants exactly the scopes it lists, so naming
+ * `scopes` alone would take the rest of the login's access away.
+ */
+export function loginWithScopesCommand(scopes: readonly string[]): string {
+  return sentry`auth refresh --scope ${[...OAUTH_SCOPES, ...scopes].join(",")}`;
+}
 
 const UNKNOWN_SCOPE_RE = /^Unknown scope: (\S+)$/;
 

@@ -838,6 +838,8 @@ Sentry for local development
 - `sentry local session view <session...>` — View a Local telemetry session
 - `sentry local session close <session...>` — Close a Local telemetry session
 - `sentry local session reset <session...>` — Clear a Local telemetry session
+- `sentry local trace list <session...>` — List traces in a Local session
+- `sentry local trace view <session trace-id...>` — View a Local trace as a span tree
 - `sentry local run <command...>` — Run a command with the local dev server enabled
 
 → Full flags and examples: `references/local.md`

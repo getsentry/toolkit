@@ -16,7 +16,11 @@
  * process on the default port makes it capture on a free port instead.
  */
 
-import type { ChildProcess, StdioOptions } from "node:child_process";
+import {
+  type ChildProcess,
+  type StdioOptions,
+  spawn,
+} from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import type { Server } from "node:http";
 import { basename, join, resolve, win32 } from "node:path";
@@ -103,6 +107,13 @@ import {
   createLocalRetentionBuffer,
   OPTIONAL_MAX_ENVELOPES_FLAG,
 } from "./retention-buffer.js";
+import {
+  createTraceLinkTracker,
+  type TraceLink,
+  type TraceLinkEnvelope,
+  type TraceLinkSpan,
+  type TraceLinkTracker,
+} from "./trace-links.js";
 import {
   createOutputCapture,
   insideOutputCapture,
@@ -283,6 +294,8 @@ type EventTailOptions = {
   maxEnvelopes?: number | undefined;
   /** `--allowed-origin` values, for a receiver this run starts. */
   allowedOrigins?: readonly string[] | undefined;
+  /** Called with each decoded envelope the receiver gets. */
+  onEnvelope?: ((envelope: TraceLinkEnvelope) => void) | undefined;
 };
 
 /**
@@ -313,12 +326,14 @@ function forwardChildOutput(child: ChildProcess, useJson: boolean): void {
  */
 function attachToExistingServer({
   activeFilters,
+  onEnvelope,
   showAttributes,
   streamUrl,
   url,
   useJson,
 }: {
   activeFilters: ReadonlySet<FilterValue>;
+  onEnvelope?: ((envelope: TraceLinkEnvelope) => void) | undefined;
   showAttributes: boolean;
   streamUrl?: string;
   url: string;
@@ -332,6 +347,7 @@ function attachToExistingServer({
     signal: ac.signal,
     useJson,
     showAttributes,
+    onEnvelope,
   }).catch((err: unknown) => {
     if (!ac.signal.aborted) {
       logger.debug(
@@ -361,6 +377,7 @@ async function startBackgroundServer({
   showAttributes,
   maxEnvelopes,
   allowedOrigins,
+  onEnvelope,
 }: EventTailOptions): Promise<EventTail> {
   const retention = createLocalRetentionBuffer(maxEnvelopes);
   const buffer = retention.buffer;
@@ -375,6 +392,12 @@ async function startBackgroundServer({
   const replays = createReplayTracker();
   const subscriptionId = buffer.subscribe((container) => {
     try {
+      if (onEnvelope) {
+        const parsed = container.getParsedEnvelope();
+        if (parsed) {
+          onEnvelope(parsed.envelope);
+        }
+      }
       if (!tailShowsContainer(container, useJson)) {
         return;
       }
@@ -446,6 +469,7 @@ async function openEventTail({
   showAttributes,
   maxEnvelopes,
   allowedOrigins,
+  onEnvelope,
 }: EventTailOptions): Promise<EventTail> {
   const url = formatLocalServerUrl(host, port);
 
@@ -496,6 +520,7 @@ async function openEventTail({
     warnAllowedOriginsIgnored(allowedOrigins, url);
     return attachToExistingServer({
       activeFilters,
+      onEnvelope,
       showAttributes,
       url,
       useJson,
@@ -513,6 +538,7 @@ async function openEventTail({
       useJson,
       showAttributes,
       allowedOrigins,
+      onEnvelope,
     });
     if (heldNotice) {
       logger.info(heldNotice(Number(new URL(bg.url).port)));
@@ -621,6 +647,23 @@ function buildChildEnv(
   return env;
 }
 
+/** Whitespace, which a quoted shell command has and a lone argument rarely does. */
+const WHITESPACE_RE = /\s/;
+
+/**
+ * The shell commands of a run that starts several apps, concurrently-style:
+ * two or more arguments that each hold a space, such as
+ * `'npm run dev' 'python manage.py runserver'`. Anything else is one
+ * command's argv, as before.
+ */
+export function splitAppCommands(
+  args: readonly string[],
+): string[] | undefined {
+  return args.length > 1 && args.every((arg) => WHITESPACE_RE.test(arg.trim()))
+    ? [...args]
+    : undefined;
+}
+
 /** Resolve args and source — auto-detect from filesystem when no args provided. */
 async function resolveArgs(
   stripped: string[],
@@ -680,6 +723,9 @@ export const runCommand = buildCommand({
       "then goes through a pipe, so the app loses its terminal; the run sets\n" +
       "PYTHONUNBUFFERED=1 and, on a terminal, FORCE_COLOR=1 unless they are\n" +
       "set.\n\n" +
+      "Pass several quoted commands, such as 'npm run dev' 'python\n" +
+      "manage.py runserver', to start them together through the shell. The\n" +
+      "run ends when the first one exits and stops the others.\n\n" +
       "Use --format json to stream versioned NDJSON observations to stdout\n" +
       "for agents. Use -A <origin> to let a browser app on a custom dev\n" +
       "origin, such as https://myapp.local, send to the server. Use --open\n" +
@@ -712,6 +758,11 @@ export const runCommand = buildCommand({
         ],
       },
       {
+        description:
+          "Start two services and check that a trace crosses them (send a request that does while it waits)",
+        run: "local run --verify --timeout 120 -- 'npm run dev' 'python manage.py runserver'",
+      },
+      {
         description: "Run your app and open the Sentry Local UI",
         run: "local run --open -- npm run dev",
       },
@@ -730,7 +781,7 @@ export const runCommand = buildCommand({
     positional: {
       kind: "array",
       parameter: {
-        brief: "Command to run",
+        brief: "Command to run, or several quoted commands to start together",
         parse: parseText,
         placeholder: "command",
       },
@@ -759,7 +810,7 @@ export const runCommand = buildCommand({
       verify: {
         kind: "boolean",
         brief:
-          "Wait for the app's first event (of the --filter types, if set), then exit",
+          "Wait for the app's first event (of the --filter types, if set), or, with several commands or --session, for a trace that links two services, then exit",
         default: false,
       },
       timeout: {
@@ -818,12 +869,6 @@ export const runCommand = buildCommand({
     if (flags.open && flags.verify) {
       throw new ValidationError("--open cannot be used with --verify.", "open");
     }
-    if (flags.session !== undefined && flags.verify) {
-      throw new ValidationError(
-        "--session cannot be used with --verify.",
-        "session",
-      );
-    }
     validateAllowedOriginsScope(flags["allowed-origin"], flags.session);
     validateOpenHost(flags.open, flags.host);
     validateSessionHost(flags.session, flags.host);
@@ -834,7 +879,8 @@ export const runCommand = buildCommand({
       this.cwd,
     );
 
-    if (flags.verify) {
+    const shellCommands = splitAppCommands(args);
+    if (flags.verify && flags.session === undefined && !shellCommands) {
       yield* runWithVerify(args, flags, this.cwd, commandSource);
       return;
     }
@@ -849,6 +895,31 @@ export const runCommand = buildCommand({
 
     const useJson = flags.format === "json";
     const activeFilters = new Set(flags.filter);
+    // With --verify, a run of several apps, or a session run, waits for a
+    // trace that links two services, then stops the apps. Only what arrives
+    // from now on counts, not what an existing receiver or session replays.
+    const traceLinks = flags.verify
+      ? createTraceLinkTracker({ since: Date.now() })
+      : undefined;
+    const verifyState: {
+      link?: TraceLink | undefined;
+      stop?: () => void;
+    } = {};
+    const onEnvelope = traceLinks
+      ? (envelope: TraceLinkEnvelope) => {
+          if (verifyState.link) {
+            return;
+          }
+          verifyState.link = traceLinks.add(envelope);
+          if (verifyState.link) {
+            verifyState.stop?.();
+          }
+        }
+      : undefined;
+    const timeout =
+      flags.verify && flags.timeout === 0
+        ? DEFAULT_VERIFY_TIMEOUT_S
+        : flags.timeout;
     // Gives back the run's lease. With discardIfEmpty, an empty session that
     // this run created is removed instead of retained. A failure here must not
     // hide why the run stopped; the daemon also drops the lease when the
@@ -887,6 +958,7 @@ export const runCommand = buildCommand({
           try {
             return attachToExistingServer({
               activeFilters,
+              onEnvelope,
               showAttributes: flags.attributes,
               streamUrl: leasedStreamUrl(session),
               url: new URL(session.streamUrl).origin,
@@ -906,9 +978,9 @@ export const runCommand = buildCommand({
           useJson,
           showAttributes: flags.attributes,
           allowedOrigins: flags["allowed-origin"],
+          onEnvelope,
         });
-    let wrangler: Awaited<ReturnType<typeof injectWranglerSpotlightBinding>>;
-    let childEnv: ReturnType<typeof buildChildEnv>;
+    let apps: AppCommand[];
     let spotlightUrl: string;
     // A run inside a capturing run leaves the output to the outer one.
     const captureOutput = flags["capture-output"] && !insideOutputCapture();
@@ -920,26 +992,56 @@ export const runCommand = buildCommand({
       await openLocalUiIfRequested(flags.open, viewerStreamUrl);
 
       spotlightUrl = daemonIngestUrl ?? `${url}/stream`;
-      wrangler = await injectWranglerSpotlightBinding(
-        args,
-        spotlightUrl,
-        this.cwd,
-      );
-      if (wrangler.injected) {
-        logger.info(wranglerInjectedMessage());
+      const baseEnv = buildChildEnv(spotlightUrl, commandSource, this.cwd);
+      if (captureOutput) {
+        // In JSON mode the app's stdout goes to stderr, which an agent reads.
+        Object.assign(
+          baseEnv,
+          outputCaptureEnv(baseEnv, !useJson && isatty(1)),
+        );
       }
-      logger.info(`Starting: ${bold(wrangler.args.join(" "))}`);
+      const rubyProject = existsSync(join(this.cwd, "Gemfile"));
       // Only when the user set no DSN and the app reaches sessions only that way.
-      const childDsn =
+      const sessionDsnFor = (argv: string[]) =>
         daemonDsn &&
         !process.env["SENTRY_DSN"] &&
-        needsSessionDsn(args, {
-          dsnOnlyApp,
-          rubyProject: existsSync(join(this.cwd, "Gemfile")),
-        })
+        needsSessionDsn(argv, { dsnOnlyApp, rubyProject })
           ? daemonDsn
           : undefined;
-      const dotenv = childDsn ? dotenvWithDsn(this.cwd) : undefined;
+      if (shellCommands) {
+        apps = shellCommands.map((command) => {
+          const childDsn = sessionDsnFor(command.trim().split(/\s+/));
+          return {
+            args: [command],
+            shell: true,
+            env: childDsn ? { ...baseEnv, SENTRY_DSN: childDsn } : baseEnv,
+            childDsn,
+          };
+        });
+      } else {
+        const wrangler = await injectWranglerSpotlightBinding(
+          args,
+          spotlightUrl,
+          this.cwd,
+        );
+        if (wrangler.injected) {
+          logger.info(wranglerInjectedMessage());
+        }
+        const childDsn = sessionDsnFor(args);
+        apps = [
+          {
+            args: wrangler.args,
+            shell: false,
+            env: childDsn ? { ...baseEnv, SENTRY_DSN: childDsn } : baseEnv,
+            childDsn,
+          },
+        ];
+      }
+      for (const app of apps) {
+        logger.info(`Starting: ${bold(app.args.join(" "))}`);
+      }
+      const anyDsn = apps.some((app) => app.childDsn);
+      const dotenv = anyDsn ? dotenvWithDsn(this.cwd) : undefined;
       if (dotenv) {
         logger.warn(
           `${dotenv} also sets SENTRY_DSN. Dotenv loaders that keep existing variables will use the session DSN instead.`,
@@ -947,72 +1049,105 @@ export const runCommand = buildCommand({
       }
       logger.info(
         daemonSessionId
-          ? `${childDsn ? "SENTRY_SPOTLIGHT and SENTRY_DSN" : "SENTRY_SPOTLIGHT"} configured for session ${daemonSessionId}. Use ${sentry`local session view ${daemonSessionId} --json`} for its URL and DSN.`
+          ? `${anyDsn ? "SENTRY_SPOTLIGHT and SENTRY_DSN" : "SENTRY_SPOTLIGHT"} configured for session ${daemonSessionId}. Use ${sentry`local session view ${daemonSessionId} --json`} for its URL and DSN.`
           : `SENTRY_SPOTLIGHT=${spotlightUrl}`,
       );
-
-      childEnv = buildChildEnv(spotlightUrl, commandSource, this.cwd);
-      if (childDsn) {
-        childEnv["SENTRY_DSN"] = childDsn;
-      }
-      if (captureOutput) {
-        // In JSON mode the app's stdout goes to stderr, which an agent reads.
-        Object.assign(
-          childEnv,
-          outputCaptureEnv(childEnv, !useJson && isatty(1)),
-        );
-      }
     } catch (err) {
       await tail.cleanup();
       await releaseSession(true);
       throw err;
     }
 
-    const ownGroup = startsOwnProcessGroup();
-    let child: ChildProcess;
-    let capture: OutputCapture | undefined;
+    // A shell command's app runs under the shell, which passes no signal on,
+    // and several apps can't all hold the terminal's foreground, so each gets
+    // its own group to stop, also on a terminal.
+    const ownGroup = shellCommands
+      ? process.platform !== "win32"
+      : startsOwnProcessGroup();
+    const children: ChildProcess[] = [];
+    const captures: OutputCapture[] = [];
+    // The app whose spawn failed, for the error.
+    let failedApp = apps[0];
     try {
-      const [cmd = "", ...cmdArgs] = wrangler.args;
-      child = spawnUserCommand(cmd, cmdArgs, {
-        cwd: this.cwd,
-        resolveCwd: this.cwd,
-        env: childEnv,
-        stdio: childStdio(useJson || captureOutput),
-        detached: ownGroup,
-      });
-      if (captureOutput) {
-        capture = createOutputCapture({
-          ingestUrl: spotlightUrl,
-          commandLine: args.join(" "),
-        });
-        capture.attach(child, {
-          // Where `stdio: "inherit"` would have sent it; not command output.
-          // oxlint-disable-next-line sentry-cli/no-process-stdout-in-commands -- the app's own stdout, passed through
-          stdout: useJson ? process.stderr : process.stdout,
-          stderr: process.stderr,
-        });
-      } else {
-        forwardChildOutput(child, useJson);
+      for (const app of apps) {
+        failedApp = app;
+        const options = {
+          cwd: this.cwd,
+          env: app.env,
+          stdio: childStdio(useJson || captureOutput),
+          detached: ownGroup,
+        };
+        const [cmd = "", ...cmdArgs] = app.args;
+        // A shell command runs through the platform shell (`sh -c`, or
+        // `cmd.exe /c` on Windows, which also finds `.cmd` files).
+        const child = app.shell
+          ? spawn(cmd, [], { ...options, shell: true })
+          : spawnUserCommand(cmd, cmdArgs, {
+              ...options,
+              resolveCwd: this.cwd,
+            });
+        children.push(child);
+        if (captureOutput) {
+          const capture = createOutputCapture({
+            ingestUrl: spotlightUrl,
+            commandLine: app.args.join(" "),
+          });
+          capture.attach(child, {
+            // Where `stdio: "inherit"` would have sent it; not command output.
+            // oxlint-disable-next-line sentry-cli/no-process-stdout-in-commands -- the app's own stdout, passed through
+            stdout: useJson ? process.stderr : process.stdout,
+            stderr: process.stderr,
+          });
+          captures.push(capture);
+        } else {
+          forwardChildOutput(child, useJson);
+        }
       }
     } catch (err) {
+      await Promise.all(children.map((child) => gracefulKill(child, ownGroup)));
       await tail.cleanup();
       await releaseSession(true);
-      throw spawnFailureError(wrangler.args[0] ?? "", err, this.cwd);
+      throw spawnFailureError(failedApp?.args[0] ?? "", err, this.cwd);
     }
+    const stopApps = () =>
+      Promise.all(children.map((child) => gracefulKill(child, ownGroup)));
 
-    const interruptState = { interrupted: false, timedOut: false };
-    const interrupts = interruptForwarder(child, ownGroup);
+    const interruptState = {
+      interrupted: false,
+      timedOut: false,
+      verified: false,
+    };
+    verifyState.stop = () => {
+      if (interruptState.interrupted || interruptState.timedOut) {
+        return;
+      }
+      interruptState.verified = true;
+      void stopApps();
+    };
+    if (verifyState.link) {
+      verifyState.stop();
+    }
+    const interrupts = children.map((child) =>
+      interruptForwarder(child, ownGroup),
+    );
+    const signalApps = (signal: NodeJS.Signals) => {
+      for (const child of children) {
+        signalApp(child, signal, ownGroup);
+      }
+    };
     const onSigint = () => {
       interruptState.interrupted = true;
-      interrupts.forward();
+      for (const forwarder of interrupts) {
+        forwarder.forward();
+      }
     };
     const onSigterm = () => {
       interruptState.interrupted = true;
-      signalApp(child, "SIGTERM", ownGroup);
+      signalApps("SIGTERM");
     };
     const onSighup = () => {
       interruptState.interrupted = true;
-      signalApp(child, "SIGHUP", ownGroup);
+      signalApps("SIGHUP");
     };
     // `on`, not `once`: a second signal must reach the app too, not kill the
     // CLI and leave the app running.
@@ -1025,58 +1160,81 @@ export const runCommand = buildCommand({
     }
 
     let timeoutId: ReturnType<typeof setTimeout> | undefined;
-    if (flags.timeout > 0) {
+    if (timeout > 0) {
       timeoutId = setTimeout(() => {
         // The user already stopped the app, so it is shutting down: let it
         // finish and keep its exit code.
-        if (interruptState.interrupted) {
+        if (interruptState.interrupted || interruptState.verified) {
           return;
         }
-        logger.info(`Stopping after ${flags.timeout}s (--timeout)…`);
+        if (!flags.verify) {
+          logger.info(`Stopping after ${timeout}s (--timeout)…`);
+        }
         interruptState.timedOut = true;
-        void gracefulKill(child, ownGroup);
-      }, flags.timeout * 1000);
+        void stopApps();
+      }, timeout * 1000);
     }
 
     let exit: ChildExit;
     // An app that never started leaves no telemetry worth keeping.
     let spawnFailed = false;
     try {
-      exit = await new Promise<ChildExit>((done, fail) => {
-        let settled = false;
-        child.on("close", (code, signal) => {
-          if (!settled) {
-            settled = true;
-            done({ code, signal });
-          }
-        });
-        child.on("error", (err) => {
-          logger.debug(`Child process error: ${err.message}`);
-          if (!settled) {
-            settled = true;
-            spawnFailed = true;
-            fail(spawnFailureError(wrangler.args[0] ?? "", err, this.cwd));
-          }
-        });
-      });
+      // The run ends with the first app that exits; the others are stopped.
+      exit = await Promise.race(
+        children.map(
+          (child, index) =>
+            new Promise<ChildExit>((done, fail) => {
+              let settled = false;
+              child.on("close", (code, signal) => {
+                if (!settled) {
+                  settled = true;
+                  done({ code, signal });
+                }
+              });
+              child.on("error", (err) => {
+                logger.debug(`Child process error: ${err.message}`);
+                if (!settled) {
+                  settled = true;
+                  spawnFailed = true;
+                  fail(
+                    spawnFailureError(
+                      apps[index]?.args[0] ?? "",
+                      err,
+                      this.cwd,
+                    ),
+                  );
+                }
+              });
+            }),
+        ),
+      );
     } finally {
       if (timeoutId !== undefined) {
         clearTimeout(timeoutId);
       }
       // A wrapper such as `go run` can exit while the app it started keeps
-      // running. Stop what is left once the user asked the app to stop, with
-      // the signal handlers still installed so a second signal reaches the
-      // group instead of killing the CLI mid-cleanup.
-      if (ownGroup && (interruptState.interrupted || interruptState.timedOut)) {
-        await gracefulKill(child, ownGroup);
+      // running, and the other apps of a run keep running when one exits.
+      // Stop what is left, with the signal handlers still installed so a
+      // second signal reaches the group instead of killing the CLI
+      // mid-cleanup.
+      if (
+        children.length > 1 ||
+        (ownGroup &&
+          (interruptState.interrupted ||
+            interruptState.timedOut ||
+            interruptState.verified))
+      ) {
+        await stopApps();
       }
-      interrupts.dispose();
+      for (const forwarder of interrupts) {
+        forwarder.dispose();
+      }
       process.removeListener("SIGINT", onSigint);
       process.removeListener("SIGTERM", onSigterm);
       process.removeListener("SIGHUP", onSighup);
       // The receiver must still be up to take the last lines.
-      await capture?.close();
-      if (capture && useJson) {
+      await Promise.all(captures.map((capture) => capture.close()));
+      if (captures.length > 0 && useJson) {
         // An attached or session tail gets the last batch back over the
         // network; give it a moment before the stream is closed.
         await new Promise((resolve) =>
@@ -1087,16 +1245,29 @@ export const runCommand = buildCommand({
       await releaseSession(spawnFailed);
     }
 
-    // How the app ends once --timeout stops it depends on the app (0, 143,
-    // 137, ...), so report the timeout itself.
-    if (interruptState.timedOut) {
-      logger.info(`Stopped after ${flags.timeout}s (--timeout)`);
-      this.process.exitCode = EXIT.RUN_TIMEOUT;
-      return;
-    }
     const exitCode = exit.signal
       ? signalExitCode(exit.signal)
       : (exit.code ?? EXIT.GENERAL);
+    if (traceLinks && !interruptState.interrupted) {
+      reportTraceVerification({
+        link: verifyState.link,
+        traceLinks,
+        timeout: interruptState.timedOut ? timeout : undefined,
+        exitCode,
+        session:
+          flags.session === undefined
+            ? undefined
+            : flags.session || basename(this.cwd),
+      });
+      return;
+    }
+    // How the app ends once --timeout stops it depends on the app (0, 143,
+    // 137, ...), so report the timeout itself.
+    if (interruptState.timedOut) {
+      logger.info(`Stopped after ${timeout}s (--timeout)`);
+      this.process.exitCode = EXIT.RUN_TIMEOUT;
+      return;
+    }
     if (exitCode === 0) {
       return;
     }
@@ -1114,6 +1285,16 @@ export const runCommand = buildCommand({
     );
   },
 });
+
+/** One app a run starts: its argv, or one shell command, and its env. */
+type AppCommand = {
+  args: string[];
+  /** Whether `args` is one command line for the platform shell. */
+  shell: boolean;
+  env: Record<string, string | undefined>;
+  /** The session DSN the app gets as SENTRY_DSN, if any. */
+  childDsn: string | undefined;
+};
 
 /** How the wrapped app ended, from the child's `close` event. */
 type ChildExit = {
@@ -1175,6 +1356,67 @@ function interruptForwarder(
 
 /** Default timeout for --verify when no explicit --timeout is given. */
 const DEFAULT_VERIFY_TIMEOUT_S = 30;
+
+/** One end of a trace link, for the terminal: `GET /api (sentry.python)`. */
+function describeLinkSpan({ name, sdk }: TraceLinkSpan): string {
+  const label = sanitize(name ?? "a span").trim();
+  return sdk ? `${label} (${sanitize(sdk).trim()})` : label;
+}
+
+/**
+ * Report how `local run --session --verify` ended: it passes only once a
+ * trace links two services, and otherwise says what arrived instead.
+ *
+ * @param timeout - The verify timeout in seconds, when it ran out
+ * @param exitCode - The app's exit code, when it exited on its own
+ */
+function reportTraceVerification({
+  link,
+  traceLinks,
+  timeout,
+  exitCode,
+  session,
+}: {
+  link: TraceLink | undefined;
+  traceLinks: TraceLinkTracker;
+  timeout: number | undefined;
+  exitCode: number;
+  /** The session label, or undefined for a run of several apps. */
+  session: string | undefined;
+}): void {
+  if (link) {
+    logger.info(
+      `Setup verified — trace ${link.traceId.slice(0, 8)} links ${describeLinkSpan(link.parent)} to ${describeLinkSpan(link.child)}`,
+    );
+    return;
+  }
+  if (timeout === undefined && exitCode !== 0) {
+    throw new VerifyFailedError(
+      `Process crashed with code ${exitCode}`,
+      exitCode,
+    );
+  }
+  const orphans = traceLinks.orphanCount();
+  const traces = traceLinks.traceCount();
+  const where = session === undefined ? "" : ` in session ${session}`;
+  let note: string;
+  if (orphans > 0) {
+    const fix =
+      session === undefined
+        ? "Start it in this run too"
+        : `Run it with --session ${session} too`;
+    note = `${orphans === 1 ? "a segment continues a trace whose parent span" : `${orphans} segments continue traces whose parent spans`} never arrived, so the service that sent the request doesn't send its spans${session === undefined ? " to this run" : ` to session ${session}`}. ${fix}; in a browser, set tunnel to the prefixed SENTRY_SPOTLIGHT variable`;
+  } else if (traces > 0) {
+    note = `spans from ${traces === 1 ? "1 trace" : `${traces} traces`} arrived${where}, but no service continued another's trace. Add the API's origin to the browser's tracePropagationTargets and allow the sentry-trace and baggage headers in the API's CORS settings`;
+  } else {
+    note = `no spans arrived${where}. Turn on tracing in each service${session === undefined ? "" : `, run each one with --session ${session}`}, and send a request that crosses them`;
+  }
+  throw new VerifyFailedError(
+    timeout === undefined
+      ? `Process exited before a trace linked two services: ${note}`
+      : `Verification timed out after ${timeout}s: ${note}`,
+  );
+}
 
 /** Grace period before escalating SIGTERM to SIGKILL. */
 const KILL_GRACE_MS = 5000;

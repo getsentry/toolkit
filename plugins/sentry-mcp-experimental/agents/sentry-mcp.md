@@ -32,6 +32,7 @@ allowedTools:
   - find_dashboards
   - find_dropped_events
   - find_dsns
+  - find_inbox_items
   - find_metric_monitors
   - find_monitors
   - find_organizations

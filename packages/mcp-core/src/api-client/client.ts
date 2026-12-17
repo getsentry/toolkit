@@ -9,6 +9,8 @@ import {
   getOrganizationIssueAutofixState,
   getOrganizationIssueEvent,
   getOrganizationIssueTag,
+  listOrganizationInbox,
+  listOrganizationInboxCount,
   listOrganizationIssueEvents,
   listOrganizationIssueExternalIssues,
   listOrganizationIssueIntegrations,
@@ -170,6 +172,8 @@ import {
   ExternalIssueListSchema,
   ExternalIssueSchema,
   FlamegraphSchema,
+  InboxCountSchema,
+  InboxItemListSchema,
   IssueActivityListResponseSchema,
   IssueAlertRuleListSchema,
   IssueAlertRuleSchema,
@@ -247,6 +251,8 @@ import type {
   ExternalIssue,
   ExternalIssueList,
   Flamegraph,
+  InboxFilters,
+  InboxItemList,
   Issue,
   IssueActivityList,
   IssueAlertRule,
@@ -338,6 +344,26 @@ type ExplorerUrlParams = ExplorerAggregateParams & {
   start?: string | undefined;
   end?: string | undefined;
 };
+
+/**
+ * The inbox filters that list and count share, as Sentry's query params
+ * (`src/sentry/inbox/filters.py`).
+ */
+function inboxQuery(filters: InboxFilters) {
+  return omitUndefined({
+    subject_type: filters.subjectTypes,
+    event_type: filters.eventTypes,
+    recipient: filters.recipients,
+    is_read: booleanQueryParam(filters.isRead),
+    is_archived: booleanQueryParam(filters.isArchived),
+  });
+}
+
+function booleanQueryParam(
+  value: boolean | undefined,
+): "true" | "false" | undefined {
+  return value === undefined ? undefined : value ? "true" : "false";
+}
 
 function formatWorkflowNameQuery(query: string): string {
   const escapedQuery = query.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
@@ -4647,6 +4673,64 @@ export class SentryApiService {
       opts,
     );
     return IssueCommentSchema.parse(body);
+  }
+
+  /**
+   * Lists a page of the authenticated user's inbox items, most recent
+   * activity first. Sentry answers 404 when the organization lacks the
+   * `organizations:universal-inbox` feature, and 403 `user-required` for a
+   * token with no user behind it, such as an org auth token.
+   */
+  async listInboxItems(
+    {
+      organizationSlug,
+      filters = {},
+      limit = 25,
+      cursor,
+    }: {
+      organizationSlug: string;
+      filters?: InboxFilters;
+      limit?: number;
+      cursor?: string | undefined;
+    },
+    opts?: RequestOptions,
+  ): Promise<{ items: InboxItemList; nextCursor: string | null }> {
+    const { data, response } = await listOrganizationInbox({
+      client: this.sdkClient(
+        apiPath`/organizations/${organizationSlug}/inbox/`,
+        opts?.host,
+      ),
+      path: { organization_id_or_slug: organizationSlug },
+      query: omitUndefined({ ...inboxQuery(filters), per_page: limit, cursor }),
+      throwOnError: true,
+    });
+    return {
+      items: InboxItemListSchema.parse(data),
+      nextCursor: nextPageCursor(response),
+    };
+  }
+
+  /** Counts the authenticated user's inbox items that match the filters. */
+  async countInboxItems(
+    {
+      organizationSlug,
+      filters = {},
+    }: {
+      organizationSlug: string;
+      filters?: InboxFilters;
+    },
+    opts?: RequestOptions,
+  ): Promise<number> {
+    const { data } = await listOrganizationInboxCount({
+      client: this.sdkClient(
+        apiPath`/organizations/${organizationSlug}/inbox/count/`,
+        opts?.host,
+      ),
+      path: { organization_id_or_slug: organizationSlug },
+      query: inboxQuery(filters),
+      throwOnError: true,
+    });
+    return InboxCountSchema.parse(data).count;
   }
 
   async getIssueActivity(
