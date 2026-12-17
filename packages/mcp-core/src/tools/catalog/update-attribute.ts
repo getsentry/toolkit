@@ -107,6 +107,7 @@ export default defineTool({
         "Example values of the attribute. Omit to keep the stored examples.",
       ),
   },
+  undo: "self",
   annotations: {
     readOnlyHint: false,
     destructiveHint: true,

@@ -979,6 +979,7 @@ export default defineTool({
     inCommitRepository: ParamInCommitRepository.optional(),
     reason: ParamReason.optional(),
   },
+  undo: "self",
   annotations: {
     readOnlyHint: false,
     destructiveHint: true,

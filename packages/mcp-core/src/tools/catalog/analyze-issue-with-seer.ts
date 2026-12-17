@@ -49,6 +49,7 @@ export default defineTool({
       .describe("Extra guidance for the analysis.")
       .optional(),
   },
+  undo: { irreversible: "Starts a Seer analysis, which no tool cancels." },
   annotations: {
     readOnlyHint: false,
     destructiveHint: false,

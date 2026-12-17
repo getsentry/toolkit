@@ -45,6 +45,7 @@ export default defineTool({
     projectSlug: ParamProjectSlug,
     teamSlug: ParamTeamSlug,
   },
+  undo: { tool: "add_team_to_project" },
   annotations: {
     readOnlyHint: false,
     destructiveHint: true,

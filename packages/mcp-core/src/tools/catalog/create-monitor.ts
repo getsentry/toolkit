@@ -215,6 +215,7 @@ export default defineTool({
       )
       .optional(),
   },
+  undo: { irreversible: "No tool deletes a cron monitor." },
   annotations: {
     readOnlyHint: false,
     destructiveHint: false,

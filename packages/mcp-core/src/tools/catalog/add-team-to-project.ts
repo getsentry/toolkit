@@ -44,6 +44,7 @@ export default defineTool({
     projectSlug: ParamProjectSlug,
     teamSlug: ParamTeamSlug,
   },
+  undo: { tool: "remove_team_from_project" },
   annotations: {
     readOnlyHint: false,
     destructiveHint: false,

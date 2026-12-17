@@ -54,6 +54,7 @@ export default defineTool({
         "Monitor source IDs from get_alert_options. Pass [] for an Alert with no sources; it sends nothing until connected. An all-project source also needs org:write.",
       ),
   },
+  undo: { tool: "delete_alert_rule" },
   annotations: {
     readOnlyHint: false,
     destructiveHint: false,

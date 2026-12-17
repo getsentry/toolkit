@@ -99,6 +99,7 @@ export default defineTool({
     recoveryThreshold: z.number().int().min(1).optional(),
     downtimeThreshold: z.number().int().min(1).optional(),
   },
+  undo: "self",
   annotations: {
     readOnlyHint: false,
     destructiveHint: true,

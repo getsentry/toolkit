@@ -26,6 +26,7 @@ export default defineTool({
     regionUrl: ParamRegionUrl.nullable().default(null),
     name: z.string().trim().describe("The name of the team to create."),
   },
+  undo: { irreversible: "No tool deletes a team." },
   annotations: {
     readOnlyHint: false,
     destructiveHint: false,

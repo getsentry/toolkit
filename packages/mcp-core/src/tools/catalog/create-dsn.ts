@@ -31,6 +31,7 @@ export default defineTool({
     projectSlug: ParamProjectSlug,
     name: z.string().trim().describe("Key name, such as `Production`."),
   },
+  undo: { tool: "update_dsn" },
   annotations: {
     readOnlyHint: false,
     destructiveHint: false,
