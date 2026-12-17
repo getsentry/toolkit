@@ -52,9 +52,10 @@ When the CLI needs to determine your org and project, it checks these sources in
 2. **Environment variables** — `SENTRY_ORG` / `SENTRY_PROJECT`
 3. **`.sentryclirc` config file** — walked up from CWD, merged with `~/.sentryclirc`
 4. **Persistent defaults** — set via `sentry cli defaults`
-5. **DSN auto-detection** — scans source code and `.env` files
-6. **Directory name inference** — matches your directory name against project slugs
-7. **Your account** — when you can reach exactly one organization, it is used. Commands that need a project also need that organization to have exactly one project
+5. **DSN auto-detection** — scans source code and `.env` files. On sentry.io, the CLI then links each project it found to the repository of your git remote (as a `cli` link), so the next lookup by repository and other Sentry features, such as Seer and stack trace linking, can use it. This needs the `project:write` scope and is skipped quietly without it
+6. **Linked repository** — finds the repository of your `upstream` or `origin` git remote in Sentry and uses the projects linked to it, such as by SCM-first project creation or code mappings. In a monorepo, it picks the projects whose code mappings cover the current directory. The lookup is cached for a day; `--fresh` refreshes it
+7. **Directory name inference** — matches your directory name against project slugs
+8. **Your account** — when you can reach exactly one organization, it is used. Commands that need a project also need that organization to have exactly one project
 
 The first source that provides both org and project wins. For org-only commands, only the org is needed.
 

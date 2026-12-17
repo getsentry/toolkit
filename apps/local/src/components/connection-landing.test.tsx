@@ -13,6 +13,9 @@ const form = {
   isConnecting: false,
   onConnect: vi.fn(),
   onEndpointChange: vi.fn(),
+  recentReceivers: [],
+  onSelectRecent: vi.fn(),
+  onForgetRecent: vi.fn(),
 };
 test("first run copies a capture command and can connect to a running receiver", () => {
   const writeText = vi.fn().mockResolvedValue(undefined);
@@ -90,4 +93,51 @@ test("no permission card once access is allowed", () => {
   vi.spyOn(loopback, "useLoopbackPermission").mockReturnValue("granted");
   render(<ConnectionLanding {...form} phase="editing" />);
   expect(screen.queryByText(/local network access/)).toBeNull();
+});
+
+test("recent receivers connect or forget with one click", () => {
+  const onSelectRecent = vi.fn();
+  const onForgetRecent = vi.fn();
+  const remote = "https://app.dev.example/stream";
+  render(
+    <ConnectionLanding
+      {...form}
+      recentReceivers={[remote, "http://localhost:8969/stream"]}
+      onSelectRecent={onSelectRecent}
+      onForgetRecent={onForgetRecent}
+      phase="editing"
+    />,
+  );
+  expect(
+    screen.getByRole("region", { name: "Recent receivers" }),
+  ).not.toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: `Connect to ${remote}` }));
+  expect(onSelectRecent).toHaveBeenCalledWith(remote);
+  fireEvent.click(screen.getByRole("button", { name: `Forget ${remote}` }));
+  expect(onForgetRecent).toHaveBeenCalledWith(remote);
+});
+
+test("no recent receivers section until one is saved", () => {
+  render(<ConnectionLanding {...form} phase="editing" />);
+  expect(screen.queryByRole("region", { name: "Recent receivers" })).toBeNull();
+});
+
+test("Switch receiver lists recent receivers under the form", () => {
+  const onSelectRecent = vi.fn();
+  render(
+    <ReceiverDialog
+      {...form}
+      recentReceivers={["https://app.dev.example/stream"]}
+      onSelectRecent={onSelectRecent}
+      open
+      onOpenChange={vi.fn()}
+      triggerRef={{ current: null }}
+    />,
+  );
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: "Connect to https://app.dev.example/stream",
+    }),
+  );
+  expect(onSelectRecent).toHaveBeenCalledWith("https://app.dev.example/stream");
 });

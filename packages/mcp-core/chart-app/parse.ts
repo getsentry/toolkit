@@ -28,6 +28,11 @@ function num(value: unknown): number {
   return value;
 }
 
+function bool(value: unknown): boolean {
+  if (typeof value !== "boolean") throw new Invalid();
+  return value;
+}
+
 function nullable<T>(parse: (value: unknown) => T, value: unknown): T | null {
   return value === null ? null : parse(value);
 }
@@ -50,6 +55,7 @@ function series(value: unknown): Series {
     count: nullable(num, s["count"]),
     total: nullable(num, s["total"]),
     values: list((v) => nullable(num, v), s["values"]),
+    lowConfidence: list(index, s["lowConfidence"]),
   };
 }
 
@@ -59,6 +65,17 @@ function peak(value: unknown): NonNullable<ChartResult["peak"]> {
     series: str(p["series"]),
     time: str(p["time"]),
     value: num(p["value"]),
+    lowConfidence: bool(p["lowConfidence"]),
+  };
+}
+
+function annotation(value: unknown): ChartResult["annotations"][number] {
+  const a = record(value);
+  return {
+    time: str(a["time"]),
+    type: str(a["type"]),
+    title: str(a["title"]),
+    description: str(a["description"]),
   };
 }
 
@@ -110,6 +127,8 @@ export function parseChartResult(value: unknown): ChartResult | null {
       series: list(series, c["series"]),
       peak: nullable(peak, c["peak"]),
       ingestion: nullable(ingestion, c["ingestion"]),
+      annotations: list(annotation, c["annotations"]),
+      annotationsTruncated: bool(c["annotationsTruncated"]),
     };
   } catch (error) {
     if (error instanceof Invalid) return null;

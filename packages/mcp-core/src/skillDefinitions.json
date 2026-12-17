@@ -2,10 +2,10 @@
   {
     "id": "inspect",
     "name": "Inspect Issues & Events",
-    "description": "Read-only access to core Sentry data: issues, events, traces, replays, releases, cron monitors, uptime monitors, metric monitors, profiles, documentation, and project metadata",
+    "description": "Read-only access to core Sentry data: issues, events, traces, replays, releases, saved Explore queries, cron monitors, uptime monitors, metric monitors, profiles, documentation, and project metadata",
     "defaultEnabled": true,
     "order": 1,
-    "toolCount": 52,
+    "toolCount": 54,
     "tools": [
       {
         "name": "find_alert_rules",
@@ -21,6 +21,11 @@
         "name": "find_dropped_events",
         "description": "Find events Sentry dropped before storing them (SDK sampling, filters, rate limits, quota, spike protection), as dropped and accepted volume over time by outcome and reason. Each drop is tagged intentional (sampling, filters) or unintentional (quota, abuse). Use it to explain flat, low, or missing data that searches, charts, and dashboards cannot show; no drops means the data is complete.",
         "requiredScopes": ["event:read"]
+      },
+      {
+        "name": "find_inbox_items",
+        "description": "List the user's Sentry inbox: issues and investigations where they or their team were assigned or mentioned, a Seer pull request is ready for review, or an investigation finished. Returns each item's title, issue short ID, latest activity, and read state. Start here when asked what needs attention or what to work on next in Sentry.",
+        "requiredScopes": ["inbox:read"]
       },
       {
         "name": "find_metric_monitors",
@@ -103,6 +108,11 @@
         "requiredScopes": ["event:read"]
       },
       {
+        "name": "get_explore_saved_query",
+        "description": "Retrieve an Explore saved query by ID, including filters, project scope, interval, and each chart's ordered transformations. Returns the saved configuration and a link to open it from Saved Queries.",
+        "requiredScopes": ["project:read", "saved_query:read"]
+      },
+      {
         "name": "get_issue_activity",
         "description": "Get the activity feed and comments of a Sentry issue: who resolved, ignored, assigned, or commented on it, and when.",
         "requiredScopes": ["event:read"]
@@ -169,7 +179,7 @@
       },
       {
         "name": "get_sentry_resource",
-        "description": "Fetch a Sentry resource by URL or ID: issues, events, traces, spans, agent conversations, replays, monitors, metric alerts, dashboards, preprod snapshots, and snapshot images. Start here for any Sentry URL or issue, event, trace, or replay ID; the type is detected from the URL. To list agent conversations, use search_agent_conversations.",
+        "description": "Fetch a Sentry resource by URL or ID: issues, events, traces, spans, agent conversations, replays, monitors, alerts, metric alerts, dashboards, preprod snapshots, and snapshot images. Start here for any Sentry URL or issue, event, trace, or replay ID; the type is detected from the URL. To list agent conversations, use search_agent_conversations.",
         "requiredScopes": ["event:read", "project:read"]
       },
       {
@@ -244,7 +254,7 @@
       },
       {
         "name": "search_profiles",
-        "description": "Search Sentry profiles: transaction and continuous profiles, to find profile IDs and profiled transactions. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. Open a result with get_profile or get_profile_details for flamegraphs and hotspots. The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written; a rejected or empty search suggests a fix.",
+        "description": "Search Sentry transaction profiles to find profile IDs and profiled transactions. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. Open a result with get_profile or get_profile_details for flamegraphs and hotspots. The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written; a rejected or empty search suggests a fix.",
         "requiredScopes": ["event:read"]
       },
       {
@@ -354,7 +364,7 @@
       },
       {
         "name": "search_profiles",
-        "description": "Search Sentry profiles: transaction and continuous profiles, to find profile IDs and profiled transactions. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. Open a result with get_profile or get_profile_details for flamegraphs and hotspots. The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written; a rejected or empty search suggests a fix.",
+        "description": "Search Sentry transaction profiles to find profile IDs and profiled transactions. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. Open a result with get_profile or get_profile_details for flamegraphs and hotspots. The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written; a rejected or empty search suggests a fix.",
         "requiredScopes": ["event:read"]
       },
       {
@@ -431,12 +441,17 @@
     "description": "Resolve, assign, and update issues",
     "defaultEnabled": false,
     "order": 4,
-    "toolCount": 29,
+    "toolCount": 30,
     "tools": [
       {
         "name": "add_issue_note",
         "description": "Add a comment (note) to a Sentry issue's activity feed, visible to the whole team. Use it to record findings or decisions; never post secrets or credentials.",
         "requiredScopes": ["event:write"]
+      },
+      {
+        "name": "find_inbox_items",
+        "description": "List the user's Sentry inbox: issues and investigations where they or their team were assigned or mentioned, a Seer pull request is ready for review, or an investigation finished. Returns each item's title, issue short ID, latest activity, and read state. Start here when asked what needs attention or what to work on next in Sentry.",
+        "requiredScopes": ["inbox:read"]
       },
       {
         "name": "find_organizations",
@@ -545,7 +560,7 @@
       },
       {
         "name": "search_profiles",
-        "description": "Search Sentry profiles: transaction and continuous profiles, to find profile IDs and profiled transactions. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. Open a result with get_profile or get_profile_details for flamegraphs and hotspots. The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written; a rejected or empty search suggests a fix.",
+        "description": "Search Sentry transaction profiles to find profile IDs and profiled transactions. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. Open a result with get_profile or get_profile_details for flamegraphs and hotspots. The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written; a rejected or empty search suggests a fix.",
         "requiredScopes": ["event:read"]
       },
       {
@@ -583,10 +598,10 @@
   {
     "id": "project-management",
     "name": "Manage Projects & Teams",
-    "description": "Create and modify projects, teams, DSNs, cron monitors and their environments, uptime monitors, metric monitors, and alert rules",
+    "description": "Create and modify projects, teams, DSNs, saved Explore queries, cron monitors and their environments, uptime monitors, metric monitors, alert rules, and dashboards",
     "defaultEnabled": false,
     "order": 5,
-    "toolCount": 25,
+    "toolCount": 30,
     "tools": [
       {
         "name": "add_team_to_project",
@@ -599,9 +614,19 @@
         "requiredScopes": ["org:read", "project:read", "alerts:write"]
       },
       {
+        "name": "create_dashboard",
+        "description": "Create a Sentry dashboard with chart, table, big number, and text widgets over errors, spans, logs, metrics, or issues. Returns the saved dashboard with its URL and widget IDs.\nTo change an existing dashboard, use update_dashboard.\nAfter a timeout or error, check find_dashboards before retrying: it may already exist.",
+        "requiredScopes": ["org:read"]
+      },
+      {
         "name": "create_dsn",
         "description": "Create an additional DSN (client key) for an existing Sentry project, such as a separate production key. Returns the new key's ID, name, and DSN. create_project already provisions a DSN for a new project.",
         "requiredScopes": ["project:write"]
+      },
+      {
+        "name": "create_explore_saved_query",
+        "description": "Save an Explore query with its dataset, project filters, time range, interval, and ordered chart transformations. Use get_explore_saved_query to retrieve it by ID.",
+        "requiredScopes": ["project:read", "saved_query:write"]
       },
       {
         "name": "create_metric_monitor",
@@ -632,6 +657,11 @@
         "name": "delete_alert_rule",
         "description": "Permanently delete a Sentry Alert (notification workflow) and its notifications for every connected project and monitor. Connected monitors are kept.\nTo stop one source or pause it, use update_alert_rule. Metric Monitors are deleted with delete_metric_monitor.",
         "requiredScopes": ["org:read", "project:read", "alerts:write"]
+      },
+      {
+        "name": "delete_dashboard",
+        "description": "Permanently delete a Sentry dashboard and all of its widgets. It cannot be restored.\nTo remove only some widgets, use update_dashboard.",
+        "requiredScopes": ["org:read"]
       },
       {
         "name": "delete_metric_monitor",
@@ -689,9 +719,23 @@
         "requiredScopes": ["org:read", "project:read", "alerts:write"]
       },
       {
+        "name": "update_dashboard",
+        "description": "Edit a Sentry dashboard in one call: rename it, add widgets, change widget queries, display, or layout, and remove widgets. Widgets it does not name stay as they are.\nRead it with get_dashboard_details first for widget IDs. Sentry keeps the previous version in the dashboard's revision history.",
+        "requiredScopes": ["org:read"]
+      },
+      {
         "name": "update_dsn",
         "description": "Update a DSN (client key) on a Sentry project: rename it, activate or deactivate it, set or remove its rate limit, or change JavaScript Loader Script options. Returns the settings Sentry saved; tell the user if any requested setting did not change.",
         "requiredScopes": ["project:write"]
+      },
+      {
+        "name": "update_explore_saved_query",
+        "description": "Update an Explore saved query by ID. Omitted top-level fields keep their saved values. Supplying query replaces the entire query list. Copy the saved list before editing a chart and use transformations: [] to clear its pipeline.",
+        "requiredScopes": [
+          "project:read",
+          "saved_query:read",
+          "saved_query:write"
+        ]
       },
       {
         "name": "update_metric_monitor",

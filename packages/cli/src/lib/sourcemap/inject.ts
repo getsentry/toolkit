@@ -12,18 +12,21 @@ import picomatch from "picomatch";
 import { NODE_MODULES_DIRNAME } from "../constants.js";
 import { ValidationError } from "../errors.js";
 import { mapBounded } from "../fan-out.js";
+import { isRegularFile } from "../fs-utils.js";
 import { logger } from "../logger.js";
 import { isLikelyBinary } from "../scan/binary.js";
 import { CONCURRENCY_LIMIT } from "../scan/constants.js";
 import { walkFiles } from "../scan/index.js";
 import {
   hasDebugIdRegistration,
+  type InjectSkipReason,
   injectDebugId,
   injectInlineDebugId,
   readJsDebugId,
   readRegisteredDebugId,
   readSourcemapDebugId,
 } from "./debug-id.js";
+import { isHermesBytecode } from "./hermes.js";
 import {
   type DecodedInlineMap,
   isInlineSourcemapUrl,
@@ -59,8 +62,10 @@ export type InjectResult = {
   mapPath?: string | undefined;
   /** Whether injection changed the files (or would change them in dry-run mode). */
   injected: boolean;
-  /** The debug ID (injected or pre-existing). */
+  /** The debug ID (injected or pre-existing), or `""` when there is none. */
   debugId: string;
+  /** Set when the file was left without a debug ID, and why. */
+  skipReason?: InjectSkipReason | undefined;
   /**
    * The debug-ID-injected sourcemap content, as a Buffer. Populated only for
    * inline maps (which have no `.map` file on disk) so the upload path can
@@ -144,7 +149,7 @@ async function isDirectory(path: string): Promise<boolean> {
 }
 
 /** POSIX path of `path` relative to `absDir`, for glob and ignore matching. */
-function relativePosix(absDir: string, path: string): string {
+export function relativePosix(absDir: string, path: string): string {
   return relative(absDir, path).replaceAll("\\", "/");
 }
 
@@ -182,8 +187,13 @@ export async function injectDirectory(
         // Match the real run's ID precedence and runtime registration check.
         const jsBytes = await readFile(jsPath);
         const js = jsBytes.toString("utf-8");
-        const binary = isLikelyBinary(jsBytes);
+        const hermes = isHermesBytecode(jsBytes);
+        const binary = hermes || isLikelyBinary(jsBytes);
         const existing = await readPairDebugId(js, map);
+        const mapPath = map.kind === "external" ? map.mapPath : undefined;
+        if (hermes && !existing) {
+          return { jsPath, map, mapPath, ...hermesSkip() };
+        }
         // An ID the bundle only registers at runtime is reused; the file still
         // changes, since the comment and the map ID are written.
         const registered =
@@ -191,7 +201,7 @@ export async function injectDirectory(
         return {
           jsPath,
           map,
-          mapPath: map.kind === "external" ? map.mapPath : undefined,
+          mapPath,
           injected: !(
             existing &&
             (binary || hasDebugIdRegistration(js, existing))
@@ -215,6 +225,7 @@ export async function injectDirectory(
         mapPath,
         injected: r.wasInjected,
         debugId: r.debugId,
+        skipReason: r.skipReason,
       });
     } else {
       // oxlint-disable-next-line no-await-in-loop -- two bundles can reference one map file, so writes run one pair at a time
@@ -226,6 +237,7 @@ export async function injectDirectory(
         injected: r.wasInjected,
         debugId: r.debugId,
         injectedMapContent: r.injectedMapContent,
+        skipReason: r.skipReason,
       });
     }
   }
@@ -251,21 +263,37 @@ export async function readExistingDebugIds(
     async ({ jsPath, map }): Promise<InjectResult> => {
       const jsBytes = await readFile(jsPath);
       const js = jsBytes.toString("utf-8");
+      const hermes = isHermesBytecode(jsBytes);
       const existing = await readPairDebugId(js, map);
+      const mapPath = map.kind === "external" ? map.mapPath : undefined;
+      if (hermes && !existing) {
+        return { jsPath, map, mapPath, ...hermesSkip() };
+      }
       const registered =
-        existing || isLikelyBinary(jsBytes)
+        existing || hermes || isLikelyBinary(jsBytes)
           ? undefined
           : readRegisteredDebugId(js);
       return {
         jsPath,
         map,
-        mapPath: map.kind === "external" ? map.mapPath : undefined,
+        mapPath,
         injected: false,
         debugId: existing ?? registered ?? "",
       };
     },
     CONCURRENCY_LIMIT,
   );
+}
+
+/**
+ * Result fields for a Hermes bundle with no debug ID, which is never written
+ * (see {@link injectDebugId}).
+ */
+function hermesSkip(): Pick<
+  InjectResult,
+  "injected" | "debugId" | "skipReason"
+> {
+  return { injected: false, debugId: "", skipReason: "hermes_bytecode" };
 }
 
 /**
@@ -660,7 +688,7 @@ async function findCompanionMap(
  *   dropping large JS files would skip debug-ID injection on the
  *   exact bundles users care about most.
  */
-const SOURCEMAP_SKIP_DIRS: readonly string[] = [NODE_MODULES_DIRNAME];
+export const SOURCEMAP_SKIP_DIRS: readonly string[] = [NODE_MODULES_DIRNAME];
 
 /**
  * Build an `ignore` matcher from user-provided patterns and/or
@@ -819,16 +847,18 @@ export async function assertDirectoryReadable(dir: string): Promise<void> {
 }
 
 /**
- * Counts of JS and `.map` files in a directory, used by
+ * Counts of JS, `.map` and `.wasm` files in a directory, used by
  * {@link buildEmptyDiscoveryError} to tailor the zero-pairs error.
  */
 export type DiscoveryDiagnostic = {
   jsFiles: number;
   mapFiles: number;
+  /** WebAssembly modules with no `.wasm.map` next to them. */
+  wasmFiles: number;
 };
 
 /**
- * Count JS and `.map` files in a single walker pass. Only called on
+ * Count JS, `.map` and `.wasm` files in a single walker pass. Only called on
  * the zero-pairs error path.
  */
 export async function diagnoseEmptyDiscovery(
@@ -841,10 +871,12 @@ export async function diagnoseEmptyDiscovery(
     ? new Set(options.extensions.map((e) => (e.startsWith(".") ? e : `.${e}`)))
     : new Set(DEFAULT_EXTENSIONS);
   extensions.add(".map");
+  extensions.add(".wasm");
 
   const absDir = resolvePath(dir);
   let jsFiles = 0;
   let mapFiles = 0;
+  let wasmFiles = 0;
   for await (const entry of walkFiles({
     cwd: absDir,
     extensions,
@@ -865,11 +897,21 @@ export async function diagnoseEmptyDiscovery(
     }
     if (isMap) {
       mapFiles += 1;
+    } else if (entry.absolutePath.endsWith(".wasm")) {
+      // A module with its map was ignored, not forgotten: don't blame it.
+      if (
+        !(await isRegularFile(
+          `${entry.absolutePath}.map`,
+          "diagnoseEmptyDiscovery",
+        ))
+      ) {
+        wasmFiles += 1;
+      }
     } else {
       jsFiles += 1;
     }
   }
-  return { jsFiles, mapFiles };
+  return { jsFiles, mapFiles, wasmFiles };
 }
 
 /**
@@ -1046,7 +1088,18 @@ export function buildEmptyDiscoveryError(
   dir: string,
   diag: DiscoveryDiagnostic,
 ): ValidationError {
-  const { jsFiles, mapFiles } = diag;
+  const { jsFiles, mapFiles, wasmFiles } = diag;
+  const wasmMissingMaps =
+    `Found ${wasmFiles} .wasm file(s) in '${dir}' but no ` +
+    "`<name>.wasm.map` next to them. Build them with a source map " +
+    "(Emscripten: `-gsource-map`).";
+  if (jsFiles === 0 && wasmFiles > 0) {
+    return new ValidationError(
+      `${wasmMissingMaps} Pass --allow-empty to suppress.`,
+      "directory",
+    );
+  }
+  const wasmHint = wasmFiles > 0 ? ` ${wasmMissingMaps}` : "";
   if (jsFiles === 0 && mapFiles === 0) {
     return new ValidationError(
       `Directory '${dir}' contains no JS or sourcemap files. ` +
@@ -1059,7 +1112,7 @@ export function buildEmptyDiscoveryError(
     return new ValidationError(
       `Found ${jsFiles} JS file(s) in '${dir}' but no companion .map ` +
         "files. Your bundler is not emitting sourcemaps. " +
-        `${sourcemapSettingHint(dir)} Pass --allow-empty to suppress.`,
+        `${sourcemapSettingHint(dir)}${wasmHint} Pass --allow-empty to suppress.`,
       "directory",
     );
   }
@@ -1075,8 +1128,8 @@ export function buildEmptyDiscoveryError(
     `Found ${jsFiles} JS and ${mapFiles} .map file(s) in '${dir}' but ` +
       "no JS file has a sourcemap: none has a sibling `<name>.map` or a " +
       "`//# sourceMappingURL=` comment pointing at a map in this " +
-      `directory. ${sourcemapSettingHint(dir)} Pass --allow-empty to ` +
-      "suppress.",
+      `directory. ${sourcemapSettingHint(dir)}${wasmHint} Pass ` +
+      "--allow-empty to suppress.",
     "directory",
   );
 }

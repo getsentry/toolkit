@@ -109,7 +109,7 @@ jobs:
         run: git diff --exit-code
 
   cli-asset-catalog:
-    name: CLI asset catalog (macOS arm64)
+    name: CLI macOS tests (arm64)
     needs: discover-projects
     if: contains(fromJSON(needs.discover-projects.outputs.matrix).include.*.name, 'sentry')
     runs-on: macos-latest
@@ -130,11 +130,17 @@ jobs:
           node-version: ${{ env.NODE_VERSION_22 }}
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter sentry run build -- --target darwin-arm64
+      - id: build
+        run: pnpm --filter sentry run build -- --target darwin-arm64
       - name: Test real catalogs and the embedded decoder
         env:
           SENTRY_CAR_TEST_BINARY: ${{ github.workspace }}/packages/cli/dist-bin/sentry-darwin-arm64
         run: pnpm --filter sentry exec vitest run test/lib/build/car-extract.integration.test.ts --printConsoleTrace
+      # Runs even when the catalog test fails. The build generates the source
+      # files these tests import.
+      - name: Test the Apple wizard with real Xcode
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: pnpm --filter sentry exec vitest run test/lib/wizard/apple test/lib/wizard/react-native/pod-install-cwd.test.ts test/lib/wizard/react-native/pod-install-error-report.test.ts
 
   project:
     name: ${{ matrix.name }}

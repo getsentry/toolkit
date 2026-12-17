@@ -875,6 +875,15 @@ export const IssueSchema = z
     lastSeen: z.string().datetime().nullable(),
     count: z.union([z.string(), z.number()]),
     userCount: z.union([z.string(), z.number()]),
+    // Counts for the events that match the query's event filters, such as
+    // `environment:` in the query string. Null when the query has none.
+    filtered: z
+      .object({
+        count: z.union([z.string(), z.number()]),
+        userCount: z.union([z.string(), z.number()]),
+      })
+      .nullable()
+      .optional(),
     permalink: z.string().url(),
     project: ProjectSchema,
     platform: z.string().nullable().optional(),
@@ -2615,6 +2624,9 @@ export type IngestionMeta = z.infer<typeof IngestionMetaSchema>;
  * or anything after `meta.ingestion.completeThrough`).
  * `value` is passed through from the query unchanged, so date-typed
  * aggregates such as `max(timestamp)` return ISO datetime strings.
+ * EAP datasets also return the bucket's sampling: the average `sampleRate`
+ * of its stored events (null for an empty bucket), and the `confidence` of
+ * the extrapolated value.
  */
 export const EventsTimeSeriesValueSchema = z
   .object({
@@ -2624,6 +2636,9 @@ export const EventsTimeSeriesValueSchema = z
     incompleteReason: z.string().optional(),
     filled: z.boolean().optional(),
     smoothed: z.boolean().optional(),
+    sampleRate: z.number().nullish(),
+    // "low" or "high"; a string so a new level does not fail the parse.
+    confidence: z.string().nullish(),
   })
   .passthrough();
 
@@ -2679,6 +2694,23 @@ export type EventsTimeSeriesResponse = z.infer<
   typeof EventsTimeSeriesResponseSchema
 >;
 
+/**
+ * One row of the timeseries-annotations list: an external event, not
+ * telemetry, that could change how much data Sentry receives, such as a
+ * release, a feature flag change, or an outage, with only the fields a chart
+ * shows. A range annotation starts at `startTimestamp`.
+ */
+export const TimeseriesAnnotationSchema = z.object({
+  startTimestamp: z.string(),
+  annotationType: z.string(),
+  title: z.string(),
+  description: z.string(),
+});
+
+export const TimeseriesAnnotationListSchema = z.array(
+  TimeseriesAnnotationSchema,
+);
+
 export const DroppedEventsBucketSchema = z
   .object({
     type: z.string(),
@@ -2705,3 +2737,57 @@ export const DroppedEventsResponseSchema = z
     acceptedEvents: z.array(DroppedEventsBucketSchema),
   })
   .passthrough();
+
+/**
+ * Personal inbox (`/organizations/{org}/inbox/`). Mirrors
+ * `src/sentry/inbox/response_types.py` in getsentry/sentry. Subject and event
+ * types stay strings: Sentry registers new ones
+ * (`src/sentry/inbox/registry.py`), and an unknown type must not fail the whole
+ * page.
+ */
+export const InboxItemEventSchema = z
+  .object({
+    id: z.string(),
+    type: z.string(),
+    data: z.record(z.string(), z.unknown()),
+    summary: z.string(),
+    isUnread: z.boolean(),
+    dateAdded: z.string(),
+  })
+  .passthrough();
+
+export const InboxItemSchema = z
+  .object({
+    id: z.string(),
+    subject: z
+      .object({
+        id: z.string(),
+        type: z.string(),
+        title: z.string(),
+        // Issues carry `shortId` and `project`; notebooks send `{}`.
+        metadata: z
+          .object({
+            shortId: z.string().optional(),
+            project: z
+              .object({ id: z.string(), slug: z.string() })
+              .passthrough()
+              .optional(),
+          })
+          .passthrough(),
+      })
+      .passthrough(),
+    url: z.string(),
+    subtitle: z.string(),
+    eventTypes: z.array(z.string()),
+    eventCount: z.number(),
+    unreadEventCount: z.number(),
+    latestEvent: InboxItemEventSchema,
+    isUnread: z.boolean(),
+    lastActivityAt: z.string(),
+    lastReadAt: z.string().nullable(),
+  })
+  .passthrough();
+
+export const InboxItemListSchema = serializedList(InboxItemSchema);
+
+export const InboxCountSchema = z.object({ count: z.number() }).passthrough();

@@ -1291,6 +1291,48 @@ setInterval(() => {}, 1000);
     expect(serve.stderr).toContain("--session");
   }, 30_000);
 
+  test("rejects a non-loopback daemon --host as a bad argument", async () => {
+    for (const args of [
+      ["daemon", "start", "--host", "0.0.0.0"],
+      ["daemon", "start", "--foreground", "--host", "0.0.0.0"],
+      ["session", "create", "app", "--host", "0.0.0.0"],
+    ]) {
+      // oxlint-disable-next-line no-await-in-loop -- one CLI process at a time
+      const result = await cli(...args);
+      // Stricli exits -4: 252 on POSIX, 4294967292 on Windows.
+      expect(result.exitCode % 256, result.stderr).toBe(252);
+      expect(result.stderr).toContain("listens only on loopback");
+    }
+  }, 30_000);
+
+  test("ignores a self-hosted .sentryclirc URL, which only local run passes on", async () => {
+    const project = join(getConfigDir(), "project");
+    await mkdir(project, { recursive: true });
+    await writeFile(
+      join(project, ".sentryclirc"),
+      "[defaults]\nurl=https://sentry.example.com\n",
+    );
+    const env = {
+      SENTRY_CONFIG_DIR: getConfigDir(),
+      SENTRY_CLI_NO_TELEMETRY: "1",
+      SENTRY_AUTH_TOKEN: "",
+      SENTRY_TOKEN: "",
+    };
+    const status = await runCli(["local", "daemon", "status", "--json"], {
+      cwd: project,
+      env,
+    });
+    expect(status.exitCode, status.stderr).toBe(0);
+    expect(JSON.parse(status.stdout)).toEqual({ daemon: null });
+    // `local run` hands its environment, with that URL, to the app.
+    const run = await runCli(["local", "run", "--port", "0", "--", "true"], {
+      cwd: project,
+      env,
+    });
+    expect(run.exitCode).not.toBe(0);
+    expect(run.stderr).toContain("sentry.example.com");
+  }, 30_000);
+
   test("stop names the sessions still capturing, and their run stops waiting for the daemon", async () => {
     const { spawn } = await import("node:child_process");
     const { getCliCommand } = await import("../fixture.js");
@@ -1646,20 +1688,130 @@ setInterval(() => {}, 1000);
     60000,
   );
 
-  test("rejects verification with a retained session before running the application", async () => {
-    const marker = join(getConfigDir(), "verify-session-child-ran");
-    const script = join(getConfigDir(), "verify-session-child.cjs");
+  test("verifies a trace that two runs in one session send between them", async () => {
+    const port = await availablePort();
+    const session = await createSession("checkout", port);
+    const traceId = "4c79f60c11214eb38604f4ae0781bfb2";
+    /** A stand-in app that sends one transaction, then waits to be stopped. */
+    const app = async (name: string, sdk: string, payload: object) => {
+      const script = join(getConfigDir(), `${name}.cjs`);
+      const body = [
+        JSON.stringify({ sdk: { name: sdk } }),
+        JSON.stringify({ type: "transaction" }),
+        JSON.stringify(payload),
+      ].join("\n");
+      await writeFile(
+        script,
+        `fetch(process.env.SENTRY_SPOTLIGHT, {
+  method: "POST",
+  headers: { "Content-Type": "application/x-sentry-envelope" },
+  body: ${JSON.stringify(body)},
+}).then((r) => { if (r.status !== 200) process.exit(3); });
+setInterval(() => {}, 1000);
+`,
+      );
+      return await runCli(
+        [
+          "local",
+          "run",
+          "--session",
+          "checkout",
+          "--verify",
+          "--timeout",
+          "20",
+          "--host",
+          "127.0.0.1",
+          "--port",
+          String(port),
+          "--",
+          process.execPath,
+          script,
+        ],
+        {
+          env: {
+            SENTRY_CONFIG_DIR: getConfigDir(),
+            SENTRY_CLI_NO_TELEMETRY: "1",
+            SENTRY_AUTH_TOKEN: "",
+            SENTRY_TOKEN: "",
+          },
+        },
+      );
+    };
+    const [web, api] = await Promise.all([
+      app("web", "sentry.javascript.react", {
+        transaction: "/checkout",
+        contexts: { trace: { trace_id: traceId, span_id: "a39103452fcf4abc" } },
+        spans: [
+          {
+            trace_id: traceId,
+            span_id: "b2c3d4e5f6a7b8c9",
+            parent_span_id: "a39103452fcf4abc",
+            description: "GET http://localhost:8000/api/cart",
+          },
+        ],
+      }),
+      app("api", "sentry.python", {
+        transaction: "GET /api/cart",
+        contexts: {
+          trace: {
+            trace_id: traceId,
+            span_id: "c3d4e5f6a7b8c9d0",
+            parent_span_id: "b2c3d4e5f6a7b8c9",
+          },
+        },
+      }),
+    ]);
+    for (const result of [web, api]) {
+      expect(result.exitCode, result.stderr).toBe(0);
+      expect(result.stderr).toContain(
+        "Setup verified — trace 4c79f60c links GET http://localhost:8000/api/cart (sentry.javascript.react) to GET /api/cart (sentry.python)",
+      );
+    }
+    expect(JSON.parse((await cli("session", "list")).stdout)).toMatchObject({
+      sessions: [{ id: session.id, label: "checkout" }],
+    });
+  }, 60_000);
+
+  test("fails verification in a session when no trace crosses two services", async () => {
+    const port = await availablePort();
+    const script = join(getConfigDir(), "lonely-api.cjs");
     await writeFile(
       script,
-      `require("node:fs").writeFileSync(${JSON.stringify(marker)}, "ran");`,
+      `fetch(process.env.SENTRY_SPOTLIGHT, {
+  method: "POST",
+  headers: { "Content-Type": "application/x-sentry-envelope" },
+  body: ${JSON.stringify(
+    [
+      "{}",
+      JSON.stringify({ type: "transaction" }),
+      JSON.stringify({
+        transaction: "GET /api/cart",
+        contexts: {
+          trace: {
+            trace_id: "5d8a71d22a3245d6a2fdbd9f7d2fd2a1",
+            span_id: "c3d4e5f6a7b8c9d0",
+          },
+        },
+      }),
+    ].join("\n"),
+  )},
+});
+setInterval(() => {}, 1000);
+`,
     );
     const result = await runCli(
       [
         "local",
         "run",
         "--session",
-        "verification",
+        "lonely",
         "--verify",
+        "--timeout",
+        "2",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        String(port),
         "--",
         process.execPath,
         script,
@@ -1674,14 +1826,10 @@ setInterval(() => {}, 1000);
       },
     );
     expect(result.exitCode).not.toBe(0);
-    expect(result.stderr).toContain("--session cannot be used with --verify.");
-    await expect(readFile(marker, "utf8")).rejects.toMatchObject({
-      code: "ENOENT",
-    });
-    expect(JSON.parse((await cli("daemon", "status")).stdout)).toEqual({
-      daemon: null,
-    });
-  });
+    expect(result.stderr).toContain(
+      "spans from 1 trace arrived in session lonely, but no service continued another's trace",
+    );
+  }, 30_000);
 
   test("run configures a plain receiver and explicit attachment preserves retained envelopes", async () => {
     const { createLocalRetentionBuffer } =
@@ -1782,6 +1930,8 @@ setInterval(() => {}, 1000);
       String(await availablePort()),
     );
     expect(rejected.exitCode).not.toBe(0);
+    expect(rejected.stderr).toContain("local daemon stop");
+    expect(rejected.stderr).not.toContain("Unexpected error");
     expect(
       await readFile(join(getConfigDir(), "local-control-plane.json"), "utf8"),
     ).toBe(before);
