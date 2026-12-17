@@ -2,7 +2,8 @@
  * Attribute Context Shared Helper Tests
  *
  * Tests for the lookups in src/commands/attribute/context/shared.ts:
- * findAttributeDatasets, the default datasets of `attribute context edit`,
+ * findAttributeDatasets, the default datasets of `attribute context brief`,
+ * `details`, and `examples`,
  * and findOwnContexts, the context `delete` shows and deletes.
  */
 
@@ -12,7 +13,6 @@ import {
   findAttributeDatasets,
   findOwnContexts,
 } from "../../../../src/commands/attribute/context/shared.js";
-import { ApiError } from "../../../../src/lib/errors.js";
 
 vi.mock("../../../../src/lib/attribute-details.js", async (importOriginal) => {
   const actual =
@@ -26,6 +26,9 @@ vi.mock("../../../../src/lib/attribute-details.js", async (importOriginal) => {
 import * as attributeDetails from "../../../../src/lib/attribute-details.js";
 
 const viewSpy = vi.mocked(attributeDetails.fetchAttributeView);
+
+const WEB = { org: "my-org", project: "web" };
+const ORG_WIDE = { org: "my-org", project: undefined };
 
 const CART_TOTAL: ContextAttribute = {
   name: "cart.total",
@@ -56,7 +59,7 @@ describe("findAttributeDatasets", () => {
   test("looks the attribute up by name, type, and key over 90 days", async () => {
     viewSpy.mockResolvedValue(viewIn(["spans"]));
 
-    await findAttributeDatasets("my-org", CART_TOTAL, "web");
+    await findAttributeDatasets(WEB, CART_TOTAL);
 
     expect(viewSpy).toHaveBeenCalledExactlyOnceWith("my-org", {
       attributeName: "cart.total",
@@ -70,17 +73,19 @@ describe("findAttributeDatasets", () => {
   test("returns the datasets in spans, logs, metrics order", async () => {
     viewSpy.mockResolvedValue(viewIn(["tracemetrics", "spans", "logs"]));
 
-    await expect(
-      findAttributeDatasets("my-org", CART_TOTAL, "-1"),
-    ).resolves.toEqual(["spans", "logs", "tracemetrics"]);
+    await expect(findAttributeDatasets(ORG_WIDE, CART_TOTAL)).resolves.toEqual([
+      "spans",
+      "logs",
+      "tracemetrics",
+    ]);
   });
 
   test("leaves out datasets the context endpoint doesn't take", async () => {
     viewSpy.mockResolvedValue(viewIn(["logs", "preprod"]));
 
-    await expect(
-      findAttributeDatasets("my-org", CART_TOTAL, "web"),
-    ).resolves.toEqual(["logs"]);
+    await expect(findAttributeDatasets(WEB, CART_TOTAL)).resolves.toEqual([
+      "logs",
+    ]);
   });
 
   test("an attribute in no dataset gives undefined", async () => {
@@ -88,23 +93,11 @@ describe("findAttributeDatasets", () => {
     viewSpy.mockResolvedValueOnce(viewIn(["preprod"]));
 
     await expect(
-      findAttributeDatasets("my-org", CART_TOTAL, "web"),
+      findAttributeDatasets(WEB, CART_TOTAL),
     ).resolves.toBeUndefined();
     await expect(
-      findAttributeDatasets("my-org", CART_TOTAL, "web"),
+      findAttributeDatasets(WEB, CART_TOTAL),
     ).resolves.toBeUndefined();
-  });
-
-  test("a 404 from the lookup gives undefined; other errors are thrown", async () => {
-    viewSpy.mockRejectedValueOnce(new ApiError("Not found", 404));
-    viewSpy.mockRejectedValueOnce(new ApiError("Forbidden", 403));
-
-    await expect(
-      findAttributeDatasets("my-org", CART_TOTAL, "web"),
-    ).resolves.toBeUndefined();
-    await expect(
-      findAttributeDatasets("my-org", CART_TOTAL, "web"),
-    ).rejects.toThrow("Forbidden");
   });
 });
 
@@ -146,10 +139,7 @@ describe("findOwnContexts", () => {
     ]);
 
     await expect(
-      findOwnContexts("my-org", CART_TOTAL, { org: "my-org", project: "web" }, [
-        "spans",
-        "logs",
-      ]),
+      findOwnContexts(WEB, CART_TOTAL, ["spans", "logs"]),
     ).resolves.toEqual([
       {
         dataset: "spans",
@@ -174,12 +164,10 @@ describe("findOwnContexts", () => {
       listed("logs", undefined),
     ]);
 
-    const contexts = await findOwnContexts(
-      "my-org",
-      CART_TOTAL,
-      { org: "my-org", project: undefined },
-      ["spans", "logs"],
-    );
+    const contexts = await findOwnContexts(ORG_WIDE, CART_TOTAL, [
+      "spans",
+      "logs",
+    ]);
 
     expect(contexts?.map((c) => c.dataset)).toEqual(["spans"]);
     expect(listSpy.mock.calls[0]?.[1].project).toBe("-1");
@@ -189,9 +177,7 @@ describe("findOwnContexts", () => {
     listSpy.mockResolvedValue([]);
 
     await expect(
-      findOwnContexts("my-org", CART_TOTAL, { org: "my-org", project: "web" }, [
-        "spans",
-      ]),
+      findOwnContexts(WEB, CART_TOTAL, ["spans"]),
     ).resolves.toBeUndefined();
   });
 });

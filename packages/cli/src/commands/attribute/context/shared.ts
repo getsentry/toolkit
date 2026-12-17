@@ -1,17 +1,19 @@
 /**
  * Flags, attribute and dataset resolution, and API error handling shared by
- * `attribute context edit` and `attribute context delete`.
+ * the `attribute context` commands.
  */
 
-import type {
-  AttributeContextDataset,
-  AttributeContextDatasets,
-  AttributeContextType,
-  TraceItemAttributeValueType,
+import { vOrganizationTraceItemAttributeContextPut } from "@sentry/api/valibot";
+import {
+  type AttributeContextDataset,
+  type AttributeContextDatasets,
+  type AttributeContextType,
+  TRACE_LOOKUP_FALLBACK_STATS_PERIOD,
+  type TraceItemAttributeValueType,
 } from "../../../lib/api/traces.js";
 import { sentry } from "../../../lib/app-identity.js";
-import { isNotFoundApiError } from "../../../lib/api-client.js";
 import {
+  ATTRIBUTE_DATASET_PARSER as DATASETS,
   ATTRIBUTE_DATASETS,
   fetchAttributeView,
   findAttributeInEachDataset,
@@ -24,36 +26,33 @@ import {
   choiceListParser,
   choiceParser,
 } from "../../../lib/completion-target.js";
-import {
-  buildDatasetParser,
-  datasetDisplayName,
-} from "../../../lib/datasets.js";
+import { datasetDisplayName, datasetsLabel } from "../../../lib/datasets.js";
 import {
   ApiError,
-  ResolutionError,
+  type ResolutionError,
   ValidationError,
 } from "../../../lib/errors.js";
+import { contextScopeLabel } from "../../../lib/formatters/attribute.js";
 import { parseFieldsList } from "../../../lib/formatters/json.js";
-import { logger } from "../../../lib/logger.js";
 import { withProgress } from "../../../lib/polling.js";
 import { shellQuote } from "../../../lib/utils.js";
-import { resolveAttributeNameAndType } from "../view.js";
+import type {
+  AttributeContextDeleteOutput,
+  AttributeContextTargetOutput,
+} from "../../../output-schemas/attribute.js";
+import {
+  attributeNotFoundError,
+  resolveAttributeNameAndType,
+} from "../view.js";
 import {
   contextProjectParam,
   type ResolvedContextTarget,
 } from "./positional.js";
 
-const log = logger.withTag("attribute.context");
-
 /** Attribute types Sentry stores context for (never `array`). */
-export const CONTEXT_TYPES = [
-  "string",
-  "number",
-  "boolean",
-] as const satisfies readonly AttributeContextType[];
-
-/** `--dataset` values: the datasets `attribute list` and `view` cover. */
-const DATASETS = buildDatasetParser(ATTRIBUTE_DATASETS);
+export const CONTEXT_TYPES: readonly AttributeContextType[] =
+  vOrganizationTraceItemAttributeContextPut.entries.attributeType.pipe[0]
+    .options;
 
 /**
  * `--type`: the attribute's stored type, when it isn't in a typed key.
@@ -77,7 +76,7 @@ export const CONTEXT_DATASET_FLAG = {
 } as const;
 
 /** The datasets as a non-empty list, or `undefined` when there are none. */
-function toContextDatasets(
+export function toContextDatasets(
   datasets: readonly AttributeContextDataset[] | undefined,
 ): AttributeContextDatasets | undefined {
   const [first, ...rest] = datasets ?? [];
@@ -99,45 +98,34 @@ export function parseContextDatasets(
   ]);
 }
 
-/** How far back {@link findAttributeDatasets} looks for an attribute. */
-const DATASET_LOOKUP_PERIOD = "90d";
+/** How far back the lookups look for an attribute. */
+export const DATASET_LOOKUP_PERIOD = TRACE_LOOKUP_FALLBACK_STATS_PERIOD;
 
 /**
- * The datasets the attribute was stored in over the last 90 days, from
+ * The datasets the attribute was stored in over {@link DATASET_LOOKUP_PERIOD}, from
  * {@link fetchAttributeView}, in {@link ATTRIBUTE_DATASETS} order: the
  * default when `--dataset` isn't given.
  *
- * @param project - Project slug, or `"-1"` for every project
  * @returns The datasets, or `undefined` when no dataset has the attribute
  */
 export async function findAttributeDatasets(
-  org: string,
+  target: ResolvedContextTarget,
   attribute: ContextAttribute,
-  project: string,
 ): Promise<AttributeContextDatasets | undefined> {
-  const view = await fetchAttributeView(org, {
+  const view = await fetchAttributeView(target.org, {
     attributeName: attribute.name,
     attributeType: attribute.type,
     key: attribute.key,
-    project,
+    project: contextProjectParam(target),
     statsPeriod: DATASET_LOOKUP_PERIOD,
-  }).catch((error: unknown) => {
-    if (isNotFoundApiError(error)) {
-      log.debug("Attribute lookup returned 404", error);
-      return;
-    }
-    throw error;
   });
   const found: readonly string[] = view?.attribute.datasets ?? [];
   return toContextDatasets(ATTRIBUTE_DATASETS.filter((d) => found.includes(d)));
 }
 
 /** One dataset's context, as `delete` shows it. */
-export type OwnContext = {
+export type OwnContext = AttributeContextDeleteOutput["contexts"][number] & {
   readonly dataset: AttributeContextDataset;
-  readonly brief: string | null;
-  readonly additionalContext: string | null;
-  readonly examples: string[];
 };
 
 /**
@@ -147,15 +135,15 @@ export type OwnContext = {
  * organization's and marks it `isProjectScoped`.
  *
  * @returns The datasets with context to delete, or `undefined` when the
- *   attribute wasn't stored in the last 90 days, so its context can't be read
+ *   attribute wasn't stored in {@link DATASET_LOOKUP_PERIOD}, so its context
+ *   can't be read
  */
 export async function findOwnContexts(
-  org: string,
-  attribute: ContextAttribute,
   target: ResolvedContextTarget,
+  attribute: ContextAttribute,
   datasets: readonly AttributeContextDataset[],
 ): Promise<OwnContext[] | undefined> {
-  const found = await findAttributeInEachDataset(org, {
+  const found = await findAttributeInEachDataset(target.org, {
     attributeName: attribute.name,
     attributeType: attribute.type,
     key: attribute.key,
@@ -226,38 +214,31 @@ export type ContextRequest = {
   readonly datasets: readonly AttributeContextDataset[];
 };
 
-/** `my-org/web`, or `my-org (all projects)` for organization-wide context. */
-export function contextScopeLabel(target: ResolvedContextTarget): string {
-  return target.project
-    ? `${target.org}/${target.project}`
-    : `${target.org} (all projects)`;
+/** The output fields both commands share: which attribute, and where. */
+export function contextTargetOutput(
+  target: ResolvedContextTarget,
+  attribute: ContextAttribute,
+): AttributeContextTargetOutput {
+  return {
+    org: target.org,
+    project: target.project ?? null,
+    attribute: attribute.name,
+    type: attribute.type,
+  };
 }
 
-/**
- * The error for an attribute Sentry has no stored data for.
- *
- * @param where - Where it was looked for, e.g. `in my-org/web in the last 90 days`
- */
-export function attributeNotFoundError(
+/** {@link attributeNotFoundError} for a context target. */
+export function contextAttributeNotFoundError(
   attribute: ContextAttribute,
   target: ResolvedContextTarget,
   where: string,
 ): ResolutionError {
-  return new ResolutionError(
-    `Attribute '${attribute.name}' (${attribute.type})`,
-    `wasn't found ${where}`,
+  return attributeNotFoundError(
+    attribute,
+    where,
     sentry`attribute list ${target.org}/${target.project ?? ""} ${shellQuote(attribute.name)}`,
-    attribute.defaulted
-      ? ["It may not be a string attribute; pass --type number or boolean"]
-      : [],
+    CONTEXT_TYPES,
   );
-}
-
-/** The datasets by their user-facing names, e.g. `spans, metrics`. */
-export function datasetsLabel(
-  datasets: readonly AttributeContextDataset[],
-): string {
-  return datasets.map(datasetDisplayName).join(", ");
 }
 
 /**
@@ -289,24 +270,28 @@ function explainContextError(error: unknown, request: ContextRequest): unknown {
       "attribute",
     );
   }
+  // Sentry's message when `details` or `examples` would create context, e.g.
+  // "A brief is required to create context for logs." Sentry saves every
+  // dataset or none, so nothing was saved.
+  const needsBrief = /brief is required to create context for (\w+)/i.exec(
+    detail,
+  );
+  if (needsBrief) {
+    const dataset = datasetDisplayName(needsBrief[1] ?? "");
+    const typeFlag =
+      attribute.key || attribute.defaulted ? "" : ` --type ${attribute.type}`;
+    return new ValidationError(
+      `${attribute.name} has no context in ${dataset} in ${contextScopeLabel(target)} yet, so nothing was saved. ` +
+        `Give it a brief first: ${sentry`attribute context brief ${target.org}/${target.project ?? ""} ${shellQuote(attribute.key ?? attribute.name)} <brief>${typeFlag}`}. ` +
+        "Or use --dataset to save only where it has context.",
+      "attribute",
+    );
+  }
   if (detail.includes("was not found in")) {
-    return attributeNotFoundError(
+    return contextAttributeNotFoundError(
       attribute,
       target,
       `in ${datasetsLabel(datasets)} data in ${contextScopeLabel(target)}`,
-    );
-  }
-  const missingBrief = /A brief is required to create context for (\w+)/.exec(
-    detail,
-  );
-  if (missingBrief?.[1]) {
-    const others =
-      datasets.length > 1
-        ? " Or pass --dataset to edit only the datasets that already have context."
-        : "";
-    return new ValidationError(
-      `'${attribute.name}' has no context in ${datasetDisplayName(missingBrief[1])} yet: pass a brief to create it.${others}`,
-      "brief",
     );
   }
   return error;

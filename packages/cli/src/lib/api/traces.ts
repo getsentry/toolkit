@@ -500,17 +500,13 @@ type AttributeContextTarget = {
 
 /** Options for {@link saveAttributeContext}. Omit a field to keep its stored value. */
 export type SaveAttributeContextOptions = AttributeContextTarget & {
-  /** Short description, at most 280 characters. Required to create context */
+  /** Short description, within Sentry's length limit. Required to create context */
   brief?: string | undefined;
   /** Longer notes, sent as `additionalContext` */
   additionalContext?: string | undefined;
   /** Example values; replaces the stored list */
   examples?: string[] | undefined;
 };
-
-function attributeContextPath(orgSlug: string, attributeKey: string): string {
-  return `/organizations/${encodeURIComponent(orgSlug)}/trace-items/attributes/${encodeURIComponent(attributeKey)}/context/`;
-}
 
 /**
  * Create or update an attribute's context via
@@ -550,7 +546,7 @@ export async function saveAttributeContext(
     result,
     `Failed to save context for attribute '${options.attributeKey}'`,
     vUpdateOrganizationTraceItemAttributeContextResponse,
-    attributeContextPath(orgSlug, options.attributeKey),
+    `/organizations/${encodeURIComponent(orgSlug)}/trace-items/attributes/${encodeURIComponent(options.attributeKey)}/context/`,
   );
   return "contexts" in data ? data.contexts : [data];
 }

@@ -126,7 +126,7 @@ const BOUND_TARGET_TYPES = new Set([
   "ReleaseTarget",
   "AlertRuleArgument",
   "AttributeContextDeleteArguments",
-  "AttributeContextEditArguments",
+  "AttributeContextValueArguments",
   "AttributeViewArguments",
   "BoundArguments",
   "ConversationArguments",

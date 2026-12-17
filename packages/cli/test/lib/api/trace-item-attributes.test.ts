@@ -2,8 +2,8 @@
  * Tests for listTraceItemAttributes (trace-items attribute key discovery),
  * getTraceItemAttributeDetails (single-attribute details), and
  * saveAttributeContext (authored attribute context). The request each
- * context function sends is also checked by the `attribute context edit`
- * and `delete` command tests, which run against this layer.
+ * context function sends is also checked by the `attribute context`
+ * command tests, which run against this layer.
  *
  * Verifies URL construction, query parameter encoding (including repeated
  * array params and omission of empty filters), "has more" detection,

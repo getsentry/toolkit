@@ -12,8 +12,13 @@ import type {
 } from "./api/traces.js";
 import {
   getTraceItemAttributeDetails,
+  isNotFoundApiError,
   listTraceItemAttributes,
 } from "./api-client.js";
+import { buildDatasetParser } from "./datasets.js";
+import { logger } from "./logger.js";
+
+const log = logger.withTag("attribute-details");
 
 /** Datasets the details endpoint merges by default. */
 export const ATTRIBUTE_DATASETS = [
@@ -21,6 +26,9 @@ export const ATTRIBUTE_DATASETS = [
   "logs",
   "tracemetrics",
 ] as const satisfies readonly TraceItemAttributeDataset[];
+
+/** `--dataset` values of the attribute commands: {@link ATTRIBUTE_DATASETS}. */
+export const ATTRIBUTE_DATASET_PARSER = buildDatasetParser(ATTRIBUTE_DATASETS);
 
 /** Substring matches to scan per dataset for the exact name. */
 const LIST_SCAN_LIMIT = 500;
@@ -54,26 +62,35 @@ export type FetchAttributeViewOptions = GetTraceItemAttributeDetailsOptions & {
  * Fetch an attribute's detailed view, or its basic view from the attributes
  * list when the details endpoint doesn't return one.
  *
- * @returns The attribute, or `undefined` when the list doesn't have it
+ * @returns The attribute, or `undefined` when the list doesn't have it or
+ *   the lookup answers 404
  */
 export async function fetchAttributeView(
   org: string,
   options: FetchAttributeViewOptions,
 ): Promise<AttributeView | undefined> {
   const { key, ...detailsOptions } = options;
-  // Typed keys are usually custom attributes, but logs' non-string
-  // `message.parameter.N` keys are `sentry`, so retry without the source.
-  const details = key
-    ? ((await getTraceItemAttributeDetails(org, {
-        ...detailsOptions,
-        attributeSource: "user",
-      })) ?? (await getTraceItemAttributeDetails(org, detailsOptions)))
-    : await getTraceItemAttributeDetails(org, detailsOptions);
-  if (details) {
-    return { details: "full", attribute: details, ...(key && { key }) };
+  try {
+    // Typed keys are usually custom attributes, but logs' non-string
+    // `message.parameter.N` keys are `sentry`, so retry without the source.
+    const details = key
+      ? ((await getTraceItemAttributeDetails(org, {
+          ...detailsOptions,
+          attributeSource: "user",
+        })) ?? (await getTraceItemAttributeDetails(org, detailsOptions)))
+      : await getTraceItemAttributeDetails(org, detailsOptions);
+    if (details) {
+      return { details: "full", attribute: details, ...(key && { key }) };
+    }
+    const attribute = await findListedAttribute(org, options);
+    return attribute && { details: "basic", attribute };
+  } catch (error) {
+    if (isNotFoundApiError(error)) {
+      log.debug("Attribute lookup returned 404", error);
+      return;
+    }
+    throw error;
   }
-  const attribute = await findListedAttribute(org, options);
-  return attribute && { details: "basic", attribute };
 }
 
 /**

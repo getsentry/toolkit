@@ -17,6 +17,7 @@ import {
   parseOrgProjectInput,
 } from "../../lib/arg-parsing.js";
 import {
+  ATTRIBUTE_DATASET_PARSER as DATASETS,
   ATTRIBUTE_DATASETS,
   fetchAttributeView,
 } from "../../lib/attribute-details.js";
@@ -26,13 +27,12 @@ import {
   parseTypedAttributeKey,
 } from "../../lib/attribute-search.js";
 import { openInBrowser } from "../../lib/browser.js";
-import { isNotFoundApiError } from "../../lib/api-client.js";
 import { buildCommand } from "../../lib/command.js";
 import {
   choiceParser,
   ORG_PROJECT_TARGET,
 } from "../../lib/completion-target.js";
-import { buildDatasetParser, datasetDisplayName } from "../../lib/datasets.js";
+import { datasetDisplayName } from "../../lib/datasets.js";
 import {
   ContextError,
   ResolutionError,
@@ -69,9 +69,6 @@ import { buildUsageTip } from "./list.js";
 const log = logger.withTag("attribute.view");
 
 const usageHint = () => sentry`attribute view [<org>/<project>] <attribute>`;
-
-/** `--dataset` values: the datasets the details endpoint merges. */
-const DATASETS = buildDatasetParser(ATTRIBUTE_DATASETS);
 
 type ViewFlags = {
   readonly type?: TraceItemAttributeValueType;
@@ -118,6 +115,33 @@ export type AttributeViewArguments = BoundArguments<
   AttributeViewInput,
   ResolvedProjectBoundTarget & { attribute: string }
 >;
+
+/**
+ * The error for an attribute Sentry has no stored data for, suggesting the
+ * other `types` when the type was only assumed.
+ */
+export function attributeNotFoundError(
+  attribute: {
+    readonly name: string;
+    readonly type: string;
+    readonly defaulted: boolean;
+  },
+  where: string,
+  listCommand: string,
+  types: readonly string[],
+): ResolutionError {
+  const others = new Intl.ListFormat("en", { type: "disjunction" }).format(
+    types.filter((type) => type !== "string"),
+  );
+  return new ResolutionError(
+    `Attribute '${attribute.name}' (${attribute.type})`,
+    `wasn't found ${where}`,
+    listCommand,
+    attribute.defaulted
+      ? [`It may not be a string attribute; pass --type ${others}`]
+      : [],
+  );
+}
 
 /**
  * Pick the name and type to look up. A typed key from `attribute list`
@@ -235,24 +259,15 @@ export const viewCommand = buildCommand({
           datasets: flags.dataset ? [flags.dataset] : undefined,
           project,
           ...timeRangeToApiParams(flags.period),
-        }).catch((error: unknown) => {
-          if (isNotFoundApiError(error)) {
-            return;
-          }
-          throw error;
         }),
     );
     if (!view) {
       const dataset = flags.dataset && datasetDisplayName(flags.dataset);
-      throw new ResolutionError(
-        `Attribute '${name}' (${type})`,
-        `was not found in ${org}/${project}${dataset ? ` ${dataset}` : ""}`,
+      throw attributeNotFoundError(
+        { name, type, defaulted },
+        `in ${org}/${project}${dataset ? ` ${dataset}` : ""}`,
         sentry`attribute list ${org}/${project} ${shellQuote(name)}${dataset ? ` --dataset ${dataset}` : ""}`,
-        defaulted
-          ? [
-              "It may not be a string attribute; pass --type number, boolean, or array",
-            ]
-          : [],
+        ATTRIBUTE_TYPES,
       );
     }
 

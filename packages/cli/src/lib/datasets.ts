@@ -63,6 +63,11 @@ export function datasetDisplayName(dataset: string): string {
   return DISPLAY_NAMES[dataset] ?? dataset;
 }
 
+/** API datasets by their user-facing names, e.g. `spans, metrics`. */
+export function datasetsLabel(datasets: readonly string[]): string {
+  return datasets.map(datasetDisplayName).join(", ");
+}
+
 /**
  * Build a `--dataset` parser that accepts only `allowed` datasets, by their
  * user-facing names or aliases, and returns the API name.

@@ -526,7 +526,9 @@ Explore span, log, and metric attributes
 
 - `sentry attribute list [<target>] [<filter>]` — List attribute keys for spans, logs, or metrics
 - `sentry attribute view <attribute...>` — View an attribute's details
-- `sentry attribute context edit <attribute brief...>` — Edit a custom attribute's brief, details, and examples
+- `sentry attribute context brief <attribute brief...>` — Create or change a custom attribute's brief
+- `sentry attribute context details <attribute details...>` — Change a custom attribute's details
+- `sentry attribute context examples <attribute example...>` — Replace a custom attribute's example values
 - `sentry attribute context delete <attribute...>` — Delete a custom attribute's context
 
 → Full flags and examples: `references/attribute.md`

@@ -15,8 +15,11 @@ import type { TraceItemAttributeValueType } from "../../../lib/api/traces.js";
 import { deleteAttributeContext } from "../../../lib/api-client.js";
 import { ATTRIBUTE_DATASETS } from "../../../lib/attribute-details.js";
 import { ORG_PROJECT_TARGET } from "../../../lib/completion-target.js";
-import { formatAttributeContextDeleted } from "../../../lib/formatters/attribute.js";
-import { datasetDisplayName } from "../../../lib/datasets.js";
+import { datasetDisplayName, datasetsLabel } from "../../../lib/datasets.js";
+import {
+  contextScopeLabel,
+  formatAttributeContextDeleted,
+} from "../../../lib/formatters/attribute.js";
 import { CommandOutput } from "../../../lib/formatters/output.js";
 import {
   buildDeleteCommand,
@@ -35,12 +38,12 @@ import {
 import {
   CONTEXT_TYPE_FLAG,
   CONTEXT_DATASET_FLAG,
-  contextScopeLabel,
-  datasetsLabel,
+  contextTargetOutput,
   findOwnContexts,
   parseContextDatasets,
   resolveContextAttribute,
   sendContextRequest,
+  toContextDatasets,
 } from "./shared.js";
 
 type DeleteFlags = {
@@ -111,9 +114,8 @@ export const deleteCommand = buildDeleteCommand({
       { message: "Finding the attribute's context...", json: flags.json },
       () =>
         findOwnContexts(
-          resolved.org,
-          attribute,
           resolved,
+          attribute,
           datasetsFlag ?? ATTRIBUTE_DATASETS,
         ),
     );
@@ -123,17 +125,14 @@ export const deleteCommand = buildDeleteCommand({
       datasetsFlag ?? [...ATTRIBUTE_DATASETS];
 
     const result = {
-      org: resolved.org,
-      project: resolved.project ?? null,
-      attribute: attribute.name,
-      type: attribute.type,
+      ...contextTargetOutput(resolved, attribute),
       datasets,
       contexts: contexts ?? [],
       deleted: false,
     };
 
-    const [first, ...rest] = datasets;
-    if (!first) {
+    const toDelete = toContextDatasets(datasets);
+    if (!toDelete) {
       // The target has no context of its own: nothing to delete
       yield new CommandOutput(result);
       return;
@@ -165,7 +164,7 @@ export const deleteCommand = buildDeleteCommand({
         deleteAttributeContext(resolved.org, {
           attributeKey: attribute.name,
           attributeType: attribute.type,
-          datasets: [first, ...rest],
+          datasets: toDelete,
           project,
         }),
     );

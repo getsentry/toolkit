@@ -1,8 +1,8 @@
 /**
- * Positional arguments shared by `attribute context edit` and
- * `attribute context delete`: an optional target, the attribute, and for
- * `edit` the brief as free text. Also resolves the target to where the
- * context lives: one project, or the whole organization.
+ * Positional arguments of the `attribute context` commands: an optional
+ * target, the attribute, and for `brief`, `details`, and `examples` the
+ * value to save. Also resolves the target to where the context lives: one
+ * project, or the whole organization.
  */
 
 import { sentry } from "../../../lib/app-identity.js";
@@ -27,9 +27,17 @@ export const MAX_BRIEF_LENGTH = 280;
 /** The `project` value that asks for organization-wide context. */
 const ORG_WIDE_PROJECT = "-1";
 
-/** Usage line of `attribute context edit`. */
-export const editUsageHint = () =>
-  sentry`attribute context edit [<org>/<project>] <attribute> [<brief>]`;
+/** Usage line of `attribute context brief`. */
+export const briefUsageHint = () =>
+  sentry`attribute context brief [<org>/<project>] <attribute> <brief>`;
+
+/** Usage line of `attribute context details`. */
+export const detailsUsageHint = () =>
+  sentry`attribute context details [<org>/<project>] <attribute> <details>`;
+
+/** Usage line of `attribute context examples`. */
+export const examplesUsageHint = () =>
+  sentry`attribute context examples [<org>/<project>] <attribute> <example>...`;
 
 /** Usage line of `attribute context delete`. */
 export const deleteUsageHint = () =>
@@ -45,10 +53,10 @@ export type ContextArguments = {
   readonly attribute: string;
 };
 
-/** `[<org>/<project>] <attribute> [<brief>]`, parsed. */
-export type ContextEditArguments = ContextArguments & {
-  /** The words after the attribute, or `undefined` to keep the stored brief */
-  readonly brief: string | undefined;
+/** `[<org>/<project>] <attribute> <value>`, parsed. */
+export type ContextValueArguments<T> = ContextArguments & {
+  /** The value to save, from the arguments after the attribute */
+  readonly value: T;
 };
 
 /**
@@ -90,29 +98,94 @@ function splitTarget(args: readonly string[]): {
 }
 
 /**
- * Parse `[<org>/<project>] <attribute> [<brief>]` for `attribute context
- * edit`. The words after the attribute are the brief, so quoting is
- * optional. Has no side effects.
+ * Take the target and the attribute off the front of the arguments.
  *
  * @throws {ContextError} When the attribute is missing
+ */
+function splitAttribute(
+  args: readonly string[],
+  usageHint: string,
+): ContextArguments & { readonly values: readonly string[] } {
+  const { target, baseUrl, rest } = splitTarget(args);
+  const [attribute, ...values] = rest;
+  if (!attribute) {
+    throw new ContextError("Attribute name", usageHint, []);
+  }
+  return { target, baseUrl, attribute, values };
+}
+
+/**
+ * Parse `[<org>/<project>] <attribute> <text>`: the words after the
+ * attribute are the text, so quoting is optional.
+ *
+ * @throws {ContextError} When the attribute or the text is missing
+ */
+function parseTextValue(
+  args: readonly string[],
+  what: string,
+  usageHint: string,
+): ContextValueArguments<string> {
+  const { values, ...input } = splitAttribute(args, usageHint);
+  const value = joinTextWords(values);
+  if (!value) {
+    throw new ContextError(what, usageHint, []);
+  }
+  return { ...input, value };
+}
+
+/**
+ * Parse `[<org>/<project>] <attribute> <brief>` for `attribute context
+ * brief`. Has no side effects.
+ *
+ * @throws {ContextError} When the attribute or the brief is missing
  * @throws {ValidationError} When the brief is longer than Sentry allows
  */
-export function parseContextEditArguments(
+export function parseContextBriefArguments(
   args: readonly string[],
-): ContextEditArguments {
-  const { target, baseUrl, rest } = splitTarget(args);
-  const [attribute, ...words] = rest;
-  if (!attribute) {
-    throw new ContextError("Attribute name", editUsageHint(), []);
-  }
-  const brief = joinTextWords(words) || undefined;
-  if (brief && brief.length > MAX_BRIEF_LENGTH) {
+): ContextValueArguments<string> {
+  const input = parseTextValue(args, "Brief", briefUsageHint());
+  if (input.value.length > MAX_BRIEF_LENGTH) {
     throw new ValidationError(
-      `The brief is ${brief.length} characters; Sentry allows at most ${MAX_BRIEF_LENGTH}.`,
+      `The brief is ${input.value.length} characters; Sentry allows at most ${MAX_BRIEF_LENGTH}.`,
       "brief",
     );
   }
-  return { target, baseUrl, attribute, brief };
+  return input;
+}
+
+/**
+ * Parse `[<org>/<project>] <attribute> <details>` for `attribute context
+ * details`. Has no side effects.
+ *
+ * @throws {ContextError} When the attribute or the details are missing
+ */
+export function parseContextDetailsArguments(
+  args: readonly string[],
+): ContextValueArguments<string> {
+  return parseTextValue(args, "Details", detailsUsageHint());
+}
+
+/**
+ * Parse `[<org>/<project>] <attribute> <example>...` for `attribute
+ * context examples`. Each argument after the attribute is one example, so a
+ * value with a space or a comma is still one example. Has no side effects.
+ *
+ * @throws {ContextError} When the attribute or the examples are missing
+ * @throws {ValidationError} When an example is blank
+ */
+export function parseContextExamplesArguments(
+  args: readonly string[],
+): ContextValueArguments<string[]> {
+  const usageHint = examplesUsageHint();
+  const { values, ...input } = splitAttribute(args, usageHint);
+  if (values.length === 0) {
+    throw new ContextError("Example value", usageHint, []);
+  }
+  const examples = values.map((v) => v.trim());
+  if (examples.includes("")) {
+    throw new ValidationError("An example value can't be empty.", "examples");
+  }
+  return { ...input, value: examples };
 }
 
 /**
@@ -198,9 +271,12 @@ export async function resolveContextTarget(
   return { org, project };
 }
 
-/** `attribute context edit`'s positional, parsed and bound to its target. */
-export type AttributeContextEditArguments = BoundArguments<
-  ContextEditArguments,
+/**
+ * The positional of `attribute context brief`, `details`, or `examples`,
+ * parsed and bound to its target.
+ */
+export type AttributeContextValueArguments<T> = BoundArguments<
+  ContextValueArguments<T>,
   ResolvedContextTarget
 >;
 

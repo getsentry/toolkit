@@ -1,20 +1,25 @@
 /**
  * Attribute Context Positional Tests
  *
- * Tests for the arguments shared by `sentry attribute context edit` and
- * `delete` in src/commands/attribute/context/positional.ts: telling the
- * target from the attribute, joining the brief, rejecting bad input, and
+ * Tests for the arguments of the `sentry attribute context` commands in
+ * src/commands/attribute/context/positional.ts: telling the target from the
+ * attribute, reading the brief, details, or examples after it, rejecting
+ * bad input, and
  * resolving the target. Organization-wide context and the `delete`
  * command's refusal of an auto-detected target are covered by the
  * command tests.
  */
 
+import { vOrganizationTraceItemAttributeContextPut } from "@sentry/api/valibot";
+import { safeParse } from "valibot";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import {
   contextProjectParam,
   MAX_BRIEF_LENGTH,
   parseContextDeleteArguments,
-  parseContextEditArguments,
+  parseContextBriefArguments,
+  parseContextDetailsArguments,
+  parseContextExamplesArguments,
   resolveContextTarget,
 } from "../../../../src/commands/attribute/context/positional.js";
 import { ContextError, ValidationError } from "../../../../src/lib/errors.js";
@@ -45,21 +50,21 @@ const projectSpy = vi.mocked(resolveTarget.resolveProjectBoundTarget);
 const orgSpy = vi.mocked(resolveTarget.resolveOrgOptionalTarget);
 const applyUrlSpy = vi.mocked(sentryUrlParser.applySentryUrlContext);
 
-describe("parseContextEditArguments", () => {
-  test("without a target, the first argument is the attribute and the words after it the brief", () => {
-    expect(parseContextEditArguments(["cart.total"])).toEqual({
+describe("parseContextBriefArguments", () => {
+  test("without a target, the first argument is the attribute and the words after it the value", () => {
+    expect(parseContextBriefArguments(["cart.total", "Cart"])).toEqual({
       target: { type: "auto-detect" },
       baseUrl: undefined,
       attribute: "cart.total",
-      brief: undefined,
+      value: "Cart",
     });
     expect(
-      parseContextEditArguments(["cart.total", "Cart", "total in", "USD"]),
-    ).toMatchObject({ attribute: "cart.total", brief: "Cart total in USD" });
+      parseContextBriefArguments(["cart.total", "Cart", "total in", "USD"]),
+    ).toMatchObject({ attribute: "cart.total", value: "Cart total in USD" });
   });
 
   test("a first argument with a slash is the project", () => {
-    const input = parseContextEditArguments([
+    const input = parseContextBriefArguments([
       "my-org/web",
       "cart.total",
       "Cart total in USD",
@@ -70,19 +75,20 @@ describe("parseContextEditArguments", () => {
       project: "web",
     });
     expect(input.attribute).toBe("cart.total");
-    expect(input.brief).toBe("Cart total in USD");
+    expect(input.value).toBe("Cart total in USD");
   });
 
   test("<org>/ is the whole organization", () => {
-    const input = parseContextEditArguments(["my-org/", "cart.total"]);
+    const input = parseContextBriefArguments(["my-org/", "cart.total", "Cart"]);
     expect(input.target).toMatchObject({ type: "org-all", org: "my-org" });
     expect(input.attribute).toBe("cart.total");
   });
 
   test("a project settings URL is the project, and its server is returned", () => {
-    const input = parseContextEditArguments([
+    const input = parseContextBriefArguments([
       "https://sentry.io/settings/my-org/projects/web/",
       "cart.total",
+      "Cart",
     ]);
     expect(input.target).toMatchObject({
       type: "explicit",
@@ -95,7 +101,7 @@ describe("parseContextEditArguments", () => {
 
   test("rejects a URL that only names the organization, rather than saving org-wide", () => {
     expect(() =>
-      parseContextEditArguments([
+      parseContextBriefArguments([
         "https://sentry.io/organizations/my-org/projects/web/",
         "cart.total",
       ]),
@@ -103,29 +109,40 @@ describe("parseContextEditArguments", () => {
   });
 
   test("a typed key is the attribute, even with a slash in its name", () => {
-    const input = parseContextEditArguments([
+    const input = parseContextBriefArguments([
       "tags[checkout/step,string]",
       "Checkout step",
     ]);
     expect(input.target.type).toBe("auto-detect");
     expect(input.attribute).toBe("tags[checkout/step,string]");
-    expect(input.brief).toBe("Checkout step");
+    expect(input.value).toBe("Checkout step");
   });
 
-  test("blank brief words mean no brief", () => {
-    expect(parseContextEditArguments(["cart.total", "  "]).brief).toBe(
-      undefined,
+  test("requires a brief that isn't blank", () => {
+    expect(() => parseContextBriefArguments(["cart.total"])).toThrow(
+      ContextError,
     );
+    expect(() =>
+      parseContextBriefArguments(["test-org/web", "cart.total", "  "]),
+    ).toThrow(/Brief/);
   });
 
   test("accepts a brief of exactly the maximum length", () => {
     const brief = "a".repeat(MAX_BRIEF_LENGTH);
-    expect(parseContextEditArguments(["cart.total", brief]).brief).toBe(brief);
+    expect(parseContextBriefArguments(["cart.total", brief]).value).toBe(brief);
+  });
+
+  test("the maximum length is the SDK request schema's", () => {
+    const { brief } = vOrganizationTraceItemAttributeContextPut.entries;
+    expect(safeParse(brief, "a".repeat(MAX_BRIEF_LENGTH)).success).toBe(true);
+    expect(safeParse(brief, "a".repeat(MAX_BRIEF_LENGTH + 1)).success).toBe(
+      false,
+    );
   });
 
   test("rejects a brief longer than Sentry allows", () => {
     expect(() =>
-      parseContextEditArguments([
+      parseContextBriefArguments([
         "cart.total",
         "a".repeat(MAX_BRIEF_LENGTH + 1),
       ]),
@@ -133,14 +150,70 @@ describe("parseContextEditArguments", () => {
   });
 
   test("requires an attribute", () => {
-    expect(() => parseContextEditArguments([])).toThrow(ContextError);
-    expect(() => parseContextEditArguments(["my-org/web"])).toThrow(
+    expect(() => parseContextBriefArguments([])).toThrow(ContextError);
+    expect(() => parseContextBriefArguments(["my-org/web"])).toThrow(
       ContextError,
     );
   });
 });
 
 // The target is parsed as for `edit` above; these cover what differs.
+
+describe("parseContextDetailsArguments", () => {
+  test("the words after the attribute are the details", () => {
+    expect(
+      parseContextDetailsArguments([
+        "my-org/web",
+        "cart.total",
+        "Includes tax",
+        "and shipping.",
+      ]),
+    ).toMatchObject({
+      target: { type: "explicit", org: "my-org", project: "web" },
+      attribute: "cart.total",
+      value: "Includes tax and shipping.",
+    });
+  });
+
+  test("requires details that aren't blank, and an attribute", () => {
+    expect(() => parseContextDetailsArguments(["cart.total"])).toThrow(
+      /Details/,
+    );
+    expect(() => parseContextDetailsArguments(["cart.total", " "])).toThrow(
+      ContextError,
+    );
+    expect(() => parseContextDetailsArguments(["my-org/web"])).toThrow(
+      /Attribute name/,
+    );
+  });
+});
+
+describe("parseContextExamplesArguments", () => {
+  test("each argument after the attribute is one example, trimmed", () => {
+    expect(
+      parseContextExamplesArguments([
+        "my-org/",
+        "color",
+        "red, green",
+        " light blue ",
+      ]),
+    ).toMatchObject({
+      target: { type: "org-all", org: "my-org" },
+      attribute: "color",
+      value: ["red, green", "light blue"],
+    });
+  });
+
+  test("requires at least one example, none of them blank", () => {
+    expect(() => parseContextExamplesArguments(["cart.total"])).toThrow(
+      ContextError,
+    );
+    expect(() =>
+      parseContextExamplesArguments(["cart.total", "10", "  "]),
+    ).toThrow(ValidationError);
+  });
+});
+
 describe("parseContextDeleteArguments", () => {
   test("takes the project and the attribute", () => {
     const input = parseContextDeleteArguments(["my-org/web", "cart.total"]);
@@ -174,8 +247,8 @@ describe("parseContextDeleteArguments", () => {
 
 describe("resolveContextTarget", () => {
   const options = {
-    commandName: "attribute context edit",
-    usageHint: "sentry attribute context edit <attribute>",
+    commandName: "attribute context brief",
+    usageHint: "sentry attribute context brief <attribute>",
   };
 
   afterEach(() => {
@@ -188,7 +261,7 @@ describe("resolveContextTarget", () => {
     projectSpy.mockResolvedValue({ org: "my-org", project: "web" });
 
     const target = await resolveContextTarget(
-      parseContextEditArguments(["cart.total"]),
+      parseContextBriefArguments(["cart.total", "Cart"]),
       "/tmp",
       options,
     );
@@ -198,7 +271,7 @@ describe("resolveContextTarget", () => {
     expect(projectSpy).toHaveBeenCalledWith(
       { type: "auto-detect" },
       "/tmp",
-      "attribute context edit",
+      "attribute context brief",
       { usageHint: options.usageHint },
     );
     expect(orgSpy).not.toHaveBeenCalled();
@@ -209,9 +282,10 @@ describe("resolveContextTarget", () => {
     applyUrlSpy.mockImplementation(() => undefined);
 
     await resolveContextTarget(
-      parseContextEditArguments([
+      parseContextBriefArguments([
         "https://sentry.example.com/settings/my-org/projects/web/",
         "cart.total",
+        "Cart",
       ]),
       "/tmp",
       options,

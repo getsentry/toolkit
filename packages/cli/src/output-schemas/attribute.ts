@@ -4,6 +4,7 @@
 
 import {
   vListOrganizationTraceItemAttributesResponse,
+  vOrganizationTraceItemAttributeContextPut,
   vTraceItemAttributeContextPutResponse,
 } from "@sentry/api/valibot";
 import {
@@ -93,8 +94,8 @@ const AttributeViewOutput = object({
 });
 export type AttributeViewOutput = InferOutput<typeof AttributeViewOutput>;
 
-/** Which attribute's context, and where it lives: shared by `context edit` and `delete`. */
-const attributeContextTargetFields = {
+/** Which attribute's context, and where it lives: shared by every `attribute context` command. */
+const AttributeContextTargetFields = object({
   org: pipe(string(), description("Organization slug")),
   project: pipe(
     nullable(string()),
@@ -102,33 +103,36 @@ const attributeContextTargetFields = {
   ),
   attribute: pipe(string(), description("Attribute name")),
   type: pipe(
-    picklist(["string", "number", "boolean"]),
+    vOrganizationTraceItemAttributeContextPut.entries.attributeType.pipe[0],
     description("The attribute's stored type"),
   ),
-};
+});
+export type AttributeContextTargetOutput = InferOutput<
+  typeof AttributeContextTargetFields
+>;
 
 /** One dataset's saved context, as Sentry returns it. */
 const savedAttributeContext = vTraceItemAttributeContextPutResponse.options[0];
 
-/** `attribute context edit` output: the context in each dataset after the edit. */
-export const AttributeContextEditOutputSchema = pipe(
+/** `attribute context brief`, `details`, and `examples` output: the context in each dataset after saving. */
+export const AttributeContextSaveOutputSchema = pipe(
   object({
-    ...attributeContextTargetFields,
+    ...AttributeContextTargetFields.entries,
     contexts: pipe(
       array(savedAttributeContext),
-      description("The context in each dataset after the edit"),
+      description("The context in each dataset after saving"),
     ),
   }),
-  description("Edited attribute context"),
+  description("Saved attribute context"),
 );
-export type AttributeContextEditOutput = InferOutput<
-  typeof AttributeContextEditOutputSchema
+export type AttributeContextSaveOutput = InferOutput<
+  typeof AttributeContextSaveOutputSchema
 >;
 
 /** `attribute context delete` output. */
 export const AttributeContextDeleteOutputSchema = pipe(
   object({
-    ...attributeContextTargetFields,
+    ...AttributeContextTargetFields.entries,
     datasets: pipe(
       array(string()),
       description("Datasets the context was deleted from"),
@@ -143,7 +147,7 @@ export const AttributeContextDeleteOutputSchema = pipe(
         ]),
       ),
       description(
-        "The context in each dataset; empty when the attribute wasn't stored in the last 90 days",
+        "The context in each dataset; empty when the attribute wasn't stored within retention period",
       ),
     ),
     deleted: pipe(boolean(), description("Whether the context was deleted")),

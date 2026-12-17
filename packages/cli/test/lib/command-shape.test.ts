@@ -37,16 +37,13 @@ const CATCH_ALL_NAMES = new Set([
 ]);
 
 /**
- * Catch-all commands allowed by name. The alert and widget ones predate the
- * rule: each edits a definition of many fields that a user changes together.
+ * Catch-all commands that predate the rule. Each edits an alert rule or a
+ * widget, whose definition is many fields that a user changes together.
  */
 const CATCH_ALL_EXCEPTIONS = new Set([
   "alert issues edit",
   "alert metrics edit",
   "dashboard widget edit",
-  // An attribute's context is a brief, details, and examples, saved together
-  // and kept unless passed; only `attribute context delete` removes them.
-  "attribute context edit",
 ]);
 
 /** Flags that predate the rule, as `<command> --<flag>`. */

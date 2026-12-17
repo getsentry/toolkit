@@ -163,13 +163,12 @@ describe("datasets", () => {
     expect(url.searchParams.get("attributeType")).toBe("string");
     expect(url.searchParams.get("project")).toBe("web");
     expect(contextsSpy).toHaveBeenCalledWith(
-      "test-org",
+      { org: "test-org", project: "web" },
       expect.objectContaining({
         name: "cart.total",
         type: "string",
         key: undefined,
       }),
-      { org: "test-org", project: "web" },
       ["spans", "logs", "tracemetrics"],
     );
   });
@@ -198,7 +197,7 @@ describe("datasets", () => {
     );
 
     const url = sentDelete();
-    expect(contextsSpy.mock.calls[0]?.[3]).toEqual(["tracemetrics"]);
+    expect(contextsSpy.mock.calls[0]?.[2]).toEqual(["tracemetrics"]);
     expect(url.searchParams.getAll("dataset")).toEqual(["tracemetrics"]);
     expect(url.searchParams.get("attributeType")).toBe("number");
   });

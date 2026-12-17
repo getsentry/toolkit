@@ -1,16 +1,19 @@
 /**
- * Attribute Context Edit Command Tests
+ * Attribute Context Field Command Tests
  *
- * Tests for `sentry attribute context edit` in
- * src/commands/attribute/context/edit.ts, against the real API layer with a
- * mocked fetch: which fields the PUT sends, input rejected before any
- * request, finding the datasets, project vs. organization-wide context,
- * and how Sentry's errors are explained.
+ * Tests for `sentry attribute context brief`, `details`, and `examples`,
+ * built by src/commands/attribute/context/field-command.ts, against the real
+ * API layer with a mocked fetch: which field each PUT sends, input rejected
+ * before any request, finding the datasets, project vs. organization-wide
+ * context, and how Sentry's errors are explained. What they share is tested
+ * through `brief`.
  */
 
 import { safeParse } from "valibot";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { editCommand } from "../../../../src/commands/attribute/context/edit.js";
+import { briefCommand } from "../../../../src/commands/attribute/context/brief.js";
+import { detailsCommand } from "../../../../src/commands/attribute/context/details.js";
+import { examplesCommand } from "../../../../src/commands/attribute/context/examples.js";
 import { DEFAULT_SENTRY_URL } from "../../../../src/lib/constants.js";
 import { setAuthToken } from "../../../../src/lib/db/auth.js";
 import { setOrgRegion } from "../../../../src/lib/db/regions.js";
@@ -20,7 +23,7 @@ import {
   ValidationError,
 } from "../../../../src/lib/errors.js";
 import { resetAuthenticatedFetch } from "../../../../src/lib/sentry-client.js";
-import { AttributeContextEditOutputSchema } from "../../../../src/output-schemas/attribute.js";
+import { AttributeContextSaveOutputSchema } from "../../../../src/output-schemas/attribute.js";
 import { loadCommand, mockFetch, useTestConfigDir } from "../../../helpers.js";
 
 vi.mock("../../../../src/lib/resolve-target.js", async (importOriginal) => {
@@ -48,7 +51,7 @@ vi.mock(
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for vi.mocked access
 import * as shared from "../../../../src/commands/attribute/context/shared.js";
 
-useTestConfigDir("attribute-context-edit-");
+useTestConfigDir("attribute-context-field-");
 
 const projectSpy = vi.mocked(resolveTarget.resolveProjectBoundTarget);
 const orgSpy = vi.mocked(resolveTarget.resolveOrgOptionalTarget);
@@ -105,7 +108,23 @@ function sentPut(): { url: URL; body: Promise<unknown> } {
 /** Flags as Stricli would hand them to func (defaults applied). */
 type Flags = Record<string, unknown>;
 
-async function run(
+/** The commands, by subcommand name. */
+const COMMANDS = {
+  brief: briefCommand,
+  details: detailsCommand,
+  examples: examplesCommand,
+};
+
+/** Run `attribute context brief`. */
+function run(
+  flags: Flags,
+  ...args: string[]
+): Promise<{ stdout: string; stderr: string }> {
+  return runCommand("brief", flags, ...args);
+}
+
+async function runCommand(
+  name: keyof typeof COMMANDS,
   flags: Flags,
   ...args: string[]
 ): Promise<{ stdout: string; stderr: string }> {
@@ -115,9 +134,9 @@ async function run(
     stdout: { write: stdoutWrite, isTTY: false },
     stderr: { write: stderrWrite },
     cwd: "/tmp",
-    commandPrefix: ["sentry", "attribute", "context", "edit"],
+    commandPrefix: ["sentry", "attribute", "context", name],
   };
-  const func = await loadCommand(editCommand);
+  const func = await loadCommand(COMMANDS[name]);
   await func.call(context, { json: false, ...flags }, ...args);
   const join = (spy: typeof stdoutWrite) =>
     spy.mock.calls.map((c) => c[0]).join("");
@@ -152,29 +171,26 @@ afterEach(() => {
 describe("fields sent", () => {
   test.each([
     {
-      given: "a brief",
-      flags: {},
+      name: "brief",
       words: ["Cart", "total", "in", "USD"],
       sent: { brief: "Cart total in USD" },
     },
     {
-      given: "--details",
-      flags: { details: "Includes tax." },
-      words: [],
+      name: "details",
+      words: ["Includes", "tax."],
       sent: { additionalContext: "Includes tax." },
     },
     {
-      given: "--example",
-      flags: { example: ["19.99", "250", "0"] },
-      words: [],
+      name: "examples",
+      words: ["19.99", "250", "0"],
       sent: { examples: ["19.99", "250", "0"] },
     },
-  ])(
-    "$given alone sends only that field, with the type and datasets",
-    async ({ flags, words, sent }) => {
+  ] as const)(
+    "$name sends only its own field, with the type and datasets",
+    async ({ name, words, sent }) => {
       respondSaved(["spans"]);
 
-      await run(flags, "test-org/web", "cart.total", ...words);
+      await runCommand(name, {}, "test-org/web", "cart.total", ...words);
 
       const { url, body } = sentPut();
       expect(url.pathname).toBe(
@@ -189,12 +205,21 @@ describe("fields sent", () => {
     },
   );
 
-  test("an --example with a comma is one example, not a list", async () => {
+  test("an example with a comma or a space is one example", async () => {
     respondSaved(["spans"]);
 
-    await run({ example: ["red, green"] }, "test-org/web", "color");
+    await runCommand(
+      "examples",
+      {},
+      "test-org/web",
+      "color",
+      "red, green",
+      "light blue",
+    );
 
-    expect(await sentPut().body).toMatchObject({ examples: ["red, green"] });
+    expect(await sentPut().body).toMatchObject({
+      examples: ["red, green", "light blue"],
+    });
   });
 
   test("a typed key sends the name and the key's type", async () => {
@@ -206,13 +231,12 @@ describe("fields sent", () => {
     expect(url.pathname).toContain("/attributes/cart.total/context/");
     expect(await body).toMatchObject({ attributeType: "number" });
     expect(findSpy).toHaveBeenCalledWith(
-      "test-org",
+      { org: "test-org", project: "web" },
       expect.objectContaining({
         name: "cart.total",
         type: "number",
         key: "tags[cart.total,number]",
       }),
-      "web",
     );
   });
 
@@ -226,29 +250,24 @@ describe("fields sent", () => {
 });
 
 describe("rejected before any request", () => {
-  test("nothing to change", async () => {
+  test.each([
+    { name: "brief", missing: /Brief/ },
+    { name: "details", missing: /Details/ },
+    { name: "examples", missing: /Example value/ },
+  ] as const)("$name without its value", async ({ name, missing }) => {
     respond(500);
 
-    await expect(run({}, "test-org/web", "cart.total")).rejects.toThrow(
-      new ValidationError(
-        "Nothing to change: pass a brief, --details, or --example.",
-        "brief",
-      ),
-    );
-    await expect(
-      run({ example: [] }, "test-org/web", "cart.total"),
-    ).rejects.toThrow(/Nothing to change/);
+    const error = await runCommand(
+      name,
+      {},
+      "test-org/web",
+      "cart.total",
+    ).catch((e: unknown) => e);
+
+    // Stricli wraps the positional's ContextError as a parse error
+    expect((error as Error).message).toMatch(missing);
     expect(requests).toEqual([]);
     expect(findSpy).not.toHaveBeenCalled();
-  });
-
-  test("an empty --details is rejected by its parser; a value is trimmed", () => {
-    const { parse } = editCommand.parameters.flags!["details"] as {
-      parse: (value: string) => string;
-    };
-    expect(() => parse("   ")).toThrow(ValidationError);
-    expect(() => parse("")).toThrow(/--details can't be empty/);
-    expect(parse("  Includes tax. ")).toBe("Includes tax.");
   });
 
   test("an array attribute", async () => {
@@ -269,13 +288,12 @@ describe("datasets", () => {
     await run({}, "test-org/web", "cart.total", "Cart total");
 
     expect(findSpy).toHaveBeenCalledWith(
-      "test-org",
+      { org: "test-org", project: "web" },
       expect.objectContaining({
         name: "cart.total",
         type: "string",
         key: undefined,
       }),
-      "web",
     );
     expect(await sentPut().body).toMatchObject({
       datasets: ["spans", "logs"],
@@ -344,7 +362,10 @@ describe("target", () => {
     expect(sentPut().url.searchParams.get("project")).toBe("-1");
     expect(output).toMatchObject({ org: "test-org", project: null });
     expect(projectSpy).not.toHaveBeenCalled();
-    expect(findSpy).toHaveBeenCalledWith("test-org", expect.anything(), "-1");
+    expect(findSpy).toHaveBeenCalledWith(
+      { org: "test-org", project: undefined },
+      expect.anything(),
+    );
   });
 });
 
@@ -399,39 +420,42 @@ describe("Sentry's errors", () => {
     expect((error as Error).message).toContain("attribute list");
   });
 
-  test("a missing brief in a new dataset asks for one", async () => {
-    respond(400, {
-      brief: ["A brief is required to create context for logs."],
-    });
+  test.each([
+    { name: "details", words: ["More"] },
+    { name: "examples", words: ["10"] },
+  ] as const)(
+    "$name where there is no context points to attribute context brief",
+    async ({ name, words }) => {
+      findSpy.mockResolvedValue(["spans", "logs"]);
+      // Sentry raises this field error after the PUT finds no context to update
+      respond(400, {
+        brief: ["A brief is required to create context for logs."],
+      });
 
-    const error = await run(
-      { dataset: ["logs"], details: "More" },
-      "test-org/web",
-      "cart.total",
-    ).catch((e: unknown) => e);
+      const error = await runCommand(
+        name,
+        {},
+        "test-org/web",
+        "cart.total",
+        ...words,
+      ).catch((e: unknown) => e);
+      const typed = await runCommand(
+        name,
+        { type: "number" },
+        "test-org/",
+        "cart.total",
+        ...words,
+      ).catch((e: unknown) => e);
 
-    expect(error).toBeInstanceOf(ValidationError);
-    expect((error as Error).message).toBe(
-      "'cart.total' has no context in logs yet: pass a brief to create it.",
-    );
-  });
-
-  test("a missing brief in one of several datasets also suggests --dataset", async () => {
-    findSpy.mockResolvedValue(["spans", "tracemetrics"]);
-    respond(400, {
-      brief: ["A brief is required to create context for tracemetrics."],
-    });
-
-    const error = await run(
-      { example: ["10"] },
-      "test-org/web",
-      "cart.total",
-    ).catch((e: unknown) => e);
-
-    expect((error as Error).message).toBe(
-      "'cart.total' has no context in metrics yet: pass a brief to create it. Or pass --dataset to edit only the datasets that already have context.",
-    );
-  });
+      expect(error).toBeInstanceOf(ValidationError);
+      expect((error as Error).message).toMatch(
+        /^cart\.total has no context in logs in test-org\/web yet, so nothing was saved\. Give it a brief first: .*attribute context brief test-org\/web '?cart\.total'? <brief>\. Or use --dataset to save only where it has context\.$/,
+      );
+      expect((typed as Error).message).toMatch(
+        /attribute context brief test-org\/ '?cart\.total'? <brief> --type number\./,
+      );
+    },
+  );
 
   test("other errors are passed through", async () => {
     respond(403, { detail: "You do not have permission." });
@@ -460,7 +484,7 @@ describe("output", () => {
       "Cart total in USD",
     );
 
-    const parsed = safeParse(AttributeContextEditOutputSchema, output);
+    const parsed = safeParse(AttributeContextSaveOutputSchema, output);
     expect(parsed.issues).toBeUndefined();
     expect(output).toEqual({
       org: "test-org",
@@ -491,7 +515,7 @@ describe("output", () => {
     );
 
     const all = stdout + stderr;
-    expect(stdout).toContain("Edited context for");
+    expect(stdout).toContain("Saved context for");
     expect(stdout).toContain("Cart total in USD");
     expect(stdout).toContain("10, 25");
     expect(all).toMatch(/attribute view test-org\/web '?cart\.total'?/);

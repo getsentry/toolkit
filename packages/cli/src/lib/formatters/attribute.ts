@@ -7,7 +7,8 @@
 import { inlineCode, tableCell, text } from "@sentry/toolkit-core/markdown";
 import type {
   AttributeContextDeleteOutput,
-  AttributeContextEditOutput,
+  AttributeContextSaveOutput,
+  AttributeContextTargetOutput,
   AttributeListItem,
   AttributeViewOutput,
 } from "../../output-schemas/attribute.js";
@@ -17,7 +18,7 @@ import type {
 } from "../api/traces.js";
 import type { AttributeView } from "../attribute-details.js";
 import { buildAttributeKey } from "../attribute-search.js";
-import { datasetDisplayName } from "../datasets.js";
+import { datasetDisplayName, datasetsLabel } from "../datasets.js";
 import type { ListResult } from "../org-list.js";
 import { mdKvTable, mdRow, mdTableHeader, renderMarkdown } from "./markdown.js";
 import { type Column, formatTable } from "./table.js";
@@ -244,20 +245,19 @@ export function formatAttributeDetails(output: AttributeViewOutput): string {
   return renderMarkdown(lines.join("\n"));
 }
 
-/** Which attribute and where its context lives, as context output names them. */
-type ContextTargetOutput = {
+/** `my-org/web`, or `my-org (all projects)` for organization-wide context. */
+export function contextScopeLabel(target: {
   readonly org: string;
-  readonly project: string | null;
-  readonly attribute: string;
-  readonly type: string;
-};
+  readonly project: string | null | undefined;
+}): string {
+  return target.project
+    ? `${target.org}/${target.project}`
+    : `${target.org} (all projects)`;
+}
 
-/** `` `cart.total` (number) in **my-org/web** ``, or `in **my-org** (all projects)`. */
-function describeContextTarget(output: ContextTargetOutput): string {
-  const scope = output.project
-    ? `**${text(output.org)}/${text(output.project)}**`
-    : `**${text(output.org)}** (all projects)`;
-  return `${inlineCode(output.attribute)} (${output.type}) in ${scope}`;
+/** `` `cart.total` (number) in **my-org/web** ``, or `in **my-org (all projects)**`. */
+function describeContextTarget(output: AttributeContextTargetOutput): string {
+  return `${inlineCode(output.attribute)} (${output.type}) in **${text(contextScopeLabel(output))}**`;
 }
 
 /** One dataset's context as a table titled with the dataset. */
@@ -280,13 +280,13 @@ function contextTable(
   );
 }
 
-/** Render `attribute context edit` output: the context in each dataset after the edit. */
-export function formatAttributeContextEdited(
-  output: AttributeContextEditOutput,
+/** Render `attribute context brief`, `details`, and `examples` output: the context in each dataset after saving. */
+export function formatAttributeContextSaved(
+  output: AttributeContextSaveOutput,
 ): string {
   return renderMarkdown(
     [
-      `Edited context for ${describeContextTarget(output)}.`,
+      `Saved context for ${describeContextTarget(output)}.`,
       ...output.contexts.map(contextTable),
     ].join("\n\n"),
   );
@@ -303,7 +303,7 @@ export function formatAttributeContextDeleted(
   if (!(output.dryRun || output.deleted)) {
     return "Cancelled.";
   }
-  const datasets = text(output.datasets.map(datasetDisplayName).join(", "));
+  const datasets = text(datasetsLabel(output.datasets));
   if (output.deleted) {
     return renderMarkdown(
       `Deleted the context for ${target} from ${datasets}.`,

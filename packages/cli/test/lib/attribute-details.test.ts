@@ -238,4 +238,16 @@ describe("fetchAttributeView", () => {
       fetchAttributeView("test-org", OPTIONS),
     ).resolves.toBeUndefined();
   });
+
+  test("a 404 error gives undefined; other errors are thrown", async () => {
+    mockRoutes({ status: 404, body: { detail: "Attribute not found." } });
+    await expect(
+      fetchAttributeView("test-org", OPTIONS),
+    ).resolves.toBeUndefined();
+
+    mockRoutes({ status: 403, body: { detail: "Forbidden" } });
+    await expect(fetchAttributeView("test-org", OPTIONS)).rejects.toThrow(
+      /403/,
+    );
+  });
 });

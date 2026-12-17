@@ -248,13 +248,8 @@ export {
   listTeamsPaginated,
 } from "./api/teams.js";
 export type {
-  AttributeContextDataset,
-  AttributeContextDatasets,
-  AttributeContextType,
   FetchMultiSpanDetailsOptions,
   ListTraceItemAttributesOptions,
-  SavedAttributeContext,
-  SaveAttributeContextOptions,
   TraceItemAttribute,
   TraceItemAttributeContext,
   TraceItemAttributeDataset,
