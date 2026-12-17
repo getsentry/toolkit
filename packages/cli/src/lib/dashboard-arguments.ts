@@ -21,6 +21,7 @@ import { sentry } from "./app-identity.js";
 import { ValidationError } from "./errors.js";
 import { ID_KINDS, parseIdArguments } from "./id-arguments.js";
 import { type ParsedSentryUrl, parseSentryUrl } from "./sentry-url-parser.js";
+import { shellQuote } from "./utils.js";
 
 /** Dashboard arguments, parsed. */
 export type DashboardArgs = {
@@ -169,12 +170,16 @@ export function parseDashboardListArgs(
   }
   // A project slug never contains whitespace, so `<org>/<words with spaces>`
   // names the org and a title filter (dashboards are org-scoped).
-  const right = first.slice(slash + 1);
-  if (/\s/.test(right) && right.trim() !== "") {
+  const org = first.slice(0, slash + 1);
+  const filter = first.slice(slash + 1);
+  if (/\s/.test(filter) && filter.trim() !== "") {
     return {
-      targetArg: first.slice(0, slash + 1),
-      titleFilter: right,
-      warnings: [],
+      targetArg: org,
+      titleFilter: filter,
+      warnings: [
+        `Read '${first}' as org '${org}' and title filter '${filter}'. ` +
+          `Next time, use: ${sentry`dashboard list ${org} ${shellQuote(filter)}`}`,
+      ],
     };
   }
   return { targetArg: first, warnings: [] };

@@ -222,6 +222,10 @@ describe("parseDashboardListArgs", () => {
     const result = parseDashboardListArgs(["my-org/Client App Speed"]);
     expect(result.targetArg).toBe("my-org/");
     expect(result.titleFilter).toBe("Client App Speed");
+    expect(result.warnings).toHaveLength(1);
+    expect(result.warnings[0]).toContain(
+      "dashboard list my-org/ 'Client App Speed'",
+    );
   });
 
   test("single arg org/ is target only (one slash, trailing)", () => {
