@@ -1515,9 +1515,7 @@ describe("sentry debug-files upload", () => {
     const map = difs.find((d) => d.name === "app.wasm.map");
     expect(map?.debugId).toBe(WASM_DEBUG_ID);
     // The uploaded copy also carries the module's id, which the server trusts.
-    expect(
-      JSON.parse((await readDifContentOf(map)).toString("utf8")),
-    ).toEqual({
+    expect(JSON.parse((await readDifContentOf(map)).toString("utf8"))).toEqual({
       ...JSON.parse(WASM_SOURCE_MAP),
       debugId: WASM_DEBUG_ID,
     });
