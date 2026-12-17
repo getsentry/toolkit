@@ -197,13 +197,18 @@ export function labelManifest(
       if (!deps.has("github.com/getsentry/sentry-go")) {
         return;
       }
-      return goIntegration
+      // `sentry-go/http` wraps net/http, which has no platform of its own.
+      return goIntegration && DETECTABLE.has(`go-${goIntegration}`)
         ? {
             platforms: [`go-${goIntegration}`],
             sdks: [`sentry-go/${goIntegration}`],
             pending: false,
           }
-        : { platforms: ["go"], sdks: ["sentry-go"], pending: true };
+        : {
+            platforms: ["go"],
+            sdks: [goIntegration ? `sentry-go/${goIntegration}` : "sentry-go"],
+            pending: true,
+          };
     case "java":
       return simpleLabel(
         deps,
