@@ -27,6 +27,19 @@ Create one or more projects
 - `--default-rules - Create the default alert rule for the project (on by default)`
 - `-n, --dry-run - Show what would happen without making changes`
 
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `project` | object | The created project |
+| `orgSlug` | string | Organization slug |
+| `teamSlug` | string | Team that owns the project |
+| `dsn` | string \| null | Primary DSN |
+| `url` | string | Project settings URL |
+| `dryRun` | boolean | True when --dry-run made no change |
+| `repository` | object \| null | Repository linked to the project |
+| `setup` | object \| null | Setup guide and signals of the project's platform |
+
 **Examples:**
 
 ```bash

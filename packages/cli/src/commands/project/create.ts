@@ -28,12 +28,12 @@ import {
   type ProjectSetup,
 } from "@sentry/toolkit-core/project-setup";
 import type { SentryContext } from "../../context.js";
+import { ProjectCreateOutputSchema } from "../../generated/output-schemas/project.js";
 import {
   type CreatedProjectDetails,
   createProjectWithAutoTeam,
   createProjectWithDsn,
   findSentryRepository,
-  getOrganizationFeatures,
   listTeams,
   MEMBER_PROJECT_CREATION_DISABLED_DETAIL,
 } from "../../lib/api-client.js";
@@ -704,21 +704,6 @@ async function linkRepository(
 }
 
 /**
- * Get the org's feature flags, which decide the setup signals to list.
- * Best-effort: without them every signal the platform supports is listed.
- */
-async function loadOrganizationFeatures(
-  orgSlug: string,
-): Promise<string[] | null> {
-  try {
-    return await getOrganizationFeatures(orgSlug);
-  } catch (error) {
-    log.debug(`Could not read the features of ${orgSlug}`, error);
-    return null;
-  }
-}
-
-/**
  * Preserve the existing object shape for a single create while giving every
  * batch—complete or partial—a stable array shape.
  */
@@ -748,16 +733,11 @@ async function createOneProject(opts: {
   teamAutoCreateSlug?: string | undefined;
   /** Repository to link, already found in the org. */
   repository?: SentryRepository | undefined;
-  /** The org's feature flags, or null when unknown. */
-  organizationFeatures: readonly string[] | null;
 }): Promise<ProjectCreatedResult> {
   const { orgSlug, name, platform, flags, detectedFrom, repository } = opts;
   const slug = requestedSlug(name);
   const expectedSlug = slug ?? slugify(name);
-  const setup: ProjectSetup = buildProjectSetup(
-    platform,
-    opts.organizationFeatures,
-  );
+  const setup: ProjectSetup = buildProjectSetup(platform, null);
   const autoCreateSlug = opts.teamAutoCreateSlug ?? expectedSlug;
 
   if (flags["dry-run"]) {
@@ -904,6 +884,7 @@ export const createCommand = buildCommand({
   },
   output: {
     human: formatProjectCreateOutput,
+    schema: ProjectCreateOutputSchema,
     jsonExclude: [
       "slugDiverged",
       "expectedSlug",
@@ -954,12 +935,9 @@ export const createCommand = buildCommand({
     const resolved = await args.resolved;
     const orgSlug = resolved.org;
 
-    const [repository, organizationFeatures] = await Promise.all([
-      flags.repo
-        ? resolveRepository(orgSlug, flags.repo)
-        : inferRepository(orgSlug, this.cwd),
-      loadOrganizationFeatures(orgSlug),
-    ]);
+    const repository = flags.repo
+      ? await resolveRepository(orgSlug, flags.repo)
+      : await inferRepository(orgSlug, this.cwd);
 
     // If the org has no teams, the first project auto-creates one and the rest
     // reuse it. Pin that team slug up front so a real run and a --dry-run
@@ -981,7 +959,6 @@ export const createCommand = buildCommand({
         detectedFrom: resolved.detectedFrom,
         teamAutoCreateSlug,
         repository,
-        organizationFeatures,
       });
 
     // The first project goes alone: in an org with no teams it creates the

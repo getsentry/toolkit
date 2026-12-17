@@ -1432,7 +1432,6 @@ describe("project create", () => {
     const findRepoSpy = vi.mocked(reposApi.findSentryRepository);
     const inferRepositoryNameSpy = vi.spyOn(gitLib, "inferRepositoryName");
     const uploadSpy = vi.mocked(codeMappingsApi.uploadCodeMappings);
-    const featuresSpy = vi.mocked(orgsApi.getOrganizationFeatures);
     const repo = {
       id: "7",
       name: "acme-corp/my-app",
@@ -1448,7 +1447,6 @@ describe("project create", () => {
         dsn: "https://abc@o123.ingest.us.sentry.io/999",
         url: "https://sentry.io/organizations/acme-corp/projects/my-app/",
       });
-      featuresSpy.mockResolvedValue([]);
       findRepoSpy.mockResolvedValue({
         match: repo,
         foundAnyRepos: true,
@@ -1472,7 +1470,6 @@ describe("project create", () => {
       inferRepositoryNameSpy.mockReset();
       findRepoSpy.mockReset();
       uploadSpy.mockReset();
-      featuresSpy.mockReset();
     });
 
     function jsonOutput(write: ReturnType<typeof vi.fn>): ProjectCreatedResult {
@@ -1626,32 +1623,17 @@ describe("project create", () => {
       });
     });
 
-    test("lists the platform's setup guide and the signals the org has", async () => {
+    test("lists the platform's setup guide and every signal it supports", async () => {
       const { context, stdoutWrite } = createMockContext();
       const func = await loadCommand(createCommand);
       await func.call(context, { json: true }, "my-app:python");
 
-      expect(featuresSpy).toHaveBeenCalledWith("acme-corp");
       const { setup, repository } = jsonOutput(stdoutWrite);
       expect(repository).toBeNull();
       expect(setup?.platform).toBe("Python");
       expect(setup?.docsUrl).toMatch(/^https:\/\/docs\.sentry\.io\//);
       const names = setup?.signals.map((signal) => signal.name) ?? [];
-      expect(names).toContain("Errors");
-      // `ourlogs-enabled` is off, so logs are left out.
-      expect(names).not.toContain("Logs");
-    });
-
-    test("lists every supported signal when the org features can't be read", async () => {
-      featuresSpy.mockRejectedValue(new ApiError("Forbidden", 403));
-      const { context, stdoutWrite } = createMockContext();
-      const func = await loadCommand(createCommand);
-      await func.call(context, { json: true }, "my-app:python");
-
-      const names =
-        jsonOutput(stdoutWrite).setup?.signals.map((signal) => signal.name) ??
-        [];
-      expect(names).toContain("Logs");
+      expect(names).toEqual(expect.arrayContaining(["Errors", "Logs"]));
     });
 
     test("shows the repository and setup in human output", async () => {
