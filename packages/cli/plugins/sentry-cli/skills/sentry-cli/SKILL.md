@@ -613,9 +613,15 @@ Search and query current Sentry documentation
 
 ### Dsn
 
-Find Sentry DSNs
+Manage Sentry DSNs
 
 - `sentry dsn list [<org/project>]` — List DSNs
+- `sentry dsn create <org/project/name...>` — Create a DSN
+- `sentry dsn rename <org/project/key new-name...>` — Rename a DSN
+- `sentry dsn enable <org/project/key...>` — Enable a DSN
+- `sentry dsn disable <org/project/key...>` — Disable a DSN
+- `sentry dsn rate-limit <org/project/key limit...>` — Set or remove a DSN's rate limit
+- `sentry dsn loader <org/project/key...>` — Change a DSN's Loader Script settings
 
 → Full flags and examples: `references/dsn.md`
 
