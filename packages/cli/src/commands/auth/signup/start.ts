@@ -23,6 +23,7 @@ import { formatLocalDateTime } from "../../../lib/formatters/time-utils.js";
 import { getGitConfig } from "../../../lib/git.js";
 import { interactivePromptsAllowed } from "../../../lib/interactive-prompts.js";
 import { logger } from "../../../lib/logger.js";
+import { startProgressLine } from "../../../lib/polling.js";
 import { prompt } from "../../../lib/prompt.js";
 import type { SignupDetails } from "../../../lib/signup/api.js";
 import {
@@ -56,6 +57,48 @@ const REGIONS: readonly { value: Region; label: string; hint: string }[] = [
   { value: "us", label: "United States", hint: "us" },
   { value: "de", label: "European Union", hint: "de, in Germany" },
 ];
+
+/** What the spinner says while the CLI solves the proof of work. */
+const SOLVING_MESSAGES = [
+  "Proving you're not a robot...",
+  "Doing a little math instead of a captcha...",
+  "Warming up your CPU, you're welcome...",
+  "Finding the magic number...",
+  "Crunching numbers so nobody has to click on traffic lights...",
+] as const;
+
+const SOLVING_MESSAGE_INTERVAL_MS = 2500;
+
+/**
+ * Spinner text after `attempts` key derivations. There's no percentage: the
+ * client can't know how many attempts the challenge needs until it finds it.
+ */
+export function solvingMessage(attempts: number, elapsedMs: number): string {
+  const index =
+    Math.floor(elapsedMs / SOLVING_MESSAGE_INTERVAL_MS) %
+    SOLVING_MESSAGES.length;
+  return `${SOLVING_MESSAGES[index]} (attempt ${attempts})`;
+}
+
+/** Start the signup, with a spinner while the proof of work runs. */
+async function startSignupWithProgress(
+  host: string,
+  details: SignupDetails,
+): Promise<string> {
+  const progress = startProgressLine(SOLVING_MESSAGES[0]);
+  if (!progress) {
+    log.info("Solving the signup challenge (a few seconds)...");
+    return await startSignup(host, details);
+  }
+  const started = Date.now();
+  try {
+    return await startSignup(host, details, (attempts) =>
+      progress.setMessage(solvingMessage(attempts, Date.now() - started)),
+    );
+  } finally {
+    progress.stop();
+  }
+}
 
 const TERMS_URL = "https://sentry.io/terms/";
 const PRIVACY_URL = "https://sentry.io/privacy/";
@@ -327,8 +370,7 @@ export const startCommand = buildCommand({
     // A new signup abandons any earlier two-step one, whose code could
     // otherwise replace this login later through `auth signup verify`.
     clearPendingSignup();
-    log.info("Solving the signup challenge (a few seconds)...");
-    const verificationId = await startSignup(host, details);
+    const verificationId = await startSignupWithProgress(host, details);
     // Logs go to Sentry, so this line leaves out the email address.
     log.info("We emailed you a code.");
     yield new CommandOutput<SignupOutput>({
