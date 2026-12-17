@@ -1162,6 +1162,77 @@ describe("Local control plane", () => {
     expect(viewed.status).toBe(200);
   });
 
+  test("lists a session's traces and opens one by a prefix of its ID", async () => {
+    const controlPlane = createLocalControlPlane({
+      controlToken: CONTROL_TOKEN,
+    });
+    const created = await controlPlane.app.request("/_local/v1/sessions", {
+      method: "POST",
+      headers: { ...controlHeaders(), "Content-Type": "application/json" },
+      body: JSON.stringify({ label: "web", cwd: "/work/web" }),
+    });
+    const session = (await created.json()) as { id: string; ingestUrl: string };
+    const traceId = "0123456789abcdef0123456789abcdef";
+    const transaction = {
+      type: "transaction",
+      transaction: "GET /orders",
+      start_timestamp: 1_700_000_000,
+      timestamp: 1_700_000_001,
+      contexts: {
+        trace: { trace_id: traceId, span_id: "root", op: "http.server" },
+      },
+      spans: [
+        {
+          span_id: "child",
+          parent_span_id: "root",
+          op: "db",
+          description: "SELECT 1",
+          start_timestamp: 1_700_000_000.1,
+          timestamp: 1_700_000_000.9,
+          status: "internal_error",
+        },
+      ],
+    };
+    await controlPlane.app.request(session.ingestUrl, {
+      method: "POST",
+      body: `{"event_id":"t1"}\n{"type":"transaction"}\n${JSON.stringify(transaction)}`,
+    });
+    const tracesPath = `/_local/v1/sessions/${session.id}/traces`;
+
+    const listed = await controlPlane.app.request(tracesPath, {
+      headers: controlHeaders(),
+    });
+    await expect(listed.json()).resolves.toEqual({
+      traces: [
+        expect.objectContaining({
+          traceId,
+          root: "GET /orders",
+          spanCount: 2,
+          failedSpanCount: 1,
+        }),
+      ],
+    });
+
+    const viewed = await controlPlane.app.request(
+      `${tracesPath}/${traceId.slice(0, 8)}`,
+      { headers: controlHeaders() },
+    );
+    await expect(viewed.json()).resolves.toMatchObject({
+      traceId,
+      spans: [
+        {
+          span_id: "root",
+          children: [{ span_id: "child", status: "internal_error" }],
+        },
+      ],
+    });
+
+    const missing = await controlPlane.app.request(`${tracesPath}/ffffffff`, {
+      headers: controlHeaders(),
+    });
+    expect(missing.status).toBe(404);
+  });
+
   test("gives each replay segment its own event ID", async () => {
     const plane = createLocalControlPlane({ controlToken: CONTROL_TOKEN });
     const session = plane.sessionStore.create({ label: "web", cwd: "/web" });

@@ -25,6 +25,8 @@ sentry local run --session web -- npm run dev
 sentry local session list --json
 sentry local event list web --json
 sentry local event view web <event-id> --json
+sentry local trace list web
+sentry local trace view web <trace-id>
 sentry local envelope list web --json
 sentry local session reset web
 sentry local session close web
@@ -123,7 +125,26 @@ or the spans in a span batch that the tail counts (`[N spans]` and
 `[+N spans]`, so not the segment spans), and `receivedAt` is
 when the receiver accepted the envelope. `event view` returns the same fields with the envelope.
 
-A session, event, or envelope that does not exist, or that retention has
+`trace list` and `trace view` read `/sessions/<id>/traces` and
+`/sessions/<id>/traces/<trace-id>`. The daemon joins every retained
+transaction, span (v1 and v2), error event, and log by trace ID, whatever
+process sent it, so a request that crosses processes is one tree. A span hangs
+under the span its `parent_span_id` names, or is a root when that span is not in
+the session. An error goes under the span in its `contexts.trace.span_id`, and a
+log under its `span_id` or `sentry.trace.parent_span_id`; the rest stay on the
+trace. A span is failed when its status is anything but `ok`, `unset`,
+`cancelled`, or `unknown`, like Sentry's failure rate. Each list entry has
+`traceId`, `root`, `rootOp`, `startTimestamp`, `durationMs` (earliest start to
+latest end), `spanCount`, `failedSpanCount`, `errorCount`, and `logCount`;
+`trace view` adds `spans` (the tree, in the hosted trace API's span shape, plus
+`status`, `errors`, and `logs`) and the trace-level `errors` and `logs`. Trace
+IDs resolve like event IDs: the whole ID or a prefix of 8 or more characters,
+in any case. A prefix that matches several traces gets HTTP 409 with code
+`ambiguous_trace` and every match in `traceIds`. A daemon from an older CLI
+answers 404 to these routes; the CLI then asks you to run `local daemon
+restart`.
+
+A session, event, trace, or envelope that does not exist, or that retention has
 evicted, fails with a not-found error (exit code 23) that names what is missing
 and the list command to run, including with `--json`.
 

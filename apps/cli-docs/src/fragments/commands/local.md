@@ -185,7 +185,7 @@ By default, incoming envelopes are pretty-printed to the terminal:
 14:32:04 [WARNING] [BROWSER] Cart is empty [page.tsx:24:19] [onClick]
 ```
 
-Errors show their level, the exception type, message, and the newest stack frame from your app. Messages, such as `captureMessage` calls and Python `logging` records, show their level and text, plus the logger name when there is one. Transactions show the operation, duration, and span count. Logs show the severity level, message, and custom attributes. Attributes the SDK adds itself are hidden: `sentry.`, `http.`, `url.`, `db.`, `server.`, `code.`, `thread.`, `logger.`, and similar prefixes, the scope user (`user.id`, `user.email`, `user.name`, `user.username`, `user.ip_address`), Python's `asctime`, `request` and `server_time`, Rust's `os.name`, `os.version` and `parent_span_id`, and Ruby's `parameters`. Your own attributes, such as `user.plan`, still show. Add `--attributes` (`-a`) to list the hidden ones under each log line.
+Errors show their level, the exception type, message, and the newest stack frame from your app. Messages, such as `captureMessage` calls and Python `logging` records, show their level and text, plus the logger name when there is one. Transactions show the operation, duration, and span count, plus how many of those spans failed, such as `[3 spans, 1 failed]`. Logs show the severity level, message, and custom attributes. Attributes the SDK adds itself are hidden: `sentry.`, `http.`, `url.`, `db.`, `server.`, `code.`, `thread.`, `logger.`, and similar prefixes, the scope user (`user.id`, `user.email`, `user.name`, `user.username`, `user.ip_address`), Python's `asctime`, `request` and `server_time`, Rust's `os.name`, `os.version` and `parent_span_id`, and Ruby's `parameters`. Your own attributes, such as `user.plan`, still show. Add `--attributes` (`-a`) to list the hidden ones under each log line.
 
 Events and logs use the same labels: a warning is `[WARNING]` whether the SDK sent `warning` or `warn`, and an event's logger shows as `[logger:name]`. A log's logger name is an SDK attribute, so it shows only with `-a`.
 
@@ -252,7 +252,7 @@ the evidence stream without parsing terminal status text. Records include
 segment of a replay has the replay ID as its `event_id`. `timestamp` is always
 epoch seconds, even when the SDK sends ISO 8601 strings. Strings never contain
 ANSI color codes, so colored log output from tools like werkzeug or uvicorn
-comes through as plain text. Log records list only custom attributes, like the tail; add `-a` to also
+comes through as plain text. Transaction records add `failed_span_count` when any of their spans failed. Log records list only custom attributes, like the tail; add `-a` to also
 get the attributes the SDK adds (except `sentry.*`). `level` is the value the
 SDK sent, so logs use `warn` and events use `warning`. In `local run --format
 json`, the wrapped app's standard output is also forwarded to standard error,
@@ -373,8 +373,35 @@ How an SDK reaches a session depends on its Spotlight support:
 The daemon removes the `dsn` from each envelope header it captures into a
 session, because that DSN only points back at the session.
 
-`sentry local session list`, `sentry local event list`, and
-`sentry local envelope list` print tables; add `--json` for the full records.
+### Traces
+
+The tail shows one line per transaction or segment, so it can't show which span
+in a request was slow or failed. `sentry local trace list <session>` lists the
+session's traces with their root, duration, span count, failed spans, and
+errors. `sentry local trace view <session> <trace-id>` draws one trace as a span
+tree across every process that sent to the session, with durations, failed spans
+marked, and the trace's errors and logs under the span they happened in:
+
+```
+─── Span Tree ───
+
+└─ http.server — POST /v1/threads  (6.20s)  8002758da5ed40ea
+   └─ http.client — POST daemon/start  (6.06s)  36b5c2b3887541ca
+      └─ function — daemon: start  (6.06s)  e8e19b566e8b4fbe
+         ├─ subprocess — git fetch  (6.02s)  ✗ internal_error  2745346cfaf64554
+         │  └─ ! error — GitError: git fetch exited with 128  2269c34a19bb4855939ee38d8124d1d1
+         ├─ log warn — fetch failed, continuing with stale refs
+         ├─ subprocess — git worktree  (13ms)  5355ee5cde9945ff
+         └─ gen_ai.invoke_agent — invoke_agent  (583ms)  31e1c0b858434bc2
+```
+
+A trace ID can be the 8-character `[trace:…]` tag from the tail. A span is
+failed when its status is anything but `ok`, `unset`, `cancelled`, or `unknown`.
+Add `--json` for the tree as data.
+
+`sentry local session list`, `sentry local event list`,
+`sentry local trace list`, and `sentry local envelope list` print tables; add
+`--json` for the full records.
 The event table shows each event ID cut to the shortest unique prefix of at
 least 8 characters, and `sentry local event view` accepts that prefix. Prefixes
 are unique in any case; IDs that differ only in case show in full. A prefix
