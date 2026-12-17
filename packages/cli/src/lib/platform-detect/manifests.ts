@@ -16,11 +16,43 @@ export type ManifestDependencies = {
   readonly dependencies: ReadonlySet<string>;
   /** Development-only dependencies (dev, test, and optional groups) */
   readonly devDependencies: ReadonlySet<string>;
-  /** Published package: `exports` or `publishConfig` in `package.json`, `type: library` in `composer.json` */
-  readonly library?: boolean;
-  /** Root of a workspace of packages (`workspaces` in `package.json`) */
-  readonly workspaceRoot?: boolean;
+  /** Package name other local packages depend on it by */
+  readonly name?: string | undefined;
+  /**
+   * What the manifest says about the package being an app or a library,
+   * such as `private`, `startScript`, or `exports`; see {@link PACKAGE_TRAITS}
+   */
+  readonly traits?: ReadonlySet<PackageTrait>;
+  /** Workspace member patterns, relative to the manifest's directory */
+  readonly workspaces?: readonly string[];
+  /** Other local packages it depends on, as paths relative to the manifest's directory */
+  readonly localDependencies?: readonly string[];
 };
+
+/**
+ * App-or-library traits a manifest can declare. Each becomes a scorer
+ * feature (`pkg:<trait>`), so calibration decides what each is worth.
+ */
+export const PACKAGE_TRAITS = [
+  /** A public package API: `exports`/`module`/`types`, a composer or Gradle library */
+  "exports",
+  /** `main` in `package.json` */
+  "main",
+  /** `publishConfig`, a NuGet package ID */
+  "published",
+  /** `private: true`, pubspec `publish_to: none` */
+  "private",
+  /** An executable: `bin`, `[project.scripts]`, `OutputType Exe`, Gradle `application` */
+  "bin",
+  /** A `start`, `serve`, or `preview` script */
+  "startScript",
+  /** A `dev` or `develop` script */
+  "devScript",
+  /** Declares workspace members */
+  "workspaceRoot",
+] as const;
+
+export type PackageTrait = (typeof PACKAGE_TRAITS)[number];
 
 type Parser = (content: string) => ManifestDependencies;
 
@@ -34,7 +66,9 @@ function objectKeys(value: unknown): string[] {
   return value && typeof value === "object" ? Object.keys(value) : [];
 }
 
-function parseJson(content: string): Record<string, unknown> | undefined {
+export function parseJson(
+  content: string,
+): Record<string, unknown> | undefined {
   try {
     const parsed: unknown = JSON.parse(content);
     return parsed && typeof parsed === "object"
@@ -47,16 +81,57 @@ function parseJson(content: string): Record<string, unknown> | undefined {
   }
 }
 
+export function stringArray(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((v): v is string => typeof v === "string")
+    : [];
+}
+
 function parsePackageJson(content: string): ManifestDependencies {
   const pkg = parseJson(content) ?? {};
+  const scripts = new Set(objectKeys(pkg["scripts"]));
+  const workspacesField = pkg["workspaces"];
+  const workspaces = Array.isArray(workspacesField)
+    ? stringArray(workspacesField)
+    : stringArray(
+        (workspacesField as Record<string, unknown> | undefined)?.["packages"],
+      );
+  const traits = new Set<PackageTrait>();
+  if (
+    ["exports", "module", "types", "typings"].some((k) => pkg[k] !== undefined)
+  ) {
+    traits.add("exports");
+  }
+  if (typeof pkg["main"] === "string") {
+    traits.add("main");
+  }
+  if (pkg["publishConfig"] !== undefined) {
+    traits.add("published");
+  }
+  if (pkg["private"] === true) {
+    traits.add("private");
+  }
+  if (pkg["bin"] !== undefined) {
+    traits.add("bin");
+  }
+  if (["start", "serve", "preview"].some((k) => scripts.has(k))) {
+    traits.add("startScript");
+  }
+  if (scripts.has("dev") || scripts.has("develop")) {
+    traits.add("devScript");
+  }
+  if (workspacesField !== undefined) {
+    traits.add("workspaceRoot");
+  }
   return {
     dependencies: new Set([
       ...objectKeys(pkg["dependencies"]),
       ...objectKeys(pkg["peerDependencies"]),
     ]),
     devDependencies: new Set(objectKeys(pkg["devDependencies"])),
-    library: pkg["exports"] !== undefined || pkg["publishConfig"] !== undefined,
-    workspaceRoot: pkg["workspaces"] !== undefined,
+    name: typeof pkg["name"] === "string" ? pkg["name"] : undefined,
+    traits,
+    workspaces,
   };
 }
 
@@ -65,7 +140,10 @@ function parseComposerJson(content: string): ManifestDependencies {
   return {
     dependencies: new Set(objectKeys(composer["require"])),
     devDependencies: new Set(objectKeys(composer["require-dev"])),
-    library: composer["type"] === "library",
+    name: typeof composer["name"] === "string" ? composer["name"] : undefined,
+    traits: new Set<PackageTrait>(
+      composer["type"] === "library" ? ["exports"] : [],
+    ),
   };
 }
 
@@ -97,6 +175,9 @@ function closesArray(line: string): boolean {
   return line.replace(QUOTED_STRING_RE, "").includes("]");
 }
 
+/** PEP 735 dependency group names that hold runtime dependencies. */
+const RUNTIME_GROUP_RE = /^(?:prod|production|runtime|main|server|app)$/;
+
 /**
  * Reads PEP 621 (`[project]`), PEP 735 (`[dependency-groups]`), and Poetry
  * dependency tables. Runtime: `project.dependencies` and
@@ -104,6 +185,10 @@ function closesArray(line: string): boolean {
  */
 function parsePyprojectToml(content: string): ManifestDependencies {
   const deps = emptyDeps();
+  let name: string | undefined;
+  const traits = new Set<PackageTrait>();
+  const workspaces: string[] = [];
+  let inMembers = false;
   let table = "";
   let inArray: Set<string> | undefined;
   for (const raw of content.split("\n")) {
@@ -112,6 +197,19 @@ function parsePyprojectToml(content: string): ManifestDependencies {
     if (header?.[1]) {
       table = header[1].trim();
       inArray = undefined;
+      inMembers = false;
+      if (table === "project.scripts" || table === "tool.poetry.scripts") {
+        traits.add("bin");
+      }
+      continue;
+    }
+    if (inMembers) {
+      for (const m of line.matchAll(QUOTED_STRING_RE)) {
+        if (m[1]) {
+          workspaces.push(m[1]);
+        }
+      }
+      inMembers = !closesArray(line);
       continue;
     }
     if (inArray) {
@@ -132,7 +230,24 @@ function parsePyprojectToml(content: string): ManifestDependencies {
     }
     const key = keyValue[1].replace(/"/g, "");
     const value = keyValue[2];
-    const isProjectDeps = table === "project" && key === "dependencies";
+    if (key === "name" && (table === "project" || table === "tool.poetry")) {
+      name = pythonName(value.replace(/["']/g, ""));
+      continue;
+    }
+    if (table === "tool.uv.workspace" && key === "members") {
+      for (const m of value.matchAll(QUOTED_STRING_RE)) {
+        if (m[1]) {
+          workspaces.push(m[1]);
+        }
+      }
+      inMembers = value.startsWith("[") && !closesArray(value.slice(1));
+      continue;
+    }
+    // A PEP 735 group named like `prod` holds runtime dependencies (Zulip
+    // keeps Django there); `dev`, `test`, `docs`, and the rest don't.
+    const isProjectDeps =
+      (table === "project" && key === "dependencies") ||
+      (table === "dependency-groups" && RUNTIME_GROUP_RE.test(key));
     const isDevArray =
       table === "dependency-groups" ||
       table === "project.optional-dependencies";
@@ -162,7 +277,10 @@ function parsePyprojectToml(content: string): ManifestDependencies {
       deps.devDependencies.add(poetryName);
     }
   }
-  return deps;
+  if (workspaces.length > 0) {
+    traits.add("workspaceRoot");
+  }
+  return { ...deps, name, traits, workspaces };
 }
 
 function parsePipfile(content: string): ManifestDependencies {
@@ -226,6 +344,7 @@ function parseGemfile(content: string): ManifestDependencies {
 
 function parseGoMod(content: string): ManifestDependencies {
   const deps = emptyDeps();
+  let name: string | undefined;
   let inBlock = false;
   for (const raw of content.split("\n")) {
     const line = raw.trim();
@@ -237,18 +356,27 @@ function parseGoMod(content: string): ManifestDependencies {
       inBlock = false;
       continue;
     }
+    const moduleName = /^module\s+(\S+)/.exec(line)?.[1];
+    if (moduleName) {
+      name = moduleName;
+      continue;
+    }
     const spec = inBlock ? line : /^require\s+(.+)$/.exec(line)?.[1];
     const module = spec?.split(/\s+/)[0];
     if (module && !module.startsWith("//")) {
       deps.dependencies.add(module);
     }
   }
-  return deps;
+  return { ...deps, name };
 }
 
 /** Top-level keys of the `dependencies` and `dev_dependencies` maps. */
 function parsePubspecYaml(content: string): ManifestDependencies {
   const deps = emptyDeps();
+  const name = /^name:\s*["']?([\w-]+)/m.exec(content)?.[1];
+  const traits = new Set<PackageTrait>(
+    /^publish_to:\s*["']?none\b/m.test(content) ? ["private"] : [],
+  );
   let target: Set<string> | undefined;
   let indent: number | undefined;
   for (const raw of content.split("\n")) {
@@ -273,7 +401,7 @@ function parsePubspecYaml(content: string): ManifestDependencies {
       target.add(key);
     }
   }
-  return deps;
+  return { ...deps, name, traits };
 }
 
 /** `groupId:artifactId` of each dependency, plugin, and the parent POM. */
@@ -294,7 +422,17 @@ function parsePomXml(content: string): ManifestDependencies {
       `${group ?? ""}:${artifact}`,
     );
   }
-  return deps;
+  const modules = /<modules>([\s\S]*?)<\/modules>/.exec(content)?.[1] ?? "";
+  const workspaces = [...modules.matchAll(/<module>\s*([^<\s]+)\s*<\/module>/g)]
+    .map((m) => m[1] ?? "")
+    .filter(Boolean);
+  return {
+    ...deps,
+    traits: new Set<PackageTrait>(
+      workspaces.length > 0 ? ["workspaceRoot"] : [],
+    ),
+    workspaces,
+  };
 }
 
 const GRADLE_COORDINATE_RE = /["']([\w.-]+):([\w.-]+)(?::[^"']*)?["']/g;
@@ -340,7 +478,24 @@ function parseGradle(raw: string): ManifestDependencies {
   )) {
     deps.dependencies.add(`${m[1]}:${m[2]}`);
   }
-  return deps;
+  // Other modules of the build: project(":core:data") or projects.core.data
+  for (const m of content.matchAll(
+    /\bproject\s*\(\s*(?:path\s*[:=]\s*)?["'](:[\w.:-]+)["']|\bprojects\.([\w.]+)/g,
+  )) {
+    const path = m[1] ?? `:${(m[2] ?? "").replace(/\./g, ":")}`;
+    deps.dependencies.add(`gradle-project:${path}`);
+  }
+  const traits = new Set<PackageTrait>();
+  if (
+    deps.dependencies.has("plugin:java-library") ||
+    deps.dependencies.has("plugin:com.android.library")
+  ) {
+    traits.add("exports");
+  }
+  if (deps.dependencies.has("plugin:application")) {
+    traits.add("bin");
+  }
+  return { ...deps, traits };
 }
 
 /** NuGet `PackageReference`s, and the project SDK as `sdk:<name>`. */
@@ -357,7 +512,20 @@ function parseCsproj(content: string): ManifestDependencies {
       deps.dependencies.add(m[1]);
     }
   }
-  return deps;
+  if (/<UseMaui>\s*true\s*</i.test(content)) {
+    deps.dependencies.add("property:UseMaui");
+  }
+  const traits = new Set<PackageTrait>();
+  if (/<OutputType>\s*(?:Win)?Exe\s*</i.test(content)) {
+    traits.add("bin");
+  }
+  if (/<(?:PackageId|IsPackable>\s*true)\b/i.test(content)) {
+    traits.add("published");
+  }
+  const localDependencies = [
+    ...content.matchAll(/<ProjectReference\s+[^>]*Include\s*=\s*"([^"]+)"/g),
+  ].map((m) => (m[1] ?? "").replace(/\\/g, "/"));
+  return { ...deps, traits, localDependencies };
 }
 
 /**
