@@ -113,6 +113,8 @@ type RunFunc = (
     host: string;
     verify: boolean;
     timeout: number;
+    json?: boolean;
+    fields?: string[];
     format?: "human" | "json";
     attributes?: boolean;
     filter?: ("error" | "transaction" | "log" | "ai")[];
@@ -1551,8 +1553,9 @@ setInterval(() => {}, 1000);
   });
 
   test("writes normalized NDJSON to stdout when following an existing server", async () => {
-    // A one-command agent workflow uses `local run --format json`, including
-    // when another process already owns the local receiver.
+    // A one-command agent workflow uses `local run --json`, including when
+    // another process already owns the local receiver. `--fields` trims each
+    // record.
     const buffer = createLocalRetentionBuffer(10).buffer;
     const { server, port } = await tryListen(buildApp(buffer), 0, "127.0.0.1");
     const savedFetch = globalThis.fetch;
@@ -1585,7 +1588,9 @@ setInterval(() => {}, 1000);
           host: "127.0.0.1",
           verify: false,
           timeout: 0,
-          format: "json",
+          json: true,
+          fields: ["type", "event_id", "message"],
+          format: "human",
           attributes: false,
           filter: ["error"],
         },
@@ -1605,15 +1610,11 @@ setInterval(() => {}, 1000);
       .filter(Boolean)
       .map((line) => JSON.parse(line) as Record<string, unknown>);
     expect(records).toEqual([
-      expect.objectContaining({
-        schema_version: 1,
-        event_id: "event-123",
-        message: "JSON tail failure",
-      }),
+      { type: "message", event_id: "event-123", message: "JSON tail failure" },
     ]);
   });
 
-  test("routes child output away from the NDJSON channel", async () => {
+  test("routes child output away from the NDJSON channel with -F json", async () => {
     const func = (await runCommand.loader()) as unknown as RunFunc;
     await func.call(
       makeContext(),

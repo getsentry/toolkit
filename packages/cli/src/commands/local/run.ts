@@ -55,7 +55,6 @@ import { bold } from "../../lib/formatters/colors.js";
 import {
   FILTER_VALUES,
   type FilterValue,
-  FORMAT_VALUES,
   createReplayTracker,
   envelopeHasTelemetry,
   formatEnvelopeLines,
@@ -64,7 +63,7 @@ import {
   printLocalViewerHint,
   sanitize,
 } from "../../lib/formatters/local.js";
-import { logger, printJsonLine, printLine } from "../../lib/logger.js";
+import { logger } from "../../lib/logger.js";
 import { spawnFailureError } from "../../lib/spawn-failure.js";
 import { spawnUserCommand, windowsEnvKey } from "../../lib/windows-spawn.js";
 import {
@@ -86,9 +85,12 @@ import {
   isLoopbackHost,
   isServerRunning,
   configureExistingRetention,
+  type JsonOutput,
+  LOCAL_FORMAT_FLAG,
+  LOCAL_TAIL_OUTPUT,
   parseFilter,
-  parseFormat,
   parsePort,
+  printLocalEventLine,
   tryListen,
 } from "./server.js";
 import {
@@ -129,6 +131,9 @@ type RunFlags = {
   readonly verify: boolean;
   readonly timeout: number;
   readonly filter?: readonly FilterValue[];
+  readonly json: boolean;
+  readonly fields?: string[];
+  /** Hidden: `-F json` is `--json`. */
   readonly format: FormatValue;
   readonly attributes: boolean;
   readonly open: boolean;
@@ -289,7 +294,7 @@ type EventTailOptions = {
   freePortIfHeld?: boolean;
   host: string;
   activeFilters: ReadonlySet<FilterValue>;
-  useJson: boolean;
+  output: JsonOutput;
   showAttributes: boolean;
   maxEnvelopes?: number | undefined;
   /** `--allowed-origin` values, for a receiver this run starts. */
@@ -330,14 +335,14 @@ function attachToExistingServer({
   showAttributes,
   streamUrl,
   url,
-  useJson,
+  output,
 }: {
   activeFilters: ReadonlySet<FilterValue>;
   onEnvelope?: ((envelope: TraceLinkEnvelope) => void) | undefined;
   showAttributes: boolean;
   streamUrl?: string;
   url: string;
-  useJson: boolean;
+  output: JsonOutput;
 }): EventTail {
   const ac = new AbortController();
   const tail = consumeSSE({
@@ -345,7 +350,7 @@ function attachToExistingServer({
     streamUrl,
     activeFilters,
     signal: ac.signal,
-    useJson,
+    ...output,
     showAttributes,
     onEnvelope,
   }).catch((err: unknown) => {
@@ -373,12 +378,13 @@ async function startBackgroundServer({
   port,
   host,
   activeFilters,
-  useJson,
+  output,
   showAttributes,
   maxEnvelopes,
   allowedOrigins,
   onEnvelope,
 }: EventTailOptions): Promise<EventTail> {
+  const { useJson } = output;
   const retention = createLocalRetentionBuffer(maxEnvelopes);
   const buffer = retention.buffer;
   const app = buildApp(buffer, {
@@ -410,11 +416,7 @@ async function startBackgroundServer({
             replays,
           );
       for (const line of formatLines) {
-        if (useJson) {
-          printJsonLine(line);
-        } else {
-          printLine(line);
-        }
+        printLocalEventLine(line, output);
       }
     } catch (err) {
       logger.debug(
@@ -465,7 +467,7 @@ async function openEventTail({
   freePortIfHeld = false,
   host,
   activeFilters,
-  useJson,
+  output,
   showAttributes,
   maxEnvelopes,
   allowedOrigins,
@@ -523,7 +525,7 @@ async function openEventTail({
       onEnvelope,
       showAttributes,
       url,
-      useJson,
+      output,
     });
   };
 
@@ -535,7 +537,7 @@ async function openEventTail({
       port: heldNotice ? 0 : port,
       host,
       activeFilters,
-      useJson,
+      output,
       showAttributes,
       allowedOrigins,
       onEnvelope,
@@ -726,7 +728,7 @@ export const runCommand = buildCommand({
       "Pass several quoted commands, such as 'npm run dev' 'python\n" +
       "manage.py runserver', to start them together through the shell. The\n" +
       "run ends when the first one exits and stops the others.\n\n" +
-      "Use --format json to stream versioned NDJSON observations to stdout\n" +
+      "Use --json to stream versioned NDJSON records to stdout\n" +
       "for agents. Use -A <origin> to let a browser app on a custom dev\n" +
       "origin, such as https://myapp.local, send to the server. Use --open\n" +
       "to launch the Sentry Local UI.",
@@ -773,10 +775,11 @@ export const runCommand = buildCommand({
       {
         description:
           "Stream agent-relevant NDJSON without SDK housekeeping envelopes",
-        run: "local run --format json -f error -f transaction -f log -f ai -- npm run dev",
+        run: "local run --json -f error -f transaction -f log -f ai -- npm run dev",
       },
     ],
   },
+  output: LOCAL_TAIL_OUTPUT,
   parameters: {
     positional: {
       kind: "array",
@@ -820,12 +823,7 @@ export const runCommand = buildCommand({
           "Stop the child after N seconds and exit 124 (0 = no timeout; defaults to 30 s in --verify mode, which exits 64)",
         default: "0",
       },
-      format: {
-        kind: "parsed",
-        parse: choiceParser(FORMAT_VALUES, parseFormat),
-        brief: "Output format: human (default) or json (NDJSON on stdout)",
-        default: "human",
-      },
+      format: LOCAL_FORMAT_FLAG,
       attributes: {
         kind: "boolean",
         brief:
@@ -893,7 +891,9 @@ export const runCommand = buildCommand({
     let daemonStreamUrl: string | undefined;
     let daemonDsn: string | undefined;
 
-    const useJson = flags.format === "json";
+    // `-F json` is the hidden spelling of `--json` from before it existed.
+    const useJson = flags.json || flags.format === "json";
+    const output: JsonOutput = { useJson, jsonFields: flags.fields };
     const activeFilters = new Set(flags.filter);
     // With --verify, a run of several apps, or a session run, waits for a
     // trace that links two services, then stops the apps. Only what arrives
@@ -962,7 +962,7 @@ export const runCommand = buildCommand({
               showAttributes: flags.attributes,
               streamUrl: leasedStreamUrl(session),
               url: new URL(session.streamUrl).origin,
-              useJson,
+              output,
             });
           } catch (err) {
             await releaseSession(true);
@@ -975,7 +975,7 @@ export const runCommand = buildCommand({
           freePortIfHeld: flags.port === undefined,
           host: flags.host,
           activeFilters,
-          useJson,
+          output,
           showAttributes: flags.attributes,
           allowedOrigins: flags["allowed-origin"],
           onEnvelope,
@@ -1610,7 +1610,7 @@ async function* runWithVerify(
   }
 
   let child: ChildProcess;
-  const useJson = flags.format === "json";
+  const useJson = flags.json || flags.format === "json";
   const ownGroup = startsOwnProcessGroup();
   try {
     const [cmd = "", ...cmdArgs] = wrangler.args;
