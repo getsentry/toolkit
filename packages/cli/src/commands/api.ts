@@ -991,6 +991,33 @@ export function extractJsonBody(fields: string[] | undefined): {
 }
 
 /**
+ * Handle an --input value that names no file. Agents often pass inline JSON
+ * to --input instead of --data (CLI-1JY), so send a JSON object or array as
+ * the body with a warning instead of failing.
+ */
+function parseInlineJsonInput(inputPath: string): Record<string, unknown> {
+  const firstChar = inputPath.trimStart()[0];
+  if (firstChar !== "{" && firstChar !== "[") {
+    throw new ValidationError(`File not found: ${inputPath}`, "input");
+  }
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = JSON.parse(inputPath) as Record<string, unknown>;
+  } catch {
+    throw new ValidationError(
+      `File not found: ${inputPath}\n\n` +
+        "--input expects a file path. Use --data/-d to send inline JSON.",
+      "input",
+    );
+  }
+  log.warn(
+    "--input expects a file path; sending its value as inline JSON. " +
+      "Use --data/-d for inline JSON.",
+  );
+  return parsed;
+}
+
+/**
  * Build request body from --input flag (file or stdin).
  * Tries to parse the content as JSON, otherwise returns as string.
  * @internal Exported for testing
@@ -1009,7 +1036,7 @@ export async function buildBodyFromInput(
       () => false,
     );
     if (!exists) {
-      throw new ValidationError(`File not found: ${inputPath}`, "input");
+      return parseInlineJsonInput(inputPath);
     }
     content = await readFile(inputPath, "utf-8");
   }

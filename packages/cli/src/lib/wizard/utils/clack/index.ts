@@ -918,6 +918,33 @@ function resolvePackageJsonFromProject(packageName: string): string | null {
   }
 }
 
+/**
+ * The exact version of `packageName` that the project resolves, read from the
+ * package's own `package.json`. `getPackageVersion` returns the range the
+ * project declares instead, which can be wide (`>=14`) or not a version at
+ * all (`latest`, `workspace:*`). Returns undefined when the project can't
+ * resolve the package, for example before the first install or with Yarn
+ * Plug'n'Play, which has no `node_modules`.
+ */
+export function getInstalledPackageVersion(
+  packageName: string,
+): string | undefined {
+  const packageJsonPath = resolvePackageJsonFromProject(packageName);
+  if (!packageJsonPath) {
+    return undefined;
+  }
+
+  try {
+    const { version } = JSON.parse(
+      readFileSync(packageJsonPath, "utf8"),
+    ) as PackageDotJson;
+    return typeof version === "string" ? version : undefined;
+  } catch (error) {
+    debug(error);
+    return undefined;
+  }
+}
+
 /** Resolves a package's bin entry point from the target project, or null. */
 function resolveFormatterBinary(
   packageName: string,

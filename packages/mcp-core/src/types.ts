@@ -127,6 +127,13 @@ export type ServerContext = {
    */
   onUpstreamUnauthorized?: () => void | string | Promise<void | string>;
   /**
+   * The command that logs in again with the default scopes plus `scopes`.
+   * `sentry mcp` sets it when it serves a stored login, so a tool can name the
+   * fix for scopes the default login leaves out. Unset for static tokens and
+   * the remote server, which can't add a scope.
+   */
+  loginWithScopesCommand?: (scopes: readonly string[]) => string;
+  /**
    * Routes each tool call to the credential that can reach its organization.
    * When set, a call runs with the routed credential's `accessToken`, and an
    * upstream 401 refreshes only that credential. `accessToken` stays the

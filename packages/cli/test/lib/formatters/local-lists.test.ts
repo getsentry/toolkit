@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
   formatLocalEventList,
   formatLocalSessionList,
+  formatLocalTraceList,
 } from "../../../src/lib/formatters/local-lists.js";
 import { stripAnsi } from "../../../src/lib/formatters/plain-detect.js";
 
@@ -23,6 +24,33 @@ describe("formatLocalEventList", () => {
     );
     expect(table).toContain("span (2)");
     expect(table).not.toContain("span (0)");
+  });
+});
+
+describe("formatLocalTraceList", () => {
+  test("shows each trace's duration and failed spans", () => {
+    const table = stripAnsi(
+      formatLocalTraceList({
+        traces: [
+          {
+            traceId: "0123456789abcdef0123456789abcdef",
+            root: "POST /v1/threads",
+            durationMs: 6652,
+            spanCount: 6,
+            failedSpanCount: 1,
+            errorCount: 1,
+            logCount: 0,
+          },
+        ],
+      }),
+    );
+    expect(table).toContain("01234567");
+    expect(table).toContain("6.65s");
+    expect(table).toContain("6 spans, 1 failed");
+  });
+
+  test("says when there are no traces", () => {
+    expect(formatLocalTraceList({ traces: [] })).toBe("No traces found.");
   });
 });
 

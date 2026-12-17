@@ -172,11 +172,9 @@ describe("Next.js Utils", () => {
     );
 
     it.each([undefined, "latest", "not-a-version"])(
-      "falls back to force-dynamic when the version is unknown (%s)",
+      "falls back to connection when the version is unknown (%s)",
       (version) => {
-        expect(getExampleApiRouteDynamicStrategy(version)).toBe(
-          "force-dynamic",
-        );
+        expect(getExampleApiRouteDynamicStrategy(version)).toBe("connection");
       },
     );
   });

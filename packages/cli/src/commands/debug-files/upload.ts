@@ -14,7 +14,8 @@
  * and `max_wait` (clamps the processing wait). `.zip` archives are scanned in
  * place (disable with `--no-zips`); `--derived-data` additionally scans Xcode's
  * DerivedData folder on macOS. Managed PE assemblies that embed a Portable PDB
- * have it extracted and uploaded automatically as a separate DIF, and
+ * have it extracted and uploaded automatically as a separate DIF, so does the
+ * `<module>.wasm.map` source map next to a WebAssembly module, and
  * `--il2cpp-mapping` uploads Unity IL2CPP line mappings. BCSymbolMap
  * resolution (legacy `--symbol-maps`) is intentionally not supported: it only
  * applies to Apple Bitcode, which Apple has deprecated and the App Store no
@@ -36,9 +37,11 @@ import {
   type DebugFileUpload,
   type DebugFileUploadResult,
   type DebugFilesUploadProgress,
+  readDifContent,
   uploadDebugFiles,
 } from "../../lib/api/debug-files.js";
 import { buildCommand } from "../../lib/command.js";
+import { reportCliError } from "../../lib/error-reporting.js";
 import {
   createIl2cppLineMapping,
   createSourceBundle,
@@ -55,8 +58,10 @@ import {
   createUploadProgressReporter,
   logFoundDebugFiles,
 } from "../../lib/dif/upload-progress.js";
+import { debugFileUploads } from "../../lib/dif/wasm-sourcemap.js";
 import { choiceParser, parseText } from "../../lib/completion-target.js";
 import { ContextError } from "../../lib/errors.js";
+import { mapBounded } from "../../lib/fan-out.js";
 import {
   colorTag,
   mdKvTable,
@@ -65,6 +70,7 @@ import {
 import { CommandOutput } from "../../lib/formatters/output.js";
 import { getAuthToken } from "../../lib/db/auth.js";
 import { logger } from "../../lib/logger.js";
+import { CONCURRENCY_LIMIT } from "../../lib/scan/constants.js";
 import {
   type ResolvedTarget,
   resolveTargetSlugs,
@@ -231,7 +237,9 @@ async function withTargetSlugs(
 
 /** Build a stable dedupe key from a file's debug id and content hash. */
 function difKey(dif: DebugFileUpload): string {
-  const hash = createHash("sha1").update(dif.content).digest("hex");
+  const hash = Buffer.isBuffer(dif.content)
+    ? createHash("sha1").update(dif.content).digest("hex")
+    : dif.content.sha1;
   return `${dif.debugId ?? ""}:${hash}`;
 }
 
@@ -253,19 +261,20 @@ function readSourceFile(sourcePath: string): Uint8Array | null {
  * append it as a separate `il2cpp` DIF carrying the file's debug id.
  *
  * The generated C++ source files the object references are read from disk;
- * files not present locally are skipped. Failures (or a file with no IL2CPP
- * data) are swallowed (logged at debug level) so they never abort the upload.
+ * files not present locally are skipped. A failure is warned about (see
+ * {@link warnSkippedCompanion}) and never aborts the upload; a file with no
+ * IL2CPP data is skipped silently.
  */
-function appendIl2cppMapping(difs: DebugFileUpload[], file: PreparedDif): void {
+function appendIl2cppMapping(
+  difs: DebugFileUpload[],
+  file: PreparedDif,
+  data: Uint8Array,
+): void {
   let result: ReturnType<typeof createIl2cppLineMapping>;
   try {
-    result = createIl2cppLineMapping(
-      new Uint8Array(file.content),
-      readSourceFile,
-      file.debugId,
-    );
+    result = createIl2cppLineMapping(data, readSourceFile, file.debugId);
   } catch (err) {
-    log.debug(`Could not compute IL2CPP line mapping for ${file.path}`, err);
+    warnSkippedCompanion("IL2CPP line mapping", "il2cpp-mapping", file, err);
     return;
   }
   if (!result) {
@@ -278,6 +287,27 @@ function appendIl2cppMapping(difs: DebugFileUpload[], file: PreparedDif): void {
     debugId: result.debugId,
     content: Buffer.from(result.mapping),
   });
+}
+
+/**
+ * Warn that a file's source bundle or IL2CPP line mapping was not built, so
+ * the file uploads without it.
+ *
+ * A `WebAssembly.RuntimeError` is a trap in the DIF parser, such as its 4 GiB
+ * WASM heap running out on a very large file. That is our bug, not a bad
+ * input, so it is also reported to Sentry.
+ */
+function warnSkippedCompanion(
+  what: string,
+  step: string,
+  file: PreparedDif,
+  err: unknown,
+): void {
+  log.warn(`Could not build the ${what} for ${file.path}, skipping it`, err);
+  // Matched by name: @types/node 22 does not declare `WebAssembly`.
+  if (err instanceof Error && err.name === "RuntimeError") {
+    reportCliError(err, { tags: { "dif.step": step } });
+  }
 }
 
 /**
@@ -295,23 +325,40 @@ function appendIl2cppMapping(difs: DebugFileUpload[], file: PreparedDif): void {
  * debug info; files not present locally are skipped. A bundle is only added
  * when it contains at least one source file.
  */
-function buildDifList(
+async function buildDifList(
   prepared: PreparedDif[],
   options: { includeSources: boolean; il2cppMapping: boolean },
-): DebugFileUpload[] {
+): Promise<DebugFileUpload[]> {
   const { includeSources, il2cppMapping } = options;
+  const uploads = await mapBounded(
+    prepared,
+    debugFileUploads,
+    CONCURRENCY_LIMIT,
+  );
   const difs: DebugFileUpload[] = [];
-  for (const file of prepared) {
-    difs.push({
-      name: basename(file.path),
-      debugId: file.debugId,
-      ...(file.codeId ? { codeId: file.codeId } : {}),
-      ...(file.shaderGroup ? { shaderGroup: file.shaderGroup } : {}),
-      content: file.content,
-    });
+  for (const [index, file] of prepared.entries()) {
+    difs.push(...(uploads[index] ?? []));
+
+    if (!(il2cppMapping || includeSources)) {
+      continue;
+    }
+
+    // The scan left whole files on disk; read this one back, so only one
+    // file's bytes are in memory at a time.
+    let data: Buffer<ArrayBuffer>;
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- one file's bytes in memory at a time
+      data = await readDifContent(file.content);
+    } catch (err) {
+      log.warn(
+        `Could not read ${file.path} again, skipping its source bundle and IL2CPP line mapping`,
+        err,
+      );
+      continue;
+    }
 
     if (il2cppMapping) {
-      appendIl2cppMapping(difs, file);
+      appendIl2cppMapping(difs, file, data);
     }
 
     if (!includeSources) {
@@ -320,14 +367,11 @@ function buildDifList(
 
     let result: ReturnType<typeof createSourceBundle>;
     try {
-      result = createSourceBundle(
-        new Uint8Array(file.content),
-        basename(file.path),
-        readSourceFile,
-        { collectIl2cppSources: il2cppMapping },
-      );
+      result = createSourceBundle(data, basename(file.path), readSourceFile, {
+        collectIl2cppSources: il2cppMapping,
+      });
     } catch (err) {
-      log.debug(`Could not build source bundle for ${file.path}`, err);
+      warnSkippedCompanion("source bundle", "source-bundle", file, err);
       continue;
     }
 
@@ -595,6 +639,10 @@ export const uploadCommand = buildCommand({
       "(--wait=0 waits with no limit). The value must be attached with =.\n\n" +
       "Managed PE assemblies (.NET) that embed a Portable PDB have it extracted " +
       "and uploaded automatically as a separate <name>.pdb debug file.\n\n" +
+      "A WebAssembly module's source map (<name>.wasm.map, next to the " +
+      "module) is uploaded automatically with the module's debug id, so " +
+      "Sentry can symbolicate it without DWARF. The module needs a build id; " +
+      "add one with sentry debug-files wasm split.\n\n" +
       "With --il2cpp-mapping, Unity IL2CPP C++->C# line mappings are computed " +
       "from each file's referenced generated C++ sources and uploaded as " +
       "separate il2cpp debug files; combine with --include-sources to also " +
@@ -794,7 +842,7 @@ export const uploadCommand = buildCommand({
       },
     );
     const difs = dedupeDifs(
-      buildDifList(prepared, {
+      await buildDifList(prepared, {
         includeSources: Boolean(flags["include-sources"]),
         il2cppMapping: Boolean(flags["il2cpp-mapping"]),
       }),

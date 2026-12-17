@@ -26,6 +26,7 @@ const baseParams = {
   start: null,
   end: null,
   groupBy: null,
+  includeAnnotations: true,
 };
 
 /** Records the query params of each events-timeseries request. */
@@ -54,6 +55,8 @@ describe("render_issue_chart", () => {
     assertStructuredOnlyResult(result);
     expect(getStructuredContent<ChartResult>(result)).toMatchInlineSnapshot(`
       {
+        "annotations": [],
+        "annotationsTruncated": false,
         "dataset": "errors",
         "groupBy": null,
         "incomplete": [
@@ -143,6 +146,33 @@ describe("render_issue_chart", () => {
     expect(requests[0]?.get("dataset")).toBe("issuePlatform");
     expect(chart.dataset).toBe("issuePlatform");
     expect(chart.series[0]?.total).toBeGreaterThan(0);
+  });
+
+  it("marks the annotations meant for the issue's dataset and project", async () => {
+    const annotationRequests: URLSearchParams[] = [];
+    mswServer.events.on("request:start", ({ request }) => {
+      const url = new URL(request.url);
+      if (url.pathname.endsWith("/timeseries-annotations/")) {
+        annotationRequests.push(url.searchParams);
+      }
+    });
+
+    const chart = getStructuredContent<ChartResult>(
+      await renderIssueChart.handler(
+        { ...baseParams, issueId: "PERF-N1-001", period: "24h" },
+        context,
+      ),
+    );
+
+    expect(annotationRequests[0]?.getAll("scope")).toEqual([
+      "occurrences",
+      "global",
+    ]);
+    expect(annotationRequests[0]?.get("project")).toBe("4509062593708032");
+    expect(chart.annotations.map((annotation) => annotation.type)).toEqual([
+      "releases",
+      "feature_flag_change",
+    ]);
   });
 
   it("splits an error issue's events by release, busiest first", async () => {

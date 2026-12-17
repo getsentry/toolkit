@@ -637,6 +637,69 @@ describe("injectDirectory — pre-existing sourcemap debug ID", () => {
       expect(readFileSync(`${jsPath}.map`, "utf-8")).toBe(map);
     }
   });
+
+  // getsentry/toolkit#3212: the snippet made the bytecode invalid, and the
+  // Android app crashed on launch.
+  test("skips Hermes bundles without a debug ID, writing neither file", async () => {
+    const jsPath = join(dir, "index.android.bundle");
+    const bundle = Buffer.from("c61fbc03c103191f60000000", "hex");
+    const map = JSON.stringify(BASE_MAP);
+    writeFileSync(jsPath, bundle);
+    writeFileSync(`${jsPath}.map`, map);
+
+    for (const dryRun of [true, false]) {
+      // oxlint-disable-next-line no-await-in-loop -- the dry run must report what the real run does
+      const results = await injectDirectory(dir, {
+        extensions: [".bundle"],
+        dryRun,
+      });
+      expect(results).toEqual([
+        expect.objectContaining({
+          debugId: "",
+          injected: false,
+          skipReason: "hermes_bytecode",
+        }),
+      ]);
+      expect(readFileSync(jsPath)).toEqual(bundle);
+      expect(readFileSync(`${jsPath}.map`, "utf-8")).toBe(map);
+    }
+  });
+
+  test("skips Hermes bundles with an inline map and no debug ID", async () => {
+    const jsPath = join(dir, "index.android.bundle");
+    const bundle = Buffer.concat([
+      Buffer.from("c61fbc03c103191f60000000", "hex"),
+      Buffer.from(`\n//# sourceMappingURL=${toDataUrl(BASE_MAP)}\n`),
+    ]);
+    writeFileSync(jsPath, bundle);
+
+    const [result] = await injectDirectory(dir, { extensions: [".bundle"] });
+
+    expect(result).toMatchObject({
+      debugId: "",
+      injected: false,
+      skipReason: "hermes_bytecode",
+    });
+    expect(readFileSync(jsPath)).toEqual(bundle);
+    // The unchanged map is still uploaded.
+    expect(JSON.parse(result?.injectedMapContent?.toString() ?? "")).toEqual(
+      BASE_MAP,
+    );
+  });
+
+  test("still injects into a .bundle file that is plain JavaScript", async () => {
+    const jsPath = join(dir, "index.android.bundle");
+    writeFileSync(jsPath, "console.log(1)\n");
+    writeFileSync(`${jsPath}.map`, JSON.stringify(BASE_MAP));
+
+    const [result] = await injectDirectory(dir, { extensions: [".bundle"] });
+
+    expect(result?.injected).toBe(true);
+    expect(result?.skipReason).toBeUndefined();
+    expect(readFileSync(jsPath, "utf-8")).toContain(
+      getDebugIdSnippet(result?.debugId ?? ""),
+    );
+  });
 });
 
 describe.each(["external", "inline"] as const)(

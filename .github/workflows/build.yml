@@ -23,8 +23,8 @@ env:
 jobs:
   changes:
     name: Select packages
-    # Picks the packages this commit changes, and the packages that depend on
-    # them. See scripts/build-scope.mjs.
+    # Picks the Craft workspaces this commit affects, and splits them into the
+    # CLI and npm libraries. See scripts/build-scope.mjs.
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -39,14 +39,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION_24 }}
-      # The same major version as release.yml's getsentry/craft@v3.
-      - name: Install Craft
-        run: npm install --global @sentry/craft@3 # zizmor: ignore[adhoc-packages]
+      - name: List affected workspaces
+        id: affected
+        uses: getsentry/craft/affected-workspaces@v3
       - name: Select packages
         id: scope
         env:
-          BEFORE_SHA: ${{ github.event.before }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          WORKSPACES: ${{ steps.affected.outputs.workspaces }}
         run: node scripts/build-scope.mjs
 
   # Every CLI job needs this one, so its condition gates them all.
@@ -217,7 +216,7 @@ jobs:
           if-no-files-found: error
 
   # The build job smoke-tests only binaries its runner can run. This job runs
-  # the cross-compiled musl and Windows arm64 binaries on their own platform.
+  # every other cross-compiled binary on its own platform.
   smoke-binary:
     name: Smoke Test Binary (${{ matrix.target }})
     needs: [nightly-version, build-binary]
@@ -245,6 +244,15 @@ jobs:
           - target: windows-arm64
             binary: sentry-windows-arm64.exe
             os: windows-11-arm
+          - target: windows-x64
+            binary: sentry-windows-x64.exe
+            os: windows-latest
+          - target: linux-arm64
+            binary: sentry-linux-arm64
+            os: ubuntu-24.04-arm
+          - target: darwin-x64
+            binary: sentry-darwin-x64
+            os: macos-15-intel
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -259,7 +267,7 @@ jobs:
         env:
           SENTRY_CONFIG_DIR: ${{ runner.temp }}/.sentry-smoke
         run: docker run --rm --volume "$GITHUB_WORKSPACE:/work" --workdir /work --env SENTRY_AUTH_TOKEN --env SENTRY_TOKEN --env SENTRY_CONFIG_DIR --env EXPECTED_VERSION --env BINARY "$ALPINE_IMAGE" sh scripts/cli-binary-smoke-alpine.sh
-      # The windows-11-arm image comes with Node.js.
+      # Every runner image here comes with Node.js.
       - name: Smoke test
         if: ${{ !endsWith(matrix.target, '-musl') }}
         env:
