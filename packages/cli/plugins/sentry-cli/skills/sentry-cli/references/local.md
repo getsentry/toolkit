@@ -74,6 +74,12 @@ List retained envelopes for a Local session
 |----------|-------------|
 | `<session...>` | Session ID or name |
 
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `envelopes` | array | Retained envelopes, newest first |
+
 ### `sentry local envelope view <session envelope...>`
 
 View a raw Local envelope
@@ -83,6 +89,14 @@ View a raw Local envelope
 | Argument | Description |
 |----------|-------------|
 | `<session envelope...>` | Session and envelope ID |
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | string | Envelope ID |
+| `contentType` | string | Content type it was sent with |
+| `data` | string | The raw envelope, base64-encoded |
 
 ### `sentry local event list <session...>`
 

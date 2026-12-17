@@ -162,3 +162,28 @@ export const LocalRetentionSchema = object({
 export const LocalOkSchema = object({
   ok: pipe(boolean(), description("Always true")),
 });
+
+/** One retained envelope of a Local session. */
+export const LocalEnvelopeListEntrySchema = object({
+  id: pipe(string(), description("Envelope ID")),
+  contentType: pipe(string(), description("Content type it was sent with")),
+  itemTypes: pipe(
+    array(string()),
+    description("Type of each item, such as event, transaction, or log"),
+  ),
+});
+
+/** `local envelope list`. */
+export const LocalEnvelopeListSchema = object({
+  envelopes: pipe(
+    array(LocalEnvelopeListEntrySchema),
+    description("Retained envelopes, newest first"),
+  ),
+});
+
+/** `local envelope view`: one raw envelope. */
+export const LocalEnvelopeSchema = object({
+  id: pipe(string(), description("Envelope ID")),
+  contentType: pipe(string(), description("Content type it was sent with")),
+  data: pipe(string(), description("The raw envelope, base64-encoded")),
+});

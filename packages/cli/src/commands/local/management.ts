@@ -7,6 +7,8 @@ import {
   LocalDaemonStateSchema,
   LocalDaemonStatusSchema,
   LocalDaemonStopSchema,
+  LocalEnvelopeListSchema,
+  LocalEnvelopeSchema,
   LocalOkSchema,
   LocalRetentionSchema,
   LocalSessionListSchema,
@@ -61,6 +63,8 @@ import type {
   LocalDaemonPublicState,
   LocalDaemonStatusSchema as LocalDaemonStatusSchemaSource,
   LocalDaemonStopSchema as LocalDaemonStopSchemaSource,
+  LocalEnvelopeListSchema as LocalEnvelopeListSchemaSource,
+  LocalEnvelopeSchema as LocalEnvelopeSchemaSource,
   LocalOkSchema as LocalOkSchemaSource,
   LocalSessionListSchema as LocalSessionListSchemaSource,
   LocalSessionWithUrlsSchema as LocalSessionWithUrlsSchemaSource,
@@ -761,12 +765,14 @@ function buildSessionCommand<T extends ControlResult>(
 }
 
 /** Event and envelope lookup both use the final argument as the telemetry ID. */
-function buildTelemetryViewCommand(
+function buildTelemetryViewCommand<T extends ControlResult>(
   kind: "event" | "envelope",
   brief: string,
+  output: OutputConfig<T>,
 ): ReturnType<typeof buildCommand> {
   return buildCommand({
     ...CONTROL_COMMAND_DEFAULTS,
+    output,
     docs: { brief },
     parameters: {
       flags: {},
@@ -789,7 +795,7 @@ function buildTelemetryViewCommand(
         throw new ValidationError(`Provide a session and ${kind} ID.`, kind);
       }
       yield new CommandOutput(
-        await controlJson(
+        await controlJson<T>(
           `/sessions/${encodeURIComponent(session)}/${kind}s/${encodeURIComponent(id)}`,
           {},
           { notFound: () => telemetryNotFoundError(kind, session, id) },
@@ -922,9 +928,17 @@ export const envelopeRoute = buildRouteMap({
       "List retained envelopes for a Local session",
       "/envelopes",
       "GET",
-      { human: formatLocalEnvelopeList },
+      {
+        human: (data: InferOutput<typeof LocalEnvelopeListSchemaSource>) =>
+          formatLocalEnvelopeList(data),
+        schema: LocalEnvelopeListSchema,
+      },
     ),
-    view: buildTelemetryViewCommand("envelope", "View a raw Local envelope"),
+    view: buildTelemetryViewCommand("envelope", "View a raw Local envelope", {
+      human: (data: InferOutput<typeof LocalEnvelopeSchemaSource>) =>
+        formatLocalControlResult(data),
+      schema: LocalEnvelopeSchema,
+    }),
   },
   defaultCommand: "list",
   docs: { brief: "Query Local envelopes" },
@@ -937,7 +951,9 @@ export const eventRoute = buildRouteMap({
       "GET",
       { human: formatLocalEventList },
     ),
-    view: buildTelemetryViewCommand("event", "View a decoded Local event"),
+    view: buildTelemetryViewCommand("event", "View a decoded Local event", {
+      human: formatLocalControlResult,
+    }),
   },
   defaultCommand: "list",
   docs: { brief: "Query Local decoded events" },
