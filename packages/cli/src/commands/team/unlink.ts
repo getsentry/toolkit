@@ -1,39 +1,36 @@
 /**
- * sentry project team remove
+ * sentry team unlink
  *
  * Revoke a team's access to a project.
  */
 
-import type { SentryContext } from "../../../context.js";
+import type { SentryContext } from "../../context.js";
 import {
   listProjectTeams,
   removeTeamFromProject,
-} from "../../../lib/api-client.js";
-import { sentry } from "../../../lib/app-identity.js";
-import { ValidationError } from "../../../lib/errors.js";
-import { CommandOutput } from "../../../lib/formatters/output.js";
-import { logger } from "../../../lib/logger.js";
+} from "../../lib/api-client.js";
+import { sentry } from "../../lib/app-identity.js";
+import { ValidationError } from "../../lib/errors.js";
+import { CommandOutput } from "../../lib/formatters/output.js";
+import { logger } from "../../lib/logger.js";
 import {
   buildDeleteCommand,
   confirmByTyping,
   isConfirmationBypassed,
-} from "../../../lib/mutate-command.js";
-import {
-  type ProjectBoundTarget,
-  projectBoundTarget,
-} from "../../../lib/target-positional.js";
-import { ProjectTeamChangeOutputSchema } from "../../../generated/output-schemas/project.js";
-import type { ProjectTeamChangeOutput } from "../../../output-schemas/project.js";
+} from "../../lib/mutate-command.js";
+import type { ProjectBoundTarget } from "../../lib/target-positional.js";
+import { TeamLinkOutputSchema } from "../../generated/output-schemas/team.js";
+import type { TeamLinkOutput } from "../../output-schemas/team.js";
 import {
   buildTeamChangeOutput,
   describeTeamChange,
   formatTeamChange,
-  TEAM_POSITIONAL,
-} from "./shared.js";
+  TEAM_PROJECT_POSITIONALS,
+} from "./project-access.js";
 
-const log = logger.withTag("project.team.remove");
+const log = logger.withTag("team.unlink");
 
-type RemoveFlags = {
+type UnlinkFlags = {
   readonly yes: boolean;
   readonly force: boolean;
   readonly "dry-run": boolean;
@@ -41,7 +38,7 @@ type RemoveFlags = {
   readonly fields?: string[];
 };
 
-function formatTeamRemoved(result: ProjectTeamChangeOutput): string {
+function formatTeamUnlinked(result: TeamLinkOutput): string {
   const { team, project } = describeTeamChange(result);
   const summary = result.dryRun
     ? `Would remove team ${team}'s access to ${project}. (dry run)`
@@ -49,7 +46,7 @@ function formatTeamRemoved(result: ProjectTeamChangeOutput): string {
   return formatTeamChange(summary, result);
 }
 
-export const removeCommand = buildDeleteCommand({
+export const unlinkCommand = buildDeleteCommand({
   docs: {
     brief: "Remove a team's access to a project",
     fullDescription:
@@ -57,45 +54,35 @@ export const removeCommand = buildDeleteCommand({
       "another of their teams has it.\n\n" +
       "Refuses to remove the project's last team, which would leave the " +
       "project without owners. Add another team first with " +
-      "`sentry project team add`.\n\n" +
+      "`sentry team link`.\n\n" +
       "Requires an explicit target — auto-detection is disabled for safety.",
     examples: [
       {
         description: "Remove a team's access (prompts for confirmation)",
-        run: "project team remove my-org/web frontend",
+        run: "team unlink frontend my-org/web",
       },
       {
         description: "Remove without confirmation",
-        run: "project team remove my-org/web frontend --yes",
+        run: "team unlink frontend my-org/web --yes",
       },
       {
         description: "Preview the change",
-        run: "project team remove my-org/web frontend --dry-run",
+        run: "team unlink frontend my-org/web --dry-run",
       },
     ],
   },
   output: {
-    human: formatTeamRemoved,
-    schema: ProjectTeamChangeOutputSchema,
+    human: formatTeamUnlinked,
+    schema: TeamLinkOutputSchema,
   },
   parameters: {
-    positional: {
-      kind: "tuple",
-      parameters: [
-        {
-          placeholder: "org/project",
-          brief: "<org>/<project> or <project> (search across orgs)",
-          parse: projectBoundTarget,
-        },
-        TEAM_POSITIONAL,
-      ],
-    },
+    positional: TEAM_PROJECT_POSITIONALS,
   },
   async *func(
     this: SentryContext,
-    flags: RemoveFlags,
-    target: ProjectBoundTarget,
+    flags: UnlinkFlags,
     teamSlug: string,
+    target: ProjectBoundTarget,
   ) {
     const { org, project } = await target.resolved;
     const fields = { org, project, team: teamSlug };
@@ -110,7 +97,7 @@ export const removeCommand = buildDeleteCommand({
     if (current.length === 1) {
       throw new ValidationError(
         `'${teamSlug}' is the last team of ${org}/${project}. Add another team first: ` +
-          sentry`project team add ${org}/${project} <team>`,
+          sentry`team link <team> ${org}/${project}`,
       );
     }
 

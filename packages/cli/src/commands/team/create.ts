@@ -138,7 +138,7 @@ export const createCommand = buildCommand({
 
     yield new CommandOutput<TeamCreateOutput>({ ...team, orgSlug: org });
     return {
-      hint: `Give it a project: ${sentry`project team add ${org}/<project> ${team.slug}`}`,
+      hint: `Give it a project: ${sentry`team link ${team.slug} ${org}/<project>`}`,
     };
   },
 });

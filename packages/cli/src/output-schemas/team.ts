@@ -4,6 +4,7 @@
 
 import { vBaseTeam } from "@sentry/api/valibot";
 import {
+  array,
   description,
   type InferOutput,
   looseObject,
@@ -62,3 +63,23 @@ export const TeamCreateOutputSchema = looseObject({
 
 /** JSON output of `team create`. */
 export type TeamCreateOutput = InferOutput<typeof TeamCreateOutputSchema>;
+
+/**
+ * JSON output of `team link` and `team unlink`: the team that changed and
+ * the teams with access to the project afterwards.
+ */
+export const TeamLinkOutputSchema = object({
+  org: pipe(string(), description("Organization slug")),
+  project: pipe(string(), description("Project slug")),
+  team: pipe(string(), description("Slug of the team linked or unlinked")),
+  dryRun: DryRunOutputField,
+  teams: pipe(
+    array(pick(SentryTeamSchema, ["id", "slug", "name"])),
+    description(
+      "Teams with access to the project (current ones with --dry-run)",
+    ),
+  ),
+});
+
+/** JSON output of `team link` and `team unlink`. */
+export type TeamLinkOutput = InferOutput<typeof TeamLinkOutputSchema>;

@@ -1,35 +1,33 @@
 /**
- * Project Team Add/Remove Command Tests
+ * Team Link/Unlink Command Tests
  */
 
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { addCommand } from "../../../../src/commands/project/team/add.js";
-import { removeCommand } from "../../../../src/commands/project/team/remove.js";
-import { loadCommand } from "../../../helpers.js";
+import { linkCommand } from "../../../src/commands/team/link.js";
+import { unlinkCommand } from "../../../src/commands/team/unlink.js";
+import { loadCommand } from "../../helpers.js";
 
-vi.mock("../../../../src/lib/api-client.js", async (importOriginal) => {
+vi.mock("../../../src/lib/api-client.js", async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import("../../../../src/lib/api-client.js")>();
-  const { mockFunctionExports } = await import("../../../mock-exports.js");
+    await importOriginal<typeof import("../../../src/lib/api-client.js")>();
+  const { mockFunctionExports } = await import("../../mock-exports.js");
   return mockFunctionExports(actual);
 });
 
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
-import * as apiClient from "../../../../src/lib/api-client.js";
-import { ValidationError } from "../../../../src/lib/errors.js";
+import * as apiClient from "../../../src/lib/api-client.js";
+import { ValidationError } from "../../../src/lib/errors.js";
 
-vi.mock("../../../../src/lib/resolve-target.js", async (importOriginal) => {
+vi.mock("../../../src/lib/resolve-target.js", async (importOriginal) => {
   const actual =
-    await importOriginal<
-      typeof import("../../../../src/lib/resolve-target.js")
-    >();
-  const { mockFunctionExports } = await import("../../../mock-exports.js");
+    await importOriginal<typeof import("../../../src/lib/resolve-target.js")>();
+  const { mockFunctionExports } = await import("../../mock-exports.js");
   return mockFunctionExports(actual);
 });
 
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
-import * as resolveTarget from "../../../../src/lib/resolve-target.js";
-import type { Writer } from "../../../../src/types/index.js";
+import * as resolveTarget from "../../../src/lib/resolve-target.js";
+import type { Writer } from "../../../src/types/index.js";
 
 const frontend = { id: "10", slug: "frontend", name: "Frontend" };
 const platform = { id: "11", slug: "platform", name: "Platform" };
@@ -41,13 +39,13 @@ function createMockContext(command: string) {
       stdout: { write: stdoutWrite },
       stderr: { write: vi.fn<Writer["write"]>(() => true) },
       cwd: "/tmp",
-      commandPrefix: ["sentry", "project", "team", command],
+      commandPrefix: ["sentry", "team", command],
     },
     output: () => stdoutWrite.mock.calls.map((c) => c[0]).join(""),
   };
 }
 
-describe("project team", () => {
+describe("team link and unlink", () => {
   const listSpy = vi.spyOn(apiClient, "listProjectTeams");
   const addSpy = vi.spyOn(apiClient, "addTeamToProject");
   const removeSpy = vi.spyOn(apiClient, "removeTeamFromProject");
@@ -67,11 +65,11 @@ describe("project team", () => {
     resolveSpy.mockReset();
   });
 
-  describe("add", () => {
+  describe("link", () => {
     test("gives the team access with one request", async () => {
-      const { context, output } = createMockContext("add");
-      const func = await loadCommand(addCommand);
-      await func.call(context, { json: true }, "acme/web", "platform");
+      const { context, output } = createMockContext("link");
+      const func = await loadCommand(linkCommand);
+      await func.call(context, { json: true }, "platform", "acme/web");
 
       expect(addSpy).toHaveBeenCalledWith("acme", "web", "platform");
       expect(listSpy).not.toHaveBeenCalled();
@@ -84,16 +82,16 @@ describe("project team", () => {
     });
 
     test("human output lists the teams with access", async () => {
-      const { context, output } = createMockContext("add");
-      const func = await loadCommand(addCommand);
-      await func.call(context, { json: false }, "acme/web", "platform");
+      const { context, output } = createMockContext("link");
+      const func = await loadCommand(linkCommand);
+      await func.call(context, { json: false }, "platform", "acme/web");
 
       expect(output()).toContain("Gave team platform access");
       expect(output()).toContain("Teams with access: frontend, platform");
     });
   });
 
-  describe("remove", () => {
+  describe("unlink", () => {
     const flags = { yes: true, force: false, "dry-run": false, json: true };
 
     beforeEach(() => {
@@ -101,9 +99,9 @@ describe("project team", () => {
     });
 
     test("removes the team's access and returns the teams after", async () => {
-      const { context, output } = createMockContext("remove");
-      const func = await loadCommand(removeCommand);
-      await func.call(context, flags, "acme/web", "frontend");
+      const { context, output } = createMockContext("unlink");
+      const func = await loadCommand(unlinkCommand);
+      await func.call(context, flags, "frontend", "acme/web");
 
       expect(removeSpy).toHaveBeenCalledWith("acme", "web", "frontend");
       expect(JSON.parse(output())).toEqual({
@@ -115,41 +113,41 @@ describe("project team", () => {
     });
 
     test("refuses a team without access", async () => {
-      const { context } = createMockContext("remove");
-      const func = await loadCommand(removeCommand);
+      const { context } = createMockContext("unlink");
+      const func = await loadCommand(unlinkCommand);
       await expect(
-        func.call(context, flags, "acme/web", "mobile"),
+        func.call(context, flags, "mobile", "acme/web"),
       ).rejects.toThrow("Team 'mobile' has no access to acme/web");
       expect(removeSpy).not.toHaveBeenCalled();
     });
 
     test("refuses the project's last team", async () => {
       listSpy.mockResolvedValue([frontend]);
-      const { context } = createMockContext("remove");
-      const func = await loadCommand(removeCommand);
+      const { context } = createMockContext("unlink");
+      const func = await loadCommand(unlinkCommand);
       await expect(
-        func.call(context, flags, "acme/web", "frontend"),
+        func.call(context, flags, "frontend", "acme/web"),
       ).rejects.toThrow(ValidationError);
       expect(removeSpy).not.toHaveBeenCalled();
     });
 
     test("refuses non-interactive runs without --yes", async () => {
-      const { context } = createMockContext("remove");
-      const func = await loadCommand(removeCommand);
+      const { context } = createMockContext("unlink");
+      const func = await loadCommand(unlinkCommand);
       await expect(
-        func.call(context, { ...flags, yes: false }, "acme/web", "frontend"),
+        func.call(context, { ...flags, yes: false }, "frontend", "acme/web"),
       ).rejects.toThrow("non-interactive mode");
       expect(removeSpy).not.toHaveBeenCalled();
     });
 
     test("dry-run changes nothing", async () => {
-      const { context, output } = createMockContext("remove");
-      const func = await loadCommand(removeCommand);
+      const { context, output } = createMockContext("unlink");
+      const func = await loadCommand(unlinkCommand);
       await func.call(
         context,
         { ...flags, yes: false, "dry-run": true },
-        "acme/web",
         "frontend",
+        "acme/web",
       );
 
       expect(removeSpy).not.toHaveBeenCalled();
