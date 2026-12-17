@@ -8,13 +8,19 @@
 
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import {
+  createGithubInstallSession,
   deleteIntegration,
+  getGithubInstallSession,
   getIntegration,
   listIntegrationsPaginated,
 } from "../../../src/lib/api/integrations.js";
 import { setAuthToken } from "../../../src/lib/db/auth.js";
 import { setOrgRegion } from "../../../src/lib/db/regions.js";
 import { ApiError } from "../../../src/lib/errors.js";
+import {
+  disableResponseCache,
+  resetCacheState,
+} from "../../../src/lib/response-cache.js";
 import { mockFetch, useTestConfigDir, at } from "../../helpers.js";
 
 const integration = {
@@ -129,5 +135,68 @@ describe("integration API", () => {
     const error = await deleteIntegration("my-org", "42").catch((e) => e);
     expect(error).toBeInstanceOf(ApiError);
     expect((error as ApiError).status).toBe(403);
+  });
+
+  describe("GitHub install sessions", () => {
+    const path =
+      "/api/0/organizations/my-org/integrations/github/install-sessions/";
+    const session = {
+      id: "s/1",
+      installUrl: "https://sentry.io/extensions/github/install-sessions/s1/",
+      userCode: "ABCD-EFGH",
+    };
+
+    test("create posts the GitHub account", async () => {
+      let body: unknown;
+      globalThis.fetch = mockFetch(async (input, init) => {
+        const request = new Request(input, init);
+        calls.push({ url: new URL(request.url), method: request.method });
+        body = await request.json();
+        return Response.json(session, { status: 201 });
+      });
+
+      await expect(
+        createGithubInstallSession("my-org", "acme"),
+      ).resolves.toEqual(session);
+      expect(at(calls, 0).method).toBe("POST");
+      expect(at(calls, 0).url.pathname).toBe(path);
+      expect(body).toEqual({ githubOrg: "acme" });
+    });
+
+    test("create rejects a code that isn't one", async () => {
+      globalThis.fetch = capture(calls, () =>
+        Response.json({ ...session, userCode: "\u001b[2Jhi" }, { status: 201 }),
+      );
+      await expect(
+        createGithubInstallSession("my-org", "acme"),
+      ).rejects.toThrow(ApiError);
+    });
+
+    test("polling rejects an integration ID that isn't numeric", async () => {
+      globalThis.fetch = capture(calls, () =>
+        Response.json({ status: "completed", integrationId: "42\u202e" }),
+      );
+      await expect(getGithubInstallSession("my-org", "s1")).rejects.toThrow(
+        ApiError,
+      );
+    });
+
+    test("polling is never answered from the response cache", async () => {
+      const statuses = ["pending", "completed"];
+      globalThis.fetch = capture(calls, () =>
+        Response.json({
+          status: statuses.shift(),
+        }),
+      );
+      disableResponseCache();
+      try {
+        const first = await getGithubInstallSession("my-org", session.id);
+        const second = await getGithubInstallSession("my-org", session.id);
+        expect([first.status, second.status]).toEqual(["pending", "completed"]);
+      } finally {
+        resetCacheState();
+      }
+      expect(at(calls, 0).url.pathname).toBe(`${path}s%2F1/`);
+    });
   });
 });

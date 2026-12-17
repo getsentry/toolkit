@@ -5,10 +5,12 @@
 import {
   boolean,
   description,
+  type InferOutput,
   looseObject,
   nullable,
   object,
   optional,
+  picklist,
   pipe,
   string,
 } from "valibot";
@@ -66,3 +68,40 @@ export const IntegrationDeleteOutputSchema = object({
   provider: pipe(string(), description("Integration provider")),
   dryRun: DryRunOutputField,
 });
+
+/** JSON output of `integration add`: how the install ended. */
+export const IntegrationAddOutputSchema = object({
+  org: pipe(string(), description("Organization slug")),
+  provider: pipe(string(), description("Provider key (github)")),
+  githubOrg: pipe(
+    string(),
+    description("GitHub account the command asked to connect"),
+  ),
+  status: pipe(
+    picklist([
+      "completed",
+      "denied",
+      "needs_owner_approval",
+      "failed",
+      "expired",
+    ]),
+    description("How the install ended; only completed exits with 0"),
+  ),
+  integrationId: pipe(
+    nullable(string()),
+    description("Integration ID, when completed"),
+  ),
+  githubAccount: pipe(
+    nullable(string()),
+    description("Connected GitHub account, when completed"),
+  ),
+  detail: pipe(
+    nullable(string()),
+    description("Why the install did not complete"),
+  ),
+});
+
+/** How an `integration add` run ended. */
+export type IntegrationAddOutput = InferOutput<
+  typeof IntegrationAddOutputSchema
+>;
