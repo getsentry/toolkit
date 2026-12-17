@@ -12,6 +12,7 @@ import {
   number,
   object,
   optional,
+  picklist,
   pipe,
   record,
   string,
@@ -114,4 +115,50 @@ export const LocalDaemonStopSchema = object({
     ),
     description("Open sessions the stop ended; their apps still send to it"),
   ),
+});
+
+/** A Local telemetry session, without its buffers and leases. */
+export const LocalSessionSchema = object({
+  id: pipe(string(), description("Session ID")),
+  label: pipe(string(), description("Session label")),
+  cwd: pipe(string(), description("Working directory it was created in")),
+  clientId: text("Idempotency key it was created with"),
+  createdAt: pipe(number(), description("Creation time, epoch milliseconds")),
+  lastActivityAt: pipe(
+    number(),
+    description("Time of its last envelope or change, epoch milliseconds"),
+  ),
+  state: pipe(
+    picklist(["open", "retained"]),
+    description("open takes envelopes; retained keeps them after close"),
+  ),
+  expiresAt: count("When a retained session is deleted, epoch milliseconds"),
+  maxEnvelopes: pipe(number(), description("Envelopes it retains at most")),
+});
+
+/** `local session create` and `view`: the session and where SDKs send to it. */
+export const LocalSessionWithUrlsSchema = object({
+  ...LocalSessionSchema.entries,
+  ingestUrl: pipe(string(), description("URL that takes its envelopes")),
+  streamUrl: pipe(string(), description("URL that streams its telemetry")),
+  dsn: pipe(string(), description("DSN that sends to it")),
+});
+
+/** `local session list`. */
+export const LocalSessionListSchema = object({
+  sessions: pipe(
+    array(LocalSessionSchema),
+    description("Sessions, most recently active first"),
+  ),
+});
+
+/** `local session retention`: how many envelopes a session keeps. */
+export const LocalRetentionSchema = object({
+  maxEnvelopes: pipe(number(), description("Envelopes it retains at most")),
+  retainedEnvelopes: pipe(number(), description("Envelopes it holds now")),
+});
+
+/** `local session reset`: the daemon accepted the request. */
+export const LocalOkSchema = object({
+  ok: pipe(boolean(), description("Always true")),
 });
