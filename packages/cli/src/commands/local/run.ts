@@ -1058,7 +1058,12 @@ export const runCommand = buildCommand({
       throw err;
     }
 
-    const ownGroup = startsOwnProcessGroup();
+    // A shell command's app runs under the shell, which passes no signal on,
+    // and several apps can't all hold the terminal's foreground, so each gets
+    // its own group to stop, also on a terminal.
+    const ownGroup = shellCommands
+      ? process.platform !== "win32"
+      : startsOwnProcessGroup();
     const children: ChildProcess[] = [];
     const captures: OutputCapture[] = [];
     // The app whose spawn failed, for the error.

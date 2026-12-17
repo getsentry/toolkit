@@ -2186,6 +2186,43 @@ setInterval(() => {}, 1000);
       vi.restoreAllMocks();
     }
   }, 30_000);
+
+  test.skipIf(process.platform === "win32")(
+    "stops each app's whole process tree on a terminal too",
+    async () => {
+      vi.spyOn(logger, "info").mockImplementation(() => {});
+      // On a terminal a single app shares the CLI's group; a run of
+      // several shell commands must still stop what each shell started.
+      vi.spyOn(childSignals, "startsOwnProcessGroup").mockReturnValue(false);
+      const pidFile = join(tmpDir, "app.pid");
+      const script = join(tmpDir, "app.cjs");
+      await writeFile(
+        script,
+        `require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
+setInterval(() => {}, 1000);
+`,
+      );
+      try {
+        const func = (await runCommand.loader()) as unknown as RunFunc;
+        // `; true` keeps the shell from exec-ing the app, so it stays a
+        // grandchild of the CLI.
+        const run = func.call(
+          makeContext(),
+          { port: 0, host: "127.0.0.1", verify: false, timeout: 20 },
+          `"${process.execPath}" "${script}"; true`,
+          `sleep 1; "${process.execPath}" -e "process.exit(3)"`,
+        );
+        await expect(run).rejects.toMatchObject({ exitCode: 3 });
+        const pid = Number(await readFile(pidFile, "utf8"));
+        await vi.waitFor(() => {
+          expect(() => process.kill(pid, 0)).toThrow();
+        });
+      } finally {
+        vi.restoreAllMocks();
+      }
+    },
+    30_000,
+  );
 });
 
 describe("splitAppCommands", () => {

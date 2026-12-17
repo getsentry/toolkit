@@ -77,7 +77,9 @@ account.
 - A `sentry local` command started by a capturing run neither records nor
   prints captured output, so output never loops back into itself.
 - `local run` with two or more quoted commands starts them together, all
-  sending to one receiver, and ends when the first one exits.
+  sending to one receiver, and ends when the first one exits. Stopping them
+  stops every process each command started, not only its shell (on Windows,
+  only the shell).
 - With one command and no `--session`, `--verify` succeeds only when the app
   sends an event (`sentry-local#verify-receives`,
   `sentry-local#verify-no-event`).
