@@ -149,6 +149,25 @@ describe("project-root", () => {
       expect(result.found).toBe(false);
     });
 
+    test("ignores root=true inside an .editorconfig section header", async () => {
+      createFile(
+        join(testDir, ".editorconfig"),
+        "[*.js]\nroot = true\nindent_style = space\n",
+      );
+      const result = await hasRepoRootMarker(testDir);
+      expect(result.found).toBe(false);
+    });
+
+    test("detects .editorconfig root=true with inline comments and UTF-8 BOM", async () => {
+      createFile(
+        join(testDir, ".editorconfig"),
+        "\uFEFF# top-level comment\r\nroot = true ; stop walking\r\n[*]\r\nindent_style = space\r\n",
+      );
+      const result = await hasRepoRootMarker(testDir);
+      expect(result.found).toBe(true);
+      expect(result.type).toBe("editorconfig");
+    });
+
     test("returns found=false when no markers", async () => {
       const result = await hasRepoRootMarker(testDir);
       expect(result.found).toBe(false);
@@ -480,6 +499,28 @@ describe("project-root", () => {
 
         // Levels: d(1) -> c(2) -> b(3) -> a(4) -> testDir(5, found .git)
         expect(result.levelsTraversed).toBe(5);
+      });
+
+      test("falls through to .env when .env.local contains a placeholder DSN", async () => {
+        const subDir = join(testDir, "src");
+        createDir(subDir);
+        createFile(
+          join(testDir, ".env.local"),
+          "SENTRY_DSN=https://examplePublicKey@o0.ingest.sentry.io/0\n",
+        );
+        createFile(
+          join(testDir, ".env"),
+          "SENTRY_DSN=https://realkey123@o123.ingest.sentry.io/456\n",
+        );
+
+        const result = await findProjectRoot(subDir);
+
+        expect(result.projectRoot).toBe(testDir);
+        expect(result.reason).toBe("env_dsn");
+        expect(result.foundDsn?.raw).toBe(
+          "https://realkey123@o123.ingest.sentry.io/456",
+        );
+        expect(result.foundDsn?.sourcePath).toBe(".env");
       });
     });
   });
