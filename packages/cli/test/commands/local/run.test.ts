@@ -515,6 +515,23 @@ describe("sentry local run", () => {
       );
     });
 
+    test.each([
+      [{}, undefined],
+      [{ port: 9100 }, 9100],
+    ])(
+      "passes the daemon only a port the user chose (flags %o)",
+      async (flags, port) => {
+        const { create, result } = await runInSession(
+          [process.execPath, "-e", ""],
+          false,
+          flags,
+        );
+        await result;
+        // Without a port, the daemon may move off a held 8969.
+        expect(create.mock.calls[0]?.[0].port).toBe(port);
+      },
+    );
+
     test("gives an app without Spotlight support the session DSN", async () => {
       const { result } = await runInSession([await fakeProgram("go"), "run"]);
       await result;

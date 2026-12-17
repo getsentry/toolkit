@@ -18,7 +18,7 @@ Start the Local control-plane daemon
 **Flags:**
 - `--foreground - Run in the foreground`
 - `--host <value> - Loopback host - (default: "localhost")`
-- `--port <value> - Control-plane port - (default: "8969")`
+- `--port <value> - Control-plane port (default: 8969, or a free port if it is taken)`
 
 ### `sentry local daemon status`
 
@@ -77,7 +77,7 @@ View a decoded Local event
 Start the local dev server and tail events
 
 **Flags:**
-- `-p, --port <value> - Port to listen on - (default: "8969")`
+- `-p, --port <value> - Port to listen on (default: 8969)`
 - `-H, --host <value> - Hostname to bind to - (default: "localhost")`
 - `-q, --quiet - Suppress per-envelope tail output`
 - `-f, --filter <value>... - Only show items of this type (repeatable: error, transaction, log, ai)`
@@ -132,7 +132,7 @@ Create a Local telemetry session
 **Flags:**
 - `--clientId <value> - Idempotency key for retried agent session creation`
 - `--host <value> - Loopback host - (default: "localhost")`
-- `--port <value> - Control-plane port - (default: "8969")`
+- `--port <value> - Control-plane port (default: 8969, or a free port if it is taken)`
 - `--max-envelopes <value> - Maximum envelopes retained by this receiver or session - (default: "500")`
 
 ### `sentry local session retention <session...>`
