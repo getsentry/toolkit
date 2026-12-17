@@ -5,6 +5,7 @@ import {
   envelopeRoute,
   eventRoute,
   sessionRoute,
+  traceRoute,
 } from "./management.js";
 import { runCommand } from "./run.js";
 import { serverCommand } from "./server.js";
@@ -16,6 +17,7 @@ export const localRoute = buildRouteMap({
     event: eventRoute,
     serve: serverCommand,
     session: sessionRoute,
+    trace: traceRoute,
     run: runCommand,
   },
   defaultCommand: "serve",
@@ -29,6 +31,7 @@ export const localRoute = buildRouteMap({
       "  run        Run a command with SENTRY_SPOTLIGHT auto-injected\n" +
       "  daemon     Manage the shared telemetry daemon\n" +
       "  session    Create, inspect, configure, reset, and close sessions\n" +
+      "  trace      List a session's traces and view one as a span tree\n" +
       "  event      Query decoded session events\n" +
       "  envelope   Query raw session envelopes",
   },

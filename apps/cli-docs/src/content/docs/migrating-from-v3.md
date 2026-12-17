@@ -356,7 +356,7 @@ biggest migration gotcha is flags that silently no longer exist.
 
 Global flags work before or after the command. Use the long forms: v4 has no
 `-o` (`--org`). `-V` still prints the version before the command. `-p` means `--project` only on
-`release create` and `alert metrics create`/`edit`, and `--platform` on
+`release create` and `alert metrics edit`, and `--platform` on
 `project list` and `event send`. `-r` (`--release`) is left only on
 `event send` and `bash-hook`.
 

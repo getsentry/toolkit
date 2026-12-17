@@ -7,6 +7,10 @@
  * remain real (they are pure).
  */
 
+import { createHash } from "node:crypto";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   type assembleDebugFiles,
@@ -16,9 +20,10 @@ import {
 import {
   ASSEMBLE_BATCH_SIZE,
   type DebugFileUpload,
+  type DifFile,
   uploadDebugFiles,
 } from "../../../src/lib/api/debug-files.js";
-import { ApiError } from "../../../src/lib/errors.js";
+import { ApiError, ValidationError } from "../../../src/lib/errors.js";
 import { must, at } from "../../helpers.js";
 
 const { assembleMock, uploadChunkPayloadsMock } = vi.hoisted(() => ({
@@ -222,7 +227,7 @@ describe("uploadDebugFiles", () => {
     uploadChunkPayloadsMock.mockImplementationOnce(
       async ({ chunks, onUploaded }) => {
         for (const chunk of chunks) {
-          onUploaded?.(chunk.data.length);
+          onUploaded?.(chunk.size);
         }
       },
     );
@@ -691,5 +696,89 @@ describe("uploadDebugFiles", () => {
     });
 
     expect(results[0]?.state).toBe("ok");
+  });
+});
+
+describe("uploadDebugFiles with a file left on disk", () => {
+  let dir: string;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "dif-upload-"));
+  });
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  /** Varied bytes, so no two 8192-byte chunks share a checksum. */
+  const BYTES = Buffer.from(
+    Array.from({ length: 20_000 }, (_, i) => 33 + (i % 90)),
+  );
+
+  async function writeDif(
+    bytes: Buffer,
+    scannedBytes: Buffer = bytes,
+  ): Promise<DifFile> {
+    const path = join(dir, "libfoo.so");
+    await writeFile(path, bytes);
+    return {
+      path,
+      size: scannedBytes.length,
+      sha1: createHash("sha1").update(scannedBytes).digest("hex"),
+    };
+  }
+
+  test("hashes the file and reads its missing chunks from disk", async () => {
+    const file = await writeDif(BYTES);
+    let sent: Buffer[] = [];
+    uploadChunkPayloadsMock.mockImplementationOnce(async ({ chunks }) => {
+      sent = await Promise.all(chunks.map((chunk) => chunk.read()));
+    });
+    assembleMock.mockImplementationOnce(
+      async (_org, _project, assembleBody) => {
+        const key = at(Object.keys(assembleBody), 0);
+        return {
+          [key]: {
+            state: "not_found",
+            missingChunks: assembleBody[key]?.chunks,
+          },
+        };
+      },
+    );
+    assembleMock.mockImplementationOnce(
+      async (_org, _project, assembleBody) => {
+        const key = at(Object.keys(assembleBody), 0);
+        return { [key]: { state: "created" } };
+      },
+    );
+
+    await uploadDebugFiles({
+      ...SOLE,
+      difs: [{ name: "libfoo.so", content: file }],
+      wait: false,
+      maxWaitMs: 60_000,
+    });
+
+    expect(Object.keys(lastAssembleBody())).toEqual([file.sha1]);
+    expect(sent).toHaveLength(3);
+    expect(Buffer.concat(sent)).toEqual(BYTES);
+  });
+
+  test("refuses a file that changed after it was scanned", async () => {
+    const file = await writeDif(
+      BYTES,
+      Buffer.from("the bytes that were scanned"),
+    );
+
+    const upload = uploadDebugFiles({
+      ...SOLE,
+      difs: [{ name: "libfoo.so", content: file }],
+      wait: false,
+      maxWaitMs: 60_000,
+    });
+
+    await expect(upload).rejects.toThrow(ValidationError);
+    await expect(upload).rejects.toThrow("changed after it was scanned");
+    expect(assembleMock).not.toHaveBeenCalled();
   });
 });
