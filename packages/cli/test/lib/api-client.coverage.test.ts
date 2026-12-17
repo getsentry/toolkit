@@ -35,6 +35,7 @@ import {
   listEventAttachments,
   listIssuesAllPages,
   listLogs,
+  getMemberTeams,
   listMembersPaginated,
   listProjectMembers,
   listProjects,
@@ -2514,5 +2515,18 @@ describe("project updates and members", () => {
     expect(url.searchParams.get("cursor")).toBe("0:100:0");
     expect(url.searchParams.get("query")).toBe("jane");
     expect(result.data).toHaveLength(1);
+  });
+
+  test("getMemberTeams reads the teams from the member's details", async () => {
+    const requests = respondWith({
+      id: "1",
+      email: "jane@example.com",
+      name: "Jane",
+      teams: ["frontend"],
+      teamRoles: [{ teamSlug: "frontend", role: null }],
+    });
+    const result = await getMemberTeams("test-org", "1");
+    expect(at(requests, 0).url).toContain("/organizations/test-org/members/1/");
+    expect(result).toEqual(["frontend"]);
   });
 });

@@ -3,7 +3,16 @@
  */
 
 import { vListOrgMembersResponse } from "@sentry/api/valibot";
-import { looseObject, partial, pick } from "valibot";
+import {
+  array,
+  description,
+  looseObject,
+  optional,
+  partial,
+  pick,
+  pipe,
+  string,
+} from "valibot";
 import { orgListItemSchema } from "./org-list.js";
 
 const sdkMember = vListOrgMembersResponse.item;
@@ -19,6 +28,14 @@ export const SentryMemberSchema = looseObject({
     pick(sdkMember, ["pending", "expired", "inviteStatus", "dateCreated"]),
   ).entries,
   ...pick(sdkMember, ["id", "email", "name", "orgRole"]).entries,
+  teams: optional(
+    pipe(
+      array(string()),
+      description(
+        "Slugs of the member's teams; fetched only with --teams or --fields teams",
+      ),
+    ),
+  ),
 });
 
 /** JSON output of `member list`: a member and the org it came from. */

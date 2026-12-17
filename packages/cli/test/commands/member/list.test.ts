@@ -43,7 +43,11 @@ const members = [
   member("2", "Sam", { pending: true }),
 ];
 
-async function run(json: boolean, target: string): Promise<string> {
+async function run(
+  json: boolean,
+  target: string,
+  extra: { teams?: boolean; fields?: string[] } = {},
+): Promise<string> {
   const stdoutWrite = vi.fn<Writer["write"]>(() => true);
   const context = {
     stdout: { write: stdoutWrite, isTTY: true },
@@ -51,13 +55,14 @@ async function run(json: boolean, target: string): Promise<string> {
     cwd: "/tmp",
   };
   const func = await loadCommand(listCommand);
-  await func.call(context, { limit: 30, json }, target);
+  await func.call(context, { limit: 30, json, teams: false, ...extra }, target);
   return stdoutWrite.mock.calls.map((c) => c[0]).join("");
 }
 
 describe("member list", () => {
   const listProjectMembersSpy = vi.mocked(apiClient.listProjectMembers);
   const listMembersPaginatedSpy = vi.mocked(apiClient.listMembersPaginated);
+  const getMemberTeamsSpy = vi.mocked(apiClient.getMemberTeams);
 
   beforeEach(() => {
     setOrgRegion("my-org", DEFAULT_SENTRY_URL);
@@ -66,6 +71,7 @@ describe("member list", () => {
   afterEach(() => {
     listProjectMembersSpy.mockReset();
     listMembersPaginatedSpy.mockReset();
+    getMemberTeamsSpy.mockReset();
   });
 
   test("<org>/<project> lists the members of the project's teams", async () => {
@@ -75,6 +81,7 @@ describe("member list", () => {
 
     expect(listProjectMembersSpy).toHaveBeenCalledWith("my-org", "web");
     expect(listMembersPaginatedSpy).not.toHaveBeenCalled();
+    expect(getMemberTeamsSpy).not.toHaveBeenCalled();
     expect(parsed).toEqual([
       expect.objectContaining({ email: "jane@example.com", orgSlug: "my-org" }),
       expect.objectContaining({ email: "sam@example.com", orgSlug: "my-org" }),
@@ -112,5 +119,48 @@ describe("member list", () => {
     );
     const items: SentryMember[] = Array.isArray(parsed) ? parsed : parsed.data;
     expect(items.map((m) => m.name)).toEqual(["Jane"]);
+  });
+
+  test("--teams adds each member's teams as a column", async () => {
+    listProjectMembersSpy.mockResolvedValue(members);
+    getMemberTeamsSpy.mockImplementation(async (_org, id) =>
+      id === "1" ? ["frontend", "platform"] : ["frontend"],
+    );
+
+    const output = await run(false, "my-org/web", { teams: true });
+
+    expect(getMemberTeamsSpy).toHaveBeenCalledWith("my-org", "1");
+    expect(getMemberTeamsSpy).toHaveBeenCalledWith("my-org", "2");
+    expect(output).toContain("TEAMS");
+    expect(output).toContain("frontend, platform");
+  });
+
+  test("--fields teams fetches teams without --teams", async () => {
+    listProjectMembersSpy.mockResolvedValue(members);
+    getMemberTeamsSpy.mockResolvedValue(["frontend"]);
+
+    const parsed = JSON.parse(
+      await run(true, "my-org/web", { fields: ["email", "teams"] }),
+    );
+
+    expect(parsed).toEqual([
+      { email: "jane@example.com", teams: ["frontend"] },
+      { email: "sam@example.com", teams: ["frontend"] },
+    ]);
+  });
+
+  test("a member whose teams can't be read is listed without them", async () => {
+    listProjectMembersSpy.mockResolvedValue(members);
+    getMemberTeamsSpy.mockImplementation(async (_org, id) => {
+      if (id === "2") {
+        throw new Error("Forbidden");
+      }
+      return ["frontend"];
+    });
+
+    const parsed = JSON.parse(await run(true, "my-org/web", { teams: true }));
+
+    expect(parsed[0].teams).toEqual(["frontend"]);
+    expect(parsed[1]).not.toHaveProperty("teams");
   });
 });

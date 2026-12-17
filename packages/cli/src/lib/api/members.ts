@@ -6,6 +6,8 @@
  */
 
 import {
+  getOrganizationMember,
+  type GetOrganizationMemberResponse,
   type ListOrganizationMembersData,
   type ListOrganizationMembersResponse,
   listOrganizationMembers,
@@ -77,4 +79,24 @@ export async function listProjectMembers(
     },
   });
   return unwrapResult<SentryMember[]>(result, "Failed to list project members");
+}
+
+/**
+ * Get the slugs of the teams a member belongs to. The member list endpoints
+ * leave teams out; the member detail endpoint includes them.
+ */
+export async function getMemberTeams(
+  orgSlug: string,
+  memberId: string,
+): Promise<string[]> {
+  const config = getOrgSdkConfig();
+  const result = await getOrganizationMember({
+    ...config,
+    path: { organization_id_or_slug: orgSlug, member_id: memberId },
+  });
+  const member = unwrapResult<GetOrganizationMemberResponse>(
+    result,
+    "Failed to get member",
+  );
+  return member.teamRoles.map((t) => t.teamSlug);
 }

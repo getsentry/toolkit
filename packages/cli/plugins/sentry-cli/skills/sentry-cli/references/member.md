@@ -23,6 +23,7 @@ List organization members
 
 **Flags:**
 - `-n, --limit <value> - Maximum number of members to list - (default: "25")`
+- `--teams - Fetch each member's teams (one request per member)`
 - `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
 - `-c, --cursor <value> - Navigate pages: "next", "prev", "first" (or raw cursor string)`
 
@@ -38,6 +39,7 @@ List organization members
 | `email` | string | Email address of the member's user, or the invited email address if they have no account yet |
 | `name` | string | Display name of the member's user, or their email address if they have no account yet |
 | `orgRole` | string | ID of the member's organization role |
+| `teams` | array | Slugs of the member's teams; fetched only with --teams or --fields teams |
 | `orgSlug` | string | Organization slug |
 
 **Examples:**
@@ -54,6 +56,9 @@ sentry member list my-org/web
 
 # Only members whose name or email matches a glob
 sentry member list 'my-org/jane*'
+
+# Show the teams of each member of a project's teams
+sentry member list my-org/web --teams
 
 # Output as JSON
 sentry member list my-org/ --json

@@ -61,6 +61,7 @@ export {
 } from "./api/dropped-events.js";
 export { isNotFoundApiError } from "./api/error-guards.js";
 export {
+  getMemberTeams,
   listMembers,
   listMembersPaginated,
   listProjectMembers,
