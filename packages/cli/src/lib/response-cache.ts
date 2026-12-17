@@ -23,6 +23,7 @@ import {
   type CacheLookup,
   type FreshnessOptions,
   buildCacheKey as buildIdentityCacheKey,
+  fetchWithCache,
   lookupResponse,
   storeResponse,
 } from "@sentry/http";
@@ -396,6 +397,37 @@ export async function invalidateCachedResponsesMatching(
     // Best-effort: the mutation has already succeeded upstream.
     log.debug("Failed to invalidate cached responses", error);
   }
+}
+
+/** Identity of responses that need no credential, such as the release registry's. */
+const PUBLIC_IDENTITY = "public";
+
+/**
+ * Send one GET for a public JSON resource outside the Sentry API, such as the
+ * release registry, through the cache: a fresh entry skips the network, a
+ * stale one revalidates with its `ETag`, and a stale entry stands in when
+ * the request fails. `--fresh` and the kill switches send it uncached.
+ *
+ * @param send - Sends the GET with the given headers added
+ */
+export async function fetchPublicWithCache(
+  url: string,
+  send: (headers: Record<string, string>) => Promise<Response>,
+): Promise<Response> {
+  if (isCacheDisabled()) {
+    return await send({});
+  }
+  return await fetchWithCache({
+    ...freshness(url),
+    staleIfError: true,
+    store: getStore(),
+    codec,
+    identity: PUBLIC_IDENTITY,
+    url,
+    send,
+    requireJson: true,
+    onCacheError: (error) => log.debug("Response cache failed", error),
+  });
 }
 
 /**

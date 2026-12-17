@@ -521,6 +521,8 @@ export const MANUAL_API_REQUEST_EXCEPTIONS = new Map([
   ["lib/ghcr.ts", true],
   // GitHub release notes.
   ["lib/release-notes.ts", true],
+  // Sentry's release registry, not the Sentry API.
+  ["lib/release-registry.ts", true],
   // Docs service, not the Sentry API.
   ["lib/docs-service.ts", true],
   // Games leaderboard Worker, not the Sentry API.
