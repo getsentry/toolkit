@@ -52,6 +52,7 @@ import {
   type WizardAnswerFlag,
   type WizardQuestionId,
 } from "../answers.js";
+import { noteInstalledPackage, wizardRecordSink } from "../json-output.js";
 import { clack } from "./prompts.js";
 
 export { getOrAskForProjectData } from "../project-data.js";
@@ -588,6 +589,7 @@ export async function installPackage({
       await abort();
     }
 
+    noteInstalledPackage(packageName, pkgManager.name);
     sdkInstallSpinner.stop(
       `${alreadyInstalled ? "Updated" : "Installed"} ${chalk.bold.cyan(
         packageNameDisplayLabel ?? packageName,
@@ -1870,7 +1872,8 @@ async function runBuildCommand(buildCommand: string): Promise<boolean> {
   spinner.start(`Running ${chalk.cyan(command)}...`);
   try {
     execSync(command, {
-      stdio: "inherit",
+      // Under --json, stdout holds only the wizard's records.
+      stdio: wizardRecordSink() ? ["inherit", 2, "inherit"] : "inherit",
       cwd: process.cwd(),
     });
     spinner.stop("Build finished running.");

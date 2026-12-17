@@ -11,6 +11,7 @@ import { CLI_VERSION } from "../constants.js";
 import { ValidationError } from "../errors.js";
 import { abortIfCancelled } from "./utils/clack/index.js";
 import { clack } from "./utils/clack/prompts.js";
+import { noteIntegration } from "./utils/json-output.js";
 import type {
   AppleSnapshotsTargets,
   WizardIntegrationDefinition,
@@ -92,6 +93,7 @@ export type RunWizardArgs = {
  */
 export async function runWizard(args: RunWizardArgs): Promise<void> {
   const integration = args.integration ?? (await askForIntegration());
+  noteIntegration(integration);
 
   const runner = INTEGRATIONS_BY_ID.get(integration)?.run;
   if (!runner) {

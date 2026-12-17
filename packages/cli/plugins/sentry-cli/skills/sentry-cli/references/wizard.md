@@ -54,6 +54,28 @@ Set up the Sentry SDK in your project interactively
 - `--uses-ci - Answer yes to "Are you using a CI/CD tool to build and deploy your application?" instead of asking; --no-uses-ci answers no`
 - `--wrangler-setup - Answer yes to "Do you want to proceed with the Wrangler setup?" instead of asking; --no-wrangler-setup answers no`
 
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `type` | string | Record type: log, step, snippet, question or result |
+| `level` | string | Log level of a log record: info, success, warn, error or message |
+| `message` | string | Text of a log, step or question record, without colors |
+| `title` | string | Title of a note |
+| `text` | string | A snippet record's text, to copy as it is |
+| `id` | string | Question ID: its --answers key, and for a yes/no question its flag |
+| `answer` | string | Answer a question takes: boolean, choice, choices (a list) or text |
+| `options` | array | A choice question's options; answer with an option's value |
+| `default` | unknown | The answer the prompt would preselect, when it has one |
+| `hint` | string | How to answer the question, such as the flag to pass |
+| `outcome` | string | How the run ended: success, cancelled, aborted, needs-answer (a question record came before) or error |
+| `exitCode` | number | Exit code of the run |
+| `integration` | string | Integration set up, once known |
+| `org` | string | Organization slug, once known |
+| `project` | string | Project slug, once known |
+| `packages` | array | Packages installed or updated, with the package manager |
+| `files` | array \| string | Files the run changed, from git status before and after, relative to the repository root; unknown outside a git repository |
+
 **Examples:**
 
 ```bash
@@ -68,6 +90,9 @@ sentry wizard my-org/my-project nextjs
 
 # Set up Next.js without a terminal, with the answers in a file
 sentry wizard my-org/my-project nextjs --answers answers.json
+
+# Set up Next.js for a script or agent, writing JSON records
+sentry wizard my-org/my-project nextjs --answers answers.json --json
 
 # Set up Next.js for Spotlight, without a Sentry account
 SENTRY_SPOTLIGHT=1 sentry wizard nextjs
