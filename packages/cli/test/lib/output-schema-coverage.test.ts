@@ -21,10 +21,6 @@ const EXCEPTIONS: ReadonlyMap<string, string> = new Map([
 
 const FROZEN: readonly string[] = [
   "sentry agent-conversation view",
-  "sentry alert issues list",
-  "sentry alert issues view",
-  "sentry alert metrics list",
-  "sentry alert metrics view",
   "sentry auth login",
   "sentry auth logout",
   "sentry auth refresh",
@@ -88,7 +84,6 @@ const FROZEN: readonly string[] = [
   "sentry local trace list",
   "sentry local trace view",
   "sentry log view",
-  "sentry platform list",
   "sentry project delete",
   "sentry release propose-version",
   "sentry replay download",
