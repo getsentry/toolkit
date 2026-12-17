@@ -590,7 +590,11 @@
           "path": "app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": [
+            "io.sentry:sentry-android",
+            "io.sentry:sentry-android-fragment",
+            "io.sentry:sentry-android-timber"
+          ]
         }
       ]
     },
@@ -1082,7 +1086,7 @@
           "path": "src/view",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         }
       ]
     },
@@ -1118,7 +1122,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         }
       ]
     },
@@ -1185,7 +1189,7 @@
           "platforms": ["android"],
           "source": "auto",
           "sdks": [
-            "/^io\\.sentry:sentry-android/",
+            "io.sentry:sentry-android",
             "plugin:io.sentry.android.gradle"
           ]
         }
@@ -2246,7 +2250,7 @@
           "path": "flutter/android",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -2445,7 +2449,7 @@
           "platforms": ["android"],
           "source": "auto",
           "sdks": [
-            "/^io\\.sentry:sentry-android/",
+            "io.sentry:sentry-android",
             "plugin:io.sentry.android.gradle"
           ]
         }
@@ -2981,7 +2985,7 @@
           "path": "src/cordova/android/OutlineAndroidLib/outline",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -3125,7 +3129,7 @@
           "path": "api",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-4"]
         }
       ]
     },
@@ -3234,7 +3238,7 @@
           "platforms": ["android"],
           "source": "auto",
           "sdks": [
-            "/^io\\.sentry:sentry-android/",
+            "io.sentry:sentry-android-gradle-plugin",
             "plugin:io.sentry.android.gradle"
           ]
         }
@@ -3443,7 +3447,7 @@
           "path": "app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -3884,7 +3888,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         }
       ]
     },
@@ -4010,7 +4014,7 @@
           "path": "app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -4277,7 +4281,7 @@
           "path": "app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -4301,7 +4305,7 @@
           "path": "backend/core/db",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         }
       ]
     },
@@ -4325,7 +4329,7 @@
           "path": "app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -4421,7 +4425,7 @@
           "path": "platform/jvm/gradle-test-app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -4469,7 +4473,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         }
       ]
     },
@@ -4853,7 +4857,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         }
       ]
     },
@@ -5309,7 +5313,7 @@
           "path": "app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -5507,7 +5511,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-4-starter"]
         }
       ]
     },
@@ -5519,7 +5523,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-4-starter"]
         }
       ]
     },
@@ -5855,7 +5859,7 @@
           "path": "back",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         }
       ]
     },
@@ -5916,7 +5920,8 @@
           "platforms": ["android"],
           "source": "auto",
           "sdks": [
-            "/^io\\.sentry:sentry-android/",
+            "io.sentry:sentry-android-core",
+            "io.sentry:sentry-android-ndk",
             "plugin:io.sentry.android.gradle"
           ]
         }
@@ -5942,7 +5947,7 @@
           "path": "app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -5954,7 +5959,7 @@
           "path": "app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -6224,7 +6229,7 @@
           "path": "modules/crash-reporting/android",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -6308,7 +6313,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         }
       ]
     },
@@ -6626,7 +6631,7 @@
           "path": "services/hanke-service",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-4"]
         }
       ]
     },
@@ -6950,7 +6955,7 @@
           "path": "app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -7034,7 +7039,7 @@
           "path": "app/server/appsmith-server",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         }
       ]
     },
@@ -7082,13 +7087,13 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         },
         {
           "path": "pigsy-gateway-core",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         }
       ]
     },
@@ -7208,7 +7213,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         }
       ]
     },
@@ -7232,7 +7237,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         }
       ]
     },
@@ -7268,7 +7273,7 @@
           "path": "前端/Flutter/Flutter项目/flutter_learn_news/android/app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         },
         {
           "path": "前端/Flutter/Flutter项目/flutter_learn_news/ios",
@@ -8004,7 +8009,7 @@
           "platforms": ["android"],
           "source": "auto",
           "sdks": [
-            "/^io\\.sentry:sentry-android/",
+            "io.sentry:sentry-android",
             "plugin:io.sentry.android.gradle"
           ]
         }
@@ -8066,7 +8071,7 @@
           "path": "app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -8468,7 +8473,7 @@
           "path": "data-provider",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -8984,7 +8989,7 @@
           "path": "service",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         }
       ]
     },
@@ -9116,7 +9121,7 @@
           "path": "app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -9248,7 +9253,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         }
       ]
     },
@@ -9720,7 +9725,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         }
       ]
     },
@@ -9732,7 +9737,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         }
       ]
     },
@@ -9744,7 +9749,7 @@
           "path": "Api",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         }
       ]
     },
@@ -9756,7 +9761,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         }
       ]
     },
@@ -9768,7 +9773,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         }
       ]
     },
@@ -9780,7 +9785,7 @@
           "path": "module-presentation",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         }
       ]
     },
@@ -9900,7 +9905,7 @@
           "path": "coupon/coupon-api",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         }
       ]
     },
@@ -10093,7 +10098,8 @@
           "platforms": ["android"],
           "source": "auto",
           "sdks": [
-            "/^io\\.sentry:sentry-android/",
+            "io.sentry:sentry-android",
+            "io.sentry:sentry-android-fragment",
             "plugin:io.sentry.android.gradle"
           ]
         }
@@ -10509,7 +10515,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         }
       ]
     },
@@ -11097,7 +11103,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         }
       ]
     },
@@ -11109,7 +11115,7 @@
           "path": "couch-server",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         }
       ]
     },
@@ -11296,7 +11302,7 @@
           "platforms": ["android"],
           "source": "auto",
           "sdks": [
-            "/^io\\.sentry:sentry-android/",
+            "io.sentry:sentry-android",
             "plugin:io.sentry.android.gradle"
           ]
         }
@@ -11865,7 +11871,7 @@
           "path": "inception/inception-app-webapp",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-4"]
         }
       ]
     },
@@ -12045,7 +12051,7 @@
           "path": "android",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -12081,7 +12087,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         }
       ]
     },
@@ -12345,7 +12351,7 @@
           "path": "app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -12417,7 +12423,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         }
       ]
     },
@@ -12429,7 +12435,7 @@
           "path": "satellite-infrastructure",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         }
       ]
     },
@@ -12639,7 +12645,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-4"]
         }
       ]
     },
@@ -13203,7 +13209,7 @@
           "path": "app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -13605,19 +13611,19 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         },
         {
           "path": "radiant/devs-mvndeps",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         },
         {
           "path": "wings/slardar",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         }
       ]
     },
@@ -13738,7 +13744,7 @@
           "platforms": ["android"],
           "source": "auto",
           "sdks": [
-            "/^io\\.sentry:sentry-android/",
+            "io.sentry:sentry-android",
             "plugin:io.sentry.android.gradle"
           ]
         },
@@ -13842,7 +13848,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         }
       ]
     },
@@ -13891,7 +13897,7 @@
           "platforms": ["android"],
           "source": "auto",
           "sdks": [
-            "/^io\\.sentry:sentry-android/",
+            "io.sentry:sentry-android",
             "plugin:io.sentry.android.gradle"
           ]
         }
@@ -14097,7 +14103,7 @@
           "path": "app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -14121,13 +14127,13 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-4"]
         },
         {
           "path": "essencium-backend",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-4"]
         }
       ]
     },
@@ -14481,7 +14487,7 @@
           "path": "android",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -14814,7 +14820,7 @@
           "path": "geotabdrivesdk",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -15054,7 +15060,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         }
       ]
     },
@@ -15552,7 +15558,7 @@
           "path": "api",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         }
       ]
     },
@@ -15858,7 +15864,7 @@
           "path": "litenote-mobile-app/android/app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -16170,7 +16176,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-4"]
         }
       ]
     },
@@ -16206,7 +16212,7 @@
           "path": "backend",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-4"]
         },
         {
           "path": "frontend",
@@ -16225,7 +16231,7 @@
           "platforms": ["android"],
           "source": "auto",
           "sdks": [
-            "/^io\\.sentry:sentry-android/",
+            "io.sentry:sentry-android",
             "plugin:io.sentry.android.gradle"
           ]
         }
@@ -16239,7 +16245,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         }
       ]
     },
@@ -16455,7 +16461,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         }
       ]
     },
@@ -16467,7 +16473,7 @@
           "path": "app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -16479,7 +16485,7 @@
           "path": "app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -16540,7 +16546,7 @@
           "platforms": ["android"],
           "source": "auto",
           "sdks": [
-            "/^io\\.sentry:sentry-android/",
+            "io.sentry:sentry-android",
             "plugin:io.sentry.android.gradle"
           ]
         }
@@ -16734,7 +16740,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         }
       ]
     },
@@ -16812,7 +16818,7 @@
           "path": "android/app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         },
         {
           "path": "ios/Core",
@@ -17061,7 +17067,7 @@
           "path": "service",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         }
       ]
     },
@@ -17199,7 +17205,7 @@
           "path": "hwsecurity/core",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -17416,7 +17422,7 @@
           "platforms": ["android"],
           "source": "auto",
           "sdks": [
-            "/^io\\.sentry:sentry-android/",
+            "io.sentry:sentry-android",
             "plugin:io.sentry.android.gradle"
           ]
         }
@@ -17514,7 +17520,7 @@
           "path": "android/app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -17550,7 +17556,7 @@
           "path": "api",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-4-starter"]
         },
         {
           "path": "ui/snapclient",
@@ -18096,7 +18102,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         }
       ]
     },
@@ -18300,7 +18306,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         }
       ]
     },
@@ -18516,7 +18522,7 @@
           "path": "apps/readest-app/src-tauri/gen/android/app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -18624,7 +18630,7 @@
           "path": "app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -19176,7 +19182,7 @@
           "path": "app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android-core"]
         }
       ]
     },
@@ -19393,7 +19399,8 @@
           "platforms": ["android"],
           "source": "auto",
           "sdks": [
-            "/^io\\.sentry:sentry-android/",
+            "io.sentry:sentry-android",
+            "io.sentry:sentry-android-ndk",
             "plugin:io.sentry.android.gradle"
           ]
         }
@@ -19804,7 +19811,7 @@
           "platforms": ["android"],
           "source": "auto",
           "sdks": [
-            "/^io\\.sentry:sentry-android/",
+            "io.sentry:sentry-android",
             "plugin:io.sentry.android.gradle"
           ]
         }
@@ -20022,7 +20029,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         }
       ]
     },
@@ -20142,7 +20149,10 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": [
+            "io.sentry:sentry-spring-boot-starter",
+            "io.sentry:sentry-spring-boot-starter-jakarta"
+          ]
         }
       ]
     },
@@ -20178,7 +20188,7 @@
           "path": "src/app/android",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android-core"]
         }
       ]
     },
@@ -20190,7 +20200,7 @@
           "path": "android",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android-core"]
         }
       ]
     },
@@ -20202,7 +20212,7 @@
           "path": "mobile/android",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android-core"]
         }
       ]
     },
@@ -20227,7 +20237,7 @@
           "platforms": ["android"],
           "source": "auto",
           "sdks": [
-            "/^io\\.sentry:sentry-android/",
+            "io.sentry:sentry-android",
             "plugin:io.sentry.android.gradle"
           ]
         }
@@ -20403,7 +20413,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         }
       ]
     },
@@ -20494,7 +20504,7 @@
           "platforms": ["android"],
           "source": "auto",
           "sdks": [
-            "/^io\\.sentry:sentry-android/",
+            "io.sentry:sentry-android",
             "plugin:io.sentry.android.gradle"
           ]
         },
@@ -20502,7 +20512,7 @@
           "path": "android/KMEA/app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         },
         {
           "path": "mac/Keyman4MacIM",
@@ -20521,7 +20531,7 @@
           "platforms": ["android"],
           "source": "auto",
           "sdks": [
-            "/^io\\.sentry:sentry-android/",
+            "io.sentry:sentry-android",
             "plugin:io.sentry.android.gradle"
           ]
         }
@@ -21213,7 +21223,7 @@
           "path": "daemon",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         }
       ]
     },
@@ -21249,7 +21259,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         }
       ]
     },
@@ -21369,7 +21379,7 @@
           "path": "app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -21574,7 +21584,7 @@
           "platforms": ["android"],
           "source": "auto",
           "sdks": [
-            "/^io\\.sentry:sentry-android/",
+            "io.sentry:sentry-android",
             "plugin:io.sentry.android.gradle"
           ]
         }
@@ -21804,7 +21814,7 @@
           "path": "app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -21816,7 +21826,7 @@
           "path": "helper",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -21931,7 +21941,7 @@
           "platforms": ["android"],
           "source": "auto",
           "sdks": [
-            "/^io\\.sentry:sentry-android/",
+            "io.sentry:sentry-android-core",
             "plugin:io.sentry.android.gradle"
           ]
         }
@@ -22095,7 +22105,7 @@
           "path": "linkmind",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         }
       ]
     },
@@ -22390,7 +22400,7 @@
           "platforms": ["android"],
           "source": "auto",
           "sdks": [
-            "/^io\\.sentry:sentry-android/",
+            "io.sentry:sentry-android",
             "plugin:io.sentry.android.gradle"
           ]
         },
@@ -22482,7 +22492,7 @@
           "path": "android/app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -22566,19 +22576,19 @@
           "path": "server/api-service/lowcoder-dependencies",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-4"]
         },
         {
           "path": "server/api-service/lowcoder-domain",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-4"]
         },
         {
           "path": "server/api-service/lowcoder-server",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-4"]
         }
       ]
     },
@@ -22626,7 +22636,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         }
       ]
     },
@@ -22795,7 +22805,7 @@
           "platforms": ["android"],
           "source": "auto",
           "sdks": [
-            "/^io\\.sentry:sentry-android/",
+            "io.sentry:sentry-android",
             "plugin:io.sentry.android.gradle"
           ]
         }
@@ -22941,7 +22951,7 @@
           "path": "spring-rating-service",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         }
       ]
     },
@@ -23139,7 +23149,7 @@
           "path": "app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -23547,7 +23557,7 @@
           "path": "app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -23559,13 +23569,13 @@
           "path": "ladder-api",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         },
         {
           "path": "ladder-search",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         }
       ]
     },
@@ -24159,7 +24169,7 @@
           "path": "medusa-showcase",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         }
       ]
     },
@@ -24375,7 +24385,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         }
       ]
     },
@@ -24387,7 +24397,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         }
       ]
     },
@@ -24579,7 +24589,7 @@
           "path": "app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -24873,7 +24883,7 @@
           "path": "app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android-core"]
         }
       ]
     },
@@ -24969,7 +24979,7 @@
           "path": "module-api",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         }
       ]
     },
@@ -24982,7 +24992,8 @@
           "platforms": ["android"],
           "source": "auto",
           "sdks": [
-            "/^io\\.sentry:sentry-android/",
+            "io.sentry:sentry-android",
+            "io.sentry:sentry-android-navigation",
             "plugin:io.sentry.android.gradle"
           ]
         }
@@ -25020,7 +25031,7 @@
           "path": "wallet_app/android/app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -25068,7 +25079,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         }
       ]
     },
@@ -25092,7 +25103,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-4"]
         }
       ]
     },
@@ -25116,7 +25127,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-4"]
         }
       ]
     },
@@ -25140,7 +25151,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-4-starter"]
         }
       ]
     },
@@ -25152,7 +25163,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-4"]
         }
       ]
     },
@@ -25164,7 +25175,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-4"]
         }
       ]
     },
@@ -25176,7 +25187,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-4"]
         }
       ]
     },
@@ -25200,7 +25211,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-4"]
         }
       ]
     },
@@ -25440,7 +25451,7 @@
           "path": "backend",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         }
       ]
     },
@@ -25452,7 +25463,7 @@
           "path": "web/service",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         }
       ]
     },
@@ -25626,7 +25637,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         }
       ]
     },
@@ -25674,7 +25685,7 @@
           "path": "morib",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         }
       ]
     },
@@ -25686,7 +25697,7 @@
           "path": "app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android-core"]
         }
       ]
     },
@@ -25698,7 +25709,7 @@
           "path": "AuditManager",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         }
       ]
     },
@@ -25722,19 +25733,19 @@
           "path": "server/api-service",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         },
         {
           "path": "server/api-service/barda-domain",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         },
         {
           "path": "server/api-service/barda-server",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         }
       ]
     },
@@ -25975,7 +25986,7 @@
           "platforms": ["android"],
           "source": "auto",
           "sdks": [
-            "/^io\\.sentry:sentry-android/",
+            "io.sentry:sentry-android",
             "plugin:io.sentry.android.gradle"
           ]
         }
@@ -26349,7 +26360,7 @@
           "path": "app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -26368,7 +26379,8 @@
           "platforms": ["android"],
           "source": "auto",
           "sdks": [
-            "/^io\\.sentry:sentry-android/",
+            "io.sentry:sentry-android-core",
+            "io.sentry:sentry-android-ndk",
             "plugin:io.sentry.android.gradle"
           ]
         }
@@ -26754,7 +26766,7 @@
           "path": "TMessagesProj",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         },
         {
           "path": "TMessagesProj_App",
@@ -27228,7 +27240,7 @@
           "path": "android",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -27265,7 +27277,7 @@
           "platforms": ["android"],
           "source": "auto",
           "sdks": [
-            "/^io\\.sentry:sentry-android/",
+            "io.sentry:sentry-android",
             "plugin:io.sentry.android.gradle"
           ]
         }
@@ -27280,7 +27292,7 @@
           "platforms": ["android"],
           "source": "auto",
           "sdks": [
-            "/^io\\.sentry:sentry-android/",
+            "io.sentry:sentry-android",
             "plugin:io.sentry.android.gradle"
           ]
         }
@@ -27318,13 +27330,13 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         },
         {
           "path": "common-lib",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         }
       ]
     },
@@ -27462,7 +27474,7 @@
           "path": "app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -27474,7 +27486,7 @@
           "path": "app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -27558,7 +27570,7 @@
           "path": "app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -27979,7 +27991,7 @@
           "platforms": ["android"],
           "source": "auto",
           "sdks": [
-            "/^io\\.sentry:sentry-android/",
+            "io.sentry:sentry-android",
             "plugin:io.sentry.android.gradle"
           ]
         }
@@ -28347,7 +28359,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-4"]
         }
       ]
     },
@@ -28359,7 +28371,7 @@
           "path": "backend",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         }
       ]
     },
@@ -28395,13 +28407,13 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-4"]
         },
         {
           "path": "clipper",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-4"]
         },
         {
           "path": "fe",
@@ -28413,13 +28425,13 @@
           "path": "patreon-gateway",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-4"]
         },
         {
           "path": "scrapers",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-4"]
         }
       ]
     },
@@ -28485,7 +28497,7 @@
           "path": "app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -28719,7 +28731,7 @@
           "path": "app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -28863,19 +28875,19 @@
           "path": "server/api-service",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         },
         {
           "path": "server/api-service/openblocks-domain",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         },
         {
           "path": "server/api-service/openblocks-server",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         }
       ]
     },
@@ -28911,7 +28923,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         }
       ]
     },
@@ -28983,7 +28995,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         }
       ]
     },
@@ -29229,7 +29241,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-4"]
         }
       ]
     },
@@ -29241,7 +29253,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-4"]
         }
       ]
     },
@@ -29253,7 +29265,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         }
       ]
     },
@@ -29661,7 +29673,7 @@
           "path": "mobile/modules/theta-calls/android",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android-core"]
         }
       ]
     },
@@ -29817,7 +29829,7 @@
           "path": "client/src/cordova/android/OutlineAndroidLib/outline",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         },
         {
           "path": "client/src/cordova/apple/OutlineAppleLib",
@@ -30267,7 +30279,7 @@
           "path": "app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -30778,7 +30790,7 @@
           "platforms": ["android"],
           "source": "auto",
           "sdks": [
-            "/^io\\.sentry:sentry-android/",
+            "io.sentry:sentry-android",
             "plugin:io.sentry.android.gradle"
           ]
         },
@@ -30822,7 +30834,7 @@
           "path": "backend",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-4-starter"]
         }
       ]
     },
@@ -30894,7 +30906,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         }
       ]
     },
@@ -31050,7 +31062,7 @@
           "path": "server",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-4-starter"]
         }
       ]
     },
@@ -31170,7 +31182,7 @@
           "path": "app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -31692,7 +31704,7 @@
           "path": "back",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-4"]
         }
       ]
     },
@@ -31704,7 +31716,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         }
       ]
     },
@@ -31824,7 +31836,7 @@
           "path": "app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -32604,7 +32616,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         }
       ]
     },
@@ -32688,7 +32700,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         }
       ]
     },
@@ -32724,7 +32736,7 @@
           "path": "API",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         }
       ]
     },
@@ -32946,7 +32958,7 @@
           "path": "android/app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -33402,7 +33414,7 @@
           "path": "perfume-support",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         }
       ]
     },
@@ -33414,7 +33426,7 @@
           "path": "apps/readest-app/src-tauri/gen/android/app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -33634,7 +33646,7 @@
           "path": "Backend",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         }
       ]
     },
@@ -33796,7 +33808,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         }
       ]
     },
@@ -33982,7 +33994,7 @@
           "path": "android",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -34102,7 +34114,7 @@
           "path": "backend",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-4"]
         }
       ]
     },
@@ -34114,7 +34126,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         }
       ]
     },
@@ -34294,7 +34306,7 @@
           "path": "android/app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -34426,7 +34438,10 @@
           "path": "android/routevn/app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": [
+            "io.sentry:sentry-android-core",
+            "io.sentry:sentry-android-ndk"
+          ]
         }
       ]
     },
@@ -34474,7 +34489,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-4-starter"]
         }
       ]
     },
@@ -34643,7 +34658,7 @@
           "platforms": ["android"],
           "source": "auto",
           "sdks": [
-            "/^io\\.sentry:sentry-android/",
+            "io.sentry:sentry-android",
             "plugin:io.sentry.android.gradle"
           ]
         }
@@ -34910,7 +34925,9 @@
           "platforms": ["android"],
           "source": "auto",
           "sdks": [
-            "/^io\\.sentry:sentry-android/",
+            "io.sentry:sentry-android",
+            "io.sentry:sentry-android-gradle-plugin",
+            "io.sentry:sentry-android-ndk",
             "plugin:io.sentry.android.gradle"
           ]
         }
@@ -35302,7 +35319,7 @@
           "path": "apps/mobile/android/app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android-core"]
         }
       ]
     },
@@ -35362,7 +35379,7 @@
           "path": "app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -35488,13 +35505,13 @@
           "path": "apps/android-phone",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         },
         {
           "path": "apps/android-tv",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -35632,7 +35649,7 @@
           "path": "meongcare",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         }
       ]
     },
@@ -35704,7 +35721,7 @@
           "path": "aop-practice",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         }
       ]
     },
@@ -35777,7 +35794,7 @@
           "platforms": ["android"],
           "source": "auto",
           "sdks": [
-            "/^io\\.sentry:sentry-android/",
+            "io.sentry:sentry-android",
             "plugin:io.sentry.android.gradle"
           ]
         }
@@ -36070,7 +36087,7 @@
           "path": "backend",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         }
       ]
     },
@@ -36520,7 +36537,7 @@
           "path": "backend",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-4-starter"]
         }
       ]
     },
@@ -36640,7 +36657,7 @@
           "path": "launcher/app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android-core"]
         }
       ]
     },
@@ -36712,7 +36729,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         }
       ]
     },
@@ -37084,7 +37101,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         }
       ]
     },
@@ -37120,7 +37137,7 @@
           "path": "runnable",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         }
       ]
     },
@@ -37228,7 +37245,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         }
       ]
     },
@@ -37384,7 +37401,7 @@
           "path": "apps/android/app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -37444,7 +37461,7 @@
           "path": "backend",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         }
       ]
     },
@@ -37627,7 +37644,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         }
       ]
     },
@@ -37933,7 +37950,7 @@
           "path": "mobile/android/app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -38071,7 +38088,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-4"]
         }
       ]
     },
@@ -38107,7 +38124,7 @@
           "path": "app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android-core"]
         }
       ]
     },
@@ -38119,7 +38136,7 @@
           "path": "app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android-core"]
         }
       ]
     },
@@ -38341,7 +38358,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         }
       ]
     },
@@ -38353,7 +38370,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         }
       ]
     },
@@ -38437,7 +38454,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         }
       ]
     },
@@ -38449,7 +38466,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         }
       ]
     },
@@ -38980,7 +38997,7 @@
           "path": "houme-api",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         }
       ]
     },
@@ -38992,7 +39009,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         }
       ]
     },
@@ -39004,7 +39021,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         }
       ]
     },
@@ -39016,7 +39033,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         }
       ]
     },
@@ -39040,7 +39057,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         }
       ]
     },
@@ -39052,7 +39069,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         }
       ]
     },
@@ -39064,7 +39081,7 @@
           "path": "application-infrastructure",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         }
       ]
     },
@@ -39112,7 +39129,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         }
       ]
     },
@@ -39172,13 +39189,13 @@
           "path": "app/api",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         },
         {
           "path": "app/websocket",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         }
       ]
     },
@@ -39883,7 +39900,7 @@
           "path": "app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -40646,7 +40663,7 @@
           "platforms": ["android"],
           "source": "auto",
           "sdks": [
-            "/^io\\.sentry:sentry-android/",
+            "io.sentry:sentry-android-core",
             "plugin:io.sentry.android.gradle"
           ]
         }
@@ -40870,7 +40887,7 @@
           "path": "clients/mobile/android/app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android-core"]
         }
       ]
     },
@@ -40882,7 +40899,7 @@
           "path": "apps/api",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         }
       ]
     },
@@ -41188,7 +41205,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-4"]
         }
       ]
     },
@@ -41386,7 +41403,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         }
       ]
     },
@@ -41512,7 +41529,7 @@
           "path": "uizabase",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -41704,7 +41721,7 @@
           "path": "app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -41716,7 +41733,7 @@
           "path": "app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -41728,7 +41745,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         }
       ]
     },
@@ -41848,43 +41865,43 @@
           "path": "admin_core_service",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         },
         {
           "path": "assessment_service",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         },
         {
           "path": "auth_service",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         },
         {
           "path": "common_service",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         },
         {
           "path": "community_service",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         },
         {
           "path": "media_service",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         },
         {
           "path": "notification_service",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         }
       ]
     },
@@ -41998,7 +42015,7 @@
           "path": "app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -42335,7 +42352,7 @@
           "platforms": ["android"],
           "source": "auto",
           "sdks": [
-            "/^io\\.sentry:sentry-android/",
+            "io.sentry:sentry-android",
             "plugin:io.sentry.android.gradle"
           ]
         }
@@ -42973,7 +42990,7 @@
           "path": "app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -43081,7 +43098,7 @@
           "path": "jdk_17_maven/cs/rest/familie-ba-sak",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         }
       ]
     },
@@ -43177,7 +43194,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         }
       ]
     },
@@ -43265,7 +43282,7 @@
           "platforms": ["android"],
           "source": "auto",
           "sdks": [
-            "/^io\\.sentry:sentry-android/",
+            "io.sentry:sentry-android",
             "plugin:io.sentry.android.gradle"
           ]
         }
@@ -43387,7 +43404,7 @@
           "path": "HanghaeProject",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         }
       ]
     },
@@ -43549,7 +43566,7 @@
           "path": "service",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         }
       ]
     },
@@ -43585,7 +43602,7 @@
           "path": "",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-4"]
         },
         {
           "path": "frontend",
@@ -43651,7 +43668,7 @@
           "path": "backend",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-4-starter"]
         }
       ]
     },
@@ -43916,7 +43933,7 @@
           "platforms": ["android"],
           "source": "auto",
           "sdks": [
-            "/^io\\.sentry:sentry-android/",
+            "io.sentry:sentry-android",
             "plugin:io.sentry.android.gradle"
           ]
         }
@@ -43978,7 +43995,7 @@
           "path": "sentence-dependencies",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         }
       ]
     },
@@ -44050,13 +44067,13 @@
           "path": "module-api",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         },
         {
           "path": "module-batch",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter"]
         }
       ]
     },
@@ -44254,13 +44271,13 @@
           "path": "app/api",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         },
         {
           "path": "app/websocket",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-starter-jakarta"]
         }
       ]
     },
@@ -44296,7 +44313,7 @@
           "path": "app",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": ["io.sentry:sentry-android"]
         }
       ]
     },
@@ -44884,7 +44901,7 @@
           "path": "zorrobpm-ce",
           "platforms": ["java-spring-boot"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-spring-boot/"]
+          "sdks": ["io.sentry:sentry-spring-boot-4-starter"]
         }
       ]
     },
@@ -45052,7 +45069,10 @@
           "path": "apps/android/shared",
           "platforms": ["android"],
           "source": "auto",
-          "sdks": ["/^io\\.sentry:sentry-android/"]
+          "sdks": [
+            "io.sentry:sentry-android-core",
+            "io.sentry:sentry-android-ndk"
+          ]
         }
       ]
     }

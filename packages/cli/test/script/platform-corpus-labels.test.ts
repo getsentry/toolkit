@@ -48,6 +48,19 @@ describe("labelManifest", () => {
     });
   });
 
+  test("a Java SDK row records the artifact it depends on", () => {
+    expect(
+      label(
+        "build.gradle",
+        'dependencies {\n  implementation "io.sentry:sentry-spring-boot-starter-jakarta:8.0.0"\n}\n',
+      ),
+    ).toEqual({
+      platforms: ["java-spring-boot"],
+      sdks: ["io.sentry:sentry-spring-boot-starter-jakarta"],
+      pending: false,
+    });
+  });
+
   test("an SDK for a family of platforms waits for a person", () => {
     expect(
       label("package.json", packageJson({ "@sentry/node": "1", express: "4" })),
