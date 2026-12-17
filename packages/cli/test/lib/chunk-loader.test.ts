@@ -3,6 +3,7 @@ import {
   mkdtempSync,
   readdirSync,
   rmSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -180,6 +181,34 @@ describe("createChunkLoader", () => {
     delete (globalThis as { __chunkLoaderThrow?: number }).__chunkLoaderThrow;
   });
 
+  test("does not cache empty exports when reading or compiling a chunk fails", () => {
+    let attempts = 0;
+    const chunks = { "cli.cjs": "exports.v = 1;", "chunk-A.cjs": "" };
+    const baseSource = source(chunks);
+    const flakySource: ChunkSource = {
+      ...baseSource,
+      read: (name) => {
+        if (name === "chunk-A.cjs") {
+          attempts += 1;
+          if (attempts === 1) {
+            throw new Error("read failure");
+          }
+          if (attempts === 2) {
+            return "const = ;";
+          }
+          return "exports.ok = true;";
+        }
+        return baseSource.read(name);
+      },
+    };
+
+    const load = createChunkLoader(build(chunks), flakySource, undefined);
+    expect(() => load("chunk-A.cjs")).toThrow("read failure");
+    expect(() => load("chunk-A.cjs")).toThrow(SyntaxError);
+    expect(load("chunk-A.cjs")).toEqual({ ok: true });
+    expect(attempts).toBe(3);
+  });
+
   test("writes a code cache on the first run and uses it on the next", () => {
     const chunks = {
       "cli.cjs": "exports.answer = require('./chunk-A.cjs').answer;",
@@ -275,6 +304,39 @@ describe("createChunkLoader", () => {
       runToExit({ "cli.cjs": "exports.v = 1;" }, join(file, "code")).exports,
     ).toEqual({ v: 1 });
   });
+
+  test("removes temporary cache files when renaming into place fails", () => {
+    const buildDir = join(cacheDir, buildDirName("build1"));
+    // Creating a directory at the target `.bin` path causes `renameSync` to fail.
+    mkdirSync(join(buildDir, "cli.cjs.bin"), { recursive: true });
+
+    expect(
+      runToExit({ "cli.cjs": "exports.v = 1;" }, cacheDir).exports,
+    ).toEqual({ v: 1 });
+    expect(readdirSync(buildDir)).toEqual(["cli.cjs.bin"]);
+  });
+
+  test.skipIf(process.platform === "win32")(
+    "continues pruning older builds when a cache entry disappears before stat",
+    () => {
+      for (const [index, id] of ["b1", "b2", "b3"].entries()) {
+        runToExit({ "cli.cjs": `exports.v = ${index};` }, cacheDir, id);
+        const time = new Date(Date.now() - (4 - index) * 1000);
+        utimesSync(join(cacheDir, buildDirName(id)), time, time);
+      }
+      // A dangling symlink triggers ENOENT from `statSync`, matching a concurrent prune.
+      const dangling = buildDirName("b0-vanished");
+      symlinkSync(join(cacheDir, "does-not-exist"), join(cacheDir, dangling));
+
+      runToExit({ "cli.cjs": "exports.v = 3;" }, cacheDir, "b4");
+
+      expect(readdirSync(cacheDir).sort()).toEqual(
+        [dangling, "b2", "b3", "b4"]
+          .map((entry) => (entry === dangling ? entry : buildDirName(entry)))
+          .sort(),
+      );
+    },
+  );
 
   test("resolves import() with Node's default loader", async () => {
     const { exports } = runToExit(
