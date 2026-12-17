@@ -12,6 +12,7 @@ import {
   type FileSource,
   type FrameworkDef,
 } from "../../../src/lib/platform-detect/detect.js";
+import { FRAMEWORKS } from "../../../src/lib/platform-detect/detect.js";
 import type { PlatformModel } from "../../../src/lib/platform-detect/scorer.js";
 
 function memorySource(files: Record<string, string>): FileSource {
@@ -263,4 +264,30 @@ describe("detectPlatforms", () => {
       level: "low",
     });
   });
+
+  test("an app's platforms are the candidates above their platform's threshold", async () => {
+    const files = {
+      "package.json": pkg({ "@sveltejs/kit": "2", svelte: "5" }),
+      "wrangler.toml": "",
+    };
+    const model: PlatformModel = {
+      ...KEEP_ALL,
+      weights: { superseded: -10, dependency: 2, configFile: 0.2 },
+      platformThresholds: { "node-cloudflare-workers": 0.5 },
+    };
+    const [app] = await detectPlatforms(memorySource(files), { model });
+    expect(app?.platforms).toEqual([
+      "javascript-sveltekit",
+      "node-cloudflare-workers",
+    ]);
+    const strict = { ...model, platformThresholds: {} };
+    const [strictApp] = await detectPlatforms(memorySource(files), {
+      model: strict,
+    });
+    expect(strictApp?.platforms).toEqual(["javascript-sveltekit"]);
+  });
+});
+
+test("no rule matches Sentry's own packages or files, so labels read from them can't leak into features", () => {
+  expect(JSON.stringify(FRAMEWORKS)).not.toMatch(/sentry/i);
 });

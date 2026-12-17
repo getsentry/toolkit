@@ -38,9 +38,9 @@ export const PACKAGE_TRAITS = [
   "exports",
   /** `main` in `package.json` */
   "main",
-  /** `publishConfig`, a NuGet package ID */
+  /** `publishConfig`, a NuGet package ID, a pyproject build backend or classifiers */
   "published",
-  /** `private: true`, pubspec `publish_to: none` */
+  /** `private: true`, pubspec `publish_to: none`, Poetry `package-mode = false` */
   "private",
   /** An executable: `bin`, `[project.scripts]`, `OutputType Exe`, Gradle `application` */
   "bin",
@@ -201,6 +201,10 @@ function parsePyprojectToml(content: string): ManifestDependencies {
       if (table === "project.scripts" || table === "tool.poetry.scripts") {
         traits.add("bin");
       }
+      // A build backend builds the project into a distributable package.
+      if (table === "build-system") {
+        traits.add("published");
+      }
       continue;
     }
     if (inMembers) {
@@ -230,6 +234,17 @@ function parsePyprojectToml(content: string): ManifestDependencies {
     }
     const key = keyValue[1].replace(/"/g, "");
     const value = keyValue[2];
+    if (
+      table === "tool.poetry" &&
+      key === "package-mode" &&
+      value === "false"
+    ) {
+      traits.add("private");
+      continue;
+    }
+    if (key === "classifiers" && table === "project") {
+      traits.add("published");
+    }
     if (key === "name" && (table === "project" || table === "tool.poetry")) {
       name = pythonName(value.replace(/["']/g, ""));
       continue;
@@ -363,7 +378,8 @@ function parseGoMod(content: string): ManifestDependencies {
     }
     const spec = inBlock ? line : /^require\s+(.+)$/.exec(line)?.[1];
     const module = spec?.split(/\s+/)[0];
-    if (module && !module.startsWith("//")) {
+    // `// indirect` modules are transitive; the app doesn't import them.
+    if (module && !module.startsWith("//") && !/\/\/\s*indirect\b/.test(spec)) {
       deps.dependencies.add(module);
     }
   }

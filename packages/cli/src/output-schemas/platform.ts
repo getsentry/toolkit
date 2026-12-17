@@ -86,6 +86,12 @@ export const PlatformDetectSchema = object({
             "App directory relative to `path` ('' for `path` itself)",
           ),
         ),
+        platforms: pipe(
+          array(string()),
+          description(
+            "Platforms the app runs on, most likely first: the likeliest candidate above its platform's threshold in each family (javascript, node, python, ...), plus runtimes such as Cloudflare Workers or Electron. Empty when the directory looks like a library.",
+          ),
+        ),
         candidates: pipe(
           array(PlatformCandidateSchema),
           description("Platforms the app may run on, most likely first"),

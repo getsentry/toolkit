@@ -68,7 +68,7 @@ export function formatPlatformDetect(result: PlatformDetectOutput): string {
   for (const app of result.apps) {
     let first = true;
     for (const candidate of app.candidates) {
-      if (candidate.level === "low") {
+      if (!app.platforms.includes(candidate.platform)) {
         hidden += 1;
         continue;
       }
@@ -112,7 +112,7 @@ export function formatPlatformDetect(result: PlatformDetectOutput): string {
     lines.push(
       "",
       muted(
-        `${hidden} low-confidence candidate${hidden === 1 ? "" : "s"} not shown; --json lists them.`,
+        `${hidden} less likely candidate${hidden === 1 ? "" : "s"} not shown; --json lists them.`,
       ),
     );
   }
