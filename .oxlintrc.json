@@ -1,7 +1,10 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["eslint", "typescript", "unicorn", "oxc", "jsx-a11y"],
-  "jsPlugins": ["./packages/cli/lint-rules/cli-oxlint-plugin.js"],
+  "jsPlugins": [
+    "./lint-rules/toolkit-oxlint-plugin.js",
+    "./packages/cli/lint-rules/cli-oxlint-plugin.js"
+  ],
   "options": {
     "typeAware": true
   },
@@ -14,6 +17,7 @@
     "**/tsconfig*.json",
     "packages/mcp-server-mocks/src/fixtures/**",
     "packages/mcp-core/src/ui/chart-app.generated.ts",
+    "packages/cli/src/generated/**",
     "packages/codemod-cli3to4/tests/**",
     "packages/cli/test/lib/wizard/**/fixtures/**",
     "packages/cli/test/wizard-e2e/test-applications/**"
@@ -223,7 +227,12 @@
     {
       "files": ["packages/mcp-core/src/**/*.ts"],
       "rules": {
-        "sentry-cli/no-manual-pagination": "error"
+        "toolkit/no-manual-pagination": "error",
+        "toolkit/use-generated-operation": "error",
+        "toolkit/one-wrapper-per-operation": "error",
+        "toolkit/no-user-input-error-in-api-client": "error",
+        "toolkit/no-handler-input-checks": "error",
+        "toolkit/no-not-found-rewrap-in-tools": "error"
       }
     },
     {
@@ -252,7 +261,7 @@
         "sentry-cli/require-completion-parser": "error",
         "sentry-cli/no-generic-is-record": "error",
         "sentry-cli/prefer-paginate-helper": "error",
-        "sentry-cli/no-manual-pagination": "error",
+        "toolkit/no-manual-pagination": "error",
         "sentry-cli/no-manual-api-request": "error",
         "sentry-cli/no-namespace-import": "error",
         "sentry-cli/no-examples-in-full-description": "error",
@@ -263,6 +272,7 @@
         "sentry-cli/no-inline-date-format": "error",
         "sentry-cli/no-ad-hoc-timestamp-parse": "error",
         "sentry-cli/use-shared-upload-flags": "error",
+        "sentry-cli/no-dependent-flags": "error",
         "no-restricted-imports": [
           "error",
           {

@@ -20,17 +20,49 @@ Start the Local control-plane daemon
 - `--host <value> - Loopback host - (default: "localhost")`
 - `--port <value> - Control-plane port - (default: "8969")`
 
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `host` | string | Loopback host the daemon listens on |
+| `pid` | number | Daemon process ID |
+| `port` | number | Control-plane port |
+| `version` | number | Discovery protocol version |
+
 ### `sentry local daemon status`
 
 Show Local control-plane status
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `daemon` | object \| null | The running daemon; null when none runs |
 
 ### `sentry local daemon stop`
 
 Stop the Local control-plane daemon
 
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `stopped` | boolean | Whether a running daemon was stopped |
+| `reason` | string | Why nothing was stopped (not running) |
+| `capturingSessions` | array | Open sessions the stop ended; their apps still send to it |
+
 ### `sentry local daemon restart`
 
 Restart the Local control-plane daemon
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `host` | string | Loopback host the daemon listens on |
+| `pid` | number | Daemon process ID |
+| `port` | number | Control-plane port |
+| `version` | number | Discovery protocol version |
 
 ### `sentry local envelope list <session...>`
 
@@ -81,12 +113,42 @@ Start the local dev server and tail events
 - `-H, --host <value> - Hostname to bind to - (default: "localhost")`
 - `-q, --quiet - Suppress per-envelope tail output`
 - `-f, --filter <value>... - Only show items of this type (repeatable: error, transaction, log, ai)`
-- `-F, --format <value> - Output format: human (default) or json (NDJSON on stdout) - (default: "human")`
 - `-a, --attributes - Also show SDK attributes, under each transaction, span and log or in JSON`
 - `-o, --open - Open Sentry Local UI in the browser`
 - `--max-envelopes <value> - Maximum envelopes retained by this receiver or session`
 - `-A, --allowed-origin <value>... - Also let browser pages from this origin or hostname reach the receiver (repeatable)`
 - `--session <value> - Create a daemon-owned telemetry session with this label`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `schema_version` | number | Version of the record format, bumped on breaking changes |
+| `type` | string | error, message, invalid, transaction, span, log, replay_event, replay_recording, or the envelope item type |
+| `timestamp` | number | Epoch seconds |
+| `envelope_id` | string | ID of the envelope the record came in |
+| `event_id` | string | Event ID, when the SDK sent one |
+| `trace_id` | string | Trace ID |
+| `span_id` | string | Span ID (span records) |
+| `level` | string | Level the SDK sent, such as error, warning, or warn |
+| `message` | string | Error, message, or log text |
+| `error_type` | string | Exception type (error records) |
+| `logger` | string | Logger name (error and message records) |
+| `filename` | string | File of the most relevant stack frame (error records) |
+| `lineno` | number | Line of that frame |
+| `colno` | number | Column of that frame |
+| `function` | string | Function of that frame |
+| `op` | string | Operation (transaction and span records) |
+| `label` | string | Display name (transaction and span records) |
+| `metadata` | array | Details shown next to the label, such as the model |
+| `duration_ms` | number | Duration in milliseconds |
+| `status` | string | Status (transaction and span records) |
+| `span_count` | number | Number of spans (transaction records) |
+| `failed_span_count` | number | Number of failed spans, when any failed (transaction records) |
+| `attributes` | object | Custom attributes; with --attributes, also the ones the SDK adds |
+| `source` | string | Where the record came from, such as server or browser |
+| `replay_id` | string | Replay ID (replay records) |
+| `segment_id` | number | Replay segment number (replay records) |
 
 **Examples:**
 
@@ -109,8 +171,8 @@ sentry local -f ai
 # Suppress per-envelope tail output
 sentry local --quiet
 
-# Stream NDJSON for scripts and agents
-sentry local --format json
+# Stream JSON records for scripts and agents
+sentry local --json
 
 # Let a browser app on a custom dev origin send events
 sentry local -A https://myapp.local
@@ -218,13 +280,43 @@ Run a command with the local dev server enabled
 - `-f, --filter <value>... - Only show items of this type (repeatable: error, transaction, log, ai)`
 - `-V, --verify - Wait for the app's first event (of the --filter types, if set), or, with several commands or --session, for a trace that links two services, then exit`
 - `-t, --timeout <value> - Stop the child after N seconds and exit 124 (0 = no timeout; defaults to 30 s in --verify mode, which exits 64) - (default: "0")`
-- `-F, --format <value> - Output format: human (default) or json (NDJSON on stdout) - (default: "human")`
 - `-a, --attributes - Also show SDK attributes, under each transaction, span and log or in JSON`
 - `-o, --open - Open Sentry Local UI in the browser`
 - `--max-envelopes <value> - Maximum envelopes retained by this receiver or session`
 - `--capture-output - Record the app's stdout and stderr as logs (the app loses its terminal)`
 - `-A, --allowed-origin <value>... - Also let browser pages from this origin or hostname reach the receiver (repeatable)`
 - `--session <value> - Capture into the open daemon session with this label, or create one`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `schema_version` | number | Version of the record format, bumped on breaking changes |
+| `type` | string | error, message, invalid, transaction, span, log, replay_event, replay_recording, or the envelope item type |
+| `timestamp` | number | Epoch seconds |
+| `envelope_id` | string | ID of the envelope the record came in |
+| `event_id` | string | Event ID, when the SDK sent one |
+| `trace_id` | string | Trace ID |
+| `span_id` | string | Span ID (span records) |
+| `level` | string | Level the SDK sent, such as error, warning, or warn |
+| `message` | string | Error, message, or log text |
+| `error_type` | string | Exception type (error records) |
+| `logger` | string | Logger name (error and message records) |
+| `filename` | string | File of the most relevant stack frame (error records) |
+| `lineno` | number | Line of that frame |
+| `colno` | number | Column of that frame |
+| `function` | string | Function of that frame |
+| `op` | string | Operation (transaction and span records) |
+| `label` | string | Display name (transaction and span records) |
+| `metadata` | array | Details shown next to the label, such as the model |
+| `duration_ms` | number | Duration in milliseconds |
+| `status` | string | Status (transaction and span records) |
+| `span_count` | number | Number of spans (transaction records) |
+| `failed_span_count` | number | Number of failed spans, when any failed (transaction records) |
+| `attributes` | object | Custom attributes; with --attributes, also the ones the SDK adds |
+| `source` | string | Where the record came from, such as server or browser |
+| `replay_id` | string | Replay ID (replay records) |
+| `segment_id` | number | Replay segment number (replay records) |
 
 **Examples:**
 
@@ -258,8 +350,8 @@ sentry local run --open -- npm run dev
 # Let a browser app on a custom dev origin send events
 sentry local run -A https://myapp.local -- npm run dev
 
-# Stream agent-relevant NDJSON without SDK housekeeping envelopes
-sentry local run --format json -f error -f transaction -f log -f ai -- npm run dev
+# Stream agent-relevant JSON records without SDK housekeeping envelopes
+sentry local run --json -f error -f transaction -f log -f ai -- npm run dev
 ```
 
 All commands also support `--json`, `--fields`, `--help`, `--log-level`, and `--verbose` flags.

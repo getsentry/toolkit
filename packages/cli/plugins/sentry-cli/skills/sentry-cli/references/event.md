@@ -74,12 +74,18 @@ View details of one or more events
 | `attachments` | array | Event attachments; each includes metadata and an absolute authenticated download URL |
 | `threads` | array | Sentry's default thread (the crashed thread, else the first with a stack trace), the --thread match, or every thread with --thread @all; empty when the event has no threads |
 | `stacktrace` | object \| null | The event-level stack trace, when the event has no threads but has one, as on a captured message |
+| `suspectCommit` | object \| null | Commit Sentry suspects caused the event. Fetched only when --fields names it |
+| `codeLocation` | object \| null | Repository file of the event's most relevant in-app frame, from the project's code mappings. Fetched only when --fields names it |
+| `agentConversations` | array | AI agent conversations in the event's trace. Fetched only when --fields names it |
 
 **Examples:**
 
 ```bash
 # View an event
 sentry event view abc123def456abc123def456abc12345
+
+# Get the suspect commit and code location as JSON
+sentry event view abc123def456abc123def456abc12345 --json --fields eventID,suspectCommit,codeLocation
 
 # View a specific event using an issue short ID
 sentry event view PROJ-ABC 7388f6a62b7d436ab77bb5365f97a1ac
@@ -343,7 +349,52 @@ sentry event attachment list abc123def456abc123def456abc12345
 sentry event attachment list abc123def456abc123def456abc12345 --json --fields id,name,download
 ```
 
-### `sentry event attachment download <org/project/event-id attachment-id...>`
+### `sentry event attachment view <org/project/event-id attachment...>`
+
+Show an event attachment in the terminal
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `<org/project/event-id attachment...>` | [&lt;org&gt;/&lt;project&gt;/]&lt;event-id&gt; &lt;attachment&gt; - The event, and the attachment's numeric ID or file name |
+
+**Flags:**
+- `-q, --quiet - Print only the attachment's content, without its metadata`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | string | ID of the attachment |
+| `event_id` | string | ID of the event the attachment belongs to |
+| `type` | string | Type of the attachment, such as event.attachment or event.minidump |
+| `name` | string | File name of the attachment |
+| `mimetype` | string \| null | MIME type of the attachment |
+| `dateCreated` | string | When the attachment was stored (ISO 8601) |
+| `size` | number | Size of the attachment in bytes |
+| `headers` | object | Legacy field. Only contains Content-Type, which matches mimetype |
+| `sha1` | string \| null | Legacy field, always null |
+| `download` | string | Absolute authenticated API URL for the attachment bytes |
+| `content` | string \| null | The attachment's text, when it is UTF-8 text; null for images and other binary files |
+
+**Examples:**
+
+```bash
+# Show an attachment
+sentry event attachment view my-org/my-project/abc123def456abc123def456abc12345 123456
+
+# Show an attachment by its file name
+sentry event attachment view abc123def456abc123def456abc12345 app.log
+
+# Print only the attachment's content
+sentry event attachment view abc123def456abc123def456abc12345 app.log --quiet
+
+# Read a text attachment as JSON
+sentry event attachment view abc123def456abc123def456abc12345 123456 --json --fields name,content
+```
+
+### `sentry event attachment download <org/project/event-id attachment...>`
 
 Download an event attachment
 
@@ -351,7 +402,7 @@ Download an event attachment
 
 | Argument | Description |
 |----------|-------------|
-| `<org/project/event-id attachment-id...>` | [&lt;org&gt;/&lt;project&gt;/]&lt;event-id&gt; &lt;attachment-id&gt; - The event and the attachment's numeric ID |
+| `<org/project/event-id attachment...>` | [&lt;org&gt;/&lt;project&gt;/]&lt;event-id&gt; &lt;attachment&gt; - The event, and the attachment's numeric ID or file name |
 
 **Flags:**
 - `-o, --output <value> - Output path, or - for stdout (default: the attachment's name in the current directory)`
@@ -378,6 +429,9 @@ Download an event attachment
 ```bash
 # Download an attachment
 sentry event attachment download my-org/my-project/abc123def456abc123def456abc12345 123456
+
+# Download an attachment by its file name
+sentry event attachment download abc123def456abc123def456abc12345 screenshot.png
 
 # Choose where the file goes
 sentry event attachment download abc123def456abc123def456abc12345 123456 --output ./screenshot.png

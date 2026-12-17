@@ -48,7 +48,7 @@ The `sentry` CLI follows conventions from well-known tools — if you're familia
 
 ### Safety Rules
 
-- Always confirm with the user before running destructive commands: `alert issues delete`, `alert metrics delete`, `cli uninstall`, `dashboard widget delete`, `integration delete`, `issue merge`, `issue unlink`, `project delete`, `release delete`, `token delete`, `trial start`
+- Always confirm with the user before running destructive commands: `alert issues delete`, `alert metrics delete`, `cli uninstall`, `dashboard widget delete`, `integration delete`, `issue merge`, `issue unlink`, `project delete`, `release delete`, `team unlink`, `token delete`, `trial start`
 - For mutations, verify the org/project context looks correct in the command output before proceeding with further changes
 - Never store or log authentication tokens — the CLI manages credentials automatically
 - If the CLI reports the wrong org/project, override with explicit `<org>/<project>` arguments
@@ -491,7 +491,8 @@ View, list, and send Sentry events
 - `sentry event send <target-or-file...>` — Send a Sentry event
 - `sentry event analytics [<org/project>]` — Analytics for events Sentry accepted and dropped
 - `sentry event attachment list <org/project/event-id...>` — List an event's attachments
-- `sentry event attachment download <org/project/event-id attachment-id...>` — Download an event attachment
+- `sentry event attachment view <org/project/event-id attachment...>` — Show an event attachment in the terminal
+- `sentry event attachment download <org/project/event-id attachment...>` — Download an event attachment
 
 → Full flags and examples: `references/event.md`
 
@@ -595,8 +596,8 @@ Manage Sentry dashboards
 - `sentry dashboard view <org/project/dashboard...>` — View a dashboard
 - `sentry dashboard create <org/project/title...>` — Create a dashboard
 - `sentry dashboard widget add <org/project/dashboard/title...>` — Add a widget to a dashboard
-- `sentry dashboard widget edit <org/project/dashboard...>` — Edit a widget in a dashboard
-- `sentry dashboard widget delete <org/project/dashboard...>` — Delete a widget from a dashboard
+- `sentry dashboard widget edit <org/project/dashboard/widget...>` — Edit a widget in a dashboard
+- `sentry dashboard widget delete <org/project/dashboard/widget...>` — Delete a widget from a dashboard
 - `sentry dashboard revisions <org/dashboard...>` — List dashboard revisions
 - `sentry dashboard restore [<org/project>] <dashboard> <revision>` — Restore a dashboard revision
 
@@ -627,9 +628,10 @@ Manage Sentry DSNs
 
 ### Platform
 
-List valid Sentry platform identifiers
+List and view Sentry platforms and their SDKs
 
 - `sentry platform list` — List all valid Sentry platform identifiers
+- `sentry platform view <platform>` — View the SDK that sets up a Sentry platform
 
 → Full flags and examples: `references/platform.md`
 
@@ -673,7 +675,10 @@ Work with Sentry repositories
 
 Work with Sentry teams
 
+- `sentry team create <org/slug>` — Create a team
+- `sentry team link <team> <org/project>` — Give a team access to a project
 - `sentry team list [<org/project>]` — List teams
+- `sentry team unlink <team> <org/project>` — Remove a team's access to a project
 
 → Full flags and examples: `references/team.md`
 
@@ -748,7 +753,7 @@ Work with Sentry cron monitors
 Manage and compare snapshots
 
 - `sentry snapshots diff <base-dir> <head-dir>` — Compare two directories of snapshot images
-- `sentry snapshots download` — Download baseline snapshot images
+- `sentry snapshots download [<snapshot-id|app-id>]` — Download baseline snapshot images
 - `sentry snapshots upload <org/project/directory...>` — Upload snapshots to a project
 
 → Full flags and examples: `references/snapshots.md`

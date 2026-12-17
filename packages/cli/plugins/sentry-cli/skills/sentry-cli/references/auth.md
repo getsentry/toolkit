@@ -55,6 +55,16 @@ Authenticate with Sentry
 - `--read-only - Request only read-only OAuth scopes (project:read, org:read, event:read, member:read, team:read). Useful for handing tokens to AI agents or CI jobs that should not be able to mutate Sentry state.`
 - `-s, --scope <value>... - Request specific OAuth scopes (repeatable, comma-separated). E.g. --scope project:read --scope org:read. Overrides the default scope set.`
 
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `method` | string | How you logged in: oauth, or a pasted token |
+| `user` | object | Logged-in user |
+| `configPath` | string | Path to the stored credentials |
+| `expiresIn` | number | Token lifetime in seconds, if known |
+| `refreshEnabled` | boolean | Whether the token refreshes automatically |
+
 **Examples:**
 
 ```bash
@@ -117,6 +127,17 @@ Log out of Sentry
 **Flags:**
 - `--url <value> - Only match accounts on this server (disambiguates the same email on several servers)`
 
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `loggedOut` | boolean | Whether credentials were removed |
+| `message` | string | Why nothing was removed |
+| `configPath` | string | Path the credentials were stored in |
+| `removed` | array | Accounts removed |
+| `activeAccount` | object | Account in use afterwards, if any remain |
+| `all` | boolean | Set when all was given |
+
 **Examples:**
 
 ```bash
@@ -145,6 +166,16 @@ Refresh your OAuth access token
 - `--read-only - Re-authenticate with read-only OAuth scopes (project:read, org:read, event:read, member:read, team:read)`
 - `-s, --scope <value>... - Re-authenticate with specific OAuth scopes (repeatable, comma-separated). E.g. --scope project:read --scope org:read`
 
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `success` | boolean | Whether the command succeeded |
+| `refreshed` | boolean | Whether a new token was issued |
+| `message` | string | What happened |
+| `expiresIn` | number | Seconds until the token expires |
+| `expiresAt` | string | When the token expires (ISO 8601) |
+
 **Examples:**
 
 ```bash
@@ -172,6 +203,21 @@ View authentication status
 - `--show-token - Show the stored token (masked by default)`
 - `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
 
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `authenticated` | boolean | Whether you are logged in |
+| `source` | string | Credential source: oauth, or env:<VARIABLE> |
+| `configPath` | string | Path to the stored credentials (stored credentials only) |
+| `user` | object | Logged-in user |
+| `host` | string | Server of the active stored account |
+| `accounts` | number | Number of stored accounts |
+| `token` | object | The token in use |
+| `defaults` | object | Default organization and project |
+| `verification` | object | Result of checking the credentials against the API |
+| `envToken` | object | Token from SENTRY_AUTH_TOKEN or SENTRY_TOKEN, when set |
+
 **Examples:**
 
 ```bash
@@ -194,6 +240,13 @@ Switch the active account
 
 **Flags:**
 - `--url <value> - Only consider accounts on this server (disambiguates the same email on several servers)`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `switched` | boolean | False when the account was already active |
+| `account` | object | The active account |
 
 **Examples:**
 
@@ -225,6 +278,19 @@ Show the currently authenticated identity
 
 **Flags:**
 - `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | string | User ID |
+| `email` | string \| null | Email |
+| `username` | string \| null | Username |
+| `name` | string \| null | Display name |
+| `type` | string | Set for an organization auth token |
+| `organization` | string | Organization of an organization auth token |
+| `url` | string | Server of an organization auth token |
+| `regionUrl` | string | Region URL of an organization auth token |
 
 **Examples:**
 

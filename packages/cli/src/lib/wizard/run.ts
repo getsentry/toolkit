@@ -1,43 +1,36 @@
 /**
  * Pick and run a setup wizard for `sentry wizard`.
  *
- * Each integration's flow lives in its own directory and loads with a
- * dynamic `import()`, so a run loads only the flow it needs (and its heavy
- * dependencies, such as magicast).
+ * Each integration registers itself with an `integration.ts` in its own
+ * directory (see {@link WizardIntegrationDefinition}), and loads its flow
+ * with a dynamic `import()` when it runs.
  */
 
-import { isatty } from "node:tty";
+import { WIZARD_INTEGRATION_DEFINITIONS } from "../../generated/wizard-integrations.js";
+import { CLI_VERSION } from "../constants.js";
 import { ValidationError } from "../errors.js";
-import type { AppleSnapshotsWizardOptions } from "./apple/options.js";
 import { abortIfCancelled } from "./utils/clack/index.js";
 import { clack } from "./utils/clack/prompts.js";
-import type { WizardOptions } from "./utils/types.js";
-import { CLI_VERSION } from "../constants.js";
-
-/**
- * The integrations `sentry wizard` accepts, in the order the picker lists
- * them. The ids are kebab-case, like the CLI's commands; any other spelling
- * of one, such as `@sentry/wizard -i`'s `reactNative`, resolves through
- * {@link resolveIntegrationId}.
- */
-export const WIZARD_INTEGRATIONS = [
-  { id: "react-native", label: "React Native" },
-  { id: "flutter", label: "Flutter" },
-  { id: "ios", label: "iOS" },
-  { id: "apple-snapshots", label: "Apple Snapshots" },
-  { id: "angular", label: "Angular" },
-  { id: "android", label: "Android" },
-  { id: "nextjs", label: "Next.js" },
-  { id: "nuxt", label: "Nuxt" },
-  { id: "remix", label: "Remix" },
-  { id: "react-router", label: "React Router" },
-  { id: "sveltekit", label: "SvelteKit" },
-  { id: "cloudflare", label: "Cloudflare" },
-  { id: "sourcemaps", label: "Configure Source Maps Upload" },
-] as const;
+import type {
+  AppleSnapshotsTargets,
+  WizardIntegrationDefinition,
+  WizardOptions,
+} from "./utils/types.js";
 
 /** An integration id `sentry wizard` accepts. */
-export type WizardIntegration = (typeof WIZARD_INTEGRATIONS)[number]["id"];
+export type WizardIntegration =
+  (typeof WIZARD_INTEGRATION_DEFINITIONS)[number]["id"];
+
+/**
+ * The integrations `sentry wizard` accepts, by id, in the order the picker
+ * lists them. Any other spelling of an id resolves through
+ * {@link resolveIntegrationId}.
+ */
+export const WIZARD_INTEGRATIONS: readonly (WizardIntegrationDefinition & {
+  readonly id: WizardIntegration;
+})[] = [...WIZARD_INTEGRATION_DEFINITIONS].sort((a, b) =>
+  a.id.localeCompare(b.id),
+);
 
 /**
  * Every integration id `sentry wizard` accepts. The Cordova and Electron
@@ -56,6 +49,11 @@ const INTEGRATIONS_BY_KEY: ReadonlyMap<string, WizardIntegration> = new Map(
   INTEGRATION_IDS.map((id) => [integrationKey(id), id]),
 );
 
+const INTEGRATIONS_BY_ID: ReadonlyMap<string, WizardIntegrationDefinition> =
+  new Map(
+    WIZARD_INTEGRATIONS.map((integration) => [integration.id, integration]),
+  );
+
 /**
  * The integration id that `value` spells, in any case and with or without
  * `-`/`_`/`.` separators: `react-native`, `reactNative`, `react_native` and
@@ -70,92 +68,9 @@ export function resolveIntegrationId(
   return INTEGRATIONS_BY_KEY.get(integrationKey(value));
 }
 
-/** `--app-target` and `--hosted-test-target`, which only Apple Snapshots reads. */
-type AppleSnapshotsTargets = Pick<
-  AppleSnapshotsWizardOptions,
-  "appTarget" | "hostedTestTarget"
->;
-
-/** Runs the wizard of one integration. */
-type WizardRunner = (
-  options: WizardOptions,
-  appleSnapshotsTargets: AppleSnapshotsTargets,
-) => Promise<void>;
-
-/**
- * The flow of each integration. Integrations without one are still being
- * moved over from sentry-wizard.
- */
-const WIZARD_RUNNERS: Partial<Record<WizardIntegration, WizardRunner>> = {
-  angular: async (options) => {
-    const { runAngularWizard } = await import("./angular/angular-wizard.js");
-    await runAngularWizard(options);
-  },
-  nextjs: async (options) => {
-    const { runNextjsWizard } = await import("./nextjs/nextjs-wizard.js");
-    await runNextjsWizard(options);
-  },
-  nuxt: async (options) => {
-    const { runNuxtWizard } = await import("./nuxt/nuxt-wizard.js");
-    await runNuxtWizard(options);
-  },
-  cloudflare: async (options) => {
-    const { runCloudflareWizard } =
-      await import("./cloudflare/cloudflare-wizard.js");
-    await runCloudflareWizard(options);
-  },
-  sourcemaps: async (options) => {
-    const { runSourcemapsWizard } =
-      await import("./sourcemaps/sourcemaps-wizard.js");
-    await runSourcemapsWizard(options);
-  },
-  remix: async (options) => {
-    const { runRemixWizard } = await import("./remix/remix-wizard.js");
-    await runRemixWizard(options);
-  },
-  "react-router": async (options) => {
-    const { runReactRouterWizard } =
-      await import("./react-router/react-router-wizard.js");
-    await runReactRouterWizard(options);
-  },
-  sveltekit: async (options) => {
-    const { runSvelteKitWizard } =
-      await import("./sveltekit/sveltekit-wizard.js");
-    await runSvelteKitWizard(options);
-  },
-  android: async (options) => {
-    const { runAndroidWizard } = await import("./android/android-wizard.js");
-    await runAndroidWizard(options);
-  },
-  flutter: async (options) => {
-    const { runFlutterWizard } = await import("./flutter/flutter-wizard.js");
-    await runFlutterWizard(options);
-  },
-  ios: async (options) => {
-    const { runAppleWizard } = await import("./apple/apple-wizard.js");
-    await runAppleWizard(options);
-  },
-  "apple-snapshots": async (options, appleSnapshotsTargets) => {
-    const { runAppleSnapshotsWizard } =
-      await import("./apple/snapshots/apple-snapshots-wizard.js");
-    // Without a terminal to prompt on, pick the only target or fail with
-    // the choices, as the CLI does for auto-login (`isatty(0)`).
-    await runAppleSnapshotsWizard({
-      ...options,
-      ...appleSnapshotsTargets,
-      nonInteractive: !isatty(0),
-    });
-  },
-  "react-native": async (options) => {
-    const { runReactNativeWizard } =
-      await import("./react-native/react-native-wizard.js");
-    await runReactNativeWizard(options);
-  },
-};
-
 /** Whether `integration` has a flow in this version. */
 export function hasWizardRunner(integration: WizardIntegration): boolean {
-  return integration in WIZARD_RUNNERS;
+  return INTEGRATIONS_BY_ID.has(integration);
 }
 
 /** What `sentry wizard` passes to {@link runWizard}. */
@@ -178,7 +93,7 @@ export type RunWizardArgs = {
 export async function runWizard(args: RunWizardArgs): Promise<void> {
   const integration = args.integration ?? (await askForIntegration());
 
-  const runner = WIZARD_RUNNERS[integration];
+  const runner = INTEGRATIONS_BY_ID.get(integration)?.run;
   if (!runner) {
     throw new ValidationError(
       `The ${integration} wizard is not available in this version yet.`,

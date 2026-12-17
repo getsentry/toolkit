@@ -14,14 +14,21 @@ import type { SentryContext } from "../../../context.js";
 import { getDashboard, updateDashboard } from "../../../lib/api-client.js";
 import { numberParser } from "../../../lib/command.js";
 import { parseText } from "../../../lib/completion-target.js";
-import { ValidationError } from "../../../lib/errors.js";
 import { formatWidgetDeleted } from "../../../lib/formatters/human.js";
 import { CommandOutput } from "../../../lib/formatters/output.js";
 import { buildDeleteCommand } from "../../../lib/mutate-command.js";
 import { buildDashboardUrl } from "../../../lib/sentry-web-urls.js";
 import { prepareDashboardForUpdate } from "../../../types/dashboard.js";
-import { type DashboardArguments, dashboardArguments } from "../arguments.js";
-import { withDashboardErrors, resolveWidgetIndex } from "../resolve.js";
+import {
+  resolveWidgetArguments,
+  type WidgetArguments,
+  widgetArguments,
+} from "../arguments.js";
+import {
+  withDashboardErrors,
+  resolveWidgetIndex,
+  resolveWidgetRef,
+} from "../resolve.js";
 import { DashboardWidgetDeleteOutputSchema } from "../../../generated/output-schemas/dashboard.js";
 import { sentry } from "../../../lib/app-identity.js";
 
@@ -35,26 +42,30 @@ type DeleteFlags = {
   readonly fields?: string[];
 };
 
+const usageHint = () =>
+  sentry`dashboard widget delete [<org/project>] <dashboard> <widget>`;
+
 export const deleteCommand = buildDeleteCommand(
   {
     docs: {
       brief: "Delete a widget from a dashboard",
       fullDescription:
         "Remove a widget from an existing Sentry dashboard.\n\n" +
-        "The dashboard can be specified by numeric ID or title.\n" +
-        "Identify the widget by --index (0-based) or --title.",
+        "The dashboard can be specified by numeric ID or title. Name the " +
+        "widget after it, by title or 0-based index. A number is an index " +
+        "unless a widget has that title.",
       examples: [
         {
           description: "Delete a widget by title",
-          run: "dashboard widget delete 'My Dashboard' --title 'Error Rate'",
+          run: "dashboard widget delete 'My Dashboard' 'Error Rate'",
         },
         {
           description: "Delete a widget by index",
-          run: "dashboard widget delete 12345 --index 0",
+          run: "dashboard widget delete 12345 0",
         },
         {
           description: "Preview the deletion",
-          run: "dashboard widget delete 12345 --index 0 --dry-run",
+          run: "dashboard widget delete 12345 0 --dry-run",
         },
       ],
     },
@@ -63,23 +74,22 @@ export const deleteCommand = buildDeleteCommand(
       schema: DashboardWidgetDeleteOutputSchema,
     },
     parameters: {
-      positional: dashboardArguments({
-        placeholder: "org/project/dashboard",
-        usageHint: () =>
-          sentry`dashboard widget delete <org>/ <id> (--index <n> | --title <name>)`,
-      }),
+      positional: widgetArguments(usageHint),
+      // Deprecated: the widget is the positional after the dashboard.
       flags: {
         index: {
           kind: "parsed",
           parse: numberParser,
           brief: "Widget index (0-based)",
           optional: true,
+          hidden: true,
         },
         title: {
           kind: "parsed",
           parse: parseText,
           brief: "Widget title to match",
           optional: true,
+          hidden: true,
         },
       },
       aliases: { i: "index", t: "title" },
@@ -87,16 +97,14 @@ export const deleteCommand = buildDeleteCommand(
     async *func(
       this: SentryContext,
       flags: DeleteFlags,
-      target: DashboardArguments,
+      target: WidgetArguments,
     ) {
-      if (flags.index === undefined && !flags.title) {
-        throw new ValidationError(
-          "Specify --index or --title to identify the widget to delete.",
-          "index",
-        );
-      }
-
-      const { orgSlug, dashboardId } = await target.resolved;
+      const { orgSlug, dashboardId, widget } = await resolveWidgetArguments(
+        target,
+        flags,
+        this.cwd,
+        usageHint(),
+      );
 
       // GET current dashboard → find widget
       const current = await withDashboardErrors(
@@ -109,7 +117,10 @@ export const deleteCommand = buildDeleteCommand(
       );
       const widgets = current.widgets ?? [];
 
-      const widgetIndex = resolveWidgetIndex(widgets, flags.index, flags.title);
+      const widgetIndex =
+        widget === undefined
+          ? resolveWidgetIndex(widgets, flags.index, flags.title)
+          : resolveWidgetRef(widgets, widget);
       const widgetTitle = widgets[widgetIndex]?.title ?? "";
       const url = buildDashboardUrl(orgSlug, dashboardId);
 

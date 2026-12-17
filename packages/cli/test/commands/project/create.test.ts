@@ -20,16 +20,30 @@ import { ORG_FANOUT_CONCURRENCY } from "../../../src/lib/api/infrastructure.js";
 vi.mock("../../../src/lib/api/projects.js");
 vi.mock("../../../src/lib/api/teams.js");
 vi.mock("../../../src/lib/api/organizations.js");
+vi.mock("../../../src/lib/api/repositories.js");
+vi.mock("../../../src/lib/api/code-mappings.js");
 vi.mock("../../../src/lib/resolve-target.js");
+// The bundled snapshot stands in for the release registry's platform list.
+vi.mock("../../../src/lib/release-registry.js", async () => {
+  const { SNAPSHOT_PLATFORM_IDS } =
+    await import("../../../src/lib/platform-snapshot.js");
+  return { getPlatformIds: async () => [...SNAPSHOT_PLATFORM_IDS] };
+});
 
+// oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for vi.spyOn mocking
+import * as codeMappingsApi from "../../../src/lib/api/code-mappings.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for vi.spyOn mocking
 import * as orgsApi from "../../../src/lib/api/organizations.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for vi.spyOn mocking
 import * as projectsApi from "../../../src/lib/api/projects.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for vi.spyOn mocking
+import * as reposApi from "../../../src/lib/api/repositories.js";
+// oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for vi.spyOn mocking
 import * as teamsApi from "../../../src/lib/api/teams.js";
 import { DEFAULT_SENTRY_URL } from "../../../src/lib/constants.js";
 import { setOrgRegion } from "../../../src/lib/db/regions.js";
+// oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for vi.spyOn mocking
+import * as gitLib from "../../../src/lib/git.js";
 import {
   ApiError,
   CliError,
@@ -176,6 +190,7 @@ describe("project create", () => {
       "engineering",
       {
         name: "my-app",
+        slug: "my-app",
         platform: "node",
       },
     );
@@ -212,6 +227,7 @@ describe("project create", () => {
         {
           name: "my-app",
           platform,
+          slug: "my-app",
         },
       );
     },
@@ -300,6 +316,7 @@ describe("project create", () => {
       "mobile",
       {
         name: "my-app",
+        slug: "my-app",
         platform: "go",
       },
     );
@@ -319,6 +336,7 @@ describe("project create", () => {
       "engineering",
       {
         name: "my-app",
+        slug: "my-app",
         platform: "node",
       },
     );
@@ -337,7 +355,7 @@ describe("project create", () => {
     expect(createProjectWithDsnSpy).toHaveBeenCalledWith(
       "acme-corp",
       "mobile",
-      { name: "my-app", platform: "node" },
+      { name: "my-app", platform: "node", slug: "my-app" },
     );
   });
 
@@ -361,7 +379,7 @@ describe("project create", () => {
     expect(createProjectWithDsnSpy).toHaveBeenCalledWith(
       "acme-corp",
       "mobile",
-      { name: "my-app", platform: "node" },
+      { name: "my-app", platform: "node", slug: "my-app" },
     );
   });
 
@@ -377,6 +395,7 @@ describe("project create", () => {
 
     expect(createProjectWithDsnSpy).toHaveBeenCalledWith("acme-corp", "alpha", {
       name: "my-app",
+      slug: "my-app",
       platform: "node",
     });
   });
@@ -399,6 +418,7 @@ describe("project create", () => {
       "my-app",
       {
         name: "my-app",
+        slug: "my-app",
         platform: "node",
       },
     );
@@ -527,10 +547,8 @@ describe("project create", () => {
     const { context } = createMockContext();
     const func = await loadCommand(createCommand);
 
-    const err = parseFailure(
-      await rejection(
-        func.call(context, { json: false }, "my-app:javascript-node"),
-      ),
+    const err = await rejection(
+      func.call(context, { json: false }, "my-app:javascript-node"),
     );
     expect(err).toBeInstanceOf(ValidationError);
     expect((err as ValidationError).exitCode).toBe(EXIT.VALIDATION);
@@ -605,6 +623,7 @@ describe("project create", () => {
 
     expect(createProjectWithAutoTeamSpy).toHaveBeenCalledWith("acme-corp", {
       name: "my-app",
+      slug: "my-app",
       platform: "node",
     });
   });
@@ -622,6 +641,7 @@ describe("project create", () => {
       "engineering",
       {
         name: "my-app",
+        slug: "my-app",
         platform: "node",
         default_rules: false,
       },
@@ -644,6 +664,7 @@ describe("project create", () => {
       "engineering",
       {
         name: "web",
+        slug: "web",
         platform: "javascript",
         default_rules: false,
       },
@@ -654,6 +675,7 @@ describe("project create", () => {
       "engineering",
       {
         name: "api",
+        slug: "api",
         platform: "node",
         default_rules: false,
       },
@@ -681,6 +703,7 @@ describe("project create", () => {
 
     expect(createProjectWithAutoTeamSpy).toHaveBeenCalledWith("acme-corp", {
       name: "my-app",
+      slug: "my-app",
       platform: "node",
       default_rules: false,
     });
@@ -831,16 +854,17 @@ describe("project create", () => {
   });
 
   test("shows slug divergence note when Sentry adjusts the slug", async () => {
-    // Sentry may append a random suffix when the desired slug is taken
+    // A name that isn't a slug sends no slug, so Sentry derives one and may
+    // append a random suffix when the derived slug is taken
     createProjectWithDsnSpy.mockResolvedValue({
-      project: { ...sampleProject, slug: "my-app-0g", name: "my-app" },
+      project: { ...sampleProject, slug: "my-app-0g", name: "My-App" },
       dsn: "https://abc@o123.ingest.us.sentry.io/999",
       url: "https://sentry.io/organizations/acme-corp/projects/my-app-0g/",
     });
 
     const { context, stdoutWrite } = createMockContext();
     const func = await loadCommand(createCommand);
-    await func.call(context, { json: false }, "my-app:node");
+    await func.call(context, { json: false }, "My-App:node");
 
     const output = stdoutWrite.mock.calls.map((c) => c[0]).join("");
     // Plain mode renders code spans as plain text without padding
@@ -991,6 +1015,7 @@ describe("project create", () => {
       "engineering",
       {
         name: "my-app",
+        slug: "my-app",
         platform: "javascript-nextjs",
       },
     );
@@ -1007,6 +1032,7 @@ describe("project create", () => {
       "engineering",
       {
         name: "my-app",
+        slug: "my-app",
         platform: "javascript-nextjs",
       },
     );
@@ -1017,10 +1043,8 @@ describe("project create", () => {
     const func = await loadCommand(createCommand);
 
     // python.django.rest → python-django-rest (not a valid platform)
-    const err = parseFailure(
-      await rejection(
-        func.call(context, { json: false }, "my-app:python.django.rest"),
-      ),
+    const err = await rejection(
+      func.call(context, { json: false }, "my-app:python.django.rest"),
     );
     expect(err).toBeInstanceOf(CliError);
     expect(err.message).toContain("Invalid platform 'python-django-rest'");
@@ -1046,7 +1070,7 @@ describe("project create", () => {
       expect(createProjectWithDsnSpy).toHaveBeenCalledWith(
         "acme-corp",
         "engineering",
-        { name, platform },
+        { name, platform, slug: name },
       );
     }
     const output = stdoutWrite.mock.calls.map((call) => call[0]).join("");
@@ -1067,7 +1091,7 @@ describe("project create", () => {
     expect(createProjectWithDsnSpy).toHaveBeenLastCalledWith(
       "acme-corp",
       "engineering",
-      { name: "project-99", platform: "node" },
+      { name: "project-99", platform: "node", slug: "project-99" },
     );
   });
 
@@ -1167,15 +1191,8 @@ describe("project create", () => {
   test("invalid platform identifies its project pair", async () => {
     const { context } = createMockContext();
     const func = await loadCommand(createCommand);
-    const err = parseFailure(
-      await rejection(
-        func.call(
-          context,
-          { json: false },
-          "proj1:node",
-          "proj2:not-a-platform",
-        ),
-      ),
+    const err = await rejection(
+      func.call(context, { json: false }, "proj1:node", "proj2:not-a-platform"),
     );
     expect(err).toBeInstanceOf(ValidationError);
     expect(err.message).toContain("Invalid platform 'not-a-platform'");
@@ -1287,13 +1304,11 @@ describe("project create", () => {
     const { context } = createMockContext();
     const func = await loadCommand(createCommand);
 
-    const err = parseFailure(
-      await rejection(
-        func.call(
-          context,
-          { json: false, "dry-run": true },
-          "my-app:invalid-platform",
-        ),
+    const err = await rejection(
+      func.call(
+        context,
+        { json: false, "dry-run": true },
+        "my-app:invalid-platform",
       ),
     );
     expect(err).toBeInstanceOf(CliError);
@@ -1404,5 +1419,251 @@ describe("project create", () => {
     expect(output).toContain("Would create team");
     // Both projects share the same auto-create slug, derived from "my-app".
     expect(output.match(/Would create team 'my-app'/g)).toHaveLength(2);
+  });
+
+  describe("slug, repository, and setup", () => {
+    const findRepoSpy = vi.mocked(reposApi.findSentryRepository);
+    const inferRepositoryNameSpy = vi.spyOn(gitLib, "inferRepositoryName");
+    const uploadSpy = vi.mocked(codeMappingsApi.uploadCodeMappings);
+    const linkSpy = vi.mocked(reposApi.linkProjectToRepository);
+    const repo = {
+      id: "7",
+      name: "acme-corp/my-app",
+      url: "https://github.com/acme-corp/my-app",
+      provider: { id: "integrations:github", name: "GitHub" },
+      status: "active",
+      externalSlug: "acme-corp/my-app",
+    } as const;
+
+    beforeEach(() => {
+      createProjectWithDsnSpy.mockResolvedValue({
+        project: { ...sampleProject, platform: "python" },
+        dsn: "https://abc@o123.ingest.us.sentry.io/999",
+        url: "https://sentry.io/organizations/acme-corp/projects/my-app/",
+      });
+      findRepoSpy.mockResolvedValue({
+        match: repo,
+        foundAnyRepos: true,
+        candidates: [repo],
+      });
+      uploadSpy.mockResolvedValue({
+        created: 1,
+        updated: 0,
+        errors: 0,
+        mappings: [
+          {
+            stackRoot: "",
+            sourceRoot: "",
+            status: "created",
+          },
+        ],
+      });
+    });
+
+    afterEach(() => {
+      inferRepositoryNameSpy.mockReset();
+      findRepoSpy.mockReset();
+      uploadSpy.mockReset();
+      linkSpy.mockReset();
+    });
+
+    function jsonOutput(write: ReturnType<typeof vi.fn>): ProjectCreatedResult {
+      return JSON.parse(
+        write.mock.calls.map((c) => c[0]).join(""),
+      ) as ProjectCreatedResult;
+    }
+
+    test("lets Sentry derive the slug from a name that isn't one", async () => {
+      const { context } = createMockContext();
+      const func = await loadCommand(createCommand);
+      await func.call(context, { json: false }, "MyApp:python");
+
+      expect(createProjectWithDsnSpy).toHaveBeenCalledWith(
+        "acme-corp",
+        "engineering",
+        { name: "MyApp", platform: "python" },
+      );
+    });
+
+    test("names the slug in the conflict error", async () => {
+      createProjectWithDsnSpy.mockRejectedValue(
+        new ApiError("Conflict", 409, "Project already exists"),
+      );
+      const { context } = createMockContext();
+      const func = await loadCommand(createCommand);
+      await expect(
+        func.call(context, { json: false }, "web-frontend:python"),
+      ).rejects.toThrow(
+        "A project with the slug 'web-frontend' already exists",
+      );
+    });
+
+    test("links --repo with a root code mapping", async () => {
+      const { context, stdoutWrite } = createMockContext();
+      const func = await loadCommand(createCommand);
+      await func.call(
+        context,
+        { json: true, repo: "acme-corp/my-app" },
+        "my-app:python",
+      );
+
+      expect(findRepoSpy).toHaveBeenCalledWith("acme-corp", "acme-corp/my-app");
+      expect(uploadSpy).toHaveBeenCalledWith({
+        org: "acme-corp",
+        project: "my-app",
+        repository: "acme-corp/my-app",
+        provider: "github",
+        mappings: [{ stackRoot: "", sourceRoot: "" }],
+      });
+      expect(linkSpy).toHaveBeenCalledWith("acme-corp", "my-app", "7");
+      expect(jsonOutput(stdoutWrite).repository).toEqual({
+        name: "acme-corp/my-app",
+        linked: true,
+      });
+    });
+
+    test("still reports the code mapping when recording the link fails", async () => {
+      linkSpy.mockRejectedValue(new ApiError("Not found", 404));
+      const { context, stdoutWrite } = createMockContext();
+      const func = await loadCommand(createCommand);
+      await func.call(
+        context,
+        { json: true, repo: "acme-corp/my-app" },
+        "my-app:python",
+      );
+
+      expect(linkSpy).toHaveBeenCalledOnce();
+      expect(jsonOutput(stdoutWrite).repository).toEqual({
+        name: "acme-corp/my-app",
+        linked: true,
+      });
+    });
+
+    test("links the repository of the local git remote without --repo", async () => {
+      inferRepositoryNameSpy.mockReturnValue({
+        name: "acme-corp/my-app",
+        remote: "origin",
+      });
+      const { context, stdoutWrite } = createMockContext();
+      const func = await loadCommand(createCommand);
+      await func.call(context, { json: true }, "my-app:python");
+
+      expect(inferRepositoryNameSpy).toHaveBeenCalledWith("/tmp");
+      expect(findRepoSpy).toHaveBeenCalledWith("acme-corp", "acme-corp/my-app");
+      expect(uploadSpy).toHaveBeenCalledOnce();
+      expect(jsonOutput(stdoutWrite).repository).toEqual({
+        name: "acme-corp/my-app",
+        linked: true,
+      });
+    });
+
+    test("creates the project unlinked when the org lacks the git remote's repository", async () => {
+      inferRepositoryNameSpy.mockReturnValue({
+        name: "someone/elsewhere",
+        remote: "origin",
+      });
+      findRepoSpy.mockResolvedValue({ foundAnyRepos: false, candidates: [] });
+      const { context, stdoutWrite } = createMockContext();
+      const func = await loadCommand(createCommand);
+      await func.call(context, { json: true }, "my-app:python");
+
+      expect(createProjectWithDsnSpy).toHaveBeenCalledOnce();
+      expect(uploadSpy).not.toHaveBeenCalled();
+      expect(linkSpy).not.toHaveBeenCalled();
+      expect(jsonOutput(stdoutWrite).repository).toBeNull();
+    });
+
+    test("creates the project unlinked when the repository lookup fails", async () => {
+      inferRepositoryNameSpy.mockReturnValue({
+        name: "acme-corp/my-app",
+        remote: "origin",
+      });
+      findRepoSpy.mockRejectedValue(new ApiError("Forbidden", 403));
+      const { context, stdoutWrite } = createMockContext();
+      const func = await loadCommand(createCommand);
+      await func.call(context, { json: true }, "my-app:python");
+
+      expect(uploadSpy).not.toHaveBeenCalled();
+      expect(jsonOutput(stdoutWrite).repository).toBeNull();
+    });
+
+    test("prefers --repo over the local git remote", async () => {
+      inferRepositoryNameSpy.mockReturnValue({
+        name: "someone/elsewhere",
+        remote: "origin",
+      });
+      const { context } = createMockContext();
+      const func = await loadCommand(createCommand);
+      await func.call(
+        context,
+        { json: true, repo: "acme-corp/my-app" },
+        "my-app:python",
+      );
+
+      expect(inferRepositoryNameSpy).not.toHaveBeenCalled();
+      expect(findRepoSpy).toHaveBeenCalledWith("acme-corp", "acme-corp/my-app");
+    });
+
+    test("fails before creating when --repo isn't in the org", async () => {
+      findRepoSpy.mockResolvedValue({
+        foundAnyRepos: true,
+        candidates: [repo],
+      });
+      const { context } = createMockContext();
+      const func = await loadCommand(createCommand);
+      await expect(
+        func.call(
+          context,
+          { json: true, repo: "acme-corp/nope" },
+          "my-app:python",
+        ),
+      ).rejects.toThrow(ResolutionError);
+      expect(createProjectWithDsnSpy).not.toHaveBeenCalled();
+    });
+
+    test("reports the project as unlinked when the code mapping fails", async () => {
+      uploadSpy.mockRejectedValue(new ApiError("Forbidden", 403));
+      const { context, stdoutWrite } = createMockContext();
+      const func = await loadCommand(createCommand);
+      await func.call(
+        context,
+        { json: true, repo: "acme-corp/my-app" },
+        "my-app:python",
+      );
+
+      expect(jsonOutput(stdoutWrite).repository).toEqual({
+        name: "acme-corp/my-app",
+        linked: false,
+      });
+    });
+
+    test("lists the platform's setup guide and every signal it supports", async () => {
+      const { context, stdoutWrite } = createMockContext();
+      const func = await loadCommand(createCommand);
+      await func.call(context, { json: true }, "my-app:python");
+
+      const { setup, repository } = jsonOutput(stdoutWrite);
+      expect(repository).toBeNull();
+      expect(setup?.platform).toBe("Python");
+      expect(setup?.docsUrl).toMatch(/^https:\/\/docs\.sentry\.io\//);
+      const names = setup?.signals.map((signal) => signal.name) ?? [];
+      expect(names).toEqual(expect.arrayContaining(["Errors", "Logs"]));
+    });
+
+    test("shows the repository and setup in human output", async () => {
+      const { context, stdoutWrite } = createMockContext();
+      const func = await loadCommand(createCommand);
+      await func.call(
+        context,
+        { json: false, repo: "acme-corp/my-app" },
+        "my-app:python",
+      );
+
+      const output = stdoutWrite.mock.calls.map((c) => c[0]).join("");
+      expect(output).toContain("acme-corp/my-app");
+      expect(output).toContain("linked");
+      expect(output).toContain("Set up Python");
+      expect(output).toContain("(recommended)");
+    });
   });
 });

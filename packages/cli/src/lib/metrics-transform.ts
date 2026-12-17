@@ -6,9 +6,10 @@
  * querying `dataset=tracemetrics`: `aggregation(value,name,type,unit)`.
  */
 
+import { parseSingleFunction } from "@sentry/toolkit-core/events-fields";
 import type { MetricMeta } from "./api/explore.js";
 import { sentry } from "./app-identity.js";
-import { ResolutionError } from "./errors.js";
+import { ResolutionError, ValidationError } from "./errors.js";
 import { fuzzyMatch } from "./fuzzy.js";
 
 /** Valid tracemetrics aggregation functions. */
@@ -25,6 +26,32 @@ export const VALID_AGGS = new Set([
   "p99",
   "count_unique",
 ]);
+
+/**
+ * Split a `--metric` value, `name` or `agg(name)` in the aggregate syntax of
+ * `--field`, into its aggregation and metric name. The call is read by
+ * toolkit-core's Discover field parser, not a pattern of its own.
+ *
+ * @throws {ValidationError} when the call does not hold exactly one metric name
+ */
+export function parseMetricAggregate(value: string): {
+  agg: string | undefined;
+  name: string;
+} {
+  const call = parseSingleFunction(value);
+  if (!call) {
+    return { agg: undefined, name: value };
+  }
+  const [name, ...rest] = call.arguments;
+  if (!name || rest.length > 0 || call.filter !== undefined) {
+    throw new ValidationError(
+      `--metric takes one metric name, as in -m "${call.name}(<metric>)". ` +
+        "Pass a full tracemetrics aggregate with --field instead.",
+      "metric",
+    );
+  }
+  return { agg: call.name, name };
+}
 
 /** Build a tracemetrics aggregate string from parts. */
 export function makeTracemetricsAggregate(
@@ -51,7 +78,7 @@ export function resolveMetricField(
     throw new ResolutionError(
       `Aggregation '${agg}'`,
       `not recognized. Valid aggregations: ${[...VALID_AGGS].join(", ")}`,
-      sentry`explore my-org/ -m ${metricName} --agg sum --dataset metrics`,
+      sentry`explore my-org/ -m "sum(${metricName})" --dataset metrics`,
     );
   }
 

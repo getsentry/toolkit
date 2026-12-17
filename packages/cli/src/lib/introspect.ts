@@ -136,7 +136,10 @@ export type CommandInfo = {
   positionals: PositionalInfo[];
   aliases: Record<string, string>;
   examples: string[];
-  /** JSON output field metadata extracted from `OutputConfig.schema` */
+  /**
+   * JSON output field metadata extracted from `OutputConfig.schema`; empty
+   * for a scalar schema, such as a command that writes a bare string
+   */
   jsonFields?: SchemaFieldInfo[] | undefined;
   /** Present (and `true`) when the command is destructive or irreversible */
   destructive?: true;
@@ -328,7 +331,7 @@ export function buildCommandInfo(cmd: Command, path: string): CommandInfo {
       (example) =>
         `# ${example.description}\n${exampleSteps(example, "sentry").join("\n")}`,
     ),
-    jsonFields: cmd.__jsonFields?.length ? [...cmd.__jsonFields] : undefined,
+    jsonFields: cmd.__jsonFields ? [...cmd.__jsonFields] : undefined,
     ...(cmd.__destructive ? { destructive: true as const } : {}),
   };
 }

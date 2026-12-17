@@ -9,28 +9,45 @@
  * 1. Parse one or more name:platform pairs and extract any org prefix
  * 2. Resolve org → positional prefix > env vars > config defaults > DSN auto-detection
  *    (all names must share one org)
- * 3. For each name: resolve team + create project (fetch DSN, build URL)
- * 4. Display results (one block per project)
+ * 3. Find the repository to link: --repo (must exist in the org), or the
+ *    local git remote when it matches one of the org's repositories
+ * 4. For each name: resolve team + create project (fetch DSN, build URL),
+ *    then link the repository with a root code mapping
+ * 5. Display results (one block per project), with the platform's setup
+ *    guide and supported signals
  *
  * Every project is a `name:platform` pair (e.g. `sentry project create
  * web:javascript api:python-django`). The platform must always be attached
  * with `:` — there is no space-separated form, with or without an explicit
- * org. Project names cannot contain whitespace.
+ * org. Project names cannot contain whitespace. A name that is a valid slug
+ * is also sent as the project's slug, so the project gets exactly that slug.
  */
 
+import {
+  buildProjectSetup,
+  type ProjectSetup,
+} from "@sentry/toolkit-core/project-setup";
 import type { SentryContext } from "../../context.js";
+import { ProjectCreateOutputSchema } from "../../generated/output-schemas/project.js";
 import {
   type CreatedProjectDetails,
   createProjectWithAutoTeam,
   createProjectWithDsn,
+  findSentryRepository,
   listTeams,
   MEMBER_PROJECT_CREATION_DISABLED_DETAIL,
 } from "../../lib/api-client.js";
+import { uploadCodeMappings } from "../../lib/api/code-mappings.js";
+import { linkProjectToRepository } from "../../lib/api/repositories.js";
 import { ORG_FANOUT_CONCURRENCY } from "../../lib/api/infrastructure.js";
 import { sentry } from "../../lib/app-identity.js";
 import { parseOrgProjectInput } from "../../lib/arg-parsing.js";
 import { buildCommand } from "../../lib/command.js";
-import { parseTeam, PROJECT_SPEC_TARGET } from "../../lib/completion-target.js";
+import {
+  parseGitRepo,
+  parseTeam,
+  PROJECT_SPEC_TARGET,
+} from "../../lib/completion-target.js";
 import {
   ApiError,
   CliError,
@@ -45,7 +62,9 @@ import {
   type ProjectCreatedResult,
   type ProjectCreateOutput,
 } from "../../lib/formatters/human.js";
+import { clearRepoProjectCache } from "../../lib/db/repo-project-cache.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
+import { inferRepositoryName } from "../../lib/git.js";
 import { logger } from "../../lib/logger.js";
 import { DRY_RUN_ALIASES, DRY_RUN_FLAG } from "../../lib/mutate-command.js";
 import { renderPlatformGrid } from "../../lib/platform-grid.js";
@@ -53,11 +72,8 @@ import {
   type BoundArguments,
   boundArguments,
 } from "../../lib/positional-parse.js";
-import {
-  COMMON_PLATFORMS,
-  isValidPlatform,
-  suggestPlatform,
-} from "../../lib/platforms.js";
+import { COMMON_PLATFORMS, suggestPlatform } from "../../lib/platforms.js";
+import { getPlatformIds } from "../../lib/release-registry.js";
 import { type ResolvedOrg, resolveOrg } from "../../lib/resolve-target.js";
 import {
   buildOrgNotFoundError,
@@ -65,16 +81,30 @@ import {
   resolveOrCreateTeam,
 } from "../../lib/resolve-team.js";
 import { applySentryUrlContext } from "../../lib/sentry-url-parser.js";
+import { buildRepositorySettingsUrl } from "../../lib/sentry-web-urls.js";
 import { slugify } from "../../lib/utils.js";
+import type { SentryRepository } from "../../types/index.js";
 
 const log = logger.withTag("project.create");
 const WHITESPACE_RE = /\s/;
+/** Sentry's project slug rule (`MIXED_SLUG_PATTERN` in sentry/utils/slug.py). */
+const PROJECT_SLUG_RE = /^(?![0-9]+$)[a-z0-9_-]+$/;
+
+/**
+ * The slug to request for a project name: the name itself when it is a
+ * valid slug, so the project gets exactly that slug (or a conflict error)
+ * instead of a server-picked variant. Other names let Sentry derive one.
+ */
+function requestedSlug(name: string): string | undefined {
+  return PROJECT_SLUG_RE.test(name) ? name : undefined;
+}
 
 /** Full usage hint shown in errors and help text. */
 const usageHint = () => sentry`project create [<org>/]<name>:<platform>...`;
 
 type CreateFlags = {
   readonly team?: string;
+  readonly repo?: string;
   readonly "default-rules"?: boolean;
   readonly "dry-run": boolean;
   readonly json: boolean;
@@ -118,19 +148,21 @@ function isPlatformError(error: ApiError): boolean {
  *
  * @param nameArg - The project name to echo in the usage example
  * @param platform - The invalid platform string, if provided
+ * @param suggestions - Valid platforms close to `platform`
  */
-function buildPlatformError(nameArg: string, platform?: string): string {
+function buildPlatformError(
+  nameArg: string,
+  platform?: string,
+  suggestions: readonly string[] = [],
+): string {
   const heading = platform
     ? `Invalid platform '${platform}'.`
     : "Platform is required.";
 
-  let didYouMean = "";
-  if (platform) {
-    const suggestions = suggestPlatform(platform);
-    if (suggestions.length > 0) {
-      didYouMean = `\nDid you mean?\n${renderPlatformGrid(suggestions)}`;
-    }
-  }
+  const didYouMean =
+    suggestions.length > 0
+      ? `\nDid you mean?\n${renderPlatformGrid(suggestions)}`
+      : "";
 
   const platformTable = renderPlatformGrid([...COMMON_PLATFORMS]);
 
@@ -258,6 +290,8 @@ type CreateProjectBaseOpts = {
   platform: string;
   /** Pass `false` to skip creating the default alert rule. */
   defaultRules?: boolean | undefined;
+  /** Requested project slug; Sentry derives one from the name when omitted. */
+  slug?: string | undefined;
 };
 
 /** Inputs required by the team-scoped project-creation endpoint. */
@@ -284,12 +318,13 @@ async function createProjectWithAutoTeamFallback(
     teamSource: ResolvedTeam["source"];
   }
 > {
-  const { orgSlug, name, platform, defaultRules } = opts;
+  const { orgSlug, name, platform, defaultRules, slug } = opts;
   let result: Awaited<ReturnType<typeof createProjectWithAutoTeam>>;
   try {
     result = await createProjectWithAutoTeam(orgSlug, {
       name,
       platform,
+      ...(slug !== undefined && { slug }),
       ...(defaultRules !== undefined && { default_rules: defaultRules }),
     });
   } catch (error) {
@@ -322,14 +357,19 @@ async function createProjectWithAutoTeamFallback(
 }
 
 /**
- * A project with this name already exists in the org (HTTP 409). Shared by the
- * team-scoped and org-scoped fallback create paths so the "already exists"
- * message and the `project view` hint stay in one place.
+ * A project with this name or slug already exists in the org (HTTP
+ * 409). Shared by the team-scoped and org-scoped fallback create paths so the
+ * "already exists" message and the `project view` hint stay in one place.
  */
-function projectExistsError(orgSlug: string, name: string): CliError {
-  const slug = slugify(name);
+function projectExistsError(
+  orgSlug: string,
+  name: string,
+  requestedSlug: string | undefined,
+): CliError {
+  const slug = requestedSlug ?? slugify(name);
+  const what = requestedSlug ? `with the slug '${slug}'` : `named '${name}'`;
   return new CliError(
-    `A project named '${name}' already exists in ${orgSlug}.\n\n` +
+    `A project ${what} already exists in ${orgSlug}.\n\n` +
       `View it: ${sentry`project view ${orgSlug}/${slug}`}`,
   );
 }
@@ -344,7 +384,7 @@ function handleCreateApiError(
 ): never {
   const { orgSlug, name, platform } = opts;
   if (error.status === 409) {
-    throw projectExistsError(orgSlug, name);
+    throw projectExistsError(orgSlug, name, opts.slug);
   }
   if (error.status === 400 && isPlatformError(error)) {
     throw new CliError(buildPlatformError(`${orgSlug}/${name}`, platform));
@@ -368,11 +408,12 @@ function handleCreateApiError(
 async function createProjectWithErrors(
   opts: CreateProjectOpts,
 ): Promise<CreatedProjectDetails> {
-  const { orgSlug, teamSlug, name, platform, defaultRules } = opts;
+  const { orgSlug, teamSlug, name, platform, defaultRules, slug } = opts;
   try {
     return await createProjectWithDsn(orgSlug, teamSlug, {
       name,
       platform,
+      ...(slug !== undefined && { slug }),
       ...(defaultRules !== undefined && { default_rules: defaultRules }),
     });
   } catch (error) {
@@ -392,7 +433,7 @@ type ParsedProjectSpec = {
   org?: string | undefined;
   /** Project display name. */
   name: string;
-  /** Validated Sentry platform identifier. */
+  /** Sentry platform identifier, validated when the org resolves. */
   platform: string;
 };
 
@@ -461,7 +502,7 @@ function parseProjectName(
   }
 }
 
-/** Validate and normalize a platform associated with a project name. */
+/** Normalize a platform associated with a project name. */
 function parseProjectPlatform(
   rawName: string,
   rawPlatform: string,
@@ -471,14 +512,28 @@ function parseProjectPlatform(
   if (trimmedPlatform === "") {
     throw new ValidationError(buildPlatformError(rawName), "platform");
   }
-  const platform = normalizePlatform(trimmedPlatform, warnings);
-  if (!isValidPlatform(platform)) {
+  return normalizePlatform(trimmedPlatform, warnings);
+}
+
+/**
+ * Reject the first platform that Sentry doesn't accept, by the release
+ * registry's list, with the valid platforms closest to it.
+ */
+async function assertValidPlatforms(
+  parsed: readonly ParsedProjectSpec[],
+): Promise<void> {
+  const platforms = await getPlatformIds();
+  const invalid = parsed.find(({ platform }) => !platforms.includes(platform));
+  if (invalid) {
     throw new ValidationError(
-      buildPlatformError(rawName, platform),
+      buildPlatformError(
+        invalid.name,
+        invalid.platform,
+        suggestPlatform(invalid.platform, platforms),
+      ),
       "platform",
     );
   }
-  return platform;
 }
 
 /**
@@ -549,8 +604,9 @@ function parseProjectSpecs(rawSpecs: readonly string[]): ProjectSpecsInput {
 
 /**
  * Resolve the org every project is created in, after applying a pasted
- * URL's server and logging the parse's warnings.
+ * URL's server, logging the parse's warnings, and checking the platforms.
  *
+ * @throws {ValidationError} When a platform isn't valid
  * @throws {ContextError} When no org is given or detected
  */
 async function resolveProjectSpecsOrg(
@@ -563,6 +619,7 @@ async function resolveProjectSpecsOrg(
   for (const warning of input.warnings) {
     log.warn(warning);
   }
+  await assertValidPlatforms(input.parsed);
   const resolved = await resolveOrg({ org: input.explicitOrg, cwd });
   if (!resolved) {
     throw new ContextError("Organization", usageHint(), [
@@ -570,6 +627,133 @@ async function resolveProjectSpecsOrg(
     ]);
   }
   return resolved;
+}
+
+/**
+ * Find the `--repo` repository among the org's repositories, before any
+ * project is created, so a typo cannot leave an unwanted project behind.
+ *
+ * @throws {ResolutionError} When the org has no repository with that name
+ */
+async function resolveRepository(
+  orgSlug: string,
+  repository: string,
+): Promise<SentryRepository> {
+  const { match, candidates } = await findSentryRepository(orgSlug, repository);
+  if (match) {
+    return match;
+  }
+  const similar = [...new Set(candidates.map((r) => r.name))].slice(0, 3);
+  throw new ResolutionError(
+    `Repository '${repository}'`,
+    `not found in ${orgSlug}`,
+    sentry`repo list ${orgSlug}/`,
+    [
+      ...(similar.length > 0
+        ? [`Similar repositories: ${similar.join(", ")}`]
+        : []),
+      `Connect it through a source code integration first: ${buildRepositorySettingsUrl(orgSlug)}`,
+    ],
+  );
+}
+
+/**
+ * Find the org repository that matches the local git remote (`upstream`,
+ * then `origin`), for linking when `--repo` is not given.
+ *
+ * Best-effort: no remote, no match, or a failed lookup links nothing.
+ */
+async function inferRepository(
+  orgSlug: string,
+  cwd: string,
+): Promise<SentryRepository | undefined> {
+  const local = inferRepositoryName(cwd);
+  if (!local) {
+    return;
+  }
+  try {
+    const { match } = await findSentryRepository(orgSlug, local.name);
+    if (!match) {
+      log.debug(
+        `The '${local.remote}' git remote (${local.name}) is not connected to ${orgSlug}; not linking a repository`,
+      );
+    }
+    return match;
+  } catch (error) {
+    log.debug(`Could not look up ${local.name} in ${orgSlug}`, error);
+    return;
+  }
+}
+
+/**
+ * Link a repository to a new project with a root code mapping (empty stack
+ * and source roots), so stack frames resolve to files in the repository,
+ * and record the project as one the CLI linked to the repository, so
+ * lookups by the checkout's repository find it.
+ *
+ * Best-effort: the project already exists, so a failure is logged and
+ * reported as not linked instead of failing the command.
+ */
+async function linkRepository(
+  orgSlug: string,
+  projectSlug: string,
+  repository: SentryRepository,
+): Promise<boolean> {
+  const [linked] = await Promise.all([
+    createRootCodeMapping(orgSlug, projectSlug, repository),
+    recordRepositoryLink(orgSlug, projectSlug, repository),
+  ]);
+  return linked;
+}
+
+/**
+ * Record the project as linked to the repository, with the `cli` source.
+ * Best-effort, and quiet on failure: the code mapping is what the output
+ * reports.
+ */
+async function recordRepositoryLink(
+  orgSlug: string,
+  projectSlug: string,
+  repository: SentryRepository,
+): Promise<void> {
+  try {
+    await linkProjectToRepository(orgSlug, projectSlug, repository.id);
+    clearRepoProjectCache();
+  } catch (error) {
+    log.debug(
+      `Could not record '${orgSlug}/${projectSlug}' as linked to ${repository.name}`,
+      error,
+    );
+  }
+}
+
+/** Create the root code mapping, returning whether it was saved. */
+async function createRootCodeMapping(
+  orgSlug: string,
+  projectSlug: string,
+  repository: SentryRepository,
+): Promise<boolean> {
+  try {
+    const result = await uploadCodeMappings({
+      org: orgSlug,
+      project: projectSlug,
+      repository: repository.name,
+      provider:
+        repository.provider.id.replace(/^integrations:/, "") || undefined,
+      mappings: [{ stackRoot: "", sourceRoot: "" }],
+    });
+    return (
+      result.errors === 0 &&
+      result.mappings.some(
+        (m) => m.status === "created" || m.status === "updated",
+      )
+    );
+  } catch (error) {
+    log.warn(
+      `Created project '${projectSlug}' but could not link repository '${repository.name}': ${error instanceof Error ? error.message : String(error)}`,
+    );
+    return false;
+  }
 }
 
 /**
@@ -600,9 +784,13 @@ async function createOneProject(opts: {
    * one team the first project creates — rather than each resolving its own.
    */
   teamAutoCreateSlug?: string | undefined;
+  /** Repository to link, already found in the org. */
+  repository?: SentryRepository | undefined;
 }): Promise<ProjectCreatedResult> {
-  const { orgSlug, name, platform, flags, detectedFrom } = opts;
-  const expectedSlug = slugify(name);
+  const { orgSlug, name, platform, flags, detectedFrom, repository } = opts;
+  const slug = requestedSlug(name);
+  const expectedSlug = slug ?? slugify(name);
+  const setup: ProjectSetup = buildProjectSetup(platform, null);
   const autoCreateSlug = opts.teamAutoCreateSlug ?? expectedSlug;
 
   if (flags["dry-run"]) {
@@ -622,6 +810,8 @@ async function createOneProject(opts: {
       slugDiverged: false,
       expectedSlug,
       dryRun: true,
+      repository: repository ? { name: repository.name, linked: false } : null,
+      setup,
     };
   }
 
@@ -645,6 +835,7 @@ async function createOneProject(opts: {
       name,
       platform,
       defaultRules,
+      slug,
       detectedFrom,
     });
   } catch (error) {
@@ -666,6 +857,7 @@ async function createOneProject(opts: {
       name,
       platform,
       defaultRules,
+      slug,
     });
     teamSlug = fallback.teamSlug;
     teamSource = fallback.teamSource;
@@ -673,6 +865,9 @@ async function createOneProject(opts: {
   }
 
   const { project, dsn, url } = projectDetails;
+  const linked = repository
+    ? await linkRepository(orgSlug, project.slug, repository)
+    : false;
   return {
     project,
     orgSlug,
@@ -683,6 +878,8 @@ async function createOneProject(opts: {
     url,
     slugDiverged: project.slug !== expectedSlug,
     expectedSlug,
+    repository: repository ? { name: repository.name, linked } : null,
+    setup,
   };
 }
 
@@ -699,7 +896,14 @@ export const createCommand = buildCommand({
       "by passing multiple pairs as separate arguments. All projects share one org.\n\n" +
       "Projects are created under a team. Without --team, a default team is\n" +
       "chosen: your teams first, preferring ones you administer, then the oldest.\n" +
-      "If no teams exist, one is created.",
+      "If no teams exist, one is created.\n\n" +
+      "A name that is a valid slug (lowercase letters, digits, - and _) is also\n" +
+      "the project's slug. Otherwise Sentry derives the slug from the name.\n\n" +
+      "The project is linked, with a root code mapping, to a repository already\n" +
+      "connected to the org through a source code integration: --repo, or else\n" +
+      "the local git remote (upstream, then origin) when the org has it.\n\n" +
+      "The output lists the setup guide and the signals (errors, traces, logs,\n" +
+      "...) the platform supports, each with a docs link.",
     examples: [
       {
         description: "Create a project (every project is a name:platform pair)",
@@ -712,6 +916,10 @@ export const createCommand = buildCommand({
       {
         description: "Create under a specific organization and team",
         run: "project create my-org/my-new-app:python --team backend-team",
+      },
+      {
+        description: "Link a repository other than the local git remote",
+        run: "project create my-org/api:python-django --repo my-org/api",
       },
       {
         description: "Create a project without the default alert rule",
@@ -729,6 +937,7 @@ export const createCommand = buildCommand({
   },
   output: {
     human: formatProjectCreateOutput,
+    schema: ProjectCreateOutputSchema,
     jsonExclude: [
       "slugDiverged",
       "expectedSlug",
@@ -752,6 +961,13 @@ export const createCommand = buildCommand({
         brief: "Team to create the project under",
         optional: true,
       },
+      repo: {
+        kind: "parsed",
+        parse: parseGitRepo,
+        brief:
+          "Repository to link, as owner/repo (default: the local git remote); must already be connected to the org",
+        optional: true,
+      },
       "default-rules": {
         kind: "boolean",
         brief: "Create the default alert rule for the project (on by default)",
@@ -772,6 +988,10 @@ export const createCommand = buildCommand({
     const resolved = await args.resolved;
     const orgSlug = resolved.org;
 
+    const repository = flags.repo
+      ? await resolveRepository(orgSlug, flags.repo)
+      : await inferRepository(orgSlug, this.cwd);
+
     // If the org has no teams, the first project auto-creates one and the rest
     // reuse it. Pin that team slug up front so a real run and a --dry-run
     // preview agree (dry-run never actually creates the team). Search the
@@ -791,6 +1011,7 @@ export const createCommand = buildCommand({
         flags,
         detectedFrom: resolved.detectedFrom,
         teamAutoCreateSlug,
+        repository,
       });
 
     // The first project goes alone: in an org with no teams it creates the

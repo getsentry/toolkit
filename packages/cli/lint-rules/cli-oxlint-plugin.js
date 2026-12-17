@@ -140,6 +140,7 @@ const BOUND_TARGET_TYPES = new Set([
   "ReplayArguments",
   "SpanListArguments",
   "SpanViewArguments",
+  "TeamCreateTarget",
   "TokenArguments",
   "TokenCreateTarget",
   "TraceLogsArguments",
@@ -362,7 +363,7 @@ function untaggedParser(value) {
 
 /**
  * Top-level routes of the CLI, read from `src/command-manifest.ts` (one
- * `name: route(…)` or `name: hidden(…)` entry each). Only `sentry <route>`
+ * `name: group(…)`, `name: command(…)`, or `name: hidden(…)` entry each). Only `sentry <route>`
  * is a command; `sentry binary` or `sentry v1.2` is prose.
  */
 const ROUTE_NAMES = new Set(
@@ -370,7 +371,7 @@ const ROUTE_NAMES = new Set(
     ...readFileSync(
       new URL("../src/command-manifest.ts", import.meta.url),
       "utf-8",
-    ).matchAll(/^ {2}"?([a-z][a-z0-9-]*)"?: (?:route|hidden)\(/gm),
+    ).matchAll(/^ {2}"?([a-z][a-z0-9-]*)"?: (?:group|command|hidden)\(/gm),
   ].map(([, routeName]) => routeName),
 );
 
@@ -520,6 +521,8 @@ export const MANUAL_API_REQUEST_EXCEPTIONS = new Map([
   ["lib/ghcr.ts", true],
   // GitHub release notes.
   ["lib/release-notes.ts", true],
+  // Sentry's release registry, not the Sentry API.
+  ["lib/release-registry.ts", true],
   // Docs service, not the Sentry API.
   ["lib/docs-service.ts", true],
   // Games leaderboard Worker, not the Sentry API.
@@ -542,6 +545,51 @@ function topLevelName(node) {
   if (declaration?.type === "VariableDeclaration")
     return declaration.declarations[0]?.id?.name;
   return undefined;
+}
+
+/**
+ * Flags a file may make required for `sentry-cli/no-dependent-flags`, keyed
+ * by a path under `packages/cli/src/`. Each entry needs a reason.
+ *
+ * The list is frozen and only shrinks
+ * (`test/lib/lint-rules/dependent-flag-exceptions.test.ts`). Fix a new case
+ * instead: infer the missing value, let the flag imply the other one, fold
+ * it into the other flag's value, or take the value as a positional.
+ */
+export const DEPENDENT_FLAG_EXCEPTIONS = new Map([
+  // A check-in's monitor_config needs a schedule (Relay's MonitorConfig and
+  // Sentry's ConfigValidator). `monitor run` reads the monitor's current one
+  // when logged in, but check-ins authenticate by DSN, so without a login the
+  // other monitor settings still need --schedule.
+  ["lib/envelope/checkin-builder.ts", ["--schedule"]],
+]);
+
+/**
+ * Matches text that makes a flag depend on another, such as "requires
+ * --release" or "only with --app-id", and captures the other flag.
+ */
+const DEPENDENT_FLAG_RE =
+  /\b(?:requires|needs|ignored without|(?:can )?only (?:be used |works |applies |valid )?(?:with|alongside))\s+(?:the\s+)?`?(--[a-z][\w-]*)/gi;
+
+/**
+ * Matches text that makes a flag required at runtime, such as "--title is
+ * required" or "Specify --index or --title", and captures the flag. A value
+ * a command cannot run without belongs in a positional.
+ */
+const REQUIRED_FLAG_RE =
+  /(?:`?(--[a-z][\w-]*)`? (?:is|are) required|\b(?:specify|provide) (?:either |one of )?`?(--[a-z][\w-]*)`?(?: <[^>]+>)? or --)/gi;
+
+/**
+ * Flags that `text` makes required, by itself or by another flag, and
+ * `allowed` does not list.
+ */
+function dependentFlags(text, allowed) {
+  return [
+    ...text.matchAll(DEPENDENT_FLAG_RE),
+    ...text.matchAll(REQUIRED_FLAG_RE),
+  ]
+    .map((match) => match[1] ?? match[2])
+    .filter((flag) => !allowed?.includes(flag));
 }
 
 const LOCALE_DATE_METHODS = [
@@ -923,31 +971,6 @@ const rules = {
           }
         : {},
   ),
-  "no-manual-pagination": rule(
-    "Use the shared pagination helpers instead of a limit-bounded cursor loop: paginate() or fetchAllPages() from infrastructure.js in the CLI; paginate() from @sentry/api/client or fetchEveryPage() from api-client/pagination.ts in mcp-core.",
-    (_context, file, report) => {
-      if (
-        !file.includes("/src/") ||
-        file.endsWith("/lib/api/infrastructure.ts")
-      )
-        return {};
-      // A loop that follows cursors and also counts toward a limit is
-      // re-deriving per_page and cursor-after-trim rules that paginate() owns.
-      const check = (node) => {
-        const followsCursors =
-          containsIdentifier(node, "MAX_PAGINATION_PAGES") ||
-          containsIdentifier(node, "nextCursor");
-        if (followsCursors && containsIdentifier(node, "limit")) report(node);
-      };
-      return {
-        ForStatement: check,
-        WhileStatement: check,
-        DoWhileStatement: check,
-      };
-    },
-    [],
-    ["/packages/cli/", "/packages/mcp-core/"],
-  ),
   "no-manual-api-request": rule(
     "Call the generated @sentry/api operation instead of apiRequest*/customFetch. Sanctioned exceptions live in MANUAL_API_REQUEST_EXCEPTIONS.",
     (_context, file, report) => {
@@ -1177,6 +1200,40 @@ const rules = {
             },
           }
         : {},
+  ),
+  "no-dependent-flags": rule(
+    "No flag may be required, by itself or by another flag. Infer the " +
+      "missing value, let this flag imply the other one, fold it into the " +
+      "other flag's value, or take a value the command cannot run without " +
+      "as a positional. Sanctioned exceptions live in " +
+      "DEPENDENT_FLAG_EXCEPTIONS.",
+    (_context, file, report) => {
+      const index = file.indexOf("/packages/cli/src/");
+      if (index === -1) return {};
+      const allowed = DEPENDENT_FLAG_EXCEPTIONS.get(
+        file.slice(index + "/packages/cli/src/".length),
+      );
+      const check = (node, text) => {
+        if (dependentFlags(text, allowed).length > 0) report(node);
+      };
+      const checkError = (node) => {
+        const { callee } = node;
+        if (
+          callee.type === "Identifier" &&
+          (callee.name === "ValidationError" ||
+            callee.name === "validationError")
+        )
+          check(node, staticText(node.arguments[0]));
+      };
+      return {
+        Property(node) {
+          if (!node.computed && propertyKey(node) === "brief")
+            check(node, staticText(node.value));
+        },
+        NewExpression: checkError,
+        CallExpression: checkError,
+      };
+    },
   ),
   "use-shared-upload-flags": rule(
     "Define --wait, --no-wait, --ignore-file, --ext and --ignore with " +

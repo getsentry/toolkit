@@ -265,6 +265,8 @@ Lint enforcement: `stderr.write()` is banned in command files (GritQL rule). Use
 
 `output.schema` drives `--fields` completion, the JSON field table in `--help`, and the skill references. Nothing validates output against it, so declare each field once and derive the TypeScript type from the schema; the compiler then keeps the two in sync ([#1824](https://github.com/getsentry/toolkit/issues/1824)).
 
+Every command with `--json` declares an `output.schema`; `test/lib/output-schema-coverage.test.ts` enforces it. A command whose JSON is a bare value declares a scalar schema (`pipe(string(), description(…))`); it has no fields, so `--fields`, the help table, and the skill reference skip it. Its `EXCEPTIONS` list holds the few commands whose JSON has no fixed shape (`explore`, `api`, `schema`). Its `FROZEN` list holds the commands that had no schema when the check landed. It only shrinks: delete a command's entry when you add its schema, and never add one.
+
 The schemas live in `src/output-schemas/<area>.ts` (one module per top-level command), which only the build loads ([#1914](https://github.com/getsentry/toolkit/issues/1914)). `script/generate-output-schemas.ts` (part of `generate:docs`) reads each exported `…Schema` and writes its field list and `--fields` paths to the gitignored `src/generated/output-schemas/<area>.ts`, under the same export name. A command imports that data as its `output.schema`, so a run loads only its own route's field lists, and none of the schemas:
 
 - Import the schema data from `src/generated/output-schemas/`, and everything else from `src/output-schemas/` with `import type` only. Lint (`sentry-cli/no-runtime-output-schema-imports`) rejects a value import, or `import { type X }`, which `verbatimModuleSyntax` keeps as a runtime import.
@@ -356,8 +358,21 @@ library-mode runner that executes the whole application.
 
 ### Command Shape
 
-`test/lib/command-shape.test.ts` walks the route tree and enforces both rules;
-its exception lists hold commands that predate them and only shrink.
+`test/lib/command-shape.test.ts` walks the route tree and enforces the first
+three rules; the exception lists in the test hold commands that predate them
+and only shrink.
+
+- **`sentry <singular-noun> <verb>`.** A top-level route is a group named
+  after a singular noun. A new command goes under a noun (`auth signup`, not
+  `signup`); add a hidden top-level route for a shortcut, as `whoami` does
+  for `auth whoami`. A command's last word is a verb from `VERBS`, or a
+  plural noun for a collection of the noun before it (`issue events`).
+  `src/lib/command-vocabulary.ts` holds the verbs, their synonyms
+  (`show` → `view`, `remove` → `delete`), the few top-level commands, and
+  the named exceptions. Reuse a verb before adding one. CODEOWNERS asks for a
+  review of every change to that file. `src/command-manifest.ts` fails to
+  compile on a visible top-level command that `TOP_LEVEL_COMMANDS` doesn't
+  list: use `group()` for a noun and `hidden()` for an alias.
 
 - **One verb subcommand per action.** `issue assign`, `issue priority`,
   `issue resolve`, not `issue edit --assignee … --priority …`. A subcommand
@@ -368,6 +383,23 @@ its exception lists hold commands that predate them and only shrink.
   <issue>... <priority>`. Flags are optional add-ons (`--reason`, `--json`).
   For issues followed by one value, use `issuesWithValuePositional` from
   `src/commands/issue/positional.ts`.
+- **No flag makes another flag required.** Infer the missing value
+  (`--dist` without `--release` uploads under the release
+  `release propose-version` detects), let the flag imply the other one, or
+  fold it into the other flag's value (`--strip=names`, not
+  `--strip --strip-names`). Two flags
+  that cannot be combined are a conflict ("cannot be used with"), not a
+  dependency. A value needed when no other flag gives it is a positional
+  too (`snapshots download <snapshot-id|app-id>`). The
+  `sentry-cli/no-dependent-flags` lint rule rejects a flag `brief` or a
+  `ValidationError` that says a flag requires, or only works with, another
+  flag, or that a flag is required ("--x is required", "specify --x or
+  --y"). Its `DEPENDENT_FLAG_EXCEPTIONS` list is frozen and only shrinks.
+- **A switch that can take a value is `inlineOnly`, with a `--no-` flag.**
+  `--wait`/`--wait=600`/`--no-wait` and `--strip`/`--strip=all`/`--no-strip`:
+  the value attaches with `=`, so a bare flag never swallows the next
+  argument. Use `WAIT_FLAG` and `NO_WAIT_FLAG` in `src/lib/upload-flags.ts` as
+  the model, and reject the pair together.
 - **Magic identifiers start with `@`**: `@latest`, `@most_frequent`,
   `@me`. The prefix keeps them apart from IDs and names, so `me` is still a
   username. Reject an unknown `@` form instead of sending it on.
@@ -832,7 +864,7 @@ that fits your use case):
 When `--limit` exceeds `API_MAX_PER_PAGE` (100), list commands MUST transparently
 fetch multiple pages to fill the requested limit. Always do this with
 `paginate()` from `src/lib/api/infrastructure.ts`; never write the cursor loop
-yourself. The `sentry-cli/no-manual-pagination` lint rule rejects loops that
+yourself. The `toolkit/no-manual-pagination` lint rule rejects loops that
 follow cursors and count toward a limit.
 
 ```typescript
@@ -900,6 +932,10 @@ All command docs and skill files are generated via `pnpm run generate:docs`. Thi
 - Don't restate a value flag's `default` in its `brief`; help and docs already show it (`test/lib/flag-briefs.test.ts`).
 - `pnpm run check:doc-examples` also checks string-literal `sdk.run(…)` calls in TypeScript fences and `@example` JSDoc (`src/index.ts`). They are found by parsing with the TypeScript compiler (`script/sdk-run-calls.ts`); don't add regex-based source parsing.
 - Lists that mirror code (scanned DSN extensions, alias examples, destructive commands, detected agents, the `library-usage.md` `sdk.run()` sample built from `issue list` examples) are generated sections in `script/generate-docs-sections.ts`; add new mirrors there instead of hand-writing them.
+
+### Wizard Integrations
+
+Each `sentry wizard` integration registers itself: its directory under `src/lib/wizard/` has an `integration.ts` that exports `integration`, its id, picker label, Sentry platforms and `run`, typed `as const satisfies WizardIntegrationDefinition` (`src/lib/wizard/utils/types.ts`). The `wizard-integrations` generator step collects every `src/lib/wizard/*/**/integration.ts` into `src/generated/wizard-integrations.ts` (committed, so type-aware lint sees the ids; the pre-commit hook regenerates it), which the integration ids, the picker and `sentry platform list`'s wizard column read. Adding an integration takes no edit outside its directory. `run` loads the flow with a dynamic `import()`, so `integration.ts` stays light.
 
 ### Wizard Questions
 
@@ -1339,6 +1375,11 @@ test("example", () => {
 beforeEach(() => { process.env.SENTRY_CONFIG_DIR = tmpDir; });
 afterEach(() => { delete process.env.SENTRY_CONFIG_DIR; }); // BUG!
 ```
+
+Tests must pass however they are launched (`pnpm run test`, `pnpm exec vitest`) and whatever the shell exports. `test/helpers.ts` has the helpers for the usual leaks:
+- Run git in a temporary repository with `runGit()` instead of `execFileSync("git", …)`: an exported `GIT_AUTHOR_NAME` beats `-c user.name`, and a global hook can rewrite commit messages.
+- Skip a test that chmods a file to provoke EACCES or EPERM with `test.skipIf(canBypassFilePermissions())`: root and processes with `CAP_DAC_OVERRIDE` read the file anyway.
+- `test/preload.ts` clears `npm_command`, which `pnpm exec` sets to `exec` and which makes hints print `npx -y sentry`.
 
 ### Property-Based Testing
 

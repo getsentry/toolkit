@@ -11,6 +11,74 @@ requires:
 
 Work with Sentry teams
 
+### `sentry team create <org/slug>`
+
+Create a team
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `<org/slug>` | [&lt;org&gt;/]&lt;slug&gt; - Slug of the new team |
+
+**Flags:**
+- `-n, --dry-run - Show what would happen without making changes`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | string | Team ID (absent with --dry-run) |
+| `slug` | string | Team slug |
+| `name` | string | Team name |
+| `dateCreated` | string \| null | When the team was created (ISO 8601) |
+| `isMember` | boolean | Whether the requesting user is a member of the team |
+| `teamRole` | string \| null | The requesting user's role in the team |
+| `memberCount` | number | Number of members in the team |
+| `orgSlug` | string | Organization slug |
+| `dryRun` | boolean | True when --dry-run made no change |
+
+**Examples:**
+
+```bash
+# Create a team (auto-detect org)
+sentry team create backend
+
+# Create a team in a specific org
+sentry team create my-org/backend
+
+# Preview without creating
+sentry team create my-org/backend --dry-run
+```
+
+### `sentry team link <team> <org/project>`
+
+Give a team access to a project
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `<team>` | Team slug or ID |
+| `<org/project>` | &lt;org&gt;/&lt;project&gt; or &lt;project&gt; (search across orgs) |
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `org` | string | Organization slug |
+| `project` | string | Project slug |
+| `team` | string | Slug of the team linked or unlinked |
+| `dryRun` | boolean | True when --dry-run made no change |
+| `teams` | array | Teams with access to the project (current ones with --dry-run) |
+
+**Examples:**
+
+```bash
+# Give a team access
+sentry team link frontend my-org/web
+```
+
 ### `sentry team list [<org/project>]`
 
 List teams
@@ -59,6 +127,47 @@ sentry team list my-org/backnd
 
 # Output as JSON
 sentry team list --json
+```
+
+### `sentry team unlink <team> <org/project>`
+
+Remove a team's access to a project
+
+**Destructive:** This command deletes data or makes changes that can't easily be undone. Use `--dry-run` to preview the changes first. Confirm with the user before running it.
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `<team>` | Team slug or ID |
+| `<org/project>` | &lt;org&gt;/&lt;project&gt; or &lt;project&gt; (search across orgs) |
+
+**Flags:**
+- `-y, --yes - Skip confirmation prompt`
+- `-f, --force - Force the operation without confirmation`
+- `-n, --dry-run - Show what would happen without making changes`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `org` | string | Organization slug |
+| `project` | string | Project slug |
+| `team` | string | Slug of the team linked or unlinked |
+| `dryRun` | boolean | True when --dry-run made no change |
+| `teams` | array | Teams with access to the project (current ones with --dry-run) |
+
+**Examples:**
+
+```bash
+# Remove a team's access (prompts for confirmation)
+sentry team unlink frontend my-org/web
+
+# Remove without confirmation
+sentry team unlink frontend my-org/web --yes
+
+# Preview the change
+sentry team unlink frontend my-org/web --dry-run
 ```
 
 All commands also support `--json`, `--fields`, `--help`, `--log-level`, and `--verbose` flags.
