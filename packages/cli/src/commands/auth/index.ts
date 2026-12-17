@@ -6,6 +6,7 @@ import { listCommand } from "./list.js";
 import { loginCommand } from "./login.js";
 import { logoutCommand } from "./logout.js";
 import { refreshCommand } from "./refresh.js";
+import { signupCommand } from "./signup.js";
 import { statusCommand } from "./status.js";
 import { switchCommand } from "./switch.js";
 import { tokenCommand } from "./token.js";
@@ -20,6 +21,7 @@ export const authRoute = buildRouteMap({
     bootstrap: bootstrapCommand,
     logout: logoutCommand,
     refresh: refreshCommand,
+    signup: signupCommand,
     status: statusCommand,
     switch: switchCommand,
     token: tokenCommand,
@@ -33,7 +35,8 @@ export const authRoute = buildRouteMap({
       "or show status when logged in. Explicit subcommands: 'sentry auth login', " +
       "'sentry auth logout', 'sentry auth list', 'sentry auth switch', " +
       "'sentry auth refresh', 'sentry auth status', 'sentry auth whoami', " +
-      "and 'sentry auth token'.\n\n" +
+      "and 'sentry auth token'. 'sentry auth signup' creates a sentry.io account " +
+      "and logs in to it.\n\n" +
       "Several accounts (including on different servers) can be stored at once: " +
       "each 'sentry auth login' adds one, 'sentry auth list' shows them, and " +
       "'sentry auth switch' changes which one commands use.",

@@ -195,6 +195,45 @@ sentry auth refresh --read-only
 sentry auth refresh --json
 ```
 
+### `sentry auth signup [<email>]`
+
+Create a Sentry account and log in to it
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `[<email>]` | Email for the new account (default: git config user.email) |
+
+**Flags:**
+- `--name <value> - Your name`
+- `--org <value> - Name of the organization to create`
+- `--region <value> - Where Sentry stores your data - (default: "us")`
+- `--agree-terms - Agree to Sentry's Terms of Service and Privacy Policy`
+- `--force - Replace the stored login for this server`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `method` | string |  |
+| `configPath` | string | Path to the stored CLI credentials |
+| `user` | object |  |
+| `expiresIn` | number |  |
+| `refreshEnabled` | boolean |  |
+| `passwordSetupEmailSent` | boolean | Whether Sentry emailed a link to set a password |
+| `passwordSetupExpiresAt` | string | When the set-password link expires (ISO 8601) |
+
+**Examples:**
+
+```bash
+# Sign up, answering questions
+sentry auth signup
+
+# Sign up with every detail given
+sentry auth signup jane@example.com --name "Jane Doe" --org "Acme" --region us --agree-terms
+```
+
 ### `sentry auth status`
 
 View authentication status

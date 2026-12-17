@@ -1,0 +1,228 @@
+/**
+ * sentry auth signup
+ *
+ * Create a Sentry account from the terminal and log the CLI in to it. The
+ * CLI solves a proof-of-work challenge in place of a captcha, Sentry emails a
+ * code to prove the address, and verifying the code returns a setup code
+ * that logs the CLI in. The account has no password: Sentry emails a link to
+ * set one, so nobody types a password into a terminal or an agent.
+ */
+
+import { isatty } from "node:tty";
+import type { SentryContext } from "../../context.js";
+import { sentry } from "../../lib/app-identity.js";
+import { buildCommand } from "../../lib/command.js";
+import { parseText } from "../../lib/completion-target.js";
+import {
+  getAccountIdToReplace,
+  hasStoredAuthCredentials,
+} from "../../lib/db/auth.js";
+import { CliError, ValidationError } from "../../lib/errors.js";
+import { CommandOutput } from "../../lib/formatters/output.js";
+import { formatLocalDateTime } from "../../lib/formatters/time-utils.js";
+import { getGitConfig } from "../../lib/git.js";
+import { interactivePromptsAllowed } from "../../lib/interactive-prompts.js";
+import { logger } from "../../lib/logger.js";
+import { prompt } from "../../lib/prompt.js";
+import type { SignupDetails } from "../../lib/signup/api.js";
+import {
+  finishSignup,
+  getSignupHost,
+  SignupCodeError,
+  startSignup,
+} from "../../lib/signup/flow.js";
+import type { SignupResult } from "../../output-schemas/signup.js";
+import { SignupResultSchema } from "../../generated/output-schemas/signup.js";
+import { formatLoginResult } from "./login.js";
+
+const log = logger.withTag("signup");
+
+/** Sentry's code attempt limit; after that the person starts over. */
+const MAX_CODE_ATTEMPTS = 5;
+
+const TERMS_URL = "https://sentry.io/terms/";
+const PRIVACY_URL = "https://sentry.io/privacy/";
+
+type SignupFlags = {
+  readonly name?: string;
+  readonly org?: string;
+  readonly region: string;
+  readonly "agree-terms": boolean;
+  readonly force: boolean;
+};
+
+class SignupCancelledError extends CliError {
+  constructor() {
+    super("Signup cancelled.");
+    this.name = "SignupCancelledError";
+  }
+}
+
+/**
+ * Ask for an answer. A default, such as the git config email, shows grayed
+ * out and is used when the person just presses Enter.
+ */
+async function ask(message: string, defaultValue?: string): Promise<string> {
+  const answer = await prompt(message, {
+    type: "text",
+    ...(defaultValue !== undefined && {
+      placeholder: defaultValue,
+      default: defaultValue,
+    }),
+  });
+  if (typeof answer !== "string") {
+    throw new SignupCancelledError();
+  }
+  const value = answer.trim();
+  return value || (await ask(message, defaultValue));
+}
+
+/** Ask for whatever the flags didn't give, defaulting from git config. */
+async function promptForDetails(
+  flags: SignupFlags,
+  email: string | undefined,
+): Promise<SignupDetails> {
+  const details = {
+    email: email ?? (await ask("Email", getGitConfig("user.email"))),
+    name: flags.name ?? (await ask("Your name", getGitConfig("user.name"))),
+    organizationName: flags.org ?? (await ask("Organization name")),
+    region: flags.region,
+  };
+  if (!flags["agree-terms"]) {
+    const agreed = await prompt(
+      `Do you agree to Sentry's Terms of Service (${TERMS_URL}) and Privacy Policy (${PRIVACY_URL})?`,
+      { type: "confirm", initial: false },
+    );
+    if (agreed !== true) {
+      throw new SignupCancelledError();
+    }
+  }
+  return details;
+}
+
+/** Ask for the emailed code until Sentry accepts it or the attempts run out. */
+async function promptForCode(
+  host: string,
+  verificationId: string,
+): Promise<SignupResult> {
+  for (let attempt = 1; ; attempt += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- each attempt waits for the person
+    const code = await ask("Code from the email");
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- each attempt waits for the person
+      return await finishSignup(host, verificationId, code);
+    } catch (error) {
+      if (!(error instanceof SignupCodeError) || attempt >= MAX_CODE_ATTEMPTS) {
+        throw error;
+      }
+      log.warn(error.message.split("\n")[0] ?? error.message);
+    }
+  }
+}
+
+function formatPasswordSetup(result: SignupResult): string {
+  if (!result.passwordSetupEmailSent) {
+    return "";
+  }
+  const until = result.passwordSetupExpiresAt
+    ? ` It works until ${formatLocalDateTime(result.passwordSetupExpiresAt)}.`
+    : "";
+  return `\nTo log in to Sentry in a browser, set a password with the link we emailed you.${until}\n`;
+}
+
+export function formatSignupResult(result: SignupResult): string {
+  return formatLoginResult(result) + formatPasswordSetup(result);
+}
+
+export const signupCommand = buildCommand({
+  auth: false,
+  skipRcUrlCheck: true,
+  docs: {
+    brief: "Create a Sentry account and log in to it",
+    fullDescription:
+      "Create a Sentry account on sentry.io without a browser, and log the CLI in to it.\n\n" +
+      "Asks for your email (default: git config user.email), name (default: git config user.name), " +
+      "and organization name, unless flags give them. Sentry emails you a code; enter it to " +
+      "create the account. The account has no password: Sentry also emails a link to set one, " +
+      "for logging in to sentry.io in a browser.\n\n" +
+      "Signing up means you agree to Sentry's Terms of Service and Privacy Policy. " +
+      "Use --agree-terms to skip that question.",
+    examples: [
+      { description: "Sign up, answering questions", run: "auth signup" },
+      {
+        description: "Sign up with every detail given",
+        run: 'auth signup jane@example.com --name "Jane Doe" --org "Acme" --region us --agree-terms',
+      },
+    ],
+  },
+  parameters: {
+    flags: {
+      name: {
+        kind: "parsed",
+        parse: parseText,
+        brief: "Your name",
+        optional: true,
+      },
+      org: {
+        kind: "parsed",
+        parse: parseText,
+        brief: "Name of the organization to create",
+        optional: true,
+      },
+      region: {
+        kind: "enum",
+        values: ["us", "de"],
+        brief: "Where Sentry stores your data",
+        default: "us",
+      },
+      "agree-terms": {
+        kind: "boolean",
+        brief: "Agree to Sentry's Terms of Service and Privacy Policy",
+        default: false,
+      },
+      force: {
+        kind: "boolean",
+        brief: "Replace the stored login for this server",
+        default: false,
+      },
+    },
+    positional: {
+      kind: "tuple",
+      parameters: [
+        {
+          placeholder: "email",
+          brief: "Email for the new account (default: git config user.email)",
+          parse: parseText,
+          optional: true,
+        },
+      ],
+    },
+  },
+  output: { human: formatSignupResult, schema: SignupResultSchema },
+  async *func(this: SentryContext, flags: SignupFlags, email?: string) {
+    const host = getSignupHost();
+    if (
+      (getAccountIdToReplace(host) !== undefined ||
+        hasStoredAuthCredentials()) &&
+      !flags.force
+    ) {
+      throw new ValidationError(
+        `You're already logged in. Run '${sentry`auth logout`}' first, or use --force to replace that login.`,
+        "force",
+      );
+    }
+    if (!(interactivePromptsAllowed() && isatty(0))) {
+      throw new ValidationError(
+        `'${sentry`auth signup`}' asks questions, so it needs a terminal.`,
+      );
+    }
+
+    const details = await promptForDetails(flags, email);
+    log.info("Solving the signup challenge (a few seconds)...");
+    const verificationId = await startSignup(host, details);
+    log.info(`We emailed a code to ${details.email}.`);
+    yield new CommandOutput<SignupResult>(
+      await promptForCode(host, verificationId),
+    );
+  },
+});

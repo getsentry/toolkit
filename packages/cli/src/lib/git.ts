@@ -438,6 +438,20 @@ export function getRemoteUrl(cwd?: string): string | undefined {
 }
 
 /**
+ * Read a git config value, such as `user.email`.
+ *
+ * @returns The value, or undefined when it isn't set or git isn't installed
+ */
+export function getGitConfig(key: string): string | undefined {
+  try {
+    return git(["config", "--get", key]) || undefined;
+  } catch (error) {
+    log.debug(`git config ${key} unavailable`, error);
+    return;
+  }
+}
+
+/**
  * Get the current branch name.
  *
  * @param cwd - Working directory
