@@ -41,6 +41,7 @@ const DOCS_OUTPUTS = [
   "src/generated/top-level-routes.json",
   "src/generated/init-guide.ts",
   "src/generated/wizard-questions.ts",
+  "src/generated/wizard-integrations.ts",
   "src/generated/platform-snapshot.json",
 ];
 

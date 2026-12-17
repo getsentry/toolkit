@@ -933,6 +933,10 @@ All command docs and skill files are generated via `pnpm run generate:docs`. Thi
 - `pnpm run check:doc-examples` also checks string-literal `sdk.run(…)` calls in TypeScript fences and `@example` JSDoc (`src/index.ts`). They are found by parsing with the TypeScript compiler (`script/sdk-run-calls.ts`); don't add regex-based source parsing.
 - Lists that mirror code (scanned DSN extensions, alias examples, destructive commands, detected agents, the `library-usage.md` `sdk.run()` sample built from `issue list` examples) are generated sections in `script/generate-docs-sections.ts`; add new mirrors there instead of hand-writing them.
 
+### Wizard Integrations
+
+Each `sentry wizard` integration registers itself: its directory under `src/lib/wizard/` has an `integration.ts` that exports `integration`, its id, picker label, Sentry platforms and `run`, typed `as const satisfies WizardIntegrationDefinition` (`src/lib/wizard/utils/types.ts`). The `wizard-integrations` generator step collects every `src/lib/wizard/*/**/integration.ts` into `src/generated/wizard-integrations.ts`, which the integration ids, the picker and `sentry platform list`'s wizard column read. Adding an integration takes no edit outside its directory. `run` loads the flow with a dynamic `import()`, so `integration.ts` stays light.
+
 ### Wizard Questions
 
 Every wizard prompt (`clack.confirm`, `clack.select`, `clack.multiselect`, `clack.text` from `src/lib/wizard/utils/clack/prompts.ts`) takes an `id`, which its type requires: kebab-case, named after what the question decides, such as `package-manager` or `tunnel-route`. The `wizard-questions` generator step (`script/lib/wizard-questions.ts`) lists every question from these ids, and `sentry wizard` builds a `--<id>`/`--no-<id>` flag for each yes/no question and its `--answers` checks from that list, so a new prompt needs no other registration.

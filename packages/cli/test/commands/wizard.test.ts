@@ -192,7 +192,7 @@ describe("parseWizardArguments", () => {
   test("a bare slug alone is read as an integration, so it must be one", () => {
     expect(() => parseWizardArguments(["my-project"])).toThrow(
       new ValidationError(
-        "Unknown integration 'my-project'. Pick one of: react-native, flutter, ios, apple-snapshots, angular, android, nextjs, nuxt, remix, react-router, sveltekit, cloudflare, sourcemaps.\n" +
+        "Unknown integration 'my-project'. Pick one of: android, angular, apple-snapshots, cloudflare, flutter, ios, nextjs, nuxt, react-native, react-router, remix, sourcemaps, sveltekit.\n" +
           "  To name an org or project instead, write it as <org>/<project>, <org>/ or /<project>.\n" +
           "  Usage: sentry wizard [<org>/<project>] [<integration>]",
         "integration",
