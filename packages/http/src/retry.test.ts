@@ -131,6 +131,17 @@ describe("nextRetryDelayMs", () => {
     expect(
       nextRetryDelayMs({ ...base, serverDelayMs: 30_000 }),
     ).toBeUndefined();
+    expect(
+      nextRetryDelayMs({ ...base, serverDelayMs: Number.POSITIVE_INFINITY }),
+    ).toBeUndefined();
+  });
+
+  it("falls back to exponential backoff when serverDelayMs is NaN or negative", () => {
+    expect(nextRetryDelayMs({ ...base, serverDelayMs: Number.NaN })).toBe(125);
+    expect(nextRetryDelayMs({ ...base, serverDelayMs: -500 })).toBe(125);
+    expect(
+      nextRetryDelayMs({ ...base, serverDelayMs: Number.NEGATIVE_INFINITY }),
+    ).toBe(125);
   });
 
   it("stops when the wait would exceed the total budget", () => {
@@ -420,5 +431,27 @@ describe("fetchWithRetry", () => {
     });
 
     await expect(pending).rejects.toBe(reason);
+  });
+
+  it("does not report onRetry when the signal aborts before retrying a failed response", async () => {
+    const controller = new AbortController();
+    const reason = new Error("cancelled");
+    const onRetry = vi.fn();
+    const send = vi.fn(async () => {
+      controller.abort(reason);
+      return new Response(null, { status: 503 });
+    });
+
+    await expect(
+      fetchWithRetry(send, {
+        policy: fast,
+        method: "GET",
+        signal: controller.signal,
+        onRetry,
+      }),
+    ).rejects.toBe(reason);
+
+    expect(send).toHaveBeenCalledOnce();
+    expect(onRetry).not.toHaveBeenCalled();
   });
 });
