@@ -18,9 +18,32 @@ for (const p of PLATFORM_SNAPSHOT) {
   }
 }
 
-/** npm SDKs another SDK in the same manifest already includes */
+/**
+ * npm SDKs another SDK in the same manifest already includes, from each
+ * SDK's npm dependencies. Server SDKs such as `@sentry/node` don't include
+ * `@sentry/browser`, so a manifest with both keeps both.
+ */
 const SUBSUMED_BY: Readonly<Record<string, readonly string[]>> = {
-  "@sentry/browser": ["*"],
+  "@sentry/browser": [
+    "@sentry/react",
+    "@sentry/vue",
+    "@sentry/angular",
+    "@sentry/svelte",
+    "@sentry/solid",
+    "@sentry/ember",
+    "@sentry/gatsby",
+    "@sentry/nextjs",
+    "@sentry/remix",
+    "@sentry/sveltekit",
+    "@sentry/nuxt",
+    "@sentry/astro",
+    "@sentry/react-router",
+    "@sentry/solidstart",
+    "@sentry/tanstackstart-react",
+    "@sentry/electron",
+    "@sentry/capacitor",
+    "@sentry/react-native",
+  ],
   "@sentry/node": [
     "@sentry/nextjs",
     "@sentry/remix",
@@ -80,9 +103,7 @@ function npmLabel(manifest: ParsedManifest): Label | undefined {
   const sdks = [...deps].filter((d) => PLATFORMS_BY_PACKAGE.has(`npm:${d}`));
   const kept = sdks.filter((sdk) => {
     const by = SUBSUMED_BY[sdk] ?? [];
-    return !sdks.some(
-      (other) => other !== sdk && (by.includes("*") || by.includes(other)),
-    );
+    return !sdks.some((other) => other !== sdk && by.includes(other));
   });
   if (kept.length === 0) {
     return;

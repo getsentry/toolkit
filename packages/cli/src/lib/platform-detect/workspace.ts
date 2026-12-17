@@ -118,11 +118,17 @@ function goWorkPatterns(content: string): string[] {
   return uses;
 }
 
-/** Gradle `include(":app", ":lib:core")` / `include ':app'` as directories. */
+/**
+ * Gradle `include(":app", ":lib:core")` / `include ':app'` as directories,
+ * including a parenthesized list across lines. `includeBuild` names a
+ * composite build, not a module.
+ */
 function gradleIncludes(content: string): string[] {
   const dirs: string[] = [];
-  for (const m of content.matchAll(/\binclude\s*\(?([^\n)]*)/g)) {
-    for (const path of quotedStrings(m[1] ?? "")) {
+  for (const m of content.matchAll(
+    /\binclude(?:\s*\(([^)]*)\)|[ \t]+([^\n]*))/g,
+  )) {
+    for (const path of quotedStrings(m[1] ?? m[2] ?? "")) {
       dirs.push(path.replace(/^:/, "").replace(/:/g, "/"));
     }
   }

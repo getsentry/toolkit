@@ -61,6 +61,21 @@ describe("labelManifest", () => {
     });
   });
 
+  test("a server SDK doesn't absorb the browser SDK beside it", () => {
+    expect(
+      label(
+        "package.json",
+        packageJson({ "@sentry/node": "1", "@sentry/browser": "1" }),
+      )?.sdks,
+    ).toEqual(["@sentry/browser", "@sentry/node"]);
+    expect(
+      label(
+        "package.json",
+        packageJson({ "@sentry/react": "1", "@sentry/browser": "1" }),
+      )?.sdks,
+    ).toEqual(["@sentry/react"]);
+  });
+
   test("an SDK for a family of platforms waits for a person", () => {
     expect(
       label("package.json", packageJson({ "@sentry/node": "1", express: "4" })),
