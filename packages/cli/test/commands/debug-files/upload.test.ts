@@ -9,7 +9,7 @@
 
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "@stricli/core";
@@ -37,7 +37,11 @@ import { setAuthToken } from "../../../src/lib/db/auth.js";
 import { setOrgRegions } from "../../../src/lib/db/regions.js";
 import { DEFAULT_SENTRY_URL } from "../../../src/lib/constants.js";
 import { ApiError } from "../../../src/lib/errors.js";
-import { mintSntrysToken, useTestConfigDir } from "../../helpers.js";
+import {
+  canBypassFilePermissions,
+  mintSntrysToken,
+  useTestConfigDir,
+} from "../../helpers.js";
 import {
   byteVector,
   customSection,
@@ -1482,15 +1486,29 @@ describe("sentry debug-files upload", () => {
     expect(stderr()).not.toContain("source map");
   });
 
-  test("an unreadable source map warns, and the module still uploads", async () => {
+  test("a directory named like the source map is not one", async () => {
     await writeWasm();
     await mkdir(join(tempDir, "app.wasm.map"));
     const stderr = captureProcessStderr();
     const { output } = await runUpload([tempDir, "--no-upload", "--json"]);
     const files = JSON.parse(output).files as { name: string }[];
     expect(files.map((f) => f.name)).toEqual(["app.wasm"]);
-    expect(stderr()).toContain("Could not read WebAssembly source map");
+    expect(stderr()).not.toContain("source map");
   });
+
+  test.skipIf(canBypassFilePermissions())(
+    "an unreadable source map warns, and the module still uploads",
+    async () => {
+      await writeWasm();
+      await writeWasmSourceMap();
+      await chmod(join(tempDir, "app.wasm.map"), 0o000);
+      const stderr = captureProcessStderr();
+      const { output } = await runUpload([tempDir, "--no-upload", "--json"]);
+      const files = JSON.parse(output).files as { name: string }[];
+      expect(files.map((f) => f.name)).toEqual(["app.wasm"]);
+      expect(stderr()).toContain("Could not read WebAssembly source map");
+    },
+  );
 
   test("a source map whose .wasm has no build id is not uploaded", async () => {
     // The scanner drops a module with a nil debug id, so its map has nothing to pair with.
@@ -1514,9 +1532,11 @@ describe("sentry debug-files upload", () => {
     const difs = spy.mock.calls[0]?.[0]?.difs ?? [];
     const map = difs.find((d) => d.name === "app.wasm.map");
     expect(map?.debugId).toBe(WASM_DEBUG_ID);
-    expect((await readDifContentOf(map)).toString("utf8")).toBe(
-      WASM_SOURCE_MAP,
-    );
+    // The uploaded copy also carries the module's id, which the server trusts.
+    expect(JSON.parse((await readDifContentOf(map)).toString("utf8"))).toEqual({
+      ...JSON.parse(WASM_SOURCE_MAP),
+      debugId: WASM_DEBUG_ID,
+    });
   });
 
   test("uploads the source map with its module to an <org>/<project> target", async () => {

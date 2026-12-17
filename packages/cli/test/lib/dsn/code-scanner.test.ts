@@ -7,7 +7,7 @@ import {
   scanCodeForDsns,
   scanCodeForFirstDsn,
 } from "../../../src/lib/dsn/code-scanner.js";
-import { at } from "../../helpers.js";
+import { at, canBypassFilePermissions } from "../../helpers.js";
 
 describe("Code Scanner", () => {
   const testDir = join(import.meta.dirname, ".test-code-scanner");
@@ -648,23 +648,26 @@ describe("Code Scanner", () => {
       expect(result.dsns).toEqual([]);
     });
 
-    test("gracefully handles unreadable files", async () => {
-      const { chmodSync } = require("node:fs") as typeof import("node:fs");
-      const filePath = join(testDir, "secret.ts");
-      writeFileSync(
-        filePath,
-        'const DSN = "https://abc@o123.ingest.sentry.io/456";',
-      );
-      chmodSync(filePath, 0o000);
+    test.skipIf(canBypassFilePermissions())(
+      "gracefully handles unreadable files",
+      async () => {
+        const { chmodSync } = require("node:fs") as typeof import("node:fs");
+        const filePath = join(testDir, "secret.ts");
+        writeFileSync(
+          filePath,
+          'const DSN = "https://abc@o123.ingest.sentry.io/456";',
+        );
+        chmodSync(filePath, 0o000);
 
-      try {
-        const result = await scanCodeForDsns(testDir);
-        expect(result.dsns).toEqual([]);
-      } finally {
-        // Restore permissions so afterEach cleanup can delete
-        chmodSync(filePath, 0o644);
-      }
-    });
+        try {
+          const result = await scanCodeForDsns(testDir);
+          expect(result.dsns).toEqual([]);
+        } finally {
+          // Restore permissions so afterEach cleanup can delete
+          chmodSync(filePath, 0o644);
+        }
+      },
+    );
 
     test("nonexistent root produces empty result, no partial state", async () => {
       // Documents the contract that's hardened by the PR 791 review

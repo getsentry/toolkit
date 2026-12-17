@@ -1,8 +1,9 @@
 /**
- * Generates src/tools/support/project-setup/platforms.json: for each Sentry
+ * Generates toolkit-core's src/project-setup-platforms.json: for each Sentry
  * platform ID, its display name, its setup docs page, and the docs page of
  * each core signal (traces, logs, metrics, session replay) that its SDK
- * supports. `create_project` returns this as setup knowledge.
+ * supports. The CLI's `project create` and the MCP's `create_project` return
+ * this as setup knowledge.
  *
  * Sources:
  *   - getsentry/sentry static/app/data/platforms.tsx: platform IDs, names,
@@ -30,7 +31,7 @@ const PLATFORMS_URL =
 const DOCS_ORIGIN = "https://docs.sentry.io";
 const OUTPUT_PATH = resolve(
   __dirname,
-  "../src/tools/support/project-setup/platforms.json",
+  "../../toolkit-core/src/project-setup-platforms.json",
 );
 
 // Docs child page slug for each signal, in the order the result lists them.

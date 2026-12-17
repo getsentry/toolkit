@@ -35,10 +35,11 @@ function formatListHuman(data: DocsListResponse): string {
 }
 
 export const listCommand = buildCommand({
+  auth: false,
   docs: {
     brief: "Find Sentry documentation pages by keyword",
     fullDescription:
-      "Search the Sentry documentation index without synthesizing an answer. Returns ranked page titles, descriptions, and URLs.",
+      "Search the Sentry documentation index without synthesizing an answer. Returns ranked page titles, descriptions, and URLs. Works without logging in, at a lower rate limit.",
     examples: [
       {
         description: "Search the documentation index",

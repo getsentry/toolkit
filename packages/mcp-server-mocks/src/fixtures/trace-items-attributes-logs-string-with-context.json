@@ -101,6 +101,12 @@
     "context": {}
   },
   {
+    "key": "custom.job_id",
+    "name": "custom.job_id",
+    "attributeSource": { "source_type": "user" },
+    "context": {}
+  },
+  {
     "key": "code.filepath",
     "name": "code.filepath",
     "context": {

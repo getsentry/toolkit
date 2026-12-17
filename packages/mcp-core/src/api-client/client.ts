@@ -5146,6 +5146,7 @@ export class SentryApiService {
       organizationSlug,
       interval,
       projectId,
+      environment,
       dataset = "spans",
       statsPeriod,
       start,
@@ -5155,7 +5156,8 @@ export class SentryApiService {
     }: {
       organizationSlug: string;
       interval?: string | undefined;
-      projectId?: string | undefined;
+      projectId?: string | string[] | undefined;
+      environment?: string | string[] | undefined;
       dataset?: EventsDataset;
       statsPeriod?: string | undefined;
       start?: string | undefined;
@@ -5172,7 +5174,18 @@ export class SentryApiService {
     }
     applyTimeParams(queryParams, statsPeriod, start, end);
     if (projectId) {
-      queryParams.set("project", projectId);
+      const projectIds = Array.isArray(projectId) ? projectId : [projectId];
+      for (const id of projectIds) {
+        queryParams.append("project", id);
+      }
+    }
+    if (environment) {
+      const environments = Array.isArray(environment)
+        ? environment
+        : [environment];
+      for (const environmentName of environments) {
+        queryParams.append("environment", environmentName);
+      }
     }
     if (outcome) {
       queryParams.set("outcome", outcome);

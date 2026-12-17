@@ -259,7 +259,56 @@ you didn't skip them:
   - Uploads need an auth token. Set them up so that the app still builds when
     no token is set, and tell the user how to add one.
 
-## 7. Verify the setup
+## 7. Connect the services
+
+Skip this step when you set up one service, or one SDK that covers the
+browser and the server, such as `@sentry/nextjs`.
+
+Tracing in each service doesn't link them. Each request has to carry the
+trace to the service it calls; otherwise you get separate traces that each
+look fine. For each pair of services from step 3 where one calls the other,
+such as a frontend and its API:
+
+- **Propagation targets in the browser.** If your backend runs on a
+  different origin than the page, even just another port, add it to
+  `tracePropagationTargets`. By default the browser SDK adds trace headers
+  only to same-origin requests, so without it browser and server traces do
+  not link. Take the API's origin from where the frontend already gets it:
+  an environment variable such as `VITE_API_URL`, the base URL of its
+  `fetch` or API client, or the dev server's proxy configuration. A request
+  that goes through the dev server's proxy is same-origin and needs nothing.
+  Read the value from the same variable, so the list also holds in
+  production.
+- **CORS on the backend.** For a cross-origin API, the backend's CORS
+  settings must allow the `sentry-trace` and `baggage` headers, and
+  `traceparent` when the browser SDK sends it. Change the CORS middleware the
+  backend already uses, such as `cors` in Express, `django-cors-headers`, or
+  FastAPI's `CORSMiddleware`.
+- **Server-rendered pages.** When a backend renders the HTML that loads a
+  separate browser SDK, as Django, Rails, Laravel, and Express templates do,
+  add the trace meta tags to each page's `<head>`, so the pageload continues
+  the server's trace. The server SDK's docs name the helper:
+  `sentry docs "How do I connect browser and server traces in <framework>?"`.
+- **A DSN in the browser for local runs.** Without one, the browser SDK does
+  not add trace headers to its requests, so browser and server traces do not
+  link. When the dev server gets the prefixed `SENTRY_SPOTLIGHT` variable
+  from `sentry local run` (step 8), set a placeholder DSN and send through
+  `tunnel`, so the browser's spans reach Sentry Local and nothing goes to the
+  placeholder:
+
+  ```ts
+  // Vite; Next.js reads process.env.NEXT_PUBLIC_SENTRY_SPOTLIGHT
+  const spotlight = import.meta.env.VITE_SENTRY_SPOTLIGHT;
+
+  Sentry.init({
+    dsn: spotlight ? "https://local@localhost/0" : "...",
+    tunnel: spotlight,
+    // Your API server, when it is not on the page's origin
+    tracePropagationTargets: ["http://localhost:8000"],
+  });
+  ```
+
+## 8. Verify the setup
 
 Make sure events reach Sentry before you call the job done.
 
@@ -296,12 +345,31 @@ request, and look for the data with `sentry trace list my-org/my-project` or
 `sentry log list my-org/my-project`. Remove the test line when you're done,
 unless the user wants to keep it.
 
+When you set up two or more services that call each other, also verify
+that one trace crosses them. Start them in one `sentry local run`, one
+quoted command each, with `--verify`:
+
+```bash
+sentry local run --verify --timeout 120 -- 'npm run dev' 'python manage.py runserver'
+```
+
+Then send a request that crosses them: load a page that calls the API, or
+ask the user to, or call the service that calls the other one. The run
+exits 0 once a trace arrives in which one service's span is the parent of
+another's, and stops the services. Separate traces that each look fine
+fail the check. If it times out, the error says what arrived instead and
+what to fix from step 7. For a service that has to start on its own, such
+as in a container, run each service with `--verify` and the same
+`--session <name>` instead. A local run can't show what production adds,
+such as a gateway or CDN that drops the trace headers; say so in your
+report.
+
 If nothing arrives, check that the DSN is loaded where the SDK initializes,
 that the SDK initializes before the rest of the app, and that the network
 allows requests to the Sentry host. `sentry docs` has troubleshooting pages
 for each SDK.
 
-## 8. Report back
+## 9. Report back
 
 Tell the user, from what you actually checked:
 
@@ -309,6 +377,7 @@ Tell the user, from what you actually checked:
   which part of the app
 - The Sentry organization and project, and where the DSN lives
 - The features you turned on, and any you suggested that they declined
-- What the verification showed, with the issue's short ID or link
+- What the verification showed, with the issue's short ID or link, and
+  whether a trace crossed the services
 - Anything left for them to do, such as adding an auth token for source map
   uploads or lowering sample rates for production

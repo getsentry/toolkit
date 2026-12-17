@@ -491,7 +491,8 @@ View, list, and send Sentry events
 - `sentry event send <target-or-file...>` — Send a Sentry event
 - `sentry event analytics [<org/project>]` — Analytics for events Sentry accepted and dropped
 - `sentry event attachment list <org/project/event-id...>` — List an event's attachments
-- `sentry event attachment download <org/project/event-id attachment-id...>` — Download an event attachment
+- `sentry event attachment view <org/project/event-id attachment...>` — Show an event attachment in the terminal
+- `sentry event attachment download <org/project/event-id attachment...>` — Download an event attachment
 
 → Full flags and examples: `references/event.md`
 
@@ -514,7 +515,7 @@ Manage Sentry alert rules
 - `sentry alert issues edit <org/project/rule-id-or-name>` — Edit an issue alert rule
 - `sentry alert metrics list [<target>]` — List metric alert rules
 - `sentry alert metrics view <org/rule-id-or-name>` — View a metric alert rule
-- `sentry alert metrics create <target>` — Create a metric alert rule
+- `sentry alert metrics create <org>/<project>[,<project>...] <name> <query> <trigger...>` — Create a metric alert rule
 - `sentry alert metrics delete <org/rule-id-or-name>` — Delete a metric alert rule
 - `sentry alert metrics edit <org/rule-id-or-name>` — Edit a metric alert rule
 
@@ -598,7 +599,7 @@ Manage Sentry dashboards
 - `sentry dashboard widget edit <org/project/dashboard...>` — Edit a widget in a dashboard
 - `sentry dashboard widget delete <org/project/dashboard...>` — Delete a widget from a dashboard
 - `sentry dashboard revisions <org/dashboard...>` — List dashboard revisions
-- `sentry dashboard restore <org/dashboard...>` — Restore a dashboard revision
+- `sentry dashboard restore [<org/project>] <dashboard> <revision>` — Restore a dashboard revision
 
 → Full flags and examples: `references/dashboard.md`
 
@@ -613,9 +614,15 @@ Search and query current Sentry documentation
 
 ### Dsn
 
-Find Sentry DSNs
+Manage Sentry DSNs
 
 - `sentry dsn list [<org/project>]` — List DSNs
+- `sentry dsn create <org/project/name...>` — Create a DSN
+- `sentry dsn rename <org/project/key new-name...>` — Rename a DSN
+- `sentry dsn enable <org/project/key...>` — Enable a DSN
+- `sentry dsn disable <org/project/key...>` — Disable a DSN
+- `sentry dsn rate-limit <org/project/key limit...>` — Set or remove a DSN's rate limit
+- `sentry dsn loader <org/project/key...>` — Change a DSN's Loader Script settings
 
 → Full flags and examples: `references/dsn.md`
 
@@ -742,7 +749,7 @@ Work with Sentry cron monitors
 Manage and compare snapshots
 
 - `sentry snapshots diff <base-dir> <head-dir>` — Compare two directories of snapshot images
-- `sentry snapshots download` — Download baseline snapshot images
+- `sentry snapshots download [<snapshot-id|app-id>]` — Download baseline snapshot images
 - `sentry snapshots upload <org/project/directory...>` — Upload snapshots to a project
 
 → Full flags and examples: `references/snapshots.md`
@@ -838,6 +845,8 @@ Sentry for local development
 - `sentry local session view <session...>` — View a Local telemetry session
 - `sentry local session close <session...>` — Close a Local telemetry session
 - `sentry local session reset <session...>` — Clear a Local telemetry session
+- `sentry local trace list <session...>` — List traces in a Local session
+- `sentry local trace view <session trace-id...>` — View a Local trace as a span tree
 - `sentry local run <command...>` — Run a command with the local dev server enabled
 
 → Full flags and examples: `references/local.md`

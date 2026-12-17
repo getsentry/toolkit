@@ -7,14 +7,27 @@
  * - What a command cannot run without is a positional. Flags are optional
  *   add-ons, such as `--reason` or `--json`.
  *
+ * - Commands read `sentry <singular-noun> <verb>`: the top-level word is a
+ *   group named after a singular noun, and the last word of a command is a
+ *   verb or a plural noun, with the words `src/lib/command-vocabulary.ts`
+ *   allows.
+ *
  * See "Command Shape" in `packages/cli/AGENTS.md`. The commands that predate
- * these rules are listed below. The lists only shrink: an entry that no
- * longer breaks the rule fails here, so remove it once its command follows
+ * the first two rules are listed below. The lists only shrink: an entry that
+ * no longer breaks the rule fails here, so remove it once its command follows
  * the rule.
  */
 
+import pluralize from "pluralize";
 import { describe, expect, test } from "vitest";
 import { routes } from "../../src/app.js";
+import {
+  COMMAND_NAME_EXCEPTIONS,
+  PLURAL_GROUP_EXCEPTIONS,
+  TOP_LEVEL_COMMANDS,
+  VERB_SYNONYMS,
+  VERBS,
+} from "../../src/lib/command-vocabulary.js";
 import {
   type Command,
   extractFlags,
@@ -50,13 +63,7 @@ const CATCH_ALL_EXCEPTIONS = new Set([
 const REQUIRED_FLAG_EXCEPTIONS = new Set([
   // Predate the rule
   "alert issues create --name",
-  "alert metrics create --name",
-  "alert metrics create --query",
-  "alert metrics create --aggregate",
-  "alert metrics create --dataset",
-  "alert metrics create --time-window",
   "dashboard widget add --display",
-  "dashboard restore --revision",
   "snapshots upload --app-id",
   // Keep the flags of the sentry-cli v3 commands they mirror
   "debug-files bundle-jvm --output",
@@ -97,7 +104,8 @@ function visibleCommands(
   });
 }
 
-const commands = visibleCommands(routes as unknown as RouteMap);
+const root = routes as unknown as RouteMap;
+const commands = visibleCommands(root);
 
 /** `<command> --<flag>` for every visible flag a command cannot run without. */
 const requiredFlags = commands.flatMap(({ path, command }) =>
@@ -141,5 +149,122 @@ describe("command shape", () => {
     expect(
       [...CATCH_ALL_EXCEPTIONS].filter((path) => !present.has(path)),
     ).toEqual([]);
+  });
+});
+
+/**
+ * Names that break the noun-verb rule until their rename ships. Only shrinks:
+ * see "Command Shape" in `packages/cli/AGENTS.md`.
+ */
+const PENDING_RENAMES = new Set(["snapshots", "issue priority", "status show"]);
+
+const verbs = new Set<string>(VERBS);
+const topLevelCommands = new Set<string>(TOP_LEVEL_COMMANDS);
+
+/** The last hyphenated word of a name: `mappings` for `code-mappings`. */
+function lastWord(name: string): string {
+  return name.split("-").at(-1) ?? name;
+}
+
+/** Why a top-level route breaks the noun rule, or `undefined` if it follows it. */
+function topLevelProblem(name: string, target: unknown): string | undefined {
+  if (isCommand(target)) {
+    return topLevelCommands.has(name)
+      ? undefined
+      : `\`${name}\` is a top-level command: move it under a noun group and add a hidden top-level alias`;
+  }
+  if (
+    !pluralize.isSingular(lastWord(name)) &&
+    !(name in PLURAL_GROUP_EXCEPTIONS)
+  ) {
+    return `\`${name}\` is a plural group: name it \`${pluralize.singular(name)}\``;
+  }
+  return;
+}
+
+/** Why a command's name breaks the verb rule, or `undefined` if it follows it. */
+function commandNameProblem(path: string, name: string): string | undefined {
+  const first = name.split("-")[0] ?? name;
+  if (
+    verbs.has(first) ||
+    pluralize.isPlural(lastWord(name)) ||
+    path in COMMAND_NAME_EXCEPTIONS
+  ) {
+    return;
+  }
+  const synonym = VERB_SYNONYMS[first];
+  return synonym
+    ? `\`${path}\`: use \`${synonym}\` instead of \`${first}\``
+    : `\`${path}\`: name it after a verb in VERBS or a plural noun (src/lib/command-vocabulary.ts)`;
+}
+
+const topLevelProblems = root
+  .getAllEntries()
+  .filter((entry) => !entry.hidden)
+  .map((entry) => ({
+    name: entry.name.original,
+    problem: topLevelProblem(entry.name.original, entry.target),
+  }))
+  .filter(({ problem }) => problem !== undefined);
+
+// Top-level commands are checked by `topLevelProblem`.
+const commandNameProblems = commands
+  .filter(({ path }) => path.includes(" "))
+  .map(({ path, name }) => ({
+    name: path,
+    problem: commandNameProblem(path, name),
+  }))
+  .filter(({ problem }) => problem !== undefined);
+
+const nounVerbProblems = [...topLevelProblems, ...commandNameProblems];
+
+describe("noun-verb command names", () => {
+  test("every word list is in use", () => {
+    const visibleTopLevel = new Map(
+      root
+        .getAllEntries()
+        .filter((entry) => !entry.hidden)
+        .map((entry) => [entry.name.original, entry.target]),
+    );
+    const paths = new Set(commands.map(({ path }) => path));
+    expect({
+      topLevelCommands: TOP_LEVEL_COMMANDS.filter(
+        (name) => !isCommand(visibleTopLevel.get(name)),
+      ),
+      pluralGroups: Object.keys(PLURAL_GROUP_EXCEPTIONS).filter(
+        (name) => !isRouteMap(visibleTopLevel.get(name)),
+      ),
+      commandNames: Object.keys(COMMAND_NAME_EXCEPTIONS).filter(
+        (path) => !paths.has(path),
+      ),
+      verbs: VERBS.filter(
+        (verb) =>
+          !commands.some(({ name }) => (name.split("-")[0] ?? name) === verb),
+      ),
+    }).toEqual({
+      topLevelCommands: [],
+      pluralGroups: [],
+      commandNames: [],
+      verbs: [],
+    });
+  });
+
+  test("no verb in VERBS is a synonym of another", () => {
+    expect(VERBS.filter((verb) => verb in VERB_SYNONYMS)).toEqual([]);
+  });
+
+  test("top-level groups are singular nouns, and commands end in a verb or a plural noun", () => {
+    expect(
+      nounVerbProblems
+        .filter(({ name }) => !PENDING_RENAMES.has(name))
+        .map(({ problem }) => problem),
+    ).toEqual([]);
+  });
+
+  test("each pending rename still breaks the rule", () => {
+    const broken = new Set(nounVerbProblems.map(({ name }) => name));
+    expect([...PENDING_RENAMES].filter((name) => !broken.has(name))).toEqual(
+      [],
+    );
   });
 });

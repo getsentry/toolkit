@@ -47,6 +47,10 @@
       "types": "./src/oauth-poll.ts",
       "default": "./src/oauth-poll.ts"
     },
+    "./project-setup": {
+      "types": "./src/project-setup.ts",
+      "default": "./src/project-setup.ts"
+    },
     "./region-cache": {
       "types": "./src/region-cache.ts",
       "default": "./src/region-cache.ts"
