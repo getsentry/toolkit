@@ -8,11 +8,14 @@
  * `setRawMode(true)` but never delivers data (vadimdemedes/ink#636).
  */
 
-import { openSync } from "node:fs";
+import { closeSync, openSync } from "node:fs";
 import { ReadStream } from "node:tty";
 import { stripAnsi } from "../formatters/plain-detect.js";
+import { logger } from "../logger.js";
 import { type MountedPicker, mountSelectPrompt } from "./picker.js";
 import type { SelectOptions, SelectPrompt } from "./types.js";
+
+const log = logger.withTag("select-ui");
 
 /**
  * Open a fresh `/dev/tty` `ReadStream` for the picker. Returns `null` when
@@ -20,11 +23,19 @@ import type { SelectOptions, SelectPrompt } from "./types.js";
  * expose it — Windows). The caller falls back to `process.stdin` then.
  */
 function openFreshTty(): ReadStream | null {
-  // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
+  let fd: number | undefined;
   try {
-    const fd = openSync("/dev/tty", "r");
+    fd = openSync("/dev/tty", "r");
     return new ReadStream(fd);
-  } catch {
+  } catch (error) {
+    if (fd !== undefined) {
+      try {
+        closeSync(fd);
+      } catch (closeError) {
+        log.debug("Failed to close /dev/tty descriptor:", closeError);
+      }
+    }
+    log.debug("Could not open /dev/tty for select picker:", error);
     return null;
   }
 }
@@ -79,8 +90,12 @@ export async function selectWithFilter(
   process.once("SIGINT", cancel);
   // Surface terminal read failures instead of waiting forever for a key.
   stdin.once("error", rejectSelection);
+  let rawModeEnabled = false;
   try {
-    stdin.setRawMode(true);
+    if (typeof stdin.setRawMode === "function") {
+      stdin.setRawMode(true);
+      rawModeEnabled = true;
+    }
     stdin.resume();
     picker = mountSelectPrompt(createSelectPrompt(opts, resolveSelection), {
       input: stdin,
@@ -95,7 +110,9 @@ export async function selectWithFilter(
       picker?.close();
     } finally {
       try {
-        stdin.setRawMode(wasRaw);
+        if (rawModeEnabled && typeof stdin.setRawMode === "function") {
+          stdin.setRawMode(wasRaw);
+        }
       } finally {
         stdin.pause();
         freshStdin?.destroy();
