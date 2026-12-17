@@ -559,10 +559,6 @@ export const DEPENDENT_FLAG_EXCEPTIONS = new Map([
   // when logged in, but check-ins authenticate by DSN, so without a login the
   // other monitor settings still need --schedule.
   ["lib/envelope/checkin-builder.ts", ["--schedule"]],
-  // The widget to change: its positional slot is taken by the variadic
-  // `[<org/project>] <dashboard>` arguments these commands share.
-  ["commands/dashboard/widget/delete.ts", ["--index"]],
-  ["commands/dashboard/widget/edit.ts", ["--index"]],
 ]);
 
 /**
