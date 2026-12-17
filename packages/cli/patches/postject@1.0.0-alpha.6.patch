@@ -1,0 +1,128 @@
+diff --git a/dist/api.js b/dist/api.js
+index 361f45691a4aed64096ae7133a93153d325c1e62..37b9516f20f42ef581af47c3570c412e1501c927 100644
+--- a/dist/api.js
++++ b/dist/api.js
+@@ -5055,6 +5055,113 @@ var require_postject = __commonJS({
+ var { constants, promises: fs } = require("fs");
+ var path = require("path");
+ var loadPostjectModule = require_postject();
++// Patched by getsentry/toolkit. When the new segment's load command doesn't
++// fit after the Mach-O header, LIEF grows __TEXT by a page and moves every
++// section, but it leaves three things pointing at the old layout:
++// - S_THREAD_LOCAL_ZEROFILL sections (__thread_bss) keep their old address,
++//   so dyld aborts with "unsupported thread-local, larger than 4GB".
++// - __init_offsets keeps the old image offsets of the static initializers,
++//   so dyld calls into the wrong code and crashes.
++// - __unwind_info keeps the old function offsets, so unwinding breaks.
++// Move each by the distance its section moved.
++function fixMachOShiftedSections(before, after) {
++  const MH_MAGIC_64 = 0xfeedfacf;
++  const LC_SEGMENT_64 = 0x19;
++  const S_THREAD_LOCAL_ZEROFILL = 0x12;
++  const S_INIT_FUNC_OFFSETS = 0x16;
++  const readName = (bytes, offset) => Buffer.from(bytes.buffer, bytes.byteOffset + offset, 16).toString("latin1").replace(/\0.*$/s, "");
++  const readImage = (bytes) => {
++    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
++    const image = { view, base: 0n, sections: new Map() };
++    if (view.getUint32(0, true) !== MH_MAGIC_64) {
++      return image;
++    }
++    let cmdOffset = 32;
++    for (let i = 0; i < view.getUint32(16, true); i++) {
++      if (view.getUint32(cmdOffset, true) === LC_SEGMENT_64) {
++        const segmentName = readName(bytes, cmdOffset + 8);
++        const segmentAddr = view.getBigUint64(cmdOffset + 24, true);
++        if (segmentName === "__TEXT") {
++          image.base = segmentAddr;
++        }
++        for (let s = 0; s < view.getUint32(cmdOffset + 64, true); s++) {
++          const offset = cmdOffset + 72 + s * 80;
++          image.sections.set(`${segmentName},${readName(bytes, offset)}`, {
++            addrOffset: offset + 32,
++            addr: view.getBigUint64(offset + 32, true),
++            size: view.getBigUint64(offset + 40, true),
++            fileOffset: view.getUint32(offset + 48, true),
++            segmentAddr,
++            type: view.getUint32(offset + 64, true) & 0xff
++          });
++        }
++      }
++      cmdOffset += view.getUint32(cmdOffset + 4, true);
++    }
++    return image;
++  };
++  const original = readImage(before);
++  const image = readImage(after);
++  const { view } = image;
++  const moves = [];
++  for (const [name, section] of image.sections) {
++    const old = original.sections.get(name);
++    if (old) {
++      moves.push({ start: old.addr, end: old.addr + old.size, delta: section.addr - old.addr });
++    }
++  }
++  if (moves.every((move) => move.delta === 0n)) {
++    return;
++  }
++  // New image offset of an old one. An offset at the very end of a section,
++  // such as the last __unwind_info index entry, moves with that section.
++  const shift = (offset) => {
++    const addr = original.base + BigInt(offset);
++    const move = moves.find((m) => m.delta !== 0n && addr >= m.start && addr < m.end) ?? moves.find((m) => m.delta !== 0n && addr === m.end);
++    return move ? offset + Number(move.delta) : offset;
++  };
++  const shiftAt = (offset) => view.setUint32(offset, shift(view.getUint32(offset, true)), true);
++  for (const [name, section] of image.sections) {
++    const old = original.sections.get(name);
++    if (old && section.type === S_THREAD_LOCAL_ZEROFILL) {
++      view.setBigUint64(section.addrOffset, old.addr + (section.segmentAddr - old.segmentAddr), true);
++    }
++    if (section.type === S_INIT_FUNC_OFFSETS) {
++      for (let offset = 0; offset < Number(section.size); offset += 4) {
++        shiftAt(section.fileOffset + offset);
++      }
++    }
++  }
++  const unwind = image.sections.get("__TEXT,__unwind_info");
++  if (unwind) {
++    const base = unwind.fileOffset;
++    const header = (field) => view.getUint32(base + field * 4, true);
++    const [personalities, personalityCount, indexStart, indexCount] = [header(3), header(4), header(5), header(6)];
++    for (let i = 0; i < personalityCount; i++) {
++      shiftAt(base + personalities + i * 4);
++    }
++    for (let i = 0; i < indexCount; i++) {
++      const entry = base + indexStart + i * 12;
++      shiftAt(entry);
++      const page = view.getUint32(entry + 4, true);
++      // Regular pages hold image offsets. Compressed pages (kind 3) hold
++      // offsets from their index entry, which already moved.
++      if (page !== 0 && view.getUint32(base + page, true) === 2) {
++        const entries = base + page + view.getUint16(base + page + 4, true);
++        for (let e = 0; e < view.getUint16(base + page + 6, true); e++) {
++          shiftAt(entries + e * 8);
++        }
++      }
++    }
++    if (indexCount > 0) {
++      const lsdaStart = view.getUint32(base + indexStart + 8, true);
++      const lsdaEnd = view.getUint32(base + indexStart + (indexCount - 1) * 12 + 8, true);
++      for (let offset = lsdaStart; offset < lsdaEnd; offset += 4) {
++        shiftAt(base + offset);
++      }
++    }
++  }
++}
+ async function inject(filename, resourceName, resourceData, options) {
+   const machoSegmentName = options?.machoSegmentName || "__POSTJECT";
+   const overwrite = options?.overwrite || false;
+@@ -5096,6 +5203,9 @@ async function inject(filename, resourceName, resourceData, options) {
+           resourceData,
+           overwrite
+         ));
++        if (result === postject.InjectResult.kSuccess) {
++          fixMachOShiftedSections(executable, data);
++        }
+         if (result === postject.InjectResult.kAlreadyExists) {
+           throw new Error(
+             `Segment and section with that name already exists: ${machoSegmentName}/${sectionName}

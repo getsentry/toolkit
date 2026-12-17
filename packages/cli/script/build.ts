@@ -52,6 +52,7 @@ import {
   requireAliasPlugin,
 } from "./lib/require-alias-plugin.js";
 import { brotliMax } from "./lib/brotli.js";
+import { assertMachOLayout } from "./lib/macho-layout.js";
 import { buildSplitBundle } from "./lib/split-bundle.js";
 import { umdRequirePlugin } from "./lib/umd-require-plugin.js";
 import { zodEnglishLocalesPlugin } from "./lib/zod-locales-plugin.js";
@@ -484,6 +485,10 @@ async function postProcessTarget(target: BuildTarget): Promise<void> {
   }
 
   logger.log(`  -> ${outfile}`);
+
+  if (target.os === "darwin") {
+    assertMachOLayout(await readFile(outfile));
+  }
 
   // On main and release branches (RELEASE_BUILD=1), create compressed copies
   // for downloads. `.gz` serves GHCR nightlies, the CDN, Homebrew, and hosts
