@@ -1,11 +1,12 @@
 /**
- * sentry debug-files proguard upload <path>...
+ * sentry debug-files proguard upload [<org>/<project>] <path>...
  *
  * Upload ProGuard/R8 mapping files to Sentry using the DIF
  * chunk-upload protocol. Each mapping file is bundled as
  * `proguard/<uuid>.txt` where UUID is derived from the file content.
- * Org/project resolved via standard cascade (DSN auto-detection,
- * env vars, config defaults).
+ * The target is an optional first argument (`upload-target.ts`); without it,
+ * org/project are resolved via the standard cascade (env vars, config
+ * defaults, DSN auto-detection).
  */
 
 import { readFile } from "node:fs/promises";
@@ -23,9 +24,14 @@ import {
   computeProguardUuid,
   writeProguardUuidsProperty,
 } from "../../../lib/proguard.js";
-import { resolveOrgAndProject } from "../../../lib/resolve-target.js";
 import { CONCURRENCY_LIMIT } from "../../../lib/scan/constants.js";
 import { sentry } from "../../../lib/app-identity.js";
+import {
+  type UploadArguments,
+  uploadArguments,
+  uploadTargetDescription,
+  uploadTargetNote,
+} from "../../../lib/upload-target.js";
 
 const log = logger.withTag("proguard.upload");
 
@@ -51,7 +57,8 @@ type ProguardUploadResult = {
 
 // ── Formatter ───────────────────────────────────────────────────────
 
-const usageHint = () => sentry`debug-files proguard upload <path>...`;
+const usageHint = () =>
+  sentry`debug-files proguard upload [<org>/<project>] <path>...`;
 
 /** Format human-readable output for upload results. */
 function formatUploadResult(data: ProguardUploadResult): string {
@@ -155,7 +162,7 @@ function deduplicateMappings(mappings: ProguardMapping[]): ProguardMapping[] {
 
 export const uploadCommand = buildCommand({
   // Auth is not required for --no-upload (dry-run mode).
-  // The upload path calls resolveOrgAndProject which triggers auth.
+  // The upload path resolves the target, which triggers auth.
   auth: false,
   docs: {
     brief: "Upload ProGuard/R8 mapping files to Sentry",
@@ -163,7 +170,7 @@ export const uploadCommand = buildCommand({
       "Upload one or more ProGuard/R8 mapping files to Sentry using " +
       "the chunk-upload protocol. Each mapping is identified by a " +
       "deterministic UUID derived from its content.\n\n" +
-      "Org/project are auto-detected from DSN, env vars, or config defaults.",
+      uploadTargetDescription(),
     examples: [
       {
         description: "Upload a ProGuard/R8 mapping file",
@@ -172,6 +179,10 @@ export const uploadCommand = buildCommand({
       {
         description: "Upload multiple mapping files",
         run: "debug-files proguard upload mapping-release.txt mapping-debug.txt",
+      },
+      {
+        description: "Upload to a given org and project",
+        run: "debug-files proguard upload my-org/my-project mapping.txt",
       },
       {
         description: "Validate without uploading",
@@ -191,14 +202,10 @@ export const uploadCommand = buildCommand({
     human: formatUploadResult,
   },
   parameters: {
-    positional: {
-      kind: "array",
-      parameter: {
-        brief: "Paths to ProGuard/R8 mapping files",
-        parse: parseFilePath,
-        placeholder: "path",
-      },
-    },
+    positional: uploadArguments({
+      brief: "[<org>/<project>] <mapping file>...",
+      usageHint,
+    }),
     flags: {
       uuid: {
         kind: "parsed",
@@ -238,8 +245,9 @@ export const uploadCommand = buildCommand({
       "require-one"?: boolean;
       "write-properties"?: string;
     },
-    ...paths: string[]
+    args: UploadArguments,
   ) {
+    const { paths } = args.parsed;
     // 1. Validate at least one path is provided
     if (paths.length === 0) {
       if (flags["require-one"]) {
@@ -248,7 +256,12 @@ export const uploadCommand = buildCommand({
           "path",
         );
       }
-      throw new ContextError("Mapping file path(s)", usageHint(), []);
+      throw new ContextError(
+        "Mapping file path(s)",
+        usageHint(),
+        [],
+        uploadTargetNote(args.parsed),
+      );
     }
 
     // 2. Validate --uuid with multiple files is ambiguous
@@ -300,14 +313,7 @@ export const uploadCommand = buildCommand({
     }
 
     // 7. Resolve org/project
-    const resolved = await resolveOrgAndProject({
-      cwd: this.cwd,
-      usageHint: usageHint(),
-    });
-    if (!resolved) {
-      throw new ContextError("Organization and project", usageHint());
-    }
-    const { org, project } = resolved;
+    const { org, project } = await args.resolved;
 
     // 8. Upload
     await uploadProguardMappings({

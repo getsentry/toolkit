@@ -53,6 +53,7 @@ import {
   COMMAND_NOT_FOUND_FIELD,
   ContextError,
   DeviceFlowError,
+  HANDOFF_CODE_FIELD,
   HANDOFF_SIGN_IN_FIELD,
   HOST_NOT_LOOPBACK_FIELD,
   HostScopeError,
@@ -196,8 +197,8 @@ export function classifySilenced(error: unknown): SilenceReason | null {
     return "user_input_error";
   }
   // A ValidationError with field "host.not_loopback" means the user passed
-  // `--open` with a `--host` the browser UI cannot reach, such as 0.0.0.0.
-  // The user sees which hosts work (CLI-3XY).
+  // `--open` or `--session` with a non-loopback `--host`, such as 0.0.0.0.
+  // The user sees which hosts work (CLI-3XY, CLI-5CY).
   if (
     error instanceof ValidationError &&
     error.field === HOST_NOT_LOOPBACK_FIELD
@@ -227,10 +228,12 @@ export function classifySilenced(error: unknown): SilenceReason | null {
   // A handoff sign-in that didn't finish means the user didn't approve the
   // device code before it expired, denied it, or signed in as someone else
   // (CLI-5BT). The login flow printed the reason, and `auth login` doesn't
-  // report the same outcome either.
+  // report the same outcome either. A handoff code Sentry rejected as
+  // malformed was copied wrong (CLI-66E); the user has to copy it again.
   if (
     error instanceof ValidationError &&
-    error.field === HANDOFF_SIGN_IN_FIELD
+    (error.field === HANDOFF_SIGN_IN_FIELD ||
+      error.field === HANDOFF_CODE_FIELD)
   ) {
     return "user_validation";
   }

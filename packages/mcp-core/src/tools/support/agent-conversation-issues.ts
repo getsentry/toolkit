@@ -101,6 +101,7 @@ export async function findConversationIssues({
     });
   } catch (error) {
     if (
+      !apiService.signal?.aborted &&
       !(error instanceof ApiClientError) &&
       !(error instanceof ConfigurationError)
     ) {

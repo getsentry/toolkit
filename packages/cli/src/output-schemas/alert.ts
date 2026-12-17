@@ -111,7 +111,7 @@ export type IssueAlertCreateBody = InferOutput<
 >;
 
 /**
- * The flat rule `alert metrics create` builds from its flags. The API layer
+ * The flat rule `alert metrics create` builds from its arguments. The API layer
  * turns it into a detector before sending it (`buildDetectorBody`).
  */
 export const MetricAlertCreateBodySchema = object({

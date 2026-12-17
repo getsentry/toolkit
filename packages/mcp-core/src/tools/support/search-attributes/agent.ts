@@ -127,7 +127,7 @@ export function buildShortlistPrompt({
 
 /** Leaves out whatever is unknown, so a key with no description is just its key and type. */
 function formatAttributeLine(attribute: TraceItemAttribute): string {
-  const { key, type, secondaryAliases, context } = attribute;
+  const { key, name, type, secondaryAliases, context } = attribute;
   const details: string[] = [];
   if (context?.brief) details.push(context.brief);
   if (context?.examples?.length) {
@@ -144,7 +144,8 @@ function formatAttributeLine(attribute: TraceItemAttribute): string {
     );
   }
 
-  const trivialAttributeData = `- ${key} (${type})`;
+  const trivialAttributeData =
+    name === key ? `- ${key} (${type})` : `- ${key} (${type}, name: ${name})`;
   return details.length > 0
     ? `${trivialAttributeData}: ${flatten(details.join(" "))}`
     : trivialAttributeData;

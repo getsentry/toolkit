@@ -169,7 +169,7 @@ export const mcpCommand = buildCommand({
         "LLM provider for AI-powered search: openai, azure-openai, anthropic, or openrouter",
       ),
       "openai-base-url": stringFlag("OpenAI API base URL"),
-      "openai-model": stringFlag("OpenAI model (default: gpt-5)"),
+      "openai-model": stringFlag("OpenAI model (default: gpt-6-luna)"),
       "anthropic-base-url": stringFlag("Anthropic API base URL"),
       "anthropic-model": stringFlag(
         "Anthropic model (default: claude-sonnet-5-5)",

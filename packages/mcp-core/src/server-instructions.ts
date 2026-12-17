@@ -65,6 +65,11 @@ export function buildServerInstructions(
       `${eventSearchTools.join(", ")} find individual events, counts, and aggregates.`,
     );
   }
+  if (toolNames.has("find_inbox_items")) {
+    rules.push(
+      "For what needs the user's attention or what to work on next in Sentry, start with find_inbox_items: their assignments, mentions, and Seer pull requests ready for review.",
+    );
+  }
   if (
     toolNames.has("search_sentry_tools") &&
     toolNames.has("execute_sentry_tool")

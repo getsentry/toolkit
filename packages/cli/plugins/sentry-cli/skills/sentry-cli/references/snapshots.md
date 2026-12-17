@@ -65,7 +65,7 @@ sentry snapshots download --app-id my-app --branch main
 sentry snapshots download --app-id my-app --output ./baseline/
 ```
 
-### `sentry snapshots upload <path>`
+### `sentry snapshots upload <org/project/directory...>`
 
 Upload snapshots to a project
 
@@ -73,7 +73,7 @@ Upload snapshots to a project
 
 | Argument | Description |
 |----------|-------------|
-| `<path>` | Path to the folder containing images to upload |
+| `<org/project/directory...>` | [&lt;org&gt;/&lt;project&gt;] &lt;folder containing images to upload&gt; |
 
 **Flags:**
 - `--app-id <value> - The application identifier`

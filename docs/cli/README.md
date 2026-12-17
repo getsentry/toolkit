@@ -13,9 +13,10 @@ CLI releases build it from that workspace. Start here for repository guides:
 - [CLI development notes](../../packages/cli/DEVELOPMENT.md) and
   [command conventions](../../packages/cli/CONTRIBUTING.md) — implementation
   details and command design.
-- [CLI build workflow](../../.github/workflows/cli-build.yml) and
+- [Build workflow](../../.github/workflows/build.yml) and
   [release configuration](../../.craft.yml) — binaries, npm and PyPI
   packaging (including the v3 names `@sentry/cli` and `sentry-cli`), the
+  [Maven Central bundle](../../packages/cli/script/lib/maven-bundle.ts), the
   [Docker image](../../packages/cli/Dockerfile), and release-gated website
   artifacts.
 - [Website packaging](../../apps/cli-docs/vercel/build-output.mjs) — the

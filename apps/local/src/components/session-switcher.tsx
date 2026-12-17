@@ -10,7 +10,7 @@ import {
   CommandItem,
   CommandList,
 } from "./ui/command.tsx";
-import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover.tsx";
+import { ResponsivePopover } from "./ui/responsive-popover.tsx";
 import { shortPath } from "../lib/presentation.ts";
 import {
   parseViewerSessions,
@@ -98,15 +98,21 @@ export function SessionSwitcher({
       aria-label="Local sessions"
       className="flex min-w-0 shrink-0 flex-wrap items-center gap-2"
     >
-      <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger asChild>
+      <ResponsivePopover
+        title="Switch session"
+        open={open}
+        onOpenChange={setOpen}
+        align="start"
+        collisionPadding={12}
+        className="w-[26rem] max-w-[calc(100vw-1.5rem)] overflow-hidden p-0"
+        trigger={
           <Button
             variant="outline"
-            // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role, jsx-a11y/role-has-required-aria-props -- a select-only combobox button; Radix's PopoverTrigger sets aria-controls while open
+            // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role, jsx-a11y/role-has-required-aria-props -- a select-only combobox button; the popover or sheet trigger sets aria-controls while open
             role="combobox"
             aria-label="Session"
             aria-expanded={open}
-            className="h-9 min-w-0 flex-1 justify-between gap-2 px-2.5 sm:max-w-72"
+            className="h-8 w-full min-w-0 justify-between gap-2 px-2.5"
           >
             <Layers3
               className="size-4 shrink-0 text-muted-foreground"
@@ -128,90 +134,85 @@ export function SessionSwitcher({
               aria-hidden="true"
             />
           </Button>
-        </PopoverTrigger>
-        <PopoverContent
-          align="start"
-          collisionPadding={12}
-          aria-label="Switch session"
-          className="w-[26rem] max-w-[calc(100vw-1.5rem)] overflow-hidden p-0"
-        >
-          <Command label="Search sessions">
-            <CommandInput
-              aria-label="Search sessions"
-              placeholder="Search sessions…"
-            />
-            <CommandList className="max-h-80">
-              <CommandEmpty>
-                {error
-                  ? "Sessions unavailable."
-                  : !loaded
-                    ? "Loading sessions…"
-                    : sessions.length
-                      ? "No matching sessions."
-                      : "No sessions available."}
-              </CommandEmpty>
-              {(["open", "retained"] as const).map((state) => {
-                const entries = sessions.filter(
-                  (session) => session.state === state,
-                );
-                return entries.length ? (
-                  <CommandGroup
-                    key={state}
-                    heading={state === "open" ? "Capturing" : "Saved"}
-                  >
-                    {entries.map((session) => (
-                      <CommandItem
-                        key={session.id}
-                        aria-label={`${session.label} · ${state === "open" ? "Capturing" : "Saved"} · ${session.cwd} · ${session.id.slice(-8)}`}
-                        value={`${session.id} ${session.label} ${session.cwd}`}
-                        title={`${session.cwd}\nSession ${session.id}`}
-                        className="min-w-0 gap-3 px-2.5 py-2.5"
-                        onSelect={() => {
-                          if (session.streamUrl !== streamUrl)
-                            onSelect(session.streamUrl);
-                          setOpen(false);
-                        }}
-                      >
-                        <span
-                          className={`size-1.5 shrink-0 rounded-full ${state === "open" ? "bg-emerald-500" : "bg-muted-foreground/50"}`}
-                          aria-hidden="true"
-                        />
-                        <div className="min-w-0 flex-1">
-                          <div className="truncate font-medium">
-                            {session.label}
-                          </div>
-                          <div className="truncate font-mono text-xs text-muted-foreground">
-                            {shortPath(session.cwd)}
-                          </div>
+        }
+      >
+        <Command label="Search sessions">
+          <CommandInput
+            aria-label="Search sessions"
+            placeholder="Search sessions…"
+          />
+          <CommandList className="max-h-80">
+            <CommandEmpty>
+              {error
+                ? "Sessions unavailable."
+                : !loaded
+                  ? "Loading sessions…"
+                  : sessions.length
+                    ? "No matching sessions."
+                    : "No sessions available."}
+            </CommandEmpty>
+            {(["open", "retained"] as const).map((state) => {
+              const entries = sessions.filter(
+                (session) => session.state === state,
+              );
+              return entries.length ? (
+                <CommandGroup
+                  key={state}
+                  heading={state === "open" ? "Capturing" : "Saved"}
+                >
+                  {entries.map((session) => (
+                    <CommandItem
+                      key={session.id}
+                      aria-label={`${session.label} · ${state === "open" ? "Capturing" : "Saved"} · ${session.cwd} · ${session.id.slice(-8)}`}
+                      value={`${session.id} ${session.label} ${session.cwd}`}
+                      title={`${session.cwd}\nSession ${session.id}`}
+                      className="min-w-0 gap-3 px-2.5 py-2.5"
+                      onSelect={() => {
+                        if (session.streamUrl !== streamUrl)
+                          onSelect(session.streamUrl);
+                        setOpen(false);
+                      }}
+                    >
+                      <span
+                        className={`size-1.5 shrink-0 rounded-full ${state === "open" ? "bg-emerald-500" : "bg-muted-foreground/50"}`}
+                        aria-hidden="true"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate font-medium">
+                          {session.label}
                         </div>
-                        <Check
-                          className={`size-4 shrink-0 ${current?.id === session.id ? "text-primary opacity-100" : "opacity-0"}`}
-                          aria-hidden="true"
-                        />
-                      </CommandItem>
-                    ))}
-                  </CommandGroup>
-                ) : null;
-              })}
-            </CommandList>
-          </Command>
-          <p className="border-t border-border px-3 py-2 text-[11px] text-muted-foreground">
+                        <div className="truncate font-mono text-xs text-muted-foreground">
+                          {shortPath(session.cwd)}
+                        </div>
+                      </div>
+                      <Check
+                        className={`size-4 shrink-0 ${current?.id === session.id ? "text-primary opacity-100" : "opacity-0"}`}
+                        aria-hidden="true"
+                      />
+                    </CommandItem>
+                  ))}
+                </CommandGroup>
+              ) : null;
+            })}
+          </CommandList>
+        </Command>
+        <div className="flex items-center gap-2 border-t border-border py-1 pl-3 pr-1 text-[11px] text-muted-foreground">
+          <span className="flex-1">
             {sessions.length} {sessions.length === 1 ? "session" : "sessions"}{" "}
             on this receiver
-          </p>
-        </PopoverContent>
-      </Popover>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        aria-label="Refresh sessions"
-        title="Refresh sessions"
-        className="size-8 text-muted-foreground"
-        onClick={() => setRefresh((value) => value + 1)}
-      >
-        <RefreshCw className="size-3.5" aria-hidden="true" />
-      </Button>
+          </span>
+          <Button
+            type="button"
+            variant="ghost"
+            aria-label="Refresh sessions"
+            className="h-7 gap-1.5 px-2 text-[11px] text-muted-foreground"
+            onClick={() => setRefresh((value) => value + 1)}
+          >
+            <RefreshCw className="size-3" aria-hidden="true" />
+            Refresh
+          </Button>
+        </div>
+      </ResponsivePopover>
       {notice ? (
         <output className="block w-full text-xs text-muted-foreground">
           {notice}

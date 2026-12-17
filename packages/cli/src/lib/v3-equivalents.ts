@@ -14,6 +14,7 @@
  */
 
 import { sentry } from "./app-identity.js";
+import { getEnv } from "./env.js";
 import { GLOBAL_FLAGS } from "./global-flags.js";
 import { type CliRoutes, findRoutes } from "./route-registry.js";
 import { shellQuote } from "./utils.js";
@@ -328,6 +329,20 @@ const SOURCEMAP_UPLOAD_RULES: readonly FlagRule[] = [
   { from: ["--bundle-sourcemap"], value: true },
 ];
 
+/** Why `sourcemap inject` drops v3's org, project and release flags. */
+const INJECT_NEEDS_NO_TARGET = () =>
+  "sourcemap inject reads no org, project or release; dropped. Pass them to sourcemap upload.";
+
+/** `sentry-cli sourcemaps inject` flags that v4 renamed or dropped. */
+const SOURCEMAP_INJECT_RULES: readonly FlagRule[] = [
+  { from: ["-x"], value: true, to: "--ext" },
+  { from: ["-i"], value: true, to: "--ignore" },
+  { from: ["-I"], value: true, to: "--ignore-file" },
+  { from: ["-o"], value: true, note: INJECT_NEEDS_NO_TARGET },
+  { from: ["-p"], value: true, note: INJECT_NEEDS_NO_TARGET },
+  { from: ["-r", "--release"], value: true, note: INJECT_NEEDS_NO_TARGET },
+];
+
 /** v3 `-o`, which v4 reads from `SENTRY_ORG` on every command. */
 const ORG_RULE: FlagRule = {
   from: ["-o"],
@@ -335,21 +350,30 @@ const ORG_RULE: FlagRule = {
   env: { name: "SENTRY_ORG", holds: "org" },
 };
 
-/** v3 `-o`/`-p` of commands that take no target argument in v4. */
-const ORG_PROJECT_RULES: readonly FlagRule[] = [
-  ORG_RULE,
-  {
-    from: ["-p"],
-    value: true,
-    env: { name: "SENTRY_PROJECT", holds: "project" },
-  },
-];
-
 /** `sentry-cli debug-files upload` flags that v4 renamed or dropped. */
 const DEBUG_FILES_UPLOAD_RULES: readonly FlagRule[] = [
-  ...ORG_PROJECT_RULES,
   { from: ["--wait-for"], value: true, to: "--wait", inline: true },
   { from: ["--force-foreground"], value: false },
+];
+
+/**
+ * v4 uploads that take `[<org>/<project>]` before their paths, by route
+ * path (the hidden `proguard` and `dart-symbol-map` groups too), and the v3
+ * flags each renamed or dropped besides `-o`/`-p`. `sourcemap upload` takes
+ * the target too, through {@link translateSourcemapUpload}.
+ */
+const TARGET_UPLOADS: readonly {
+  readonly path: readonly [string, ...string[]];
+  readonly rules: readonly FlagRule[];
+}[] = [
+  { path: ["debug-files", "upload"], rules: DEBUG_FILES_UPLOAD_RULES },
+  { path: ["debug-files", "proguard", "upload"], rules: [] },
+  { path: ["debug-files", "dart-symbol-map", "upload"], rules: [] },
+  { path: ["proguard", "upload"], rules: [] },
+  { path: ["dart-symbol-map", "upload"], rules: [] },
+  { path: ["build", "upload"], rules: [] },
+  { path: ["snapshots", "upload"], rules: [] },
+  { path: ["code-mappings", "upload"], rules: [] },
 ];
 
 /** `sentry-cli releases set-commits` flags that v4 renamed or dropped. */
@@ -418,7 +442,8 @@ function translateReleaseFiles(
     ...(org ? ["-o", org] : []),
     ...projects.flatMap((p) => ["-p", p]),
   ];
-  const upload = translateSourcemapUpload(
+  const upload = translateSourcemapCommand(
+    "upload",
     [...args, "--release", version ?? "<version>", ...targetFlags],
     true,
   );
@@ -451,19 +476,29 @@ function takeDeployAction(args: string[]): {
   return { action: undefined, version: first };
 }
 
-/** `sentry-cli releases deploys <version> new|list`, either order. */
+/**
+ * `sentry-cli releases deploys <version> new|list`, either order, and
+ * `sentry-cli deploys new|list --release <version>`. As in v3, the release
+ * defaults to `SENTRY_RELEASE`.
+ */
 function translateDeploys(
   args: string[],
   org: string | undefined,
 ): Translation {
   const [environment] = takeFlag(args, ["-e", "--env"], true);
   const [name] = takeFlag(args, ["-n", "--name"], true);
+  const release = takeFlag(args, ["-r", "--release"], true).at(-1);
   const { notes, changed: renamed } = applyFlagRules(
     args,
     DEPLOY_RULES,
     () => [],
   );
-  const { action, version } = takeDeployAction(args);
+  const { action, version: positional } = takeDeployAction(args);
+  const version =
+    positional ?? release ?? (getEnv()["SENTRY_RELEASE"] || undefined);
+  if (positional === undefined && release !== undefined) {
+    notes.push("v4 takes the release as an argument, not as --release.");
+  }
   if (action !== "new") {
     return {
       commands: [
@@ -475,6 +510,7 @@ function translateDeploys(
         org !== undefined ||
         environment !== undefined ||
         name !== undefined ||
+        release !== undefined ||
         renamed,
     };
   }
@@ -571,21 +607,27 @@ function translateRelease(
 }
 
 /**
- * `sentry-cli sourcemaps upload <path>...`: v4 takes one directory per run,
- * so each path gets its own command.
+ * `sentry-cli sourcemaps upload|inject <path>...`: v4 takes one directory per
+ * run, so each path gets its own command.
  */
-function translateSourcemapUpload(
+function translateSourcemapCommand(
+  sub: "upload" | "inject",
   rest: readonly string[],
   changedBefore: boolean,
 ): Translation {
   const args = [...rest];
+  // inject reads no target: SOURCEMAP_INJECT_RULES drops its -o/-p
+  const target: ReturnType<typeof takeTarget> =
+    sub === "upload"
+      ? takeTarget(args)
+      : { notes: [], changed: false, env: {} };
   const positionals = () => {
     const index = firstPositional(args);
     return index === -1 ? [] : [args[index] ?? ""];
   };
   const flagRules = applyFlagRules(
     args,
-    [...ORG_PROJECT_RULES, ...SOURCEMAP_UPLOAD_RULES],
+    sub === "upload" ? SOURCEMAP_UPLOAD_RULES : SOURCEMAP_INJECT_RULES,
     positionals,
   );
   const paths: string[] = [];
@@ -593,18 +635,85 @@ function translateSourcemapUpload(
     paths.push(path);
     path = takePositional(args);
   }
-  const notes = [...flagRules.notes];
+  const notes = [...target.notes, ...flagRules.notes];
   if (paths.length > 1) {
-    notes.push("v4 uploads one directory per run.");
+    notes.push(
+      `v4 ${sub === "upload" ? "uploads" : "injects"} one directory per run.`,
+    );
   }
   const commands = (paths.length > 0 ? paths : [undefined]).map((path) =>
-    words("sourcemap", "upload", path ?? placeholder("<directory>"), ...args),
+    words(
+      "sourcemap",
+      sub,
+      target.target,
+      path ?? placeholder("<directory>"),
+      ...args,
+    ),
   );
   return {
     commands,
     notes,
-    changed: changedBefore || flagRules.changed || paths.length > 1,
-    env: flagRules.env,
+    changed:
+      changedBefore || target.changed || flagRules.changed || paths.length > 1,
+    env: { ...target.env, ...flagRules.env },
+  };
+}
+
+/**
+ * Take v3's `-o`/`-p` from an upload's arguments. `-p` (with `-o`, if
+ * given) becomes the `[<org>/<project>]` first argument. `-o` alone stays
+ * `SENTRY_ORG`, since an upload's target names a project.
+ */
+function takeTarget(args: string[]): {
+  readonly target?: string;
+  readonly notes: readonly string[];
+  readonly changed: boolean;
+  readonly env: Readonly<Record<string, string>>;
+} {
+  const org = takeFlag(args, ["-o"], true).at(-1);
+  const project = takeFlag(args, ["-p"], true).at(-1);
+  const changed = org !== undefined || project !== undefined;
+  if (project) {
+    return {
+      target: org ? `${org}/${project}` : project,
+      notes: [
+        org
+          ? "v4 takes the org and project as an <org>/<project> first argument, not as -o and -p."
+          : "v4 takes the project as a <project> first argument, not as -p.",
+      ],
+      changed,
+      env: {},
+    };
+  }
+  return org === undefined
+    ? { notes: [], changed, env: {} }
+    : {
+        notes: ["v4 reads the org from SENTRY_ORG, not -o."],
+        changed,
+        env: { SENTRY_ORG: org },
+      };
+}
+
+/**
+ * `sentry-cli debug-files upload` and the other {@link TARGET_UPLOADS}, with
+ * v3's `-o`/`-p` as their target (see {@link takeTarget}).
+ */
+function translateTargetUpload(
+  rest: readonly string[],
+  upload: (typeof TARGET_UPLOADS)[number],
+): Translation {
+  const args = [...rest];
+  const target = takeTarget(args);
+  const [route, ...sub] = upload.path;
+  for (const _ of sub) {
+    takePositional(args);
+  }
+  const flagRules = applyFlagRules(args, upload.rules, () => []);
+  return {
+    commands: [words(route, ...sub, target.target, ...args)],
+    notes: [...target.notes, ...flagRules.notes],
+    changed: target.changed || flagRules.changed,
+    env: target.env,
   };
 }
 
@@ -625,10 +734,13 @@ function translateCommand(
     return translateRelease(rest, fromPlural);
   }
   const sub = rest[firstPositional(rest)];
-  if ((route === "sourcemap" || route === "sourcemaps") && sub === "upload") {
+  if (
+    (route === "sourcemap" || route === "sourcemaps") &&
+    (sub === "upload" || sub === "inject")
+  ) {
     const args = [...rest];
     takePositional(args);
-    const upload = translateSourcemapUpload(args, false);
+    const upload = translateSourcemapCommand(sub, args, false);
     return route === "sourcemaps"
       ? {
           ...upload,
@@ -636,12 +748,15 @@ function translateCommand(
         }
       : upload;
   }
+  const upload = TARGET_UPLOADS.find(
+    ({ path: [first, ...sub] }) =>
+      first === route && isPositionalPrefix(rest, sub),
+  );
+  if (upload) {
+    return translateTargetUpload(rest, upload);
+  }
   const args = [...rest];
-  const rules =
-    route === "debug-files" && sub === "upload"
-      ? DEBUG_FILES_UPLOAD_RULES
-      : [ORG_RULE];
-  const { notes, changed, env } = applyFlagRules(args, rules, () => []);
+  const { notes, changed, env } = applyFlagRules(args, [ORG_RULE], () => []);
   return {
     commands: [
       words(route, listAlias && sub !== "list" ? "list" : undefined, ...args),
@@ -690,6 +805,15 @@ function isSubcommand(route: string, word: string): boolean {
   );
 }
 
+/** Whether the first positionals of `words` are `prefix`. */
+function isPositionalPrefix(
+  words: readonly string[],
+  prefix: readonly string[],
+): boolean {
+  const rest = [...words];
+  return prefix.every((word) => takePositional(rest) === word);
+}
+
 /** How many positionals `words` holds. */
 function positionalCount(words: readonly string[]): number {
   const rest = [...words];
@@ -728,7 +852,9 @@ function isRouteName(word: string): boolean {
 
 /**
  * Top-level v3 commands that moved under a v4 group, and the words v4 runs in
- * their place. `difutil` maps only the subcommands `debug-files` has.
+ * their place. `difutil` maps only the subcommands `debug-files` has;
+ * `deploys` goes through the release translator, which moves `--release`
+ * and `-e` into the positionals.
  */
 const MOVED_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   login: ["auth", "login"],
@@ -739,6 +865,7 @@ const MOVED_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   "upload-dsym": ["debug-files", "upload"],
   "upload-proguard": ["debug-files", "proguard", "upload"],
   difutil: ["debug-files"],
+  deploys: ["release", "deploys"],
 };
 
 /**
@@ -861,6 +988,11 @@ export function findV4Equivalent(
   }
 
   const leading = readLeading(all);
+  // `-V` before the command prints the version, as in v3; the command after
+  // it never runs, so it has no v4 equivalent to run either
+  if (leading.misplaced.includes("-V")) {
+    return;
+  }
   const commandName = all[leading.commandIndex];
   if (commandName === undefined) {
     return;

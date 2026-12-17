@@ -61,17 +61,17 @@ const MAX_TITLE_LENGTH = 200;
 /** Log levels from least to most severe. */
 const LOG_LEVEL_ORDER = ["trace", "debug", "info", "warning", "error", "fatal"];
 
-function record(value: unknown): Record<string, unknown> {
+export function record(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : {};
 }
 
-function text(value: unknown): string | undefined {
+export function text(value: unknown): string | undefined {
   return typeof value === "string" && value ? value : undefined;
 }
 
-function traceId(value: unknown): string | undefined {
+export function traceId(value: unknown): string | undefined {
   return typeof value === "string" && TRACE_ID_RE.test(value)
     ? value.toLowerCase()
     : undefined;

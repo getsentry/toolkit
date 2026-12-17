@@ -38,6 +38,7 @@ import { spamCommand as feedbackSpamCommand } from "../../src/commands/feedback/
 import { unresolveCommand as feedbackUnresolveCommand } from "../../src/commands/feedback/unresolve.js";
 import { viewCommand as feedbackViewCommand } from "../../src/commands/feedback/view.js";
 import { deleteCommand as integrationDeleteCommand } from "../../src/commands/integration/delete.js";
+import { activityCommand as issueActivityCommand } from "../../src/commands/issue/activity.js";
 import { archiveCommand } from "../../src/commands/issue/archive.js";
 import {
   assignCommand as issueAssignCommand,
@@ -54,6 +55,7 @@ import { tagsCommand as issueTagsCommand } from "../../src/commands/issue/tags.j
 import { unlinkCommand as issueUnlinkCommand } from "../../src/commands/issue/unlink.js";
 import { unresolveCommand as issueUnresolveCommand } from "../../src/commands/issue/unresolve.js";
 import { priorityCommand as issuePriorityCommand } from "../../src/commands/issue/priority.js";
+import { userReportsCommand as issueUserReportsCommand } from "../../src/commands/issue/user-reports.js";
 import { viewCommand as issueViewCommand } from "../../src/commands/issue/view.js";
 import { listCommand as logListCommand } from "../../src/commands/log/list.js";
 import { viewCommand as logViewCommand } from "../../src/commands/log/view.js";
@@ -68,6 +70,7 @@ import { finalizeCommand as releaseFinalizeCommand } from "../../src/commands/re
 import { restoreCommand as releaseRestoreCommand } from "../../src/commands/release/restore.js";
 import { setCommitsCommand as releaseSetCommitsCommand } from "../../src/commands/release/set-commits.js";
 import { viewCommand as releaseViewCommand } from "../../src/commands/release/view.js";
+import { enableCommand as dsnEnableCommand } from "../../src/commands/dsn/status.js";
 import { downloadCommand as replayDownloadCommand } from "../../src/commands/replay/download.js";
 import { viewCommand as replayViewCommand } from "../../src/commands/replay/view.js";
 import { listCommand as spanListCommand } from "../../src/commands/span/list.js";
@@ -384,6 +387,31 @@ const ID_COMMANDS: readonly IdCommand[] = [
     url: REPLAY_URL,
     separateTarget: true,
   },
+  {
+    name: "dsn enable",
+    command: dsnEnableCommand,
+    read: (parsed) => {
+      const { input } = parsed as {
+        input: {
+          target: ParsedTarget;
+          key: { id: string } | { name: string };
+          warnings: readonly string[];
+          baseUrl?: string;
+        };
+      };
+      return {
+        target: describeTarget(input.target),
+        ids: ["id" in input.key ? input.key.id : input.key.name],
+        warnings: input.warnings,
+        ...(input.baseUrl ? { baseUrl: input.baseUrl } : {}),
+      };
+    },
+    slashTarget: "project",
+    multiple: false,
+    optional: false,
+    // Client keys have no URL of their own
+    separateTarget: true,
+  },
 ];
 
 /** Context Stricli passes to the parsers and resolvers. */
@@ -583,6 +611,8 @@ const ISSUE_COMMANDS: readonly [IssueCommand, ...IssueCommand[]] = [
   ["issue events", issueEventsCommand],
   ["issue plan", issuePlanCommand],
   ["issue tags", issueTagsCommand],
+  ["issue activity", issueActivityCommand],
+  ["issue user-reports", issueUserReportsCommand],
   ["issue comment", issueCommentCommand, COMMENT_SHAPE],
   ["issue link", issueLinkCommand],
   ["issue unlink", issueUnlinkCommand],
@@ -780,7 +810,12 @@ const DASHBOARD_VIEW: DashboardCommand = {
 
 const DASHBOARD_COMMANDS: readonly DashboardCommand[] = [
   DASHBOARD_VIEW,
-  { name: "dashboard restore", command: dashboardRestoreCommand },
+  // The last argument is the revision ID
+  {
+    name: "dashboard restore",
+    command: dashboardRestoreCommand,
+    trailing: ["3"],
+  },
   { name: "dashboard revisions", command: dashboardRevisionsCommand },
   { name: "dashboard widget edit", command: widgetEditCommand },
   { name: "dashboard widget delete", command: widgetDeleteCommand },
@@ -821,9 +856,12 @@ function parseDashboard(
 ): Record<string, unknown> {
   const [bound] = bind(entry.command, [...args, ...(entry.trailing ?? [])]);
   expect(bound).toBeInstanceOf(BoundPositional);
-  const { title: _title, ...input } = (
-    bound as BoundPositional<Record<string, unknown>, unknown>
-  ).parsed;
+  // Drop the trailing value (widget title, revision ID) a command reads
+  const {
+    title: _title,
+    revision: _revision,
+    ...input
+  } = (bound as BoundPositional<Record<string, unknown>, unknown>).parsed;
   return {
     ...input,
     // Warnings name the command's own usage
@@ -1229,7 +1267,7 @@ const METRIC_RULE_COMMANDS: readonly (readonly [string, unknown])[] = [
   ["alert metrics edit", alertMetricsEditCommand],
 ];
 
-/** Alert commands that take only an `[<org>/][<project>]` target. */
+/** Alert commands whose first argument is an `[<org>/][<project>]` target. */
 const ALERT_TARGET_COMMANDS: readonly (readonly [string, unknown])[] = [
   ["alert issues create", alertIssuesCreateCommand],
   ["alert metrics create", alertMetricsCreateCommand],
@@ -1299,25 +1337,37 @@ describe.each(METRIC_RULE_COMMANDS)("%s", (_name, command) => {
   );
 });
 
+/** `alert metrics create` takes the rule name, query and a trigger next. */
+function alertTargetArgs(command: unknown, target: string): string[] {
+  return command === alertMetricsCreateCommand
+    ? [target, "Rule", "event.type:error", '{"alertThreshold":1}']
+    : [target];
+}
+
 describe.each(ALERT_TARGET_COMMANDS)("%s", (name, command) => {
   test.each([
     ["my-org/", { type: "org-all", org: "my-org" }],
     ["my-org/web", { type: "explicit", org: "my-org", project: "web" }],
     ["web", { type: "project-search", projectSlug: "web" }],
   ])("parses the target %s before the command runs", (input, expected) => {
-    const parsed = parsedOf(command, input);
-    // List targets wrap the parsed target with the name filter
+    const [bound] = bind(command, alertTargetArgs(command, input));
+    expect(bound).toBeInstanceOf(BoundPositional);
+    const parsed = (bound as BoundPositional<unknown, unknown>).parsed;
+    // List targets wrap the parsed target with the name filter, and
+    // `alert metrics create` reads it with the arguments after it
     const target =
       command === alertMetricsListCommand
         ? (parsed as { parsed: unknown }).parsed
-        : parsed;
+        : command === alertMetricsCreateCommand
+          ? (parsed as { target: unknown }).target
+          : parsed;
     expect(target).toEqual(expected);
   });
 
   test("applies a pasted URL's server on resolve, not parse", async () => {
     // Target resolvers name the running command in usage hints
     const [bound] = applyBoundPositionals(
-      [PROJECT_SETTINGS_URL],
+      alertTargetArgs(command, PROJECT_SETTINGS_URL),
       positionalOf(command),
       { ...CONTEXT, commandPrefix: ["sentry", ...name.split(" ")] },
     );

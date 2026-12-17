@@ -24,6 +24,7 @@ import { formatAuthHeader } from "../../src/lib/auth-header.js";
 import {
   buildLocalUiUrl,
   validateOpenHost,
+  validateSessionHost,
 } from "../../src/commands/local/ui.js";
 import {
   classifySilenced,
@@ -45,6 +46,7 @@ import {
   MalformedAuthTokenError,
   OutputError,
   PORT_HELD_BY_DAEMON_FIELD,
+  HANDOFF_CODE_FIELD,
   HANDOFF_SIGN_IN_FIELD,
   PORT_IN_USE_FIELD,
   ResolutionError,
@@ -413,6 +415,12 @@ describe("classifySilenced", () => {
     expect(classifySilenced(error)).toBe("user_input_error");
   });
 
+  test("silences --session with a non-loopback --host (CLI-5CY)", () => {
+    const error = thrownBy(() => validateSessionHost("web", "0.0.0.0"));
+    expect(error).toBeInstanceOf(ValidationError);
+    expect(classifySilenced(error)).toBe("user_input_error");
+  });
+
   test("does NOT silence a Local UI URL with a non-loopback receiver", () => {
     // The CLI built this UI URL itself, so a failure is a CLI bug.
     const error = thrownBy(() =>
@@ -449,6 +457,17 @@ describe("classifySilenced", () => {
         new ValidationError(
           "Sentry handoff sign-in failed.",
           HANDOFF_SIGN_IN_FIELD,
+        ),
+      ),
+    ).toBe("user_validation");
+  });
+
+  test("silences a malformed handoff code (CLI-66E)", () => {
+    expect(
+      classifySilenced(
+        new ValidationError(
+          "Sentry agent handoff failed. The handoff code is malformed.",
+          HANDOFF_CODE_FIELD,
         ),
       ),
     ).toBe("user_validation");

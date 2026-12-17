@@ -172,11 +172,11 @@ function applyFlag(
       return false;
     case "-h": {
       printHelp();
-      process.exit(0);
+      return process.exit(0);
     }
     case "--help": {
       printHelp();
-      process.exit(0);
+      return process.exit(0);
     }
     default:
       throw new Error(`Unknown flag: ${arg}`);
