@@ -239,6 +239,7 @@ import {
   UptimeMonitorSchema,
   UserReportListSchema,
   UserSchema,
+  UsageByOutcomeSchema,
 } from "./schema";
 import type {
   AgenticOnboardingRun,
@@ -314,6 +315,7 @@ import type {
   UptimeMonitorList,
   User,
   UserReportList,
+  UsageByOutcome,
 } from "./types";
 
 // TODO: this is shared - so ideally, for safety, it uses @sentry/core, but currently
@@ -5180,6 +5182,40 @@ export class SentryApiService {
       annotations: TimeseriesAnnotationListSchema.parse(data),
       nextCursor: nextPageCursor(response),
     };
+  }
+
+  async getUsageByOutcome(
+    {
+      organizationSlug,
+      projectId,
+      category,
+      statsPeriod,
+      interval,
+    }: {
+      organizationSlug: string;
+      projectId: string;
+      category: "log_item" | "span";
+      statsPeriod: string;
+      interval: string;
+    },
+    opts?: RequestOptions,
+  ): Promise<UsageByOutcome> {
+    const queryParams = new URLSearchParams({
+      project: projectId,
+      category,
+      field: "sum(quantity)",
+      statsPeriod,
+      interval,
+    });
+    queryParams.append("groupBy", "outcome");
+    queryParams.append("groupBy", "reason");
+    const body = await this.requestJSON(
+      apiPath`/organizations/${organizationSlug}/stats_v2/` +
+        `?${queryParams.toString()}`,
+      undefined,
+      opts,
+    );
+    return UsageByOutcomeSchema.parse(body);
   }
 
   async getDroppedEvents(

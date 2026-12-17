@@ -5,6 +5,7 @@
  */
 
 import { Readable } from "node:stream";
+import { buffer } from "node:stream/consumers";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import {
   type EventAttachmentDetailsResponse,
@@ -191,6 +192,18 @@ export async function downloadEventAttachment(
     );
   }
   return Readable.fromWeb(body);
+}
+
+/**
+ * Read an event attachment's bytes into memory, for `event attachment view`.
+ * Callers check the attachment's size first: this buffers the whole file.
+ *
+ * @throws {ApiError} On API errors
+ */
+export async function getEventAttachmentBytes(
+  target: EventAttachmentPath,
+): Promise<Uint8Array> {
+  return new Uint8Array(await buffer(await downloadEventAttachment(target)));
 }
 
 /**

@@ -30,6 +30,7 @@ import { deleteCommand as widgetDeleteCommand } from "../../src/commands/dashboa
 import { editCommand as widgetEditCommand } from "../../src/commands/dashboard/widget/edit.js";
 import { downloadCommand as eventAttachmentDownloadCommand } from "../../src/commands/event/attachment/download.js";
 import { listCommand as eventAttachmentListCommand } from "../../src/commands/event/attachment/list.js";
+import { viewCommand as eventAttachmentViewCommand } from "../../src/commands/event/attachment/view.js";
 import { listCommand as eventListCommand } from "../../src/commands/event/list.js";
 import { viewCommand as eventViewCommand } from "../../src/commands/event/view.js";
 import { resolveCommand as feedbackResolveCommand } from "../../src/commands/feedback/resolve.js";
@@ -175,7 +176,7 @@ function readReplay(input: {
   };
 }
 
-/** An event parsed by `event attachment list` and `download`. */
+/** An event parsed by `event attachment list`, `view` and `download`. */
 type EventInput = {
   readonly eventId: string;
   readonly target: ParsedTarget;
@@ -342,8 +343,22 @@ const ID_COMMANDS: readonly IdCommand[] = [
     name: "event attachment download",
     command: eventAttachmentDownloadCommand,
     read: (parsed) => {
-      const input = parsed as { event: EventInput; attachmentId: string };
-      return readEvent(input.event, [input.attachmentId]);
+      const input = parsed as { event: EventInput; attachment: string };
+      return readEvent(input.event, [input.attachment]);
+    },
+    slashTarget: "project",
+    multiple: false,
+    optional: false,
+    url: EVENT_URL,
+    trailing: [ATTACHMENT_ID],
+    separateTarget: true,
+  },
+  {
+    name: "event attachment view",
+    command: eventAttachmentViewCommand,
+    read: (parsed) => {
+      const input = parsed as { event: EventInput; attachment: string };
+      return readEvent(input.event, [input.attachment]);
     },
     slashTarget: "project",
     multiple: false,
@@ -785,6 +800,11 @@ type DashboardCommand = {
   readonly trailing?: readonly string[];
   /** How many arguments the dashboard may take, if fewer than any */
   readonly maxArgs?: number;
+  /**
+   * Whether a lone trailing value is read as the dashboard: the widget
+   * commands' deprecated `--index`/`--title` form takes only the dashboard
+   */
+  readonly loneTrailingIsDashboard?: boolean;
 };
 
 /** The command the others must read dashboards like */
@@ -802,8 +822,19 @@ const DASHBOARD_COMMANDS: readonly DashboardCommand[] = [
     trailing: ["3"],
   },
   { name: "dashboard revisions", command: dashboardRevisionsCommand },
-  { name: "dashboard widget edit", command: widgetEditCommand },
-  { name: "dashboard widget delete", command: widgetDeleteCommand },
+  // The last argument is the widget
+  {
+    name: "dashboard widget edit",
+    command: widgetEditCommand,
+    trailing: ["0"],
+    loneTrailingIsDashboard: true,
+  },
+  {
+    name: "dashboard widget delete",
+    command: widgetDeleteCommand,
+    trailing: ["0"],
+    loneTrailingIsDashboard: true,
+  },
   // The last argument is the widget title, and there are at most three
   {
     name: "dashboard widget add",
@@ -841,10 +872,13 @@ function parseDashboard(
 ): Record<string, unknown> {
   const [bound] = bind(entry.command, [...args, ...(entry.trailing ?? [])]);
   expect(bound).toBeInstanceOf(BoundPositional);
-  // Drop the trailing value (widget title, revision ID) a command reads
+  // Drop the trailing value (widget, widget title, revision ID) a command
+  // reads, and the raw arguments the widget commands keep
   const {
     title: _title,
     revision: _revision,
+    widget: _widget,
+    args: _args,
     ...input
   } = (bound as BoundPositional<Record<string, unknown>, unknown>).parsed;
   return {
@@ -920,7 +954,10 @@ describe("dashboard arguments", () => {
   test.each(DASHBOARD_COMMANDS)(
     "$name: a missing dashboard fails to parse, before the command runs",
     (entry) => {
-      const error = parseError(entry.command, [...(entry.trailing ?? [])]);
+      const error = parseError(
+        entry.command,
+        entry.loneTrailingIsDashboard ? [] : [...(entry.trailing ?? [])],
+      );
       expect(error).toBeInstanceOf(ArgumentParseError);
     },
   );

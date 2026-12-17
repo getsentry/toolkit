@@ -37,7 +37,11 @@ import { setAuthToken } from "../../../src/lib/db/auth.js";
 import { setOrgRegions } from "../../../src/lib/db/regions.js";
 import { DEFAULT_SENTRY_URL } from "../../../src/lib/constants.js";
 import { ApiError } from "../../../src/lib/errors.js";
-import { mintSntrysToken, useTestConfigDir } from "../../helpers.js";
+import {
+  canBypassFilePermissions,
+  mintSntrysToken,
+  useTestConfigDir,
+} from "../../helpers.js";
 import {
   byteVector,
   customSection,
@@ -1492,8 +1496,7 @@ describe("sentry debug-files upload", () => {
     expect(stderr()).not.toContain("source map");
   });
 
-  // Root reads any file, and Windows ignores these permission bits.
-  test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+  test.skipIf(canBypassFilePermissions())(
     "an unreadable source map warns, and the module still uploads",
     async () => {
       await writeWasm();

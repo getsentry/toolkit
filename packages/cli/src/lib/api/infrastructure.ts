@@ -410,6 +410,8 @@ export type ApiRequestOptions<T = unknown> = {
    * dedupes (see `idempotent` in sentry-client.ts).
    */
   idempotent?: boolean;
+  /** Aborts the request, including its retries */
+  signal?: AbortSignal | undefined;
 };
 
 /**
@@ -990,6 +992,7 @@ export async function apiRequestToRegion<T>(
     credential,
     validatedRedirects,
     idempotent,
+    signal,
   } = options;
   const config = getSdkConfig(regionUrl, {
     credential,
@@ -1009,6 +1012,7 @@ export async function apiRequestToRegion<T>(
     method,
     headers,
     ...(body !== undefined && { body: JSON.stringify(body) }),
+    ...(signal && { signal }),
   });
 
   if (!response.ok) {

@@ -166,6 +166,89 @@ export function dashboardArguments(options: {
   });
 }
 
+/** `widget edit` and `widget delete` arguments: the dashboard, then the widget. */
+export type WidgetInput = DashboardInput & {
+  /** The widget's 0-based index or title, as typed */
+  readonly widget?: string;
+  /** Every positional, to read them all as the dashboard */
+  readonly args: readonly string[];
+};
+
+/** The arguments of a command that takes one dashboard widget. */
+export type WidgetArguments = BoundArguments<WidgetInput, ResolvedDashboard>;
+
+/**
+ * Parse `[<org/project>] <dashboard> <widget>`: the last argument is the
+ * widget when the ones before it name a dashboard.
+ */
+function parseWidgetArgs(
+  args: readonly string[],
+  usageHint: string,
+): WidgetInput {
+  if (args.length >= 2) {
+    try {
+      return {
+        ...parseDashboardInput(args.slice(0, -1), usageHint),
+        widget: args.at(-1) as string,
+        args,
+      };
+    } catch (error) {
+      if (!(error instanceof ValidationError)) {
+        throw error;
+      }
+    }
+  }
+  return { ...parseDashboardInput(args, usageHint), args };
+}
+
+/**
+ * The `[<org/project>] <dashboard> <widget>` positional of `widget edit` and
+ * `widget delete`. Read it with {@link resolveWidgetArguments}.
+ */
+export function widgetArguments(usageHint: LazyCommand) {
+  return boundArguments({
+    placeholder: "org/project/dashboard/widget",
+    brief: "[<org/project>] <dashboard> <widget-index-or-title>",
+    kind: DASHBOARD_TARGET,
+    parse: (args) => parseWidgetArgs(args, usageHint()),
+    resolve: (input: WidgetInput, context: SentryContext) =>
+      resolveDashboardInput(input, context.cwd, usageHint()),
+  });
+}
+
+/**
+ * Resolve the dashboard of {@link widgetArguments}, and the widget it names.
+ * The deprecated `--index` and `--title` flags name the widget instead, and
+ * then every positional is the dashboard, as before the widget positional.
+ *
+ * @throws {ValidationError} When nothing names the widget
+ */
+export async function resolveWidgetArguments(
+  target: WidgetArguments,
+  flags: { readonly index?: number; readonly title?: string },
+  cwd: string,
+  usageHint: string,
+): Promise<ResolvedDashboard & { readonly widget?: string }> {
+  const { widget, args } = target.parsed;
+  if (flags.index === undefined && flags.title === undefined) {
+    if (widget === undefined) {
+      throw new ValidationError(
+        `Name the widget after the dashboard, by its 0-based index or title.\n\nUsage: ${usageHint}`,
+        "widget",
+      );
+    }
+    return { ...(await target.resolved), widget };
+  }
+  if (widget === undefined) {
+    return await target.resolved;
+  }
+  return await resolveDashboardInput(
+    parseDashboardInput(args, usageHint),
+    cwd,
+    usageHint,
+  );
+}
+
 /** `dashboard list` arguments: the org target and title filter, parsed. */
 export type DashboardListInput = {
   readonly target: ParsedOrgProject;

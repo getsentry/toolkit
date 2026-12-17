@@ -110,6 +110,44 @@ export const IssueViewOutputFields = object({
     ),
     description("Trace context from the latest event's span tree"),
   ),
+  seer: optional(
+    pipe(
+      nullable(
+        object({
+          status: pipe(string(), description("Seer run status")),
+          rootCause: pipe(
+            nullable(string()),
+            description("Root cause Seer found, if any"),
+          ),
+          solution: pipe(
+            nullable(string()),
+            description("One-line summary of Seer's fix plan, if any"),
+          ),
+          failureReason: pipe(
+            nullable(string()),
+            description("Why the run failed, such as out_of_credits"),
+          ),
+        }),
+      ),
+      description(
+        "The issue's existing Seer analysis; null when it has none. Fetched only when --fields names it, and never starts a run",
+      ),
+    ),
+  ),
+  externalIssues: optional(
+    pipe(
+      array(
+        object({
+          serviceType: pipe(string(), description("Sentry App slug")),
+          displayName: string(),
+          webUrl: string(),
+        }),
+      ),
+      description(
+        "Tickets linked through Sentry Apps. Fetched only when --fields names it",
+      ),
+    ),
+  ),
 });
 
 /**

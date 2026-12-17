@@ -101,6 +101,11 @@ delete process.env["SENTRY_HOST"];
 delete process.env["SENTRY_ORG"];
 delete process.env["SENTRY_PROJECT"];
 
+// `npx` and `pnpm exec` both set npm_command=exec, which makes every hint
+// print `npx -y sentry` (`launchedThroughNpx` in src/lib/app-identity.ts).
+// Tests that cover it set it through useEnvSandbox(["npm_command"]).
+delete process.env["npm_command"];
+
 // Set a fake auth token so buildCommand's auth guard passes in tests.
 // Real API calls are blocked by the global fetch mock below.
 // Tests that specifically verify unauthenticated behavior (e.g., auth status)
