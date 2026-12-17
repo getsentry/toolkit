@@ -20,6 +20,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { canBypassFilePermissions } from "../helpers.js";
 
 const { reportCliError } = vi.hoisted(() => ({
   reportCliError: vi.fn(),
@@ -275,7 +276,7 @@ describe("replaceFileContents", () => {
     expect(await readdir(dir)).toEqual(["app.wasm", "cache"]);
   });
 
-  test.skipIf(process.getuid?.() === 0)(
+  test.skipIf(canBypassFilePermissions())(
     "leaves the original untouched when the write fails",
     async () => {
       const { replaceFileContents } = await import("../../src/lib/fs-utils.js");

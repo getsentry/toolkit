@@ -265,6 +265,8 @@ Lint enforcement: `stderr.write()` is banned in command files (GritQL rule). Use
 
 `output.schema` drives `--fields` completion, the JSON field table in `--help`, and the skill references. Nothing validates output against it, so declare each field once and derive the TypeScript type from the schema; the compiler then keeps the two in sync ([#1824](https://github.com/getsentry/toolkit/issues/1824)).
 
+Every command with `--json` declares an `output.schema`; `test/lib/output-schema-coverage.test.ts` enforces it. Its `EXCEPTIONS` list holds the few commands whose JSON has no fixed shape (`explore`, `api`, `schema`). Its `FROZEN` list holds the commands that had no schema when the check landed. It only shrinks: delete a command's entry when you add its schema, and never add one.
+
 The schemas live in `src/output-schemas/<area>.ts` (one module per top-level command), which only the build loads ([#1914](https://github.com/getsentry/toolkit/issues/1914)). `script/generate-output-schemas.ts` (part of `generate:docs`) reads each exported `…Schema` and writes its field list and `--fields` paths to the gitignored `src/generated/output-schemas/<area>.ts`, under the same export name. A command imports that data as its `output.schema`, so a run loads only its own route's field lists, and none of the schemas:
 
 - Import the schema data from `src/generated/output-schemas/`, and everything else from `src/output-schemas/` with `import type` only. Lint (`sentry-cli/no-runtime-output-schema-imports`) rejects a value import, or `import { type X }`, which `verbatimModuleSyntax` keeps as a runtime import.
@@ -356,8 +358,21 @@ library-mode runner that executes the whole application.
 
 ### Command Shape
 
-`test/lib/command-shape.test.ts` walks the route tree and enforces both rules;
-its exception lists hold commands that predate them and only shrink.
+`test/lib/command-shape.test.ts` walks the route tree and enforces the first
+three rules; the exception lists in the test hold commands that predate them
+and only shrink.
+
+- **`sentry <singular-noun> <verb>`.** A top-level route is a group named
+  after a singular noun. A new command goes under a noun (`auth signup`, not
+  `signup`); add a hidden top-level route for a shortcut, as `whoami` does
+  for `auth whoami`. A command's last word is a verb from `VERBS`, or a
+  plural noun for a collection of the noun before it (`issue events`).
+  `src/lib/command-vocabulary.ts` holds the verbs, their synonyms
+  (`show` → `view`, `remove` → `delete`), the few top-level commands, and
+  the named exceptions. Reuse a verb before adding one. CODEOWNERS asks for a
+  review of every change to that file. `src/command-manifest.ts` fails to
+  compile on a visible top-level command that `TOP_LEVEL_COMMANDS` doesn't
+  list: use `group()` for a noun and `hidden()` for an alias.
 
 - **One verb subcommand per action.** `issue assign`, `issue priority`,
   `issue resolve`, not `issue edit --assignee … --priority …`. A subcommand
@@ -1356,6 +1371,11 @@ test("example", () => {
 beforeEach(() => { process.env.SENTRY_CONFIG_DIR = tmpDir; });
 afterEach(() => { delete process.env.SENTRY_CONFIG_DIR; }); // BUG!
 ```
+
+Tests must pass however they are launched (`pnpm run test`, `pnpm exec vitest`) and whatever the shell exports. `test/helpers.ts` has the helpers for the usual leaks:
+- Run git in a temporary repository with `runGit()` instead of `execFileSync("git", …)`: an exported `GIT_AUTHOR_NAME` beats `-c user.name`, and a global hook can rewrite commit messages.
+- Skip a test that chmods a file to provoke EACCES or EPERM with `test.skipIf(canBypassFilePermissions())`: root and processes with `CAP_DAC_OVERRIDE` read the file anyway.
+- `test/preload.ts` clears `npm_command`, which `pnpm exec` sets to `exec` and which makes hints print `npx -y sentry`.
 
 ### Property-Based Testing
 

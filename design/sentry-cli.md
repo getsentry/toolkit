@@ -50,8 +50,14 @@ a terminal, with as little setup as the current project allows.
   cache-age notice) goes to stdout only when stdout is a terminal. When
   stdout is piped, the hint goes to stderr, so a script that captures
   stdout gets only the result. `--json` output never has a hint.
+- Commands read `sentry <singular-noun> <verb>`, such as `sentry auth login`.
+  A command at the top level is a shortcut, hidden from help, to one under a
+  noun, except the few that act on the CLI as a whole (`sentry help`,
+  `sentry api`). A command's last word is a verb, or a plural noun for a
+  collection of the noun before it (`sentry issue events`). The verbs are a
+  short shared list, so the same action has the same name everywhere.
 - Each action is its own verb subcommand, such as `sentry issue assign` and
-  `sentry issue priority`, not one `edit` command whose flags pick the change.
+  `sentry issue resolve`, not one `edit` command whose flags pick the change.
 - A value that a command cannot run without is a positional, never a
   required flag. Flags are optional add-ons.
 - No flag makes another flag required. A flag that needs a value from

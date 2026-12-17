@@ -9,6 +9,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { canBypassFilePermissions } from "../../../helpers.js";
 import {
   addGradlePlugin,
   getNamespace,
@@ -455,21 +456,24 @@ sentry {
       });
     });
 
-    it("does not add the plugin or run ./gradlew when build.gradle can't be written", async () => {
-      const original = `plugins {\n    id 'com.android.application'\n}\n`;
-      const file = writeGradle("build.gradle", original);
-      chmodSync(file, 0o444);
+    it.skipIf(canBypassFilePermissions())(
+      "does not add the plugin or run ./gradlew when build.gradle can't be written",
+      async () => {
+        const original = `plugins {\n    id 'com.android.application'\n}\n`;
+        const file = writeGradle("build.gradle", original);
+        chmodSync(file, 0o444);
 
-      await expect(
-        addGradlePlugin(file, "my-org", "my-app"),
-      ).resolves.toStrictEqual({
-        pluginAdded: false,
-        gradleCheck: "skipped",
-        addedVersion: undefined,
-      });
-      expect(readFileSync(file, "utf8")).toBe(original);
-      expect(execute).not.toHaveBeenCalled();
-    });
+        await expect(
+          addGradlePlugin(file, "my-org", "my-app"),
+        ).resolves.toStrictEqual({
+          pluginAdded: false,
+          gradleCheck: "skipped",
+          addedVersion: undefined,
+        });
+        expect(readFileSync(file, "utf8")).toBe(original);
+        expect(execute).not.toHaveBeenCalled();
+      },
+    );
   });
 
   describe("sdkReadsDataCollection", () => {
