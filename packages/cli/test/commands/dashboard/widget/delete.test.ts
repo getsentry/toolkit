@@ -167,7 +167,7 @@ describe("dashboard widget delete", () => {
     expect(at(body.widgets, 0).title).toBe("Error Count");
   });
 
-  test("throws ValidationError when neither --index nor --title provided", async () => {
+  test("throws ValidationError when nothing names the widget", async () => {
     const { context } = createMockContext();
     const func = await loadCommand(deleteCommand);
 
@@ -175,7 +175,71 @@ describe("dashboard widget delete", () => {
       func.call(context, { json: false, yes: true }, "123"),
     );
     expect(err).toBeInstanceOf(ValidationError);
-    expect(err.message).toContain("--index or --title");
+    expect(err.message).toContain("Name the widget after the dashboard");
+  });
+
+  test.each([
+    ["0", "Slow Spans"],
+    ["slow spans", "Error Count"],
+  ])("deletes the widget the positional %s names", async (widget, kept) => {
+    const { context } = createMockContext();
+    const func = await loadCommand(deleteCommand);
+    await func.call(context, { json: false, yes: true }, "123", widget);
+
+    const body = at(updateDashboardSpy.mock.calls, 0)[2];
+    expect(body.widgets.map((w) => w.title)).toEqual([kept]);
+  });
+
+  test("takes the widget after an org and dashboard", async () => {
+    const { context } = createMockContext();
+    const func = await loadCommand(deleteCommand);
+    await func.call(context, { json: false, yes: true }, "my-org/", "123", "1");
+
+    expect(resolveOrgOnlyTargetSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ org: "my-org" }),
+      "/tmp",
+      "dashboard",
+      expect.any(String),
+    );
+    expect(getDashboardSpy).toHaveBeenCalledWith("acme-corp", "123");
+    const body = at(updateDashboardSpy.mock.calls, 0)[2];
+    expect(body.widgets.map((w) => w.title)).toEqual(["Error Count"]);
+  });
+
+  test("reads every positional as the dashboard with the deprecated --index", async () => {
+    const { context } = createMockContext();
+    const func = await loadCommand(deleteCommand);
+    await func.call(
+      context,
+      { json: false, yes: true, index: 0 },
+      "my-org/",
+      "123",
+    );
+
+    expect(resolveOrgOnlyTargetSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ org: "my-org" }),
+      "/tmp",
+      "dashboard",
+      expect.any(String),
+    );
+    expect(getDashboardSpy).toHaveBeenCalledWith("acme-corp", "123");
+    const body = at(updateDashboardSpy.mock.calls, 0)[2];
+    expect(body.widgets.map((w) => w.title)).toEqual(["Slow Spans"]);
+  });
+
+  test("a number is a widget title when a widget has that title", async () => {
+    getDashboardSpy.mockResolvedValue({
+      ...sampleDashboard,
+      widgets: sampleDashboard.widgets?.map((w, i) =>
+        i === 1 ? { ...w, title: "0" } : w,
+      ),
+    });
+    const { context } = createMockContext();
+    const func = await loadCommand(deleteCommand);
+    await func.call(context, { json: false, yes: true }, "123", "0");
+
+    const body = at(updateDashboardSpy.mock.calls, 0)[2];
+    expect(body.widgets.map((w) => w.title)).toEqual(["Error Count"]);
   });
 
   test("throws ValidationError when index is out of range", async () => {

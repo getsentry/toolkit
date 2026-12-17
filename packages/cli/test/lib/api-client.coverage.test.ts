@@ -15,7 +15,7 @@ import { resolveEventInOrg } from "../../src/lib/api/events.js";
 import { unwrapResult } from "../../src/lib/api/infrastructure.js";
 import {
   API_MAX_PER_PAGE,
-  addMemberToTeam,
+  addTeamToProject,
   apiRequest,
   apiRequestToRegion,
   createProject,
@@ -51,6 +51,7 @@ import {
   listTransactions,
   MEMBER_PROJECT_CREATION_DISABLED_DETAIL,
   rawApiRequest,
+  removeTeamFromProject,
   tryGetPrimaryDsn,
   updateIssueStatus,
   updateProject,
@@ -518,79 +519,21 @@ describe("teams.ts", () => {
   });
 
   describe("createTeam", () => {
-    test("creates team and adds current user as member", async () => {
-      const team = mockTeam({ slug: "new-team" });
-      const requestUrls: string[] = [];
-
+    test("creates the team with one request", async () => {
+      const requests: Request[] = [];
       globalThis.fetch = mockFetch(async (input, init) => {
-        const req = new Request(input, init);
-        requestUrls.push(req.url);
-
-        if (
-          req.method === "POST" &&
-          req.url.includes("/organizations/test-org/teams/")
-        ) {
-          return new Response(JSON.stringify(team), {
-            status: 201,
-            headers: { "Content-Type": "application/json" },
-          });
-        }
-        if (req.url.includes("/member")) {
-          return new Response(JSON.stringify({}), {
-            status: 200,
-            headers: { "Content-Type": "application/json" },
-          });
-        }
-        return new Response("Not found", { status: 404 });
-      });
-
-      const result = await createTeam("test-org", "new-team");
-      expect(result.slug).toBe("new-team");
-      // Should have made at least 2 calls (create + add member)
-      expect(requestUrls.length).toBeGreaterThanOrEqual(2);
-    });
-
-    test("returns team even when member-add fails", async () => {
-      const team = mockTeam({ slug: "new-team" });
-
-      globalThis.fetch = mockFetch(async (input, init) => {
-        const req = new Request(input, init);
-
-        if (
-          req.method === "POST" &&
-          req.url.includes("/organizations/test-org/teams/")
-        ) {
-          return new Response(JSON.stringify(team), {
-            status: 201,
-            headers: { "Content-Type": "application/json" },
-          });
-        }
-        // addMemberToTeam fails
-        return new Response(JSON.stringify({ detail: "Permission denied" }), {
-          status: 403,
+        requests.push(new Request(input, init));
+        return new Response(JSON.stringify(mockTeam({ slug: "new-team" })), {
+          status: 201,
           headers: { "Content-Type": "application/json" },
         });
       });
 
       const result = await createTeam("test-org", "new-team");
       expect(result.slug).toBe("new-team");
-    });
-  });
-
-  describe("addMemberToTeam", () => {
-    test("adds member to team", async () => {
-      globalThis.fetch = mockFetch(async (input, init) => {
-        const req = new Request(input, init);
-        expect(req.url).toContain("/members/me/teams/test-team/");
-        expect(req.method).toBe("POST");
-        return new Response(JSON.stringify({}), {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        });
-      });
-
-      // Should not throw
-      await addMemberToTeam("test-org", "test-team", "me");
+      expect(requests).toHaveLength(1);
+      expect(at(requests, 0).url).toContain("/organizations/test-org/teams/");
+      expect(await at(requests, 0).json()).toEqual({ slug: "new-team" });
     });
   });
 });
@@ -2540,5 +2483,49 @@ describe("project updates and members", () => {
     const result = await getMemberTeams("test-org", "1");
     expect(at(requests, 0).url).toContain("/organizations/test-org/members/1/");
     expect(result).toEqual(["frontend"]);
+  });
+});
+
+// =============================================================================
+// teams.ts: project team access
+// =============================================================================
+
+describe("project team access", () => {
+  /** Answer every request with `body`, recording each request. */
+  function respondWith(body: unknown, status = 200): Request[] {
+    const requests: Request[] = [];
+    globalThis.fetch = mockFetch(async (input, init) => {
+      requests.push(new Request(input, init));
+      return new Response(JSON.stringify(body), {
+        status,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+    return requests;
+  }
+
+  test("addTeamToProject returns the project's teams", async () => {
+    const teams = [mockTeam(), mockTeam({ id: "2", slug: "other" })];
+    const requests = respondWith(mockProject({ teams }), 201);
+    const result = await addTeamToProject("test-org", "test-project", "other");
+    expect(at(requests, 0).method).toBe("POST");
+    expect(at(requests, 0).url).toContain(
+      "/projects/test-org/test-project/teams/other/",
+    );
+    expect(result.map((t) => t.slug)).toEqual(["test-team", "other"]);
+  });
+
+  test("removeTeamFromProject returns the remaining teams", async () => {
+    const requests = respondWith(mockProject({ teams: [mockTeam()] }));
+    const result = await removeTeamFromProject(
+      "test-org",
+      "test-project",
+      "other",
+    );
+    expect(at(requests, 0).method).toBe("DELETE");
+    expect(at(requests, 0).url).toContain(
+      "/projects/test-org/test-project/teams/other/",
+    );
+    expect(result.map((t) => t.slug)).toEqual(["test-team"]);
   });
 });
