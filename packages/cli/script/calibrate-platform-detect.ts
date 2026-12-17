@@ -14,6 +14,7 @@
  * Usage:
  *   pnpm run calibrate:platform-detect            # fit, write the model, print the report
  *   pnpm run calibrate:platform-detect --dry-run  # print the report only
+ *   pnpm run calibrate:platform-detect --audit    # also compare feature families, bootstrap the weights, and ablate each rule
  */
 
 import { execFileSync } from "node:child_process";
@@ -25,17 +26,23 @@ import { logger } from "../src/lib/logger.js";
 import {
   detectPlatforms,
   type FileSource,
+  type FrameworkDef,
   FRAMEWORKS,
+  type PlatformCandidate,
 } from "../src/lib/platform-detect/detect.js";
 import type { PlatformModel } from "../src/lib/platform-detect/scorer.js";
 import { PLATFORM_SNAPSHOT } from "../src/lib/platform-snapshot.js";
 import {
+  bootstrapWeights,
   chooseThresholds,
   countAt,
   countsByPlatform,
   crossValidate,
   fitLogistic,
+  logLoss,
+  type Prediction,
   precision,
+  precisionRecallCurve,
   recall,
   type Sample,
   topOneAccuracy,
@@ -165,46 +172,143 @@ function validateCorpus(corpus: readonly CorpusRepo[]): void {
   }
 }
 
-async function collectSamples(corpus: readonly CorpusRepo[]): Promise<{
+/**
+ * Feature families the scorer can use (see `candidateFeatures` in
+ * detect.ts). The model fits only {@link MODEL_FAMILIES}; `--audit`
+ * compares the combinations.
+ */
+const APP_FEATURES = new Set([
+  "workspaceRoot",
+  "workspaceMember",
+  "dependedOn",
+  "deployFile",
+  "entrypoint",
+  "gemspec",
+]);
+const FAMILIES: Readonly<Record<string, (feature: string) => boolean>> = {
+  evidence: (f) =>
+    !(f.includes("@") || f.startsWith("sig:") || f.startsWith("pkg:")) &&
+    !APP_FEATURES.has(f),
+  app: (f) => f.startsWith("pkg:") || APP_FEATURES.has(f),
+  kindByPlatform: (f) => f.includes("@"),
+  rules: (f) => f.startsWith("sig:"),
+};
+const MODEL_FAMILIES = ["evidence", "app", "kindByPlatform", "rules"];
+
+function withFamilies(
+  samples: readonly Sample[],
+  families: readonly string[],
+): Sample[] {
+  const keep = families.map((name) => FAMILIES[name] ?? (() => false));
+  return samples.map((s) => ({
+    ...s,
+    features: s.features.filter((f) => keep.some((k) => k(f))),
+  }));
+}
+
+/** Repositories read once and kept in memory, so `--audit` can rerun detection. */
+const sources = new Map<string, FileSource>();
+
+function cachedSource(repo: string, sha: string): FileSource {
+  const key = `${repo}@${sha}`;
+  const existing = sources.get(key);
+  if (existing) {
+    return existing;
+  }
+  const inner = gitFileSource(repo, sha);
+  const read = new Map<string, string>();
+  const source: FileSource = {
+    files: inner.files,
+    async read(paths) {
+      const missing = paths.filter((p) => !read.has(p));
+      if (missing.length > 0) {
+        for (const [path, content] of await inner.read(missing)) {
+          read.set(path, content);
+        }
+      }
+      return new Map(
+        paths.flatMap((p) => {
+          const content = read.get(p);
+          return content === undefined ? [] : [[p, content] as const];
+        }),
+      );
+    },
+  };
+  sources.set(key, source);
+  return source;
+}
+
+type Collected = {
   samples: Sample[];
   missed: Map<string, number>;
   missedApps: string[];
-}> {
-  const perRepo = await mapBounded(
-    corpus,
+};
+
+/** Detection results of one corpus repository. */
+type RepoResult = {
+  /** Every platform detected anywhere in the repository */
+  readonly platforms: ReadonlySet<string>;
+  readonly apps: readonly {
+    readonly app: CorpusRepo["apps"][number];
+    readonly candidates: readonly PlatformCandidate[];
+  }[];
+};
+
+async function detectRepos(
+  repos: readonly CorpusRepo[],
+  frameworks: readonly FrameworkDef[],
+  quiet: boolean,
+): Promise<Map<string, RepoResult>> {
+  const results = await mapBounded(
+    repos,
     async ({ repo, sha, apps }) => {
-      log.info(`Detecting ${repo}`);
-      const detected = await detectPlatforms(gitFileSource(repo, sha), {
+      if (!quiet) {
+        log.info(`Detecting ${repo}`);
+      }
+      const detected = await detectPlatforms(cachedSource(repo, sha), {
+        frameworks,
         model: NEUTRAL_MODEL,
         keepAll: true,
       });
-      return apps.map((app) => ({
-        repo,
-        app,
-        candidates: detected.find((d) => d.path === app.path)?.candidates ?? [],
-      }));
+      const result: RepoResult = {
+        platforms: new Set(
+          detected.flatMap((d) => d.candidates.map((c) => c.platform)),
+        ),
+        apps: apps.map((app) => ({
+          app,
+          candidates:
+            detected.find((d) => d.path === app.path)?.candidates ?? [],
+        })),
+      };
+      return [repo, result] as const;
     },
     FETCH_CONCURRENCY,
   );
+  return new Map(results);
+}
+
+function toSamples(results: ReadonlyMap<string, RepoResult>): Collected {
   const samples: Sample[] = [];
   const missed = new Map<string, number>();
   const missedApps: string[] = [];
-  for (const { repo, app, candidates } of perRepo.flat()) {
-    const found = new Set(candidates.map((c) => c.platform));
-    for (const platform of app.platforms) {
-      if (!found.has(platform)) {
-        missed.set(platform, (missed.get(platform) ?? 0) + 1);
-        missedApps.push(`${repo}/${app.path} (${platform})`);
+  for (const [repo, result] of results) {
+    for (const { app, candidates } of result.apps) {
+      const found = new Set(candidates.map((c) => c.platform));
+      for (const platform of app.platforms) {
+        if (!found.has(platform)) {
+          missed.set(platform, (missed.get(platform) ?? 0) + 1);
+          missedApps.push(`${repo}/${app.path} (${platform})`);
+        }
       }
-    }
-    for (const candidate of candidates) {
-      samples.push({
-        group: repo,
-        app: app.path,
-        platform: candidate.platform,
-        features: candidate.features,
-        label: app.platforms.includes(candidate.platform),
-      });
+      for (const candidate of candidates) {
+        samples.push({
+          group: repo,
+          app: app.path,
+          platform: candidate.platform,
+          features: candidate.features,
+          label: app.platforms.includes(candidate.platform),
+        });
+      }
     }
   }
   return { samples, missed, missedApps };
@@ -214,7 +318,98 @@ function percent(value: number): string {
   return `${Math.round(value * 100)}%`;
 }
 
+/** Cross-validated quality of one sample set, for comparisons. */
+type Evaluation = {
+  predictions: Prediction[];
+  topOne: number;
+  logLoss: number;
+  /** Labeled libraries whose most likely candidate stays below 0.5 */
+  librariesRejected: number;
+};
+
+function evaluate(
+  collected: Collected,
+  families: readonly string[],
+  appCount: number,
+): Evaluation {
+  const predictions = crossValidate(withFamilies(collected.samples, families));
+  const libraries = new Map<string, number>();
+  const libraryKeys = new Set(
+    corpus.flatMap((r) =>
+      r.apps
+        .filter((a) => a.platforms.length === 0)
+        .map((a) => `${r.repo}\u0000${a.path}`),
+    ),
+  );
+  for (const p of predictions) {
+    const key = `${p.group}\u0000${p.app}`;
+    if (libraryKeys.has(key)) {
+      libraries.set(key, Math.max(libraries.get(key) ?? 0, p.probability));
+    }
+  }
+  const rejected =
+    libraryKeys.size -
+    [...libraries.values()].filter((probability) => probability >= 0.5).length;
+  return {
+    predictions,
+    topOne: topOneAccuracy(predictions, appCount),
+    logLoss: logLoss(predictions),
+    librariesRejected: libraryKeys.size === 0 ? 1 : rejected / libraryKeys.size,
+  };
+}
+
+function describe(evaluation: Evaluation): string {
+  return `top-1 ${percent(evaluation.topOne)}, log loss ${evaluation.logLoss.toFixed(3)}, libraries rejected ${percent(evaluation.librariesRejected)}`;
+}
+
+/** Rules with one entry, or the `supersedes` list, taken out, for the audit. */
+function* ablations(
+  frameworks: readonly FrameworkDef[],
+  platforms: ReadonlySet<string>,
+): Generator<{
+  name: string;
+  platform: string;
+  /** Whether the change can add matches, so every repository must rerun */
+  widens: boolean;
+  frameworks: FrameworkDef[];
+}> {
+  for (const [i, def] of frameworks.entries()) {
+    if (!platforms.has(def.platform)) {
+      continue;
+    }
+    const replace = (next: FrameworkDef) =>
+      frameworks.map((d, j) => (j === i ? next : d));
+    for (const list of ["every", "some", "none"] as const) {
+      const rules = def[list] ?? [];
+      for (const [k, rule] of rules.entries()) {
+        const rest = rules.filter((_, m) => m !== k);
+        if (
+          list !== "none" &&
+          (def.every ?? []).length + (def.some ?? []).length <= 1
+        ) {
+          continue;
+        }
+        yield {
+          name: `${def.platform} ${list} ${JSON.stringify(rule)}`,
+          platform: def.platform,
+          widens: list !== "some",
+          frameworks: replace({ ...def, [list]: rest }),
+        };
+      }
+    }
+    if ((def.supersedes ?? []).length > 0) {
+      yield {
+        name: `${def.platform} supersedes ${JSON.stringify(def.supersedes)}`,
+        platform: def.platform,
+        widens: false,
+        frameworks: replace({ ...def, supersedes: [] }),
+      };
+    }
+  }
+}
+
 const dryRun = process.argv.includes("--dry-run");
+const audit = process.argv.includes("--audit");
 const corpus = (
   JSON.parse(await readFile(CORPUS_PATH, "utf-8")) as {
     repos: CorpusRepo[];
@@ -223,7 +418,9 @@ const corpus = (
 validateCorpus(corpus);
 mkdirSync(CACHE_DIR, { recursive: true });
 
-const { samples, missed, missedApps } = await collectSamples(corpus);
+const baseline = await detectRepos(corpus, FRAMEWORKS, false);
+const collected = toSamples(baseline);
+const { missed, missedApps } = collected;
 const totalMissed = [...missed.values()].reduce((a, b) => a + b, 0);
 const appCount = corpus.reduce((n, r) => n + r.apps.length, 0);
 const platformAppCount = corpus.reduce(
@@ -231,7 +428,9 @@ const platformAppCount = corpus.reduce(
   0,
 );
 
-const predictions = crossValidate(samples);
+const samples = withFamilies(collected.samples, MODEL_FAMILIES);
+const evaluation = evaluate(collected, MODEL_FAMILIES, platformAppCount);
+const { predictions } = evaluation;
 const thresholds = chooseThresholds(predictions, totalMissed);
 const model: PlatformModel = {
   version: 1,
@@ -240,12 +439,17 @@ const model: PlatformModel = {
 };
 
 const overall = countAt(predictions, thresholds.medium, totalMissed);
+const curve = precisionRecallCurve(
+  predictions,
+  [0.2, 0.3, 0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7, 0.8, 0.9],
+  totalMissed,
+);
 const lines = [
   `Corpus: ${corpus.length} repositories, ${appCount} labeled directories ` +
     `(${appCount - platformAppCount} of them libraries with no platform), ${samples.length} candidates.`,
-  `Leave-one-repository-out, at the medium threshold (${thresholds.medium}):`,
-  `precision ${percent(precision(overall))}, recall ${percent(recall(overall))}, ` +
-    `top candidate correct in ${percent(topOneAccuracy(predictions, platformAppCount))} of apps.`,
+  `Leave-one-repository-out: the top candidate is right in ${percent(evaluation.topOne)} of apps; ` +
+    `${percent(evaluation.librariesRejected)} of libraries score below 0.5 on every platform.`,
+  `At the medium threshold (${thresholds.medium}): precision ${percent(precision(overall))}, recall ${percent(recall(overall))}.`,
   "",
   "| Platform | Labeled | Precision | Recall |",
   "| --- | ---: | ---: | ---: |",
@@ -259,15 +463,74 @@ const lines = [
     },
   ),
   "",
+  "| Threshold | Precision | Recall |",
+  "| ---: | ---: | ---: |",
+  ...curve.map(
+    (point) =>
+      `| ${point.threshold} | ${percent(point.precision)} | ${percent(point.recall)} |`,
+  ),
+  "",
   `Thresholds: high ${thresholds.high}, medium ${thresholds.medium}, low ${thresholds.low}.`,
 ];
 if (missedApps.length > 0) {
   lines.push("", `No rule matched: ${missedApps.join(", ")}.`);
 }
+
+if (audit) {
+  lines.push("", "Feature families (leave-one-repository-out):");
+  for (const families of [
+    ["evidence"],
+    ["evidence", "app"],
+    ["evidence", "app", "kindByPlatform"],
+    ["evidence", "app", "rules"],
+    ["evidence", "app", "kindByPlatform", "rules"],
+  ]) {
+    lines.push(
+      `- ${families.join(" + ")}: ${describe(evaluate(collected, families, platformAppCount))}`,
+    );
+  }
+  lines.push("", "Weights with 90% bootstrap intervals (200 rounds):");
+  const intervals = bootstrapWeights(samples, 200);
+  for (const [name, weight] of Object.entries(model.weights).sort(
+    (a, b) => Math.abs(b[1]) - Math.abs(a[1]),
+  )) {
+    const ci = intervals.get(name);
+    const spans = ci && ci.low < 0 && ci.high > 0 ? " (spans 0)" : "";
+    lines.push(
+      `- ${name}: ${weight} [${ci?.low.toFixed(2)}, ${ci?.high.toFixed(2)}]${spans}`,
+    );
+  }
+  lines.push(
+    "",
+    `Rule ablations against the baseline (${describe(evaluation)}):`,
+  );
+  const seen = new Set(collected.samples.map((s) => s.platform));
+  for (const ablation of ablations(FRAMEWORKS, seen)) {
+    log.info(`Ablating ${ablation.name}`);
+    const affected = corpus.filter(
+      (r) =>
+        ablation.widens ||
+        baseline.get(r.repo)?.platforms.has(ablation.platform),
+    );
+    // oxlint-disable-next-line no-await-in-loop -- one ablation at a time keeps the corpus clones' memory bounded and the log in order
+    const rerun = await detectRepos(affected, ablation.frameworks, true);
+    const result = evaluate(
+      toSamples(new Map([...baseline, ...rerun])),
+      MODEL_FAMILIES,
+      platformAppCount,
+    );
+    const dTop = result.topOne - evaluation.topOne;
+    const dLoss = result.logLoss - evaluation.logLoss;
+    lines.push(
+      `- ${ablation.name}: top-1 ${dTop >= 0 ? "+" : ""}${(dTop * 100).toFixed(1)} pts, log loss ${dLoss >= 0 ? "+" : ""}${dLoss.toFixed(4)}`,
+    );
+  }
+}
+
 // oxlint-disable-next-line no-console -- the report is the script's output
 console.log(lines.join("\n"));
 
-if (!dryRun) {
+if (!(dryRun || audit)) {
   await writeFile(MODEL_PATH, `${JSON.stringify(model, null, 2)}\n`);
   log.info(`Wrote ${MODEL_PATH}`);
 }
