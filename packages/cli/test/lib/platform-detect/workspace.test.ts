@@ -36,6 +36,23 @@ function graph(files: Record<string, string>) {
   };
 }
 
+describe("Nx", () => {
+  test("projects with a project.json are members without package-manager workspaces", () => {
+    expect(
+      graph({
+        "nx.json": "{}",
+        "apps/web/project.json": "{}",
+        "libs/ui/project.json": "{}",
+        "tools/readme.md": "",
+      }),
+    ).toEqual({
+      roots: [""],
+      members: ["apps/web", "libs/ui"],
+      dependedOn: [],
+    });
+  });
+});
+
 describe("globToRegExp", () => {
   test("`*` stays in one segment, `**` spans any", () => {
     expect(globToRegExp("packages/*").test("packages/ui")).toBe(true);
