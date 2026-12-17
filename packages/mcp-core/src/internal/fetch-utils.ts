@@ -12,6 +12,8 @@ export async function fetchWithTimeout(
   options: RequestInit = {},
   timeoutMs = 30000,
 ): Promise<Response> {
+  options.signal?.throwIfAborted();
+
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -86,6 +88,8 @@ export async function retryWithBackoff<T>(
     signal?: AbortSignal | undefined;
   } = {},
 ): Promise<T> {
+  signal?.throwIfAborted();
+
   let lastError: unknown;
   let delay = initialDelay;
 
