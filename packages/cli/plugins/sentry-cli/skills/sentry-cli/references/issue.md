@@ -286,6 +286,15 @@ Analyze one or more issues using Seer AI
 - `-f, --force - Force new analysis even if one exists`
 - `--instruction <value> - Extra guidance for Seer, sent with the step this command starts`
 
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `issue` | string | The issue as given on the command line |
+| `org` | string | Organization slug |
+| `issueId` | string | Numeric issue ID |
+| `rootCauses` | array | Root causes Seer found |
+
 **Examples:**
 
 ```bash

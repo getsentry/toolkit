@@ -26,11 +26,12 @@ import {
 } from "valibot";
 import type { ResolveStatusDetails } from "../lib/api/issues.js";
 import type { SentryEvent } from "../types/index.js";
-import type {
-  CodeChange,
-  PullRequestLink,
-  SingleRunStop,
-  SolutionArtifact,
+import {
+  type CodeChange,
+  type PullRequestLink,
+  RootCauseSchema,
+  type SingleRunStop,
+  type SolutionArtifact,
 } from "../types/seer.js";
 import { opaque } from "./output.js";
 
@@ -534,3 +535,14 @@ export const IssuePlanOutputSchema = object({
 
 /** Data `issue plan` emits. */
 export type IssuePlanOutput = InferOutput<typeof IssuePlanOutputSchema>;
+
+/** One entry of `issue explain`: an issue and the root causes Seer found. */
+export const IssueExplainOutputSchema = object({
+  issue: pipe(string(), description("The issue as given on the command line")),
+  org: pipe(string(), description("Organization slug")),
+  issueId: pipe(string(), description("Numeric issue ID")),
+  rootCauses: pipe(
+    array(RootCauseSchema),
+    description("Root causes Seer found"),
+  ),
+});

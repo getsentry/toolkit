@@ -60,7 +60,6 @@ const FROZEN: readonly string[] = [
   "sentry help",
   "sentry info",
   "sentry integration delete",
-  "sentry issue explain",
   "sentry local daemon restart",
   "sentry local daemon start",
   "sentry local daemon status",
