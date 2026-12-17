@@ -108,6 +108,21 @@ describe("parseManifest", () => {
     ).toEqual([]);
   });
 
+  test("Gradle: Groovy catalog aliases, not commented-out plugins", () => {
+    const content = [
+      "plugins {",
+      "  alias libs.plugins.android.application",
+      "  // id 'org.springframework.boot'",
+      "  /* alias(libs.plugins.kotlin.android) */",
+      "}",
+      "// implementation 'io.sentry:sentry-android:8.0.0'",
+      "repositories { maven { url 'https://maven.example.com' } }",
+    ].join("\n");
+    expect(deps("app/build.gradle", content).dependencies).toEqual([
+      "plugin:com.android.application",
+    ]);
+  });
+
   test("project.pbxproj: target SDKs, without simulators", () => {
     const content = [
       "SDKROOT = iphoneos;",
