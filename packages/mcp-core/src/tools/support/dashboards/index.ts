@@ -1,5 +1,9 @@
 import { API_MAX_PER_PAGE } from "@sentry/api/client";
 import { listSavedAggregateTransformations } from "@sentry/toolkit-core/dashboard-transformations";
+import {
+  dashboardDroppedEventsDatasets,
+  summarizeDroppedEvents,
+} from "@sentry/toolkit-core/dropped-events";
 import { z } from "zod";
 import type {
   Dashboard,
@@ -10,6 +14,8 @@ import type {
 } from "../../../api-client";
 import { fetchEveryPage } from "../../../api-client/pagination";
 import { UserInputError } from "../../../errors";
+import { logWarn } from "../../../telem/logging";
+import { DROPPED_EVENTS_DATASETS } from "../../../utils/events-datasets";
 import { isNumericId } from "../../../utils/slug-validation";
 import { isPlainObject } from "../../../internal/type-guards";
 import {
@@ -383,4 +389,70 @@ export async function resolveDashboardId({
   throw new UserInputError(
     `No dashboard with title "${ref}" found in "${organizationSlug}".${candidateText}`,
   );
+}
+
+export const dashboardDroppedDataSchema = z.object({
+  dataset: z.enum(DROPPED_EVENTS_DATASETS),
+  totalDropped: z
+    .number()
+    .describe("Events Sentry dropped unintentionally over the period."),
+  share: z
+    .number()
+    .describe("Dropped share of accepted plus dropped events, from 0 to 1."),
+  dominantReasons: z
+    .array(z.string())
+    .describe("Up to three drop reasons, highest volume first."),
+});
+
+export type DashboardDroppedData = z.infer<typeof dashboardDroppedDataSchema>;
+
+/**
+ * Material unintentional drops behind a dashboard's time-series widgets, one
+ * entry per dataset over the dashboard's projects, environments, and period.
+ * Datasets whose request fails are left out.
+ */
+export async function fetchDashboardDroppedData({
+  apiService,
+  organizationSlug,
+  dashboard,
+  projectIds,
+}: {
+  apiService: SentryApiService;
+  organizationSlug: string;
+  dashboard: Dashboard;
+  projectIds: string[];
+}): Promise<DashboardDroppedData[]> {
+  const timeParams =
+    dashboard.start && dashboard.end
+      ? { start: dashboard.start, end: dashboard.end }
+      : { statsPeriod: dashboard.period || "24h" };
+  const results = await Promise.all(
+    dashboardDroppedEventsDatasets(dashboard.widgets).map(
+      async (dataset): Promise<DashboardDroppedData | null> => {
+        try {
+          const response = await apiService.getDroppedEvents({
+            organizationSlug,
+            dataset,
+            projectId: projectIds,
+            environment: dashboard.environment,
+            ...timeParams,
+          });
+          const summary = summarizeDroppedEvents(response);
+          return summary
+            ? {
+                dataset: dataset === "tracemetrics" ? "metrics" : dataset,
+                ...summary,
+              }
+            : null;
+        } catch (error) {
+          logWarn(error, {
+            loggerScope: ["tools", "get-dashboard-details", "dropped-data"],
+            extra: { dataset },
+          });
+          return null;
+        }
+      },
+    ),
+  );
+  return results.filter((result) => result !== null);
 }

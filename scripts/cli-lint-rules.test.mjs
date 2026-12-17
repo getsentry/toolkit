@@ -123,6 +123,40 @@ for (const [name, filename, valid, invalid] of [
   });
 }
 
+tester.run("no-dependent-flags", plugin.rules["no-dependent-flags"], {
+  valid: [
+    {
+      filename: commands,
+      code: 'const flags = { strip: { kind: "boolean", brief: "Strip names too (implies --strip)" } };',
+    },
+    {
+      filename: commands,
+      code: 'throw new ValidationError("--branch cannot be used with --snapshot-id", "branch");',
+    },
+    {
+      filename: commands,
+      code: 'throw new ValidationError("Specify --integration <id>.", "integration");',
+    },
+  ],
+  invalid: [
+    {
+      filename: commands,
+      code: 'const flags = { dist: { kind: "parsed", brief: "Distribution (requires --release)" } };',
+      errors: 1,
+    },
+    {
+      filename: commands,
+      code: 'throw new ValidationError("--title is required", "title");',
+      errors: 1,
+    },
+    {
+      filename: commands,
+      code: 'throw new ValidationError("Specify --index or --title to pick a widget.", "index");',
+      errors: 1,
+    },
+  ],
+});
+
 tester.run("use-shared-upload-flags", plugin.rules["use-shared-upload-flags"], {
   valid: [
     { filename: commands, code: "const flags = { wait: WAIT_FLAG };" },

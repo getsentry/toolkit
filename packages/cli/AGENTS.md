@@ -368,6 +368,23 @@ its exception lists hold commands that predate them and only shrink.
   <issue>... <priority>`. Flags are optional add-ons (`--reason`, `--json`).
   For issues followed by one value, use `issuesWithValuePositional` from
   `src/commands/issue/positional.ts`.
+- **No flag makes another flag required.** Infer the missing value
+  (`--dist` without `--release` uploads under the release
+  `release propose-version` detects), let the flag imply the other one, or
+  fold it into the other flag's value (`--strip=names`, not
+  `--strip --strip-names`). Two flags
+  that cannot be combined are a conflict ("cannot be used with"), not a
+  dependency. A value needed when no other flag gives it is a positional
+  too (`snapshots download <snapshot-id|app-id>`). The
+  `sentry-cli/no-dependent-flags` lint rule rejects a flag `brief` or a
+  `ValidationError` that says a flag requires, or only works with, another
+  flag, or that a flag is required ("--x is required", "specify --x or
+  --y"). Its `DEPENDENT_FLAG_EXCEPTIONS` list is frozen and only shrinks.
+- **A switch that can take a value is `inlineOnly`, with a `--no-` flag.**
+  `--wait`/`--wait=600`/`--no-wait` and `--strip`/`--strip=all`/`--no-strip`:
+  the value attaches with `=`, so a bare flag never swallows the next
+  argument. Use `WAIT_FLAG` and `NO_WAIT_FLAG` in `src/lib/upload-flags.ts` as
+  the model, and reject the pair together.
 - **Magic identifiers start with `@`**: `@latest`, `@most_frequent`,
   `@me`. The prefix keeps them apart from IDs and names, so `me` is still a
   username. Reject an unknown `@` form instead of sending it on.

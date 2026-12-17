@@ -23,8 +23,7 @@ Query aggregate event data (Explore)
 
 **Flags:**
 - `-F, --field <value>... - API field or aggregate (repeatable). E.g., title, "count()", "p50(span.duration)"`
-- `-m, --metric <value> - Metric name for --dataset metrics. Auto-resolves type/unit via API.`
-- `--agg <value> - Aggregation for --metric (sum, avg, count, p50, p95, etc.) - (default: "sum")`
+- `-m, --metric <value> - Metric to query: name or agg(name), e.g. p95(llm.token_usage); sums by default`
 - `-d, --dataset <value> - Dataset to query (errors, spans, metrics, logs, replays; transaction(s) routes to spans) - (default: "errors")`
 - `-q, --query <value> - Search query (Sentry search syntax)`
 - `-s, --sort <value> - Sort field (prefix with - for desc, e.g., "-count()")`
@@ -89,8 +88,11 @@ sentry explore my-org/cli --time-series 15m --period 1h
 # Latency over time with automatic bucket duration, as JSON
 sentry explore my-org/cli --dataset spans -F "p95(span.duration)" --time-series --period 24h --json
 
+# List the metrics to pick from
+sentry explore my-org/ --dataset metrics --period 7d
+
 # A metric over time using its discovered type and unit
-sentry explore my-org/cli --dataset metrics -m cache.hit_rate --agg avg -b -t 1h
+sentry explore my-org/cli --dataset metrics -m 'avg(cache.hit_rate)' -b -t 1h
 
 # Sum a custom metric (e.g., LLM token usage) across an organization
 sentry explore my-org/ -m llm.token_usage --dataset metrics --period 7d
@@ -99,7 +101,7 @@ sentry explore my-org/ -m llm.token_usage --dataset metrics --period 7d
 sentry explore my-org/seer -F gen_ai.request.model -m llm.token_usage --dataset metrics --period 7d
 
 # Use a different metric aggregation (default is sum)
-sentry explore my-org/ -m cache.hit_rate --agg avg --dataset metrics
+sentry explore my-org/ -m 'avg(cache.hit_rate)' --dataset metrics
 
 # Use the raw tracemetrics format
 sentry explore my-org/ -F "sum(value,llm.token_usage,distribution,none)" --dataset metrics --period 7d

@@ -23,8 +23,22 @@ Create one or more projects
 
 **Flags:**
 - `-t, --team <value> - Team to create the project under`
+- `--repo <value> - Repository to link, as owner/repo (default: the local git remote); must already be connected to the org`
 - `--default-rules - Create the default alert rule for the project (on by default)`
 - `-n, --dry-run - Show what would happen without making changes`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `project` | object | The created project |
+| `orgSlug` | string | Organization slug |
+| `teamSlug` | string | Team that owns the project |
+| `dsn` | string \| null | Primary DSN |
+| `url` | string | Project settings URL |
+| `dryRun` | boolean | True when --dry-run made no change |
+| `repository` | object \| null | Repository linked to the project |
+| `setup` | object \| null | Setup guide and signals of the project's platform |
 
 **Examples:**
 
@@ -37,6 +51,9 @@ sentry project create web:javascript api:python-django worker:node
 
 # Create under a specific organization and team
 sentry project create my-org/my-new-app:python --team backend-team
+
+# Link a repository other than the local git remote
+sentry project create my-org/api:python-django --repo my-org/api
 
 # Create a project without the default alert rule
 sentry project create my-app:node --no-default-rules
