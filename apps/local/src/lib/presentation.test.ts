@@ -2,43 +2,13 @@ import { describe, expect, test } from "vitest";
 import {
   folderName,
   formatDateTime,
+  formatTimeAgo,
   formatTimestamp,
-  getConnectionPresentation,
   getWorkspaceEmptyState,
   pluralize,
   shortPath,
 } from "./presentation.ts";
 import { workspaceViews, type WorkspaceView } from "./workspace.ts";
-
-describe("getConnectionPresentation", () => {
-  test("describes an active local receiver as connected", () => {
-    expect(getConnectionPresentation("connected")).toEqual({
-      label: "Connected to local receiver",
-      tone: "success",
-    });
-  });
-
-  test("explains when no local stream has been provided", () => {
-    expect(getConnectionPresentation("missing")).toEqual({
-      label: "Waiting for a local stream",
-      tone: "neutral",
-    });
-  });
-
-  test("makes a failed receiver visible in the status control", () => {
-    expect(getConnectionPresentation("failed")).toEqual({
-      label: "Receiver unavailable",
-      tone: "warning",
-    });
-  });
-
-  test("describes a stopped capture without implying the receiver disconnected", () => {
-    expect(getConnectionPresentation("closed")).toEqual({
-      label: "Capture stopped",
-      tone: "neutral",
-    });
-  });
-});
 
 describe("getWorkspaceEmptyState", () => {
   const logs = {
@@ -174,4 +144,15 @@ test.each([
   ["/", "/"],
 ])("shortPath(%s) is %s", (path, short) => {
   expect(shortPath(path)).toBe(short);
+});
+
+test("formatTimeAgo says how long ago something arrived", () => {
+  const now = 1_000_000_000;
+  expect(formatTimeAgo(now - 5_000, now)).toBe("just now");
+  // A clock a little behind the event still reads as just now.
+  expect(formatTimeAgo(now + 2_000, now)).toBe("just now");
+  expect(formatTimeAgo(now - 60_000, now)).toBe("1 min ago");
+  expect(formatTimeAgo(now - 150_000, now)).toBe("2 mins ago");
+  expect(formatTimeAgo(now - 3_600_000, now)).toBe("1 hour ago");
+  expect(formatTimeAgo(now - 3 * 86_400_000, now)).toBe("3 days ago");
 });

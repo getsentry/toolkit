@@ -39,6 +39,7 @@ import eventsTraceMetricsFixture from "./fixtures/events-tracemetrics.json" with
 import eventsTraceMetricsAggregateFixture from "./fixtures/events-tracemetrics-aggregate.json" with { type: "json" };
 import eventsTraceMetricsEmptyFixture from "./fixtures/events-tracemetrics-empty.json" with { type: "json" };
 import flamegraphFixture from "./fixtures/flamegraph.json" with { type: "json" };
+import inboxItemsFixture from "./fixtures/inbox-items.json" with { type: "json" };
 import issueFixture from "./fixtures/issue.json" with { type: "json" };
 import issueActivityFixture from "./fixtures/issue-activity.json" with { type: "json" };
 import issueCommentsFixture from "./fixtures/issue-comments.json" with { type: "json" };
@@ -86,7 +87,68 @@ import uptimeChecksFixture from "./fixtures/uptime-checks.json" with { type: "js
 import uptimeMonitorFixture from "./fixtures/uptime-monitor.json" with { type: "json" };
 import userFixture from "./fixtures/user.json" with { type: "json" };
 import { issueFixture2 } from "./payloads";
-import { eventsTimeSeriesResponse } from "./events-timeseries";
+import {
+  confidenceEventsResponse,
+  eventsTimeSeriesResponse,
+} from "./events-timeseries";
+import { timeseriesAnnotationsResponse } from "./timeseries-annotations";
+
+/** The `events` response for the spans dataset. */
+function eventsSpansResponse(url: URL): Response {
+  const confidenceResponse = confidenceEventsResponse(url);
+  if (confidenceResponse) return confidenceResponse;
+
+  const query = url.searchParams.get("query");
+  const fields = url.searchParams.getAll("field");
+  //[sentryApi] GET https://sentry.io/api/0/organizations/sentry-mcp-evals/events/?dataset=spans&per_page=10&referrer=sentry-mcp&sort=-span.duration&allowAggregateConditions=0&useRpc=1&field=id&field=trace&field=span.op&field=span.description&field=span.duration&field=transaction&field=project&field=timestamp&query=is_transaction%3Atrue
+  if (query !== "is_transaction:true") {
+    return HttpResponse.json(eventsSpansEmptyFixture);
+  }
+
+  if (url.searchParams.get("useRpc") !== "1") {
+    return HttpResponse.json("Invalid useRpc", { status: 400 });
+  }
+
+  if (
+    !fields.includes("id") ||
+    !fields.includes("trace") ||
+    !fields.includes("span.op") ||
+    !fields.includes("span.description") ||
+    !fields.includes("span.duration")
+  ) {
+    return HttpResponse.json("Invalid fields", { status: 400 });
+  }
+  return HttpResponse.json(eventsSpansFixture);
+}
+
+/**
+ * Applies the inbox filters (`src/sentry/inbox/filters.py`) to the fixture.
+ * With both `event_type` and `recipient`, one event must match both, as in
+ * Sentry. Team event types are the `*.team_*` ones.
+ */
+function filterInboxItems(url: URL): typeof inboxItemsFixture {
+  const subjectTypes = url.searchParams.getAll("subject_type");
+  const eventTypes = url.searchParams.getAll("event_type");
+  const recipients = url.searchParams.getAll("recipient");
+  const isRead = url.searchParams.get("is_read");
+  // Sentry leaves archived items out unless asked for them.
+  const isArchived = url.searchParams.get("is_archived") === "true";
+  return inboxItemsFixture.filter(
+    (item) =>
+      (subjectTypes.length === 0 || subjectTypes.includes(item.subject.type)) &&
+      ((eventTypes.length === 0 && recipients.length === 0) ||
+        item.eventTypes.some(
+          (eventType) =>
+            (eventTypes.length === 0 || eventTypes.includes(eventType)) &&
+            (recipients.length === 0 ||
+              recipients.includes(
+                eventType.includes(".team_") ? "team" : "user",
+              )),
+        )) &&
+      item.isArchived === isArchived &&
+      (isRead === null || item.isUnread === (isRead === "false")),
+  );
+}
 
 /**
  * Builds MSW handlers for both SaaS and self-hosted Sentry instances.
@@ -146,20 +208,75 @@ function buildHandlers(
   return result;
 }
 
-function withTraceItemAttributeMetadata(
-  attributes: readonly {
+function withTraceItemAttributeMetadata<
+  T extends {
     key: string;
     name: string;
     attributeSource?: { source_type: string };
-  }[],
-  attributeType: "string" | "number" | "boolean",
-) {
+  },
+>(attributes: readonly T[], attributeType: "string" | "number" | "boolean") {
   return attributes.map((attribute) => ({
     attributeSource: { source_type: "sentry" as const },
     ...attribute,
     attributeType,
   }));
 }
+
+/**
+ * Each dataset's attributes with context, as the attributes endpoint lists
+ * them with `expand=context` and the details endpoint finds them.
+ */
+const TRACE_ITEM_ATTRIBUTES_WITH_CONTEXT_BY_DATASET: Record<
+  "spans" | "logs" | "tracemetrics",
+  {
+    key: string;
+    name: string;
+    attributeType: string;
+    attributeSource: { source_type: string };
+    context?: {
+      brief?: string;
+      examples?: string[];
+      isDeprecated?: boolean;
+      replacementAttribute?: string;
+    };
+  }[]
+> = {
+  spans: [
+    ...withTraceItemAttributeMetadata(
+      traceItemsAttributesSpansStringWithContextFixture,
+      "string",
+    ),
+    ...withTraceItemAttributeMetadata(
+      traceItemsAttributesSpansNumberWithContextFixture,
+      "number",
+    ),
+  ],
+  logs: [
+    ...withTraceItemAttributeMetadata(
+      traceItemsAttributesLogsStringWithContextFixture,
+      "string",
+    ),
+    ...withTraceItemAttributeMetadata(
+      traceItemsAttributesLogsNumberWithContextFixture,
+      "number",
+    ),
+  ],
+  tracemetrics: [
+    ...withTraceItemAttributeMetadata(
+      traceItemsAttributesTraceMetricsStringWithContextFixture,
+      "string",
+    ),
+    ...withTraceItemAttributeMetadata(
+      traceItemsAttributesTraceMetricsNumberWithContextFixture,
+      "number",
+    ),
+  ],
+};
+
+const MOCK_ATTRIBUTE_LAST_SEEN = "2025-07-15T09:30:00+00:00";
+
+const savedExploreQueries = new Map<string, Record<string, unknown>>();
+const savedExplorePath = "/api/0/organizations/sentry-mcp-evals/explore/saved/";
 
 type IssueUpdateBody = {
   assignedTo?: unknown;
@@ -189,6 +306,14 @@ type ClientKeyUpdateBody = {
     hasFeedback?: boolean;
     hasLogsAndMetrics?: boolean;
   };
+};
+
+type AttributeContextUpdateBody = {
+  datasets: (keyof typeof TRACE_ITEM_ATTRIBUTES_WITH_CONTEXT_BY_DATASET)[];
+  attributeType: string;
+  brief?: string;
+  additionalContext?: string | null;
+  examples?: string[];
 };
 
 function buildMockIgnoredStatusDetails(
@@ -423,6 +548,37 @@ export const restHandlers: HttpHandler[] = buildHandlers([
   },
   {
     method: "post",
+    path: savedExplorePath,
+    fetch: async ({ request }) => {
+      const definition = await readJsonBody(request);
+      const id = String(42 + savedExploreQueries.size);
+      savedExploreQueries.set(id, definition);
+      return savedExploreQueryResponse(id, 201);
+    },
+  },
+  {
+    method: "get",
+    path: `${savedExplorePath}:id/`,
+    fetch: ({ params }) => savedExploreQueryResponse(String(params["id"])),
+  },
+  {
+    method: "put",
+    path: `${savedExplorePath}:id/`,
+    fetch: async ({ request, params }) => {
+      const id = String(params["id"]);
+      const definition = await readJsonBody(request);
+      const previous = savedExploreQueries.get(id);
+      if (previous) {
+        savedExploreQueries.set(id, {
+          queryPriority: previous["queryPriority"],
+          ...definition,
+        });
+      }
+      return savedExploreQueryResponse(id);
+    },
+  },
+  {
+    method: "post",
     path: "/api/0/organizations/sentry-mcp-evals/teams/",
     fetch: () => {
       // TODO: validate payload (only accept 'the-goats' for team name)
@@ -590,6 +746,26 @@ export const restHandlers: HttpHandler[] = buildHandlers([
   },
   {
     method: "get",
+    path: "/api/0/organizations/sentry-mcp-evals/events-dropped/",
+    fetch: ({ request }) =>
+      HttpResponse.json({
+        meta: {
+          dataset: new URL(request.url).searchParams.get("dataset") ?? "logs",
+          start: 0,
+          end: 0,
+          interval: 0,
+        },
+        droppedEvents: [],
+        acceptedEvents: [],
+      }),
+  },
+  {
+    method: "get",
+    path: "/api/0/organizations/sentry-mcp-evals/timeseries-annotations/",
+    fetch: ({ request }) => timeseriesAnnotationsResponse(request),
+  },
+  {
+    method: "get",
     path: "/api/0/organizations/sentry-mcp-evals/events/",
     fetch: async ({ request }) => {
       const url = new URL(request.url);
@@ -598,25 +774,7 @@ export const restHandlers: HttpHandler[] = buildHandlers([
       const fields = url.searchParams.getAll("field");
 
       if (dataset === "spans") {
-        //[sentryApi] GET https://sentry.io/api/0/organizations/sentry-mcp-evals/events/?dataset=spans&per_page=10&referrer=sentry-mcp&sort=-span.duration&allowAggregateConditions=0&useRpc=1&field=id&field=trace&field=span.op&field=span.description&field=span.duration&field=transaction&field=project&field=timestamp&query=is_transaction%3Atrue
-        if (query !== "is_transaction:true") {
-          return HttpResponse.json(eventsSpansEmptyFixture);
-        }
-
-        if (url.searchParams.get("useRpc") !== "1") {
-          return HttpResponse.json("Invalid useRpc", { status: 400 });
-        }
-
-        if (
-          !fields.includes("id") ||
-          !fields.includes("trace") ||
-          !fields.includes("span.op") ||
-          !fields.includes("span.description") ||
-          !fields.includes("span.duration")
-        ) {
-          return HttpResponse.json("Invalid fields", { status: 400 });
-        }
-        return HttpResponse.json(eventsSpansFixture);
+        return eventsSpansResponse(url);
       }
       if (dataset === "errors") {
         //https://sentry.io/api/0/organizations/sentry-mcp-evals/events/?dataset=errors&per_page=10&referrer=sentry-mcp&sort=-count&statsPeriod=1w&field=issue&field=title&field=project&field=last_seen%28%29&field=count%28%29&query=
@@ -1220,16 +1378,9 @@ export const restHandlers: HttpHandler[] = buildHandlers([
       if (!attributeType) {
         if (normalizedItemType === "span") {
           if (useContext) {
-            return HttpResponse.json([
-              ...withTraceItemAttributeMetadata(
-                traceItemsAttributesSpansStringWithContextFixture,
-                "string",
-              ),
-              ...withTraceItemAttributeMetadata(
-                traceItemsAttributesSpansNumberWithContextFixture,
-                "number",
-              ),
-            ]);
+            return HttpResponse.json(
+              TRACE_ITEM_ATTRIBUTES_WITH_CONTEXT_BY_DATASET.spans,
+            );
           }
           return HttpResponse.json([
             ...withTraceItemAttributeMetadata(
@@ -1244,16 +1395,9 @@ export const restHandlers: HttpHandler[] = buildHandlers([
         }
         if (normalizedItemType === "logs") {
           if (useContext) {
-            return HttpResponse.json([
-              ...withTraceItemAttributeMetadata(
-                traceItemsAttributesLogsStringWithContextFixture,
-                "string",
-              ),
-              ...withTraceItemAttributeMetadata(
-                traceItemsAttributesLogsNumberWithContextFixture,
-                "number",
-              ),
-            ]);
+            return HttpResponse.json(
+              TRACE_ITEM_ATTRIBUTES_WITH_CONTEXT_BY_DATASET.logs,
+            );
           }
           return HttpResponse.json([
             ...withTraceItemAttributeMetadata(
@@ -1267,16 +1411,9 @@ export const restHandlers: HttpHandler[] = buildHandlers([
           ]);
         }
         if (useContext) {
-          return HttpResponse.json([
-            ...withTraceItemAttributeMetadata(
-              traceItemsAttributesTraceMetricsStringWithContextFixture,
-              "string",
-            ),
-            ...withTraceItemAttributeMetadata(
-              traceItemsAttributesTraceMetricsNumberWithContextFixture,
-              "number",
-            ),
-          ]);
+          return HttpResponse.json(
+            TRACE_ITEM_ATTRIBUTES_WITH_CONTEXT_BY_DATASET.tracemetrics,
+          );
         }
         return HttpResponse.json([
           ...withTraceItemAttributeMetadata(
@@ -1353,6 +1490,138 @@ export const restHandlers: HttpHandler[] = buildHandlers([
       return HttpResponse.json(
         { detail: "Unsupported trace item attribute request" },
         { status: 400 },
+      );
+    },
+  },
+  {
+    // Finds the attribute by name and type in each dataset. Deprecated
+    // attributes get a changelog entry naming their replacement.
+    method: "get",
+    path: "/api/0/organizations/sentry-mcp-evals/trace-items/attributes/details/",
+    fetch: ({ request }) => {
+      const params = new URL(request.url).searchParams;
+      const found = Object.entries(
+        TRACE_ITEM_ATTRIBUTES_WITH_CONTEXT_BY_DATASET,
+      ).flatMap(([dataset, attributes]) =>
+        attributes
+          .filter(
+            ({ name, attributeType }) =>
+              name === params.get("attributeName") &&
+              attributeType === params.get("attributeType"),
+          )
+          .map((attribute) => ({ dataset, attribute })),
+      );
+      const [first] = found;
+      if (!first) {
+        return HttpResponse.json(
+          { detail: "Attribute not found." },
+          { status: 404 },
+        );
+      }
+
+      const { name, attributeType, attributeSource, context } = first.attribute;
+      const datasets = found.map(({ dataset }) => dataset);
+      const stats = { lastSeen: MOCK_ATTRIBUTE_LAST_SEEN, cardinality: null };
+      return HttpResponse.json({
+        name,
+        attributeType,
+        attributeSource,
+        datasets,
+        context,
+        stats: Object.fromEntries(datasets.map((dataset) => [dataset, stats])),
+        lastSeen: MOCK_ATTRIBUTE_LAST_SEEN,
+        ...(context?.replacementAttribute && {
+          changelog: [
+            {
+              version: "0.1.0",
+              prs: [101],
+              description: `Deprecated in favor of ${context.replacementAttribute}.`,
+            },
+          ],
+        }),
+      });
+    },
+  },
+  {
+    // Saves context only for user-defined attributes the dataset has seen,
+    // and saves none if any dataset is rejected. A user-defined attribute's
+    // fixture context stands in for its stored context.
+    method: "put",
+    path: "/api/0/organizations/sentry-mcp-evals/trace-items/attributes/:key/context/",
+    fetch: async ({ request, params }) => {
+      const key = String(params["key"]);
+      const project = new URL(request.url).searchParams.get("project");
+      const body = (await request.json()) as AttributeContextUpdateBody;
+      const datasets = [...new Set(body.datasets)];
+
+      const attributes = [];
+      for (const dataset of datasets) {
+        const named = TRACE_ITEM_ATTRIBUTES_WITH_CONTEXT_BY_DATASET[
+          dataset
+        ].filter(
+          (attribute) => attribute.key === key || attribute.name === key,
+        );
+        if (
+          named.some(
+            ({ attributeSource }) => attributeSource.source_type !== "user",
+          )
+        ) {
+          return HttpResponse.json(
+            {
+              detail: `\`${key}\` is a reserved sentry attribute in ${dataset}, therefore its context cannot be changed.`,
+            },
+            { status: 400 },
+          );
+        }
+        const attribute = named.find(
+          ({ attributeType }) => attributeType === body.attributeType,
+        );
+        if (!attribute) {
+          return HttpResponse.json(
+            { detail: `Attribute \`${key}\` was not found in ${dataset}.` },
+            { status: 400 },
+          );
+        }
+        attributes.push({
+          dataset,
+          stored: attribute.context?.brief ? attribute.context : null,
+        });
+      }
+
+      const created = attributes.filter(({ stored }) => !stored);
+      const [firstCreated] = created.map(({ dataset }) => dataset).sort();
+      if (firstCreated && body.brief === undefined) {
+        return HttpResponse.json(
+          {
+            brief: [
+              `A brief is required to create context for ${firstCreated}.`,
+            ],
+          },
+          { status: 400 },
+        );
+      }
+
+      return HttpResponse.json(
+        {
+          contexts: attributes.map(({ dataset, stored }, index) => ({
+            id: String(index + 1),
+            attributeKey: key,
+            dataset,
+            attributeType: body.attributeType,
+            project: project === "-1" ? null : "4509109104082945",
+            brief: body.brief ?? stored?.brief ?? null,
+            additionalContext:
+              body.additionalContext === undefined
+                ? null
+                : body.additionalContext || null,
+            examples: body.examples ?? stored?.examples ?? [],
+            dateCreated: stored
+              ? "2025-07-01T12:00:00+00:00"
+              : "2025-07-15T09:30:00.000001+00:00",
+            dateUpdated: "2025-07-15T09:30:00.000004+00:00",
+          })),
+        },
+        { status: created.length > 0 ? 201 : 200 },
       );
     },
   },
@@ -1520,6 +1789,20 @@ export const restHandlers: HttpHandler[] = buildHandlers([
     method: "get",
     path: "/api/0/organizations/:org/issues/:issueId/notes/",
     fetch: () => HttpResponse.json(issueCommentsFixture),
+  },
+  {
+    method: "get",
+    path: "/api/0/organizations/:org/inbox/",
+    fetch: ({ request }) =>
+      HttpResponse.json(filterInboxItems(new URL(request.url))),
+  },
+  {
+    method: "get",
+    path: "/api/0/organizations/:org/inbox/count/",
+    fetch: ({ request }) =>
+      HttpResponse.json({
+        count: filterInboxItems(new URL(request.url)).length,
+      }),
   },
   {
     method: "post",
@@ -2208,6 +2491,26 @@ function stringField(
 ): string | undefined {
   const value = body[key];
   return typeof value === "string" ? value : undefined;
+}
+
+function savedExploreQueryResponse(id: string, status = 200) {
+  const definition = savedExploreQueries.get(id);
+  if (!definition) {
+    return HttpResponse.json(
+      { detail: "Saved query not found." },
+      { status: 404 },
+    );
+  }
+  return HttpResponse.json(
+    {
+      projects: [],
+      ...definition,
+      id,
+      expired: false,
+      queryPriority: definition["queryPriority"] ?? "normal",
+    },
+    { status },
+  );
 }
 // Export utilities for creating mock servers
 export { setupMockServer, startMockServer } from "./utils";

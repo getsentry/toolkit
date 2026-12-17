@@ -67,14 +67,27 @@ describe("manifest", () => {
     '    <meta-data android:name="io.sentry.logs.enabled" android:value="true" />',
   ];
 
-  /** The snippet: a leading newline, `lines`, then the Logs lines or an empty line. */
+  /** The snippet: an empty line, then `lines` and the Logs lines, each ending in a newline. */
   function snippet(lines: string[], enableLogs: boolean): string {
-    return `\n${[...lines, ...(enableLogs ? logs : [""])].join("\n")}\n`;
+    return `\n${[...lines, ...(enableLogs ? logs : [])].map((line) => `${line}\n`).join("")}`;
   }
+
+  /** The snippet for children indented by four spaces, as the `head` and other lines are. */
+  function write(options: ManifestOptions): string {
+    return manifest(options, "    ");
+  }
+
+  it("indents every line but the empty ones", () => {
+    const written = manifest(ALL_FEATURES, "\t\t");
+
+    for (const line of written.split("\n")) {
+      expect(line === "" || line.startsWith("\t\t<")).toBe(true);
+    }
+  });
 
   describe.each([true, false])("with enableLogs %s", (enableLogs) => {
     it("writes tracing, profiling and Session Replay", () => {
-      expect(manifest({ ...ALL_FEATURES, enableLogs })).toBe(
+      expect(write({ ...ALL_FEATURES, enableLogs })).toBe(
         snippet(
           [
             ...head,
@@ -90,7 +103,7 @@ describe("manifest", () => {
     });
 
     it("writes Session Replay without tracing", () => {
-      const written = manifest({
+      const written = write({
         ...ALL_FEATURES,
         enableLogs,
         enableTracing: false,
@@ -104,9 +117,7 @@ describe("manifest", () => {
     });
 
     it("writes tracing and profiling without Session Replay", () => {
-      expect(
-        manifest({ ...ALL_FEATURES, enableLogs, enableReplay: false }),
-      ).toBe(
+      expect(write({ ...ALL_FEATURES, enableLogs, enableReplay: false })).toBe(
         snippet(
           [
             ...head,
@@ -122,7 +133,7 @@ describe("manifest", () => {
 
     it("writes tracing without profiling", () => {
       expect(
-        manifest({
+        write({
           ...ALL_FEATURES,
           enableLogs,
           enableProfiling: false,
@@ -139,7 +150,7 @@ describe("manifest", () => {
     it.each([true, false])(
       "writes neither without tracing (enableProfiling %s)",
       (enableProfiling) => {
-        const written = manifest({
+        const written = write({
           ...ALL_FEATURES,
           enableLogs,
           enableTracing: false,
@@ -159,7 +170,7 @@ describe("manifest", () => {
     "io.sentry.data-collection.user-info",
     "io.sentry.send-default-pii",
   ] as const)("turns on user info with %s only", (userInfoKey) => {
-    const written = manifest({ ...ALL_FEATURES, userInfoKey });
+    const written = write({ ...ALL_FEATURES, userInfoKey });
 
     expect(
       written.match(
@@ -289,16 +300,73 @@ describe("AndroidManifest.xml", () => {
 </manifest>
 `;
 
-    it("adds the Sentry options before </application> and keeps the rest as-is", () => {
+    it("adds the Sentry options before the </application> line, indented like the other children", () => {
       writeFileSync(manifestFile, original);
 
       expect(addManifestSnippet(manifestFile, ALL_FEATURES)).toBe(true);
 
-      const insertAt = original.indexOf("</application>");
+      const insertAt = original.indexOf("\t</application>");
       expect(readFileSync(manifestFile, "utf8")).toBe(
         original.slice(0, insertAt) +
-          manifest(ALL_FEATURES) +
+          manifest(ALL_FEATURES, "\t\t") +
           original.slice(insertAt),
+      );
+    });
+
+    it("lines the options up with the children of an Android Studio manifest", () => {
+      writeFileSync(
+        manifestFile,
+        `<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application
+        android:label="Sample">
+        <activity android:name=".MainActivity" />
+    </application>
+
+</manifest>
+`,
+      );
+
+      addManifestSnippet(manifestFile, {
+        ...ALL_FEATURES,
+        enableLogs: false,
+        enableTracing: false,
+        enableReplay: false,
+      });
+
+      expect(readFileSync(manifestFile, "utf8")).toBe(
+        `<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application
+        android:label="Sample">
+        <activity android:name=".MainActivity" />
+
+        <!-- Required: set your sentry.io project identifier (DSN) -->
+        <meta-data android:name="io.sentry.dsn" android:value="${DSN}" />
+        <!-- Collect user info, such as the user's IP address, as well as cookies (except a deny list), HTTP bodies and database query data. See https://docs.sentry.io/platforms/android/configuration/options/#dataCollection to change what's collected -->
+        <meta-data android:name="io.sentry.data-collection.user-info" android:value="true" />
+
+        <!-- enable screenshot for crashes (could contain sensitive/PII data) -->
+        <meta-data android:name="io.sentry.attach-screenshot" android:value="true" />
+        <!-- enable view hierarchy for crashes -->
+        <meta-data android:name="io.sentry.attach-view-hierarchy" android:value="true" />
+    </application>
+
+</manifest>
+`,
+      );
+    });
+
+    it("moves a </application> that follows other content to a line of its own", () => {
+      writeFileSync(
+        manifestFile,
+        `<manifest>\n  <application><activity android:name=".A" /></application>\n</manifest>\n`,
+      );
+
+      addManifestSnippet(manifestFile, ALL_FEATURES);
+
+      expect(readFileSync(manifestFile, "utf8")).toBe(
+        `<manifest>\n  <application><activity android:name=".A" />${manifest(ALL_FEATURES, "      ")}  </application>\n</manifest>\n`,
       );
     });
 
@@ -315,7 +383,9 @@ describe("AndroidManifest.xml", () => {
       };
       addManifestSnippet(manifestFile, options);
 
-      expect(readFileSync(manifestFile, "utf8")).toContain(manifest(options));
+      expect(readFileSync(manifestFile, "utf8")).toContain(
+        manifest(options, "\t\t"),
+      );
     });
 
     it("leaves a manifest that already configures Sentry alone", () => {

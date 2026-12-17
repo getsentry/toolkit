@@ -9,7 +9,9 @@ import { clack } from "../../utils/clack/prompts.js";
 /** Ask the user to confirm that the CRA build generates source maps. */
 export async function configureCRASourcemapGenerationFlow(): Promise<void> {
   await abortIfCancelled(
-    clack.select({
+    clack.atTerminal.select({
+      followUp:
+        "Check that your React build writes .js.map files (GENERATE_SOURCEMAP must not be false).",
       message: `Verify that you are generating source maps when building your React app.\nGenerally this should already happen unless you set the GENERATE_SOURCEMAP environment variable to false.`,
       options: [
         {

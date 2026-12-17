@@ -9,6 +9,7 @@
 import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { stripVTControlCharacters } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { podInstall } from "../../../../src/lib/wizard/react-native/cocoapod.js";
 import { runReactNativeWizardWithTelemetry } from "../../../../src/lib/wizard/react-native/react-native-wizard.js";
@@ -19,7 +20,10 @@ import {
   type WizardAnswers,
 } from "../../../../src/lib/wizard/utils/answers.js";
 import { getOrAskForProjectData } from "../../../../src/lib/wizard/utils/clack/index.js";
-import { clack } from "../../../../src/lib/wizard/utils/clack/prompts.js";
+import {
+  clack,
+  terminal,
+} from "../../../../src/lib/wizard/utils/clack/prompts.js";
 
 const mocks = vi.hoisted(() => ({ isatty: vi.fn() }));
 
@@ -129,10 +133,10 @@ describe("sentry wizard react-native without a terminal", () => {
     // so every prompt fails the test unless a test answers it.
     const unexpected = ({ message }: { message: string }) =>
       Promise.reject(new Error(`Unexpected question: ${message}`));
-    select = vi.spyOn(clack, "select").mockImplementation(unexpected);
-    confirm = vi.spyOn(clack, "confirm").mockImplementation(unexpected);
-    vi.spyOn(clack, "text").mockImplementation(unexpected);
-    vi.spyOn(clack, "multiselect").mockImplementation(unexpected);
+    select = vi.spyOn(terminal, "select").mockImplementation(unexpected);
+    confirm = vi.spyOn(terminal, "confirm").mockImplementation(unexpected);
+    vi.spyOn(terminal, "text").mockImplementation(unexpected);
+    vi.spyOn(terminal, "multiselect").mockImplementation(unexpected);
     vi.mocked(getOrAskForProjectData).mockResolvedValue({
       spotlight: false,
       selfHosted: false,
@@ -204,6 +208,11 @@ describe("sentry wizard react-native without a terminal", () => {
         `pod install: ${answer ? "yes" : "no"} (${flag})`,
       );
       expect(vi.mocked(podInstall).mock.calls.length).toBe(answer ? 1 : 0);
+      expect(
+        stripVTControlCharacters(output()).includes(
+          "Run cd ios && pod install before building.",
+        ),
+      ).toBe(!answer);
       expect(setTag).toHaveBeenCalledWith("continue-with-pod-install", answer);
     },
   );

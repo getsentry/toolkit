@@ -40,10 +40,24 @@ a terminal, with as little setup as the current project allows.
   `SENTRY_CLI_NO_TELEMETRY=1` or `DO_NOT_TRACK=1` turns it off.
 - `-f` means `--fresh` in every command that can bypass the response cache,
   and a cached result's footer names the flag that refreshes that command.
+  `sentry issue explain` and `sentry issue plan` have no `--fresh`, because
+  Seer state is never cached; their `-f` is `--force`, which starts a new run.
+  Download commands (`event attachment download`, `build download`,
+  `replay download`) have no `--fresh` either: their `-f` is `--force`, which
+  replaces an existing output file, and `replay download` always reads the
+  replay past the cache, since a replay still recording keeps gaining segments.
 - A command's hint (the line under its output, such as a pagination or
   cache-age notice) goes to stdout only when stdout is a terminal. When
   stdout is piped, the hint goes to stderr, so a script that captures
   stdout gets only the result. `--json` output never has a hint.
+- Each action is its own verb subcommand, such as `sentry issue assign` and
+  `sentry issue priority`, not one `edit` command whose flags pick the change.
+- A value that a command cannot run without is a positional, never a
+  required flag. Flags are optional add-ons.
+- Magic identifiers start with `@`, such as `@latest` for an issue and `@me`
+  for the logged-in user, so they never clash with an ID or a name.
+- Free text, such as a comment or a feedback message, is the remaining
+  words of the command, so quoting it is optional.
 - Live output is its own command, such as `sentry log tail`, not a mode flag
   on a list or view command. List and view commands return once.
 - The library SDK returns an `AsyncIterable` for exactly the invocations that
@@ -53,14 +67,27 @@ a terminal, with as little setup as the current project allows.
   dashboard, or organization named `help` is still found. Only when the
   normal command cannot succeed, or finds nothing named `help`, does the CLI
   show that command's help, with a tip to use `--help`.
-- A `sentry wizard` question that turns something on has a flag named after
-  it, the same in every wizard: `--replay` answers yes, `--no-replay` answers
-  no, and an unset flag leaves the question to the prompt.
+- Every `sentry wizard` question has an id, and the list of questions, their
+  flags, and their `--answers` keys come from the prompts' ids, not from a
+  list kept by hand. A yes/no question's flag is named after its id, the same
+  in every wizard: `--replay` answers yes, `--no-replay` answers no, and an
+  unset flag leaves the question to the prompt. `--answers` answers any
+  question from a JSON object keyed by id, whose JSON Schema
+  `sentry schema wizard answers` and the docs site publish. Questions that
+  mean the same in several wizards share one id, such as
+  `--continue-unsupported` and `--modify-config`, and the set of yes/no
+  flags only grows by an explicit exception.
+- A wizard asks only what it can't find out: an answer it can read from the
+  project, such as CI config files, isn't asked. A step only a person at a
+  terminal can do, such as pasting a snippet, isn't a question; without a
+  terminal, the wizard prints it as a follow-up instead of stopping.
 
 ## Gaps
 
-- Most `sentry wizard` questions have no flag yet, such as the package
-  manager, the Next.js tunnel route, CI setup, and MCP setup.
+- Some commands still require a flag, such as `sentry alert issues create
+  --name` and `sentry dashboard widget add --display`. The debug-file and
+  React Native commands keep the required flags of the sentry-cli v3
+  commands they mirror.
 
 - `sentry dashboard view --refresh` keeps redrawing through a flag instead of
   its own command.

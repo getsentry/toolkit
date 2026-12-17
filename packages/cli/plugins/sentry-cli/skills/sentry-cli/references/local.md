@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-local
-version: 4.8.0-dev.0
+version: 4.9.0-dev.0
 description: Sentry for local development
 requires:
   bins: ["sentry"]
@@ -182,6 +182,26 @@ Clear a Local telemetry session
 |----------|-------------|
 | `<session...>` | Session ID or name |
 
+### `sentry local trace list <session...>`
+
+List traces in a Local session
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `<session...>` | Session ID or name |
+
+### `sentry local trace view <session trace-id...>`
+
+View a Local trace as a span tree
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `<session trace-id...>` | Session and trace ID, or its first 8+ characters |
+
 ### `sentry local run <command...>`
 
 Run a command with the local dev server enabled
@@ -190,13 +210,13 @@ Run a command with the local dev server enabled
 
 | Argument | Description |
 |----------|-------------|
-| `<command...>` | Command to run |
+| `<command...>` | Command to run, or several quoted commands to start together |
 
 **Flags:**
 - `-p, --port <value> - Port for the local server (default: 8969)`
 - `--host <value> - Hostname for the local server - (default: "localhost")`
 - `-f, --filter <value>... - Only show items of this type (repeatable: error, transaction, log, ai)`
-- `-V, --verify - Wait for the app's first event (of the --filter types, if set), then exit`
+- `-V, --verify - Wait for the app's first event (of the --filter types, if set), or, with several commands or --session, for a trace that links two services, then exit`
 - `-t, --timeout <value> - Stop the child after N seconds and exit 124 (0 = no timeout; defaults to 30 s in --verify mode, which exits 64) - (default: "0")`
 - `-F, --format <value> - Output format: human (default) or json (NDJSON on stdout) - (default: "human")`
 - `-a, --attributes - Also show SDK attributes, under each transaction, span and log or in JSON`
@@ -228,6 +248,9 @@ sentry local session reset web
 sentry local session close web
 sentry local daemon status
 sentry local daemon stop
+
+# Start two services and check that a trace crosses them (send a request that does while it waits)
+sentry local run --verify --timeout 120 -- 'npm run dev' 'python manage.py runserver'
 
 # Run your app and open the Sentry Local UI
 sentry local run --open -- npm run dev

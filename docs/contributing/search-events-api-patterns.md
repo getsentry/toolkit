@@ -123,7 +123,7 @@ https://us.sentry.io/api/0/organizations/sentry/events/?dataset=spans&field=ai.m
 - Does NOT support timestamp filters in query (use `statsPeriod` instead)
 - Severity levels: fatal, error, warning, info, debug, trace
 - Common aggregate functions: `count()`, `epm()`
-- Regex filters on string attributes: `message://timeout after \d+ms//` (RE2, unquoted, max 64 characters); prefer wildcards for plain substrings, prefixes, and suffixes
+- Regex filters on string attributes: `message://timeout after \d+ms//` (RE2, unquoted, max 256 characters); prefer wildcards for plain substrings, prefixes, and suffixes
 
 #### Metrics Dataset
 
@@ -285,7 +285,8 @@ Sentry runs fill and smooth only on the spans, logs, and metrics datasets.
 ```
 
 Sentry applies each axis's transformations in list order. Repeated aggregates
-remain separate series. Omit `interval` to let Sentry choose the bucket size.
+remain separate series. Set `timeSeries.interval` to choose a bucket size, or
+omit it to let Sentry choose. All four tools reject a top-level `interval`.
 For metrics, use a single aggregate per axis and include the metric name, type,
 and unit so the Explore link can identify the metric. Supported metric types are
 `counter`, `gauge`, and `distribution`. For example, use

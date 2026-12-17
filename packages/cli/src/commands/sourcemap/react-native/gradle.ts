@@ -5,6 +5,8 @@
  * by the sentry-android-gradle-plugin). Injects a debug ID into the bundle and
  * its sourcemap, then uploads both as artifacts under the `~/<filename>`
  * convention — with debug-ID-only matching, or per release/distribution.
+ * A Hermes bytecode bundle is never modified: it uploads with the debug ID the
+ * Sentry Metro plugin gave it, or without one, as with `react-native xcode`.
  *
  * Mirrors the legacy `sentry-cli react-native gradle`.
  */
@@ -31,6 +33,7 @@ import {
   WAIT_FLAG,
 } from "../../../lib/upload-flags.js";
 import { injectDebugId } from "../../../lib/sourcemap/debug-id.js";
+import { missingDebugIdWarning } from "../../../lib/sourcemap/hermes.js";
 import { stripProjectRoot } from "../../../lib/sourcemap/strip-sources.js";
 import { sentry } from "../../../lib/app-identity.js";
 
@@ -56,7 +59,8 @@ type GradleFlags = {
 type GradleResult = {
   bundle: string;
   sourcemap: string;
-  debugId: string;
+  /** Omitted for a Hermes bundle that has no debug ID. */
+  debugId?: string | undefined;
   release?: string | undefined;
   dist?: string[] | undefined;
   /** Number of upload operations performed (one per distribution). */
@@ -68,8 +72,10 @@ function formatGradleResult(data: GradleResult): string {
   const rows: [string, string][] = [
     ["Bundle", data.bundle],
     ["Sourcemap", data.sourcemap],
-    ["Debug ID", data.debugId],
   ];
+  if (data.debugId) {
+    rows.push(["Debug ID", data.debugId]);
+  }
   if (data.release) {
     rows.push(["Release", data.release]);
   }
@@ -101,25 +107,29 @@ async function assertNotRamBundle(bundlePath: string): Promise<void> {
   }
 }
 
-/** Build the artifact list for a debug-ID-injected bundle + sourcemap pair. */
+/**
+ * Build the artifact list for a bundle + sourcemap pair, with the debug ID
+ * when there is one.
+ */
 function buildArtifacts(
   bundlePath: string,
   sourcemapPath: string,
-  debugId: string,
+  debugId: string | undefined,
 ): ArtifactFile[] {
   const bundleName = basename(bundlePath);
   const sourcemapName = basename(sourcemapPath);
+  const debugIdField = debugId ? { debugId } : {};
   return [
     {
       path: bundlePath,
-      debugId,
+      ...debugIdField,
       type: "minified_source",
       url: `~/${bundleName}`,
       sourcemapFilename: sourcemapName,
     },
     {
       path: sourcemapPath,
-      debugId,
+      ...debugIdField,
       type: "source_map",
       url: `~/${sourcemapName}`,
     },
@@ -134,6 +144,10 @@ export const gradleCommand = buildCommand({
       "(invoked by the sentry-android-gradle-plugin). A debug ID is injected " +
       "into both files and they are uploaded under the `~/<filename>` " +
       "convention.\n\n" +
+      "A Hermes bytecode bundle is never modified. It uploads with the debug " +
+      "ID the Sentry React Native Metro plugin added, or without one, so " +
+      "events match it by release and distribution. Without `--release`, " +
+      "nothing can match it.\n\n" +
       "Without `--release`, files are matched by debug ID. With `--release`, " +
       "they are also uploaded for each `--dist`.\n\n" +
       "In CI, the command waits up to five minutes for Sentry to finish " +
@@ -204,7 +218,13 @@ export const gradleCommand = buildCommand({
     const { org, project } = resolved;
 
     log.info("Processing React Native sourcemaps for Sentry upload.");
-    const { debugId } = await injectDebugId(bundlePath, sourcemapPath);
+    const injected = await injectDebugId(bundlePath, sourcemapPath);
+    const debugId = injected.debugId || undefined;
+    if (injected.skipReason === "hermes_bytecode") {
+      log.warn(
+        missingDebugIdWarning({ bundle: bundlePath, release: flags.release }),
+      );
+    }
     const files = buildArtifacts(bundlePath, sourcemapPath, debugId);
     // Gradle runs this from the project root (as sentry-cli assumed).
     await stripProjectRoot(files, this.cwd);
@@ -250,7 +270,9 @@ export const gradleCommand = buildCommand({
       uploads,
     });
     return {
-      hint: `Uploaded ${uploads} artifact set(s) with debug ID ${debugId}.`,
+      hint: debugId
+        ? `Uploaded ${uploads} artifact set(s) with debug ID ${debugId}.`
+        : `Uploaded ${uploads} artifact set(s) without a debug ID.`,
     };
   },
 });

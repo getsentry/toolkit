@@ -27,6 +27,12 @@ export type DroppedEventsOptions = {
   start?: string;
   /** Absolute end datetime (ISO-8601). Mutually exclusive with statsPeriod. */
   end?: string;
+  /** Bucket size, such as `1h`. Omit to let Sentry pick one for the range. */
+  interval?: string | undefined;
+  /** Count only drops of this outcome. Accepted volume is always complete. */
+  outcome?: ListOrganizationEventsDroppedData["query"]["outcome"] | undefined;
+  /** Count only drops with this reason, such as `key_quota`. */
+  reason?: string | undefined;
 };
 
 /**
@@ -58,6 +64,9 @@ export async function getDroppedEvents(
         options.start || options.end ? undefined : options.statsPeriod,
       start: options.start,
       end: options.end,
+      interval: options.interval,
+      outcome: options.outcome,
+      reason: options.reason,
     }),
   });
   return unwrapResult<ListOrganizationEventsDroppedResponse>(

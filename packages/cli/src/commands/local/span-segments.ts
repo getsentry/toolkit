@@ -144,7 +144,16 @@ export function groupSpansBySegment<T extends SegmentSpan>(
  * (`[+N spans]`).
  */
 export function countedSpans(group: SpanSegment<SegmentSpan>): number {
-  return group.isSegment ? group.spans.length - 1 : group.spans.length;
+  return countedSegmentSpans(group).length;
+}
+
+/** The spans that {@link countedSpans} counts. */
+export function countedSegmentSpans<T extends SegmentSpan>(
+  group: SpanSegment<T>,
+): T[] {
+  return group.isSegment
+    ? group.spans.filter((span) => span !== group.head)
+    : group.spans;
 }
 
 /**

@@ -37,6 +37,7 @@ import {
   triggerLogicType,
   validateIssueActions,
   validateIssueTriggers,
+  validateFrequency,
 } from "../mutation-utils.js";
 import type { AlertRuleArgument } from "../arguments.js";
 import { issueRuleParameter, resolveIssueAlertRule } from "./rule-resolve.js";
@@ -82,9 +83,31 @@ function validateIssueEditFlags(flags: EditFlags): void {
       "name",
     );
   }
-  if (flags.frequency !== undefined && flags.frequency <= 0) {
-    throw new ValidationError("frequency must be greater than 0.", "frequency");
+  if (flags.frequency !== undefined) {
+    validateFrequency(flags.frequency);
   }
+}
+
+/**
+ * The edited workflow as the PUT body: without the trigger group unless
+ * `--condition` changed it, and without the action filters unless
+ * `--action`, `--filter`, or `--filter-match` did. The server leaves an
+ * omitted group as it is, and checks a group it receives against today's
+ * rules, so resending one the rule was saved with can fail an edit that
+ * never touched it (CLI-1ZE).
+ */
+function changedGroupsOnly(
+  body: Record<string, unknown>,
+  flags: EditFlags,
+): Record<string, unknown> {
+  const { triggers, actionFilters, ...rest } = body;
+  return {
+    ...rest,
+    ...(flags.condition !== undefined && { triggers }),
+    ...((flags.action !== undefined ||
+      flags.filter !== undefined ||
+      flags["filter-match"] !== undefined) && { actionFilters }),
+  };
 }
 
 /** The `conditions` of a data-condition group in the workflow body. */
@@ -328,7 +351,11 @@ export const editCommand = buildCommand({
     } as Record<string, unknown>;
     applyIssueEdits(body, flags);
 
-    const updated = await updateIssueAlertRule(target.org, rule.id, body);
+    const updated = await updateIssueAlertRule(
+      target.org,
+      rule.id,
+      changedGroupsOnly(body, flags),
+    );
     yield new CommandOutput({
       ...updated,
       org: target.org,

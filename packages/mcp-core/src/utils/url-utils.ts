@@ -87,6 +87,37 @@ function getSentryWebBaseUrl(
     : `${protocol}://${host}/organizations/${organizationSlug}${path}`;
 }
 
+export function getExploreSavedQueriesUrl(
+  host: string,
+  organizationSlug: string,
+  name: string,
+  protocol: SentryProtocol,
+) {
+  const base = getSentryWebBaseUrl(
+    host,
+    organizationSlug,
+    "/explore/saved-queries/",
+    protocol,
+  );
+  // The page's search splits words and reads `key:value` as a filter, so match
+  // the name as one quoted value. The search can't escape a quote, so a name
+  // with quotes matches on its longest quote-free part. A trailing backslash
+  // would escape the closing quote, so drop it.
+  const part = name
+    .split('"')
+    .map((segment) => {
+      const value = segment.trim();
+      let end = value.length;
+      while (end > 0 && value[end - 1] === "\\") end--;
+      return value.slice(0, end);
+    })
+    .reduce((longest, segment) =>
+      segment.length > longest.length ? segment : longest,
+    );
+  const params = new URLSearchParams({ query: `name:"${part}"` });
+  return `${base}?${params}`;
+}
+
 function normalizeTraceMetric(
   metric: TraceMetricIdentifier | null | undefined,
 ): TraceMetricIdentifier | null {
@@ -776,6 +807,7 @@ export function getAIConversationsUrl(
     statsPeriod?: string | undefined;
     start?: string | undefined;
     end?: string | undefined;
+    sort?: string | undefined;
   } = {},
   protocol: SentryProtocol = "https",
 ): string {
@@ -800,6 +832,9 @@ export function getAIConversationsUrl(
     urlParams.set("end", options.end);
   } else if (options.statsPeriod) {
     urlParams.set("statsPeriod", options.statsPeriod);
+  }
+  if (options.sort) {
+    urlParams.set("sort", options.sort);
   }
   const baseUrl = getSentryWebBaseUrl(
     host,

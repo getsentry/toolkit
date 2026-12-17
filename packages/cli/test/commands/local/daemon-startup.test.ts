@@ -5,7 +5,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { readFile } from "node:fs/promises";
-import { writeFileSync } from "node:fs";
+import { utimesSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -181,6 +181,34 @@ test("names the foreground command, with its host, when the daemon child exits o
       "local daemon start --foreground --host 127.0.0.1 --port 8969",
     ),
   });
+  await expectStartupLockReleased();
+});
+
+test("starts a daemon instead of waiting on an old owner lock whose live PID never published discovery (CLI-5WG)", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockRejectedValue(new TypeError("fetch failed")),
+  );
+  const owner = join(getConfigDir(), "local-control-plane.owner");
+  writeFileSync(owner, String(process.ppid));
+  const old = new Date(Date.now() - 10 * 60_000);
+  utimesSync(owner, old, old);
+  vi.mocked(spawn).mockImplementation(() => {
+    const child = Object.assign(new EventEmitter(), {
+      kill: vi.fn(() => true),
+      unref: vi.fn(),
+    }) as unknown as ChildProcess;
+    queueMicrotask(() => child.emit("exit", EXIT.GENERAL, null));
+    return child;
+  });
+  // The child's exit surfaces right away rather than after the startup timeout.
+  await expect(
+    ensureLocalDaemon({ host: "127.0.0.1", port: 8969 }),
+  ).rejects.toMatchObject({
+    name: "CliError",
+    message: expect.stringContaining("Local daemon exited before startup"),
+  });
+  expect(spawn).toHaveBeenCalledTimes(1);
   await expectStartupLockReleased();
 });
 

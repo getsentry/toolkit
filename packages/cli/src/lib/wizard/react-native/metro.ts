@@ -98,6 +98,15 @@ export async function patchMetroWithSentryConfigInMemory(
     });
   };
 
+  // A second run finds the plugin the first run added, so there is nothing
+  // to ask or change.
+  if (hasSentryMetroPlugin(mod.$ast as t.Program)) {
+    clack.log.info(
+      `${chalk.cyan(metroConfigPath)} already has the Sentry Metro plugin.`,
+    );
+    return false;
+  }
+
   if (hasSentryContent(mod.$ast as t.Program)) {
     const shouldContinue = await confirmPathMetroConfig();
     if (!shouldContinue) {
@@ -193,12 +202,12 @@ export function addSentrySerializerToMetroConfig(
   configObj: t.ObjectExpression,
 ): boolean {
   const serializerProp = getSerializerProp(configObj);
-  if ("invalid" === serializerProp) {
+  if (serializerProp === "invalid") {
     return false;
   }
 
   // case 1: serializer property doesn't exist yet, so we can just add it
-  if ("undefined" === serializerProp) {
+  if (serializerProp === "undefined") {
     configObj.properties.push(
       b.objectProperty(
         b.identifier("serializer"),
@@ -216,7 +225,7 @@ export function addSentrySerializerToMetroConfig(
   const customSerializerProp = getCustomSerializerProp(serializerProp);
   // case 2: serializer.customSerializer property doesn't exist yet, so we just add it
   if (
-    "undefined" === customSerializerProp &&
+    customSerializerProp === "undefined" &&
     serializerProp.value.type === "ObjectExpression"
   ) {
     serializerProp.value.properties.push(
@@ -391,15 +400,36 @@ function createSentryMetroRequire() {
         }),
       ]),
       b.callExpression(b.identifier("require"), [
-        b.literal("@sentry/react-native/metro"),
+        b.literal(SENTRY_METRO_MODULE),
       ]),
     ),
   ]);
 }
 
+const SENTRY_METRO_MODULE = "@sentry/react-native/metro";
+
+/** Whether the Metro config calls `withSentryConfig` from the Sentry Metro module. */
+function hasSentryMetroPlugin(program: t.Program): boolean {
+  const found = { module: false, call: false };
+  recast.visit(program, {
+    visitLiteral(path) {
+      found.module ||= path.node.value === SENTRY_METRO_MODULE;
+      this.traverse(path);
+    },
+    visitCallExpression(path) {
+      const { callee } = path.node;
+      found.call ||=
+        callee.type === "Identifier" && callee.name === "withSentryConfig";
+      this.traverse(path);
+    },
+  });
+  return found.module && found.call;
+}
+
 async function confirmPathMetroConfig() {
   const shouldContinue = await abortIfCancelled(
     clack.select({
+      id: "modify-config",
       message: `Metro Config already contains Sentry-related code. Should the wizard modify it anyway?`,
       options: [
         {
