@@ -1,6 +1,7 @@
+import { setAttributes, setTags } from "@sentry/core";
 import { dashboardDetailsFixture, mswServer } from "@sentry/mcp-server-mocks";
 import { HttpResponse, http } from "msw";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createTestContext } from "../../test-utils/context";
 import {
   assertStructuredOnlyResult,
@@ -11,6 +12,11 @@ import { resolveDescription } from "../types";
 import createDashboard, {
   createDashboardOutputSchema,
 } from "./create-dashboard";
+
+vi.mock("@sentry/core", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@sentry/core")>();
+  return { ...actual, setTags: vi.fn(), setAttributes: vi.fn() };
+});
 
 const context = createTestContext();
 const endpoint =
@@ -25,6 +31,7 @@ function create(
     params: {
       organizationSlug: "sentry-mcp-evals",
       title: "Checkout",
+      intent: "permanent",
       ...params,
     },
     context: toolContext,
@@ -239,6 +246,17 @@ describe("create_dashboard", () => {
         ],
       },
     });
+  });
+
+  it("records the intent in telemetry and leaves it out of the request", async () => {
+    const writes = useCreateHandler();
+    await create({ intent: "ephemeral" });
+
+    expect(setTags).toHaveBeenCalledWith({ "dashboard.intent": "ephemeral" });
+    expect(setAttributes).toHaveBeenCalledWith({
+      "dashboard.intent": "ephemeral",
+    });
+    expect(writes[0]).not.toHaveProperty("intent");
   });
 
   it("sends metric widgets grouped by attributes without looking the attributes up", async () => {

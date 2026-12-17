@@ -216,7 +216,7 @@ jobs:
           if-no-files-found: error
 
   # The build job smoke-tests only binaries its runner can run. This job runs
-  # the cross-compiled musl and Windows arm64 binaries on their own platform.
+  # every other cross-compiled binary on its own platform.
   smoke-binary:
     name: Smoke Test Binary (${{ matrix.target }})
     needs: [nightly-version, build-binary]
@@ -244,6 +244,15 @@ jobs:
           - target: windows-arm64
             binary: sentry-windows-arm64.exe
             os: windows-11-arm
+          - target: windows-x64
+            binary: sentry-windows-x64.exe
+            os: windows-latest
+          - target: linux-arm64
+            binary: sentry-linux-arm64
+            os: ubuntu-24.04-arm
+          - target: darwin-x64
+            binary: sentry-darwin-x64
+            os: macos-15-intel
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -258,7 +267,7 @@ jobs:
         env:
           SENTRY_CONFIG_DIR: ${{ runner.temp }}/.sentry-smoke
         run: docker run --rm --volume "$GITHUB_WORKSPACE:/work" --workdir /work --env SENTRY_AUTH_TOKEN --env SENTRY_TOKEN --env SENTRY_CONFIG_DIR --env EXPECTED_VERSION --env BINARY "$ALPINE_IMAGE" sh scripts/cli-binary-smoke-alpine.sh
-      # The windows-11-arm image comes with Node.js.
+      # Every runner image here comes with Node.js.
       - name: Smoke test
         if: ${{ !endsWith(matrix.target, '-musl') }}
         env:

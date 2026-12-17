@@ -38,7 +38,7 @@ import {
 import { logger } from "./logger.js";
 import { normalizeHttpOrigin } from "./sentry-urls.js";
 import { getActiveTokenHost, isLoginTrustAnchorFor } from "./token-host.js";
-import { getLoginCommand } from "./app-identity.js";
+import { getLoginCommand, sentry } from "./app-identity.js";
 
 /**
  * Get the Sentry instance URL for OAuth endpoints.
@@ -103,8 +103,8 @@ export const OAUTH_SCOPES: readonly string[] = [
 ];
 
 /**
- * Opt-in scopes the default login also requests, so `sentry token` commands
- * work without re-authorizing. They stay out of {@link OAUTH_SCOPES}, so a
+ * Opt-in scopes the default login also requests for token commands and saved
+ * Explore queries. They stay out of {@link OAUTH_SCOPES}, so a
  * login without them isn't stale and isn't re-authorized on upgrade. Servers
  * that don't know one (older self-hosted) reject the whole device-flow
  * request, so {@link requestDeviceCode} drops it and asks again.
@@ -112,10 +112,21 @@ export const OAUTH_SCOPES: readonly string[] = [
 const OAUTH_OPTIONAL_SCOPES: ReadonlySet<string> = new Set([
   "org:tokens",
   "org:ci",
+  "saved_query:read",
+  "saved_query:write",
 ]);
 
 /** Space-joined scope string for OAuth requests (full default set). */
 const SCOPES = [...OAUTH_SCOPES, ...OAUTH_OPTIONAL_SCOPES].join(" ");
+
+/**
+ * The command that logs in again with the default scopes plus `scopes`.
+ * `auth refresh --scope` grants exactly the scopes it lists, so naming
+ * `scopes` alone would take the rest of the login's access away.
+ */
+export function loginWithScopesCommand(scopes: readonly string[]): string {
+  return sentry`auth refresh --scope ${[...OAUTH_SCOPES, ...scopes].join(",")}`;
+}
 
 const UNKNOWN_SCOPE_RE = /^Unknown scope: (\S+)$/;
 

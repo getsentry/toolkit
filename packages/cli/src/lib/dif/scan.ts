@@ -18,8 +18,10 @@
  * `--type macho` are equivalent here, and the feature filters narrow further.
  */
 
+import { createHash } from "node:crypto";
 import { open, readFile, stat } from "node:fs/promises";
 import { basename, extname, resolve } from "node:path";
+import type { DifContent, DifFile } from "../api/debug-files.js";
 import { stringifyUnknown, ValidationError } from "../errors.js";
 import { logger } from "../logger.js";
 import { type WalkEntry, walkFiles } from "../scan/index.js";
@@ -106,9 +108,10 @@ export type PreparedDif = {
   /**
    * Bytes to upload: the raw file content, or one object's own bytes when the
    * file holds more than one object, such as a slice of a fat Mach-O (each
-   * object becomes its own `PreparedDif`).
+   * object becomes its own `PreparedDif`). A whole file read from disk is
+   * left there (see {@link DifFile}).
    */
-  content: Buffer<ArrayBuffer>;
+  content: DifContent;
   /**
    * Debug id of the object in `content`. This is the same id used as the
    * source bundle's debug id under `--include-sources`.
@@ -869,6 +872,10 @@ function difFromBuffer(
  * unreadable, unparseable, empty, or has no matching object. A read failure is
  * logged at debug level; a parse failure warns (see {@link matchedDifs}).
  *
+ * A DIF that is the whole file keeps only a {@link DifFile} reference, so a
+ * scan of many large files does not hold all of them in memory until the
+ * upload reads them again.
+ *
  * @param path - The candidate file path (already format- and size-gated).
  * @param filters - The resolved filter set.
  * @param maxFileSize - Size gate for any extracted embedded PPDB (`0` disables).
@@ -887,7 +894,20 @@ async function readMatchedDif(
     log.debug(`Skipping unreadable file: ${path}`, err);
     return { difs: [], oversized: false, invalid: false };
   }
-  return difFromBuffer(path, content, filters, maxFileSize, shaderInfo);
+  const result = difFromBuffer(path, content, filters, maxFileSize, shaderInfo);
+  let file: DifFile | undefined;
+  const difs = result.difs.map((dif) => {
+    if (dif.content !== content) {
+      return dif;
+    }
+    file ??= {
+      path,
+      size: content.length,
+      sha1: createHash("sha1").update(content).digest("hex"),
+    };
+    return { ...dif, content: file };
+  });
+  return { ...result, difs };
 }
 
 /**

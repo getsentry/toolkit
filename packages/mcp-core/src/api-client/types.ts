@@ -38,7 +38,10 @@
  * }
  * ```
  */
-import type { UpdateOrganizationIssueData } from "@sentry/api";
+import type {
+  ListOrganizationInboxData,
+  UpdateOrganizationIssueData,
+} from "@sentry/api";
 import type { z } from "zod";
 import type {
   AgenticOnboardingRunSchema,
@@ -64,6 +67,10 @@ import type {
   DeployListSchema,
   DeploySchema,
   DetectorSchema,
+  InboxCountSchema,
+  InboxItemEventSchema,
+  InboxItemListSchema,
+  InboxItemSchema,
   ErrorEventSchema,
   EventAttachmentListSchema,
   EventAttachmentSchema,
@@ -354,3 +361,27 @@ export type SentryAppExternalRequestOptions = z.infer<
 
 // User Report
 export type UserReportList = z.infer<typeof UserReportListSchema>;
+
+// Personal inbox
+export type InboxItem = z.infer<typeof InboxItemSchema>;
+export type InboxItemEvent = z.infer<typeof InboxItemEventSchema>;
+export type InboxItemList = z.infer<typeof InboxItemListSchema>;
+export type InboxCount = z.infer<typeof InboxCountSchema>;
+
+type InboxQuery = NonNullable<ListOrganizationInboxData["query"]>;
+
+/** An inbox subject type that `@sentry/api` knows. */
+export type InboxSubjectType = NonNullable<InboxQuery["subject_type"]>[number];
+
+/** An inbox event type that `@sentry/api` knows. */
+export type InboxEventType = NonNullable<InboxQuery["event_type"]>[number];
+
+/** Filters shared by the inbox list and count endpoints. */
+export interface InboxFilters {
+  subjectTypes?: InboxSubjectType[] | undefined;
+  eventTypes?: InboxEventType[] | undefined;
+  recipients?: InboxQuery["recipient"] | undefined;
+  isRead?: boolean | undefined;
+  /** Sentry leaves archived items out unless this is true. */
+  isArchived?: boolean | undefined;
+}

@@ -1,3 +1,4 @@
+import { setAttributes, setTags } from "@sentry/core";
 import { z } from "zod";
 import { apiServiceFromContext } from "../../internal/tool-helpers/api";
 import { defineTool } from "../../internal/tool-helpers/define";
@@ -55,6 +56,11 @@ export default defineTool({
       .describe(
         "Dashboard title. Sentry appends a number when the title is taken.",
       ),
+    intent: z
+      .enum(["ephemeral", "permanent"])
+      .describe(
+        "`ephemeral` for a throwaway dashboard that answers a one-off question or investigation. `permanent` for one the user will keep and come back to, such as for ongoing monitoring.",
+      ),
     widgets: z
       .array(ParamNewDashboardWidget)
       .max(MAX_DASHBOARD_WIDGETS)
@@ -84,6 +90,10 @@ export default defineTool({
     });
     const organizationSlug = params.organizationSlug;
     setTargetTagsAndAttributes({ organizationSlug });
+    // Recorded so we can tell throwaway dashboards from ones meant to be kept.
+    const intentContext = { "dashboard.intent": params.intent };
+    setTags(intentContext);
+    setAttributes(intentContext);
 
     for (const projectSlug of params.projectSlugs ?? []) {
       assertProjectRefWithinConstraint({
