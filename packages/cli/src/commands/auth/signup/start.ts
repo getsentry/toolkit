@@ -49,13 +49,21 @@ const log = logger.withTag("signup");
 /** Sentry's code attempt limit; after that the person starts over. */
 const MAX_CODE_ATTEMPTS = 5;
 
+type Region = "us" | "de";
+
+/** Where sentry.io can store an organization's data. */
+const REGIONS: readonly { value: Region; label: string; hint: string }[] = [
+  { value: "us", label: "United States", hint: "us" },
+  { value: "de", label: "European Union", hint: "de, in Germany" },
+];
+
 const TERMS_URL = "https://sentry.io/terms/";
 const PRIVACY_URL = "https://sentry.io/privacy/";
 
 type SignupFlags = {
   readonly name?: string;
   readonly org?: string;
-  readonly region?: "us" | "de";
+  readonly region?: Region;
   readonly "agree-terms": boolean;
   readonly force: boolean;
 };
@@ -86,6 +94,17 @@ async function ask(message: string, defaultValue?: string): Promise<string> {
   return value || (await ask(message, defaultValue));
 }
 
+async function askRegion(): Promise<Region> {
+  const region = await prompt("Where should Sentry store your data?", {
+    type: "select",
+    options: REGIONS,
+  });
+  if (typeof region !== "string") {
+    throw new SignupCancelledError();
+  }
+  return region;
+}
+
 /** Ask for whatever the flags didn't give, defaulting from git config. */
 async function promptForDetails(
   flags: SignupFlags,
@@ -95,7 +114,7 @@ async function promptForDetails(
     email: email ?? (await ask("Email", getGitConfig("user.email"))),
     name: flags.name ?? (await ask("Your name", getGitConfig("user.name"))),
     organizationName: flags.org ?? (await ask("Organization name")),
-    ...(flags.region !== undefined && { region: flags.region }),
+    region: flags.region ?? (await askRegion()),
   };
   if (!flags["agree-terms"]) {
     const agreed = await prompt(
@@ -168,24 +187,26 @@ function detailsFromArguments(
     ...(email === undefined ? ["<email>"] : []),
     ...(flags.name === undefined ? ["--name"] : []),
     ...(flags.org === undefined ? ["--org"] : []),
+    ...(flags.region === undefined ? ["--region"] : []),
     ...(flags["agree-terms"] ? [] : ["--agree-terms"]),
   ];
   if (
     missing.length > 0 ||
     email === undefined ||
     flags.name === undefined ||
-    flags.org === undefined
+    flags.org === undefined ||
+    flags.region === undefined
   ) {
     throw new ValidationError(
       `Without a terminal, '${sentry`auth signup`}' needs ${missing.join(", ")}. ` +
-        `Example: ${sentry`auth signup jane@example.com --name "Jane Doe" --org Acme --agree-terms`}`,
+        `Example: ${sentry`auth signup jane@example.com --name "Jane Doe" --org Acme --region us --agree-terms`}`,
     );
   }
   return {
     email,
     name: flags.name,
     organizationName: flags.org,
-    ...(flags.region !== undefined && { region: flags.region }),
+    region: flags.region,
   };
 }
 
@@ -199,9 +220,10 @@ export const startCommand = buildCommand({
     fullDescription:
       "Create a Sentry account on sentry.io without a browser, and log the CLI in to it.\n\n" +
       "In a terminal, asks for your email (default: git config user.email), name (default: " +
-      "git config user.name), and organization name, unless arguments give them. Sentry emails " +
+      "git config user.name), organization name, and where to store your data (--region: us for " +
+      "the United States, de for the European Union), unless arguments give them. Sentry emails " +
       "you a code; enter it to create the account.\n\n" +
-      "Without a terminal, or with --json, it never asks: the email, --name, --org and " +
+      "Without a terminal, or with --json, it never asks: the email, --name, --org, --region and " +
       "--agree-terms must be given. It stops once Sentry emails the code; finish with " +
       "'sentry auth signup verify <code>' within 2 hours.\n\n" +
       "The account has no password, and the CLI never asks for one. Sentry emails a link to " +
@@ -214,7 +236,7 @@ export const startCommand = buildCommand({
         description:
           "Sign up without prompts (for agents), then finish with the emailed code",
         run: [
-          'auth signup jane@example.com --name "Jane Doe" --org Acme --agree-terms --json',
+          'auth signup jane@example.com --name "Jane Doe" --org Acme --region us --agree-terms --json',
           "auth signup verify AB12CD34 --json",
         ],
       },
@@ -237,7 +259,8 @@ export const startCommand = buildCommand({
       region: {
         kind: "enum",
         values: ["us", "de"],
-        brief: "Where Sentry stores your data (default: Sentry picks)",
+        brief:
+          "Where Sentry stores your data: us (United States) or de (European Union)",
         optional: true,
       },
       "agree-terms": {

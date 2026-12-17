@@ -31,6 +31,7 @@ const START_FLAGS = {
   json: true,
   name: "Jane",
   org: "Acme",
+  region: "us",
   "agree-terms": true,
   force: false,
 };
@@ -63,9 +64,10 @@ describe("sentry auth signup without a terminal", () => {
       run.call(context().context, {
         ...START_FLAGS,
         name: undefined,
+        region: undefined,
         "agree-terms": false,
       }),
-    ).rejects.toThrow("needs <email>, --name, --agree-terms");
+    ).rejects.toThrow("needs <email>, --name, --region, --agree-terms");
     expect(startSignup).not.toHaveBeenCalled();
   });
 

@@ -208,7 +208,7 @@ Start a signup
 **Flags:**
 - `--name <value> - Your name`
 - `--org <value> - Name of the organization to create`
-- `--region <value> - Where Sentry stores your data (default: Sentry picks)`
+- `--region <value> - Where Sentry stores your data: us (United States) or de (European Union)`
 - `--agree-terms - Agree to Sentry's Terms of Service and Privacy Policy`
 - `--force - Replace the stored login for this server`
 
@@ -228,7 +228,7 @@ Start a signup
 sentry auth signup
 
 # Sign up without prompts (for agents), then finish with the emailed code
-sentry auth signup jane@example.com --name "Jane Doe" --org Acme --agree-terms --json
+sentry auth signup jane@example.com --name "Jane Doe" --org Acme --region us --agree-terms --json
 sentry auth signup verify AB12CD34 --json
 ```
 

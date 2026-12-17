@@ -7,6 +7,8 @@
  * @module
  */
 
+import type { Option } from "@clack/prompts";
+
 /** Options for a yes/no prompt. */
 type ConfirmPromptOptions = { type: "confirm"; initial?: boolean };
 
@@ -16,6 +18,13 @@ type TextPromptOptions = {
   placeholder?: string;
   initial?: string;
   default?: string;
+};
+
+/** Options for picking one of a fixed set of values. */
+type SelectPromptOptions<V extends string> = {
+  type: "select";
+  options: readonly { value: V; label: string; hint?: string }[];
+  initial?: V;
 };
 
 /**
@@ -39,9 +48,13 @@ export function prompt(
   message: string,
   opts: TextPromptOptions,
 ): Promise<string | symbol>;
-export async function prompt(
+export function prompt<V extends string>(
   message: string,
-  opts: ConfirmPromptOptions | TextPromptOptions,
+  opts: SelectPromptOptions<V>,
+): Promise<V | symbol>;
+export async function prompt<V extends string>(
+  message: string,
+  opts: ConfirmPromptOptions | TextPromptOptions | SelectPromptOptions<V>,
 ): Promise<boolean | string | symbol> {
   if (
     typeof SENTRY_CLI_COMPLETION_BUILD !== "undefined" &&
@@ -54,6 +67,15 @@ export async function prompt(
     if (opts.type === "confirm") {
       return await clack.confirm({
         message,
+        ...(opts.initial !== undefined && { initialValue: opts.initial }),
+      });
+    }
+    if (opts.type === "select") {
+      return await clack.select<V>({
+        message,
+        // clack's Option<V> is conditional on V, which TypeScript can't
+        // resolve for a generic V.
+        options: [...opts.options] as Option<V>[],
         ...(opts.initial !== undefined && { initialValue: opts.initial }),
       });
     }
