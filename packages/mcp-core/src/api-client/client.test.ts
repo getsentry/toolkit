@@ -1539,7 +1539,7 @@ describe("Alert inspection endpoints", () => {
     mswServer.use(
       http.get(workflowUrl, ({ request }) => {
         const params = new URL(request.url).searchParams;
-        expect(params.get("projectSlug")).toBeNull();
+        expect(params.get("project")).toBeNull();
         expect(params.get("query")).toBe('name:"*new issues*"');
         expect(params.get("cursor")).toBe("previous");
         expect(params.get("per_page")).toBe("1");
@@ -3246,45 +3246,38 @@ describe("API query builders", () => {
       globalThis.fetch = vi.fn().mockImplementation((url: string) => {
         urls.push(url);
 
-        return Promise.resolve({
-          ok: true,
-          status: 200,
-          headers: {
-            get: (key: string) =>
-              key === "content-type" ? "application/json" : null,
-          },
-          json: () =>
-            Promise.resolve([
-              {
-                key: "tags[type]",
-                name: "type",
-                attributeType: "string",
-                attributeSource: {
-                  source_type: "sentry",
-                  is_transformed_alias: true,
-                },
+        return Promise.resolve(
+          Response.json([
+            {
+              key: "tags[type]",
+              name: "type",
+              attributeType: "string",
+              attributeSource: {
+                source_type: "sentry",
+                is_transformed_alias: true,
               },
-              {
-                key: "tags[enabled,boolean]",
-                name: "enabled",
-                attributeType: "boolean",
-                attributeSource: { source_type: "user" },
-              },
-              {
-                key: "tags[count,number]",
-                name: "count",
-                attributeType: "number",
-                attributeSource: { source_type: "user" },
-              },
-              {
-                key: "tags[secondary]",
-                name: "secondary",
-                attributeType: "string",
-                attributeSource: { source_type: "user" },
-                secondaryAliases: ["secondary.alias"],
-              },
-            ]),
-        });
+            },
+            {
+              key: "tags[enabled,boolean]",
+              name: "enabled",
+              attributeType: "boolean",
+              attributeSource: { source_type: "user" },
+            },
+            {
+              key: "tags[count,number]",
+              name: "count",
+              attributeType: "number",
+              attributeSource: { source_type: "user" },
+            },
+            {
+              key: "tags[secondary]",
+              name: "secondary",
+              attributeType: "string",
+              attributeSource: { source_type: "user" },
+              secondaryAliases: ["secondary.alias"],
+            },
+          ]),
+        );
       });
 
       const result = await apiService.listTraceItemAttributes({
@@ -3344,15 +3337,7 @@ describe("API query builders", () => {
       globalThis.fetch = vi.fn().mockImplementation((url: string) => {
         urls.push(url);
 
-        return Promise.resolve({
-          ok: true,
-          status: 200,
-          headers: {
-            get: (key: string) =>
-              key === "content-type" ? "application/json" : null,
-          },
-          json: () => Promise.resolve([]),
-        });
+        return Promise.resolve(Response.json([]));
       });
 
       await apiService.listTraceItemAttributes({

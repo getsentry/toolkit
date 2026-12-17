@@ -1563,16 +1563,16 @@ describe("update_issue", () => {
     await expect(
       updateIssue.handler(
         {
-          organizationSlug: undefined,
+          organizationSlug: "sentry-mcp-evals",
           issueId: undefined,
-          status: undefined,
+          status: "resolved",
           assignedTo: undefined,
           issueUrl: undefined,
           regionUrl: null,
         },
         serverContext,
       ),
-    ).rejects.toThrow("Either `issueId` or `issueUrl` must be provided");
+    ).rejects.toThrow("Either issueId or issueUrl must be provided");
   });
 
   it("validates organization slug when using issueId", async () => {
@@ -1588,9 +1588,7 @@ describe("update_issue", () => {
         },
         serverContext,
       ),
-    ).rejects.toThrow(
-      "`organizationSlug` is required when providing `issueId`",
-    );
+    ).rejects.toThrow("Organization slug is required");
   });
 
   it("rejects issues outside the active project constraint", async () => {
