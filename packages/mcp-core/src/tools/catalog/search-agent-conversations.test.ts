@@ -564,6 +564,8 @@ describe("search_agent_conversations", () => {
         },
         getServerContext(),
       ),
-    ).rejects.toThrow("`start` and `end` must be provided together.");
+    ).rejects.toThrow(
+      "Both start and end parameters must be provided together for absolute time ranges.",
+    );
   });
 });

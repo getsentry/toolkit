@@ -35,6 +35,7 @@ export default defineTool({
     const { organizationSlug, savedQueryId: id } = params;
     const { projectFilter, ...changes } = omitUndefined(params.changes);
     if (!projectFilter && Object.keys(changes).length === 0) {
+      // oxlint-disable-next-line toolkit/no-handler-input-checks -- the tool resends the full query, so an empty edit silently rewrites it
       throw new UserInputError(
         "Provide at least one field to update on the saved query.",
       );

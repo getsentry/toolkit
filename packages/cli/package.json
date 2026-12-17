@@ -73,6 +73,7 @@
     "generate:sdk": "node --experimental-strip-types --import ./script/require-shim.mjs script/generate.ts sdk",
     "generate:skill": "node --experimental-strip-types --import ./script/require-shim.mjs script/generate.ts skill",
     "generate:banner": "node --experimental-strip-types --import ./script/require-shim.mjs script/generate.ts banner",
+    "generate:wizard-integrations": "node --experimental-strip-types --import ./script/require-shim.mjs script/generate.ts wizard-integrations",
     "generate:docs": "node --experimental-strip-types --import ./script/require-shim.mjs script/generate.ts docs",
     "generate:grammar": "node ../../scripts/generate-parsers.mjs .",
     "generate:output-schemas": "node --experimental-strip-types --import ./script/require-shim.mjs script/generate.ts output-schemas",

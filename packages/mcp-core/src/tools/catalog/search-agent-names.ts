@@ -237,6 +237,7 @@ export default defineTool({
   outputSchema: searchAgentNamesOutputSchema,
   async handler(params, context: ServerContext) {
     if ((params.start && !params.end) || (!params.start && params.end)) {
+      // oxlint-disable-next-line toolkit/no-handler-input-checks -- the handler uses period unless both are set, so a lone start is dropped
       throw new UserInputError("`start` and `end` must be provided together.");
     }
     const organizationSlug = params.organizationSlug;
