@@ -80,14 +80,6 @@ export default defineTool({
     openWorldHint: true,
   },
   async handler(params, context: ServerContext) {
-    // Validate trace ID format
-    if (!/^[0-9a-fA-F]{32}$/.test(params.traceId)) {
-      // oxlint-disable-next-line toolkit/no-handler-input-checks -- predates this rule
-      throw new UserInputError(
-        "Trace ID must be a 32-character hexadecimal string",
-      );
-    }
-
     const regionUrl = await resolveRegionUrlForOrganization({
       context,
       organizationSlug: params.organizationSlug,

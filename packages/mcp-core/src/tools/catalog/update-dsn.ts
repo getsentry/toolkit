@@ -138,7 +138,7 @@ export default defineTool({
       params.loaderHasLogsAndMetrics !== undefined;
 
     if (!hasUpdates) {
-      // oxlint-disable-next-line toolkit/no-handler-input-checks -- predates this rule
+      // oxlint-disable-next-line toolkit/no-handler-input-checks -- Sentry accepts an empty key PUT and writes a no-op audit entry
       throw new UserInputError(
         "At least one setting must be provided to update. Provide one or more of: name, isActive, rateLimitWindow + rateLimitCount, disableRateLimit, browserSdkVersion, or loader options.",
       );
@@ -150,7 +150,7 @@ export default defineTool({
       (params.rateLimitWindow === undefined &&
         params.rateLimitCount !== undefined)
     ) {
-      // oxlint-disable-next-line toolkit/no-handler-input-checks -- predates this rule
+      // oxlint-disable-next-line toolkit/no-handler-input-checks -- rateLimit needs both window and count; one alone would be dropped
       throw new UserInputError(
         "Both rateLimitWindow and rateLimitCount must be provided together to set a rate limit.",
       );
@@ -161,7 +161,7 @@ export default defineTool({
       (params.rateLimitWindow !== undefined ||
         params.rateLimitCount !== undefined)
     ) {
-      // oxlint-disable-next-line toolkit/no-handler-input-checks -- predates this rule
+      // oxlint-disable-next-line toolkit/no-handler-input-checks -- disableRateLimit and window/count set the same rateLimit field
       throw new UserInputError(
         "Cannot both set a rate limit and disable it at the same time.",
       );
