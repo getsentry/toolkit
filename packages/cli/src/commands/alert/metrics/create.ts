@@ -18,6 +18,8 @@ import {
   parseEnvironment,
   ORG_PROJECT_TARGET,
   parseOwner,
+  parseProjectList,
+  parseText,
   parseWorkflowList,
 } from "../../../lib/completion-target.js";
 import { stringifyUnknown, ValidationError } from "../../../lib/errors.js";
@@ -41,6 +43,7 @@ import {
 import {
   METRIC_ALERT_FIELD_COMPLETION,
   METRIC_TIME_WINDOW_VALUES,
+  normalizeProjectList,
   parseJsonObjectList,
   parseWorkflowIds,
   resolveMetricDataset,
@@ -61,6 +64,14 @@ type CreateFlags = {
   readonly environment?: string;
   readonly owner?: string;
   readonly workflow?: string[];
+  /** Old form of the `<name>` argument */
+  readonly name?: string;
+  /** Old form of the `<query>` argument */
+  readonly query?: string;
+  /** Old form of the `<trigger...>` arguments */
+  readonly trigger?: string[];
+  /** Old form of the projects in the target; adds to them */
+  readonly project?: string[];
   readonly "dry-run": boolean;
   readonly json: boolean;
   readonly fields?: string[];
@@ -81,11 +92,15 @@ const CREATE_ARGS = [
 ] as const satisfies readonly PositionalArg[];
 const usageHint = () => sentry`alert metrics create ${formatArgs(CREATE_ARGS)}`;
 
-/** `alert metrics create` arguments, in the order they are passed. */
+/**
+ * `alert metrics create` arguments, in the order they are passed. The old
+ * form passes only the target and the rest as flags, so each one after it may
+ * be missing.
+ */
 type CreateInput = {
   readonly target: ParsedOrgProject;
-  readonly name: string;
-  readonly query: string;
+  readonly name: string | undefined;
+  readonly query: string | undefined;
   readonly triggers: readonly string[];
 };
 
@@ -95,24 +110,21 @@ type CreateTarget = {
   readonly projects: readonly string[];
 };
 
+const MISSING_ARGUMENTS =
+  "Pass the project target, the rule name, the query, then at least one trigger.";
+
 /**
- * Parse `<org>/<project>[,<project>...] <name> <query> <trigger...>`.
+ * Parse `<org>/<project>[,<project>...] <name> <query> <trigger...>`. Only
+ * the target is required here: `func` takes the rest from the old flags when
+ * they are not passed as arguments.
  *
- * @throws {ValidationError} When fewer than four arguments are given, or the
- *   target is not a valid project target
+ * @throws {ValidationError} When no argument is given, or the target is not
+ *   a valid project target
  */
 function parseCreateInput(args: readonly string[]): CreateInput {
   const [target, name, query, ...triggers] = args;
-  if (
-    target === undefined ||
-    name === undefined ||
-    query === undefined ||
-    triggers.length === 0
-  ) {
-    throw new ValidationError(
-      "Pass the project target, the rule name, the query, then at least one trigger.\n\n" +
-        `Usage: ${usageHint()}`,
-    );
+  if (target === undefined) {
+    throw new ValidationError(`${MISSING_ARGUMENTS}\n\nUsage: ${usageHint()}`);
   }
   return {
     target: parseOrgProjectInput(target, { multi: true }).parsed,
@@ -123,11 +135,52 @@ function parseCreateInput(args: readonly string[]): CreateInput {
 }
 
 /**
+ * Take a value from its argument or from its old flag.
+ *
+ * @throws {ValidationError} When it is passed both ways
+ */
+function argumentOrFlag<T>(
+  argument: T | undefined,
+  flag: T | undefined,
+  name: string,
+): T | undefined {
+  if (argument !== undefined && flag !== undefined) {
+    throw new ValidationError(
+      `Pass the ${name} as an argument or with --${name}, not both.\n\n` +
+        `Usage: ${usageHint()}`,
+      name,
+    );
+  }
+  return argument ?? flag;
+}
+
+/**
+ * The rule's name, query, and triggers, from the arguments or the old flags.
+ *
+ * @throws {ValidationError} When one is missing or passed both ways
+ */
+function createFields(
+  input: CreateInput,
+  flags: CreateFlags,
+): { name: string; query: string; triggers: readonly string[] } {
+  const name = argumentOrFlag(input.name, flags.name, "name");
+  const query = argumentOrFlag(input.query, flags.query, "query");
+  const triggers = argumentOrFlag(
+    input.triggers.length > 0 ? input.triggers : undefined,
+    flags.trigger,
+    "trigger",
+  );
+  if (name === undefined || query === undefined || !triggers?.length) {
+    throw new ValidationError(`${MISSING_ARGUMENTS}\n\nUsage: ${usageHint()}`);
+  }
+  return { name, query, triggers };
+}
+
+/**
  * Resolve the organization and the project slugs of the target. A bare
  * `<project>` finds its organization; the slugs of `<org>/<p1>,<p2>` go to
- * Sentry as typed.
- *
- * @throws {ValidationError} When the target names no project
+ * Sentry as typed. A target that names only an organization (`<org>/`, as
+ * the old form passed it) gives no projects.
  */
 async function resolveCreateTarget(
   input: CreateInput,
@@ -145,24 +198,16 @@ async function resolveCreateTarget(
       projects: target.projects ?? [target.project],
     };
   }
-  // A bare slug may still be a project; anything else names none
-  const resolved =
-    target.type === "project-search"
-      ? await resolveOrgOptionalTarget(
-          target,
-          context.cwd,
-          "alert metrics create",
-          usageHint(),
-        )
-      : undefined;
-  if (!resolved?.project) {
-    throw new ValidationError(
-      "A metric alert rule needs at least one project.\n\n" +
-        `Usage: ${usageHint()}`,
-      "project",
-    );
-  }
-  return { org: resolved.org, projects: [resolved.project] };
+  const resolved = await resolveOrgOptionalTarget(
+    target,
+    context.cwd,
+    "alert metrics create",
+    usageHint(),
+  );
+  return {
+    org: resolved.org,
+    projects: resolved.project ? [resolved.project] : [],
+  };
 }
 
 export const createCommand = buildCommand({
@@ -171,7 +216,8 @@ export const createCommand = buildCommand({
     fullDescription:
       "Create a metric alert rule (a metric monitor in the detectors API).\n\n" +
       "Pass the project target (one or more comma-separated projects), the rule\n" +
-      "name, the query, then one or more triggers.\n\n" +
+      "name, the query, then one or more triggers. The older --name, --query,\n" +
+      "--trigger and --project flags still work in place of those arguments.\n\n" +
       "Defaults:\n" +
       "  --dataset spans, --aggregate count(), --time-window 60\n\n" +
       "Optional fields:\n" +
@@ -250,16 +296,51 @@ export const createCommand = buildCommand({
         optional: true,
         brief: "Alert (workflow) id to notify (repeatable or comma-separated)",
       },
+      name: {
+        kind: "parsed",
+        parse: parseText,
+        optional: true,
+        hidden: true,
+        brief: "Old form of the <name> argument",
+      },
+      query: {
+        kind: "parsed",
+        parse: parseText,
+        optional: true,
+        hidden: true,
+        brief: "Old form of the <query> argument",
+      },
+      trigger: {
+        kind: "parsed",
+        parse: parseText,
+        variadic: true,
+        optional: true,
+        hidden: true,
+        brief: "Old form of the <trigger...> arguments",
+      },
+      project: {
+        kind: "parsed",
+        parse: parseProjectList,
+        variadic: true,
+        optional: true,
+        hidden: true,
+        brief:
+          "Old form of the projects in the target (repeatable or comma-separated)",
+      },
       "dry-run": DRY_RUN_FLAG,
     },
-    aliases: DRY_RUN_ALIASES,
+    aliases: { ...DRY_RUN_ALIASES, t: "trigger", p: "project" },
   },
   async *func(
     this: SentryContext,
     flags: CreateFlags,
     target: BoundArguments<CreateInput, CreateTarget>,
   ) {
-    const { name, query: rawQuery, triggers: rawTriggers } = target.parsed;
+    const {
+      name,
+      query: rawQuery,
+      triggers: rawTriggers,
+    } = createFields(target.parsed, flags);
     if (!name.trim()) {
       throw new ValidationError("Rule name cannot be empty.", "name");
     }
@@ -284,7 +365,21 @@ export const createCommand = buildCommand({
     const triggers = parseMetricTriggers(
       parseJsonObjectList(rawTriggers, "trigger"),
     );
-    const { org: orgSlug, projects } = await target.resolved;
+    const resolved = await target.resolved;
+    const orgSlug = resolved.org;
+    const projects = [
+      ...new Set([
+        ...resolved.projects,
+        ...(normalizeProjectList(flags.project) ?? []),
+      ]),
+    ];
+    if (projects.length === 0) {
+      throw new ValidationError(
+        "A metric alert rule needs at least one project.\n\n" +
+          `Usage: ${usageHint()}`,
+        "project",
+      );
+    }
 
     const body: MetricAlertCreateBody = {
       name,
@@ -293,7 +388,7 @@ export const createCommand = buildCommand({
       dataset,
       timeWindow: flags["time-window"],
       triggers,
-      projects: [...projects],
+      projects,
     };
     if (flags.environment !== undefined) {
       body.environment = flags.environment;

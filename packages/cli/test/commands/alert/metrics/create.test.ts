@@ -1,4 +1,3 @@
-import { ArgumentParseError } from "@stricli/core";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { createCommand } from "../../../../src/commands/alert/metrics/create.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
@@ -19,6 +18,10 @@ type CreateFlags = {
   readonly "time-window": number;
   readonly environment?: string;
   readonly owner?: string;
+  readonly name?: string;
+  readonly query?: string;
+  readonly trigger?: string[];
+  readonly project?: string[];
   readonly "dry-run": boolean;
   readonly json: boolean;
 };
@@ -130,15 +133,13 @@ describe("alert metrics create", () => {
   test.each([
     ["no trigger", ["test-org/backend", "Metric Rule", "event.type:error"]],
     ["no query or trigger", ["test-org/backend", "Metric Rule"]],
-  ])("fails to parse with %s before any request", async (_, args) => {
+  ])("fails with %s before any request", async (_, args) => {
     const error = await run(createContext(), {}, ...args).catch(
       (caught: unknown) => caught,
     );
 
-    expect(error).toBeInstanceOf(ArgumentParseError);
-    const { exception } = error as ArgumentParseError;
-    expect(exception).toBeInstanceOf(ValidationError);
-    expect((exception as ValidationError).message).toContain(
+    expect(error).toBeInstanceOf(ValidationError);
+    expect((error as ValidationError).message).toContain(
       "<org>/<project> <name> <query> <trigger...>",
     );
     expect(findProjectsBySlugSpy).not.toHaveBeenCalled();
@@ -159,6 +160,67 @@ describe("alert metrics create", () => {
         TRIGGER,
       ),
     ).rejects.toThrow("A metric alert rule needs at least one project.");
+    expect(createSpy).not.toHaveBeenCalled();
+  });
+
+  test("accepts the old flags in place of the arguments", async () => {
+    const context = createContext();
+
+    await run(
+      context,
+      {
+        name: "Metric Rule",
+        query: "event.type:error",
+        trigger: [TRIGGER],
+        project: ["web,api"],
+      },
+      "test-org/",
+    );
+
+    expect(jsonOutput(context)).toMatchObject({
+      org: "test-org",
+      name: "Metric Rule",
+      body: {
+        name: "Metric Rule",
+        query: "event.type:error",
+        projects: ["web", "api"],
+        triggers: [{ alertThreshold: 100 }],
+      },
+    });
+  });
+
+  test("adds --project to the projects in the target", async () => {
+    const context = createContext();
+
+    await run(
+      context,
+      { project: ["web", "api"] },
+      "test-org/web",
+      "Metric Rule",
+      "event.type:error",
+      TRIGGER,
+    );
+
+    expect(jsonOutput(context)).toMatchObject({
+      body: { projects: ["web", "api"] },
+    });
+  });
+
+  test.each([
+    ["name", { name: "Other" }],
+    ["query", { query: "level:error" }],
+    ["trigger", { trigger: [TRIGGER] }],
+  ])("rejects the %s passed both ways", async (field, flags) => {
+    await expect(
+      run(
+        createContext(),
+        flags,
+        "test-org/backend",
+        "Metric Rule",
+        "event.type:error",
+        TRIGGER,
+      ),
+    ).rejects.toThrow(`Pass the ${field} as an argument or with --${field}`);
     expect(createSpy).not.toHaveBeenCalled();
   });
 
