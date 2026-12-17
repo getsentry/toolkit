@@ -12,6 +12,21 @@ import {
 import { resetLoginTrustAnchorForTesting } from "../../../src/lib/token-host.js";
 import { useEnvSandbox, useTestConfigDir } from "../../helpers.js";
 
+const { count } = vi.hoisted(() => ({ count: vi.fn() }));
+
+vi.mock("@sentry/node", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@sentry/node")>();
+  return { ...original, metrics: { ...original.metrics, count } };
+});
+
+/** The `signup.outcome` steps and results counted so far. */
+function outcomes(): string[] {
+  return count.mock.calls.map(
+    ([, , options]) =>
+      `${options?.attributes?.step}:${options?.attributes?.result}`,
+  );
+}
+
 useTestConfigDir("signup-");
 useEnvSandbox([
   "SENTRY_URL",
@@ -32,6 +47,7 @@ const setupCode = `sntryc_${Buffer.from(JSON.stringify({ url: host })).toString(
 afterEach(() => {
   resetLoginTrustAnchorForTesting();
   vi.unstubAllGlobals();
+  count.mockReset();
 });
 
 /** Stub fetch with one response per call and return the recorded requests. */
@@ -97,6 +113,11 @@ describe("startSignup", () => {
     });
     expect(body).not.toHaveProperty("password");
     expect(JSON.parse(body.proofOfWork.challenge)).toEqual(challenge);
+    expect(outcomes()).toEqual([
+      "challenge:success",
+      "solve:success",
+      "signup:success",
+    ]);
   });
 
   test("explains when Sentry hasn't turned on CLI signup", async () => {
@@ -105,6 +126,7 @@ describe("startSignup", () => {
     await expect(startSignup(host, details)).rejects.toThrow(
       "isn't available yet",
     );
+    expect(outcomes()).toEqual(["challenge:failed"]);
   });
 });
 
@@ -141,6 +163,7 @@ describe("finishSignup", () => {
     });
     expect(verifyBody.clientId).toEqual(expect.any(String));
     expect(verifyBody.scopes).toContain("project:read");
+    expect(outcomes()).toEqual(["verify:success", "token_exchange:success"]);
   });
 
   test("says when a rejected code expires", async () => {
@@ -155,6 +178,7 @@ describe("finishSignup", () => {
 
     expect(error).toBeInstanceOf(SignupCodeError);
     expect(error.message).toContain("Codes expire 2 hours");
+    expect(outcomes()).toEqual(["verify:failed"]);
   });
 
   test("passes a rejected client through as an API error", async () => {

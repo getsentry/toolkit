@@ -4,6 +4,7 @@
  * @module
  */
 
+import { metrics } from "@sentry/node";
 import { DEFAULT_SENTRY_URL, getConfiguredSentryUrl } from "../constants.js";
 import { ApiError, ConfigError, ValidationError } from "../errors.js";
 import { getClientId, resolveOAuthScopeString } from "../oauth.js";
@@ -37,6 +38,40 @@ export function getSignupHost(): string {
   return DEFAULT_SENTRY_URL;
 }
 
+/** A step of a CLI signup, for the `signup.outcome` metric. */
+export type SignupStep =
+  | "challenge"
+  | "solve"
+  | "signup"
+  | "await_code"
+  | "verify"
+  | "token_exchange";
+
+/**
+ * Count how a signup step ended, so dashboards show where signups stop. Split
+ * by agent through the CLI's `agent` tag.
+ */
+export function recordSignupOutcome(
+  step: SignupStep,
+  result: "success" | "failed" | "cancelled",
+): void {
+  metrics.count("signup.outcome", 1, { attributes: { step, result } });
+}
+
+async function signupStep<T>(
+  step: SignupStep,
+  run: () => Promise<T>,
+): Promise<T> {
+  try {
+    const value = await run();
+    recordSignupOutcome(step, "success");
+    return value;
+  } catch (error) {
+    recordSignupOutcome(step, "failed");
+    throw error;
+  }
+}
+
 /**
  * Solve a challenge and create the pending signup, which emails a code.
  * Returns the verification id the code is checked against.
@@ -46,12 +81,15 @@ export async function startSignup(
   details: SignupDetails,
   onAttempt?: (attempts: number) => void,
 ): Promise<string> {
-  const challenge = await requestSignupChallenge(host, details.email);
-  const proofOfWork = await solveSignupChallenge(
-    challenge,
-    onAttempt ? { onAttempt } : {},
+  const challenge = await signupStep("challenge", () =>
+    requestSignupChallenge(host, details.email),
   );
-  return await submitSignup(host, details, proofOfWork);
+  const proofOfWork = await signupStep("solve", () =>
+    solveSignupChallenge(challenge, onAttempt ? { onAttempt } : {}),
+  );
+  return await signupStep("signup", () =>
+    submitSignup(host, details, proofOfWork),
+  );
 }
 
 /** Thrown when Sentry rejects the code, so the interactive command can re-ask. */
@@ -77,12 +115,14 @@ export async function finishSignup(
 ): Promise<SignupResult> {
   let verified: Awaited<ReturnType<typeof verifySignupCode>>;
   try {
-    verified = await verifySignupCode(host, {
-      verificationId,
-      code: code.trim(),
-      clientId: getClientId(),
-      scopes: resolveOAuthScopeString().split(" "),
-    });
+    verified = await signupStep("verify", () =>
+      verifySignupCode(host, {
+        verificationId,
+        code: code.trim(),
+        clientId: getClientId(),
+        scopes: resolveOAuthScopeString().split(" "),
+      }),
+    );
   } catch (error) {
     // A rejected code comes back as `detail`; a rejected client or scope as field errors.
     if (
@@ -95,11 +135,13 @@ export async function finishSignup(
     throw error;
   }
   // The caller already refused to replace an existing login without --force.
-  const login = await bootstrapAuthentication({
-    code: verified.setupCode,
-    url: host,
-    force: true,
-  });
+  const login = await signupStep("token_exchange", () =>
+    bootstrapAuthentication({
+      code: verified.setupCode,
+      url: host,
+      force: true,
+    }),
+  );
   return {
     ...login,
     passwordSetupEmailSent: verified.passwordSetupEmailSent,
