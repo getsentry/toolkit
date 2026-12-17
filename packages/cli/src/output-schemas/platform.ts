@@ -3,10 +3,13 @@
  */
 
 import {
+  array,
   description,
   type InferOutput,
   nullable,
+  number,
   object,
+  picklist,
   pipe,
   string,
 } from "valibot";
@@ -50,3 +53,52 @@ export const PlatformSchema = object({
 
 /** JSON output of one platform. */
 export type PlatformOutput = InferOutput<typeof PlatformSchema>;
+
+/** One platform an app may run on, in `platform detect`. */
+export const PlatformCandidateSchema = object({
+  platform: pipe(string(), description("Platform identifier")),
+  sdk: PlatformSchema.entries.sdk,
+  package: PlatformSchema.entries.package,
+  wizard: PlatformSchema.entries.wizard,
+  confidence: pipe(
+    number(),
+    description("Probability that this is the app's platform, 0 to 1"),
+  ),
+  level: pipe(
+    picklist(["high", "medium", "low"]),
+    description("Confidence level: high, medium, or low"),
+  ),
+  evidence: pipe(
+    array(string()),
+    description("Files and dependencies that point at the platform"),
+  ),
+});
+
+/** JSON output of `platform detect`. */
+export const PlatformDetectSchema = object({
+  path: pipe(string(), description("Directory that was searched")),
+  apps: pipe(
+    array(
+      object({
+        path: pipe(
+          string(),
+          description(
+            "App directory relative to `path` ('' for `path` itself)",
+          ),
+        ),
+        candidates: pipe(
+          array(PlatformCandidateSchema),
+          description("Platforms the app may run on, most likely first"),
+        ),
+        sentrySdks: pipe(
+          array(string()),
+          description("Sentry SDK packages the app already depends on"),
+        ),
+      }),
+    ),
+    description("Apps found, shallowest first"),
+  ),
+});
+
+/** JSON output of `platform detect`. */
+export type PlatformDetectOutput = InferOutput<typeof PlatformDetectSchema>;

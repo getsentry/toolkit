@@ -1,0 +1,180 @@
+/**
+ * Manifest parser tests for platform detection. Each case is a shape seen in
+ * a real project that an earlier version misread.
+ */
+
+import { describe, expect, test } from "vitest";
+import {
+  manifestScope,
+  parseManifest,
+} from "../../../src/lib/platform-detect/manifests.js";
+
+function deps(path: string, content: string) {
+  const manifest = parseManifest(path, content);
+  return {
+    dependencies: [...(manifest?.dependencies ?? [])].sort(),
+    devDependencies: [...(manifest?.devDependencies ?? [])].sort(),
+  };
+}
+
+describe("parseManifest", () => {
+  test("pyproject.toml: extras inside an array don't end it", () => {
+    const content = [
+      "[project]",
+      "dependencies = [",
+      '  "celery[redis]~=5.7.0",',
+      "  # comment",
+      '  "Django~=5.2",',
+      "]",
+      "[dependency-groups]",
+      'dev = ["pytest>=8"]',
+    ].join("\n");
+    expect(deps("pyproject.toml", content)).toEqual({
+      dependencies: ["celery", "django"],
+      devDependencies: ["pytest"],
+    });
+  });
+
+  test("pyproject.toml: Poetry tables", () => {
+    const content = [
+      "[tool.poetry.dependencies]",
+      'python = "^3.12"',
+      'fastapi = "^0.110"',
+      "[tool.poetry.group.dev.dependencies]",
+      'ruff = "*"',
+    ].join("\n");
+    expect(deps("pyproject.toml", content)).toEqual({
+      dependencies: ["fastapi"],
+      devDependencies: ["ruff"],
+    });
+  });
+
+  test("requirements.txt skips options and normalizes names", () => {
+    expect(
+      deps("requirements/base.txt", "-r common.txt\nFlask_Login==0.6\n# x\n"),
+    ).toEqual({ dependencies: ["flask-login"], devDependencies: [] });
+  });
+
+  test("Gemfile: dev and test groups, other blocks", () => {
+    const content = [
+      'gem "rails", "~> 8.0"',
+      "platforms :jruby do",
+      '  gem "jdbc"',
+      "end",
+      "group :development, :test do",
+      '  gem "rspec-rails"',
+      "end",
+      "group :production do",
+      '  gem "pg"',
+      "end",
+    ].join("\n");
+    expect(deps("Gemfile", content)).toEqual({
+      dependencies: ["jdbc", "pg", "rails"],
+      devDependencies: ["rspec-rails"],
+    });
+  });
+
+  test("Gradle: applied plugins and coordinates, not `apply false`", () => {
+    const content = [
+      "plugins {",
+      '  id("com.android.application") apply false',
+      "  alias(libs.plugins.android.application)",
+      '  id "org.springframework.boot" version "3.3.0"',
+      "}",
+      'dependencies { implementation("io.sentry:sentry-android:8.0.0") }',
+    ].join("\n");
+    expect(deps("app/build.gradle.kts", content).dependencies).toEqual([
+      "io.sentry:sentry-android",
+      "plugin:com.android.application",
+      "plugin:org.springframework.boot",
+    ]);
+    expect(
+      deps(
+        "build.gradle",
+        "plugins { id 'com.android.application' apply false }",
+      ).dependencies,
+    ).toEqual([]);
+  });
+
+  test("pom.xml: parent and test scope", () => {
+    const content = `<project>
+      <parent><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-parent</artifactId></parent>
+      <dependencies>
+        <dependency><groupId>junit</groupId><artifactId>junit</artifactId><scope>test</scope></dependency>
+      </dependencies>
+    </project>`;
+    expect(deps("pom.xml", content)).toEqual({
+      dependencies: ["org.springframework.boot:spring-boot-starter-parent"],
+      devDependencies: ["junit:junit"],
+    });
+  });
+
+  test("csproj: project SDK and package references", () => {
+    const content = `<Project Sdk="Microsoft.NET.Sdk.Web">
+      <ItemGroup><PackageReference Include="Sentry.AspNetCore" Version="5.0.0" /></ItemGroup>
+    </Project>`;
+    expect(deps("src/Api/Api.csproj", content).dependencies).toEqual([
+      "Sentry.AspNetCore",
+      "sdk:Microsoft.NET.Sdk.Web",
+    ]);
+  });
+
+  test("pubspec.yaml: only top-level dependency keys", () => {
+    const content = [
+      "name: app",
+      "dependencies:",
+      "  flutter:",
+      "    sdk: flutter",
+      "  sentry_flutter: ^9.0.0",
+      "dev_dependencies:",
+      "  flutter_test:",
+      "    sdk: flutter",
+    ].join("\n");
+    expect(deps("pubspec.yaml", content)).toEqual({
+      dependencies: ["flutter", "sentry_flutter"],
+      devDependencies: ["flutter_test"],
+    });
+  });
+
+  test("go.mod: require blocks and single lines", () => {
+    const content = [
+      "module example.com/app",
+      "require github.com/labstack/echo/v4 v4.12.0",
+      "require (",
+      "\tgithub.com/getsentry/sentry-go v0.30.0",
+      "\t// comment",
+      ")",
+    ].join("\n");
+    expect(deps("go.mod", content).dependencies).toEqual([
+      "github.com/getsentry/sentry-go",
+      "github.com/labstack/echo/v4",
+    ]);
+  });
+
+  test("package.json: library and workspace markers; broken JSON reads as empty", () => {
+    const manifest = parseManifest(
+      "packages/ui/package.json",
+      JSON.stringify({ exports: "./index.js", dependencies: { react: "19" } }),
+    );
+    expect(manifest?.library).toBe(true);
+    expect(manifest?.workspaceRoot).toBe(false);
+    expect(deps("package.json", "{ not json")).toEqual({
+      dependencies: [],
+      devDependencies: [],
+    });
+  });
+
+  test("returns undefined for other files", () => {
+    expect(parseManifest("README.md", "")).toBeUndefined();
+  });
+});
+
+describe("manifestScope", () => {
+  test("requirements/ and gradle/ describe the directory above", () => {
+    expect(manifestScope("package.json")).toBe("");
+    expect(manifestScope("apps/web/package.json")).toBe("apps/web");
+    expect(manifestScope("requirements/prod.txt")).toBe("");
+    expect(manifestScope("server/requirements/prod.txt")).toBe("server");
+    expect(manifestScope("gradle/libs.versions.toml")).toBe("");
+  });
+});

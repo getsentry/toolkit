@@ -1,7 +1,7 @@
 ---
 name: sentry-cli-platform
-version: 4.10.0-dev.0
-description: List, view, and set Sentry platforms
+version: 4.9.0-dev.0
+description: List, view, and detect Sentry platforms and their SDKs
 requires:
   bins: ["sentry"]
   auth: true
@@ -9,7 +9,34 @@ requires:
 
 # Platform Commands
 
-List, view, and set Sentry platforms
+List, view, and detect Sentry platforms and their SDKs
+
+### `sentry platform detect [<path>]`
+
+Detect the Sentry platforms of the apps in a directory
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `[<path>]` | Directory to search (default: the current directory) |
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `path` | string | Directory that was searched |
+| `apps` | array | Apps found, shallowest first |
+
+**Examples:**
+
+```bash
+# Detect the current directory
+sentry platform detect
+
+# Detect another directory, as JSON
+sentry platform detect ./apps/web --json
+```
 
 ### `sentry platform list`
 
@@ -41,51 +68,6 @@ sentry platform list --search python
 
 # Output as JSON
 sentry platform list --json
-```
-
-### `sentry platform set <platform> <org/project>`
-
-Change a project's platform
-
-**Arguments:**
-
-| Argument | Description |
-|----------|-------------|
-| `<platform>` | New platform, e.g. python-django |
-| `<org/project>` | &lt;org&gt;/&lt;project&gt; or &lt;project&gt; (search across orgs) |
-
-**JSON Fields** (use `--json --fields` to select specific fields):
-
-`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
-
-| Field | Type | Description |
-|-------|------|-------------|
-| `id` | string | Project ID |
-| `slug` | string | Project slug |
-| `name` | string | Project name |
-| `platform` | string \| null | Platform of the project |
-| `platforms` | array | Platforms seen in the project's events |
-| `dateCreated` | string | When the project was created (ISO 8601) |
-| `firstEvent` | string \| null | When the project received its first event (ISO 8601) |
-| `status` | string | Project status |
-| `isBookmarked` | boolean | Whether the requesting user bookmarked the project |
-| `isMember` | boolean | Whether the requesting user is a member of a team with access to the project |
-| `hasAccess` | boolean | Whether the requesting user has access to the project |
-| `features` | array | Features enabled for the project |
-| `team` | object \| null | First team with access to the project; use teams instead |
-| `teams` | array | Teams with access to the project |
-| `teams[].id` | string | ID of the team |
-| `teams[].name` | string | Name of the team |
-| `teams[].slug` | string | Slug of the team |
-| `environments` | array | Environments seen in the project's events |
-| `latestRelease` | object \| null | Latest release of the project |
-| `organization` | object | Organization (detail responses only) |
-
-**Examples:**
-
-```bash
-# Change the platform
-sentry platform set javascript-nextjs my-org/web
 ```
 
 ### `sentry platform view <platform>`
