@@ -47,11 +47,12 @@ import {
   TIMESERIES_DISPLAY_TYPES,
   type TimeseriesIngestion,
   type TimeseriesResult,
+  type TransformedTimeseriesResult,
   type WidgetDataResult,
 } from "../../types/dashboard.js";
 import type { EventsDataset } from "../datasets.js";
 import { reportCliError } from "../error-reporting.js";
-import { ApiError, stringifyUnknown } from "../errors.js";
+import { ApiError, stringifyUnknown, ValidationError } from "../errors.js";
 import { mapBounded } from "../fan-out.js";
 import { logger } from "../logger.js";
 
@@ -67,6 +68,7 @@ import {
   validateResponse,
 } from "./infrastructure.js";
 import { getDroppedEvents } from "./dropped-events.js";
+import { getOrganization } from "./organizations.js";
 import { omitUndefined } from "../omit-undefined.js";
 
 /**
@@ -266,6 +268,7 @@ export async function restoreDashboardRevision(
 
 /** Options for querying widget data */
 type WidgetQueryOptions = {
+  interval?: string | undefined;
   /** Override the dashboard's time period (e.g., "24h", "7d") */
   period?: string;
   /** Absolute start datetime (ISO-8601). Mutually exclusive with period. */
@@ -317,6 +320,9 @@ export function computeOptimalInterval(
   widget: DashboardWidget,
   periodSeconds?: number,
 ): string | undefined {
+  if (widget.interval) {
+    return widget.interval;
+  }
   const totalSeconds =
     periodSeconds ?? (statsPeriod ? periodToSeconds(statsPeriod) : undefined);
   if (!totalSeconds) {
@@ -542,6 +548,7 @@ function buildTopEventsParams(
  */
 /** Common params for widget query functions */
 type WidgetQueryParams = {
+  getTransformationSupport: () => Promise<boolean>;
   regionUrl: string;
   orgSlug: string;
   widget: DashboardWidget;
@@ -556,14 +563,15 @@ type WidgetQueryParams = {
   options?: WidgetQueryOptions;
 };
 
-type EventsTimeseriesQuery = ListOrganizationEventsTimeseriesData["query"];
+type EventsTimeseriesQuery = ListOrganizationEventsTimeseriesData["query"] &
+  Partial<Record<`transformations[${number}]`, string[]>>;
 
 /** Widget query params once the widget's type has resolved to a dataset. */
 type DatasetWidgetQueryParams = WidgetQueryParams & { dataset: EventsDataset };
 
 async function queryWidgetTimeseries(
   params: DatasetWidgetQueryParams,
-): Promise<TimeseriesResult> {
+): Promise<TimeseriesResult | TransformedTimeseriesResult> {
   const {
     regionUrl,
     orgSlug,
@@ -576,30 +584,54 @@ async function queryWidgetTimeseries(
     options = {},
   } = params;
   const allSeries: TimeseriesResult["series"] = [];
+  const transformed = hasTransformations(widget);
+  const queries: TransformedTimeseriesResult["queries"] = [];
+  const interval =
+    options.interval ??
+    computeOptimalInterval(statsPeriod, widget, periodSeconds);
   let ingestion: TimeseriesIngestion | undefined;
 
-  for (const query of widget.queries ?? []) {
+  for (const [queryIndex, query] of (widget.queries ?? []).entries()) {
     const aggregates = query.aggregates ?? [];
     const columns = query.columns ?? [];
+
+    const reqParams: EventsTimeseriesQuery = omitUndefined({
+      yAxis: aggregates,
+      query: query.conditions || undefined,
+      dataset,
+      statsPeriod,
+      start,
+      end,
+      interval,
+      environment: options.environment,
+      project: options.project,
+      // Group-by columns enable topEvents mode
+      ...(columns.length > 0 &&
+        buildTopEventsParams(widget, columns, aggregates, query.orderby)),
+    });
+
+    for (const [index, transformations] of Object.entries(
+      query.transformations ?? {},
+    )) {
+      if (
+        !/^(0|[1-9][0-9]*)$/.test(index) ||
+        Number(index) >= aggregates.length
+      ) {
+        throw new ValidationError(
+          "Saved transformations must reference an existing yAxis position",
+          "transformations",
+        );
+      }
+      if (transformations.length > 0) {
+        reqParams[`transformations[${Number(index)}]`] = transformations;
+      }
+    }
 
     // oxlint-disable-next-line no-await-in-loop -- widgets already fan out at ORG_FANOUT_CONCURRENCY; a widget's queries run in turn so the total stays at that cap
     const result = await listOrganizationEventsTimeseries({
       ...getSdkClientConfig(regionUrl),
       path: { organization_id_or_slug: orgSlug },
-      query: omitUndefined({
-        yAxis: aggregates,
-        query: query.conditions || undefined,
-        dataset,
-        statsPeriod,
-        start,
-        end,
-        interval: computeOptimalInterval(statsPeriod, widget, periodSeconds),
-        environment: options.environment,
-        project: options.project,
-        // Group-by columns enable topEvents mode
-        ...(columns.length > 0 &&
-          buildTopEventsParams(widget, columns, aggregates, query.orderby)),
-      }),
+      query: reqParams,
     });
     const data = unwrapValidatedResult(
       result,
@@ -608,16 +640,80 @@ async function queryWidgetTimeseries(
       `/organizations/${orgSlug}/events-timeseries/`,
     );
 
-    const parsed = parseEventsTimeseriesResponse(data, aggregates);
-    allSeries.push(...parsed.series);
-    ingestion = slowerIngestion(ingestion, parsed.ingestion);
+    if (transformed) {
+      validateTransformedResponse(
+        data,
+        aggregates,
+        query.transformations ?? {},
+      );
+      queries.push({
+        queryIndex,
+        requestedInterval: interval,
+        yAxes: aggregates,
+        transformations: query.transformations ?? {},
+        response: data,
+      });
+    } else {
+      const parsed = parseEventsTimeseriesResponse(data, aggregates);
+      allSeries.push(...parsed.series);
+      ingestion = slowerIngestion(ingestion, parsed.ingestion);
+    }
   }
 
-  const result: TimeseriesResult = { type: "timeseries", series: allSeries };
-  if (ingestion) {
-    result.ingestion = ingestion;
+  if (transformed) {
+    return { type: "transformed_timeseries", queries };
   }
-  return result;
+  const timeseries: TimeseriesResult = {
+    type: "timeseries",
+    series: allSeries,
+  };
+  if (ingestion) {
+    timeseries.ingestion = ingestion;
+  }
+  return timeseries;
+}
+
+function hasTransformations(widget: DashboardWidget): boolean {
+  return (widget.queries ?? []).some((query) =>
+    Object.values(query.transformations ?? {}).some(
+      (transformations) => transformations.length > 0,
+    ),
+  );
+}
+
+function validateTransformedResponse(
+  response: EventsTimeseriesResponse,
+  axes: string[],
+  transformations: Record<string, string[]>,
+): void {
+  if (axes.length === 0 || response.timeSeries.length % axes.length !== 0) {
+    throw new ValidationError(
+      "The server returned an incompatible transformed axis layout",
+      "transformations",
+    );
+  }
+  for (const [index, series] of response.timeSeries.entries()) {
+    const axisIndex = index % axes.length;
+    if (series.yAxis !== axes[axisIndex]) {
+      throw new ValidationError(
+        "The server returned an incompatible transformed axis order",
+        "transformations",
+      );
+    }
+    if (
+      (transformations[String(axisIndex)]?.length ?? 0) > 0 &&
+      series.values.some(
+        (bucket) =>
+          typeof bucket.filled !== "boolean" ||
+          typeof bucket.smoothed !== "boolean",
+      )
+    ) {
+      throw new ValidationError(
+        "The server did not confirm execution of the saved transformations. The feature may be unavailable on this server.",
+        "transformations",
+      );
+    }
+  }
 }
 
 /**
@@ -704,6 +800,17 @@ async function queryWidgetData(
   params: WidgetQueryParams,
 ): Promise<WidgetDataResult> {
   const { widget } = params;
+  const transformed = hasTransformations(widget);
+  if (
+    transformed &&
+    (!["spans", "logs", "tracemetrics"].includes(widget.widgetType ?? "") ||
+      !TIMESERIES_DISPLAY_TYPES.has(widget.displayType ?? ""))
+  ) {
+    return {
+      type: "unsupported",
+      reason: `Saved transformations are not supported for ${widget.widgetType} ${widget.displayType} widgets`,
+    };
+  }
 
   // Text widgets carry markdown in `description`, no API query needed
   if (widget.displayType === "text") {
@@ -731,6 +838,13 @@ async function queryWidgetData(
   }
 
   try {
+    if (transformed && !(await params.getTransformationSupport())) {
+      return {
+        type: "unsupported",
+        reason:
+          "Saved transformations require the explore-interpolation-and-smoothing feature, which is unavailable for this organization",
+      };
+    }
     // Chart types → timeseries
     if (TIMESERIES_DISPLAY_TYPES.has(displayType)) {
       return await queryWidgetTimeseries({ ...params, dataset });
@@ -822,11 +936,21 @@ export async function queryAllWidgets(
     project: options.project ?? dashboard.projects ?? undefined,
   };
 
+  let transformationSupport: Promise<boolean> | undefined;
+  const getTransformationSupport = () =>
+    (transformationSupport ??= getOrganization(orgSlug).then(
+      (organization) =>
+        organization.features?.includes(
+          "explore-interpolation-and-smoothing",
+        ) ?? false,
+    ));
+
   const widgetResults = await mapBounded(
     widgets,
     async (widget): Promise<WidgetDataResult> => {
       try {
         return await queryWidgetData({
+          getTransformationSupport,
           regionUrl,
           orgSlug,
           widget,
