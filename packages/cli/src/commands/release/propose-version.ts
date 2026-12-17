@@ -25,41 +25,14 @@
 import type { SentryContext } from "../../context.js";
 import { buildCommand } from "../../lib/command.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
-import { getHeadCommit } from "../../lib/git.js";
+import {
+  type ProposedVersion,
+  proposeReleaseVersion,
+} from "../../lib/release-version.js";
 
-type ProposeVersionResult = {
-  version: string;
-  source: string;
-};
-
-function formatProposedVersion(result: ProposeVersionResult): string {
+function formatProposedVersion(result: ProposedVersion): string {
   return result.version;
 }
-
-/**
- * CI environment variables checked in priority order.
- * Each entry: [env var name, human-readable source label].
- */
-const CI_ENV_VARS: ReadonlyArray<readonly [string, string]> = [
-  ["SENTRY_RELEASE", "SENTRY_RELEASE"],
-  ["SOURCE_VERSION", "SOURCE_VERSION (Heroku)"],
-  ["HEROKU_BUILD_COMMIT", "HEROKU_BUILD_COMMIT"],
-  ["HEROKU_SLUG_COMMIT", "HEROKU_SLUG_COMMIT"],
-  [
-    "CODEBUILD_RESOLVED_SOURCE_VERSION",
-    "CODEBUILD_RESOLVED_SOURCE_VERSION (AWS)",
-  ],
-  ["CIRCLE_SHA1", "CIRCLE_SHA1 (CircleCI)"],
-  ["CF_PAGES_COMMIT_SHA", "CF_PAGES_COMMIT_SHA (Cloudflare)"],
-  ["GAE_DEPLOYMENT_ID", "GAE_DEPLOYMENT_ID (Google App Engine)"],
-  ["GITHUB_SHA", "GITHUB_SHA (GitHub Actions)"],
-  ["VERCEL_GIT_COMMIT_SHA", "VERCEL_GIT_COMMIT_SHA (Vercel)"],
-  ["RENDER_GIT_COMMIT", "RENDER_GIT_COMMIT (Render)"],
-  ["NETLIFY_COMMIT_SHA", "NETLIFY_COMMIT_SHA (Netlify)"],
-  ["CI_COMMIT_SHA", "CI_COMMIT_SHA (GitLab CI)"],
-  ["BITBUCKET_COMMIT", "BITBUCKET_COMMIT (Bitbucket Pipelines)"],
-  ["TRAVIS_COMMIT", "TRAVIS_COMMIT (Travis CI)"],
-];
 
 export const proposeVersionCommand = buildCommand({
   docs: {
@@ -105,20 +78,13 @@ export const proposeVersionCommand = buildCommand({
     this: SentryContext,
     _flags: { readonly json: boolean; readonly fields?: string[] },
   ) {
-    const { cwd, env } = this;
-
-    // Check CI environment variables in priority order
-    for (const [envVar, source] of CI_ENV_VARS) {
-      const value = env[envVar]?.trim();
-      if (value) {
-        yield new CommandOutput({ version: value, source });
-        return { hint: `Detected from ${source}` };
-      }
-    }
-
-    // Fall back to git HEAD SHA
-    const sha = getHeadCommit(cwd);
-    yield new CommandOutput({ version: sha, source: "git" });
-    return { hint: "Detected from git HEAD" };
+    const proposed = proposeReleaseVersion(this.env, this.cwd);
+    yield new CommandOutput(proposed);
+    return {
+      hint:
+        proposed.source === "git"
+          ? "Detected from git HEAD"
+          : `Detected from ${proposed.source}`,
+    };
   },
 });

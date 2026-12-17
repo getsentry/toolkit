@@ -245,7 +245,6 @@ afterEach(() => {
 
 const DEFAULT_FLAGS = {
   limit: 25,
-  agg: "sum",
   dataset: "errors",
   period: parsePeriod("24h"),
   json: false,
@@ -1080,11 +1079,6 @@ describe("sentry explore", () => {
         args: ["--time-series", "20s"],
         error: 'Invalid interval "20s"',
       },
-      {
-        name: "metrics without an aggregate",
-        args: ["--time-series", "auto", "--dataset", "metrics"],
-        error: "Metrics need a metric name or explicit --field aggregates",
-      },
     ])("rejects $name before querying the API", async ({ args, error }) => {
       const result = await runExploreArgs(["test-org/", ...args]);
 
@@ -1760,20 +1754,47 @@ describe("sentry explore", () => {
       );
     });
 
-    test("requires a metric or --field for metrics dataset", async () => {
+    test("lists the metrics by name without --metric or --field", async () => {
       resolveTargetSpy.mockResolvedValue({ org: "test-org" });
-      const { context } = createContext();
+      const { context, getStdout } = createContext();
 
-      const promise = func.call(
+      await func.call(
         context,
-        { ...DEFAULT_FLAGS, dataset: "tracemetrics" },
+        { ...DEFAULT_FLAGS, dataset: "tracemetrics", json: true },
         "test-org/",
       );
 
-      await expect(promise).rejects.toThrow(ValidationError);
-      await expect(promise).rejects.toThrow(
-        /need a metric name or explicit --field aggregates/,
-      );
+      expect(queryMetricsMetaSpy).toHaveBeenCalledWith("test-org", {
+        statsPeriod: "24h",
+        project: undefined,
+      });
+      expect(queryEventsSpy).not.toHaveBeenCalled();
+      expect(JSON.parse(getStdout()).data).toEqual([
+        {
+          "metric.name": "cache.hit_rate",
+          "metric.type": "distribution",
+          "metric.unit": "none",
+        },
+        {
+          "metric.name": "llm.token_usage",
+          "metric.type": "distribution",
+          "metric.unit": "none",
+        },
+      ]);
+    });
+
+    test("lists the metrics instead of a time series without --metric", async () => {
+      const result = await runExploreArgs([
+        "test-org/",
+        "--time-series",
+        "auto",
+        "--dataset",
+        "metrics",
+      ]);
+
+      expect(result.exitCode).toBe(0);
+      expect(result.getStdout()).toContain("llm.token_usage");
+      expect(queryEventsTimeSeriesSpy).not.toHaveBeenCalled();
     });
 
     test("allows non-aggregate fields without tracemetrics format", async () => {
@@ -1846,7 +1867,59 @@ describe("sentry explore", () => {
       );
     });
 
-    test("--metric with --agg uses specified aggregation", async () => {
+    test("--metric takes the aggregation as agg(name)", async () => {
+      resolveTargetSpy.mockResolvedValue({ org: "test-org" });
+      const { context } = createContext();
+
+      await func.call(
+        context,
+        {
+          ...DEFAULT_FLAGS,
+          dataset: "tracemetrics",
+          metric: "p95(cache.hit_rate)",
+        },
+        "test-org/",
+      );
+
+      expect(queryEventsSpy).toHaveBeenCalledWith(
+        "test-org",
+        expect.objectContaining({
+          fields: ["p95(value,cache.hit_rate,distribution,none)"],
+        }),
+      );
+    });
+
+    test("rejects --agg with an aggregation in --metric", async () => {
+      resolveTargetSpy.mockResolvedValue({ org: "test-org" });
+      const { context } = createContext();
+
+      await expect(
+        func.call(
+          context,
+          { ...DEFAULT_FLAGS, metric: "p95(cache.hit_rate)", agg: "avg" },
+          "test-org/",
+        ),
+      ).rejects.toThrow(ValidationError);
+      expect(queryEventsSpy).not.toHaveBeenCalled();
+    });
+
+    test("warns that --agg without --metric has nothing to aggregate", async () => {
+      const stderrSpy = vi.spyOn(process.stderr, "write");
+      const result = await runExploreArgs([
+        "test-org/",
+        "--dataset",
+        "metrics",
+        "--agg",
+        "p95",
+      ]);
+
+      expect(result.exitCode).toBe(0);
+      expect(stderrSpy.mock.calls.join("")).toContain('write "p95(<metric>)"');
+      expect(queryMetricsMetaSpy).toHaveBeenCalled();
+      stderrSpy.mockRestore();
+    });
+
+    test("the deprecated --metric with --agg uses specified aggregation", async () => {
       resolveTargetSpy.mockResolvedValue({ org: "test-org" });
       const { context } = createContext();
 
@@ -2412,14 +2485,31 @@ describe("sentry <noun> explore", () => {
       expect(queryEventsSpy).not.toHaveBeenCalled();
     });
 
-    test("fails without a metric or raw aggregates", async () => {
+    test("lists the metrics without a metric or raw aggregates", async () => {
       const result = await runNounArgs("metric", metricExploreCommand, [
         "test-org/",
       ]);
 
-      expect(result.exitCode).not.toBe(0);
-      expect(result.getStderr()).toContain(
-        "Metrics need a metric name or explicit --field aggregates",
+      expect(result.exitCode).toBe(0);
+      expect(result.getStdout()).toContain("llm.token_usage");
+      expect(result.getStdout() + result.getStderr()).toContain(
+        "sentry metric explore test-org/ <metric-name>",
+      );
+      expect(queryEventsSpy).not.toHaveBeenCalled();
+    });
+
+    test("takes the aggregation around the metric name", async () => {
+      const result = await runNounArgs("metric", metricExploreCommand, [
+        "test-org/",
+        "p95(cache.hit_rate)",
+      ]);
+
+      expect(result.exitCode).toBe(0);
+      expect(queryEventsSpy).toHaveBeenCalledWith(
+        "test-org",
+        expect.objectContaining({
+          fields: ["p95(value,cache.hit_rate,distribution,none)"],
+        }),
       );
     });
 
@@ -2437,7 +2527,7 @@ describe("sentry <noun> explore", () => {
 
       expect(result.exitCode).toBe(0);
       expect(result.getStdout() + result.getStderr()).toContain(
-        "sentry metric explore test-org/ 'cache.hit_rate' -c next --agg avg",
+        "sentry metric explore test-org/ 'avg(cache.hit_rate)' -c next",
       );
     });
 

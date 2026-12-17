@@ -75,7 +75,11 @@ import {
   targetPatternExplanation,
 } from "../lib/list-command.js";
 import { logger } from "../lib/logger.js";
-import { resolveMetricField, VALID_AGGS } from "../lib/metrics-transform.js";
+import {
+  parseMetricAggregate,
+  resolveMetricField,
+  VALID_AGGS,
+} from "../lib/metrics-transform.js";
 import { withProgress } from "../lib/polling.js";
 import {
   DEFAULT_REPLAY_EXPLORE_FIELDS,
@@ -169,7 +173,7 @@ type ExploreFlags = {
   readonly field?: string[];
   /** `metric explore` only. */
   readonly metric?: string;
-  /** `metric explore` only. */
+  /** Deprecated: the aggregation now goes in the metric, `p95(<metric>)`. */
   readonly agg?: string;
   readonly environment?: readonly string[];
   readonly query?: string;
@@ -350,17 +354,6 @@ function defaultFieldsForDataset(dataset: string): readonly string[] {
   return dataset === "replays" ? DEFAULT_REPLAY_EXPLORE_FIELDS : DEFAULT_FIELDS;
 }
 
-/** Append a non-default --agg flag of a metric query to hint parts */
-function appendAggHint(
-  parts: string[],
-  metric: string | undefined,
-  agg: string | undefined,
-): void {
-  if (metric && agg !== undefined && agg !== DEFAULT_METRIC_AGG) {
-    parts.push(`--agg ${agg}`);
-  }
-}
-
 /** Append non-default --field flags to hint parts */
 function appendFieldHints(
   parts: string[],
@@ -386,19 +379,11 @@ function appendFlagHints(
   dataset: string,
   flags: Pick<
     ExploreFlags,
-    | "environment"
-    | "sort"
-    | "query"
-    | "period"
-    | "field"
-    | "limit"
-    | "metric"
-    | "agg"
+    "environment" | "sort" | "query" | "period" | "field" | "limit" | "metric"
   >,
 ): string {
   const parts: string[] = [];
   const defaultSort = dataset === "replays" ? DEFAULT_REPLAY_SORT : undefined;
-  appendAggHint(parts, flags.metric, flags.agg);
   appendSortHint(parts, flags.sort, defaultSort);
   appendQueryHint(parts, flags.query);
   appendFieldHints(parts, flags.field, dataset, !!flags.metric);
@@ -721,13 +706,28 @@ async function* runExplore(
       ? await resolveLogProjectId(org, project)
       : undefined;
 
-  // --metric auto mode: resolve metric name → tracemetrics aggregate
-  if (flags.metric) {
+  // `agg(name)`, or the deprecated `name --agg agg`; sum by default.
+  const metric = flags.metric ? parseMetricAggregate(flags.metric) : undefined;
+  if (metric?.agg && flags.agg) {
+    throw new ValidationError(
+      `--agg cannot be used with an aggregation in the metric: write "${flags.agg}(${metric.name})" or "${flags.metric}".`,
+      "agg",
+    );
+  }
+  if (flags.agg && !metric) {
+    log.warn(
+      `--agg aggregates a metric, and no metric was given. It is deprecated: write "${flags.agg}(<metric>)".`,
+    );
+  }
+  const metricAgg = metric?.agg ?? flags.agg ?? DEFAULT_METRIC_AGG;
+
+  // Metric by name: resolve it to a tracemetrics aggregate
+  if (metric) {
     // Use the user's --period for metadata discovery so older metrics are found
     const metaParams = timeRangeToApiParams(timeRange);
     const metrics = await withProgress(
       {
-        message: `Discovering metric '${flags.metric}'...`,
+        message: `Discovering metric '${metric.name}'...`,
         json: flags.json,
       },
       () =>
@@ -738,28 +738,43 @@ async function* runExplore(
         }),
     );
 
-    const aggField = resolveMetricField(
-      flags.metric,
-      flags.agg ?? DEFAULT_METRIC_AGG,
-      metrics,
-    );
+    const aggField = resolveMetricField(metric.name, metricAgg, metrics);
     // Prepend any user-supplied grouping fields, then the resolved aggregate
     const groupByFields = userSuppliedFields
       ? fieldList.filter((f) => !isAggregateFieldOrEquation(f))
       : [];
     fieldList = [...groupByFields, aggField];
+  } else if (dataset === "tracemetrics" && !userSuppliedFields) {
+    // Like the metric picker in Sentry's Explore, list the metrics to pick
+    // from, by name. The UI then charts the first one; a CLI asks instead.
+    const metrics = await withProgress(
+      { message: "Listing metrics...", json: flags.json },
+      () =>
+        queryMetricsMeta(org, {
+          ...timeRangeToApiParams(timeRange),
+          project,
+          projectId,
+        }),
+    );
+    yield new CommandOutput({
+      data: metrics
+        .map((m) => ({
+          "metric.name": m.name,
+          "metric.type": m.type,
+          "metric.unit": m.unit,
+        }))
+        .sort((a, b) => a["metric.name"].localeCompare(b["metric.name"])),
+      hasMore: false,
+      hasPrev: false,
+      dataset,
+      org,
+      project,
+      requestedFields: ["metric.name", "metric.type", "metric.unit"],
+    });
+    return {
+      hint: `Query a metric with ${sentry`metric explore ${project ? `${org}/${project}` : `${org}/`} <metric-name>`}`,
+    };
   } else if (dataset === "tracemetrics") {
-    if (!userSuppliedFields) {
-      throw new ValidationError(
-        "Metrics need a metric name or explicit --field aggregates.\n\n" +
-          "By name (recommended):\n" +
-          `  ${sentry`metric explore my-org/llm.token_usage`}\n` +
-          `  ${sentry`metric explore my-org/ llm.token_usage --agg avg`}\n\n` +
-          "Manual mode (tracemetrics format):\n" +
-          `  ${sentry`metric explore my-org/ -F "sum(value,llm.token_usage,distribution,none)"`}`,
-        "field",
-      );
-    }
     validateMetricsFields(fieldList);
   }
 
@@ -873,10 +888,16 @@ async function* runExplore(
   const hasMore = !!nextCursor;
 
   // The metric follows the target as its own argument, which any metric
-  // name can be
+  // name can be. Hints spell the aggregation the `agg(name)` way, even
+  // after --agg.
+  const metricArg =
+    metric &&
+    (metricAgg === DEFAULT_METRIC_AGG
+      ? metric.name
+      : `${metricAgg}(${metric.name})`);
   const baseTarget =
     (project ? `${org}/${project}` : `${org}/`) +
-    (flags.metric ? ` ${shellQuote(flags.metric)}` : "");
+    (metricArg ? ` ${shellQuote(metricArg)}` : "");
   const { route } = EXPLORE_NOUNS[dataset];
   const hintFlags = { ...flags, period: timeRange };
   const nav = paginationHint({
@@ -914,7 +935,7 @@ async function* runExplore(
 // Command definitions
 // ---------------------------------------------------------------------------
 
-/** Aggregation `metric explore --metric` uses without `--agg`. */
+/** Aggregation of a metric given without one, such as `llm.token_usage`. */
 const DEFAULT_METRIC_AGG = "sum";
 
 /** How the `<noun> explore` command of one dataset differs from the others. */
@@ -1048,8 +1069,14 @@ const EXPLORE_NOUNS: Readonly<Record<ExploreDataset, ExploreNoun>> = {
       "as <org>/<metric>, <org>/<project>/<metric>, or <target> <metric>: the CLI looks up its type and unit. " +
       "A bare word is the metric name, with the org and project auto-detected. " +
       "A name without a dot, such as button_click, goes after a separate target: my-org/ button_click. " +
+      "Pick the aggregation as agg(name), such as p95(llm.token_usage); a bare name sums. " +
+      "Without a metric, it lists the metrics to pick from. " +
       "Or pass aggregates in the raw tracemetrics format, aggregation(value,metric_name,metric_type,unit), with a plain target.",
     examples: [
+      {
+        description: "List the metrics to pick from",
+        run: "metric explore my-org/ --period 7d",
+      },
       {
         description:
           "Sum a custom metric (e.g., LLM token usage) across an organization",
@@ -1061,11 +1088,11 @@ const EXPLORE_NOUNS: Readonly<Record<ExploreDataset, ExploreNoun>> = {
       },
       {
         description: "Use a different metric aggregation (default is sum)",
-        run: "metric explore my-org/cache.hit_rate --agg avg",
+        run: "metric explore my-org/ 'avg(cache.hit_rate)'",
       },
       {
         description: "A metric over time using its discovered type and unit",
-        run: "metric explore my-org/cli/cache.hit_rate --agg avg -b -t 1h",
+        run: "metric explore my-org/cli 'avg(cache.hit_rate)' -b -t 1h",
       },
       {
         description: "A metric whose name has no dot, after the target",
@@ -1131,23 +1158,27 @@ const TARGET_POSITIONAL = {
 };
 
 /**
- * `--metric` and `--agg`. `metric explore` takes the metric as its
- * positional and keeps `--metric` hidden, so scripts that pass it still run.
+ * `--metric` and the deprecated, hidden `--agg`. `metric explore` takes the
+ * metric as its positional and keeps `--metric` hidden, so scripts that pass
+ * it still run.
  */
 function metricFlags(hidden: boolean) {
   return {
     metric: {
       kind: "parsed",
       parse: parseText,
-      brief: "Metric name. Auto-resolves type/unit via API.",
+      brief:
+        "Metric to query: name or agg(name), e.g. p95(llm.token_usage); sums by default",
       optional: true,
       hidden,
     },
+    // Deprecated: kept for scripts written before the metric took agg(name).
     agg: {
       kind: "parsed",
       parse: choiceParser([...VALID_AGGS]),
-      brief: "Aggregation of the metric (sum, avg, count, p50, p95, etc.)",
-      default: DEFAULT_METRIC_AGG,
+      brief: "Aggregation for the metric (same as 'agg(name)')",
+      optional: true,
+      hidden: true as const,
     },
   } as const;
 }

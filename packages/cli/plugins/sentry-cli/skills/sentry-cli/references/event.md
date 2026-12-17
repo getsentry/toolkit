@@ -74,12 +74,18 @@ View details of one or more events
 | `attachments` | array | Event attachments; each includes metadata and an absolute authenticated download URL |
 | `threads` | array | Sentry's default thread (the crashed thread, else the first with a stack trace), the --thread match, or every thread with --thread @all; empty when the event has no threads |
 | `stacktrace` | object \| null | The event-level stack trace, when the event has no threads but has one, as on a captured message |
+| `suspectCommit` | object \| null | Commit Sentry suspects caused the event. Fetched only when --fields names it |
+| `codeLocation` | object \| null | Repository file of the event's most relevant in-app frame, from the project's code mappings. Fetched only when --fields names it |
+| `agentConversations` | array | AI agent conversations in the event's trace. Fetched only when --fields names it |
 
 **Examples:**
 
 ```bash
 # View an event
 sentry event view abc123def456abc123def456abc12345
+
+# Get the suspect commit and code location as JSON
+sentry event view abc123def456abc123def456abc12345 --json --fields eventID,suspectCommit,codeLocation
 
 # View a specific event using an issue short ID
 sentry event view PROJ-ABC 7388f6a62b7d436ab77bb5365f97a1ac
