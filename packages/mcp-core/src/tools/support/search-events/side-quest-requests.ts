@@ -4,12 +4,15 @@ import {
   type SentryApiService,
 } from "../../../api-client";
 import { ConfigurationError } from "../../../errors";
+import type { SideQuestDataset } from "../../../internal/search-side-quests";
 import { apiServiceFromContext } from "../../../internal/tool-helpers/api";
 import { logIssue } from "../../../telem/logging";
 import type { ServerContext } from "../../../types";
 
 const PROJECT_LIMIT = 25;
 const TIMEOUT_MS = 3000;
+
+const USAGE_CATEGORY = { logs: "log_item", spans: "span" } as const;
 
 interface Target {
   organizationSlug: string;
@@ -63,4 +66,23 @@ export async function tryListProjects(
     );
     return { projects, hasMore: nextCursor !== null };
   });
+}
+
+/** Gets what happened to the project's data in the last 24 hours. */
+export async function tryGetRecentUsage(
+  context: ServerContext,
+  target: Target & { projectId: string; dataset: SideQuestDataset },
+) {
+  return await tryRequest(
+    context,
+    target,
+    async (apiService) =>
+      await apiService.getUsageByOutcome({
+        organizationSlug: target.organizationSlug,
+        projectId: target.projectId,
+        category: USAGE_CATEGORY[target.dataset],
+        statsPeriod: "24h",
+        interval: "1h",
+      }),
+  );
 }

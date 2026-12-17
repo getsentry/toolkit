@@ -9,6 +9,7 @@
 
 import { inlineCode, text } from "@sentry/toolkit-core/markdown";
 import type { SentryContext } from "../../context.js";
+import { parseOrgScopedArg } from "../../lib/arg-parsing.js";
 import { deleteOrgAuthToken, listOrgAuthTokens } from "../../lib/api-client.js";
 import { sentry } from "../../lib/app-identity.js";
 import { ORG_TARGET } from "../../lib/completion-target.js";
@@ -37,7 +38,6 @@ import {
   DELETE_SCOPES,
   ensureTokenScopes,
   explainTokenForbidden,
-  parseOrgScopedArg,
 } from "./shared.js";
 
 const USAGE = "[<org>/]<token-id-or-name>";

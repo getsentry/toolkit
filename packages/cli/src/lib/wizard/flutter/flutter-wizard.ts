@@ -22,7 +22,7 @@ import { clack } from "../utils/clack/prompts.js";
 import { debug } from "../utils/debug.js";
 import { findFilesWithName } from "../utils/files.js";
 import { fixLineEndings } from "../utils/line-endings.js";
-import { fetchSdkVersion } from "../utils/release-registry.js";
+import { fetchSdkVersion } from "../../release-registry.js";
 import type { WizardOptions } from "../utils/types.js";
 import {
   addProperties,
