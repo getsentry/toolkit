@@ -2749,7 +2749,9 @@ export const InboxItemEventSchema = z
   .object({
     id: z.string(),
     type: z.string(),
-    data: z.record(z.string(), z.unknown()),
+    // `prUrls` is in Sentry's `InboxEventDataResponse`
+    // (`src/sentry/inbox/event_data.py`); the other keys depend on the type.
+    data: z.object({ prUrls: z.array(z.string()).optional() }).passthrough(),
     summary: z.string(),
     isUnread: z.boolean(),
     dateAdded: z.string(),

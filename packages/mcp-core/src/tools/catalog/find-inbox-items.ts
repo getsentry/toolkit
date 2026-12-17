@@ -60,13 +60,6 @@ export const findInboxItemsOutputSchema = z.object({
 
 type InboxItemOutput = z.infer<typeof inboxItemOutputSchema>;
 
-function readPrUrls(data: Record<string, unknown>): string[] {
-  const prUrls = data["prUrls"];
-  return Array.isArray(prUrls)
-    ? prUrls.filter((url): url is string => typeof url === "string")
-    : [];
-}
-
 function mapInboxItem(item: InboxItem): InboxItemOutput {
   const isIssue = item.subject.type === "issue";
   return {
@@ -77,7 +70,7 @@ function mapInboxItem(item: InboxItem): InboxItemOutput {
     projectSlug: isIssue ? (item.subject.metadata.project?.slug ?? null) : null,
     summary: item.subtitle,
     reasons: [...new Set(item.eventTypes.map(reasonForEventType))],
-    prUrls: readPrUrls(item.latestEvent.data),
+    prUrls: item.latestEvent.data.prUrls ?? [],
     isUnread: item.isUnread,
     unreadEventCount: item.unreadEventCount,
     eventCount: item.eventCount,
