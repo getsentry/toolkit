@@ -289,5 +289,10 @@ export async function uploadWasmModules(params: {
   const failures = results.filter(
     (r) => r.state === "error" || r.state === "not_found",
   );
-  return { modulesUploaded: prepared.size, skipped, failures };
+  // A module and its map both carry the module's debug id.
+  const failedIds = new Set(failures.map((r) => r.debugId));
+  const modulesUploaded = difs.filter(
+    (d) => !d.name.endsWith(".map") && !failedIds.has(d.debugId),
+  ).length;
+  return { modulesUploaded, skipped, failures };
 }

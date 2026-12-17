@@ -2167,6 +2167,9 @@ describe("sourcemap inject and upload — WebAssembly modules", () => {
     await upload.call(ctx, {}, dir);
 
     expect(ctx.process.exitCode).toBe(1);
+    // The module whose map failed is not counted as uploaded.
+    const output = ctx.stdout.write.mock.calls.map(([s]) => String(s)).join("");
+    expect(output).not.toContain("WebAssembly modules");
   });
 
   test("upload: a map naming another debug id goes up with the module's id", async () => {
