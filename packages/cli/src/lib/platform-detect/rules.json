@@ -92,9 +92,26 @@
     {
       "platform": "javascript-sveltekit",
       "base_platform": "javascript",
+      "every": [
+        {
+          "match_package": "@sveltejs/kit"
+        }
+      ],
       "some": [
         {
           "match_package": "@sveltejs/kit"
+        },
+        {
+          "path": "svelte.config.js"
+        },
+        {
+          "path": "svelte.config.ts"
+        },
+        {
+          "path": "vite.config.ts"
+        },
+        {
+          "path": "vite.config.js"
         }
       ],
       "supersedes": ["javascript-svelte", "node"]
@@ -578,9 +595,7 @@
       "base_platform": "apple",
       "some": [
         {
-          "match_dir": ".xcodeproj",
-          "path": "project.pbxproj",
-          "match_content": "SDKROOT = iphoneos|SUPPORTED_PLATFORMS = \"[^\"]*iphoneos"
+          "match_package": "sdk:iphoneos"
         },
         {
           "path": "Podfile",
@@ -597,9 +612,7 @@
       "base_platform": "apple",
       "some": [
         {
-          "match_dir": ".xcodeproj",
-          "path": "project.pbxproj",
-          "match_content": "SDKROOT = macosx|SUPPORTED_PLATFORMS = \"[^\"]*macosx"
+          "match_package": "sdk:macosx"
         },
         {
           "path": "Podfile",
