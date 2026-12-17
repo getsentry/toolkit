@@ -21,6 +21,12 @@ vi.mock("../../../src/lib/api/projects.js");
 vi.mock("../../../src/lib/api/teams.js");
 vi.mock("../../../src/lib/api/organizations.js");
 vi.mock("../../../src/lib/resolve-target.js");
+// The bundled snapshot stands in for the release registry's platform list.
+vi.mock("../../../src/lib/release-registry.js", async () => {
+  const { SNAPSHOT_PLATFORM_IDS } =
+    await import("../../../src/lib/platforms.js");
+  return { getPlatformIds: async () => [...SNAPSHOT_PLATFORM_IDS] };
+});
 
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for vi.spyOn mocking
 import * as orgsApi from "../../../src/lib/api/organizations.js";
@@ -527,10 +533,8 @@ describe("project create", () => {
     const { context } = createMockContext();
     const func = await loadCommand(createCommand);
 
-    const err = parseFailure(
-      await rejection(
-        func.call(context, { json: false }, "my-app:javascript-node"),
-      ),
+    const err = await rejection(
+      func.call(context, { json: false }, "my-app:javascript-node"),
     );
     expect(err).toBeInstanceOf(ValidationError);
     expect((err as ValidationError).exitCode).toBe(EXIT.VALIDATION);
@@ -1017,10 +1021,8 @@ describe("project create", () => {
     const func = await loadCommand(createCommand);
 
     // python.django.rest → python-django-rest (not a valid platform)
-    const err = parseFailure(
-      await rejection(
-        func.call(context, { json: false }, "my-app:python.django.rest"),
-      ),
+    const err = await rejection(
+      func.call(context, { json: false }, "my-app:python.django.rest"),
     );
     expect(err).toBeInstanceOf(CliError);
     expect(err.message).toContain("Invalid platform 'python-django-rest'");
@@ -1167,15 +1169,8 @@ describe("project create", () => {
   test("invalid platform identifies its project pair", async () => {
     const { context } = createMockContext();
     const func = await loadCommand(createCommand);
-    const err = parseFailure(
-      await rejection(
-        func.call(
-          context,
-          { json: false },
-          "proj1:node",
-          "proj2:not-a-platform",
-        ),
-      ),
+    const err = await rejection(
+      func.call(context, { json: false }, "proj1:node", "proj2:not-a-platform"),
     );
     expect(err).toBeInstanceOf(ValidationError);
     expect(err.message).toContain("Invalid platform 'not-a-platform'");
@@ -1287,13 +1282,11 @@ describe("project create", () => {
     const { context } = createMockContext();
     const func = await loadCommand(createCommand);
 
-    const err = parseFailure(
-      await rejection(
-        func.call(
-          context,
-          { json: false, "dry-run": true },
-          "my-app:invalid-platform",
-        ),
+    const err = await rejection(
+      func.call(
+        context,
+        { json: false, "dry-run": true },
+        "my-app:invalid-platform",
       ),
     );
     expect(err).toBeInstanceOf(CliError);

@@ -14,7 +14,7 @@ import { reportCliError } from "../../../../src/lib/error-reporting.js";
 import { Sentry } from "../../../../src/lib/wizard/telemetry.js";
 import { WizardExitError } from "../../../../src/lib/errors.js";
 import { execute } from "../../../../src/lib/wizard/utils/bash.js";
-import { fetchSdkVersion } from "../../../../src/lib/wizard/utils/release-registry.js";
+import { fetchSdkVersion } from "../../../../src/lib/release-registry.js";
 import {
   addSentryCliConfig,
   getOrAskForProjectData,
@@ -36,7 +36,7 @@ vi.mock("../../../../src/lib/error-reporting.js", () => ({
 vi.mock("../../../../src/lib/wizard/utils/bash.js", () => ({
   execute: vi.fn(),
 }));
-vi.mock("../../../../src/lib/wizard/utils/release-registry.js", () => ({
+vi.mock("../../../../src/lib/release-registry.js", () => ({
   fetchSdkVersion: vi.fn().mockResolvedValue("5.0.0"),
 }));
 vi.mock("../../../../src/lib/wizard/utils/clack/index.js", async () => ({

@@ -22,7 +22,7 @@ import {
   sourceContextKts,
 } from "../../../../src/lib/wizard/android/templates.js";
 import { execute } from "../../../../src/lib/wizard/utils/bash.js";
-import { fetchSdkVersion } from "../../../../src/lib/wizard/utils/release-registry.js";
+import { fetchSdkVersion } from "../../../../src/lib/release-registry.js";
 import {
   clack,
   terminal,
@@ -34,7 +34,7 @@ vi.mock("../../../../src/lib/error-reporting.js", () => ({
 vi.mock("../../../../src/lib/wizard/utils/bash.js", () => ({
   execute: vi.fn(),
 }));
-vi.mock("../../../../src/lib/wizard/utils/release-registry.js", () => ({
+vi.mock("../../../../src/lib/release-registry.js", () => ({
   fetchSdkVersion: vi.fn().mockResolvedValue("5.0.0"),
 }));
 
