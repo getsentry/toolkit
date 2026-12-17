@@ -61,6 +61,11 @@ export {
 } from "./api/dropped-events.js";
 export { isNotFoundApiError } from "./api/error-guards.js";
 export {
+  type EventCommitters,
+  getEventCommitters,
+  getStacktraceLink,
+} from "./api/event-context.js";
+export {
   downloadEventAttachment,
   findEventAcrossOrgs,
   getEvent,
@@ -111,6 +116,7 @@ export {
   prepareRawApiRequest,
   rawApiRequest,
 } from "./api/infrastructure.js";
+export { listAppIssueLinks } from "./api/issue-app-links.js";
 export {
   getIssueActivity,
   type IssueActivity,
@@ -158,7 +164,11 @@ export {
   listLogs,
   listTraceLogs,
 } from "./api/logs.js";
-export { listMonitors, listMonitorsPaginated } from "./api/monitors.js";
+export {
+  getMonitor,
+  listMonitors,
+  listMonitorsPaginated,
+} from "./api/monitors.js";
 export {
   checkTokenAccess,
   getOrganization,
@@ -234,6 +244,7 @@ export {
 } from "./api/org-auth-tokens.js";
 export {
   findRepositoryProjects,
+  findSentryRepository,
   listAllRepositories,
   listRepositories,
   listRepositoriesCached,

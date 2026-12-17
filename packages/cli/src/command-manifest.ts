@@ -17,18 +17,24 @@
  */
 
 import type { SentryRoutes } from "./app-root.js";
+import type { TopLevelCommand } from "./lib/command-vocabulary.js";
 
 /** Loads the command or route map of a top-level route. */
 export type RouteLoader = () => Promise<SentryRoutes[string]>;
 
 /**
  * A top-level route. `hidden` leaves it out of help: plural aliases,
- * shortcuts, and old names.
+ * shortcuts, and old names. `kind` says whether a visible one is a group or
+ * a command.
  */
 export type ManifestEntry = {
   readonly hidden?: true;
+  readonly kind?: "group" | "command";
   readonly load: RouteLoader;
 };
+
+type RouteMapTarget = Extract<SentryRoutes[string], { getAllEntries: unknown }>;
+type CommandTarget = Exclude<SentryRoutes[string], RouteMapTarget>;
 
 /** Load the export `name` of the module `load` imports. */
 function loader<N extends string>(
@@ -38,12 +44,23 @@ function loader<N extends string>(
   return () => load().then((module) => module[name]);
 }
 
-/** A route help lists, implemented by the export `name` of a module. */
-function route<N extends string>(
-  load: () => Promise<Record<N, SentryRoutes[string]>>,
+/** A noun group help lists, implemented by the route map `name` of a module. */
+function group<N extends string>(
+  load: () => Promise<Record<N, RouteMapTarget>>,
   name: N,
-): ManifestEntry {
-  return { load: loader(load, name) };
+): ManifestEntry & { readonly kind: "group" } {
+  return { kind: "group", load: loader(load, name) };
+}
+
+/**
+ * A command help lists at the top level, implemented by the export `name` of
+ * a module. Only `TOP_LEVEL_COMMANDS` may use it, see `TopLevelShape`.
+ */
+function command<N extends string>(
+  load: () => Promise<Record<N, CommandTarget>>,
+  name: N,
+): ManifestEntry & { readonly kind: "command" } {
+  return { kind: "command", load: loader(load, name) };
 }
 
 /** A route help hides, implemented by the export `name` of a module. */
@@ -54,67 +71,79 @@ function hidden<N extends string>(
   return { hidden: true, load: loader(load, name) };
 }
 
-/** Every top-level route of the `sentry` CLI, by name. */
-export const COMMAND_MANIFEST: Readonly<Record<string, ManifestEntry>> = {
-  help: route(() => import("./commands/help.js"), "helpCommand"),
-  alert: route(() => import("./commands/alert/index.js"), "alertRoute"),
-  attribute: route(
+/**
+ * Fails to compile when a visible top-level command is missing from
+ * `TOP_LEVEL_COMMANDS` (`src/lib/command-vocabulary.ts`): commands go under a
+ * noun group, `sentry <noun> <verb>`.
+ */
+type TopLevelShape<M> = {
+  readonly [K in keyof M]: M[K] extends { readonly kind: "command" }
+    ? K extends TopLevelCommand
+      ? M[K]
+      : "Put this command under a noun group, as `<noun> <verb>`, and add a hidden top-level alias if it needs one"
+    : M[K];
+};
+
+const MANIFEST = {
+  help: command(() => import("./commands/help.js"), "helpCommand"),
+  alert: group(() => import("./commands/alert/index.js"), "alertRoute"),
+  attribute: group(
     () => import("./commands/attribute/index.js"),
     "attributeRoute",
   ),
-  auth: route(() => import("./commands/auth/index.js"), "authRoute"),
-  build: route(() => import("./commands/build/index.js"), "buildRoute"),
-  cli: route(() => import("./commands/cli/index.js"), "cliRoute"),
-  "code-mappings": route(
+  auth: group(() => import("./commands/auth/index.js"), "authRoute"),
+  build: group(() => import("./commands/build/index.js"), "buildRoute"),
+  cli: group(() => import("./commands/cli/index.js"), "cliRoute"),
+  "code-mappings": group(
     () => import("./commands/code-mappings/index.js"),
     "codeMappingsRoute",
   ),
-  "agent-conversation": route(
+  "agent-conversation": group(
     () => import("./commands/agent-conversation/index.js"),
     "conversationRoute",
   ),
-  "debug-files": route(
+  "debug-files": group(
     () => import("./commands/debug-files/index.js"),
     "debugFilesRoute",
   ),
-  dashboard: route(
+  dashboard: group(
     () => import("./commands/dashboard/index.js"),
     "dashboardRoute",
   ),
-  docs: route(() => import("./commands/docs/index.js"), "docsRoute"),
-  dsn: route(() => import("./commands/dsn/index.js"), "dsnRoute"),
-  org: route(() => import("./commands/org/index.js"), "orgRoute"),
-  platform: route(
+  docs: group(() => import("./commands/docs/index.js"), "docsRoute"),
+  dsn: group(() => import("./commands/dsn/index.js"), "dsnRoute"),
+  org: group(() => import("./commands/org/index.js"), "orgRoute"),
+  platform: group(
     () => import("./commands/platform/index.js"),
     "platformRoute",
   ),
-  project: route(() => import("./commands/project/index.js"), "projectRoute"),
-  replay: route(() => import("./commands/replay/index.js"), "replayRoute"),
-  release: route(() => import("./commands/release/index.js"), "releaseRoute"),
-  repo: route(() => import("./commands/repo/index.js"), "repoRoute"),
-  team: route(() => import("./commands/team/index.js"), "teamRoute"),
-  token: route(() => import("./commands/token/index.js"), "tokenRoute"),
-  integration: route(
+  project: group(() => import("./commands/project/index.js"), "projectRoute"),
+  replay: group(() => import("./commands/replay/index.js"), "replayRoute"),
+  release: group(() => import("./commands/release/index.js"), "releaseRoute"),
+  repo: group(() => import("./commands/repo/index.js"), "repoRoute"),
+  team: group(() => import("./commands/team/index.js"), "teamRoute"),
+  token: group(() => import("./commands/token/index.js"), "tokenRoute"),
+  integration: group(
     () => import("./commands/integration/index.js"),
     "integrationRoute",
   ),
-  issue: route(() => import("./commands/issue/index.js"), "issueRoute"),
-  event: route(() => import("./commands/event/index.js"), "eventRoute"),
+  issue: group(() => import("./commands/issue/index.js"), "issueRoute"),
+  event: group(() => import("./commands/event/index.js"), "eventRoute"),
   events: hidden(() => import("./commands/event/list.js"), "listCommand"),
-  feedback: route(
+  feedback: group(
     () => import("./commands/feedback/index.js"),
     "feedbackRoute",
   ),
   games: hidden(() => import("./commands/games/index.js"), "gamesRoute"),
-  log: route(() => import("./commands/log/index.js"), "logRoute"),
-  metric: route(() => import("./commands/metric/index.js"), "metricRoute"),
-  mcp: route(() => import("./commands/mcp.js"), "mcpCommand"),
-  monitor: route(() => import("./commands/monitor/index.js"), "monitorRoute"),
-  snapshots: route(
+  log: group(() => import("./commands/log/index.js"), "logRoute"),
+  metric: group(() => import("./commands/metric/index.js"), "metricRoute"),
+  mcp: command(() => import("./commands/mcp.js"), "mcpCommand"),
+  monitor: group(() => import("./commands/monitor/index.js"), "monitorRoute"),
+  snapshots: group(
     () => import("./commands/snapshots/index.js"),
     "snapshotsRoute",
   ),
-  sourcemap: route(
+  sourcemap: group(
     () => import("./commands/sourcemap/index.js"),
     "sourcemapRoute",
   ),
@@ -122,16 +151,16 @@ export const COMMAND_MANIFEST: Readonly<Record<string, ManifestEntry>> = {
     () => import("./commands/sourcemap/index.js"),
     "sourcemapRoute",
   ),
-  span: route(() => import("./commands/span/index.js"), "spanRoute"),
-  status: route(() => import("./commands/status/index.js"), "statusRoute"),
-  trace: route(() => import("./commands/trace/index.js"), "traceRoute"),
-  trial: route(() => import("./commands/trial/index.js"), "trialRoute"),
-  init: route(() => import("./commands/init.js"), "initCommand"),
-  wizard: route(() => import("./commands/wizard.js"), "wizardCommand"),
-  info: route(() => import("./commands/info.js"), "infoCommand"),
-  local: route(() => import("./commands/local/index.js"), "localRoute"),
-  api: route(() => import("./commands/api.js"), "apiCommand"),
-  schema: route(() => import("./commands/schema.js"), "schemaCommand"),
+  span: group(() => import("./commands/span/index.js"), "spanRoute"),
+  status: group(() => import("./commands/status/index.js"), "statusRoute"),
+  trace: group(() => import("./commands/trace/index.js"), "traceRoute"),
+  trial: group(() => import("./commands/trial/index.js"), "trialRoute"),
+  init: command(() => import("./commands/init.js"), "initCommand"),
+  wizard: command(() => import("./commands/wizard.js"), "wizardCommand"),
+  info: command(() => import("./commands/info.js"), "infoCommand"),
+  local: group(() => import("./commands/local/index.js"), "localRoute"),
+  api: command(() => import("./commands/api.js"), "apiCommand"),
+  schema: command(() => import("./commands/schema.js"), "schemaCommand"),
   // Backward-compat aliases for old sentry-cli
   "send-event": hidden(
     () => import("./commands/send-event.js"),
@@ -198,3 +227,7 @@ export const COMMAND_MANIFEST: Readonly<Record<string, ManifestEntry>> = {
   trials: hidden(() => import("./commands/trial/list.js"), "listCommand"),
   whoami: hidden(() => import("./commands/auth/whoami.js"), "whoamiCommand"),
 };
+
+/** Every top-level route of the `sentry` CLI, by name. */
+export const COMMAND_MANIFEST: Readonly<Record<string, ManifestEntry>> =
+  MANIFEST satisfies TopLevelShape<typeof MANIFEST>;

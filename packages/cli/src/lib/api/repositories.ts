@@ -1,7 +1,7 @@
 /**
  * Repository API functions
  *
- * Functions for listing Sentry repositories in an organization.
+ * Functions for listing and finding Sentry repositories in an organization.
  */
 
 import { linkProjectRepository, listOrganizationRepos } from "@sentry/api";
@@ -177,7 +177,8 @@ export async function listRepositoriesCached(
 const SLUG_SEPARATOR_RE = /[-_.]+/g;
 
 /**
- * Search the org's repositories for the local repository.
+ * Search the org's repositories for one named `owner/repo`, as a git remote
+ * or `--repo` gives it.
  *
  * Asks the server to filter by name (orgs can have tens of thousands of
  * repositories). The full path is tried first; GitLab names do not contain

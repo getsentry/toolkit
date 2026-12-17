@@ -9,8 +9,11 @@
 import { mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { run as stricliRun } from "@stricli/core";
 import { describe, expect, test } from "vitest";
+import { app } from "../../../../src/app.js";
 import { wasmSplitCommand } from "../../../../src/commands/debug-files/wasm/split.js";
+import type { SentryContext } from "../../../../src/context.js";
 import { ValidationError } from "../../../../src/lib/errors.js";
 import { parseSections } from "../../../../src/lib/wasm/binary.js";
 import {
@@ -31,7 +34,6 @@ import { loadCommand } from "../../../helpers.js";
 
 /** Flags the command sees when the user passes none. */
 const NO_FLAGS = {
-  strip: false,
   "strip-names": false,
   quiet: false,
 } as const;
@@ -161,7 +163,7 @@ describe("build id", () => {
 describe("writing", () => {
   test("modifies the input in place when --out is absent", async () => {
     const path = await writeModule(debugModule());
-    await run({ strip: true }, path);
+    await run({ strip: "debug" }, path);
 
     expect(await customNames(path)).toEqual(["name", "build_id"]);
   });
@@ -171,7 +173,7 @@ describe("writing", () => {
     const original = await readFile(path);
     const out = join(path, "..", "out.wasm");
 
-    await run({ strip: true, out }, path);
+    await run({ strip: "debug", out }, path);
 
     expect(toHex(await readFile(path))).toBe(toHex(original));
     expect(await customNames(out)).toEqual(["name", "build_id"]);
@@ -193,12 +195,65 @@ describe("writing", () => {
   });
 });
 
+describe("--strip", () => {
+  test.each([
+    [{ strip: "debug" }, ["name", "build_id"]],
+    [{ strip: "names" }, [".debug_info", "build_id"]],
+    [{ strip: "all" }, ["build_id"]],
+    [{ "strip-names": true }, [".debug_info", "build_id"]],
+    [{ strip: "debug", "strip-names": true }, ["build_id"]],
+  ])("%o keeps %o", async (flags, kept) => {
+    const path = await writeModule(debugModule());
+    await run(flags, path);
+
+    expect(await customNames(path)).toEqual(kept);
+  });
+
+  const stripFlag = wasmSplitCommand.parameters.flags?.["strip"];
+  const parseStrip = (value: string) =>
+    (stripFlag as { parse: (input: string) => string }).parse(value);
+
+  test("a bare --strip means debug", () => {
+    expect(parseStrip("")).toBe("debug");
+  });
+
+  test("rejects an unknown strip mode", () => {
+    expect(() => parseStrip("everything")).toThrow(ValidationError);
+  });
+
+  test.each([
+    [["--strip"], ["name", "build_id"]],
+    [["--strip=names"], [".debug_info", "build_id"]],
+    [["--no-strip"], ["name", ".debug_info", "build_id"]],
+  ])("%o before the input file keeps %o", async (args, kept) => {
+    const path = await writeModule(debugModule());
+    const { context } = createContext();
+
+    await stricliRun(
+      app,
+      ["debug-files", "wasm", "split", ...args, path],
+      context as unknown as SentryContext,
+    );
+
+    expect(context.process.exitCode).toBeFalsy();
+    expect(await customNames(path)).toEqual(kept);
+  });
+
+  test("rejects --strip with --no-strip", async () => {
+    const path = await writeModule(debugModule());
+
+    await expect(
+      run({ strip: "debug", "no-strip": true }, path),
+    ).rejects.toThrow(ValidationError);
+  });
+});
+
 describe("splitting", () => {
   test("--debug-out writes a companion that keeps the code section", async () => {
     const path = await writeModule(debugModule());
     const debugOut = join(path, "..", "app.debug.wasm");
 
-    await run({ "debug-out": debugOut, strip: true }, path);
+    await run({ "debug-out": debugOut, strip: "debug" }, path);
 
     const companion = parseSections(await readFile(debugOut));
     expect(companion.some((entry) => entry.id === CODE_SECTION_ID)).toBe(true);

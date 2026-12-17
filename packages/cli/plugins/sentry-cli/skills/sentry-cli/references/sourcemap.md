@@ -141,7 +141,7 @@ Upload a React Native bundle + sourcemap (Gradle build step)
 - `--sourcemap <value> - Path to the sourcemap to upload`
 - `--bundle <value> - Path to the bundle to upload`
 - `--release <value> - Release version to publish to`
-- `--dist <value>... - Distribution(s) to publish (repeatable; requires --release)`
+- `--dist <value>... - Distribution(s) to publish (repeatable)`
 - `--wait[=<value>] - Wait for the server to fully process the uploaded files, up to the given seconds (default: 300, 0 = no limit; on in CI)`
 - `--no-wait - Exit once Sentry accepts the upload, even in CI`
 

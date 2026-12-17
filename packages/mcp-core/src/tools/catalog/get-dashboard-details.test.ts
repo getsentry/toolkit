@@ -4,7 +4,7 @@ import {
   mswServer,
 } from "@sentry/mcp-server-mocks";
 import { http, HttpResponse } from "msw";
-import { assert, describe, expect, it } from "vitest";
+import { afterEach, assert, beforeEach, describe, expect, it } from "vitest";
 import {
   assertStructuredOnlyResult,
   getStructuredContent,
@@ -37,8 +37,59 @@ const projectConstrainedContext = {
   },
 };
 
+const DROPPED_EVENTS_URL =
+  "https://sentry.io/api/0/organizations/sentry-mcp-evals/events-dropped/";
+
+function droppedEventsResponse({
+  dropped,
+  accepted,
+}: {
+  dropped: number;
+  accepted: number;
+}) {
+  const bucket = { type: "system", category: "error", start: 0, end: 0 };
+  return {
+    meta: { dataset: "errors", start: 0, end: 0, interval: 3_600_000 },
+    droppedEvents: [
+      {
+        ...bucket,
+        outcome: "rate_limited",
+        reason: "key_quota",
+        count: dropped,
+        tags: ["unintentional"],
+      },
+    ],
+    acceptedEvents: [
+      {
+        ...bucket,
+        outcome: "accepted",
+        reason: "accepted",
+        count: accepted,
+        tags: [],
+      },
+    ],
+  };
+}
+
 describe("get_dashboard_details", () => {
+  beforeEach(() => {
+    mswServer.use(
+      http.get(DROPPED_EVENTS_URL, () =>
+        HttpResponse.json(droppedEventsResponse({ dropped: 0, accepted: 0 })),
+      ),
+    );
+  });
+  afterEach(() => mswServer.resetHandlers());
+
   it("returns dashboard details by ID", async () => {
+    mswServer.use(
+      http.get(DROPPED_EVENTS_URL, () =>
+        HttpResponse.json(
+          droppedEventsResponse({ dropped: 400, accepted: 1000 }),
+        ),
+      ),
+    );
+
     const result = await getDashboardDetails.handler(
       {
         organizationSlug: "sentry-mcp-evals",
@@ -154,6 +205,16 @@ describe("get_dashboard_details", () => {
             },
           ],
         },
+        "droppedData": [
+          {
+            "dataset": "errors",
+            "dominantReasons": [
+              "key_quota",
+            ],
+            "share": 0.2857142857142857,
+            "totalDropped": 400,
+          },
+        ],
       }
     `);
     const text = JSON.stringify(content);
@@ -580,5 +641,60 @@ describe("get_dashboard_details", () => {
       title: "Handled Errors",
       displayType: null,
     });
+  });
+
+  it("scopes dropped data to the dashboard's projects, environments, and period", async () => {
+    let params = new URLSearchParams();
+    mswServer.use(
+      http.get(DROPPED_EVENTS_URL, ({ request }) => {
+        params = new URL(request.url).searchParams;
+        return HttpResponse.json(
+          droppedEventsResponse({ dropped: 0, accepted: 0 }),
+        );
+      }),
+    );
+
+    await getDashboardDetails.handler(
+      {
+        organizationSlug: "sentry-mcp-evals",
+        regionUrl: null,
+        dashboardIdOrTitle: "101",
+      },
+      context,
+    );
+
+    expect({
+      dataset: params.get("dataset"),
+      project: params.getAll("project"),
+      environment: params.getAll("environment"),
+      statsPeriod: params.get("statsPeriod"),
+    }).toEqual({
+      dataset: "errors",
+      project: ["4509106749636608"],
+      environment: ["production"],
+      statsPeriod: "24h",
+    });
+  });
+
+  it("omits dropped data below 5% of the dashboard's events", async () => {
+    mswServer.use(
+      http.get(DROPPED_EVENTS_URL, () =>
+        HttpResponse.json(
+          droppedEventsResponse({ dropped: 10, accepted: 1000 }),
+        ),
+      ),
+    );
+
+    const result = await getDashboardDetails.handler(
+      {
+        organizationSlug: "sentry-mcp-evals",
+        regionUrl: null,
+        dashboardIdOrTitle: "101",
+      },
+      context,
+    );
+
+    assertStructuredOnlyResult(result);
+    expect(getStructuredContent(result)).not.toHaveProperty("droppedData");
   });
 });

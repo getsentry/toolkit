@@ -2,8 +2,8 @@
  * sentry snapshots download
  *
  * Download baseline snapshot images from Sentry's preprod system to a local
- * directory. Resolve a snapshot by `--snapshot-id`, or the latest baseline for
- * an app via `--app-id` (optionally filtered by `--branch`). Ensures the
+ * directory. Resolve a snapshot by its numeric ID, or the latest baseline for
+ * an app by its app ID (optionally filtered by `--branch`). Ensures the
  * downloadable archive is built (triggering + polling if needed), then extracts
  * the images.
  *
@@ -35,12 +35,12 @@ import { CommandOutput } from "../../lib/formatters/output.js";
 import { logger } from "../../lib/logger.js";
 import { resolveOrg } from "../../lib/resolve-target.js";
 import { extractZipStream } from "../../lib/snapshots/archive.js";
+import { isAllDigits } from "../../lib/utils.js";
 import { sentry } from "../../lib/app-identity.js";
 
 const log = logger.withTag("snapshots.download");
 
-const usageHint = () =>
-  sentry`snapshots download --app-id <app> | --snapshot-id <id>`;
+const usageHint = () => sentry`snapshots download <snapshot-id|app-id>`;
 const DEFAULT_OUTPUT = "./snapshots-base/";
 
 /** Flags accepted by `snapshots download`. */
@@ -74,32 +74,46 @@ function formatDownloadResult(data: SnapshotDownloadResult): string {
   );
 }
 
-/**
- * Validate the mutually exclusive `--snapshot-id` / `--app-id` flags (and
- * `--branch`'s dependency on `--app-id`) before any I/O.
- *
- * @throws {ValidationError} On conflicting/misused flags.
- * @throws {ContextError} When neither ID flag is provided.
- */
-function validateSnapshotFlags(flags: DownloadFlags): void {
-  const appId = flags["app-id"];
-  const snapshotId = flags["snapshot-id"];
+/** What to download: one snapshot, or an app's latest baseline. */
+type SnapshotTarget = { snapshotId: string } | { appId: string };
 
-  if (appId && snapshotId) {
+/**
+ * Read the `<snapshot-id|app-id>` positional before any I/O. Snapshot IDs
+ * are numeric artifact IDs, so anything else is an app ID. The hidden
+ * `--snapshot-id` and `--app-id` flags still name each one directly.
+ * `--branch` picks among an app's baselines, so it conflicts with a snapshot
+ * ID, which names one snapshot.
+ *
+ * @throws {ValidationError} On conflicting arguments.
+ * @throws {ContextError} When nothing names a snapshot or app.
+ */
+function resolveSnapshotTarget(
+  flags: DownloadFlags,
+  id: string | undefined,
+): SnapshotTarget {
+  const given = [id, flags["app-id"], flags["snapshot-id"]].filter(Boolean);
+  if (given.length > 1) {
     throw new ValidationError(
-      "Provide only one of --app-id or --snapshot-id",
+      "Name one snapshot ID or app ID, not several",
       "app-id",
     );
   }
-  if (flags.branch && !appId) {
-    throw new ValidationError(
-      "--branch can only be used with --app-id",
-      "branch",
-    );
+  const numeric = id !== undefined && isAllDigits(id);
+  const snapshotId = flags["snapshot-id"] ?? (numeric ? id : undefined);
+  const appId = flags["app-id"] ?? (numeric ? undefined : id);
+  if (snapshotId) {
+    if (flags.branch) {
+      throw new ValidationError(
+        "--branch cannot be used with a snapshot ID, which names one snapshot",
+        "branch",
+      );
+    }
+    return { snapshotId };
   }
-  if (!(appId || snapshotId)) {
-    throw new ContextError("Snapshot", usageHint(), []);
+  if (appId) {
+    return { appId };
   }
+  throw new ContextError("Snapshot or app ID", usageHint(), []);
 }
 
 /**
@@ -116,28 +130,25 @@ function resolveOptionalProject(env: NodeJS.ProcessEnv): string | undefined {
   return getDefaultProject() ?? undefined;
 }
 
-/**
- * Resolve the snapshot ID to download. Assumes {@link validateSnapshotFlags}
- * has run, so exactly one of `--snapshot-id` / `--app-id` is set.
- */
+/** Resolve the snapshot ID to download. */
 async function resolveSnapshotId(
   org: string,
-  flags: DownloadFlags,
+  target: SnapshotTarget,
+  branch: string | undefined,
   project: string | undefined,
 ): Promise<string> {
-  const snapshotId = flags["snapshot-id"];
-  if (snapshotId) {
-    return snapshotId;
+  if ("snapshotId" in target) {
+    return target.snapshotId;
   }
 
-  const appId = flags["app-id"] as string;
+  const { appId } = target;
   log.info(`Resolving latest baseline snapshot for app '${appId}'...`);
   const latest = await getLatestBaseSnapshot(org, appId, {
-    branch: flags.branch,
+    branch,
     project,
   });
   if (!latest) {
-    const branchMsg = flags.branch ? ` on branch '${flags.branch}'` : "";
+    const branchMsg = branch ? ` on branch '${branch}'` : "";
     throw new ResolutionError(
       `Baseline snapshot for app '${appId}'${branchMsg}`,
       "not found",
@@ -157,23 +168,23 @@ export const downloadCommand = buildCommand({
     fullDescription:
       "Download baseline snapshot images from Sentry's preprod system to a " +
       "local directory.\n\n" +
-      "Use --snapshot-id to download a specific snapshot, or --app-id to " +
-      "resolve the latest baseline (org auth tokens require --project with a " +
-      "project ID or slug for --app-id).\n\n" +
+      "Pass a numeric snapshot ID to download that snapshot, or an app ID to " +
+      "resolve its latest baseline (org auth tokens need a project for an " +
+      "app ID, from SENTRY_PROJECT or the default project).\n\n" +
       "This feature only works with Sentry SaaS.",
     examples: [
       {
         description: "Download a specific baseline snapshot by ID",
-        run: "snapshots download --snapshot-id 1234567890",
+        run: "snapshots download 1234567890",
       },
       {
         description:
           "Download the latest baseline for an app, filtered by branch",
-        run: "snapshots download --app-id my-app --branch main",
+        run: "snapshots download my-app --branch main",
       },
       {
         description: "Extract images to a specific directory",
-        run: "snapshots download --app-id my-app --output ./baseline/",
+        run: "snapshots download my-app --output ./baseline/",
       },
     ],
   },
@@ -181,24 +192,39 @@ export const downloadCommand = buildCommand({
     human: formatDownloadResult,
   },
   parameters: {
+    positional: {
+      kind: "tuple",
+      parameters: [
+        {
+          placeholder: "snapshot-id|app-id",
+          brief:
+            "Snapshot ID, or an app ID (e.g. my-app) to take its latest baseline",
+          parse: parseText,
+          optional: true,
+        },
+      ],
+    },
     flags: {
+      // Kept for scripts that predate the positional.
       "app-id": {
         kind: "parsed",
         parse: parseText,
-        brief:
-          "App identifier (e.g. my-app) to resolve the latest baseline; mutually exclusive with --snapshot-id",
+        brief: "App ID whose latest baseline to download",
         optional: true,
+        hidden: true as const,
       },
       "snapshot-id": {
         kind: "parsed",
         parse: parseText,
-        brief: "Direct snapshot artifact ID; mutually exclusive with --app-id",
+        brief: "Snapshot ID to download",
         optional: true,
+        hidden: true as const,
       },
       branch: {
         kind: "parsed",
         parse: parseVcsRef,
-        brief: "Git branch filter (only with --app-id)",
+        brief:
+          "Git branch to take the app's latest baseline from (cannot be used with a snapshot ID)",
         optional: true,
       },
       output: {
@@ -212,9 +238,9 @@ export const downloadCommand = buildCommand({
       o: "output",
     },
   },
-  async *func(this: SentryContext, flags: DownloadFlags) {
-    // Validate flag combinations before any I/O so bad usage fails fast.
-    validateSnapshotFlags(flags);
+  async *func(this: SentryContext, flags: DownloadFlags, id?: string) {
+    // Validate the arguments before any I/O so bad usage fails fast.
+    const target = resolveSnapshotTarget(flags, id);
 
     const resolved = await resolveOrg({ cwd: this.cwd });
     if (!resolved) {
@@ -223,7 +249,12 @@ export const downloadCommand = buildCommand({
     const { org } = resolved;
     const project = resolveOptionalProject(this.env);
 
-    const snapshotId = await resolveSnapshotId(org, flags, project);
+    const snapshotId = await resolveSnapshotId(
+      org,
+      target,
+      flags.branch,
+      project,
+    );
 
     await waitForSnapshotArchive(org, snapshotId, () =>
       log.info("Building snapshot archive..."),
