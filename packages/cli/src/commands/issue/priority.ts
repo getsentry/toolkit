@@ -6,6 +6,7 @@
  */
 
 import type { SentryContext } from "../../context.js";
+import { IssueUpdateOutputSchema } from "../../generated/output-schemas/issue.js";
 import { updateIssue } from "../../lib/api-client.js";
 import { sentry } from "../../lib/app-identity.js";
 import { buildCommand } from "../../lib/command.js";
@@ -88,6 +89,7 @@ export const priorityCommand = buildCommand({
       jsonTransformIssueUpdates(data, (issue) =>
         filterFieldsIfSet(issue, fields),
       ),
+    schema: IssueUpdateOutputSchema,
   },
   parameters: {
     positional: issuesWithValuePositional({
