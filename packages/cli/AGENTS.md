@@ -377,7 +377,8 @@ and only shrink.
 - **One verb subcommand per action.** `issue assign`, `issue priority`,
   `issue resolve`, not `issue edit --assignee … --priority …`. A subcommand
   named `edit`, `update`, `set`, `change`, `modify`, or `patch` fails the
-  test; the alert-rule and widget `edit` commands are the exceptions.
+  test; the alert-rule and widget `edit` commands are the exceptions, and
+  so is `platform set`, which sets one field.
 - **No required flags.** A value the command cannot run without is a
   positional: `issue assign <issue>... <assignee>`, `issue priority
   <issue>... <priority>`. Flags are optional add-ons (`--reason`, `--json`).
