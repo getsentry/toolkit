@@ -516,6 +516,10 @@ export type TraceItemAttributeSavedContext = z.infer<
   typeof TraceItemAttributeSavedContextSchema
 >;
 
+export type TraceItemAttributeDeleteContextResponse = z.infer<
+  typeof TraceItemAttributeDeleteContextSchema
+>;
+
 export type TraceItemAttributeValidationResult = {
   valid: boolean;
   type?: TraceItemAttributeType;
@@ -744,6 +748,10 @@ const TraceItemAttributeSavedContextSchema = z.object({
 
 const TraceItemAttributeSavedContextListSchema = z.object({
   contexts: z.array(TraceItemAttributeSavedContextSchema),
+});
+
+const TraceItemAttributeDeleteContextSchema = z.object({
+  missingDatasets: z.array(TraceItemTypeSchema).optional(),
 });
 
 /**
@@ -3369,32 +3377,26 @@ export class SentryApiService {
   }
 
   /**
-   * Create, update, or delete the context (a brief description, notes, and
-   * example values) saved for a custom attribute in one or more datasets,
-   * scoped to one project or the whole organization.
+   * Create or update the context (a brief description, notes, and example
+   * values) saved for a custom attribute in one or more datasets, scoped to
+   * one project or the whole organization.
    *
    * Sentry saves every dataset or none. It answers 400 when any dataset is
    * rejected: for Sentry-defined attributes and for attributes it hasn't seen
    * in that dataset's stored data. It answers 404 when the org lacks the logs,
    * explore, or trace metrics features.
    *
-   * With `delete: true` it deletes the context from every dataset instead.
-   * Sentry doesn't check stored data for a delete and succeeds when there is
-   * no context to delete. Deleting a project's context makes the attribute
-   * fall back to any org-wide context.
-   *
    * @param params Update parameters
    * @param params.organizationSlug Organization identifier
    * @param params.attributeKey The custom attribute's key
-   * @param params.datasets Trace item datasets to save or delete the same context in
+   * @param params.datasets Trace item datasets to save the same context in
    * @param params.attributeType The attribute's stored type
    * @param params.project Project ID or slug, or `-1` for the whole organization
-   * @param params.delete Delete the context instead of saving it
    * @param params.brief Short description, at most 280 characters
    * @param params.additionalContext Longer notes; `null` clears them, omit to keep them
    * @param params.examples Example values; omit to keep the stored ones
    * @param opts Request options
-   * @returns The saved context for each dataset, in the order sent; empty after a delete
+   * @returns The saved context for each dataset, in the order sent
    */
   async updateTraceItemAttributeContext(
     params: {
@@ -3404,33 +3406,24 @@ export class SentryApiService {
       // Sentry only stores context for these types.
       attributeType: Exclude<TraceItemAttributeType, "array">;
       project: string;
-    } & (
-      | { delete: true }
-      | {
-          delete?: false | undefined;
-          brief?: string;
-          additionalContext?: string | null | undefined;
-          examples?: string[] | undefined;
-        }
-    ),
+      brief?: string;
+      additionalContext?: string | null | undefined;
+      examples?: string[] | undefined;
+    },
     opts?: RequestOptions,
   ): Promise<TraceItemAttributeSavedContext[]> {
-    const { organizationSlug, attributeKey, datasets, attributeType, project } =
-      params;
+    const {
+      organizationSlug,
+      attributeKey,
+      datasets,
+      attributeType,
+      project,
+      brief,
+      additionalContext,
+      examples,
+    } = params;
     const contextPath = apiPath`/organizations/${organizationSlug}/trace-items/attributes/${attributeKey}/context/`;
 
-    if (params.delete) {
-      const queryParams = new URLSearchParams({ project, attributeType });
-      for (const dataset of datasets) queryParams.append("dataset", dataset);
-      await this.request(
-        `${contextPath}?${queryParams.toString()}`,
-        { method: "DELETE" },
-        opts,
-      );
-      return [];
-    }
-
-    const { brief, additionalContext, examples } = params;
     // Always `datasets`, even for one, so Sentry always answers with a list.
     // Sentry keeps the stored value of any optional field left out.
     const updateData: {
@@ -3468,6 +3461,66 @@ export class SentryApiService {
       throw error;
     }
     return TraceItemAttributeSavedContextListSchema.parse(body).contexts;
+  }
+
+  /**
+   * Delete the context saved for a custom attribute from one or more
+   * datasets, scoped to one project or the whole organization. Deleting a
+   * project's context makes the attribute fall back to any org-wide context.
+   *
+   * Sentry doesn't check stored data for a delete. It answers 400 for
+   * Sentry-defined attributes, and 404 when no dataset has context for the
+   * attribute type and project or when the org lacks the logs, explore, or
+   * trace metrics features. Otherwise it deletes what it finds and answers
+   * 204, or 200 listing the datasets that had no context.
+   *
+   * @param params Delete parameters
+   * @param params.organizationSlug Organization identifier
+   * @param params.attributeKey The custom attribute's key
+   * @param params.datasets Trace item datasets to delete the context from
+   * @param params.attributeType The attribute's stored type
+   * @param params.project Project ID or slug, or `-1` for the whole organization
+   * @param opts Request options
+   * @returns The datasets that had no context to delete, if any
+   */
+  async deleteTraceItemAttributeContext(
+    {
+      organizationSlug,
+      attributeKey,
+      datasets,
+      attributeType,
+      project,
+    }: {
+      organizationSlug: string;
+      attributeKey: string;
+      datasets: [TraceItemType, ...TraceItemType[]];
+      attributeType: Exclude<TraceItemAttributeType, "array">;
+      project: string;
+    },
+    opts?: RequestOptions,
+  ): Promise<TraceItemAttributeDeleteContextResponse> {
+    const queryParams = new URLSearchParams({ project, attributeType });
+    for (const dataset of datasets) queryParams.append("dataset", dataset);
+    let response: Response;
+    try {
+      response = await this.request(
+        apiPath`/organizations/${organizationSlug}/trace-items/attributes/${attributeKey}/context/` +
+          `?${queryParams.toString()}`,
+        { method: "DELETE" },
+        opts,
+      );
+    } catch (error) {
+      if (error instanceof ApiNotFoundError && !error.detail) {
+        throw new ApiNotFoundError(
+          "This organization can't delete attribute context. Context editing is not enabled for this organization OR this organization does not have traces, logs or metrics set up.",
+        );
+      }
+      throw error;
+    }
+    if (response.status === 204) return {};
+    return TraceItemAttributeDeleteContextSchema.parse(
+      await readJsonResponse(response),
+    );
   }
 
   async validateEvents(

@@ -33,6 +33,12 @@ export const updateAttributeOutputSchema = z.object({
     .describe("Null when the context applies to the whole organization."),
   attributeKey: z.string(),
   attributeType: TraceItemAttributeTypeSchema.exclude(["array"]),
+  datasetsDeleteUnavailable: z
+    .array(datasetSchema)
+    .optional()
+    .describe(
+      "When a context is being deleted, a list of datasets that the context didn't exist for and didn't have to delete.",
+    ),
   contexts: z
     .array(
       z.object({
@@ -69,9 +75,7 @@ export default defineTool({
       "The project to set the context in, or lowercase `all` for the whole organization.",
     ),
     delete: z
-      .literal(false, {
-        error: "update_attribute does not support context deletion yet.",
-      })
+      .boolean()
       .default(false)
       .describe("Context deletion isn't supported yet; omit this field."),
     datasets: z
@@ -126,22 +130,55 @@ export default defineTool({
       projectSlug: isOrganizationWide ? undefined : projectSlug,
     });
 
+    const apiService = apiServiceFromContext(context, {
+      regionUrl: params.regionUrl ?? undefined,
+    });
+
     const [firstDataset, ...otherDatasets] = params.datasets.map(
       (dataset): TraceItemType =>
         dataset === "metrics" ? "tracemetrics" : dataset,
     );
     if (!firstDataset) {
-      // The input schema requires a dataset.
       throw new Error("update_attribute received no datasets");
     }
 
-    const apiService = apiServiceFromContext(context, {
-      regionUrl: params.regionUrl ?? undefined,
-    });
+    if (params.delete) {
+      let deleteResponse;
+      try {
+        deleteResponse = await apiService.deleteTraceItemAttributeContext({
+          organizationSlug,
+          attributeKey,
+          attributeType,
+          datasets: [firstDataset, ...otherDatasets],
+          project: isOrganizationWide ? "-1" : projectSlug,
+        });
+      } catch (error) {
+        if (error instanceof ApiValidationError) {
+          const sentryMessage = z
+            .object({ detail: z.string() })
+            .safeParse(error.responseBody);
+          if (sentryMessage.success) {
+            throw new UserInputError(sentryMessage.data.detail);
+          }
+        }
 
-    let savedContexts;
+        throw error;
+      }
+
+      return structuredResult({
+        organizationSlug,
+        projectSlug: isOrganizationWide ? null : projectSlug,
+        attributeKey,
+        attributeType,
+        datasetsDeleteUnavailable: deleteResponse.missingDatasets?.map(
+          (dataset) => (dataset === "tracemetrics" ? "metrics" : dataset),
+        ),
+        contexts: [],
+      });
+    }
+
     try {
-      savedContexts = await apiService.updateTraceItemAttributeContext({
+      const savedContexts = await apiService.updateTraceItemAttributeContext({
         organizationSlug,
         attributeKey,
         datasets: [firstDataset, ...otherDatasets],
@@ -152,6 +189,24 @@ export default defineTool({
           additionalContext: params.additionalContext,
           examples: params.examples,
         }),
+      });
+
+      return structuredResult({
+        organizationSlug,
+        projectSlug: isOrganizationWide ? null : projectSlug,
+        attributeKey,
+        attributeType,
+        contexts: savedContexts.map((saved) => ({
+          // translate back to mcp familiar metrics dataset.
+          dataset: datasetSchema.parse(
+            saved.dataset === "tracemetrics" ? "metrics" : saved.dataset,
+          ),
+          brief: saved.brief,
+          additionalContext: saved.additionalContext,
+          examples: saved.examples,
+          dateCreated: saved.dateCreated,
+          dateUpdated: saved.dateUpdated,
+        })),
       });
     } catch (error) {
       if (error instanceof ApiValidationError) {
@@ -174,26 +229,7 @@ export default defineTool({
           );
         }
       }
-
       throw error;
     }
-
-    return structuredResult({
-      organizationSlug,
-      projectSlug: isOrganizationWide ? null : projectSlug,
-      attributeKey,
-      attributeType,
-      contexts: savedContexts.map((saved) => ({
-        // translate back to mcp familiar metrics dataset.
-        dataset: datasetSchema.parse(
-          saved.dataset === "tracemetrics" ? "metrics" : saved.dataset,
-        ),
-        brief: saved.brief,
-        additionalContext: saved.additionalContext,
-        examples: saved.examples,
-        dateCreated: saved.dateCreated,
-        dateUpdated: saved.dateUpdated,
-      })),
-    });
   },
 });
