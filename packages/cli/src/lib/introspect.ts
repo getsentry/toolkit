@@ -110,7 +110,8 @@ export type FlagDef = {
   brief?: string;
   default?: unknown;
   optional?: boolean;
-  variadic?: boolean;
+  /** Repeatable; a string also splits each value on that separator. */
+  variadic?: boolean | string;
   placeholder?: string;
   hidden?: boolean;
   /** Takes a value only as `--flag=value` (our Stricli patch); bare, it consumes nothing. */
@@ -152,7 +153,8 @@ export type FlagInfo = {
   kind: FlagDef["kind"];
   default?: unknown;
   optional: boolean;
-  variadic: boolean;
+  /** Repeatable; a string also splits each value on that separator. */
+  variadic: boolean | string;
   hidden: boolean;
   /** Value attaches only as `--flag=value`. */
   inlineOnly?: boolean;

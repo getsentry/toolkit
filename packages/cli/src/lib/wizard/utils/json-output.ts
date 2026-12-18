@@ -7,13 +7,15 @@
  * to {@link wizardRecordSink}, and an unanswered question to
  * {@link stopAtQuestion}. The object says how the run ended, what was set
  * up, the packages installed, the files changed (from `git status` before
- * and after the run), the question it stopped at, and the messages.
+ * and after the run), the question it stopped at, how to run again, and
+ * the messages.
  */
 
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { getExitCode, WizardExitError } from "../../errors.js";
+import { givenAnswers } from "./answers.js";
 import {
   getUncommittedOrUntrackedFilePaths,
   getWorkTreePrefix,
@@ -57,6 +59,29 @@ export function noteInstalledPackage(
   packageManager: string,
 ): void {
   facts.packages.push({ name, packageManager });
+}
+
+/**
+ * The answers that make a run after a stopped one keep what that one did:
+ * continue with the files it changed (`force`), and keep the packages it
+ * installed (`update-packages`) and the Sentry config it wrote
+ * (`modify-config`, asked only of a file that already has Sentry in it).
+ */
+const RERUN_ANSWERS = {
+  force: true,
+  "update-packages": false,
+  "modify-config": false,
+} as const;
+
+/**
+ * How to run again after `question` stopped the run: the target that reuses
+ * its project, and the answers it was given on top of {@link RERUN_ANSWERS}.
+ */
+function rerunAfter(done: Omit<RunFacts, "question">): WizardOutput["rerun"] {
+  return {
+    ...(done.org && done.project && { target: `${done.org}/${done.project}` }),
+    answers: { ...RERUN_ANSWERS, ...givenAnswers() },
+  };
 }
 
 /** Note a question nothing answered, and stop the run with exit code 1. */
@@ -165,7 +190,7 @@ export async function recordWizardRun(
     ...ending(failed, error, question !== undefined),
     ...done,
     files: before && after ? changedPaths(before, after) : null,
-    ...(question && { question }),
+    ...(question && { question, rerun: rerunAfter(done) }),
     messages,
   };
   return failed ? { output, failed, error } : { output, failed };

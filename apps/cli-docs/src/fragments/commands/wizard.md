@@ -171,14 +171,22 @@ output:
 - `question`, when a question nothing answered stopped the run: its `id`, the
   kind of `answer` it takes, its `options` and `default`, and a `hint` saying
   how to answer it. The run then exits with code 1.
+- `rerun`, with `question`: how to run the wizard again. `target` is the
+  `<org>/<project>` the run set up, once known, so a project it created isn't
+  created again. `answers` holds the answers it was given, plus `force`,
+  `update-packages` and `modify-config` set to keep what it already did:
+  continue with the files it changed, keep the packages it installed, and
+  keep the Sentry config it wrote. An answer you gave for one of those wins.
 - `messages`: what the wizard logged as it ran, in order: `log` messages
   with a `level`, the `step`s it started, and `snippet`s to copy as they
   are, all without colors.
 
-To answer the `question`, add its `id` to the `--answers` file, or pass its
-flag for a yes/no question, and run the wizard again. The questions answered
-before it stay answered by the file. A Next.js run whose answers file gives
-the package manager and `reduce-pii` ends with:
+To answer the `question`, add its answer under its `id` to `rerun.answers`,
+and pass them to `--answers` (`-` reads them from standard input) with
+`rerun.target` as the target. The run starts over, but it doesn't redo what
+the last one did, and the questions answered before stay answered. The
+wizard's examples show this with `jq`. A Next.js run whose answers file
+gives the package manager and `reduce-pii` ends with:
 
 ```json
 {
@@ -198,6 +206,15 @@ the package manager and `reduce-pii` ends with:
     "default": true,
     "hint": "pass --tunnel-route or --no-tunnel-route"
   },
+  "rerun": {
+    "answers": {
+      "force": true,
+      "update-packages": false,
+      "modify-config": false,
+      "package-manager": "NPM",
+      "reduce-pii": false
+    }
+  },
   "messages": [
     { "type": "log", "level": "info", "message": "Please select your package manager. NPM (--answers)" },
     { "type": "step", "message": "Installing @sentry/nextjs with NPM." },
@@ -208,7 +225,8 @@ the package manager and `reduce-pii` ends with:
 ```
 
 With `jq`, `.outcome` says how it ended, `.question.id` names what to answer
-next, and `.files[]?` lists the changed files.
+next, `.rerun.answers` is what to pass next, and `.files[]?` lists the
+changed files.
 
 ## Coming from `@sentry/wizard`
 

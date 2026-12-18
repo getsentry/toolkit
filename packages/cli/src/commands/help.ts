@@ -11,6 +11,7 @@
  */
 
 import type { SentryContext } from "../context.js";
+import { HelpOutputSchema } from "../generated/output-schemas/help.js";
 import { buildCommand } from "../lib/command.js";
 import { parseCommandPath } from "../lib/completion-target.js";
 import { OutputError } from "../lib/errors.js";
@@ -35,6 +36,7 @@ export const helpCommand = buildCommand({
   output: {
     human: formatHelpHuman,
     jsonExclude: ["overview"],
+    schema: HelpOutputSchema,
   },
   parameters: {
     flags: {},
