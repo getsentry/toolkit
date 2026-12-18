@@ -31,7 +31,10 @@ const onOff = (about: string) =>
 const nullableText = (about: string) =>
   pipe(nullable(string()), description(about));
 
-/** `cli defaults`: every default after the change, and what changed. */
+/**
+ * `cli defaults`: every default after the change, and what changed. The
+ * effective telemetry state is human-only (`jsonExclude`), so it isn't here.
+ */
 export const CliDefaultsOutputSchema = object({
   action: pipe(
     picklist(["show", "set", "clear", "clear-all"]),
@@ -50,12 +53,6 @@ export const CliDefaultsOutputSchema = object({
       tips: onOff("Tips preference"),
     }),
     description("Every default after the command, null when unset"),
-  ),
-  telemetryEffective: pipe(
-    optional(object({ enabled: boolean(), source: string() })),
-    description(
-      "Whether telemetry is on, counting environment variables, and why",
-    ),
   ),
   changed: pipe(
     optional(

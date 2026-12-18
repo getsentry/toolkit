@@ -58,7 +58,6 @@ View and manage default settings
 |-------|------|-------------|
 | `action` | string | What the command did: show, set, clear or clear-all |
 | `defaults` | object | Every default after the command, null when unset |
-| `telemetryEffective` | object | Whether telemetry is on, counting environment variables, and why |
 | `changed` | object | The default set or cleared, with its old and new value |
 
 **Examples:**
