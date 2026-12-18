@@ -31,7 +31,10 @@ import {
   ValidationError,
   WizardExitError,
 } from "../../../../src/lib/errors.js";
-import { setWizardAnswers } from "../../../../src/lib/wizard/utils/answers.js";
+import {
+  parseWizardAnswers,
+  setWizardAnswers,
+} from "../../../../src/lib/wizard/utils/answers.js";
 import {
   clack,
   terminal,
@@ -171,8 +174,47 @@ describe("sentry wizard --json", () => {
         default: "PNPM",
         hint: 'answer "package-manager" in an --answers file',
       },
+      rerun: {
+        answers: {
+          force: true,
+          "update-packages": false,
+          "modify-config": false,
+        },
+      },
       messages: [{ type: "log", level: "info", message: "Found package.json" }],
     });
+  });
+
+  it("says how to run again: the project it set up and the answers it was given", async () => {
+    setWizardAnswers({ tracing: true }, { "modify-config": true, logs: false });
+
+    const { output } = await record(async () => {
+      noteProject("my-org", "new-project");
+      await clack.confirm({ id: "tunnel-route", message: "Tunnel?" });
+    });
+
+    expect(output.rerun).toEqual({
+      target: "my-org/new-project",
+      answers: {
+        force: true,
+        "update-packages": false,
+        "modify-config": true,
+        logs: false,
+        tracing: true,
+      },
+    });
+    // What --answers - reads back.
+    expect(parseWizardAnswers(JSON.stringify(output.rerun?.answers))).toEqual(
+      output.rerun?.answers,
+    );
+  });
+
+  it("says nothing about running again when no question stopped the run", async () => {
+    const { output } = await record(async () => {
+      noteProject("my-org", "my-project");
+    });
+
+    expect(output).not.toHaveProperty("rerun");
   });
 
   it("names the answer a question takes as --answers does, whatever the prompt", async () => {

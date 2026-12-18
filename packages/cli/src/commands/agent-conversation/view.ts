@@ -24,8 +24,10 @@ import {
 import { logger } from "../../lib/logger.js";
 import { withProgress } from "../../lib/polling.js";
 import {
-  type BoundArguments,
   boundArguments,
+  type BoundArguments,
+  formatArgs,
+  type PositionalArg,
 } from "../../lib/positional-parse.js";
 import {
   type OrgInput,
@@ -39,8 +41,10 @@ type ViewFlags = {
   readonly fresh: boolean;
 };
 
-const USAGE = "[<org>/]<conversation-id>";
-const usageHint = () => sentry`agent-conversation view ${USAGE}`;
+const ARGS: readonly PositionalArg[] = [
+  { name: "conversation-id", prefix: "org" },
+];
+const usageHint = () => sentry`agent-conversation view ${formatArgs(ARGS)}`;
 
 const log = logger.withTag("agent-conversation.view");
 
@@ -108,7 +112,6 @@ export function parseConversationArguments(
 export const viewCommand = buildCommand({
   docs: {
     brief: "View an agent conversation transcript",
-    customUsage: [USAGE],
     fullDescription:
       "View the full transcript of an agent conversation.\n\n" +
       "The org is optional and auto-detected from your project context when\n" +
@@ -134,7 +137,7 @@ export const viewCommand = buildCommand({
   },
   parameters: {
     positional: boundArguments({
-      placeholder: "org/conversation-id",
+      args: ARGS,
       brief: "Organization slug (optional) and conversation ID",
       kind: ORG_TARGET,
       parse: parseConversationArguments,

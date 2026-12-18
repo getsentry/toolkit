@@ -216,6 +216,16 @@ export function setWizardAnswers(
   answeredOnce.clear();
 }
 
+/**
+ * The answers given for this run, from flags and the `--answers` file, as
+ * an `--answers` file would give them.
+ */
+export function givenAnswers(): Record<string, unknown> {
+  return Object.fromEntries(
+    [...answers].map(([id, { value }]) => [id, value] as const),
+  );
+}
+
 /** The question `flag` answers, as the prompt shows it. */
 export function answerFlagQuestion(flag: WizardAnswerFlag): string {
   const { label, question } = WIZARD_ANSWER_FLAGS[flag];

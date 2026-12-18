@@ -123,7 +123,6 @@ export const loaderCommand = buildCommand({
     positional: dsnKeyPositional({
       command: "dsn loader",
       usageHint,
-      placeholder: "org/project/key",
       brief:
         "[<org>/<project>/]<key-id-or-name> or <dsn> - Key ID, name, or public DSN",
     }),

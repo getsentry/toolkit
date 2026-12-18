@@ -19,6 +19,8 @@ import type { DashboardRestoreOutput } from "../../output-schemas/dashboard.js";
 import {
   type BoundArguments,
   boundArguments,
+  formatArgs,
+  type PositionalArg,
 } from "../../lib/positional-parse.js";
 import { DASHBOARD_TARGET } from "../../lib/completion-target.js";
 import {
@@ -35,8 +37,12 @@ type RestoreFlags = {
   readonly fields?: string[];
 };
 
-const USAGE = "[<org/project>] <dashboard> <revision>";
-const usageHint = () => sentry`dashboard restore ${USAGE}`;
+const RESTORE_ARGS = [
+  { name: "org/project", optional: true },
+  { name: "dashboard" },
+  { name: "revision" },
+] as const satisfies readonly PositionalArg[];
+const usageHint = () => sentry`dashboard restore ${formatArgs(RESTORE_ARGS)}`;
 
 /** `dashboard restore` arguments: the dashboard, then the revision ID. */
 type RestoreInput = DashboardInput & { readonly revision: string };
@@ -88,7 +94,6 @@ export const restoreCommand = buildCommand({
     fullDescription:
       "Restore a Sentry dashboard to a previous revision.\n\n" +
       "Use `sentry dashboard revisions` to list available revisions first.",
-    customUsage: [USAGE],
     examples: [
       {
         description: "Restore by dashboard title and revision number",
@@ -114,7 +119,7 @@ export const restoreCommand = buildCommand({
   },
   parameters: {
     positional: boundArguments({
-      placeholder: "org/dashboard/revision",
+      args: RESTORE_ARGS,
       brief: "[<org/project>] <dashboard-id-or-title>, then the revision ID",
       kind: DASHBOARD_TARGET,
       parse: parseRestoreInput,

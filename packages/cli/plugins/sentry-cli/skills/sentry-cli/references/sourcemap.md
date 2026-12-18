@@ -63,7 +63,7 @@ sentry sourcemap inject ./build --ext .js,.mjs
 sentry sourcemap inject ./maybe-empty --allow-empty
 ```
 
-### `sentry sourcemap upload <org/project/directory...>`
+### `sentry sourcemap upload [<org>/<project>] <directory>`
 
 Upload sourcemaps to Sentry
 
@@ -71,7 +71,7 @@ Upload sourcemaps to Sentry
 
 | Argument | Description |
 |----------|-------------|
-| `<org/project/directory...>` | [&lt;org&gt;/&lt;project&gt;] &lt;directory containing sourcemaps, or a glob like 'dist/**'&gt; |
+| `[<org>/<project>] <directory>` | [&lt;org&gt;/&lt;project&gt;] &lt;directory containing sourcemaps, or a glob like 'dist/**'&gt; |
 
 **Flags:**
 - `--release <value> - Release version to associate with the upload`

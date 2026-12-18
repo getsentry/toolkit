@@ -87,7 +87,7 @@ sentry explore my-org/ --dataset metrics -m llm.token_usage -F gen_ai.request.mo
 sentry attribute list my-org/ --json --fields key,type,source
 ```
 
-### `sentry attribute view <attribute...>`
+### `sentry attribute view [<org>/<project>] <attribute>`
 
 View an attribute's details
 
@@ -95,7 +95,7 @@ View an attribute's details
 
 | Argument | Description |
 |----------|-------------|
-| `<attribute...>` | [&lt;org&gt;/&lt;project&gt;] &lt;attribute name or typed key&gt; |
+| `[<org>/<project>] <attribute>` | [&lt;org&gt;/&lt;project&gt;] &lt;attribute name or typed key&gt; |
 
 **Flags:**
 - `--type <value> - Attribute type: string, number, boolean, array (string when omitted)`

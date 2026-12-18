@@ -105,7 +105,7 @@ sentry debug-file find <debug-id> --type dsym --path ./build
 sentry debug-file find <debug-id> --no-cwd --no-well-known -p /symbols --json
 ```
 
-### `sentry debug-file upload <org/project/path...>`
+### `sentry debug-file upload [<org>/<project>] <path...>`
 
 Upload debug information files to Sentry
 
@@ -113,7 +113,7 @@ Upload debug information files to Sentry
 
 | Argument | Description |
 |----------|-------------|
-| `<org/project/path...>` | [&lt;org&gt;/&lt;project&gt;] &lt;file or directory&gt;... to scan |
+| `[<org>/<project>] <path...>` | [&lt;org&gt;/&lt;project&gt;] &lt;file or directory&gt;... to scan |
 
 **Flags:**
 - `-t, --type <value>... - Only upload files of this type (repeatable): dsym, elf, pe, pdb, portablepdb, wasm, breakpad, sourcebundle, jvm, dxil`
@@ -296,7 +296,7 @@ sentry debug-file bundle-jvm --output ./out --debug-id <uuid> --exclude generate
 sentry debug-file bundle-jvm --output ./out --debug-id <uuid> --json ./src
 ```
 
-### `sentry debug-file proguard upload <org/project/path...>`
+### `sentry debug-file proguard upload [<org>/<project>] <path...>`
 
 Upload ProGuard/R8 mapping files to Sentry
 
@@ -304,7 +304,7 @@ Upload ProGuard/R8 mapping files to Sentry
 
 | Argument | Description |
 |----------|-------------|
-| `<org/project/path...>` | [&lt;org&gt;/&lt;project&gt;] &lt;mapping file&gt;... |
+| `[<org>/<project>] <path...>` | [&lt;org&gt;/&lt;project&gt;] &lt;mapping file&gt;... |
 
 **Flags:**
 - `-u, --uuid <value> - Force a specific UUID instead of computing from file content (only valid with a single file)`
@@ -374,7 +374,7 @@ sentry debug-file proguard uuid ./app/build/outputs/mapping/release/mapping.txt
 sentry debug-file proguard uuid mapping.txt --json
 ```
 
-### `sentry debug-file dart-symbol-map upload <org/project/path...>`
+### `sentry debug-file dart-symbol-map upload [<org>/<project>] <path>`
 
 Upload a Dart/Flutter symbol map to Sentry
 
@@ -382,7 +382,7 @@ Upload a Dart/Flutter symbol map to Sentry
 
 | Argument | Description |
 |----------|-------------|
-| `<org/project/path...>` | [&lt;org&gt;/&lt;project&gt;] &lt;dart symbol map JSON file&gt; |
+| `[<org>/<project>] <path>` | [&lt;org&gt;/&lt;project&gt;] &lt;dart symbol map JSON file&gt; |
 
 **Flags:**
 - `-d, --debug-id <value> - Debug ID (UUID) from the companion native debug file`

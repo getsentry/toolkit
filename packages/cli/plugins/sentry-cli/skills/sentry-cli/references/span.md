@@ -11,7 +11,7 @@ requires:
 
 List and view spans in projects or traces
 
-### `sentry span list <org/project/trace-id...>`
+### `sentry span list [[<org>/<project>/]<trace-id>]`
 
 List spans in a project or trace
 
@@ -19,7 +19,7 @@ List spans in a project or trace
 
 | Argument | Description |
 |----------|-------------|
-| `<org/project/trace-id...>` | [&lt;org&gt;/&lt;project&gt;] or [&lt;org&gt;/&lt;project&gt;/]&lt;trace-id&gt; |
+| `[[<org>/<project>/]<trace-id>]` | [&lt;org&gt;/&lt;project&gt;] or [&lt;org&gt;/&lt;project&gt;/]&lt;trace-id&gt; |
 
 **Flags:**
 - `-n, --limit <value> - Number of spans (<=1000) - (default: "25")`
@@ -80,7 +80,7 @@ sentry span list cli-server abc123def456abc123def456abc12345
 sentry span list abc123def456abc123def456abc12345 -c next
 ```
 
-### `sentry span view <trace-id/span-id...>`
+### `sentry span view [<org>/<project>/]<trace-id> <span-id...>`
 
 View details of specific spans
 
@@ -88,7 +88,7 @@ View details of specific spans
 
 | Argument | Description |
 |----------|-------------|
-| `<trace-id/span-id...>` | [&lt;org&gt;/&lt;project&gt;/]&lt;trace-id&gt; &lt;span-id&gt; [&lt;span-id&gt;...] - Trace ID and one or more span IDs |
+| `[<org>/<project>/]<trace-id> <span-id...>` | [&lt;org&gt;/&lt;project&gt;/]&lt;trace-id&gt; &lt;span-id&gt; [&lt;span-id&gt;...] - Trace ID and one or more span IDs |
 
 **Flags:**
 - `--spans <value> - Span tree depth limit (number, "all" for unlimited, "no" to disable) - (default: "3")`
