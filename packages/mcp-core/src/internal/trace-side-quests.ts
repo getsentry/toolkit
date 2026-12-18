@@ -11,10 +11,10 @@ import {
   type SideQuest,
   type SideQuestCandidate,
   type SideQuestDetector,
+  type SideQuestSession,
   buildSideQuests,
   recordHeldOutSideQuests,
 } from "./side-quests";
-import type { ToolSession } from "./tool-helpers/tool-call-formatting";
 
 /** Analytics query this id as a span attribute and metric tag, so renaming it breaks dashboards. */
 export const TRACE_SIDE_QUEST_IDS = {
@@ -64,7 +64,7 @@ const DETECTORS: readonly SideQuestDetector<TraceSideQuestInput>[] = [
 export async function buildTraceSideQuests(
   input: TraceSideQuestInput,
   organizationSlug: string,
-  session: ToolSession,
+  session: SideQuestSession,
 ): Promise<SideQuest[] | undefined> {
   if (await isHeldOut(organizationSlug)) {
     recordHeldOutSideQuests(input, DETECTORS);

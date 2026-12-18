@@ -4,10 +4,10 @@ import {
   type SideQuest,
   type SideQuestCandidate,
   type SideQuestDetector,
+  type SideQuestSession,
   buildSideQuests,
   recordHeldOutSideQuests,
 } from "./side-quests";
-import type { ToolSession } from "./tool-helpers/tool-call-formatting";
 
 // Analytics query this id as a span attribute and metric tag, so renaming it
 // breaks dashboards.
@@ -134,7 +134,7 @@ const DETECTORS: readonly SideQuestDetector<CronsSideQuestInput>[] = [
 export async function buildCronsSideQuests(
   input: CronsSideQuestInput,
   organizationSlug: string,
-  session: ToolSession,
+  session: SideQuestSession,
 ): Promise<SideQuest[] | undefined> {
   if (await isHeldOut(organizationSlug)) {
     recordHeldOutSideQuests(input, DETECTORS);

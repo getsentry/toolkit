@@ -205,6 +205,7 @@ async function getNoSpansSideQuests(
     experimentalMode: context.experimentalMode ?? false,
     availableToolNames: context.availableToolNames,
     directToolNames: context.directToolNames,
+    tipHistory: context.tipHistory,
   });
 }
 
