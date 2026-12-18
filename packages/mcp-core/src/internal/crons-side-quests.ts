@@ -112,7 +112,7 @@ const SETUP_BY_PLATFORM: ReadonlyMap<string, Setup> = new Map([
   [
     "dotnet",
     {
-      line: `If the app uses Hangfire or Quartz.NET, the \`Sentry.Hangfire\` (${DOCS}/dotnet/crons/hangfire/) or \`Sentry.Quartz\` (${DOCS}/dotnet/crons/quartz/) package monitors its jobs.`,
+      line: `If the app uses Hangfire, call \`UseSentry(o => o.MonitorAllRecurringJobs = true)\` on its global configuration (\`Sentry.Hangfire\`, ${DOCS}/dotnet/crons/hangfire/#monitor-all-recurring-jobs). If it uses Quartz.NET, call \`AddSentry(o => o.MonitorAllJobs = true)\` on the Quartz builder (\`Sentry.Quartz\`, ${DOCS}/dotnet/crons/quartz/#monitor-all-jobs). Both need SDK 6.13.0 or later.`,
       docs: `${DOCS}/dotnet/crons/`,
     },
   ],

@@ -84,7 +84,11 @@ describe("buildCronsSideQuests", () => {
       "`sentry.monitor-scheduled-tasks=true`",
       "java/guides/spring-boot/crons/#monitor-all-scheduled-methods",
     ],
-    ["dotnet-aspnetcore", "`Sentry.Hangfire`", "dotnet/crons/"],
+    [
+      "dotnet-aspnetcore",
+      "`UseSentry(o => o.MonitorAllRecurringJobs = true)`",
+      "dotnet/crons/",
+    ],
     ["go-gin", "`sentrycron.AddFunc`", "go/crons/#robfigcron"],
     [
       "javascript-nestjs",
