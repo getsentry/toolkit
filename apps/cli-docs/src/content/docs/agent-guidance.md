@@ -220,7 +220,7 @@ sentry release deploy my-org/1.0.0 production
 Start with aggregates to find what stands out, then read the conversations behind it.
 Agent spans carry `gen_ai.operation.type`: `ai_client` for model calls, `tool` for
 tool calls, and `agent` for agent runs. Filter on one type, group by the attribute you
-care about, and pick an aggregate:
+care about, and pick an aggregate with `sentry span explore`:
 
 - Group by `gen_ai.tool.name`, `gen_ai.request.model`, or `gen_ai.agent.name`.
 - Usage is `count()`, failures are `failure_rate()`, latency is `p95(span.duration)`,
@@ -234,11 +234,11 @@ care about, and pick an aggregate:
 
 ```bash
 # 1. Which tools are used most, and how often do they fail?
-sentry explore my-org/my-agent --dataset spans -F gen_ai.tool.name -F "count()" \
+sentry span explore my-org/my-agent -F gen_ai.tool.name -F "count()" \
   -F "failure_rate()" -q "gen_ai.operation.type:tool" --sort "-count()" --period 7d
 
 # 2. Which models cost the most?
-sentry explore my-org/my-agent --dataset spans -F gen_ai.request.model -F "count()" \
+sentry span explore my-org/my-agent -F gen_ai.request.model -F "count()" \
   -F "sum(gen_ai.usage.total_tokens)" -F "sum(gen_ai.cost.total_tokens)" \
   -q "gen_ai.operation.type:ai_client" --sort "-sum(gen_ai.cost.total_tokens)" --period 7d
 

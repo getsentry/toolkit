@@ -1,7 +1,7 @@
 /**
  * Warm the shell-completion cache with trace item attribute keys.
  *
- * Field completion (`explore --field`, `dashboard widget --query`,
+ * Field completion (`<noun> explore --field`, `dashboard widget --query`,
  * `alert metrics --aggregate`, …) reads the `span-attribute`,
  * `log-attribute` and `metric-attribute` kinds of `completion_cache`. Only
  * a `GET /organizations/{org}/trace-items/attributes/` response seeds them

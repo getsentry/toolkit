@@ -230,7 +230,7 @@ sentry release deploy my-org/1.0.0 production
 Start with aggregates to find what stands out, then read the conversations behind it.
 Agent spans carry `gen_ai.operation.type`: `ai_client` for model calls, `tool` for
 tool calls, and `agent` for agent runs. Filter on one type, group by the attribute you
-care about, and pick an aggregate:
+care about, and pick an aggregate with `sentry span explore`:
 
 - Group by `gen_ai.tool.name`, `gen_ai.request.model`, or `gen_ai.agent.name`.
 - Usage is `count()`, failures are `failure_rate()`, latency is `p95(span.duration)`,
@@ -244,11 +244,11 @@ care about, and pick an aggregate:
 
 ```bash
 # 1. Which tools are used most, and how often do they fail?
-sentry explore my-org/my-agent --dataset spans -F gen_ai.tool.name -F "count()" \
+sentry span explore my-org/my-agent -F gen_ai.tool.name -F "count()" \
   -F "failure_rate()" -q "gen_ai.operation.type:tool" --sort "-count()" --period 7d
 
 # 2. Which models cost the most?
-sentry explore my-org/my-agent --dataset spans -F gen_ai.request.model -F "count()" \
+sentry span explore my-org/my-agent -F gen_ai.request.model -F "count()" \
   -F "sum(gen_ai.usage.total_tokens)" -F "sum(gen_ai.cost.total_tokens)" \
   -q "gen_ai.operation.type:ai_client" --sort "-sum(gen_ai.cost.total_tokens)" --period 7d
 
@@ -486,7 +486,7 @@ Manage Sentry issues
 
 ### Event
 
-View, list, and send Sentry events
+View, list, query, and send Sentry events
 
 - `sentry event view [<org>/<project>] [<event-id>...]` — View details of one or more events
 - `sentry event list <issue>` — List events for an issue
@@ -495,6 +495,7 @@ View, list, and send Sentry events
 - `sentry event attachment list [<org>/<project>/]<event-id>` — List an event's attachments
 - `sentry event attachment view [<org>/<project>/]<event-id> <attachment>` — Show an event attachment in the terminal
 - `sentry event attachment download [<org>/<project>/]<event-id> <attachment>` — Download an event attachment
+- `sentry event explore [<target>]` — Query aggregate error data
 
 → Full flags and examples: `references/event.md`
 
@@ -653,6 +654,7 @@ Search and inspect Session Replays
 - `sentry replay list [<org/project>]` — List recent Session Replays
 - `sentry replay view [<org>/<project>] <replay-id-or-url>` — View a Session Replay
 - `sentry replay download [<org>/<project>] <replay-id-or-url>` — Download a Session Replay as rrweb JSON
+- `sentry replay explore [<target>]` — Query replays by their fields
 
 → Full flags and examples: `references/replay.md`
 
@@ -712,14 +714,6 @@ Work with Sentry integrations
 
 → Full flags and examples: `references/integration.md`
 
-### Explore
-
-Query aggregate event data (Explore)
-
-- `sentry explore [<target>]` — Query aggregate event data (Explore)
-
-→ Full flags and examples: `references/explore.md`
-
 ### Feedback
 
 Manage User Feedback
@@ -734,13 +728,22 @@ Manage User Feedback
 
 ### Log
 
-View Sentry logs
+View, stream, and query Sentry logs
 
 - `sentry log list [<target>]` — List logs from a project
 - `sentry log tail [<target>]` — Stream new logs from a project or trace
 - `sentry log view [<org>/<project>] <log-id...>` — View details of one or more log entries
+- `sentry log explore [<target>]` — Query aggregate log data
 
 → Full flags and examples: `references/log.md`
+
+### Metric
+
+Query Sentry metrics
+
+- `sentry metric explore [[<org>/[<project>/]]<metric>]` — Query aggregate metric data
+
+→ Full flags and examples: `references/metric.md`
 
 ### Mcp
 
@@ -784,10 +787,11 @@ Manage sourcemaps
 
 ### Span
 
-List and view spans in projects or traces
+List, view, and query spans in projects or traces
 
 - `sentry span list [[<org>/<project>/]<trace-id>]` — List spans in a project or trace
 - `sentry span view [<org>/<project>/]<trace-id> <span-id...>` — View details of specific spans
+- `sentry span explore [<target>]` — Query aggregate span data
 
 → Full flags and examples: `references/span.md`
 

@@ -189,7 +189,7 @@ describe("warmAttributeCompletions", () => {
       expect(cached).toHaveLength(MAX_ENTITIES_PER_ORG);
       expect(cached[0]?.value).toBe("span.duration");
       expect(
-        (await getCompletions(["explore", "-d", "spans", "-F"], "span.d")).map(
+        (await getCompletions(["span", "explore", "-F"], "span.d")).map(
           (c) => c.value,
         ),
       ).toContain("span.duration");
