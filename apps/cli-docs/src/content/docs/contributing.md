@@ -72,10 +72,11 @@ toolkit/
 │       │   │   ├── issue/       # activity, archive, assign, comment, events, explain, link, list, merge, plan, priority, resolve, tags, unassign, unlink, unresolve, user-reports, view
 │       │   │   ├── local/       # close, create, list, reset, restart, retention, run, serve, start, status, stop, view
 │       │   │   ├── log/         # list, tail, view
+│       │   │   ├── member/      # list
 │       │   │   ├── monitor/     # list, run
 │       │   │   ├── org/         # list, view
-│       │   │   ├── platform/    # list, view
-│       │   │   ├── project/     # create, delete, list, view
+│       │   │   ├── platform/    # list, set, view
+│       │   │   ├── project/     # create, delete, list, rename, view
 │       │   │   ├── release/     # archive, create, delete, deploy, deploys, finalize, list, propose-version, restore, set-commits, view
 │       │   │   ├── replay/      # download, list, view
 │       │   │   ├── repo/        # list

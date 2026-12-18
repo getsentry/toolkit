@@ -19,6 +19,9 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { setTimeout } from "node:timers/promises";
 import type { SentryContext } from "../../context.js";
+import { CliUpgradeOutputSchema } from "../../generated/output-schemas/cli.js";
+import type { CliUpgradeOutputSchema as CliUpgradeOutputSchemaSource } from "../../output-schemas/cli.js";
+import type { InferOutput } from "valibot";
 import { sentry } from "../../lib/app-identity.js";
 import {
   compareVersions,
@@ -242,28 +245,7 @@ const MAGIC_VERSION_FOR_UNDO = "undo";
  * In JSON mode the object is serialized as-is; in human mode it's passed to
  * {@link formatUpgradeResult}.
  */
-export type UpgradeResult = {
-  /** What action was taken */
-  action: "upgraded" | "downgraded" | "up-to-date" | "checked";
-  /** Current CLI version before upgrade */
-  currentVersion: string;
-  /** Target version (the version we upgraded/downgraded to, or the latest available) */
-  targetVersion: string;
-  /** Release channel */
-  channel: "stable" | "nightly";
-  /** Installation method used */
-  method: string;
-  /** Whether the user forced the upgrade */
-  forced: boolean;
-  /** Whether the upgrade was performed offline (from cache) */
-  offline?: boolean;
-  /** Warnings to display (e.g., PATH shadowing from old package manager install) */
-  warnings?: string[];
-  /** Set by `sentry cli upgrade undo`: the version whose database was restored. */
-  restoredDatabase?: string;
-  /** Changelog summary for the version range. Absent for offline or on fetch failure. */
-  changelog?: ChangelogSummary;
-};
+export type UpgradeResult = InferOutput<typeof CliUpgradeOutputSchemaSource>;
 
 type UpgradeFlags = {
   readonly check: boolean;
@@ -1212,7 +1194,7 @@ export const upgradeCommand = buildCommand({
       },
     ],
   },
-  output: { human: formatUpgradeResult },
+  output: { human: formatUpgradeResult, schema: CliUpgradeOutputSchema },
   parameters: {
     positional: {
       kind: "tuple",

@@ -50,13 +50,16 @@ const CATCH_ALL_NAMES = new Set([
 ]);
 
 /**
- * Catch-all commands that predate the rule. Each edits an alert rule or a
- * widget, whose definition is many fields that a user changes together.
+ * Commands whose name is a catch-all verb. The `edit` ones predate the rule:
+ * each edits an alert rule or a widget, whose definition is many fields that
+ * a user changes together.
  */
 const CATCH_ALL_EXCEPTIONS = new Set([
   "alert issues edit",
   "alert metrics edit",
   "dashboard widget edit",
+  // Sets one field, a project's platform, next to `platform list` and `view`
+  "platform set",
 ]);
 
 /** Flags that predate the rule, as `<command> --<flag>`. */

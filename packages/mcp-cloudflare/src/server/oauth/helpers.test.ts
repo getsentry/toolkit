@@ -449,8 +449,7 @@ describe("exchangeCodeForAccessToken", () => {
     expect(logIssue).not.toHaveBeenCalled();
   });
 
-  it("treats invalid_grant without an upstream description as a system failure", async () => {
-    logIssue.mockReturnValue("oauth-invalid-grant-event-id");
+  it("treats invalid_grant without an upstream description as a user failure", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(
         JSON.stringify({
@@ -473,22 +472,20 @@ describe("exchangeCodeForAccessToken", () => {
 
     expect(payload).toBeNull();
     expect(response).not.toBeNull();
-    expect(response!.status).toBe(502);
+    expect(response!.status).toBe(400);
 
     const body = await response!.text();
     expect(body).toContain(
-      "The authorization code could not be validated. Please try again.",
+      "The authorization code was invalid or expired. Please try connecting your account again.",
     );
-    expect(body).toContain(
-      "Event ID:</strong> <code>oauth-invalid-grant-event-id</code>",
-    );
-    expect(logIssue).toHaveBeenCalledWith(
+    expect(body).not.toContain("Event ID:");
+    expect(logWarn).toHaveBeenCalledWith(
       "[oauth] Failed to exchange code for access token",
       expect.objectContaining({
         loggerScope: ["cloudflare", "oauth", "callback"],
       }),
     );
-    expect(logWarn).not.toHaveBeenCalled();
+    expect(logIssue).not.toHaveBeenCalled();
   });
 
   it("returns an event ID for upstream token exchange system failures", async () => {
@@ -524,6 +521,8 @@ describe("exchangeCodeForAccessToken", () => {
       "[oauth] Failed to exchange code for access token",
       expect.objectContaining({
         loggerScope: ["cloudflare", "oauth", "callback"],
+        fingerprint: ["oauth-token-exchange", "unknown"],
+        tags: { oauth_error: "unknown", oauth_status: "503" },
       }),
     );
     expect(logWarn).not.toHaveBeenCalled();
@@ -611,28 +610,14 @@ describe("getTokenExchangeFailureDetails", () => {
     });
   });
 
-  it("only treats invalid_grant as retryable when the description says the code expired", () => {
+  it("treats invalid_grant as a user failure", () => {
     expect(
-      getTokenExchangeFailureDetails({
-        oauthError: "invalid_grant",
-        errorDescription: "Authorization code expired",
-      }),
+      getTokenExchangeFailureDetails({ oauthError: "invalid_grant" }),
     ).toEqual({
       message:
         "The authorization code was invalid or expired. Please try connecting your account again.",
       status: 400,
       shouldLogIssue: false,
-    });
-
-    expect(
-      getTokenExchangeFailureDetails({
-        oauthError: "invalid_grant",
-      }),
-    ).toEqual({
-      message:
-        "The authorization code could not be validated. Please try again.",
-      status: 502,
-      shouldLogIssue: true,
     });
   });
 });

@@ -32,6 +32,8 @@ import { listCommand as issueListCommand } from "./commands/issue/list.js";
 import { localRoute } from "./commands/local/index.js";
 import { logRoute } from "./commands/log/index.js";
 import { listCommand as logListCommand } from "./commands/log/list.js";
+import { memberRoute } from "./commands/member/index.js";
+import { listCommand as memberListCommand } from "./commands/member/list.js";
 import { mcpCommand } from "./commands/mcp.js";
 import { monitorRoute } from "./commands/monitor/index.js";
 import { listCommand as monitorListCommand } from "./commands/monitor/list.js";
@@ -88,6 +90,7 @@ export const routes = buildSentryRoutes({
   dashboard: dashboardRoute,
   docs: docsRoute,
   dsn: dsnRoute,
+  member: memberRoute,
   org: orgRoute,
   platform: platformRoute,
   project: projectRoute,
@@ -134,6 +137,7 @@ export const routes = buildSentryRoutes({
   dsns: dsnListCommand,
   integrations: integrationListCommand,
   issues: issueListCommand,
+  members: memberListCommand,
   orgs: orgListCommand,
   organizations: orgListCommand,
   platforms: platformListCommand,
