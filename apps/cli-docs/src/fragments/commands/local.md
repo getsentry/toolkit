@@ -418,3 +418,11 @@ least 8 characters, and `sentry local event view` accepts that prefix. Prefixes
 are unique in any case; IDs that differ only in case show in full. A prefix
 that matches more than one event fails and lists the matching IDs. A bare replay
 ID opens the replay's first segment; add `:<segment_id>` for another one.
+
+`sentry local event view` draws an error or message like the hosted
+`sentry event view`: its details, request, full stack trace with source lines,
+breadcrumbs, and tags. Any other event, such as a transaction or a log batch,
+shows its summary and then each item the way the tail prints it, so a log batch
+lists every log, not only the most severe one. When the event has a trace, the
+command ends with the `local trace view` command that shows it. `--json` still
+returns the decoded envelope.

@@ -35,6 +35,7 @@ import {
   formatLocalSessionList,
   formatLocalTraceList,
 } from "../../lib/formatters/local-lists.js";
+import { formatLocalEventView } from "../../lib/formatters/local-event.js";
 import { formatLocalTraceView } from "../../lib/formatters/local-trace.js";
 import {
   CommandOutput,
@@ -764,9 +765,11 @@ function buildSessionCommand<T extends ControlResult>(
 function buildTelemetryViewCommand(
   kind: "event" | "envelope",
   brief: string,
+  output: OutputConfig<ControlResult> = CONTROL_COMMAND_DEFAULTS.output,
 ): ReturnType<typeof buildCommand> {
   return buildCommand({
     ...CONTROL_COMMAND_DEFAULTS,
+    output,
     docs: { brief },
     parameters: {
       flags: {},
@@ -788,13 +791,18 @@ function buildTelemetryViewCommand(
       if (!(session && id)) {
         throw new ValidationError(`Provide a session and ${kind} ID.`, kind);
       }
-      yield new CommandOutput(
-        await controlJson(
-          `/sessions/${encodeURIComponent(session)}/${kind}s/${encodeURIComponent(id)}`,
-          {},
-          { notFound: () => telemetryNotFoundError(kind, session, id) },
-        ),
+      const result = await controlJson(
+        `/sessions/${encodeURIComponent(session)}/${kind}s/${encodeURIComponent(id)}`,
+        {},
+        { notFound: () => telemetryNotFoundError(kind, session, id) },
       );
+      yield new CommandOutput(result);
+      const traceId = kind === "event" ? result["traceId"] : undefined;
+      return typeof traceId === "string"
+        ? {
+            hint: `See its whole trace: ${sentry`local trace view ${session} ${traceId}`}`,
+          }
+        : undefined;
     },
   });
 }
@@ -937,7 +945,9 @@ export const eventRoute = buildRouteMap({
       "GET",
       { human: formatLocalEventList },
     ),
-    view: buildTelemetryViewCommand("event", "View a decoded Local event"),
+    view: buildTelemetryViewCommand("event", "View a decoded Local event", {
+      human: formatLocalEventView,
+    }),
   },
   defaultCommand: "list",
   docs: { brief: "Query Local decoded events" },

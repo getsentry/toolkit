@@ -82,7 +82,7 @@ export function traceId(value: unknown): string | undefined {
  * use: epoch seconds, numeric strings, and ISO strings, with a time that has
  * no timezone read as UTC.
  */
-function isoTimestamp(value: unknown): string | undefined {
+export function isoTimestamp(value: unknown): string | undefined {
   const seconds = parseEventTimestamp(value);
   if (seconds === undefined) {
     return;
