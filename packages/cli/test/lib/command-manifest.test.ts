@@ -57,7 +57,7 @@ describe("moved commands", () => {
     ["proguard", "debug-file proguard"],
     ["dart-symbol-map", "debug-file dart-symbol-map"],
     ["wasm-split", "debug-file wasm split"],
-    ["snapshots", "snapshot"],
+    ["snapshots", "snapshot list"],
     ["debug-files", "debug-file"],
     ["code-mappings", "code-mapping"],
   ])("`%s` still routes to `%s`", (name, path) => {

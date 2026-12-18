@@ -42,51 +42,14 @@ import {
   unwrapResult,
 } from "./infrastructure.js";
 import { omitUndefined } from "../omit-undefined.js";
+import type {
+  IssueAlertRule,
+  MetricAlertRule,
+} from "../../output-schemas/alert.js";
 
 // Types
 
-/** A single issue alert rule (event-based) */
-export type IssueAlertRule = {
-  id: string;
-  name: string;
-  /** "active" | "disabled" */
-  status: string;
-  actionMatch: string;
-  conditions?: unknown[];
-  actions?: unknown[];
-  frequency: number;
-  environment: string | null;
-  owner: string | null;
-  projects: string[];
-  dateCreated: string;
-  /**
-   * Detector IDs the workflow is attached to. Returned by the org-scoped
-   * `/workflows/` endpoint; used to filter out unattached org-level workflows
-   * (a workflow with no detectors is not an issue alert rule).
-   */
-  detectorIds?: Array<string | number>;
-};
-
-/** A single metric alert rule (threshold-based, org-scoped) */
-export type MetricAlertRule = Partial<
-  Pick<
-    GetOrganizationDetectorResponse,
-    "config" | "conditionGroup" | "workflowIds"
-  >
-> & {
-  id: string;
-  name: string;
-  /** 0/"0"/absent = active, 1/"1" = disabled */
-  status?: number | string;
-  query: string;
-  aggregate: string;
-  dataset: string;
-  timeWindow: number;
-  environment: string | null;
-  owner: string | null;
-  projects: string[];
-  dateCreated: string;
-};
+export type { IssueAlertRule, MetricAlertRule };
 
 /**
  * A metric-issue detector as returned by the org-scoped `/detectors/` endpoint.

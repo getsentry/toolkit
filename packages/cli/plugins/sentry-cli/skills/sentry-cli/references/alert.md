@@ -28,6 +28,23 @@ List issue alert rules
 - `-c, --cursor <value> - Pagination cursor (use "next" for next page, "prev" for previous)`
 - `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
 
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | string | Alert rule ID |
+| `name` | string | Alert rule name |
+| `status` | string | Rule status (active, disabled) |
+| `actionMatch` | string | How the conditions combine (all, any, none) |
+| `conditions` | array | Trigger conditions |
+| `actions` | array | Actions to run |
+| `frequency` | number | Minutes between notifications for the same issue |
+| `environment` | string \| null | Environment filter |
+| `owner` | string \| null | Owner (user:ID or team:ID) |
+| `projects` | array | Project slugs |
+| `dateCreated` | string | When the rule was created |
+| `detectorIds` | array | Detectors the workflow is attached to |
+
 **Examples:**
 
 ```bash
@@ -59,6 +76,25 @@ View an issue alert rule
 
 **Flags:**
 - `-w, --web - Open issue alert rules page in browser`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | string | Alert rule ID |
+| `name` | string | Alert rule name |
+| `status` | string | Rule status (active, disabled) |
+| `actionMatch` | string | How the conditions combine (all, any, none) |
+| `conditions` | array | Trigger conditions |
+| `actions` | array | Actions to run |
+| `frequency` | number | Minutes between notifications for the same issue |
+| `environment` | string \| null | Environment filter |
+| `owner` | string \| null | Owner (user:ID or team:ID) |
+| `projects` | array | Project slugs |
+| `dateCreated` | string | When the rule was created |
+| `detectorIds` | array | Detectors the workflow is attached to |
+| `org` | string | Organization slug |
+| `project` | string | Project slug |
 
 **Examples:**
 
@@ -257,6 +293,25 @@ List metric alert rules
 - `-c, --cursor <value> - Pagination cursor (use "next" for next page, "prev" for previous)`
 - `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
 
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `config` | object | Configuration of the monitor, which depends on its type |
+| `conditionGroup` | object \| null | Conditions that decide the monitor's status |
+| `workflowIds` | array \| null | IDs of the alerts connected to the monitor |
+| `id` | string | Alert rule ID |
+| `name` | string | Alert rule name |
+| `status` | number \| string | 0 or absent when active, 1 when disabled |
+| `query` | string | Event filter |
+| `aggregate` | string | Aggregate the threshold watches |
+| `dataset` | string | Dataset the query runs on |
+| `timeWindow` | number | Time window in minutes |
+| `environment` | string \| null | Environment filter |
+| `owner` | string \| null | Owner (user:ID or team:ID) |
+| `projects` | array | Project slugs |
+| `dateCreated` | string | When the rule was created |
+
 **Examples:**
 
 ```bash
@@ -282,6 +337,62 @@ View a metric alert rule
 
 **Flags:**
 - `-w, --web - Open metric alert rules page in browser`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `config` | object | Configuration of the monitor, which depends on its type |
+| `conditionGroup` | object \| null | Conditions that decide the monitor's status |
+| `workflowIds` | array \| null | IDs of the alerts connected to the monitor |
+| `id` | string | Alert rule ID |
+| `name` | string | Alert rule name |
+| `status` | number \| string | 0 or absent when active, 1 when disabled |
+| `query` | string | Event filter |
+| `aggregate` | string | Aggregate the threshold watches |
+| `dataset` | string | Dataset the query runs on |
+| `timeWindow` | number | Time window in minutes |
+| `environment` | string \| null | Environment filter |
+| `owner` | string \| null | Owner (user:ID or team:ID) |
+| `projects` | array | Project slugs |
+| `dateCreated` | string | When the rule was created |
+| `org` | string | Organization slug |
+| `workflows` | array | Workflows the rule notifies through |
+| `workflows[].id` | string | Workflow ID |
+| `workflows[].name` | string | Workflow name |
+| `workflows[].type` | string | Type of the workflow, such as alert |
+| `workflows[].organizationId` | string | ID of the organization the workflow belongs to |
+| `workflows[].createdBy` | string \| null | ID of the user who created the workflow |
+| `workflows[].dateCreated` | string | When the workflow was created (ISO 8601) |
+| `workflows[].dateUpdated` | string | When the workflow was last updated (ISO 8601) |
+| `workflows[].triggers` | object \| null | Conditions on which the workflow triggers |
+| `workflows[].actionFilters` | array \| null | Filters to run before actions fire, each with the actions to fire |
+| `workflows[].actionFilters[].id` | string | ID of the condition group |
+| `workflows[].actionFilters[].organizationId` | string | ID of the organization |
+| `workflows[].actionFilters[].logicType` | string | How the conditions in the group combine |
+| `workflows[].actionFilters[].conditions` | array | Conditions in the group |
+| `workflows[].actionFilters[].conditions[].id` | string | ID of the condition |
+| `workflows[].actionFilters[].conditions[].type` | string | Type of the condition, such as first_seen_event or level |
+| `workflows[].actionFilters[].conditions[].comparison` | number \| string \| boolean \| object \| array | Value the condition compares against, which depends on its type |
+| `workflows[].actionFilters[].conditions[].conditionResult` | boolean \| number \| unknown \| null | Result the condition produces when it matches: true for alert conditions, or the priority level for monitor conditions |
+| `workflows[].actionFilters[].actions` | array | Actions to fire when the conditions pass |
+| `workflows[].actionFilters[].actions[].id` | string | ID of the action |
+| `workflows[].actionFilters[].actions[].type` | string | Type of the action |
+| `workflows[].actionFilters[].actions[].integrationId` | string \| null | ID of the integration the action uses. Null for actions without one |
+| `workflows[].actionFilters[].actions[].data` | object | Extra data for the action, which depends on its type |
+| `workflows[].actionFilters[].actions[].config` | object | Configuration of the action, such as targetType and targetIdentifier |
+| `workflows[].actionFilters[].actions[].status` | string | Status of the action |
+| `workflows[].environment` | string \| null | Name of the environment the workflow is limited to. Null for all environments |
+| `workflows[].config` | object | Configuration of the workflow, such as frequency in minutes |
+| `workflows[].detectorIds` | array \| null | IDs of the monitors connected to the workflow |
+| `workflows[].enabled` | boolean | Whether the workflow is enabled |
+| `workflows[].lastTriggered` | string \| null | When the workflow last fired (ISO 8601) |
+| `workflows[].owner` | string \| null | Team or user that owns the workflow, such as user:123 or team:456 |
+| `workflowErrors` | array | Workflows that could not be fetched |
+| `workflowErrors[].id` | string | Workflow ID |
+| `workflowErrors[].status` | number | HTTP status of the failed fetch |
 
 **Examples:**
 

@@ -55,6 +55,7 @@ import { schemaCommand } from "./commands/schema.js";
 import { sendEnvelopeCommand } from "./commands/send-envelope.js";
 import { sendEventCommand } from "./commands/send-event.js";
 import { snapshotRoute } from "./commands/snapshot/index.js";
+import { listCommand as snapshotListCommand } from "./commands/snapshot/list.js";
 import { sourcemapRoute } from "./commands/sourcemap/index.js";
 import { spanRoute } from "./commands/span/index.js";
 import { listCommand as spanListCommand } from "./commands/span/list.js";
@@ -112,7 +113,6 @@ export const routes = buildSentryRoutes({
   mcp: mcpCommand,
   monitor: monitorRoute,
   snapshot: snapshotRoute,
-  snapshots: snapshotRoute,
   sourcemap: sourcemapRoute,
   sourcemaps: sourcemapRoute,
   span: spanRoute,
@@ -152,6 +152,7 @@ export const routes = buildSentryRoutes({
   tokens: tokenListCommand,
   logs: logListCommand,
   monitors: monitorListCommand,
+  snapshots: snapshotListCommand,
   spans: spanListCommand,
   traces: traceListCommand,
   trials: trialListCommand,
