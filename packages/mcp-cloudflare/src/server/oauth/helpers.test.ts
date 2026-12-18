@@ -610,40 +610,14 @@ describe("getTokenExchangeFailureDetails", () => {
     });
   });
 
-  it("treats invalid_grant as retryable unless the description implicates our request", () => {
+  it("treats invalid_grant as a user failure", () => {
     expect(
-      getTokenExchangeFailureDetails({
-        oauthError: "invalid_grant",
-        errorDescription: "Authorization code expired",
-      }),
+      getTokenExchangeFailureDetails({ oauthError: "invalid_grant" }),
     ).toEqual({
       message:
         "The authorization code was invalid or expired. Please try connecting your account again.",
       status: 400,
       shouldLogIssue: false,
-    });
-
-    expect(
-      getTokenExchangeFailureDetails({
-        oauthError: "invalid_grant",
-      }),
-    ).toEqual({
-      message:
-        "The authorization code was invalid or expired. Please try connecting your account again.",
-      status: 400,
-      shouldLogIssue: false,
-    });
-
-    expect(
-      getTokenExchangeFailureDetails({
-        oauthError: "invalid_grant",
-        errorDescription: "redirect_uri mismatch",
-      }),
-    ).toEqual({
-      message:
-        "The authorization code could not be validated. Please try again.",
-      status: 502,
-      shouldLogIssue: true,
     });
   });
 });

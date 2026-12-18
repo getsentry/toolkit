@@ -78,15 +78,20 @@ export function isApiServerError(error: unknown): error is ApiServerError {
  * The error message carries upstream detail text, so capturing it bare
  * fragments one failure mode into a new issue per message variant
  * ("Internal Server Error", "Internal Error", "<none>", …). Fingerprinting
- * by status collapses those variants into one issue per status code.
+ * by status collapses those variants into one issue per status code. That
+ * issue spans every tool, so the tool name goes in a tag to facet on.
  */
 export function apiServerErrorLogIssueOptions(
   error: ApiServerError,
+  toolName?: string,
 ): LogIssueOptions {
   const status = String(error.status ?? "unknown");
   return {
     fingerprint: ["api-server-error", status],
-    tags: { api_error_status: status },
+    tags: {
+      api_error_status: status,
+      ...(toolName && { "gen_ai.tool.name": toolName }),
+    },
   };
 }
 
@@ -234,6 +239,8 @@ export async function formatErrorForUser(
       ServerContext,
       "availableToolNames" | "onUpstreamUnauthorized" | "credentialRouter"
     >;
+    /** MCP tool that failed, tagged on captured upstream 5xx issues. */
+    toolName?: string | undefined;
   },
 ): Promise<string> {
   // Only failures that point at a Sentry MCP bug suggest feedback; input,
@@ -399,7 +406,10 @@ export async function formatErrorForUser(
 
   // Handle ApiServerError (5xx) - system errors, SHOULD be logged to Sentry
   if (isApiServerError(error)) {
-    const eventId = logIssue(error, apiServerErrorLogIssueOptions(error));
+    const eventId = logIssue(
+      error,
+      apiServerErrorLogIssueOptions(error, options?.toolName),
+    );
     const statusText = error.status
       ? `There was an HTTP ${error.status} server error with the Sentry API.`
       : "There was a server error.";

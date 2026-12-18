@@ -338,6 +338,19 @@ describe("formatErrorForUser", () => {
       });
     });
 
+    it("tags the failing tool so one status issue can be split by tool", async () => {
+      const error = createApiError("Internal Error", 500);
+      await formatErrorForUser(error, { toolName: "get_sentry_resource" });
+
+      expect(logIssue).toHaveBeenCalledWith(error, {
+        fingerprint: ["api-server-error", "500"],
+        tags: {
+          api_error_status: "500",
+          "gen_ai.tool.name": "get_sentry_resource",
+        },
+      });
+    });
+
     it("fingerprints by status, so 500 and 502 stay separate", async () => {
       const error = createApiError("Internal Error", 500);
       await formatErrorForUser(error);

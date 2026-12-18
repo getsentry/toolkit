@@ -51,24 +51,6 @@ const systemFailure = (message: string, status = 502): OAuthFailureDetails => ({
   shouldLogIssue: true,
 });
 
-function hasSystemMismatchInvalidGrant(errorDescription?: string): boolean {
-  if (!errorDescription) {
-    return false;
-  }
-
-  const normalized = errorDescription.toLowerCase();
-  const systemMismatchPatterns = [
-    "redirect_uri",
-    "client_id",
-    "pkce",
-    "code verifier",
-    "code_verifier",
-    "mismatch",
-  ];
-
-  return systemMismatchPatterns.some((pattern) => normalized.includes(pattern));
-}
-
 export function getOAuthCallbackFailureDetails({
   oauthError,
 }: {
@@ -150,11 +132,9 @@ export function getClientAuthorizationError(upstreamError: string): {
 
 export function getTokenExchangeFailureDetails({
   oauthError,
-  errorDescription,
 }: {
   // Forwarded from parsed upstream responses; undefined means absent.
   oauthError?: string | undefined;
-  errorDescription?: string | undefined;
 }): OAuthFailureDetails {
   switch (oauthError) {
     case "access_denied":
@@ -175,16 +155,10 @@ export function getTokenExchangeFailureDetails({
         "The authorization request was rejected. Please try again.",
       );
     case "invalid_grant":
-      // Most invalid_grant responses are user-side: expired or replayed
-      // authorization codes. Only a description that implicates our own
-      // request parameters (redirect_uri, client, PKCE) is a system
-      // failure worth an issue; everything else is a reconnect prompt.
-      if (hasSystemMismatchInvalidGrant(errorDescription)) {
-        return systemFailure(
-          "The authorization code could not be validated. Please try again.",
-        );
-      }
-
+      // Sentry's token endpoint returns only the error code, never an
+      // error_description, so an expired or replayed code cannot be told
+      // apart from a redirect_uri or PKCE mismatch. Treat all of them as a
+      // reconnect prompt; the warning log keeps the volume queryable.
       return userFailure(
         "The authorization code was invalid or expired. Please try connecting your account again.",
       );
@@ -447,7 +421,6 @@ export async function exchangeCodeForAccessToken({
     const upstreamError = parseUpstreamOAuthError(responseText, contentType);
     const failure = getTokenExchangeFailureDetails({
       oauthError: upstreamError.error,
-      errorDescription: upstreamError.errorDescription,
     });
     const logOptions = {
       contexts: {
