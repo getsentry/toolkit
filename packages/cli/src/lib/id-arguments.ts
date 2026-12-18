@@ -143,6 +143,17 @@ function isIssueSearchText(value: string): boolean {
 }
 
 const CONTROL_CHAR_RE = /\p{Cc}/u;
+
+/** A metric name: no spaces or slashes */
+const METRIC_NAME_RE = /^[^\s/]+$/;
+
+/** Whether `value` can be a trace metric's name: no spaces or slashes. */
+export function isMetricName(value: string): boolean {
+  return METRIC_NAME_RE.test(value);
+}
+
+/** A metric name with a dot, which no org or project slug has */
+const DOTTED_METRIC_NAME_RE = /^[^\s/]*\.[^\s/]*$/;
 const URL_RE = /^https?:\/\//i;
 
 /**
@@ -347,6 +358,24 @@ export const ID_KINDS = {
     names: true,
     orgScoped: true,
     orgOnly: true,
+  },
+  // A trace metric's name, such as `llm.token_usage`. On its own or after a
+  // slash, only a name with a dot reads as one, since no org or project slug
+  // has a dot; any name may follow a separate target (`<org>/ button_click`).
+  metric: {
+    label: "Metric name",
+    isId: (value) => DOTTED_METRIC_NAME_RE.test(value),
+    mayBeId: () => false,
+    validate: (value) => {
+      if (!isMetricName(value)) {
+        throw new ValidationError(
+          `Invalid metric name '${value}'. A metric name has no spaces or slashes.`,
+          "metric",
+        );
+      }
+      return value;
+    },
+    fromUrl: () => undefined,
   },
   // A numeric ID, or a token's name, which may hold spaces and slashes
   token: {

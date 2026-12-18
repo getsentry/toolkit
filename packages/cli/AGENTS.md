@@ -176,11 +176,12 @@ Top-level layout:
 - **`src/commands/`** — one directory per command group (`agent-conversation`,
   `alert`, `auth`, `build`, `cli`, `code-mapping`, `dashboard`,
   `debug-file`, `docs`, `dsn`, `event`, `feedback`, `integration`, `issue`,
-  `local`, `log`, `monitor`, `org`, `platform`, `project`, `release`,
+  `local`, `log`, `metric`, `monitor`, `org`, `platform`, `project`, `release`,
   `replay`, `repo`, `snapshots`, `sourcemap`, `span`, `status`, `team`,
   `token`, `trace`, `trial`) plus standalone command files (`api.ts`,
-  `explore.ts`, `help.ts`, `info.ts`, `init.ts`, `mcp.ts`, `schema.ts`, plus
-  the hidden `bash-hook.ts`, `send-event.ts`, and `send-envelope.ts`). A
+  `help.ts`, `info.ts`, `init.ts`, `mcp.ts`, `schema.ts`, plus the hidden
+  `bash-hook.ts`, `send-event.ts`, and `send-envelope.ts`). `explore.ts` builds
+  the `<noun> explore` commands and holds the hidden `sentry explore`. A
   command for one platform, language, or build tool goes in the group for
   the artifact it handles, not at the top level: `debug-file proguard`,
   `debug-file dart-symbol-map`, `debug-file wasm split`, and
@@ -265,7 +266,7 @@ Lint enforcement: `stderr.write()` is banned in command files (GritQL rule). Use
 
 `output.schema` drives `--fields` completion, the JSON field table in `--help`, and the skill references. Nothing validates output against it, so declare each field once and derive the TypeScript type from the schema; the compiler then keeps the two in sync ([#1824](https://github.com/getsentry/toolkit/issues/1824)).
 
-Every visible command takes `--json` and declares an `output.schema`; `test/lib/output-schema-coverage.test.ts` enforces both. A command whose JSON is a bare value declares a scalar schema (`pipe(string(), description(…))`); it has no fields, so `--fields`, the help table, and the skill reference skip it. Its `NO_JSON` list holds the commands that can't take `--json` (`mcp`, whose stdout carries JSON-RPC). Its `EXCEPTIONS` list holds the few commands whose JSON has no fixed shape (`explore`, `api`, `schema`). Its `FROZEN` list holds the commands that had no schema when the check landed. It only shrinks: delete a command's entry when you add its schema, and never add one.
+Every visible command takes `--json` and declares an `output.schema`; `test/lib/output-schema-coverage.test.ts` enforces both. A command whose JSON is a bare value declares a scalar schema (`pipe(string(), description(…))`); it has no fields, so `--fields`, the help table, and the skill reference skip it. Its `NO_JSON` list holds the commands that can't take `--json` (`mcp`, whose stdout carries JSON-RPC). Its `EXCEPTIONS` list holds the few commands whose JSON has no fixed shape (`<noun> explore`, `api`, `schema`). Its `FROZEN` list holds the commands that had no schema when the check landed. It only shrinks: delete a command's entry when you add its schema, and never add one.
 
 The schemas live in `src/output-schemas/<area>.ts` (one module per top-level command), which only the build loads ([#1914](https://github.com/getsentry/toolkit/issues/1914)). `script/generate-output-schemas.ts` (part of `generate:docs`) reads each exported `…Schema` and writes its field list and `--fields` paths to the gitignored `src/generated/output-schemas/<area>.ts`, under the same export name. A command imports that data as its `output.schema`, so a run loads only its own route's field lists, and none of the schemas:
 
@@ -1281,7 +1282,7 @@ Different Sentry API endpoints use different project filtering mechanisms. Never
 | Replay index (`listReplays`) | `projectSlugs` parameter | Direct parameter |
 | Issue index (`listIssuesPaginated`) | `project` parameter or query string | Varies by mode |
 
-When adding a new dataset to `explore`, verify which filtering mechanism the underlying API expects and handle it in `resolveDatasetConfig`. The `explore` command centralizes dataset-specific behavior (sort, query, fetch, field validation) in `resolveDatasetConfig` — add new datasets there rather than scattering `if (dataset === ...)` checks through the `func` body.
+Each dataset has a thin `<noun> explore` command (`span explore`, `log explore`, ...) built by `buildExploreCommand` in `src/commands/explore.ts`, which also holds the hidden `sentry explore` that maps `--dataset` to them. When adding a new dataset, give it an `EXPLORE_NOUNS` entry and a wrapper in its noun's group, verify which filtering mechanism the underlying API expects, and handle it in `resolveDatasetConfig`, which centralizes dataset-specific behavior (sort, query, fetch, field validation) — add new datasets there rather than scattering `if (dataset === ...)` checks through `runExplore`.
 
 ## Rules: `help` as an argument
 
