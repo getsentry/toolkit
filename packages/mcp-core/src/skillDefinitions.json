@@ -441,7 +441,7 @@
     "description": "Resolve, assign, and update issues",
     "defaultEnabled": false,
     "order": 4,
-    "toolCount": 30,
+    "toolCount": 31,
     "tools": [
       {
         "name": "add_issue_note",
@@ -582,6 +582,11 @@
         "name": "unlink_issue",
         "description": "Remove a linked external ticket or GitHub pull request from a Sentry issue by URL. Deletes only the association, not the ticket or the issue; safe to repeat.",
         "requiredScopes": ["event:write", "org:read"]
+      },
+      {
+        "name": "update_inbox_items",
+        "description": "Mark items in the user's Sentry inbox read or unread, archive them, or bring archived items back. Changes only the user's own inbox, not the issues or investigations.",
+        "requiredScopes": ["inbox:write"]
       },
       {
         "name": "update_issue",

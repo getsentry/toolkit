@@ -130,6 +130,7 @@ function filterInboxItems(url: URL): typeof inboxItemsFixture {
   const subjectTypes = url.searchParams.getAll("subject_type");
   const eventTypes = url.searchParams.getAll("event_type");
   const recipients = url.searchParams.getAll("recipient");
+  const ids = url.searchParams.getAll("id");
   const isRead = url.searchParams.get("is_read");
   // Sentry leaves archived items out unless asked for them.
   const isArchived = url.searchParams.get("is_archived") === "true";
@@ -145,6 +146,7 @@ function filterInboxItems(url: URL): typeof inboxItemsFixture {
                 eventType.includes(".team_") ? "team" : "user",
               )),
         )) &&
+      (ids.length === 0 || ids.includes(item.id)) &&
       item.isArchived === isArchived &&
       (isRead === null || item.isUnread === (isRead === "false")),
   );
@@ -1803,6 +1805,21 @@ export const restHandlers: HttpHandler[] = buildHandlers([
       HttpResponse.json({
         count: filterInboxItems(new URL(request.url)).length,
       }),
+  },
+  {
+    method: "put",
+    path: "/api/0/organizations/:org/inbox/",
+    fetch: async ({ request }) => {
+      const url = new URL(request.url);
+      const body = (await request.json()) as { isArchived?: boolean };
+      // Unarchiving selects archived items unless the request picks a set.
+      if (body.isArchived === false && !url.searchParams.has("is_archived")) {
+        url.searchParams.set("is_archived", "true");
+      }
+      return HttpResponse.json({
+        updatedCount: filterInboxItems(url).length,
+      });
+    },
   },
   {
     method: "post",
