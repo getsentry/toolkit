@@ -1,5 +1,10 @@
 import type { Constraints } from "@sentry/mcp-core/types";
-import { SentryApiService, ApiError } from "@sentry/mcp-core/api-client";
+import {
+  SentryApiService,
+  ApiError,
+  getUpstreamAccessDenial,
+  isUpstreamTokenRejected,
+} from "@sentry/mcp-core/api-client";
 import {
   ConstraintLookupTimeoutError,
   lookupConstraints,
@@ -110,6 +115,31 @@ async function setCachedConstraints(
 }
 
 /**
+ * The status to answer an upstream API error with. A 401 for a token Sentry
+ * accepted (2FA required, member disabled) becomes a 403: the MCP client must
+ * not treat it as an invalid token and re-authorize, since a new token gets
+ * the same answer (RFC 6750 §3.1, MCP authorization "Error Handling").
+ */
+function upstreamFailure(error: ApiError): {
+  status: number | undefined;
+  message: string;
+  upstreamTokenRejected?: true;
+} {
+  const denial = getUpstreamAccessDenial(error);
+  if (denial) {
+    return {
+      status: 403,
+      message: `Sentry denied access (${denial.code}): ${denial.detailMessage || denial.message}`,
+    };
+  }
+  return {
+    status: error.status,
+    message: error.message,
+    ...(isUpstreamTokenRejected(error) && { upstreamTokenRejected: true }),
+  };
+}
+
+/**
  * Verify that provided org/project constraints exist and the user has access
  * by querying Sentry's API using the provided OAuth access token.
  *
@@ -139,6 +169,9 @@ export async function verifyConstraintsAccess(
       status?: number | undefined;
       message: string;
       eventId?: string | undefined;
+      // Sentry rejected the access token itself, so the grant behind it is
+      // dead and the client must re-authorize.
+      upstreamTokenRejected?: boolean;
     }
 > {
   if (!organizationSlug) {
@@ -211,11 +244,14 @@ export async function verifyConstraintsAccess(
   if (organization.status !== "ok") {
     const { error } = organization;
     if (error instanceof ApiError) {
-      const message =
-        error.status === 404
-          ? `Organization '${organizationSlug}' not found`
-          : error.message;
-      return { ok: false, status: error.status, message };
+      if (error.status === 404) {
+        return {
+          ok: false,
+          status: 404,
+          message: `Organization '${organizationSlug}' not found`,
+        };
+      }
+      return { ok: false, ...upstreamFailure(error) };
     }
     const eventId = logIssue(error);
     return {
@@ -258,11 +294,14 @@ export async function verifyConstraintsAccess(
       });
     } else if (error instanceof ApiError) {
       // API errors (404, 401, 403, etc.) should fail verification
-      const message =
-        error.status === 404
-          ? `Project '${projectSlug}' not found in organization '${organizationSlug}'`
-          : error.message;
-      return { ok: false, status: error.status, message };
+      if (error.status === 404) {
+        return {
+          ok: false,
+          status: 404,
+          message: `Project '${projectSlug}' not found in organization '${organizationSlug}'`,
+        };
+      }
+      return { ok: false, ...upstreamFailure(error) };
     } else {
       const eventId = logIssue(error);
       return {

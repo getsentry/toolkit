@@ -1,3 +1,4 @@
+export * from "./auth-errors";
 export * from "./client";
 export type * from "./dashboards/types";
 export * from "./schema";

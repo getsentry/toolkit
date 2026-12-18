@@ -243,13 +243,16 @@ describe("buildServer", () => {
       expect(seenTokens).toEqual(["expired-token", "fresh-token"]);
     });
 
-    const callRejectedTool = async (context: ServerContext) => {
+    const callRejectedTool = async (
+      context: ServerContext,
+      error: Error = new ApiAuthenticationError("Unauthorized"),
+    ) => {
       const server = buildServer({
         context,
         tools: {
           token_tool: createMockTool("token_tool", {
             handler: async () => {
-              throw new ApiAuthenticationError("Unauthorized");
+              throw error;
             },
           }),
         },
@@ -293,6 +296,47 @@ describe("buildServer", () => {
 
       expect(text).toContain("**Authorization Expired**");
       expect(text).toContain("Please re-authorize to continue.");
+    });
+
+    it("keeps the grant when Sentry denies a valid token", async () => {
+      // Sentry sends a coded 401 from organization checks that run after the
+      // token authenticated (sentry/api/permissions.py), so a new token gets
+      // the same answer and revoking would sign the user out on every call.
+      const onUpstreamUnauthorized = vi.fn();
+      const text = await callRejectedTool(
+        { ...baseContext, onUpstreamUnauthorized },
+        new Error("Failed to list issues", {
+          cause: new ApiAuthenticationError("Unauthorized", undefined, {
+            detail: {
+              code: "2fa-required",
+              message:
+                "Organization requires two-factor authentication to be enabled",
+              extra: {},
+            },
+          }),
+        }),
+      );
+
+      expect(onUpstreamUnauthorized).not.toHaveBeenCalled();
+      expect(text).toContain("**Access Denied by Sentry**");
+      expect(text).toContain("`2fa-required`");
+      expect(text).toContain(
+        "Organization requires two-factor authentication to be enabled",
+      );
+      expect(text).not.toContain("Authorization Expired");
+    });
+
+    it("revokes the grant when Sentry rejects the token", async () => {
+      // An expired or revoked token gets DRF's plain {"detail": "..."} body.
+      const onUpstreamUnauthorized = vi.fn();
+      await callRejectedTool(
+        { ...baseContext, onUpstreamUnauthorized },
+        new ApiAuthenticationError("Token expired", undefined, {
+          detail: "Token expired",
+        }),
+      );
+
+      expect(onUpstreamUnauthorized).toHaveBeenCalledOnce();
     });
   });
 

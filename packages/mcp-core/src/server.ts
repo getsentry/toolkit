@@ -35,7 +35,7 @@ import {
   setTags,
 } from "@sentry/core";
 import { wrapMcpServerWithSentry } from "@sentry/core/server";
-import { isApiAuthenticationErrorDeep } from "./api-client";
+import { isUpstreamTokenRejected } from "./api-client";
 import { withCallSignal } from "./internal/tool-helpers/call-signal";
 import { openOutputSchema } from "./internal/tool-helpers/output-schema";
 import { isUnauthorizedHandled } from "./internal/tool-helpers/credential-routing";
@@ -584,9 +584,11 @@ function configureServer({
         // Upstream 401 during a tool call — route via the transport so it
         // can revoke the MCP grant or refresh the token; swallow callback
         // errors since the formatted tool response still needs to land.
-        // A routed call already refreshed its own credential.
+        // A routed call already refreshed its own credential. A 401 that
+        // Sentry sent for a valid token (2FA required, member disabled) is
+        // not routed: revoking would sign the user out on every call.
         if (
-          isApiAuthenticationErrorDeep(error) &&
+          isUpstreamTokenRejected(error) &&
           !isUnauthorizedHandled(error) &&
           context.onUpstreamUnauthorized
         ) {
