@@ -13,6 +13,7 @@
 import { isatty } from "node:tty";
 import { isSaaSTrustOrigin } from "@sentry/toolkit-core/sentry-origin";
 import type { SentryContext } from "../../context.js";
+import { CliImportOutputSchema } from "../../generated/output-schemas/cli.js";
 import { sentry } from "../../lib/app-identity.js";
 import { buildCommand } from "../../lib/command.js";
 import { textParser } from "../../lib/completion-target.js";
@@ -320,7 +321,7 @@ export const importCommand = buildCommand({
     },
     aliases: { y: "yes", n: "dry-run" },
   },
-  output: { human: formatImportResult },
+  output: { human: formatImportResult, schema: CliImportOutputSchema },
   async *func(this: SentryContext, flags: ImportFlags) {
     // 1. Discover .sentryclirc files
     const files = await discoverRcFiles(this.cwd);
