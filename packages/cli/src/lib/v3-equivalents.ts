@@ -372,6 +372,7 @@ const TARGET_UPLOADS: readonly {
   { path: ["proguard", "upload"], rules: [] },
   { path: ["dart-symbol-map", "upload"], rules: [] },
   { path: ["build", "upload"], rules: [] },
+  { path: ["snapshot", "upload"], rules: [] },
   { path: ["snapshots", "upload"], rules: [] },
   { path: ["code-mappings", "upload"], rules: [] },
 ];

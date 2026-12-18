@@ -374,13 +374,13 @@ and only shrink.
   compile on a visible top-level command that `TOP_LEVEL_COMMANDS` doesn't
   list: use `group()` for a noun and `hidden()` for an alias.
 
-- **One verb subcommand per action.** `issue assign`, `issue priority`,
+- **One verb subcommand per action.** `issue assign`, `issue prioritize`,
   `issue resolve`, not `issue edit --assignee … --priority …`. A subcommand
   named `edit`, `update`, `set`, `change`, `modify`, or `patch` fails the
   test; the alert-rule and widget `edit` commands are the exceptions, and
   so is `platform set`, which sets one field.
 - **No required flags.** A value the command cannot run without is a
-  positional: `issue assign <issue>... <assignee>`, `issue priority
+  positional: `issue assign <issue>... <assignee>`, `issue prioritize
   <issue>... <priority>`. Flags are optional add-ons (`--reason`, `--json`).
   For issues followed by one value, use `issuesWithValuePositional` from
   `src/commands/issue/positional.ts`.
@@ -528,7 +528,7 @@ and gets `{ ref, target }` from `await rule.resolved`.
 `[<org>/<project>] <path>...` from `uploadArguments({ brief, usageHint })` in
 `src/lib/upload-target.ts` (`debug-files upload`, `debug-files proguard
 upload`, `debug-files dart-symbol-map upload`, `sourcemap upload`, `build
-upload`, `snapshots upload`, `code-mappings upload`). The first argument is
+upload`, `snapshot upload`, `code-mappings upload`). The first argument is
 the target only when it is not on disk and is slug-shaped; when it resolves,
 the resolver logs one stderr line saying it was read as the target.
 A command that takes one path passes `single: { name, brief }`: a lone

@@ -1,5 +1,5 @@
 /**
- * sentry snapshots download
+ * sentry snapshot download
  *
  * Download baseline snapshot images from Sentry's preprod system to a local
  * directory. Resolve a snapshot by its numeric ID, or the latest baseline for
@@ -38,12 +38,12 @@ import { extractZipStream } from "../../lib/snapshots/archive.js";
 import { isAllDigits } from "../../lib/utils.js";
 import { sentry } from "../../lib/app-identity.js";
 
-const log = logger.withTag("snapshots.download");
+const log = logger.withTag("snapshot.download");
 
-const usageHint = () => sentry`snapshots download <snapshot-id|app-id>`;
+const usageHint = () => sentry`snapshot download <snapshot-id|app-id>`;
 const DEFAULT_OUTPUT = "./snapshots-base/";
 
-/** Flags accepted by `snapshots download`. */
+/** Flags accepted by `snapshot download`. */
 type DownloadFlags = {
   "app-id"?: string;
   "snapshot-id"?: string;
@@ -51,7 +51,7 @@ type DownloadFlags = {
   output?: string;
 };
 
-/** Structured result for `snapshots download`. */
+/** Structured result for `snapshot download`. */
 type SnapshotDownloadResult = {
   /** Organization slug. */
   org: string;
@@ -175,16 +175,16 @@ export const downloadCommand = buildCommand({
     examples: [
       {
         description: "Download a specific baseline snapshot by ID",
-        run: "snapshots download 1234567890",
+        run: "snapshot download 1234567890",
       },
       {
         description:
           "Download the latest baseline for an app, filtered by branch",
-        run: "snapshots download my-app --branch main",
+        run: "snapshot download my-app --branch main",
       },
       {
         description: "Extract images to a specific directory",
-        run: "snapshots download my-app --output ./baseline/",
+        run: "snapshot download my-app --output ./baseline/",
       },
     ],
   },

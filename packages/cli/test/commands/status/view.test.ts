@@ -1,20 +1,20 @@
 /**
  * Status Command Tests
  *
- * Tests for the showCommand func() in src/commands/status/show.ts.
+ * Tests for the viewCommand func() in src/commands/status/view.ts.
  * Mocks globalThis.fetch to return canned Statuspage summary payloads and
  * asserts on both human and --json output.
  */
 
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { showCommand } from "../../../src/commands/status/show.js";
+import { viewCommand } from "../../../src/commands/status/view.js";
 import type { Writer } from "../../../src/types/index.js";
 
-type ShowFlags = {
+type ViewFlags = {
   readonly json: boolean;
   readonly url: string;
 };
-type ShowFunc = (this: unknown, flags: ShowFlags) => Promise<void>;
+type ViewFunc = (this: unknown, flags: ViewFlags) => Promise<void>;
 
 /** Store original fetch for restoration. */
 let originalFetch: typeof globalThis.fetch;
@@ -73,12 +73,12 @@ const OUTAGE_SUMMARY = {
   ],
 };
 
-describe("showCommand.func", () => {
-  let func: ShowFunc;
+describe("viewCommand.func", () => {
+  let func: ViewFunc;
 
   beforeEach(async () => {
     originalFetch = globalThis.fetch;
-    func = (await showCommand.loader()) as unknown as ShowFunc;
+    func = (await viewCommand.loader()) as unknown as ViewFunc;
   });
 
   afterEach(() => {
@@ -86,11 +86,11 @@ describe("showCommand.func", () => {
     vi.restoreAllMocks();
   });
 
-  const humanFlags: ShowFlags = {
+  const humanFlags: ViewFlags = {
     json: false,
     url: "https://status.sentry.io",
   };
-  const jsonFlags: ShowFlags = { json: true, url: "https://status.sentry.io" };
+  const jsonFlags: ViewFlags = { json: true, url: "https://status.sentry.io" };
 
   test("renders operational status and drops group headers", async () => {
     mockFetch(OPERATIONAL_SUMMARY);

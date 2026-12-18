@@ -1,7 +1,7 @@
 /**
  * Shared flow for the commands that change one or more issues:
  * `issue resolve`, `issue unresolve`, `issue archive`, `issue assign`,
- * `issue unassign`, and `issue priority`. Each can also post a `--reason`
+ * `issue unassign`, and `issue prioritize`. Each can also post a `--reason`
  * comment on the issues it changed.
  */
 

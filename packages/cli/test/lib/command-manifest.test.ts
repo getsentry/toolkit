@@ -57,6 +57,7 @@ describe("moved commands", () => {
     ["proguard", "debug-files proguard"],
     ["dart-symbol-map", "debug-files dart-symbol-map"],
     ["wasm-split", "debug-files wasm split"],
+    ["snapshots", "snapshot"],
   ])("`%s` still routes to `%s`", (name, path) => {
     let moved: object | undefined = routes;
     for (const part of path.split(" ")) {

@@ -11,9 +11,9 @@ requires:
 
 Check Sentry service status
 
-### `sentry status show`
+### `sentry status view`
 
-Show Sentry service status
+View Sentry service status
 
 **Flags:**
 - `--url <value> - Status page base URL to query - (default: "https://status.sentry.io")`

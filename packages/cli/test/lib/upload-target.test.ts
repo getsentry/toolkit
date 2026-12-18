@@ -13,7 +13,7 @@ import { UnexpectedPositionalError } from "@stricli/core";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { uploadCommand as buildUploadCommand } from "../../src/commands/build/upload.js";
 import { uploadCommand as codeMappingsUploadCommand } from "../../src/commands/code-mappings/upload.js";
-import { uploadCommand as snapshotsUploadCommand } from "../../src/commands/snapshots/upload.js";
+import { uploadCommand as snapshotsUploadCommand } from "../../src/commands/snapshot/upload.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as apiClient from "../../src/lib/api-client.js";
 import { ApiError, ContextError } from "../../src/lib/errors.js";
@@ -186,7 +186,7 @@ describe("upload commands read a first <org>/<project> as the target", () => {
       },
     },
     {
-      name: "snapshots upload",
+      name: "snapshot upload",
       command: snapshotsUploadCommand,
       path: () => dir,
     },

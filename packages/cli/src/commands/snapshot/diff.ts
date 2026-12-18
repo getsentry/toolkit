@@ -1,5 +1,5 @@
 /**
- * sentry snapshots diff <base-dir> <head-dir>
+ * sentry snapshot diff <base-dir> <head-dir>
  *
  * Compare two directories of snapshot images locally. Images present in both
  * are diffed perceptually (pure-JS pixelmatch, equivalent to the legacy CLI's
@@ -62,7 +62,7 @@ type DiffSummary = {
   errored: number;
 };
 
-/** Structured result for `snapshots diff`. */
+/** Structured result for `snapshot diff`. */
 type DiffReport = {
   baseDir: string;
   headDir: string;
@@ -72,7 +72,7 @@ type DiffReport = {
   images: ImageResult[];
 };
 
-/** Flags accepted by `snapshots diff`. */
+/** Flags accepted by `snapshot diff`. */
 type DiffFlags = {
   output?: string;
   threshold?: number;
@@ -237,16 +237,16 @@ export const diffCommand = buildCommand({
     examples: [
       {
         description: "Compare two directories of snapshot images locally",
-        run: "snapshots diff ./baseline ./head",
+        run: "snapshot diff ./baseline ./head",
       },
       {
         description:
           "Exit non-zero if any images changed, with a custom threshold",
-        run: "snapshots diff ./baseline ./head --fail-on-diff --threshold 0.02",
+        run: "snapshot diff ./baseline ./head --fail-on-diff --threshold 0.02",
       },
       {
         description: "Write diff masks to a directory",
-        run: "snapshots diff ./baseline ./head --output ./diffs/",
+        run: "snapshot diff ./baseline ./head --output ./diffs/",
       },
     ],
   },

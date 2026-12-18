@@ -1,5 +1,5 @@
 /**
- * Tests for `sentry snapshots diff`.
+ * Tests for `sentry snapshot diff`.
  *
  * Drives the command via its wrapper `loader()` against real image
  * directories generated with pngjs. Asserts side effects (mask files, exit
@@ -17,7 +17,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PNG } from "pngjs";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { diffCommand } from "../../../src/commands/snapshots/diff.js";
+import { diffCommand } from "../../../src/commands/snapshot/diff.js";
 import { ValidationError } from "../../../src/lib/errors.js";
 import { loadCommand } from "../../helpers.js";
 
@@ -61,7 +61,7 @@ function createContext() {
   };
 }
 
-describe("snapshots diff", () => {
+describe("snapshot diff", () => {
   beforeEach(() => {
     tmpDir = mkdtempSync(join(tmpdir(), "snap-diff-cmd-"));
     baseDir = join(tmpDir, "base");

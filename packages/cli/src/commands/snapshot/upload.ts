@@ -1,5 +1,5 @@
 /**
- * sentry snapshots upload [<org>/<project>] <path> --app-id <id>
+ * sentry snapshot upload [<org>/<project>] <path> --app-id <id>
  *
  * Upload a folder of screenshot images as a snapshot for visual diffing. Each
  * image is hashed and uploaded to Objectstore (skipping any already present),
@@ -62,12 +62,12 @@ import {
 } from "../../lib/upload-target.js";
 import { omitUndefined } from "../../lib/omit-undefined.js";
 
-const log = logger.withTag("snapshots.upload");
+const log = logger.withTag("snapshot.upload");
 
 const usageHint = () =>
-  sentry`snapshots upload [<org>/<project>] <path> --app-id <id>`;
+  sentry`snapshot upload [<org>/<project>] <path> --app-id <id>`;
 
-/** Flags accepted by `snapshots upload`. */
+/** Flags accepted by `snapshot upload`. */
 type UploadFlags = {
   "app-id": string;
   "diff-threshold"?: number;
@@ -76,7 +76,7 @@ type UploadFlags = {
   "all-image-file-names-file"?: string;
 } & VcsFlags;
 
-/** Structured result for `snapshots upload`. */
+/** Structured result for `snapshot upload`. */
 type SnapshotUploadResult = {
   /** Number of image files discovered. */
   imagesFound: number;
@@ -351,16 +351,16 @@ export const uploadCommand = buildCommand({
     examples: [
       {
         description: "Upload a folder of screenshots as a snapshot for an app",
-        run: "snapshots upload ./screenshots --app-id com.example.app",
+        run: "snapshot upload ./screenshots --app-id com.example.app",
       },
       {
         description:
           "Upload only a subset of images (removals/renames not inferred on PRs)",
-        run: "snapshots upload ./screenshots --app-id my-app --selective",
+        run: "snapshot upload ./screenshots --app-id my-app --selective",
       },
       {
         description: "Only flag images that differ by more than 1%",
-        run: "snapshots upload ./screenshots --app-id my-app --diff-threshold 0.01",
+        run: "snapshot upload ./screenshots --app-id my-app --diff-threshold 0.01",
       },
     ],
   },
