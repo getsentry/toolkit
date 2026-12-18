@@ -13,11 +13,13 @@ describe("sentry wizard --help", () => {
 
       Set up Sentry in the project in the current directory. The wizard asks you a few questions, installs the Sentry SDK for your framework, writes its configuration, and sets up source map or debug file uploads.
 
-      It logs in with your \`sentry auth login\` account (or starts a login) on the Sentry instance the rest of the CLI uses, and lets you pick or create the Sentry project to send data to. Pass \`<org>/<project>\` first to skip those questions, or \`<org>/\` to pick only the project. Pass an integration, such as \`nextjs\`, to skip the integration picker. Integrations: react-native, flutter, ios, apple-snapshots, angular, android, nextjs, nuxt, remix, react-router, sveltekit, cloudflare, sourcemaps. Any case and \`-\`, \`_\` or \`.\` separators work, so \`reactNative\` and \`react_native\` are \`react-native\`, and \`next.js\` is \`nextjs\`.
+      It logs in with your \`sentry auth login\` account (or starts a login) on the Sentry instance the rest of the CLI uses, and lets you pick or create the Sentry project to send data to. Pass \`<org>/<project>\` first to skip those questions, or \`<org>/\` to pick only the project. Pass an integration, such as \`nextjs\`, to skip the integration picker. Integrations: android, angular, apple-snapshots, cloudflare, flutter, ios, nextjs, nuxt, react-native, react-router, remix, sourcemaps, sveltekit. Any case and \`-\`, \`_\` or \`.\` separators work, so \`reactNative\` and \`react_native\` are \`react-native\`, and \`next.js\` is \`nextjs\`.
 
       An integration id is never read as a project or org, and a single bare word is always read as an integration. To name a project or org, write it with a \`/\`: \`my-org/my-project\`, \`my-org/\`, or \`/my-project\` (for a project spelled like an integration, \`my-org/nextjs\`).
 
       Every question has an id. A yes/no question's flag is named after it: \`--replay\` answers yes and \`--no-replay\` answers no, in every wizard that asks it. \`--answers <file>\` answers any question, from a JSON object keyed by question id, such as \`{"tracing": true, "package-manager": "pnpm"}\`; \`--answers -\` reads it from standard input. A flag wins over the file, and the wizard still asks the questions nothing answered.
+
+      With \`--json\`, the wizard asks nothing and writes one JSON object to standard output when it ends, instead of its terminal output: the outcome, the packages installed, the files changed, the \`question\` it stopped at, if any, and its \`messages\`. A question nothing answered stops the run with exit code 1; answer it with the flag or \`--answers\` key its \`id\` names, and run the wizard again.
 
       Set \`SENTRY_SPOTLIGHT=1\` to set up Spotlight for local development instead, without a Sentry account or login. Use the global \`--verbose\` flag for the wizard's debug output.
 
@@ -28,7 +30,19 @@ describe("sentry wizard --help", () => {
         sentry wizard nextjs # Set up Next.js, picking the project
         sentry wizard my-org/my-project nextjs # Set up Next.js for a known org and project
         sentry wizard my-org/my-project nextjs --answers answers.json # Set up Next.js without a terminal, with the answers in a file
+        sentry wizard my-org/my-project nextjs --answers answers.json --json # Set up Next.js for a script or agent, writing a JSON object
         SENTRY_SPOTLIGHT=1 sentry wizard nextjs # Set up Next.js for Spotlight, without a Sentry account
+
+      JSON fields (use --json --fields to select):
+        outcome (string) — How the run ended: success, cancelled, aborted, needs-answer (see question) or error
+        exitCode (number) — Exit code of the run
+        integration (string, optional) — Integration set up, once known
+        org (string, optional) — Organization slug, once known
+        project (string, optional) — Project slug, once known
+        packages (array) — Packages installed or updated, with the package manager
+        files (array | null) — Files the run changed, from git status before and after, relative to the repository root; null outside a git repository
+        question (object, optional) — The question the run stopped at, when outcome is needs-answer
+        messages (array) — What the wizard wrote while it ran, in order
 
       FLAGS
         -f [--force]                                                     Change a project with uncommitted changes without asking, and install the SDK even when the package manager's checks fail                                                                                                                [default = false]
@@ -62,6 +76,8 @@ describe("sentry wizard --help", () => {
            [--use-detected-build-folder/--no-use-detected-build-folder]  Answer yes to "Detected one possible build folder. Use "…" as your build artifacts folder?" instead of asking; --no-use-detected-build-folder answers no
            [--uses-ci/--no-uses-ci]                                      Answer yes to "Are you using a CI/CD tool to build and deploy your application?" instead of asking; --no-uses-ci answers no
            [--wrangler-setup/--no-wrangler-setup]                        Answer yes to "Do you want to proceed with the Wrangler setup?" instead of asking; --no-wrangler-setup answers no
+           [--json]                                                      Output as JSON                                                                                                                                                                                                                           [default = false]
+           [--fields]                                                    Comma-separated fields to include in JSON output (dot.notation supported). Available: outcome, exitCode, integration, org, project, packages, files, question, messages
         -h  --help                                                       Print help information and exit
             --                                                           All subsequent inputs should be interpreted as arguments
 

@@ -231,7 +231,7 @@ sentry dashboard widget add 'My Dashboard' "Throughput" --display big_number --q
 sentry dashboard widget add 'My Dashboard' "Latency" --display line --dataset tracemetrics --query "p50(value,completion.duration_ms,distribution,none)" --query "p90(value,completion.duration_ms,distribution,none)"
 ```
 
-### `sentry dashboard widget edit [<org>/<project>] <dashboard>`
+### `sentry dashboard widget edit [<org>/<project>] <dashboard> <widget>`
 
 Edit a widget in a dashboard
 
@@ -239,11 +239,9 @@ Edit a widget in a dashboard
 
 | Argument | Description |
 |----------|-------------|
-| `[<org>/<project>] <dashboard>` | [&lt;org/project&gt;] &lt;dashboard-id-or-title&gt; |
+| `[<org>/<project>] <dashboard> <widget>` | [&lt;org/project&gt;] &lt;dashboard&gt; &lt;widget-index-or-title&gt; |
 
 **Flags:**
-- `-i, --index <value> - Widget index (0-based)`
-- `-t, --title <value> - Widget title to match`
 - `--new-title <value> - New widget title`
 - `-d, --display <value> - Display type (big_number, line, area, bar, table, stacked_area, top_n, text, categorical_bar, details, wheel, rage_and_dead_clicks, server_tree, agents_traces_table)`
 - `--dataset <value> - Widget dataset (default: spans). Accepts canonical names and API synonyms: spans, error-events/errors, tracemetrics/metrics, logs, issue`
@@ -269,19 +267,19 @@ Edit a widget in a dashboard
 
 ```bash
 # Change a widget's display type
-sentry dashboard widget edit 12345 --title 'Error Rate' --display bar
+sentry dashboard widget edit 12345 'Error Rate' --display bar
 
 # Change the query of a widget selected by index
-sentry dashboard widget edit 'My Dashboard' --index 0 --query p95:span.duration
+sentry dashboard widget edit 'My Dashboard' 0 --query p95:span.duration
 
 # Rename a widget
-sentry dashboard widget edit 12345 --title 'Old Name' --new-title 'New Name'
+sentry dashboard widget edit 12345 'Old Name' --new-title 'New Name'
 
 # Move and resize a widget
-sentry dashboard widget edit 12345 --index 0 --col 0 --row 0 --width 6 --height 2
+sentry dashboard widget edit 12345 0 --col 0 --row 0 --width 6 --height 2
 ```
 
-### `sentry dashboard widget delete [<org>/<project>] <dashboard>`
+### `sentry dashboard widget delete [<org>/<project>] <dashboard> <widget>`
 
 Delete a widget from a dashboard
 
@@ -291,11 +289,9 @@ Delete a widget from a dashboard
 
 | Argument | Description |
 |----------|-------------|
-| `[<org>/<project>] <dashboard>` | [&lt;org/project&gt;] &lt;dashboard-id-or-title&gt; |
+| `[<org>/<project>] <dashboard> <widget>` | [&lt;org/project&gt;] &lt;dashboard&gt; &lt;widget-index-or-title&gt; |
 
 **Flags:**
-- `-i, --index <value> - Widget index (0-based)`
-- `-t, --title <value> - Widget title to match`
 - `-y, --yes - Skip confirmation prompt`
 - `-f, --force - Force the operation without confirmation`
 - `-n, --dry-run - Show what would happen without making changes`
@@ -314,13 +310,13 @@ Delete a widget from a dashboard
 
 ```bash
 # Delete a widget by title
-sentry dashboard widget delete 'My Dashboard' --title 'Error Rate'
+sentry dashboard widget delete 'My Dashboard' 'Error Rate'
 
 # Delete a widget by index
-sentry dashboard widget delete 12345 --index 0
+sentry dashboard widget delete 12345 0
 
 # Preview the deletion
-sentry dashboard widget delete 12345 --index 0 --dry-run
+sentry dashboard widget delete 12345 0 --dry-run
 ```
 
 ### `sentry dashboard revisions [<org>/<project>] <dashboard>`

@@ -126,6 +126,29 @@ View details of one or more log entries
 - `-w, --web - Open in browser`
 - `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
 
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `sentry.item_id` | string | Unique log entry ID |
+| `timestamp` | string | Log timestamp (ISO 8601) |
+| `timestamp_precise` | number | Nanosecond-precision timestamp |
+| `message` | string \| null | Log message |
+| `severity` | string \| null | Severity level (error, warning, info, debug) |
+| `trace` | string \| null | Trace ID |
+| `project` | string \| null | Project slug |
+| `environment` | string \| null | Environment |
+| `release` | string \| null | Release version |
+| `sdk.name` | string \| null | SDK name |
+| `sdk.version` | string \| null | SDK version |
+| `span_id` | string \| null | Span ID |
+| `code.function` | string \| null | Function that emitted the log |
+| `code.file.path` | string \| null | File that emitted the log |
+| `code.line.number` | string \| null | Line that emitted the log |
+| `sentry.otel.kind` | string \| null | OpenTelemetry span kind |
+| `sentry.otel.status_code` | string \| null | OpenTelemetry status code |
+| `sentry.otel.instrumentation_scope.name` | string \| null | OpenTelemetry instrumentation scope |
+
 **Examples:**
 
 ```bash

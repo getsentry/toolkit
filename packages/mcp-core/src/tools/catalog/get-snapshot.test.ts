@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { describe, expect, it } from "vitest";
 import { http, HttpResponse } from "msw";
 import { mswServer } from "@sentry/mcp-server-mocks";
@@ -287,13 +288,13 @@ describe("get_snapshot", () => {
     expect(content.added.flatMap((group) => group.images)).toHaveLength(1);
   });
 
-  it("throws on missing explicit params", async () => {
-    await expect(
-      callHandler({
-        organizationSlug: null,
-        snapshotId: null,
-      } as unknown as Partial<Parameters<typeof getSnapshot.handler>[0]>),
-    ).rejects.toThrow("Provide both organizationSlug and snapshotId");
+  it("requires a snapshot ID in its input schema", () => {
+    expect(
+      z
+        .object(getSnapshot.inputSchema)
+        .safeParse({ organizationSlug: "sentry-mcp-evals", snapshotId: "" })
+        .success,
+    ).toBe(false);
   });
 
   it("lists unchanged and skipped sections when requested", async () => {

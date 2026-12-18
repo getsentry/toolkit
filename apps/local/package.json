@@ -8,7 +8,7 @@
     "build": "tsc -b tsconfig.app.json tsconfig.node.json && vite build",
     "lint": "pnpm -w exec oxlint --report-unused-disable-directives apps/local",
     "preview": "vite preview",
-    "test": "pnpm --filter sentry exec node script/ensure-generated.mjs schema grammar && vitest run",
+    "test": "pnpm --filter sentry exec node script/ensure-generated.mjs schema grammar docs && vitest run",
     "test:integration": "pnpm run test src/App.integration.test.tsx",
     "typecheck": "pnpm --filter sentry exec node script/ensure-generated.mjs && tsc -b",
     "sample": "node --experimental-strip-types --import ../../scripts/strip-types-resolve.mjs scripts/replay.ts"

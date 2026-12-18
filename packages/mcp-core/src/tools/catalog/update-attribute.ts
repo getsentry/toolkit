@@ -8,7 +8,6 @@ import {
 } from "../../schema";
 import { SEARCH_ATTRIBUTES_DATASETS } from "../support/search-attributes/config";
 import {
-  ApiNotFoundError,
   ApiValidationError,
   TraceItemAttributeTypeSchema,
   type TraceItemType,
@@ -62,7 +61,7 @@ export default defineTool({
   experimental: true,
   includeInSkillDefinitions: false,
   description:
-    "Set or delete the description, notes, and example values Sentry shows for a custom span, log, or metric attribute, for one project or the whole organization. Sentry-defined attributes can't be changed. Tags or attributes in other datasets cannot be changed using this tool. Always call search_attributes first, even when the user names the exact key, and use the key and type it returns.",
+    "Set the description, notes, and example values Sentry shows for a custom span, log, or metric attribute, for one project or the whole organization. Sentry-defined attributes can't be changed. Tags or attributes in other datasets cannot be changed using this tool. Always call search_attributes first, even when the user names the exact key, and use the key and type it returns.",
   inputSchema: {
     organizationSlug: ParamOrganizationSlug,
     regionUrl: ParamRegionUrl.nullable().default(null),
@@ -70,20 +69,23 @@ export default defineTool({
       "The project to set the context in, or lowercase `all` for the whole organization.",
     ),
     delete: z
-      .boolean()
+      .literal(false, {
+        error: "update_attribute does not support context deletion yet.",
+      })
       .default(false)
-      .describe(
-        "Whether the context should be deleted (or all fields empty) or not",
-      ),
+      .describe("Context deletion isn't supported yet; omit this field."),
     datasets: z
       .array(z.enum(SEARCH_ATTRIBUTES_DATASETS))
+      .nonempty("Pass at least one dataset in `datasets`.")
       .describe("Datasets the attribute context should be updated for."),
     attributeKey: z
       .string()
       .trim()
       .min(1)
       .describe("The attribute key, exactly as search_attributes returns it."),
-    attributeType: TraceItemAttributeTypeSchema.describe(
+    attributeType: TraceItemAttributeTypeSchema.exclude(["array"], {
+      error: "Sentry can't store context for array attributes.",
+    }).describe(
       "The type search_attributes returned for this key. Never guess it: the same key can exist with more than one type, and each is a separate attribute. If search_attributes returns more than one, ask the user which one to change.",
     ),
     brief: z
@@ -124,24 +126,13 @@ export default defineTool({
       projectSlug: isOrganizationWide ? undefined : projectSlug,
     });
 
-    if (params.delete) {
-      throw new UserInputError(
-        "update_attribute does not support context deletion yet.",
-      );
-    }
-
-    if (attributeType === "array") {
-      throw new UserInputError(
-        "Sentry can't store context for array attributes.",
-      );
-    }
-
     const [firstDataset, ...otherDatasets] = params.datasets.map(
       (dataset): TraceItemType =>
         dataset === "metrics" ? "tracemetrics" : dataset,
     );
     if (!firstDataset) {
-      throw new UserInputError("Pass at least one dataset in `datasets`.");
+      // The input schema requires a dataset.
+      throw new Error("update_attribute received no datasets");
     }
 
     const apiService = apiServiceFromContext(context, {
@@ -163,11 +154,6 @@ export default defineTool({
         }),
       });
     } catch (error) {
-      if (error instanceof ApiNotFoundError && !error.detail) {
-        throw new ApiNotFoundError(
-          "This organization can't store attribute context. Context editing is not enabled for this organization OR this organization does not have traces, logs or metrics set up.",
-        );
-      }
       if (error instanceof ApiValidationError) {
         const fieldErrors = fieldErrorsSchema.safeParse(error.responseBody);
         if (fieldErrors.success) {

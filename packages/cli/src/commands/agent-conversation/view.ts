@@ -5,6 +5,7 @@
  */
 
 import type { SentryContext } from "../../context.js";
+import { AgentConversationViewOutputSchema } from "../../generated/output-schemas/agent-conversation.js";
 import { getConversationSpans } from "../../lib/api-client.js";
 import { buildCommand } from "../../lib/command.js";
 import { ORG_TARGET } from "../../lib/completion-target.js";
@@ -132,6 +133,7 @@ export const viewCommand = buildCommand({
   },
   output: {
     human: formatTranscriptResult,
+    schema: AgentConversationViewOutputSchema,
   },
   parameters: {
     positional: boundArguments({

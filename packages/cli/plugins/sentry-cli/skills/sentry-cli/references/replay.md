@@ -194,6 +194,17 @@ Download a Session Replay as rrweb JSON
 - `-o, --output <value> - Output path, or - for stdout (default: <replay-id>.rrweb.json in the current directory)`
 - `-f, --force - Replace the output file if it already exists`
 
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `org` | string | Organization slug |
+| `replayId` | string | ID of the replay downloaded |
+| `output` | string | Path the rrweb JSON was written to |
+| `segmentCount` | number | Recording segments fetched |
+| `eventCount` | number | rrweb events written |
+| `durationMs` | number | Replay duration in milliseconds |
+
 **Examples:**
 
 ```bash

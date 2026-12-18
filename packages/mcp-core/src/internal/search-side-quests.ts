@@ -1,5 +1,5 @@
 import { inlineCode } from "@sentry/toolkit-core/markdown";
-import type { Project } from "../api-client/types";
+import type { Project, UsageByOutcome } from "../api-client/types";
 import {
   type SideQuest,
   type SideQuestCandidate,
@@ -31,6 +31,8 @@ export const SEARCH_SIDE_QUEST_IDS = {
   logsMissingInProjects: "logs_missing_in_projects",
   spansNeverSent: "spans_never_sent",
   spansMissingInProjects: "spans_missing_in_projects",
+  logsNotStored: "logs_not_stored",
+  spansNotStored: "spans_not_stored",
 } as const;
 
 interface SetupSteps {
@@ -160,6 +162,8 @@ const PRODUCTS = {
     docs: "https://docs.sentry.io/product/logs/getting-started/",
     neverSentId: SEARCH_SIDE_QUEST_IDS.logsNeverSent,
     someProjectsId: SEARCH_SIDE_QUEST_IDS.logsMissingInProjects,
+    notStoredId: SEARCH_SIDE_QUEST_IDS.logsNotStored,
+    quota: "logs",
     data: "logs",
     search: "log search",
     offer: "send the app's logs to Sentry",
@@ -171,6 +175,8 @@ const PRODUCTS = {
     docs: "https://docs.sentry.io/concepts/key-terms/tracing/",
     neverSentId: SEARCH_SIDE_QUEST_IDS.spansNeverSent,
     someProjectsId: SEARCH_SIDE_QUEST_IDS.spansMissingInProjects,
+    notStoredId: SEARCH_SIDE_QUEST_IDS.spansNotStored,
+    quota: "tracing",
     data: "spans",
     search: "trace search",
     offer: "turn on tracing",
@@ -267,6 +273,85 @@ function detectMissingInProjects(
       return `${inlineCode(slug)}${docs ? `: ${docs}` : ""}`;
     }),
   };
+}
+
+/** A project that has sent the data before, and what happened to it lately. */
+export interface NotStoredInput {
+  dataset: SideQuestDataset;
+  organizationSlug: string;
+  project: Project;
+  /** The project's data of this type from the last 24 hours. */
+  usage: UsageByOutcome;
+}
+
+function describeDrop(reason: string, dataset: SideQuestDataset) {
+  if (!/(?:^|_)usage_exceeded$/.test(reason)) {
+    return {
+      cause: reason && `, mostly for the reason ${inlineCode(reason)}`,
+      fix: "Tell the user.",
+    };
+  }
+  const owner = reason.startsWith("project_quota_")
+    ? "project"
+    : "organization";
+  return {
+    cause: ` because the ${owner} used up its ${PRODUCTS[dataset].quota} quota`,
+    fix: `Tell the user. Sentry keeps dropping new ${dataset} until the quota is raised or resets.`,
+  };
+}
+
+/** Says why none of the data was stored in the last 24 hours. */
+function detectNotStored({
+  dataset,
+  organizationSlug,
+  project,
+  usage,
+}: NotStoredInput): SideQuestCandidate | null {
+  if (usage.some((row) => row.outcome === "accepted" && row.quantity > 0)) {
+    return null;
+  }
+  // The SDK discards some data before sending it, which Sentry doesn't drop.
+  const [drop] = usage
+    .filter(
+      ({ outcome, quantity }) =>
+        quantity > 0 && outcome !== "accepted" && outcome !== "client_discard",
+    )
+    .sort((a, b) => b.quantity - a.quantity);
+  const id = PRODUCTS[dataset].notStoredId;
+  if (!drop) {
+    return {
+      rank: 0,
+      id,
+      tip: `This project has sent ${dataset} before, but Sentry received none in the last 24 hours. Tell the user. If they expect recent ${dataset}, check that the app is running and that its Sentry setup still sends ${dataset}.`,
+      docs: getSetupDocs(project.platform ?? "", dataset),
+    };
+  }
+  const { cause, fix } = describeDrop(drop.reason, dataset);
+  return {
+    rank: 0,
+    id,
+    tip: `Sentry dropped all the ${dataset} this project sent in the last 24 hours${cause}, so no search can find ${dataset} from that time. ${fix}`,
+    next: [
+      {
+        tool: "find_dropped_events",
+        args: {
+          organizationSlug,
+          projectSlug: project.slug,
+          dataset,
+          statsPeriod: "24h",
+        },
+      },
+    ],
+    docs: "https://docs.sentry.io/pricing/quotas/",
+  };
+}
+
+/** The side quests for an empty search of a project that has sent the data. */
+export function buildNotStoredSideQuests(
+  input: NotStoredInput,
+  session: ToolSession,
+): SideQuest[] | undefined {
+  return buildSideQuests(input, [detectNotStored], session);
 }
 
 const DETECTORS: readonly SideQuestDetector<SearchSideQuestInput>[] = [

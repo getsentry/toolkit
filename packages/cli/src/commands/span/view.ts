@@ -5,6 +5,9 @@
  */
 
 import type { SentryContext } from "../../context.js";
+import { SpanViewItemSchema } from "../../generated/output-schemas/span.js";
+import type { SpanViewItemSchema as SpanViewItemSchemaSource } from "../../output-schemas/span.js";
+import type { InferOutput } from "valibot";
 import {
   attributesToDict,
   fetchMultiSpanDetails,
@@ -27,7 +30,7 @@ import {
   formatSpanDetails,
 } from "../../lib/formatters/index.js";
 import { filterFields } from "../../lib/formatters/json.js";
-import { CommandOutput } from "../../lib/formatters/output.js";
+import { arrayOf, CommandOutput } from "../../lib/formatters/output.js";
 import { computeSpanDurationMs } from "../../lib/formatters/time-utils.js";
 import { validateSpanId } from "../../lib/hex-id.js";
 import {
@@ -238,6 +241,9 @@ function warnMissingIds(spanIds: string[], foundIds: Set<string>): void {
 /** Resolved span result from tree search. */
 type SpanResult = FoundSpan & { spanId: string };
 
+/** One span in the JSON output. */
+type SpanViewItem = InferOutput<typeof SpanViewItemSchemaSource>;
+
 /** Structured data returned by the command for both JSON and human output */
 type SpanViewData = {
   /** Found span results with ancestors and depth */
@@ -261,9 +267,9 @@ function buildJsonResults(
   results: SpanResult[],
   traceId: string,
   details?: Map<string, TraceItemDetail>,
-): unknown[] {
+): SpanViewItem[] {
   return results.map((r) => {
-    const base: Record<string, unknown> = {
+    const base: SpanViewItem = {
       span_id: r.span.span_id,
       parent_span_id: r.span.parent_span_id,
       trace_id: traceId,
@@ -292,7 +298,7 @@ function buildJsonResults(
     if (detail) {
       const data = attributesToDict(detail.attributes);
       if (Object.keys(data).length > 0) {
-        base["data"] = data;
+        base.data = data;
       }
     }
 
@@ -345,7 +351,10 @@ function formatSpanViewHuman(data: SpanViewData): string {
  * Transform span view data for JSON output.
  * Applies `--fields` filtering per element.
  */
-function jsonTransformSpanView(data: SpanViewData, fields?: string[]): unknown {
+function jsonTransformSpanView(
+  data: SpanViewData,
+  fields?: string[],
+): Partial<SpanViewItem>[] {
   const mapped = buildJsonResults(data.results, data.traceId, data.details);
   if (fields && fields.length > 0) {
     return mapped.map((item) => filterFields(item, fields));
@@ -378,6 +387,7 @@ export const viewCommand = buildCommand({
   output: {
     human: formatSpanViewHuman,
     jsonTransform: jsonTransformSpanView,
+    schema: arrayOf(SpanViewItemSchema),
   },
   parameters: {
     positional: boundArguments({

@@ -212,6 +212,23 @@ export function resolveWidgetIndex(
 }
 
 /**
+ * Index of the widget a positional names: the widget with that title, or
+ * else, for a number, the widget at that 0-based index.
+ */
+export function resolveWidgetRef(
+  widgets: readonly { title?: string }[],
+  ref: string,
+): number {
+  const lowerRef = ref.toLowerCase();
+  const titled = widgets.some(
+    (w) => (w.title ?? "").toLowerCase() === lowerRef,
+  );
+  return isAllDigits(ref) && !titled
+    ? resolveWidgetIndex(widgets, Number(ref), undefined)
+    : resolveWidgetIndex(widgets, undefined, ref);
+}
+
+/**
  * Validate that a sort expression references an aggregate present in the query.
  * The Sentry API returns 400 when the sort field isn't in the widget's aggregates.
  *

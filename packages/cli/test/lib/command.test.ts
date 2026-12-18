@@ -1193,6 +1193,103 @@ describe("buildCommand output config", () => {
 // buildCommand return-based output integration
 // ---------------------------------------------------------------------------
 
+describe("buildCommand streaming --json", () => {
+  /** A command yielding two records, streaming when `streams` says so */
+  function recordsApp(streams?: true | { readonly flag: string }) {
+    const command = buildCommand<
+      { json: boolean; follow?: boolean; fields?: string[] },
+      [],
+      TestContext,
+      { id: number; name: string }
+    >({
+      auth: false,
+      docs: { brief: "Test" },
+      output: {
+        human: (record: { id: number; name: string }) => `record ${record.id}`,
+      },
+      ...(streams && { streams }),
+      parameters: {
+        flags: {
+          follow: { kind: "boolean", brief: "Follow", optional: true },
+        },
+      },
+      async *func() {
+        yield new CommandOutput({ id: 1, name: "a" });
+        yield new CommandOutput({ id: 2, name: "b" });
+      },
+    });
+    return buildApplication(
+      buildRouteMap({
+        routes: { test: command },
+        docs: { brief: "Test app" },
+      }),
+      { name: "test" },
+    );
+  }
+
+  const LINES = ['{"id":1,"name":"a"}\n', '{"id":2,"name":"b"}\n'];
+  const PRETTY = [
+    `${JSON.stringify({ id: 1, name: "a" }, null, 2)}\n`,
+    `${JSON.stringify({ id: 2, name: "b" }, null, 2)}\n`,
+  ];
+
+  test.each([
+    {
+      name: "streaming, piped",
+      streams: true,
+      args: [],
+      isTTY: false,
+      out: LINES,
+    },
+    {
+      name: "streaming, terminal",
+      streams: true,
+      args: [],
+      isTTY: true,
+      out: PRETTY,
+    },
+    {
+      name: "streaming by flag, piped",
+      streams: { flag: "follow" },
+      args: ["--follow"],
+      isTTY: false,
+      out: LINES,
+    },
+    {
+      name: "streaming flag unset, piped",
+      streams: { flag: "follow" },
+      args: [],
+      isTTY: false,
+      out: PRETTY,
+    },
+    {
+      name: "not streaming, piped",
+      streams: undefined,
+      args: [],
+      isTTY: false,
+      out: PRETTY,
+    },
+  ] as const)("$name", async ({ streams, args, isTTY, out }) => {
+    const ctx = createTestContext(isTTY);
+    await run(
+      recordsApp(streams),
+      ["test", "--json", ...args],
+      ctx as TestContext,
+    );
+    expect(ctx.output).toEqual(out);
+  });
+
+  test("--fields applies to each line", async () => {
+    const ctx = createTestContext(false);
+    await run(
+      recordsApp(true),
+      ["test", "--json", "--fields", "id"],
+      ctx as TestContext,
+    );
+    expect(ctx.output).toEqual(['{"id":1}\n', '{"id":2}\n']);
+  });
+});
+
 describe("buildCommand return-based output", () => {
   test("renders human output when func returns data", async () => {
     const command = buildCommand<

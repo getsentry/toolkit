@@ -12,6 +12,9 @@
 import { isatty } from "node:tty";
 
 import type { SentryContext } from "../../context.js";
+import { TrialStartOutputSchema } from "../../generated/output-schemas/trial.js";
+import type { TrialStartOutputSchema as TrialStartOutputSchemaSource } from "../../output-schemas/trial.js";
+import type { InferOutput } from "valibot";
 import {
   getCustomerTrialInfo,
   getProductTrials,
@@ -90,16 +93,7 @@ export type ResolvedTrialStart = {
  * Data `trial start` yields: the plan trial's URL and QR code first, then
  * the started trial.
  */
-type TrialStartOutput = {
-  name?: string;
-  category?: string;
-  organization?: string;
-  lengthDays?: number | null;
-  started?: boolean;
-  url?: string;
-  qr?: string;
-  opened?: boolean;
-};
+type TrialStartOutput = InferOutput<typeof TrialStartOutputSchemaSource>;
 
 /** The arguments of `trial start`. */
 export type TrialStartArguments = BoundArguments<
@@ -181,7 +175,7 @@ export const startCommand = buildCommand({
       },
     ],
   },
-  output: { human: formatStartResult },
+  output: { human: formatStartResult, schema: TrialStartOutputSchema },
   parameters: {
     positional: boundArguments({
       args: ARGS,

@@ -3,6 +3,11 @@ import { getLoginCommand } from "./app-identity.js";
 import { formatAuthHeader } from "./auth-header.js";
 import { customFetch } from "./custom-ca.js";
 import { refreshToken } from "./db/auth.js";
+import type { InferOutput } from "valibot";
+import type {
+  DocsListOutputSchema,
+  DocsQueryOutputSchema,
+} from "../output-schemas/docs.js";
 import type { DocsProjectContext } from "./docs-context.js";
 import {
   ApiError,
@@ -63,14 +68,12 @@ async function optionalAuthorization(): Promise<string | undefined> {
   }
 }
 
-export type DocsQueryResponse = {
-  answer: string;
-  sources: string[];
-};
+export type DocsQueryResponse = Omit<
+  InferOutput<typeof DocsQueryOutputSchema>,
+  "detectedContext"
+>;
 
-export type DocsListResponse = {
-  results: { description?: string; title: string; url: string }[];
-};
+export type DocsListResponse = InferOutput<typeof DocsListOutputSchema>;
 
 async function postDocs<T>(
   path: "/api/docs/query" | "/api/docs/list",

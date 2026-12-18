@@ -23,6 +23,7 @@ vi.mock("../../telem/logging", async (importOriginal) => ({
 }));
 
 const API = "https://sentry.io/api/0";
+const SELF_HOSTED_API = "https://sentry.example.com/api/0";
 
 const params = {
   organizationSlug: "test-org",
@@ -35,9 +36,21 @@ const params = {
 function mockSentry(
   data: Record<string, unknown>[],
   flags = { hasLogs: false, firstTransactionEvent: false },
+  api = API,
 ) {
   mswServer.use(
-    http.get(`${API}/projects/test-org/app/`, () =>
+    http.get(`${api}/organizations/test-org/events/validate/`, () =>
+      HttpResponse.json({
+        valid: true,
+        projects: [],
+        dataset: [],
+        environment: [],
+        field: [],
+        query: { valid: true, error: null, fields: [] },
+        orderby: [],
+      }),
+    ),
+    http.get(`${api}/projects/test-org/app/`, () =>
       HttpResponse.json({
         id: "1",
         slug: "app",
@@ -46,10 +59,32 @@ function mockSentry(
         ...flags,
       }),
     ),
-    http.get(`${API}/organizations/test-org/events/`, () =>
+    http.get(`${api}/organizations/test-org/events/`, () =>
       HttpResponse.json({ data }),
     ),
   );
+}
+
+function mockUsage(
+  ...rows: [outcome: string, reason: string | null, quantity: number][]
+) {
+  const requests: URLSearchParams[] = [];
+  mswServer.use(
+    ...[API, SELF_HOSTED_API].map((api) =>
+      http.get(`${api}/organizations/test-org/stats_v2/`, ({ request }) => {
+        requests.push(new URL(request.url).searchParams);
+        return HttpResponse.json({
+          start: "2026-01-01T00:00:00Z",
+          end: "2026-01-02T00:00:00Z",
+          groups: rows.map(([outcome, reason, quantity]) => ({
+            by: { outcome, reason },
+            totals: { "sum(quantity)": quantity },
+          })),
+        });
+      }),
+    ),
+  );
+  return requests;
 }
 
 async function runLogs(overrides: Record<string, unknown> = {}) {
@@ -60,25 +95,12 @@ async function runLogs(overrides: Record<string, unknown> = {}) {
   return content;
 }
 
-describe("searches of data the project has never sent", () => {
-  beforeEach(() => {
-    suggestSearchEventsFix.mockClear();
-    vi.mocked(logIssue).mockClear();
-    mswServer.use(
-      http.get(`${API}/organizations/test-org/events/validate/`, () =>
-        HttpResponse.json({
-          valid: true,
-          projects: [],
-          dataset: [],
-          environment: [],
-          field: [],
-          query: { valid: true, error: null, fields: [] },
-          orderby: [],
-        }),
-      ),
-    );
-  });
+beforeEach(() => {
+  suggestSearchEventsFix.mockClear();
+  vi.mocked(logIssue).mockClear();
+});
 
+describe("searches of data the project has never sent", () => {
   it("offers logs instead of suggesting another query", async () => {
     mockSentry([]);
     const { notes, sideQuests } = await runLogs();
@@ -147,8 +169,9 @@ describe("searches of data the project has never sent", () => {
     expect(notes.join(" ")).toContain("Try another query.");
   });
 
-  it("keeps the query suggestion when the project has sent logs", async () => {
+  it("keeps the query suggestion when logs are arriving", async () => {
     mockSentry([], { hasLogs: true, firstTransactionEvent: false });
+    mockUsage(["accepted", null, 3]);
     const { notes, sideQuests } = await runLogs();
     expect(sideQuests).toBeUndefined();
     expect(notes.join(" ")).toContain("Try another query.");
@@ -231,6 +254,83 @@ describe("searches of data the project has never sent", () => {
       }),
     );
     const { results, sideQuests } = await runLogs({ projectSlug: null });
+    expect(results).toEqual([]);
+    expect(sideQuests).toBeUndefined();
+    expect(logIssue).not.toHaveBeenCalled();
+  });
+});
+
+describe("searches of data that stopped arriving", () => {
+  const SENT_BEFORE = { hasLogs: true, firstTransactionEvent: true };
+  const QUOTA = ["rate_limited", "log_byte_usage_exceeded", 9] as const;
+
+  it("explains an empty search, and keeps the suggestion for older data", async () => {
+    mockSentry([], SENT_BEFORE);
+    const requests = mockUsage([...QUOTA]);
+    const { notes, sideQuests } = await runLogs();
+    expect(sideQuests?.map(({ id }) => id)).toEqual(["logs_not_stored"]);
+    expect(notes.join(" ")).toContain("Try another query.");
+    expect(requests.map(String)).toEqual([
+      "project=1&category=log_item&field=sum%28quantity%29&statsPeriod=24h&interval=1h&groupBy=outcome&groupBy=reason",
+    ]);
+  });
+
+  it("doesn't suggest another query when the search only covers that time", async () => {
+    mockSentry([], SENT_BEFORE);
+    mockUsage();
+    const { notes, sideQuests } = await runLogs({ period: "6h" });
+    expect(sideQuests?.map(({ id }) => id)).toEqual(["logs_not_stored"]);
+    expect(notes).toEqual(["No results found."]);
+  });
+
+  it.each([
+    ["the search found something", [{ id: "a", message: "hi" }], {}],
+    [
+      "the search has absolute bounds",
+      [],
+      {
+        query: "timestamp:>=2026-01-01T00:00:00 timestamp:<2026-01-02T00:00:00",
+      },
+    ],
+  ])("doesn't ask for usage when %s", async (_, data, overrides) => {
+    mockSentry(data, SENT_BEFORE);
+    const requests = mockUsage([...QUOTA]);
+    expect((await runLogs(overrides)).sideQuests).toBeUndefined();
+    expect(requests).toEqual([]);
+  });
+
+  it("doesn't tell a held-out organization that nothing arrived", async () => {
+    vi.spyOn(crypto.subtle, "digest").mockResolvedValueOnce(
+      new Uint8Array([1]).buffer,
+    );
+    mockSentry([]);
+    const requests = mockUsage();
+    expect((await runLogs()).sideQuests).toBeUndefined();
+    expect(requests).toEqual([]);
+  });
+
+  it("doesn't ask self-hosted Sentry for usage", async () => {
+    mockSentry([], SENT_BEFORE, SELF_HOSTED_API);
+    const requests = mockUsage();
+    const content = getStructuredContent<TraceItemSearchStructuredContent>(
+      await searchLogs.handler(params, {
+        ...getServerContext(),
+        sentryHost: "sentry.example.com",
+      }),
+    );
+    expect(content.sideQuests).toBeUndefined();
+    expect(content.notes.join(" ")).toContain("Try another query.");
+    expect(requests).toEqual([]);
+  });
+
+  it("returns the results when the usage request is denied", async () => {
+    mockSentry([], SENT_BEFORE);
+    mswServer.use(
+      http.get(`${API}/organizations/test-org/stats_v2/`, () =>
+        HttpResponse.json({}, { status: 403 }),
+      ),
+    );
+    const { results, sideQuests } = await runLogs();
     expect(results).toEqual([]);
     expect(sideQuests).toBeUndefined();
     expect(logIssue).not.toHaveBeenCalled();

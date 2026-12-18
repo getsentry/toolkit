@@ -14,7 +14,7 @@ import { listCommand as feedbackListCommand } from "../../src/commands/feedback/
 import { assignCommand } from "../../src/commands/issue/assign.js";
 import { commentCommand } from "../../src/commands/issue/comment.js";
 import { mergeCommand } from "../../src/commands/issue/merge.js";
-import { priorityCommand } from "../../src/commands/issue/priority.js";
+import { prioritizeCommand } from "../../src/commands/issue/prioritize.js";
 import { createCommand } from "../../src/commands/project/create.js";
 import { deleteCommand } from "../../src/commands/project/delete.js";
 import { listCommand as teamListCommand } from "../../src/commands/team/list.js";
@@ -55,7 +55,7 @@ describe("command metadata in generated references", () => {
     expect(usage(assignCommand, "sentry issue assign")).toBe(
       "<issue...> <assignee>",
     );
-    expect(usage(priorityCommand, "sentry issue priority")).toBe(
+    expect(usage(prioritizeCommand, "sentry issue prioritize")).toBe(
       "<issue...> <priority>",
     );
     expect(usage(commentCommand, "sentry issue comment")).toBe(
@@ -170,7 +170,7 @@ describe("command metadata in generated references", () => {
     ]);
     expect(docs).toContain(":::caution[Destructive]");
     expect(skill).toContain("**Destructive:**");
-    // Only the delete section carries the notice
+    // Only the `project delete` section carries it
     expect(docs.match(/:::caution\[Destructive\]/g)).toHaveLength(1);
   });
 

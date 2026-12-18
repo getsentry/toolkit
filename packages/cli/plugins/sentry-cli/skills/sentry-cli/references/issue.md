@@ -625,7 +625,7 @@ sentry issue unassign CLI-G5
 sentry issue unassign CLI-G5 CLI-G6
 ```
 
-### `sentry issue priority <issue...> <priority>`
+### `sentry issue prioritize <issue...> <priority>`
 
 Set the priority of one or more issues
 
@@ -642,13 +642,13 @@ Set the priority of one or more issues
 
 ```bash
 # Raise an issue to high priority
-sentry issue priority CLI-G5 high
+sentry issue prioritize CLI-G5 high
 
 # Lower several issues
-sentry issue priority CLI-G5 CLI-G6 low
+sentry issue prioritize CLI-G5 CLI-G6 low
 
 # Set the priority and say why in a comment on the issue
-sentry issue priority CLI-G5 high --reason "Blocks checkout"
+sentry issue prioritize CLI-G5 high --reason "Blocks checkout"
 ```
 
 ### `sentry issue comment <issue> <text...>`

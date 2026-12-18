@@ -26,6 +26,17 @@ List DSNs
 - `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
 - `-c, --cursor <value> - Navigate pages: "next", "prev", "first" (or raw cursor string)`
 
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `name` | string | Name of the client key |
+| `isActive` | boolean | Whether the client key accepts events |
+| `dateCreated` | string \| null | When the client key was created (ISO 8601) |
+| `org` | string | Organization slug |
+| `project` | string | Project slug |
+| `dsn` | string | Public DSN to configure SDKs with |
+
 **Examples:**
 
 ```bash

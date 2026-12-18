@@ -14,8 +14,6 @@ import { DEPENDENT_FLAG_EXCEPTIONS } from "../../../lint-rules/cli-oxlint-plugin
 
 const FROZEN: ReadonlyMap<string, readonly string[]> = new Map([
   ["lib/envelope/checkin-builder.ts", ["--schedule"]],
-  ["commands/dashboard/widget/delete.ts", ["--index"]],
-  ["commands/dashboard/widget/edit.ts", ["--index"]],
 ]);
 
 /** `file#--flag` for every entry. */

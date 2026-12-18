@@ -1,5 +1,5 @@
 /**
- * Tests for `debug-files find` search logic.
+ * Tests for `debug-file find` search logic.
  *
  * Uses the committed PE fixture (a real debug id) and a generated ProGuard
  * mapping (deterministic UUID) — no network, no mocks of the parser.

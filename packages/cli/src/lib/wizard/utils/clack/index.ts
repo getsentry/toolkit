@@ -52,6 +52,7 @@ import {
   type WizardAnswerFlag,
   type WizardQuestionId,
 } from "../answers.js";
+import { noteInstalledPackage, wizardRecordSink } from "../json-output.js";
 import { clack } from "./prompts.js";
 
 export { getOrAskForProjectData } from "../project-data.js";
@@ -577,7 +578,7 @@ export async function installPackage({
         });
       });
     } catch (e) {
-      sdkInstallSpinner.stop("Installation failed.");
+      sdkInstallSpinner.stop("Installation failed.", 2);
       clack.log.error(
         `${chalk.red(
           "Encountered the following error during installation:",
@@ -588,6 +589,7 @@ export async function installPackage({
       await abort();
     }
 
+    noteInstalledPackage(packageName, pkgManager.name);
     sdkInstallSpinner.stop(
       `${alreadyInstalled ? "Updated" : "Installed"} ${chalk.bold.cyan(
         packageNameDisplayLabel ?? packageName,
@@ -1141,7 +1143,7 @@ export async function runFormatters(_opts: {
 
       spinner.stop("Formatters have processed your files.");
     } catch (e) {
-      spinner.stop("Formatting encountered an issue.");
+      spinner.stop("Formatting encountered an issue.", 2);
       clack.log.warn(
         "Formatting encountered an issue. There may be formatting or linting issues in your updated files.",
       );
@@ -1193,7 +1195,7 @@ export async function runPrettierIfInstalled(_opts: {
         { ignoreExitCode: false },
       );
     } catch (e) {
-      prettierSpinner.stop("Prettier failed to run.");
+      prettierSpinner.stop("Prettier failed to run.", 2);
       clack.log.warn(
         "Prettier failed to run. There may be formatting issues in your updated files.",
       );
@@ -1261,7 +1263,7 @@ export async function runBiomeIfInstalled(_opts: {
         { ignoreExitCode: true },
       );
     } catch (e) {
-      biomeSpinner.stop("Biome encountered an issue.");
+      biomeSpinner.stop("Biome encountered an issue.", 2);
       clack.log.warn(
         "Biome encountered an issue. There may be formatting or linting issues in your updated files.",
       );
@@ -1870,7 +1872,8 @@ async function runBuildCommand(buildCommand: string): Promise<boolean> {
   spinner.start(`Running ${chalk.cyan(command)}...`);
   try {
     execSync(command, {
-      stdio: "inherit",
+      // Under --json, stdout holds only the wizard's output.
+      stdio: wizardRecordSink() ? ["inherit", 2, "inherit"] : "inherit",
       cwd: process.cwd(),
     });
     spinner.stop("Build finished running.");
@@ -1878,6 +1881,7 @@ async function runBuildCommand(buildCommand: string): Promise<boolean> {
   } catch (error) {
     spinner.stop(
       `Build failed: ${error instanceof Error ? error.message : String(error)}`,
+      2,
     );
     clack.log.error(
       "Failed to run your build command. Please run it manually and try again.",

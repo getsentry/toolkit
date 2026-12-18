@@ -9,6 +9,9 @@
 
 import { inlineCode } from "@sentry/toolkit-core/markdown";
 import type { SentryContext } from "../../context.js";
+import { IntegrationDeleteOutputSchema } from "../../generated/output-schemas/integration.js";
+import type { IntegrationDeleteOutputSchema as IntegrationDeleteOutputSchemaSource } from "../../output-schemas/integration.js";
+import type { InferOutput } from "valibot";
 import { deleteIntegration, getIntegration } from "../../lib/api-client.js";
 import { ORG_TARGET } from "../../lib/completion-target.js";
 import { ApiError, ValidationError } from "../../lib/errors.js";
@@ -49,14 +52,7 @@ const log = logger.withTag("integration.delete");
  */
 const DELETE_SCOPE = "org:integrations";
 
-type DeleteResult = {
-  deleted: boolean;
-  org: string;
-  id: string;
-  name: string;
-  provider: string;
-  dryRun?: boolean;
-};
+type DeleteResult = InferOutput<typeof IntegrationDeleteOutputSchemaSource>;
 
 type DeleteFlags = {
   readonly yes: boolean;
@@ -182,6 +178,7 @@ export const deleteCommand = buildDeleteCommand({
   },
   output: {
     human: formatIntegrationDeleted,
+    schema: IntegrationDeleteOutputSchema,
   },
   parameters: {
     positional: boundArguments({
