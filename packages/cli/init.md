@@ -236,8 +236,7 @@ sentry docs "How do I add the <library> integration in <framework>?"
   included replays and no pay-as-you-go budget for them gets a session rate of
   `0`: at `0.1`, random sessions use up those replays and the replays of
   errors get dropped. If the request fails, or on self-hosted, use `0.1` and
-  `1.0`. After `sentry wizard` runs, set the rates it wrote to the returned
-  values.
+  `1.0`. `sentry wizard` reads and writes these rates itself.
 - Match the project's code style, and don't change code unrelated to Sentry.
 - Run the wizard as `sentry wizard`, not `npx @sentry/wizard`.
 

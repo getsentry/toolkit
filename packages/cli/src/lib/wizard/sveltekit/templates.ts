@@ -4,6 +4,12 @@
  */
 
 import { getDataCollectionSnippet } from "../utils/data-collection.js";
+import {
+  DEFAULT_REPLAY_SAMPLE_RATES,
+  formatSampleRate,
+  getOnErrorOnlyComment,
+  type ReplaySampleRates,
+} from "../utils/replay-sample-rates.js";
 
 const DATA_COLLECTION_HINT = `  dataCollection: {
     // To disable sending user data and HTTP bodies, uncomment the lines below. For more info visit:
@@ -29,7 +35,14 @@ export function getClientHooksTemplate(
     replay: boolean;
   },
   reduceDataCollection: boolean,
+  replaySampleRates: ReplaySampleRates = DEFAULT_REPLAY_SAMPLE_RATES,
 ) {
+  const { sessionSampleRate, onErrorSampleRate } = replaySampleRates;
+  const sessionComment =
+    sessionSampleRate === 0
+      ? getOnErrorOnlyComment("  ")
+      : `  // This sets the sample rate to be ${Math.round(sessionSampleRate * 100)}%. You may want this to be 100% while
+  // in development and sample at a lower rate in production`;
   return `import { handleErrorWithSentry, replayIntegration } from "@sentry/sveltekit";
 import * as Sentry from '@sentry/sveltekit';
 
@@ -44,13 +57,12 @@ ${
 }
 ${
   selectedFeatures.replay
-    ? `  // This sets the sample rate to be 10%. You may want this to be 100% while
-  // in development and sample at a lower rate in production
-  replaysSessionSampleRate: 0.1,
+    ? `${sessionComment}
+  replaysSessionSampleRate: ${formatSampleRate(sessionSampleRate)},
 
   // If the entire session is not sampled, use the below sample rate to sample
   // sessions when an error occurs.
-  replaysOnErrorSampleRate: 1.0,
+  replaysOnErrorSampleRate: ${formatSampleRate(onErrorSampleRate)},
 
   // If you don't want to use Session Replay, just remove the line below:
   integrations: [replayIntegration()],`

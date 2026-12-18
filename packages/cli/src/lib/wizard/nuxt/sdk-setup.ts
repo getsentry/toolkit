@@ -20,6 +20,7 @@ import {
 } from "../utils/clack/index.js";
 import { clack } from "../utils/clack/prompts.js";
 import type { PackageManager } from "../utils/package-manager.js";
+import type { ReplaySampleRates } from "../utils/replay-sample-rates.js";
 import {
   getConfigBody,
   getDataCollectionBlock,
@@ -195,6 +196,7 @@ function showFallbackInstructions(
 export async function createConfigFiles(
   dsn: string,
   reduceDataCollection: boolean,
+  replaySampleRates: ReplaySampleRates,
 ): Promise<void> {
   const selectedFeatures = await featureSelectionPrompt([
     {
@@ -270,6 +272,7 @@ export async function createConfigFiles(
             configVariant,
             selectedFeatures,
             reduceDataCollection,
+            replaySampleRates,
           ),
           { encoding: "utf8", flag: "w" },
         );
@@ -287,7 +290,7 @@ export async function createConfigFiles(
         );
         // Printed outside clack's gutter so that it can be copied/pasted directly
         clack.rawOutput(
-          `\n\n  ${getConfigBody(dsn, configVariant, selectedFeatures)}\n\n${getDataCollectionBlock(reduceDataCollection)}\n\n`,
+          `\n\n  ${getConfigBody(dsn, configVariant, selectedFeatures, replaySampleRates)}\n\n${getDataCollectionBlock(reduceDataCollection)}\n\n`,
         );
       }
     });
