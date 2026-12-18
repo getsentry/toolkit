@@ -5,6 +5,8 @@
  */
 
 import { randomBytes } from "node:crypto";
+import type { InferOutput } from "valibot";
+import type { LocalSessionSchema } from "../../output-schemas/local.js";
 import type { ReceiverBuffer } from "./receiver-ingest.js";
 import {
   createLocalRetentionBuffer,
@@ -27,20 +29,10 @@ export const SESSION_RETENTION_MS = 3 * 60 * 60 * 1000;
 export const LEASE_GRACE_MS = 15 * 1000;
 
 /** Open lease or a closed session retained for later queries. */
-export type LocalSessionState = "open" | "retained";
+export type LocalSessionState = LocalSession["state"];
 
 /** Public session metadata, excluding telemetry buffers and leases. */
-export type LocalSession = {
-  readonly clientId?: string | undefined;
-  readonly id: string;
-  readonly label: string;
-  readonly cwd: string;
-  readonly createdAt: number;
-  readonly lastActivityAt: number;
-  readonly state: LocalSessionState;
-  readonly expiresAt?: number;
-  readonly maxEnvelopes: number;
-};
+export type LocalSession = Readonly<InferOutput<typeof LocalSessionSchema>>;
 
 type StoredSession = LocalSession & {
   buffer: ReceiverBuffer;

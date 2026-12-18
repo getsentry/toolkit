@@ -1,5 +1,7 @@
 /** Raw receiver retention, indexed by delivery ID independently of decoding. */
 import { uuidv7 } from "uuidv7";
+import type { InferOutput } from "valibot";
+import type { LocalRetentionSchema } from "../../output-schemas/local.js";
 import { logger } from "../../lib/logger.js";
 import {
   duplicateKeyOf,
@@ -29,10 +31,7 @@ type RetainedEnvelope = {
   /** What makes a later copy of this envelope a duplicate. */
   duplicateKey?: string | undefined;
 };
-export type RetentionSettings = {
-  maxEnvelopes: number;
-  retainedEnvelopes: number;
-};
+export type RetentionSettings = InferOutput<typeof LocalRetentionSchema>;
 export type LocalRetentionBuffer = {
   buffer: ReceiverBuffer;
   getSettings: () => RetentionSettings;

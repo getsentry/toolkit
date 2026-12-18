@@ -238,6 +238,16 @@ const AD_HOC_ID_PARSING = new Set([
   "detectSwappedViewArgs",
   "HEX_ID_RE",
   "SPAN_ID_RE",
+  // `[<org>/]<name>` split on an org-slug regex: names of org-only kinds
+  // (`ID_KINDS.release`, `token`, ...) go through `parseOrgNameInput()` or
+  // `parseIdArguments()`
+  "parseOrgScopedArg",
+  "ORG_SLUG_RE",
+  "parseReleaseArg",
+  // Alert rules split on slashes: `ID_KINDS.issueAlertRule` and
+  // `metricAlertRule` read `[<org>/]<project>/<rule>` and `<org>/<rule>`
+  "parseIssueRuleArg",
+  "parseMetricRuleArg",
 ]);
 
 /**

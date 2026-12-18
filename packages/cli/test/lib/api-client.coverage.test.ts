@@ -36,6 +36,9 @@ import {
   listEventAttachments,
   listIssuesAllPages,
   listLogs,
+  getMemberTeams,
+  listMembersPaginated,
+  listProjectMembers,
   listProjects,
   listProjectsAllPages,
   listProjectsPaginated,
@@ -51,6 +54,7 @@ import {
   removeTeamFromProject,
   tryGetPrimaryDsn,
   updateIssueStatus,
+  updateProject,
 } from "../../src/lib/api-client.js";
 import { setAuthToken } from "../../src/lib/db/auth.js";
 import { getCachedCompletionEntities } from "../../src/lib/db/completion-cache.js";
@@ -2409,6 +2413,76 @@ describe("infrastructure.ts (helpers)", () => {
         '<url>; rel="next"; results="true"; cursor="next-val"';
       expect(parseLinkHeader(header)).toEqual({ nextCursor: "next-val" });
     });
+  });
+});
+
+// =============================================================================
+// projects.ts and members.ts: project updates and members
+// =============================================================================
+
+describe("project updates and members", () => {
+  /** Answer every request with `body`, recording each request. */
+  function respondWith(body: unknown): Request[] {
+    const requests: Request[] = [];
+    globalThis.fetch = mockFetch(async (input, init) => {
+      requests.push(new Request(input, init));
+      return new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+    return requests;
+  }
+
+  test("updateProject sends the changed fields", async () => {
+    const requests = respondWith(mockProject({ slug: "renamed" }));
+    const result = await updateProject("test-org", "test-project", {
+      slug: "renamed",
+    });
+    expect(at(requests, 0).method).toBe("PUT");
+    expect(at(requests, 0).url).toContain("/projects/test-org/test-project/");
+    expect(await at(requests, 0).json()).toEqual({ slug: "renamed" });
+    expect(result.slug).toBe("renamed");
+  });
+
+  test("listProjectMembers lists the project's members", async () => {
+    const requests = respondWith([
+      { id: "1", email: "jane@example.com", name: "Jane", user: { id: "7" } },
+    ]);
+    const result = await listProjectMembers("test-org", "test-project");
+    expect(at(requests, 0).url).toContain(
+      "/projects/test-org/test-project/members/",
+    );
+    expect(result).toHaveLength(1);
+  });
+
+  test("listMembersPaginated asks for a page of matching members", async () => {
+    const requests = respondWith([
+      { id: "1", email: "jane@example.com", name: "Jane", orgRole: "member" },
+    ]);
+    const result = await listMembersPaginated("test-org", {
+      cursor: "0:100:0",
+      query: "jane",
+    });
+    const url = new URL(at(requests, 0).url);
+    expect(url.pathname).toContain("/organizations/test-org/members/");
+    expect(url.searchParams.get("per_page")).toBe("100");
+    expect(url.searchParams.get("cursor")).toBe("0:100:0");
+    expect(url.searchParams.get("query")).toBe("jane");
+    expect(result.data).toHaveLength(1);
+  });
+
+  test("getMemberTeams reads the teams from the member's details", async () => {
+    const requests = respondWith({
+      id: "1",
+      email: "jane@example.com",
+      name: "Jane",
+      teams: ["frontend"],
+      teamRoles: [{ teamSlug: "frontend", role: null }],
+    });
+    const result = await getMemberTeams("test-org", "1");
+    expect(at(requests, 0).url).toContain("/organizations/test-org/members/1/");
+    expect(result).toEqual(["frontend"]);
   });
 });
 
