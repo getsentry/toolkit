@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { createRecordStream } from "../../../src/commands/local/record-stream.js";
+import { createRecordStream } from "../../src/lib/record-stream.js";
 
 /** Collect the yields of `until(done)` and what it returned or threw. */
 async function drain<R>(

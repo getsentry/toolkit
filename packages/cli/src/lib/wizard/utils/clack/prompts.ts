@@ -27,9 +27,16 @@
  * without an id, so it has no flag or `--answers` key. Without a terminal,
  * it isn't asked; its follow-up is logged instead. Clack's other prompts,
  * such as `password`, are left off `clack`, so every question has an id.
+ *
+ * Under `sentry wizard --json` (`json-output.ts`), the log helpers, intro,
+ * outro, notes, spinners and `rawOutput` add messages to its output instead,
+ * and a question nothing answered becomes its `question` and stops the
+ * wizard with exit code 1. Nothing is asked, and nothing reaches stdout
+ * until the output.
  */
 
 import { isatty } from "node:tty";
+import { stripVTControlCharacters } from "node:util";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- spread into `clack` so tests can mock only the prompts they use
 import * as clackPrompts from "@clack/prompts";
 import type {
@@ -42,11 +49,14 @@ import { sentry } from "../../../app-identity.js";
 import { WizardExitError } from "../../../errors.js";
 import { Sentry } from "../../telemetry.js";
 import {
+  describeQuestion,
   givenAnswer,
   howToAnswer,
   type QuestionPrompt,
   type WizardQuestionId,
 } from "../answers.js";
+import type { WizardMessage } from "../../../../output-schemas/wizard.js";
+import { stopAtQuestion, wizardRecordSink } from "../json-output.js";
 
 /** Shows the terminal cursor, which a prompt hides while it waits. */
 const SHOW_CURSOR = "\u001B[?25h";
@@ -89,9 +99,92 @@ type AtTerminal = {
   followUp?: string;
 };
 
-/** Print `value` to stdout on its own lines, outside clack's gutter. */
+/** `text` without the colors of a terminal, for a message. */
+const plain = (text = "") => stripVTControlCharacters(text);
+
+/**
+ * Print `value` to stdout on its own lines, outside clack's gutter, or
+ * add it as a `snippet` message.
+ */
 function rawOutput(value: string): void {
-  process.stdout.write(`${value}\n`);
+  const record = wizardRecordSink();
+  if (!record) {
+    process.stdout.write(`${value}\n`);
+  } else if (value.trim()) {
+    record({ type: "snippet", text: plain(value) });
+  }
+}
+
+type Sink = NonNullable<ReturnType<typeof wizardRecordSink>>;
+type LogLevel = Extract<WizardMessage, { type: "log" }>["level"];
+
+/**
+ * Clack's output helper `name`, or under `--json` one that writes the
+ * message `toRecord` makes of its arguments.
+ */
+function recordedOr<K extends "intro" | "outro" | "note" | "cancel">(
+  name: K,
+  toRecord: (...args: Parameters<(typeof clackPrompts)[K]>) => WizardMessage,
+): (...args: Parameters<(typeof clackPrompts)[K]>) => void {
+  return (...args) => {
+    const record = wizardRecordSink();
+    if (record) {
+      record(toRecord(...args));
+    } else {
+      (clackPrompts[name] as (...a: typeof args) => void)(...args);
+    }
+  };
+}
+
+/** `clack.log` under `--json`: each line a `log` message, a step a `step` one. */
+function recordLog(record: Sink) {
+  const line = (level: LogLevel) => (message?: string) =>
+    record({ type: "log", level, message: plain(message) });
+  return {
+    message: line("message"),
+    info: line("info"),
+    success: line("success"),
+    step: (message: string) =>
+      record({ type: "step", message: plain(message) }),
+    warn: line("warn"),
+    warning: line("warn"),
+    error: line("error"),
+  };
+}
+
+/** Clack's log helpers, or under `--json` ones that add messages. */
+function log(): typeof clackPrompts.log {
+  const record = wizardRecordSink();
+  return record ? recordLog(record) : clackPrompts.log;
+}
+
+/** Clack's spinner, or under `--json` one that writes its start and end. */
+function spinner(
+  ...args: Parameters<typeof clackPrompts.spinner>
+): ReturnType<typeof clackPrompts.spinner> {
+  const record = wizardRecordSink();
+  if (!record) {
+    return clackPrompts.spinner(...args);
+  }
+  const step = (message?: string) => {
+    if (message) {
+      record({ type: "step", message: plain(message) });
+    }
+  };
+  return {
+    start: step,
+    message: step,
+    // Clack's codes: 0 done, 1 cancelled, 2 failed.
+    stop: (message?: string, code = 0) => {
+      if (message) {
+        record({
+          type: "log",
+          level: code === 0 ? "success" : "error",
+          message: plain(message),
+        });
+      }
+    },
+  };
 }
 
 /**
@@ -207,17 +300,21 @@ function answeredOrAsked<K extends QuestionPrompt>(
       const options = (
         opts as { options?: { value: unknown; label?: string }[] }
       ).options;
-      clackPrompts.log.info(
+      log().info(
         `${opts.message} ${shownInferred(inferred.value, options)} (${inferred.because})`,
       );
       return inferred.value;
+    }
+    if (!given && wizardRecordSink()) {
+      Sentry.setTag("wizard.outcome", "needs-answer");
+      stopAtQuestion(describeQuestion(name, opts));
     }
     if (!given) {
       return await (terminal[name] as (o: typeof opts) => Promise<unknown>)(
         opts,
       );
     }
-    clackPrompts.log.info(given.line);
+    log().info(given.line);
     return given.value;
   };
   return ask as QuestionPrompts[K];
@@ -226,16 +323,16 @@ function answeredOrAsked<K extends QuestionPrompt>(
 /**
  * Ask a step only a person at a terminal can do with clack's `confirm` or
  * `select`, or resolve to `undefined` without asking, after logging its
- * follow-up, when nobody is at a terminal.
+ * follow-up, when nobody is at a terminal or `--json` is on.
  */
 async function askAtTerminal<Options extends AtTerminal, Answer>(
   opts: Options,
   ask: (promptOpts: Omit<Options, "followUp">) => Promise<Answer>,
 ): Promise<Answer | undefined> {
   const { followUp, ...promptOpts } = opts;
-  if (!terminal.attached()) {
+  if (wizardRecordSink() || !terminal.attached()) {
     if (followUp) {
-      clackPrompts.log.warn(`Follow-up: ${followUp}`);
+      log().warn(`Follow-up: ${followUp}`);
     }
     return;
   }
@@ -245,9 +342,38 @@ async function askAtTerminal<Options extends AtTerminal, Answer>(
 /** Clack's prompts that would ask a question without an id. */
 type PromptsWithoutId = "group" | "groupMultiselect" | "password" | "selectKey";
 
-/** The clack prompts and log helpers the wizards call. */
+/**
+ * The clack prompts and log helpers the wizards call. The output helpers
+ * look up clack's function when called, like the question prompts, and
+ * `log` is a getter, so a test's mock of `@clack/prompts` is what a person
+ * sees.
+ */
 export const clack = {
   ...(clackPrompts as Omit<typeof clackPrompts, PromptsWithoutId>),
+  get log() {
+    return log();
+  },
+  intro: recordedOr("intro", (title) => ({
+    type: "step",
+    message: plain(title).trim(),
+  })),
+  outro: recordedOr("outro", (message) => ({
+    type: "log",
+    level: "info",
+    message: plain(message),
+  })),
+  note: recordedOr("note", (message, title) => ({
+    type: "log",
+    level: "info",
+    message: plain(message),
+    ...(title && { title: plain(title) }),
+  })),
+  cancel: recordedOr("cancel", (message) => ({
+    type: "log",
+    level: "warn",
+    message: plain(message),
+  })),
+  spinner,
   confirm: answeredOrAsked("confirm"),
   multiselect: answeredOrAsked("multiselect"),
   select: answeredOrAsked("select"),

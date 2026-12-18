@@ -99,7 +99,7 @@ import {
 import { LOCAL_RETENTION_EVENT } from "./retention-limits.js";
 import { tailShowsContainer, tailShowsEnvelope } from "./output-capture.js";
 import type { TraceLinkEnvelope } from "./trace-links.js";
-import { createRecordStream } from "./record-stream.js";
+import { createRecordStream } from "../../lib/record-stream.js";
 
 /** Default port for the local dev server. */
 export const DEFAULT_PORT = 8969;
