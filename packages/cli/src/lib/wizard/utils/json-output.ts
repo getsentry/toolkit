@@ -1,12 +1,13 @@
 /**
- * `sentry wizard --json`: the wizard writes records instead of its terminal
- * output, and never asks a question.
+ * `sentry wizard --json`: the wizard collects its output instead of writing
+ * it to the terminal, never asks a question, and ends with one object.
  *
- * {@link recordWizardRun} turns the records on for one run. While they are
- * on, the `clack` object of `clack/prompts.ts` hands each log line, step,
- * snippet and unanswered question to {@link wizardRecordSink}, and the run
- * ends with a `result` record: what was set up, the packages installed, and
- * the files changed, from `git status` before and after the run.
+ * {@link recordWizardRun} turns this on for one run. While it is on, the
+ * `clack` object of `clack/prompts.ts` hands each log line, step and snippet
+ * to {@link wizardRecordSink}, and an unanswered question to
+ * {@link stopAtQuestion}. The object says how the run ended, what was set
+ * up, the packages installed, the files changed (from `git status` before
+ * and after the run), the question it stopped at, and the messages.
  */
 
 import { createHash } from "node:crypto";
@@ -18,27 +19,23 @@ import {
   getWorkTreePrefix,
 } from "../../git.js";
 import type {
-  WizardQuestionRecord,
-  WizardRecord,
-  WizardResultRecord,
+  WizardMessage,
+  WizardOutput,
+  WizardQuestion,
 } from "../../../output-schemas/wizard.js";
 
-/** What a run did, for its `result` record. */
-type RunFacts = {
-  integration?: string;
-  org?: string;
-  project?: string;
-  packages: { name: string; packageManager: string }[];
-  /** The question the run stopped at, when nothing answered it */
-  unanswered?: string;
-};
+/** What a run did, for its output. */
+type RunFacts = Pick<
+  WizardOutput,
+  "integration" | "org" | "project" | "packages" | "question"
+>;
 
-let sink: ((record: WizardRecord) => void) | undefined;
+let sink: ((message: WizardMessage) => void) | undefined;
 let facts: RunFacts = { packages: [] };
 
-/** Where records go while `--json` is on; `undefined` writes for a person. */
+/** Where messages go while `--json` is on; `undefined` writes for a person. */
 export function wizardRecordSink():
-  | ((record: WizardRecord) => void)
+  | ((message: WizardMessage) => void)
   | undefined {
   return sink;
 }
@@ -62,13 +59,9 @@ export function noteInstalledPackage(
   facts.packages.push({ name, packageManager });
 }
 
-/**
- * Write the `question` record of a question nothing answered, and stop the
- * run with exit code 1.
- */
-export function stopAtQuestion(record: WizardQuestionRecord): never {
-  sink?.(record);
-  facts.unanswered = record.id;
+/** Note a question nothing answered, and stop the run with exit code 1. */
+export function stopAtQuestion(question: WizardQuestion): never {
+  facts.question = question;
   throw new WizardExitError(1);
 }
 
@@ -120,15 +113,15 @@ function changedPaths(
 function ending(
   failed: boolean,
   error: unknown,
-  unanswered: string | undefined,
-): Pick<WizardResultRecord, "outcome" | "exitCode"> {
+  unanswered: boolean,
+): Pick<WizardOutput, "outcome" | "exitCode"> {
   if (!failed) {
     return { outcome: "success", exitCode: 0 };
   }
   if (!(error instanceof WizardExitError)) {
     return { outcome: "error", exitCode: 1 };
   }
-  if (unanswered !== undefined) {
+  if (unanswered) {
     return { outcome: "needs-answer", exitCode: error.exitCode };
   }
   return {
@@ -137,37 +130,43 @@ function ending(
   };
 }
 
+/** How a run under `--json` went: its output, and what it threw, if it threw. */
+export type WizardRun =
+  | { output: WizardOutput; failed: false }
+  | { output: WizardOutput; failed: true; error: unknown };
+
 /**
- * Run `run` with records on, pushing each one to `push`, and end with the
- * `result` record, however the run ends. Throws what `run` threw.
+ * Run `run` with the wizard's output collected, and describe how it went,
+ * however it ended.
  *
  * @param cwd - The project directory, for the changed files
  */
 export async function recordWizardRun(
-  push: (record: WizardRecord) => void,
   cwd: string,
   run: () => Promise<void>,
-): Promise<void> {
+): Promise<WizardRun> {
   const before = gitChanges(cwd);
-  sink = push;
   facts = { packages: [] };
+  const messages: WizardMessage[] = [];
+  sink = (message) => messages.push(message);
   let failed = false;
-  let failure: unknown;
+  let error: unknown;
   try {
     await run();
-  } catch (error) {
+  } catch (thrown) {
     failed = true;
-    failure = error;
-    throw error;
+    error = thrown;
   } finally {
     sink = undefined;
-    const after = before && gitChanges(cwd);
-    const { unanswered, ...done } = facts;
-    push({
-      type: "result",
-      ...ending(failed, failure, unanswered),
-      ...done,
-      files: before && after ? changedPaths(before, after) : "unknown",
-    });
   }
+  const after = before && gitChanges(cwd);
+  const { question, ...done } = facts;
+  const output: WizardOutput = {
+    ...ending(failed, error, question !== undefined),
+    ...done,
+    files: before && after ? changedPaths(before, after) : null,
+    ...(question && { question }),
+    messages,
+  };
+  return failed ? { output, failed, error } : { output, failed };
 }

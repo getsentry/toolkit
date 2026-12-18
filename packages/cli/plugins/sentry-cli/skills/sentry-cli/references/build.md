@@ -37,6 +37,13 @@ Upload builds to a project
 - `--force-git-metadata - Force collecting git metadata even outside CI (conflicts with --no-git-metadata)`
 - `--no-git-metadata - Disable automatic git metadata collection`
 
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `builds` | array | Each build file: its path, and the artifact URL, or null and the error when it failed |
+| `uploadedCount` | number | Builds uploaded |
+
 **Examples:**
 
 ```bash
@@ -75,6 +82,15 @@ Download a build artifact
 **Flags:**
 - `-o, --output <value> - Output path, or - for stdout (default: the artifact's name in the current directory)`
 - `-f, --force - Replace the output file if it already exists`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `buildId` | string | ID of the build downloaded |
+| `org` | string | Organization slug |
+| `output` | string | Path the artifact was written to |
+| `format` | string | Artifact format: ipa or apk |
 
 **Examples:**
 

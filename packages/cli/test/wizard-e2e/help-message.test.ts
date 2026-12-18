@@ -19,7 +19,7 @@ describe("sentry wizard --help", () => {
 
       Every question has an id. A yes/no question's flag is named after it: \`--replay\` answers yes and \`--no-replay\` answers no, in every wizard that asks it. \`--answers <file>\` answers any question, from a JSON object keyed by question id, such as \`{"tracing": true, "package-manager": "pnpm"}\`; \`--answers -\` reads it from standard input. A flag wins over the file, and the wizard still asks the questions nothing answered.
 
-      With \`--json\`, the wizard asks nothing and writes JSON records to standard output instead of its terminal output, one per line when piped: \`log\`, \`step\` and \`snippet\` records as it runs, a \`question\` record for a question nothing answered, and a final \`result\` record with the outcome, the packages installed, and the files changed. A \`question\` record stops the run with exit code 1; answer it with the flag or \`--answers\` key its \`id\` names, and run the wizard again.
+      With \`--json\`, the wizard asks nothing and writes one JSON object to standard output when it ends, instead of its terminal output: the outcome, the packages installed, the files changed, the \`question\` it stopped at, if any, and its \`messages\`. A question nothing answered stops the run with exit code 1; answer it with the flag or \`--answers\` key its \`id\` names, and run the wizard again.
 
       Set \`SENTRY_SPOTLIGHT=1\` to set up Spotlight for local development instead, without a Sentry account or login. Use the global \`--verbose\` flag for the wizard's debug output.
 
@@ -30,27 +30,19 @@ describe("sentry wizard --help", () => {
         sentry wizard nextjs # Set up Next.js, picking the project
         sentry wizard my-org/my-project nextjs # Set up Next.js for a known org and project
         sentry wizard my-org/my-project nextjs --answers answers.json # Set up Next.js without a terminal, with the answers in a file
-        sentry wizard my-org/my-project nextjs --answers answers.json --json # Set up Next.js for a script or agent, writing JSON records
+        sentry wizard my-org/my-project nextjs --answers answers.json --json # Set up Next.js for a script or agent, writing a JSON object
         SENTRY_SPOTLIGHT=1 sentry wizard nextjs # Set up Next.js for Spotlight, without a Sentry account
 
       JSON fields (use --json --fields to select):
-        type (string) — Record type: log, step, snippet, question or result
-        level (string, optional) — Log level of a log record: info, success, warn, error or message
-        message (string, optional) — Text of a log, step or question record, without colors
-        title (string, optional) — Title of a note
-        text (string, optional) — A snippet record's text, to copy as it is
-        id (string, optional) — Question ID: its --answers key, and for a yes/no question its flag
-        answer (string, optional) — Answer a question takes: boolean, choice, choices (a list) or text
-        options (array, optional) — A choice question's options; answer with an option's value
-        default (unknown, optional) — The answer the prompt would preselect, when it has one
-        hint (string, optional) — How to answer the question, such as the flag to pass
-        outcome (string, optional) — How the run ended: success, cancelled, aborted, needs-answer (a question record came before) or error
-        exitCode (number, optional) — Exit code of the run
+        outcome (string) — How the run ended: success, cancelled, aborted, needs-answer (see question) or error
+        exitCode (number) — Exit code of the run
         integration (string, optional) — Integration set up, once known
         org (string, optional) — Organization slug, once known
         project (string, optional) — Project slug, once known
-        packages (array, optional) — Packages installed or updated, with the package manager
-        files (array | string, optional) — Files the run changed, from git status before and after, relative to the repository root; unknown outside a git repository
+        packages (array) — Packages installed or updated, with the package manager
+        files (array | null) — Files the run changed, from git status before and after, relative to the repository root; null outside a git repository
+        question (object, optional) — The question the run stopped at, when outcome is needs-answer
+        messages (array) — What the wizard wrote while it ran, in order
 
       FLAGS
         -f [--force]                                                     Change a project with uncommitted changes without asking, and install the SDK even when the package manager's checks fail                                                                                                                [default = false]
@@ -85,7 +77,7 @@ describe("sentry wizard --help", () => {
            [--uses-ci/--no-uses-ci]                                      Answer yes to "Are you using a CI/CD tool to build and deploy your application?" instead of asking; --no-uses-ci answers no
            [--wrangler-setup/--no-wrangler-setup]                        Answer yes to "Do you want to proceed with the Wrangler setup?" instead of asking; --no-wrangler-setup answers no
            [--json]                                                      Output as JSON                                                                                                                                                                                                                           [default = false]
-           [--fields]                                                    Comma-separated fields to include in JSON output (dot.notation supported). Available: type, level, message, title, text, id, answer, options, default, hint, outcome, exitCode, integration, org, project, packages, files
+           [--fields]                                                    Comma-separated fields to include in JSON output (dot.notation supported). Available: outcome, exitCode, integration, org, project, packages, files, question, messages
         -h  --help                                                       Print help information and exit
             --                                                           All subsequent inputs should be interpreted as arguments
 

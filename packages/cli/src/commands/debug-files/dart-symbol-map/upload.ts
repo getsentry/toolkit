@@ -16,6 +16,9 @@
 import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
 import type { SentryContext } from "../../../context.js";
+import { DebugFilesDartSymbolMapUploadOutputSchema } from "../../../generated/output-schemas/debug-files.js";
+import type { DebugFilesDartSymbolMapUploadOutputSchema as DebugFilesDartSymbolMapUploadOutputSchemaSource } from "../../../output-schemas/debug-files.js";
+import type { InferOutput } from "valibot";
 import { uploadDartSymbolMap } from "../../../lib/api/dart-symbols.js";
 import { buildCommand } from "../../../lib/command.js";
 import { parseText } from "../../../lib/completion-target.js";
@@ -36,18 +39,9 @@ const log = logger.withTag("dart-symbol-map.upload");
 // Types
 
 /** Structured result for the upload command. */
-type DartSymbolMapUploadResult = {
-  /** Organization slug. Omitted for --no-upload. */
-  org?: string;
-  /** Project slug. Omitted for --no-upload. */
-  project?: string;
-  /** Path to the mapping file. */
-  path: string;
-  /** Debug ID associated with the mapping. */
-  debugId: string;
-  /** Whether the file was uploaded. */
-  uploaded: boolean;
-};
+type DartSymbolMapUploadResult = InferOutput<
+  typeof DebugFilesDartSymbolMapUploadOutputSchemaSource
+>;
 
 // Formatter
 
@@ -197,6 +191,7 @@ export const uploadCommand = buildCommand({
   },
   output: {
     human: formatUploadResult,
+    schema: DebugFilesDartSymbolMapUploadOutputSchema,
   },
   parameters: {
     positional: uploadArguments({

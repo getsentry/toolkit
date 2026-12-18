@@ -13,6 +13,7 @@ import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { SentryContext } from "../../context.js";
+import { DebugFilesFindOutputSchema } from "../../generated/output-schemas/debug-files.js";
 import { buildCommand } from "../../lib/command.js";
 import {
   FIND_DIF_TYPES,
@@ -140,6 +141,7 @@ export const findCommand = buildCommand({
   auth: false,
   output: {
     human: formatFindResult,
+    schema: DebugFilesFindOutputSchema,
   },
   parameters: {
     positional: {

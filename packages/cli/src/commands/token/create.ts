@@ -7,6 +7,7 @@
 
 import { inlineCode, text } from "@sentry/toolkit-core/markdown";
 import type { SentryContext } from "../../context.js";
+import { TokenCreateOutputSchema } from "../../generated/output-schemas/token.js";
 import { createOrgAuthToken } from "../../lib/api-client.js";
 import { buildCommand } from "../../lib/command.js";
 import { ORG_TARGET } from "../../lib/completion-target.js";
@@ -100,6 +101,7 @@ export const createCommand = buildCommand({
   },
   output: {
     human: formatTokenCreated,
+    schema: TokenCreateOutputSchema,
   },
   parameters: {
     positional: {

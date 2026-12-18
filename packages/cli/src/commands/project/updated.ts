@@ -1,5 +1,5 @@
 /**
- * Human output of `project rename` and `project set-platform`.
+ * Human output of `project rename` and `platform set`.
  */
 
 import { inlineCode, text } from "@sentry/toolkit-core/markdown";

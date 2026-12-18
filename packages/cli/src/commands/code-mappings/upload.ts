@@ -18,6 +18,9 @@ import { readFile } from "node:fs/promises";
 
 import { getDotPath, safeParse } from "valibot";
 import type { SentryContext } from "../../context.js";
+import { CodeMappingsUploadOutputSchema } from "../../generated/output-schemas/code-mappings.js";
+import type { CodeMappingsUploadOutputSchema as CodeMappingsUploadOutputSchemaSource } from "../../output-schemas/code-mappings.js";
+import type { InferOutput } from "valibot";
 import {
   CodeMappingSchema,
   uploadCodeMappings,
@@ -42,21 +45,9 @@ const log = logger.withTag("code-mappings.upload");
 // Types
 
 /** Structured result for the upload command. */
-type CodeMappingsUploadResult = {
-  org: string;
-  project: string;
-  repository: string;
-  defaultBranch: string;
-  created: number;
-  updated: number;
-  errors: number;
-  totalMappings: number;
-  errorDetails: Array<{
-    stackRoot: string;
-    sourceRoot: string;
-    detail: string;
-  }>;
-};
+type CodeMappingsUploadResult = InferOutput<
+  typeof CodeMappingsUploadOutputSchemaSource
+>;
 
 // Formatter
 
@@ -204,6 +195,7 @@ export const uploadCommand = buildCommand({
   },
   output: {
     human: formatUploadResult,
+    schema: CodeMappingsUploadOutputSchema,
   },
   parameters: {
     positional: uploadArguments({

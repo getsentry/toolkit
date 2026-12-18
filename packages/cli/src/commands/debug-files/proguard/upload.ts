@@ -11,6 +11,9 @@
 
 import { readFile } from "node:fs/promises";
 import type { SentryContext } from "../../../context.js";
+import { DebugFilesProguardUploadOutputSchema } from "../../../generated/output-schemas/debug-files.js";
+import type { DebugFilesProguardUploadOutputSchema as DebugFilesProguardUploadOutputSchemaSource } from "../../../output-schemas/debug-files.js";
+import type { InferOutput } from "valibot";
 import type { ProguardMapping } from "../../../lib/api/proguard.js";
 import { uploadProguardMappings } from "../../../lib/api/proguard.js";
 import { buildCommand } from "../../../lib/command.js";
@@ -38,22 +41,9 @@ const log = logger.withTag("proguard.upload");
 // ── Types ───────────────────────────────────────────────────────────
 
 /** Structured result for the proguard upload command. */
-type ProguardUploadResult = {
-  /** Organization slug. Omitted when --no-upload short-circuits before
-   * org/project resolution. */
-  org?: string;
-  /** Project slug. Omitted in the same short-circuit case. */
-  project?: string;
-  /** Per-file upload results. */
-  mappings: Array<{
-    /** Path to the mapping file. */
-    path: string;
-    /** Mapping UUID (computed or forced). */
-    uuid: string;
-  }>;
-  /** Number of mapping files uploaded. */
-  filesUploaded: number;
-};
+type ProguardUploadResult = InferOutput<
+  typeof DebugFilesProguardUploadOutputSchemaSource
+>;
 
 // ── Formatter ───────────────────────────────────────────────────────
 
@@ -200,6 +190,7 @@ export const uploadCommand = buildCommand({
   },
   output: {
     human: formatUploadResult,
+    schema: DebugFilesProguardUploadOutputSchema,
   },
   parameters: {
     positional: uploadArguments({
