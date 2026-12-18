@@ -422,7 +422,6 @@ export function createOutputCapture({
       return;
     }
     const batch = takeBatch();
-    release();
     inFlight = send(buildOutputEnvelope(batch, { commandLine, pid }))
       .catch((error: unknown) => {
         // While closing, the receiver is gone or stuck: send nothing more.
@@ -440,6 +439,9 @@ export function createOutputCapture({
         inFlight = undefined;
         schedule();
       });
+    // Only now: resumed output can fill a batch right away, and its flush
+    // must see this request in flight.
+    release();
   }
 
   const record = (stream: OutputStream, raw: string) => {

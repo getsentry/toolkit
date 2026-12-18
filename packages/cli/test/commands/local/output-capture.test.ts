@@ -242,6 +242,41 @@ describe("createOutputCapture", () => {
     expect(bodies.at(-1)).toBe("after the pause");
   });
 
+  test("sends one batch at a time when resumed output fills a batch", async () => {
+    let active = 0;
+    let maxActive = 0;
+    const sent: string[] = [];
+    const capture = createOutputCapture({
+      ingestUrl: "http://localhost:8969/stream",
+      commandLine: "app",
+      send: async (body) => {
+        active += 1;
+        maxActive = Math.max(maxActive, active);
+        sent.push(body);
+        await new Promise((resolve) => setImmediate(resolve));
+        active -= 1;
+      },
+    });
+    const stdout = new PassThrough();
+    const stderr = new PassThrough();
+    capture.attach({ pid: 42, stdout, stderr } as unknown as ChildProcess);
+    // Enough output that releasing the paused pipe writes whole batches at once.
+    const total = MAX_BATCH_LINES * 8;
+    for (let i = 0; i < total; i++) {
+      stdout.write(`line ${i} ${"x".repeat(60)}\n`);
+    }
+    stdout.end();
+    stderr.end();
+    await new Promise((resolve) => stdout.once("end", resolve));
+    await capture.close();
+    const bodies = sent.flatMap((body) =>
+      parseEnvelope(body).items.map((item) => item.body),
+    );
+    expect(maxActive).toBe(1);
+    expect(bodies).toHaveLength(total);
+    expect(bodies.at(-1)).toMatch(new RegExp(`^line ${total - 1} `));
+  });
+
   test("close stops once a request fails", async () => {
     const send = vi.fn(async (_body: string) => {
       throw new Error("connection refused");
