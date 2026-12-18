@@ -41,8 +41,8 @@ export const getAlertOptionsOutputSchema = z.object({
   inputGuide: z
     .object({
       schemaFormat: z.string(),
-      fieldNames: z.record(z.string(), z.string()),
-      targetTypes: z.record(z.string(), z.string()),
+      fieldNames: z.record(z.string(), z.string()).optional(),
+      targetTypes: z.record(z.string(), z.string()).optional(),
       notes: z.array(z.string()),
     })
     .optional(),
@@ -191,6 +191,13 @@ export default defineTool({
           ...pageParams,
           group: params.conditionGroup,
         })),
+        inputGuide: {
+          schemaFormat:
+            "Sentry-native condition schemas; comparison keys may be sent in snake_case or camelCase.",
+          notes: [
+            "Sentry stores comparison keys in snake_case, and create_alert_rule / get_alert_rule responses echo them back in camelCase (for example, target_type -> targetType and target_identifier -> targetIdentifier).",
+          ],
+        },
       });
     }
 

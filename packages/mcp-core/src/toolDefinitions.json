@@ -6645,7 +6645,7 @@
               }
             }
           },
-          "required": ["schemaFormat", "fieldNames", "targetTypes", "notes"],
+          "required": ["schemaFormat", "notes"],
           "additionalProperties": false
         }
       },
