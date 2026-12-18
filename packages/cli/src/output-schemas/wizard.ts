@@ -1,11 +1,10 @@
 /**
- * Output schema of `sentry wizard --json`: a stream of records, one per
- * line when piped, told apart by `type`.
+ * Output schema of `sentry wizard --json`: one object, written when the run
+ * ends, however it ends.
  *
- * A `question` record names its question by the same `id` that flags and
- * `--answers` use, so a caller answers it with them and runs the wizard
- * again. A reader that answers questions live on stdin would take the same
- * ids, so these records need no change for it.
+ * `question` names the question the run stopped at by the same `id` that
+ * flags and `--answers` use, so a caller answers it with them and runs the
+ * wizard again.
  */
 
 import {
@@ -14,6 +13,7 @@ import {
   description,
   type InferOutput,
   literal,
+  nullable,
   number,
   object,
   optional,
@@ -25,12 +25,9 @@ import {
   variant,
 } from "valibot";
 
-/** The `type` of each record, described once for the field table. */
-const recordType = <T extends string>(type: T) =>
-  pipe(
-    literal(type),
-    description("Record type: log, step, snippet, question or result"),
-  );
+/** The `type` of each message, described once for the field table. */
+const messageType = <T extends string>(type: T) =>
+  pipe(literal(type), description("Message type: log, step or snippet"));
 
 /** What a question's answer is, in the words of the `--answers` file. */
 const ANSWER_KINDS = ["boolean", "choice", "choices", "text"] as const;
@@ -39,42 +36,45 @@ const ANSWER_KINDS = ["boolean", "choice", "choices", "text"] as const;
 const AnswerValueSchema = union([string(), number(), boolean()]);
 
 /** A line the wizard logged, a note it showed, or a spinner's end. */
-export const WizardLogRecordSchema = object({
-  type: recordType("log"),
+const WizardLogMessageSchema = object({
+  type: messageType("log"),
   level: pipe(
     picklist(["info", "success", "warn", "error", "message"]),
     description(
-      "Log level of a log record: info, success, warn, error or message",
+      "Log level of a log message: info, success, warn, error or message",
     ),
   ),
   message: pipe(
     string(),
-    description("Text of a log, step or question record, without colors"),
+    description("Text of a log or step message, without colors"),
   ),
   title: pipe(optional(string()), description("Title of a note")),
 });
 
 /** A step the wizard started, such as installing a package. */
-export const WizardStepRecordSchema = object({
-  type: recordType("step"),
+const WizardStepMessageSchema = object({
+  type: messageType("step"),
   message: string(),
 });
 
 /** Text to copy as it is, such as a code snippet to paste. */
-export const WizardSnippetRecordSchema = object({
-  type: recordType("snippet"),
+const WizardSnippetMessageSchema = object({
+  type: messageType("snippet"),
   text: pipe(
     string(),
-    description("A snippet record's text, to copy as it is"),
+    description("A snippet message's text, to copy as it is"),
   ),
 });
 
-/**
- * A question nothing answered. The wizard writes it, then its result, and
- * stops with exit code 1 instead of asking.
- */
-export const WizardQuestionRecordSchema = object({
-  type: recordType("question"),
+/** What the wizard wrote while it ran, in order. */
+const WizardMessageSchema = variant("type", [
+  WizardLogMessageSchema,
+  WizardStepMessageSchema,
+  WizardSnippetMessageSchema,
+]);
+
+/** A question nothing answered, which stopped the run with exit code 1. */
+const WizardQuestionSchema = object({
   id: pipe(
     string(),
     description(
@@ -84,10 +84,10 @@ export const WizardQuestionRecordSchema = object({
   answer: pipe(
     picklist(ANSWER_KINDS),
     description(
-      "Answer a question takes: boolean, choice, choices (a list) or text",
+      "Answer the question takes: boolean, choice, choices (a list) or text",
     ),
   ),
-  message: string(),
+  message: pipe(string(), description("The question, without colors")),
   options: pipe(
     optional(
       array(
@@ -109,13 +109,12 @@ export const WizardQuestionRecordSchema = object({
   ),
 });
 
-/** The last record of every run. */
-export const WizardResultRecordSchema = object({
-  type: recordType("result"),
+/** What `sentry wizard --json` writes when the run ends. */
+export const WizardOutputSchema = object({
   outcome: pipe(
     picklist(["success", "cancelled", "aborted", "needs-answer", "error"]),
     description(
-      "How the run ended: success, cancelled, aborted, needs-answer (a question record came before) or error",
+      "How the run ended: success, cancelled, aborted, needs-answer (see question) or error",
     ),
   ),
   exitCode: pipe(number(), description("Exit code of the run")),
@@ -135,24 +134,23 @@ export const WizardResultRecordSchema = object({
     description("Packages installed or updated, with the package manager"),
   ),
   files: pipe(
-    union([array(string()), literal("unknown")]),
+    nullable(array(string())),
     description(
-      "Files the run changed, from git status before and after, relative to the repository root; unknown outside a git repository",
+      "Files the run changed, from git status before and after, relative to the repository root; null outside a git repository",
     ),
+  ),
+  question: pipe(
+    optional(WizardQuestionSchema),
+    description(
+      "The question the run stopped at, when outcome is needs-answer",
+    ),
+  ),
+  messages: pipe(
+    array(WizardMessageSchema),
+    description("What the wizard wrote while it ran, in order"),
   ),
 });
 
-/** One record of `sentry wizard --json`. */
-export const WizardRecordSchema = variant("type", [
-  WizardLogRecordSchema,
-  WizardStepRecordSchema,
-  WizardSnippetRecordSchema,
-  WizardQuestionRecordSchema,
-  WizardResultRecordSchema,
-]);
-
-export type WizardRecord = InferOutput<typeof WizardRecordSchema>;
-export type WizardQuestionRecord = InferOutput<
-  typeof WizardQuestionRecordSchema
->;
-export type WizardResultRecord = InferOutput<typeof WizardResultRecordSchema>;
+export type WizardOutput = InferOutput<typeof WizardOutputSchema>;
+export type WizardMessage = InferOutput<typeof WizardMessageSchema>;
+export type WizardQuestion = InferOutput<typeof WizardQuestionSchema>;

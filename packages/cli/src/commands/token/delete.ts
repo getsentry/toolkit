@@ -9,6 +9,9 @@
 
 import { inlineCode, text } from "@sentry/toolkit-core/markdown";
 import type { SentryContext } from "../../context.js";
+import { TokenDeleteOutputSchema } from "../../generated/output-schemas/token.js";
+import type { TokenDeleteOutputSchema as TokenDeleteOutputSchemaSource } from "../../output-schemas/token.js";
+import type { InferOutput } from "valibot";
 import { deleteOrgAuthToken, listOrgAuthTokens } from "../../lib/api-client.js";
 import { sentry } from "../../lib/app-identity.js";
 import { ORG_TARGET } from "../../lib/completion-target.js";
@@ -54,13 +57,7 @@ type DeleteFlags = {
   readonly fields?: string[];
 };
 
-type DeleteResult = {
-  deleted: boolean;
-  org: string;
-  id: string;
-  name: string;
-  dryRun?: boolean;
-};
+type DeleteResult = InferOutput<typeof TokenDeleteOutputSchemaSource>;
 
 function formatTokenDeleted(result: DeleteResult): string {
   const label = `org auth token ${inlineCode(result.name)} (id ${result.id})`;
@@ -200,6 +197,7 @@ export const deleteCommand = buildDeleteCommand({
   },
   output: {
     human: formatTokenDeleted,
+    schema: TokenDeleteOutputSchema,
   },
   parameters: {
     positional: boundArguments({

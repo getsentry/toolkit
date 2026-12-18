@@ -585,42 +585,35 @@ describe("sentry wizard", () => {
     expect(process.exitCode).toBe(1);
   });
 
-  test("--json writes the run's records, one per line, and its result", async () => {
+  test("--json writes one object when the run ends, with its messages", async () => {
     runNextjsWizard.mockImplementation(async () => {
       clack.log.success("Installed @sentry/nextjs with NPM.");
     });
 
     const output = await runWizardCommandWithOutput({ json: true }, "nextjs");
 
-    expect(
-      output
-        .trimEnd()
-        .split("\n")
-        .map((line) => JSON.parse(line)),
-    ).toEqual([
-      {
-        type: "log",
-        level: "success",
-        message: "Installed @sentry/nextjs with NPM.",
-      },
-      {
-        type: "result",
-        outcome: "success",
-        exitCode: 0,
-        integration: "nextjs",
-        packages: [],
-        files: "unknown",
-      },
-    ]);
+    expect(JSON.parse(output)).toEqual({
+      outcome: "success",
+      exitCode: 0,
+      integration: "nextjs",
+      packages: [],
+      files: null,
+      messages: [
+        {
+          type: "log",
+          level: "success",
+          message: "Installed @sentry/nextjs with NPM.",
+        },
+      ],
+    });
   });
 
-  test("--json ends a stopped run with its result and exit code", async () => {
+  test("--json ends a stopped run with its output and exit code", async () => {
     runNextjsWizard.mockRejectedValue(new WizardExitError(1));
 
     const output = await runWizardCommandWithOutput({ json: true }, "nextjs");
 
     expect(JSON.parse(output)).toMatchObject({
-      type: "result",
       outcome: "aborted",
       exitCode: 1,
     });

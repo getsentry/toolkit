@@ -454,7 +454,6 @@ Work with Sentry projects
 - `sentry project delete <org/project>` — Delete a project
 - `sentry project list [<org/project>]` — List projects
 - `sentry project rename <org/project> <new-slug>` — Rename a project
-- `sentry project set-platform <org/project> <platform>` — Change a project's platform
 - `sentry project view [<org/project>]` — View details of a project
 
 → Full flags and examples: `references/project.md`
@@ -638,9 +637,10 @@ Work with Sentry organization members
 
 ### Platform
 
-List and view Sentry platforms and their SDKs
+List, view, and set Sentry platforms
 
 - `sentry platform list` — List all valid Sentry platform identifiers
+- `sentry platform set <platform> <org/project>` — Change a project's platform
 - `sentry platform view <platform>` — View the SDK that sets up a Sentry platform
 
 → Full flags and examples: `references/platform.md`
