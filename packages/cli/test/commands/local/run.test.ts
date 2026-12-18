@@ -196,6 +196,46 @@ describe("sentry local run", () => {
     },
   );
 
+  test.each([
+    ["sends nothing", "process.exit(0)", true],
+    [
+      "sends an event",
+      `await fetch(process.env.SENTRY_SPOTLIGHT, { method: "POST", body: '{}\\n{"type":"event"}\\n{"message":"hi"}' })`,
+      false,
+    ],
+  ])("says what to do when the app %s", async (_, script, expectNotice) => {
+    const info = vi.spyOn(logger, "info").mockImplementation(() => {});
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    const saved = process.env["SENTRY_DSN"];
+    delete process.env["SENTRY_DSN"];
+    try {
+      const func = (await runCommand.loader()) as unknown as RunFunc;
+      await func.call(
+        makeContext(),
+        { port: 0, host: "127.0.0.1", verify: false, timeout: 0 },
+        process.execPath,
+        "--input-type=module",
+        "-e",
+        script,
+      );
+      const notices = warn.mock.calls
+        .map((c) => String(c[0]))
+        .filter((line) => line.startsWith("Nothing reached Sentry Local"));
+      expect(notices).toHaveLength(expectNotice ? 1 : 0);
+      if (notices[0]) {
+        expect(notices[0]).toMatch(
+          /Set SENTRY_DSN=http:\/\/key@127\.0\.0\.1:(\d+)\/0 and run with --port \1,/,
+        );
+      }
+    } finally {
+      if (saved !== undefined) {
+        process.env["SENTRY_DSN"] = saved;
+      }
+      info.mockRestore();
+      warn.mockRestore();
+    }
+  });
+
   test("throws ValidationError when no command and no auto-detect", async () => {
     const func = (await runCommand.loader()) as unknown as RunFunc;
     const ctx = makeContext();

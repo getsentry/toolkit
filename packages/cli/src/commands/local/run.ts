@@ -112,6 +112,11 @@ import {
 import { createRecordStream } from "./record-stream.js";
 import type { LocalObservation } from "../../output-schemas/local.js";
 import {
+  createArrivalTracker,
+  localDsn,
+  nothingArrivedNotice,
+} from "./run-arrivals.js";
+import {
   createTraceLinkTracker,
   type TraceLink,
   type TraceLinkEnvelope,
@@ -439,6 +444,12 @@ async function startBackgroundServer({
 }
 
 /**
+ * How long a tail waits for the last envelopes to come back over its stream
+ * before it closes.
+ */
+const TAIL_SETTLE_MS = 300;
+
+/**
  * Say that this run listens on `boundPort` because `defaultPort` is taken.
  * An SDK that hard-codes the default port sends there instead, and the
  * daemon drops traffic that isn't for a session without a word, so the
@@ -446,9 +457,6 @@ async function startBackgroundServer({
  *
  * @param reason - Why the default port is taken, e.g. "is held by another process"
  */
-/** How long a JSON tail waits for the last captured lines to come back. */
-const JSON_TAIL_SETTLE_MS = 300;
-
 function freePortNotice(
   defaultPort: number,
   boundPort: number,
@@ -906,24 +914,25 @@ export const runCommand = buildCommand({
     // With --verify, a run of several apps, or a session run, waits for a
     // trace that links two services, then stops the apps. Only what arrives
     // from now on counts, not what an existing receiver or session replays.
+    const runStart = Date.now();
     const traceLinks = flags.verify
-      ? createTraceLinkTracker({ since: Date.now() })
+      ? createTraceLinkTracker({ since: runStart })
       : undefined;
+    const arrivals = createArrivalTracker(runStart);
     const verifyState: {
       link?: TraceLink | undefined;
       stop?: () => void;
     } = {};
-    const onEnvelope = traceLinks
-      ? (envelope: TraceLinkEnvelope) => {
-          if (verifyState.link) {
-            return;
-          }
-          verifyState.link = traceLinks.add(envelope);
-          if (verifyState.link) {
-            verifyState.stop?.();
-          }
-        }
-      : undefined;
+    const onEnvelope = (envelope: TraceLinkEnvelope) => {
+      arrivals.add(envelope);
+      if (!traceLinks || verifyState.link) {
+        return;
+      }
+      verifyState.link = traceLinks.add(envelope);
+      if (verifyState.link) {
+        verifyState.stop?.();
+      }
+    };
     const timeout =
       flags.verify && flags.timeout === 0
         ? DEFAULT_VERIFY_TIMEOUT_S
@@ -1243,18 +1252,28 @@ export const runCommand = buildCommand({
       process.removeListener("SIGHUP", onSighup);
       // The receiver must still be up to take the last lines.
       await Promise.all(captures.map((capture) => capture.close()));
-      if (captures.length > 0 && useJson) {
-        // An attached or session tail gets the last batch back over the
-        // network; give it a moment before the stream is closed.
-        await new Promise((resolve) =>
-          setTimeout(resolve, JSON_TAIL_SETTLE_MS),
-        );
+      // An attached or session tail gets the last batch back over the
+      // network; give it a moment before the stream is closed, also so a
+      // run doesn't say it got nothing while its last events are on the way.
+      if ((captures.length > 0 && useJson) || !arrivals.telemetry) {
+        await new Promise((resolve) => setTimeout(resolve, TAIL_SETTLE_MS));
       }
       await tail.cleanup();
       await releaseSession(spawnFailed);
     }
     // The records that came in while the run wound down
     yield* records.until(Promise.resolve());
+    if (!(traceLinks || arrivals.telemetry)) {
+      logger.warn(
+        nothingArrivedNotice({
+          housekeeping: arrivals.housekeeping,
+          gaveDsn: apps.some((app) => app.childDsn),
+          userDsn: Boolean(process.env["SENTRY_DSN"]),
+          session: daemonSession?.label,
+          url,
+        }),
+      );
+    }
 
     const exitCode = exit.signal
       ? signalExitCode(exit.signal)
@@ -1751,11 +1770,8 @@ async function* runWithVerify(
           `A Worker sends nothing until it handles a request, so send one to it while --verify waits. ${wranglerSetupHint()}`,
         );
       } else {
-        const dsn = new URL(url);
-        dsn.username = "key";
-        dsn.pathname = "/0";
         logger.warn(
-          `SDKs without Spotlight support, such as Go and Rust, need SENTRY_DSN=${dsn.href} instead.`,
+          `SDKs without Spotlight support, such as Go and Rust, need SENTRY_DSN=${localDsn(url)} instead.`,
         );
       }
       if (fellBack) {
