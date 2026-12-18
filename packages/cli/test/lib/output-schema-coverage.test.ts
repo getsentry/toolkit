@@ -32,7 +32,6 @@ const FROZEN: readonly string[] = [
   "sentry alert issues view",
   "sentry alert metrics list",
   "sentry alert metrics view",
-  "sentry help",
   "sentry issue archive",
   "sentry issue assign",
   "sentry issue explain",
