@@ -218,6 +218,13 @@ Send a Sentry event
 - `--with-categories - Parse 'CATEGORY: message' prefixes from logfile breadcrumbs`
 - `--raw - Send file contents as-is without parsing`
 
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `eventId` | string | ID of the event sent |
+| `file` | string | File the event was read from, when it came from one |
+
 **Examples:**
 
 ```bash

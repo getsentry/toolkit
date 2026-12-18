@@ -24,6 +24,12 @@ Find Sentry documentation pages by keyword
 **Flags:**
 - `-n, --limit <value> - Maximum matches to return (1-20) - (default: "8")`
 
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `results` | array | Matching pages: title, URL and description |
+
 **Examples:**
 
 ```bash
@@ -46,6 +52,14 @@ Ask a cited question about Sentry documentation
 | Argument | Description |
 |----------|-------------|
 | `<question...>` | Natural-language docs question |
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `answer` | string | The answer |
+| `sources` | array | URLs of the pages it used |
+| `detectedContext` | object | Project context found in the current directory and sent with the question: frameworks, languages, and whether Sentry is set up |
 
 **Examples:**
 

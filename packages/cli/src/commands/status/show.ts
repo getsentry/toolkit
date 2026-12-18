@@ -7,6 +7,7 @@
  */
 
 import type { SentryContext } from "../../context.js";
+import { StatusShowOutputSchema } from "../../generated/output-schemas/status.js";
 import {
   fetchSentryStatus,
   SENTRY_STATUS_PAGE_URL,
@@ -50,7 +51,7 @@ export const showCommand = buildCommand({
       },
     ],
   },
-  output: { human: formatSentryStatus },
+  output: { human: formatSentryStatus, schema: StatusShowOutputSchema },
   parameters: {
     flags: {
       url: {

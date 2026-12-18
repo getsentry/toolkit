@@ -29,21 +29,11 @@ const NO_JSON: ReadonlyMap<string, string> = new Map([
 ]);
 
 const FROZEN: readonly string[] = [
-  "sentry agent-conversation view",
   "sentry alert issues list",
   "sentry alert issues view",
   "sentry alert metrics list",
   "sentry alert metrics view",
-  "sentry build download",
-  "sentry build upload",
-  "sentry code-mappings upload",
-  "sentry docs list",
-  "sentry docs query",
-  "sentry dsn list",
-  "sentry event send",
   "sentry help",
-  "sentry info",
-  "sentry integration delete",
   "sentry issue archive",
   "sentry issue assign",
   "sentry issue explain",
@@ -55,15 +45,8 @@ const FROZEN: readonly string[] = [
   "sentry issue unassign",
   "sentry issue unlink",
   "sentry issue unresolve",
-  "sentry log view",
-  "sentry project delete",
-  "sentry release propose-version",
-  "sentry replay download",
-  "sentry span view",
-  "sentry status show",
   "sentry trace logs",
   "sentry trace view",
-  "sentry trial start",
 ];
 
 /** Every visible command. */

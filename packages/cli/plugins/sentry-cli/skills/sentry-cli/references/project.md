@@ -82,6 +82,17 @@ Delete a project
 - `-f, --force - Force the operation without confirmation`
 - `-n, --dry-run - Show what would happen without making changes`
 
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `deleted` | string | True once the project is deleted |
+| `dryRun` | boolean | True when --dry-run made no change |
+| `org` | string | Organization slug |
+| `project` | string | Project slug |
+| `name` | string | Project name (--dry-run) |
+| `url` | string | Project URL (--dry-run) |
+
 **Examples:**
 
 ```bash
