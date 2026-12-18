@@ -14,7 +14,10 @@ import {
   tmuxKittyPlacement,
 } from "../sixel.js";
 import { encodeImageToSixel } from "../sixel-image.js";
-import { renderChartWithLabels } from "./chart-presentation.js";
+import {
+  type ChartMarker,
+  renderChartWithLabels,
+} from "./chart-presentation.js";
 import { formatCellValue } from "./meta-table.js";
 import { appendUnitSuffix } from "./numbers.js";
 import { textColorForBackground } from "./pixel-canvas.js";
@@ -23,9 +26,13 @@ import { formatUtcTimestamp } from "./time-utils.js";
 
 type TimeSeries = EventsTimeSeriesResponse["timeSeries"][number];
 
-/** Render a single aggregate using terminal graphics, or defer to its table. */
+/**
+ * Render a single aggregate using terminal graphics, or defer to its table.
+ * `markers` draw external events, such as deploys, at their buckets.
+ */
 export function formatExploreTimeSeriesChart(
   series: TimeSeries,
+  markers?: readonly ChartMarker[],
 ): string | undefined {
   const columns = process.stdout.columns;
   if (isPlainOutput() || !columns || columns < 1) {
@@ -107,6 +114,7 @@ export function formatExploreTimeSeriesChart(
       // plot width. Let the shared renderer decline graphics in that case.
       allowDownsampling: false,
       textColor: textColorForBackground(terminalBackground()),
+      markers,
     },
   );
   if (!image) {

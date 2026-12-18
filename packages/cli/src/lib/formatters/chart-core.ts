@@ -322,6 +322,27 @@ function fitModelToWidth(model: ChartModel, width: number): ChartModel {
   return { ...model, series, buckets };
 }
 
+/**
+ * Pixel x of the center of a model bucket in a chart that `rasterizeChart`
+ * draws `width` pixels wide, after the same downsampling it applies.
+ */
+export function bucketCenterX(
+  width: number,
+  buckets: number,
+  bucket: number,
+): number {
+  const canvasWidth = Math.max(16, Math.floor(width));
+  const columns = Math.max(1, Math.min(buckets, Math.floor(canvasWidth / 2)));
+  const column = Math.min(
+    columns - 1,
+    Math.max(0, Math.floor((bucket * columns) / Math.max(1, buckets))),
+  );
+  const layout = computeBarLayout(canvasWidth, columns);
+  return (
+    column * (layout.barWidth + layout.gap) + Math.floor(layout.barWidth / 2)
+  );
+}
+
 /** Gap and bar width for evenly distributed columns. */
 type BarLayout = {
   gap: number;
