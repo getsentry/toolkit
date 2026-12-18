@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ServerContext } from "../../types";
 import { apiServiceFromContext } from "./api";
-import { withCallSignal } from "./call-signal";
+import { withCallState } from "./call-signal";
 import { resolveRegionUrlForOrganization } from "./resolve-region-url";
 
 const { getOrganization } = vi.hoisted(() => ({
@@ -215,7 +215,7 @@ describe("resolveRegionUrlForOrganization", () => {
     const session = createContext();
     const lookup = (signal: AbortSignal) =>
       resolveRegionUrlForOrganization({
-        context: withCallSignal(session, signal),
+        context: withCallState(session, { signal }),
         organizationSlug: "my-org",
         regionUrl: null,
       });

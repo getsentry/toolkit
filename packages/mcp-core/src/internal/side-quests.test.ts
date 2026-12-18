@@ -5,6 +5,7 @@ import {
   type SideQuestCandidate,
   type TipHistory,
   buildSideQuests,
+  deferTipHistory,
   formatSideQuests,
   periodToSeconds,
 } from "./side-quests";
@@ -292,6 +293,55 @@ describe("buildSideQuests repeat limits", () => {
 
     expect(await ids(failing)).toEqual(["always"]);
     expect(failing.record).not.toHaveBeenCalled();
+    expect(setAttributes).toHaveBeenCalledWith(
+      expect.objectContaining({ "app.side_quest.daily": "history_error" }),
+    );
+    expect(metrics.count).toHaveBeenCalledWith(
+      "app.side_quest.history_error",
+      1,
+      { attributes: { "side_quest.id": "daily" } },
+    );
+  });
+
+  it("leaves them out when the history read times out", async () => {
+    vi.useFakeTimers();
+    try {
+      const slow: TipHistory = {
+        seen: () => new Promise(() => {}),
+        record: vi.fn(),
+      };
+      const pending = ids(slow);
+      await vi.advanceTimersByTimeAsync(500);
+
+      expect(await pending).toEqual(["always"]);
+      expect(setAttributes).toHaveBeenCalledWith(
+        expect.objectContaining({ "app.side_quest.daily": "history_error" }),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("counts the period separately for each scope", async () => {
+    const { history } = createMemoryTipHistory();
+    const forProject = (scope: string) =>
+      detector({
+        rank: 0,
+        id: "daily",
+        tip: "Daily.",
+        repeat: { every: "1d", scope },
+      });
+    const show = async (scope: string) =>
+      (
+        await buildSideQuests(null, [forProject(scope)], {
+          ...session,
+          tipHistory: history,
+        })
+      )?.map(({ id }) => id);
+
+    expect(await show("web")).toEqual(["daily"]);
+    expect(await show("web")).toBeUndefined();
+    expect(await show("api")).toEqual(["daily"]);
   });
 
   it("still returns the quests when recording fails", async () => {
@@ -320,9 +370,26 @@ describe("buildSideQuests repeat limits", () => {
   });
 });
 
+describe("deferTipHistory", () => {
+  it("writes only on commit", async () => {
+    const history: TipHistory = {
+      seen: vi.fn(async () => new Set(["a"])),
+      record: vi.fn(async () => {}),
+    };
+    const deferred = deferTipHistory(history);
+
+    expect(await deferred.history.seen(["a", "b"])).toEqual(new Set(["a"]));
+    await deferred.history.record("b", 86_400);
+    expect(history.record).not.toHaveBeenCalled();
+
+    deferred.commit();
+    deferred.commit();
+    expect(vi.mocked(history.record).mock.calls).toEqual([["b", 86_400]]);
+  });
+});
+
 describe("periodToSeconds", () => {
   it.each([
-    ["1h", 3_600],
     ["1d", 86_400],
     ["30d", 2_592_000],
   ] as const)("converts %s", (period, seconds) => {
@@ -331,7 +398,7 @@ describe("periodToSeconds", () => {
 });
 
 describe("formatSideQuests", () => {
-  it("renders one line per quest, with its calls, docs, and details", async () => {
+  it("renders one line per quest, with its calls, docs, and details", () => {
     expect(
       formatSideQuests([
         {
@@ -360,7 +427,7 @@ describe("formatSideQuests", () => {
     `);
   });
 
-  it("renders nothing without quests", async () => {
+  it("renders nothing without quests", () => {
     expect(formatSideQuests(undefined)).toBe("");
   });
 });

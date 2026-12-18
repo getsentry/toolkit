@@ -8,7 +8,7 @@
 import { ApiError, isApiAuthenticationErrorDeep } from "../../api-client";
 import type { RoutedCredential, ServerContext } from "../../types";
 import { parseSentryUrl } from "../url-helpers";
-import { getSessionContext, withCallSignal } from "./call-signal";
+import { getSessionContext, withCallState } from "./call-signal";
 
 /**
  * Tool parameters that hold a Sentry URL whose organization the call targets
@@ -143,7 +143,10 @@ export async function withRoutedCredential<T>(
   });
   try {
     return await run(
-      withCallSignal(getRoutedContext(context, credential), context.signal),
+      withCallState(getRoutedContext(context, credential), {
+        signal: context.signal,
+        tipHistory: context.tipHistory,
+      }),
     );
   } catch (error) {
     await refreshAfterUnauthorized(credential, context, error);
@@ -171,10 +174,10 @@ export async function listCredentialContexts(
   const credentials = await router.list();
   return credentials.map((credential) => ({
     credential,
-    context: withCallSignal(
-      getRoutedContext(context, credential),
-      context.signal,
-    ),
+    context: withCallState(getRoutedContext(context, credential), {
+      signal: context.signal,
+      tipHistory: context.tipHistory,
+    }),
   }));
 }
 

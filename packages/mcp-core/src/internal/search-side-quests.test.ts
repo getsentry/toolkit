@@ -1,7 +1,6 @@
 import { getActiveSpan, metrics } from "@sentry/core";
 import { describe, expect, it, vi } from "vitest";
 import { UsageByOutcomeSchema } from "../api-client/schema";
-import { createMemoryTipHistory } from "../test-utils/tip-history";
 import {
   SEARCH_SIDE_QUEST_IDS,
   buildNotStoredSideQuests,
@@ -65,7 +64,7 @@ async function buildAll(
 }
 
 describe("buildSearchSideQuests", () => {
-  it("uses unique snake_case ids, which analytics depend on", async () => {
+  it("uses unique snake_case ids, which analytics depend on", () => {
     const ids = Object.values(SEARCH_SIDE_QUEST_IDS);
     expect(new Set(ids).size).toBe(ids.length);
     for (const id of ids) {
@@ -260,8 +259,8 @@ describe("isHeldOut", () => {
 type Row = [outcome: string, reason: string | null, quantity: number];
 
 describe("buildNotStoredSideQuests", () => {
-  async function buildNotStored(dataset: "logs" | "spans", ...rows: Row[]) {
-    const { sideQuests } = await buildNotStoredSideQuests(
+  function buildNotStored(dataset: "logs" | "spans", ...rows: Row[]) {
+    return buildNotStoredSideQuests(
       {
         dataset,
         organizationSlug: SHOWN_ORG,
@@ -273,9 +272,8 @@ describe("buildNotStoredSideQuests", () => {
           })),
         }),
       },
-      { ...session, tipHistory: createMemoryTipHistory().history },
+      session,
     );
-    return sideQuests;
   }
 
   it("says when the organization's quota is used up", async () => {

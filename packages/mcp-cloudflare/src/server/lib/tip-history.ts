@@ -1,10 +1,7 @@
 import { logWarn } from "@sentry/mcp-core/telem/logging";
 import type { TipHistory } from "@sentry/mcp-core/types";
 
-// KV rejects an expirationTtl under 60 seconds.
-const MIN_TTL_SECONDS = 60;
-
-/** Side quest history in KV: one key per user and quest, expiring after the quest's period. */
+/** Side quest history in KV: one key per user and quest, expiring after its period. */
 export function createKvTipHistory({
   kv,
   userId,
@@ -14,22 +11,26 @@ export function createKvTipHistory({
   userId: string;
   waitUntil: (promise: Promise<unknown>) => void;
 }): TipHistory {
-  const key = (id: string) => `tip:${userId}:${id}`;
+  const toKvKey = (key: string) => `tip:${userId}:${key}`;
   return {
-    async seen(ids) {
-      const values = await kv.get(ids.map(key));
-      return new Set(ids.filter((id) => values.get(key(id)) !== null));
+    async seen(keys) {
+      const values = await kv.get(keys.map(toKvKey));
+      return new Set(
+        keys.filter((key) => typeof values.get(toKvKey(key)) === "string"),
+      );
     },
-    async record(id, everySeconds) {
+    async record(key, everySeconds) {
       waitUntil(
         kv
-          .put(key(id), "1", {
-            expirationTtl: Math.max(everySeconds, MIN_TTL_SECONDS),
-          })
+          .put(toKvKey(key), "1", { expirationTtl: everySeconds })
           .catch((error: unknown) => {
+            // KV allows one write a second per key, and a parallel call already wrote this one.
+            if (String(error).includes("429")) {
+              return;
+            }
             logWarn("Failed to write side quest history", {
               loggerScope: ["cloudflare", "tip-history"],
-              extra: { id, error: String(error) },
+              extra: { key, error: String(error) },
             });
           }),
       );

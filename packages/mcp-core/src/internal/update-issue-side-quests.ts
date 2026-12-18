@@ -5,10 +5,10 @@ import {
   type SideQuest,
   type SideQuestCandidate,
   type SideQuestDetector,
+  type SideQuestSession,
   MAX_DETAILS,
   buildSideQuests,
 } from "./side-quests";
-import type { ToolSession } from "./tool-helpers/tool-call-formatting";
 
 /**
  * The side quests for an issue `update_issue` just resolved or ignored:
@@ -130,7 +130,7 @@ function getOpenRelatedIssues({
 /** The side quests after an issue was resolved or ignored, most useful first. */
 export async function buildUpdateIssueSideQuests(
   input: UpdateIssueSideQuestInput,
-  session: ToolSession,
+  session: SideQuestSession,
 ): Promise<SideQuest[] | undefined> {
   const quests = await buildSideQuests(input, DETECTORS, session);
   if (

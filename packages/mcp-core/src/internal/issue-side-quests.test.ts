@@ -41,7 +41,7 @@ function eventWithFourFiles() {
 }
 
 describe("buildIssueSideQuests", () => {
-  it("uses unique snake_case ids, which analytics depend on", async () => {
+  it("uses unique snake_case ids, which analytics depend on", () => {
     const ids = Object.values(ISSUE_SIDE_QUEST_IDS);
     expect(new Set(ids).size).toBe(ids.length);
     for (const id of ids) {

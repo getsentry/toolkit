@@ -40,7 +40,7 @@ function relatedIssues() {
 }
 
 describe("buildUpdateIssueSideQuests", () => {
-  it("uses unique snake_case ids, which analytics depend on", async () => {
+  it("uses unique snake_case ids, which analytics depend on", () => {
     const ids = Object.values(UPDATE_ISSUE_SIDE_QUEST_IDS);
     expect(new Set(ids).size).toBe(ids.length);
     for (const id of ids) {

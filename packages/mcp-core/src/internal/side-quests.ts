@@ -7,7 +7,7 @@ import {
   getToolCallRoute,
 } from "./tool-helpers/tool-call-formatting";
 import type { SuggestedActionValue } from "./tool-helpers/suggested-actions";
-import { logInfo, logWarn } from "../telem/logging";
+import { logWarn } from "../telem/logging";
 
 /**
  * Side quests are optional detours a tool response points out, such as a
@@ -40,16 +40,22 @@ export interface SideQuestCandidate extends SideQuest {
   /** Lower comes first; ties keep detector order. */
   rank: number;
   /** Show the quest to a user at most once per period. Unset shows it every time. */
-  repeat?: { every: RepeatPeriod };
+  repeat?: SideQuestRepeat;
 }
 
-export type RepeatPeriod = `${number}h` | `${number}d`;
+export interface SideQuestRepeat {
+  every: RepeatPeriod;
+  /** Counts the period separately for each value, such as a project slug. */
+  scope?: string;
+}
+
+export type RepeatPeriod = "1d" | "7d" | "30d";
 
 /** Which repeat-limited quests one user saw, so each shows once per period. */
 export interface TipHistory {
-  /** The ids in `ids` that this user saw within their period. */
-  seen(ids: string[]): Promise<Set<string>>;
-  record(id: string, everySeconds: number): Promise<void>;
+  /** The keys in `keys` that this user saw within their period. */
+  seen(keys: string[]): Promise<Set<string>>;
+  record(key: string, everySeconds: number): Promise<void>;
 }
 
 export interface SideQuestSession extends ToolSession {
@@ -58,7 +64,7 @@ export interface SideQuestSession extends ToolSession {
 }
 
 /** Why a detected quest isn't in the response. */
-type HiddenState = "suppressed" | "no_history";
+type HiddenState = "suppressed" | "no_history" | "history_error";
 
 export type SideQuestDetector<Input> = (
   input: Input,
@@ -143,32 +149,41 @@ async function getHiddenQuests(
   candidates: SideQuestCandidate[],
   history: TipHistory | undefined,
 ): Promise<Map<string, HiddenState>> {
-  const ids = candidates.flatMap(({ id, repeat }) => (repeat ? [id] : []));
-  if (ids.length === 0) {
+  const keys = new Map(
+    candidates.flatMap((candidate) =>
+      candidate.repeat ? [[candidate.id, historyKey(candidate)] as const] : [],
+    ),
+  );
+  if (keys.size === 0) {
     return new Map();
   }
-  const allHidden = new Map(ids.map((id) => [id, "no_history" as const]));
+  const hideAll = (state: HiddenState) =>
+    new Map([...keys.keys()].map((id) => [id, state]));
   if (!history) {
-    return allHidden;
+    return hideAll("no_history");
   }
   let seen: Set<string>;
   try {
-    seen = await withTimeout(history.seen(ids), TIP_HISTORY_TIMEOUT_MS);
+    seen = await withTimeout(
+      history.seen([...keys.values()]),
+      TIP_HISTORY_TIMEOUT_MS,
+    );
   } catch (error) {
     logWarn("Couldn't read side quest history", {
       loggerScope: ["side-quests"],
-      extra: { ids, error: String(error) },
+      extra: { keys: [...keys.values()], error: String(error) },
     });
-    return allHidden;
+    return hideAll("history_error");
   }
-  const suppressed = ids.filter((id) => seen.has(id));
-  if (suppressed.length > 0) {
-    logInfo("Side quests suppressed as seen recently", {
-      loggerScope: ["side-quests"],
-      extra: { ids: suppressed },
-    });
-  }
-  return new Map(suppressed.map((id) => [id, "suppressed" as const]));
+  return new Map(
+    [...keys]
+      .filter(([, key]) => seen.has(key))
+      .map(([id]) => [id, "suppressed"]),
+  );
+}
+
+function historyKey({ id, repeat }: SideQuestCandidate): string {
+  return repeat?.scope ? `${id}:${repeat.scope}` : id;
 }
 
 async function recordRepeats(
@@ -178,24 +193,54 @@ async function recordRepeats(
   if (!history) {
     return;
   }
-  const results = await Promise.allSettled(
-    shown.flatMap(({ id, repeat }) =>
-      repeat ? [history.record(id, periodToSeconds(repeat.every))] : [],
-    ),
+  await Promise.all(
+    shown.flatMap((candidate) => {
+      if (!candidate.repeat) {
+        return [];
+      }
+      const key = historyKey(candidate);
+      return [
+        history
+          .record(key, periodToSeconds(candidate.repeat.every))
+          .catch((error: unknown) => logRecordError(key, error)),
+      ];
+    }),
   );
-  for (const result of results) {
-    if (result.status === "rejected") {
-      logWarn("Couldn't record side quest history", {
-        loggerScope: ["side-quests"],
-        extra: { error: String(result.reason) },
-      });
-    }
-  }
+}
+
+function logRecordError(key: string, error: unknown) {
+  logWarn("Couldn't record side quest history", {
+    loggerScope: ["side-quests"],
+    extra: { key, error: String(error) },
+  });
 }
 
 export function periodToSeconds(period: RepeatPeriod): number {
-  const amount = Number(period.slice(0, -1));
-  return amount * (period.endsWith("d") ? 86_400 : 3_600);
+  return Number(period.slice(0, -1)) * 86_400;
+}
+
+/**
+ * A history for one tool call that holds its writes until `commit`, so a tip
+ * counts as seen only once the call's result is ready.
+ */
+export function deferTipHistory(history: TipHistory) {
+  const pending: [key: string, everySeconds: number][] = [];
+  const deferred: TipHistory = {
+    seen: (keys) => history.seen(keys),
+    async record(key, everySeconds) {
+      pending.push([key, everySeconds]);
+    },
+  };
+  return {
+    history: deferred,
+    commit() {
+      for (const [key, everySeconds] of pending.splice(0)) {
+        history
+          .record(key, everySeconds)
+          .catch((error: unknown) => logRecordError(key, error));
+      }
+    },
+  };
 }
 
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
@@ -230,12 +275,8 @@ export function recordHeldOutSideQuests<Input>(
 }
 
 /**
- * Records which quests were detected and why any weren't shown, so analytics
- * can query them without parsing tool output: one `app.side_quest.<id>` span
- * attribute per detected quest (`shown`, `capped`, `suppressed` when the user
- * saw it recently, `no_history` when that can't be checked), the counts, and a
- * metric per shown or hidden quest, which trace sampling does not drop. Quest
- * ids are part of this contract.
+ * Sets `app.side_quest.<id>` to each detected quest's state, plus a metric per
+ * shown or hidden quest that trace sampling doesn't drop. Analytics query these ids.
  */
 function recordSideQuests(
   ids: string[],

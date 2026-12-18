@@ -616,8 +616,8 @@ export async function runSearchEvents(
     experimentalMode: context.experimentalMode ?? false,
     availableToolNames: context.availableToolNames,
     directToolNames: context.directToolNames,
+    tipHistory: context.tipHistory,
   };
-  const sideQuestSession = { ...toolSession, tipHistory: context.tipHistory };
 
   setTargetTagsAndAttributes(params);
 
@@ -673,22 +673,22 @@ export async function runSearchEvents(
             projectId,
             dataset: sideQuestDataset,
           });
-    if (!usage) {
-      return { cannotMatch: false };
-    }
-    const { sideQuests, notStored } = await buildNotStoredSideQuests(
-      {
-        dataset: sideQuestDataset,
-        organizationSlug,
-        project: searchedProject,
-        usage,
-      },
-      sideQuestSession,
-    );
+    const sideQuests =
+      usage &&
+      (await buildNotStoredSideQuests(
+        {
+          dataset: sideQuestDataset,
+          organizationSlug,
+          project: searchedProject,
+          usage,
+        },
+        toolSession,
+      ));
     const searchedSeconds = statsPeriodToSeconds(statsPeriod ?? "") ?? Infinity;
     return {
       sideQuests,
-      cannotMatch: notStored && searchedSeconds <= ONE_DAY_SECONDS,
+      cannotMatch:
+        sideQuests !== undefined && searchedSeconds <= ONE_DAY_SECONDS,
     };
   };
 
@@ -712,7 +712,7 @@ export async function runSearchEvents(
       ? await buildSearchSideQuests(
           { dataset: inputDataset, ...searched },
           organizationSlug,
-          sideQuestSession,
+          toolSession,
         )
       : { cannotMatch: false };
   };

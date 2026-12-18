@@ -22,7 +22,7 @@ import type {
 import { ConfigurationError, UserInputError } from "../../errors";
 import type { CodeLocation } from "../../internal/code-location";
 import { buildIssueSideQuests } from "../../internal/issue-side-quests";
-import { sideQuestsSchema } from "../../internal/side-quests";
+import { type TipHistory, sideQuestsSchema } from "../../internal/side-quests";
 import {
   dedupeReplayIds,
   getMetricAlertContext,
@@ -266,6 +266,7 @@ type IssueDetailsArgs = {
   experimentalMode?: boolean | undefined;
   availableToolNames?: ReadonlySet<string> | undefined;
   directToolNames?: ReadonlySet<string> | undefined;
+  tipHistory?: TipHistory | undefined;
 };
 
 /** null for a status this version doesn't know, so the output still matches its schema. */
@@ -356,6 +357,7 @@ async function buildIssueDetailsPayload({
   experimentalMode,
   availableToolNames,
   directToolNames,
+  tipHistory,
 }: IssueDetailsArgs): Promise<GetIssueDetailsPayload> {
   const autofix = autofixState?.autofix;
   // the run's own artifacts, not the whole state: an AutofixRunState carries every step and
@@ -367,6 +369,7 @@ async function buildIssueDetailsPayload({
     experimentalMode: experimentalMode ?? false,
     availableToolNames,
     directToolNames,
+    tipHistory,
   };
   const sideQuests = await buildIssueSideQuests(
     { event, sourceMapDebug },
@@ -766,6 +769,7 @@ export default defineTool({
         experimentalMode: context.experimentalMode,
         availableToolNames: context.availableToolNames,
         directToolNames: context.directToolNames,
+        tipHistory: context.tipHistory,
       });
     }
 
@@ -863,6 +867,7 @@ export default defineTool({
       experimentalMode: context.experimentalMode,
       availableToolNames: context.availableToolNames,
       directToolNames: context.directToolNames,
+      tipHistory: context.tipHistory,
     });
   },
 });

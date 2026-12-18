@@ -318,13 +318,10 @@ function detectNotStored({
     )
     .sort((a, b) => b.quantity - a.quantity);
   const id = PRODUCTS[dataset].notStoredId;
-  // The cause rarely changes between searches, so the same user would get it on every one.
-  const repeat = { every: "1d" } as const;
   if (!drop) {
     return {
       rank: 0,
       id,
-      repeat,
       tip: `This project has sent ${dataset} before, but Sentry received none in the last 24 hours. Tell the user. If they expect recent ${dataset}, check that the app is running and that its Sentry setup still sends ${dataset}.`,
       docs: getSetupDocs(project.platform ?? "", dataset),
     };
@@ -333,7 +330,6 @@ function detectNotStored({
   return {
     rank: 0,
     id,
-    repeat,
     tip: `Sentry dropped all the ${dataset} this project sent in the last 24 hours${cause}, so no search can find ${dataset} from that time. ${fix}`,
     next: [
       {
@@ -350,18 +346,12 @@ function detectNotStored({
   };
 }
 
-/**
- * The side quests for an empty search of a project that has sent the data, and
- * whether none of it was stored, which holds even when the tip isn't shown.
- */
+/** The side quests for an empty search of a project that has sent the data. */
 export async function buildNotStoredSideQuests(
   input: NotStoredInput,
   session: SideQuestSession,
-): Promise<{ sideQuests?: SideQuest[] | undefined; notStored: boolean }> {
-  return {
-    sideQuests: await buildSideQuests(input, [detectNotStored], session),
-    notStored: detectNotStored(input) !== null,
-  };
+): Promise<SideQuest[] | undefined> {
+  return await buildSideQuests(input, [detectNotStored], session);
 }
 
 const DETECTORS: readonly SideQuestDetector<SearchSideQuestInput>[] = [

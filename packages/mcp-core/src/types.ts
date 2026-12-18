@@ -147,7 +147,7 @@ export type ServerContext = {
   tipHistory?: TipHistory;
   /**
    * Aborts when the MCP client cancels the tool call. Set only on a per-call
-   * copy of the context (see `withCallSignal`), never on the session context.
+   * copy of the context (see `withCallState`), never on the session context.
    */
   signal?: AbortSignal;
 };

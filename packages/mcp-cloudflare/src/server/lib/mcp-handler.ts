@@ -453,10 +453,12 @@ async function handleAuthenticatedMcpRequest(
       clientId: auth.clientId,
       ...(auth.clientName !== undefined && { clientName: auth.clientName }),
       onUpstreamUnauthorized: auth.onUpstreamUnauthorized,
-      tipHistory: createKvTipHistory({
-        kv: env.MCP_CACHE,
-        userId: auth.userId,
-        waitUntil: (promise) => ctx.waitUntil(promise),
+      ...(auth.userId && {
+        tipHistory: createKvTipHistory({
+          kv: env.MCP_CACHE,
+          userId: auth.userId,
+          waitUntil: (promise) => ctx.waitUntil(promise),
+        }),
       }),
     }),
     ...(userIpAddress !== undefined && { userIpAddress }),

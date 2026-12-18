@@ -96,11 +96,13 @@ minified." Raise one only when Sentry's own data shows it unambiguously. Build
 them with `buildSideQuests` in `packages/mcp-core/src/internal/side-quests.ts`.
 
 A side quest shows every time when it explains the result the agent asked
-for, such as an empty search of data the project never sent. When it's useful
-but the agent didn't ask, or when its cause rarely changes between calls, set
-`repeat: { every: "30d" }` (or `"1d"`) so each user sees it at most once in that
-period. Where the server can't store that history, such as a local install, a
-side quest with `repeat` never shows.
+for, such as an empty search of data the project never sent or dropped. The
+agent doesn't remember earlier calls, so hiding it would leave the result
+unexplained. When it's useful but the agent didn't ask, set
+`repeat: { every: "30d" }` so each user sees it at most once in that period, or
+add `scope` (such as the project slug) to count the period per project. Where
+the server can't store that history, such as a local install, a side quest
+with `repeat` never shows.
 
 ## Formatting Upstream Data
 

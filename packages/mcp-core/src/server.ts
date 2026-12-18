@@ -36,7 +36,8 @@ import {
 } from "@sentry/core";
 import { wrapMcpServerWithSentry } from "@sentry/core/server";
 import { isApiAuthenticationErrorDeep } from "./api-client";
-import { withCallSignal } from "./internal/tool-helpers/call-signal";
+import { withCallState } from "./internal/tool-helpers/call-signal";
+import { deferTipHistory } from "./internal/side-quests";
 import { openOutputSchema } from "./internal/tool-helpers/output-schema";
 import { isUnauthorizedHandled } from "./internal/tool-helpers/credential-routing";
 import { MAX_TOOL_INPUT_ELEMENTS } from "@sentry/toolkit-core/mcp-limits";
@@ -488,7 +489,11 @@ function configureServer({
       // Cancellation stays scoped to this call; concurrent calls on the
       // session keep running.
       const signal = mcpContext?.mcpReq?.signal;
-      const callContext = withCallSignal(contextWithToolAvailability, signal);
+      const tips = context.tipHistory && deferTipHistory(context.tipHistory);
+      const callContext = withCallState(contextWithToolAvailability, {
+        signal,
+        tipHistory: tips?.history,
+      });
       // Get the active MCP server span and attach request-scoped attributes.
       const activeSpan = getActiveSpan();
 
@@ -550,6 +555,8 @@ function configureServer({
             context: callContext,
           }),
         );
+
+        tips?.commit();
 
         if (activeSpan) {
           activeSpan.setStatus({

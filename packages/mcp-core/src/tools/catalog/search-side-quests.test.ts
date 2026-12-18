@@ -3,7 +3,6 @@ import { HttpResponse, delay, http } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getServerContext } from "../../test-setup.js";
 import { getStructuredContent } from "../../test-utils/structured-content.js";
-import { createMemoryTipHistory } from "../../test-utils/tip-history";
 import type { TraceItemSearchStructuredContent } from "../support/search-events/structured";
 import { logIssue } from "../../telem/logging";
 import searchLogs, { searchLogsOutputSchema } from "./search-logs";
@@ -90,13 +89,10 @@ function mockUsage(
 
 async function runLogs(
   overrides: Record<string, unknown> = {},
-  tipHistory = createMemoryTipHistory().history,
+  context = getServerContext(),
 ) {
   const content = getStructuredContent<TraceItemSearchStructuredContent>(
-    await searchLogs.handler(
-      { ...params, ...overrides },
-      { ...getServerContext(), tipHistory },
-    ),
+    await searchLogs.handler({ ...params, ...overrides }, context),
   );
   expect(searchLogsOutputSchema.parse(content)).toEqual(content);
   return content;
@@ -171,9 +167,15 @@ describe("searches of data the project has never sent", () => {
       new Uint8Array([1]).buffer,
     );
     mockSentry([]);
-    const { notes, sideQuests } = await runLogs();
+    const tipHistory = { seen: vi.fn(), record: vi.fn() };
+    const { notes, sideQuests } = await runLogs(
+      {},
+      { ...getServerContext(), tipHistory },
+    );
     expect(sideQuests).toBeUndefined();
     expect(notes.join(" ")).toContain("Try another query.");
+    expect(tipHistory.seen).not.toHaveBeenCalled();
+    expect(tipHistory.record).not.toHaveBeenCalled();
   });
 
   it("keeps the query suggestion when logs are arriving", async () => {
@@ -280,27 +282,6 @@ describe("searches of data that stopped arriving", () => {
     expect(requests.map(String)).toEqual([
       "project=1&category=log_item&field=sum%28quantity%29&statsPeriod=24h&interval=1h&groupBy=outcome&groupBy=reason",
     ]);
-  });
-
-  it("tells the same user once a day", async () => {
-    mockSentry([], SENT_BEFORE);
-    mockUsage([...QUOTA]);
-    const { history } = createMemoryTipHistory();
-    await runLogs({}, history);
-    const { notes, sideQuests } = await runLogs({}, history);
-    expect(sideQuests).toBeUndefined();
-    expect(notes.join(" ")).toContain("Try another query.");
-  });
-
-  it("still doesn't suggest another query for that time once the tip is hidden", async () => {
-    mockSentry([], SENT_BEFORE);
-    mockUsage([...QUOTA]);
-    const { history } = createMemoryTipHistory();
-    await runLogs({ period: "6h" }, history);
-    const { notes, sideQuests } = await runLogs({ period: "6h" }, history);
-    expect(sideQuests).toBeUndefined();
-    expect(notes).toEqual(["No results found."]);
-    expect(suggestSearchEventsFix).not.toHaveBeenCalled();
   });
 
   it("doesn't suggest another query when the search only covers that time", async () => {

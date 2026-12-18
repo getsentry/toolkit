@@ -1,5 +1,8 @@
+import { logWarn } from "@sentry/mcp-core/telem/logging";
 import { describe, expect, it, vi } from "vitest";
 import { createKvTipHistory } from "./tip-history";
+
+vi.mock("@sentry/mcp-core/telem/logging", () => ({ logWarn: vi.fn() }));
 
 function createKv(stored: Record<string, string> = {}) {
   return {
@@ -11,7 +14,7 @@ function createKv(stored: Record<string, string> = {}) {
   };
 }
 
-function create(kv: ReturnType<typeof createKv>) {
+function create(kv: object) {
   const waitUntil = vi.fn();
   const history = createKvTipHistory({
     kv: kv as unknown as KVNamespace,
@@ -31,6 +34,29 @@ describe("createKvTipHistory", () => {
     expect(kv.get).toHaveBeenCalledWith(["tip:42:a", "tip:42:b"]);
   });
 
+  it("doesn't count a key the bulk read left out as seen", async () => {
+    const kv = {
+      get: vi.fn(async () => new Map<string, string | null>()),
+      put: vi.fn(async () => {}),
+    };
+    const { history } = create(kv);
+
+    expect(await history.seen(["a"])).toEqual(new Set());
+  });
+
+  it("doesn't warn when a parallel call already wrote the key", async () => {
+    const kv = createKv();
+    kv.put.mockRejectedValueOnce(
+      new Error("KV PUT failed: 429 Too Many Requests"),
+    );
+    const { history, waitUntil } = create(kv);
+
+    await history.record("a", 86_400);
+    await waitUntil.mock.calls[0]![0];
+
+    expect(logWarn).not.toHaveBeenCalled();
+  });
+
   it("writes a key that expires after the period, without waiting for it", async () => {
     const kv = createKv();
     const { history, waitUntil } = create(kv);
@@ -41,16 +67,5 @@ describe("createKvTipHistory", () => {
       expirationTtl: 86_400,
     });
     expect(waitUntil).toHaveBeenCalledOnce();
-  });
-
-  it("raises a period under KV's minimum TTL", async () => {
-    const kv = createKv();
-    const { history } = create(kv);
-
-    await history.record("a", 10);
-
-    expect(kv.put).toHaveBeenCalledWith("tip:42:a", "1", {
-      expirationTtl: 60,
-    });
   });
 });
