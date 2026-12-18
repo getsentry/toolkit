@@ -453,7 +453,7 @@ describe("findV4Equivalent", () => {
       ],
       [
         ["snapshots", "upload", "-o", "acme", "-p", "app", "./shots"],
-        "sentry snapshots upload acme/app ./shots",
+        "sentry snapshot upload acme/app ./shots",
       ],
       [
         ["code-mappings", "upload", "-o", "acme", "-p", "app", "map.json"],
@@ -995,6 +995,19 @@ describe("argument errors for v3 syntax", () => {
     expect(reruns.map((r) => r.argv)).toEqual([["release", "propose-version"]]);
     expect(stderr).toContain("sentry-cli v3 syntax");
     expect(stderr).not.toContain("the plural alias only lists");
+  });
+
+  test("`snapshots upload` runs `snapshot upload` now that `snapshots` lists", async () => {
+    const { ran, reruns } = await runAsCli([
+      "snapshots",
+      "upload",
+      "my-org/mobile",
+      "./snapshots",
+    ]);
+    expect(ran).toBe(true);
+    expect(reruns.map((r) => r.argv)).toEqual([
+      ["snapshot", "upload", "my-org/mobile", "./snapshots"],
+    ]);
   });
 
   test("`releases new` without a version still names `release create`", async () => {

@@ -22,6 +22,8 @@ import {
   getOrganizationPreprodArtifactInstallDetails,
   getOrganizationPreprodArtifactSnapshotLatestBase,
   getOrganizationPreprodSnapshotArchiveStatus,
+  type ListOrganizationPreprodArtifactSnapshotsResponse,
+  listOrganizationPreprodArtifactSnapshots,
   startOrganizationPreprodSnapshotArchive,
   type UploadProjectPreprodArtifactSnapshotData,
   uploadProjectPreprodArtifactSnapshot,
@@ -61,6 +63,8 @@ import {
 import {
   apiRequestToRegion,
   getOrgSdkConfig,
+  type PaginatedResponse,
+  unwrapPaginatedResult,
   unwrapResult,
   unwrapValidatedResult,
 } from "./infrastructure.js";
@@ -458,6 +462,45 @@ export async function getLatestBaseSnapshot(
     }
     throw err;
   }
+}
+
+/** One snapshot in the snapshot list, as the API returns it. */
+export type SnapshotListItem =
+  ListOrganizationPreprodArtifactSnapshotsResponse[number];
+
+/**
+ * List one page of an organization's snapshots, newest first.
+ *
+ * @param org - Organization slug.
+ * @param opts - Optional `project` (ID or slug), `appId` and `branch`
+ *   filters, the page `cursor`, and `perPage` (up to 100).
+ * @returns The page of snapshots with its cursors.
+ */
+export async function listSnapshots(
+  org: string,
+  opts: {
+    project?: string | undefined;
+    appId?: string | undefined;
+    branch?: string | undefined;
+    cursor?: string | undefined;
+    perPage?: number | undefined;
+  } = {},
+): Promise<PaginatedResponse<SnapshotListItem[]>> {
+  const result = await listOrganizationPreprodArtifactSnapshots({
+    ...getOrgSdkConfig(),
+    path: { organization_id_or_slug: org },
+    query: omitUndefined({
+      project: opts.project,
+      app_id: opts.appId,
+      branch: opts.branch,
+      cursor: opts.cursor,
+      per_page: opts.perPage,
+    }),
+  });
+  return unwrapPaginatedResult<SnapshotListItem[]>(
+    result,
+    "Failed to list snapshots",
+  );
 }
 
 /** Objectstore config within the snapshots upload-options response. */
