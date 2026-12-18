@@ -12,6 +12,9 @@
 
 import { resolve } from "node:path";
 import type { SentryContext } from "../../context.js";
+import { SnapshotDownloadOutputSchema } from "../../generated/output-schemas/snapshot.js";
+import type { SnapshotDownloadOutputSchema as SnapshotDownloadOutputSchemaSource } from "../../output-schemas/snapshot.js";
+import type { InferOutput } from "valibot";
 import {
   getLatestBaseSnapshot,
   openSnapshotArchive,
@@ -52,16 +55,9 @@ type DownloadFlags = {
 };
 
 /** Structured result for `snapshot download`. */
-type SnapshotDownloadResult = {
-  /** Organization slug. */
-  org: string;
-  /** The resolved snapshot artifact ID. */
-  snapshotId: string;
-  /** Local directory the images were extracted to. */
-  output: string;
-  /** Number of images extracted. */
-  imageCount: number;
-};
+type SnapshotDownloadResult = InferOutput<
+  typeof SnapshotDownloadOutputSchemaSource
+>;
 
 /** Human-readable formatter for the download result. */
 function formatDownloadResult(data: SnapshotDownloadResult): string {
@@ -190,6 +186,7 @@ export const downloadCommand = buildCommand({
   },
   output: {
     human: formatDownloadResult,
+    schema: SnapshotDownloadOutputSchema,
   },
   parameters: {
     positional: {
