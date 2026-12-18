@@ -12,7 +12,7 @@ import {
   ApiServerError,
   isApiAuthenticationErrorDeep,
 } from "../api-client";
-import { logIssue, logWarn } from "../telem/logging";
+import { logIssue, logWarn, type LogIssueOptions } from "../telem/logging";
 import { formatFeedbackSuggestion } from "./tool-helpers/feedback-suggestion";
 import { APICallError, NoObjectGeneratedError, RetryError } from "ai";
 import type { ToolConfig } from "../tools/types";
@@ -70,6 +70,24 @@ export function isApiClientError(error: unknown): error is ApiClientError {
  */
 export function isApiServerError(error: unknown): error is ApiServerError {
   return error instanceof ApiServerError;
+}
+
+/**
+ * Issue options for an upstream Sentry API 5xx.
+ *
+ * The error message carries upstream detail text, so capturing it bare
+ * fragments one failure mode into a new issue per message variant
+ * ("Internal Server Error", "Internal Error", "<none>", …). Fingerprinting
+ * by status collapses those variants into one issue per status code.
+ */
+export function apiServerErrorLogIssueOptions(
+  error: ApiServerError,
+): LogIssueOptions {
+  const status = String(error.status ?? "unknown");
+  return {
+    fingerprint: ["api-server-error", status],
+    tags: { api_error_status: status },
+  };
 }
 
 /**
@@ -381,7 +399,7 @@ export async function formatErrorForUser(
 
   // Handle ApiServerError (5xx) - system errors, SHOULD be logged to Sentry
   if (isApiServerError(error)) {
-    const eventId = logIssue(error);
+    const eventId = logIssue(error, apiServerErrorLogIssueOptions(error));
     const statusText = error.status
       ? `There was an HTTP ${error.status} server error with the Sentry API.`
       : "There was a server error.";
