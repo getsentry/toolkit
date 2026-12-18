@@ -128,11 +128,11 @@ function getOpenRelatedIssues({
 }
 
 /** The side quests after an issue was resolved or ignored, most useful first. */
-export function buildUpdateIssueSideQuests(
+export async function buildUpdateIssueSideQuests(
   input: UpdateIssueSideQuestInput,
   session: ToolSession,
-): SideQuest[] | undefined {
-  const quests = buildSideQuests(input, DETECTORS, session);
+): Promise<SideQuest[] | undefined> {
+  const quests = await buildSideQuests(input, DETECTORS, session);
   if (
     quests?.some(
       ({ id }) => id === UPDATE_ISSUE_SIDE_QUEST_IDS.relatedIssuesOpen,

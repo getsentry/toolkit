@@ -1,6 +1,7 @@
 import { getActiveSpan, metrics } from "@sentry/core";
 import { describe, expect, it, vi } from "vitest";
 import { UsageByOutcomeSchema } from "../api-client/schema";
+import { createMemoryTipHistory } from "../test-utils/tip-history";
 import {
   SEARCH_SIDE_QUEST_IDS,
   buildNotStoredSideQuests,
@@ -64,7 +65,7 @@ async function buildAll(
 }
 
 describe("buildSearchSideQuests", () => {
-  it("uses unique snake_case ids, which analytics depend on", () => {
+  it("uses unique snake_case ids, which analytics depend on", async () => {
     const ids = Object.values(SEARCH_SIDE_QUEST_IDS);
     expect(new Set(ids).size).toBe(ids.length);
     for (const id of ids) {
@@ -259,8 +260,8 @@ describe("isHeldOut", () => {
 type Row = [outcome: string, reason: string | null, quantity: number];
 
 describe("buildNotStoredSideQuests", () => {
-  function buildNotStored(dataset: "logs" | "spans", ...rows: Row[]) {
-    return buildNotStoredSideQuests(
+  async function buildNotStored(dataset: "logs" | "spans", ...rows: Row[]) {
+    return await buildNotStoredSideQuests(
       {
         dataset,
         organizationSlug: SHOWN_ORG,
@@ -272,13 +273,13 @@ describe("buildNotStoredSideQuests", () => {
           })),
         }),
       },
-      session,
+      { ...session, tipHistory: createMemoryTipHistory().history },
     );
   }
 
-  it("says when the organization's quota is used up", () => {
+  it("says when the organization's quota is used up", async () => {
     expect(
-      buildNotStored(
+      await buildNotStored(
         "spans",
         ["filtered", "web-crawlers", 5],
         ["rate_limited", "span_usage_exceeded", 900],
@@ -312,16 +313,17 @@ describe("buildNotStoredSideQuests", () => {
     ["usage_exceeded", "the organization used up its logs"],
     ["key_quota", "for the reason `key_quota`"],
     ["none", "in the last 24 hours, so no search"],
-  ])("explains drops for %s", (reason, explanation) => {
-    const [quest] = buildNotStored("logs", ["rate_limited", reason, 1]) ?? [];
+  ])("explains drops for %s", async (reason, explanation) => {
+    const [quest] =
+      (await buildNotStored("logs", ["rate_limited", reason, 1])) ?? [];
     expect(quest?.tip).toContain(explanation);
   });
 
   it.each<[string, Row[]]>([
     ["nothing arrived", []],
     ["the SDK discarded everything", [["client_discard", "sample_rate", 9]]],
-  ])("says when %s", (_, rows) => {
-    expect(buildNotStored("logs", ...rows)).toMatchInlineSnapshot(`
+  ])("says when %s", async (_, rows) => {
+    expect(await buildNotStored("logs", ...rows)).toMatchInlineSnapshot(`
       [
         {
           "docs": "https://docs.sentry.io/platforms/python/logs/",
@@ -332,9 +334,9 @@ describe("buildNotStoredSideQuests", () => {
     `);
   });
 
-  it("returns nothing when any data was accepted", () => {
+  it("returns nothing when any data was accepted", async () => {
     expect(
-      buildNotStored(
+      await buildNotStored(
         "spans",
         ["accepted", null, 1],
         ["rate_limited", "span_usage_exceeded", 900],

@@ -1170,7 +1170,7 @@ export default defineTool({
     ]);
     const sideQuests =
       relatedIssues &&
-      buildUpdateIssueSideQuests(
+      (await buildUpdateIssueSideQuests(
         {
           organizationSlug: orgSlug,
           relatedIssues,
@@ -1181,7 +1181,7 @@ export default defineTool({
           availableToolNames: context.availableToolNames,
           directToolNames: context.directToolNames,
         },
-      );
+      ));
 
     const updatedIgnoreState = getIgnoreState(updatedIssue, ignoreUpdate);
     const currentStatusDisplay = getIssueStatusDisplay(currentIssue);

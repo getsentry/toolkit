@@ -4,11 +4,11 @@ import {
   type SideQuest,
   type SideQuestCandidate,
   type SideQuestDetector,
+  type SideQuestSession,
   MAX_DETAILS,
   buildSideQuests,
   recordHeldOutSideQuests,
 } from "./side-quests";
-import type { ToolSession } from "./tool-helpers/tool-call-formatting";
 
 /**
  * The side quests for a search that found nothing: setup that would give
@@ -318,10 +318,13 @@ function detectNotStored({
     )
     .sort((a, b) => b.quantity - a.quantity);
   const id = PRODUCTS[dataset].notStoredId;
+  // The cause rarely changes between searches, so the same user would get it on every one.
+  const repeat = { every: "1d" } as const;
   if (!drop) {
     return {
       rank: 0,
       id,
+      repeat,
       tip: `This project has sent ${dataset} before, but Sentry received none in the last 24 hours. Tell the user. If they expect recent ${dataset}, check that the app is running and that its Sentry setup still sends ${dataset}.`,
       docs: getSetupDocs(project.platform ?? "", dataset),
     };
@@ -330,6 +333,7 @@ function detectNotStored({
   return {
     rank: 0,
     id,
+    repeat,
     tip: `Sentry dropped all the ${dataset} this project sent in the last 24 hours${cause}, so no search can find ${dataset} from that time. ${fix}`,
     next: [
       {
@@ -347,11 +351,11 @@ function detectNotStored({
 }
 
 /** The side quests for an empty search of a project that has sent the data. */
-export function buildNotStoredSideQuests(
+export async function buildNotStoredSideQuests(
   input: NotStoredInput,
-  session: ToolSession,
-): SideQuest[] | undefined {
-  return buildSideQuests(input, [detectNotStored], session);
+  session: SideQuestSession,
+): Promise<SideQuest[] | undefined> {
+  return await buildSideQuests(input, [detectNotStored], session);
 }
 
 const DETECTORS: readonly SideQuestDetector<SearchSideQuestInput>[] = [
@@ -387,14 +391,14 @@ export interface SearchSideQuests {
 export async function buildSearchSideQuests(
   input: SearchSideQuestInput,
   organizationSlug: string,
-  session: ToolSession,
+  session: SideQuestSession,
 ): Promise<SearchSideQuests> {
   if (await isHeldOut(organizationSlug)) {
     recordHeldOutSideQuests(input, DETECTORS);
     return { cannotMatch: false };
   }
   return {
-    sideQuests: buildSideQuests(input, DETECTORS, session),
+    sideQuests: await buildSideQuests(input, DETECTORS, session),
     cannotMatch: isDataNeverSent(input),
   };
 }

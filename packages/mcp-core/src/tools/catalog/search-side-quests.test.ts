@@ -3,6 +3,7 @@ import { HttpResponse, delay, http } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getServerContext } from "../../test-setup.js";
 import { getStructuredContent } from "../../test-utils/structured-content.js";
+import { createMemoryTipHistory } from "../../test-utils/tip-history";
 import type { TraceItemSearchStructuredContent } from "../support/search-events/structured";
 import { logIssue } from "../../telem/logging";
 import searchLogs, { searchLogsOutputSchema } from "./search-logs";
@@ -87,9 +88,15 @@ function mockUsage(
   return requests;
 }
 
-async function runLogs(overrides: Record<string, unknown> = {}) {
+async function runLogs(
+  overrides: Record<string, unknown> = {},
+  tipHistory = createMemoryTipHistory().history,
+) {
   const content = getStructuredContent<TraceItemSearchStructuredContent>(
-    await searchLogs.handler({ ...params, ...overrides }, getServerContext()),
+    await searchLogs.handler(
+      { ...params, ...overrides },
+      { ...getServerContext(), tipHistory },
+    ),
   );
   expect(searchLogsOutputSchema.parse(content)).toEqual(content);
   return content;
@@ -273,6 +280,16 @@ describe("searches of data that stopped arriving", () => {
     expect(requests.map(String)).toEqual([
       "project=1&category=log_item&field=sum%28quantity%29&statsPeriod=24h&interval=1h&groupBy=outcome&groupBy=reason",
     ]);
+  });
+
+  it("tells the same user once a day", async () => {
+    mockSentry([], SENT_BEFORE);
+    mockUsage([...QUOTA]);
+    const { history } = createMemoryTipHistory();
+    await runLogs({}, history);
+    const { notes, sideQuests } = await runLogs({}, history);
+    expect(sideQuests).toBeUndefined();
+    expect(notes.join(" ")).toContain("Try another query.");
   });
 
   it("doesn't suggest another query when the search only covers that time", async () => {

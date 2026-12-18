@@ -611,9 +611,9 @@ const DETECTORS: readonly SideQuestDetector<IssueSideQuestInput>[] = [
 ];
 
 /** The side quests an issue's event points to, most useful first. */
-export function buildIssueSideQuests(
+export async function buildIssueSideQuests(
   input: IssueSideQuestInput,
   session: ToolSession,
-): SideQuest[] | undefined {
-  return buildSideQuests(input, DETECTORS, session);
+): Promise<SideQuest[] | undefined> {
+  return await buildSideQuests(input, DETECTORS, session);
 }

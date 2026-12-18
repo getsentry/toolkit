@@ -315,13 +315,13 @@ function buildRelatedIssues({
   };
 }
 
-function issueDetailsResult(
+async function issueDetailsResult(
   args: IssueDetailsArgs,
-): StructuredToolOutput<GetIssueDetailsPayload> {
+): Promise<StructuredToolOutput<GetIssueDetailsPayload>> {
   if (!isSupportedEventType(args.event)) {
     reportUnsupportedEventType(args);
   }
-  return structuredResult(buildIssueDetailsPayload(args));
+  return structuredResult(await buildIssueDetailsPayload(args));
 }
 
 /**
@@ -337,7 +337,7 @@ function getSeerFailureReason(
     : null;
 }
 
-function buildIssueDetailsPayload({
+async function buildIssueDetailsPayload({
   packageNames,
   organizationSlug,
   issue,
@@ -356,7 +356,7 @@ function buildIssueDetailsPayload({
   experimentalMode,
   availableToolNames,
   directToolNames,
-}: IssueDetailsArgs): GetIssueDetailsPayload {
+}: IssueDetailsArgs): Promise<GetIssueDetailsPayload> {
   const autofix = autofixState?.autofix;
   // the run's own artifacts, not the whole state: an AutofixRunState carries every step and
   // would dwarf the rest of the payload
@@ -368,7 +368,10 @@ function buildIssueDetailsPayload({
     availableToolNames,
     directToolNames,
   };
-  const sideQuests = buildIssueSideQuests({ event, sourceMapDebug }, session);
+  const sideQuests = await buildIssueSideQuests(
+    { event, sourceMapDebug },
+    session,
+  );
   const eventPayload = buildIssueEventPayload({
     event,
     performanceTrace,
@@ -744,7 +747,7 @@ export default defineTool({
         }),
       ]);
 
-      return issueDetailsResult({
+      return await issueDetailsResult({
         packageNames: params.packageNames,
         organizationSlug: orgSlug,
         issue,
@@ -842,7 +845,7 @@ export default defineTool({
       }),
     ]);
 
-    return issueDetailsResult({
+    return await issueDetailsResult({
       organizationSlug: orgSlug,
       issue,
       event,
