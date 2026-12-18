@@ -162,3 +162,19 @@ export const LocalRetentionSchema = object({
 export const LocalOkSchema = object({
   ok: pipe(boolean(), description("Always true")),
 });
+
+/** `local log list`. */
+export const LocalLogListSchema = object({
+  logs: pipe(
+    array(
+      object({
+        body: pipe(string(), description("Log text, without ANSI codes")),
+        level: text("Level the SDK sent, such as info, warn, or error"),
+        timestamp: count("When the SDK wrote it, epoch seconds"),
+        traceId: text("Trace it was written in"),
+        spanId: text("Span it was written in"),
+      }),
+    ),
+    description("Logs, oldest first; with --limit, the newest of them"),
+  ),
+});

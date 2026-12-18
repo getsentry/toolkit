@@ -37,6 +37,7 @@ import {
 import { summarizeEnvelope } from "./event-summary.js";
 import type { ParsedReceiverEnvelope } from "./envelope.js";
 import { AMBIGUOUS_TRACE_CODE, findTrace, listTraces } from "./trace-tree.js";
+import { listLogs } from "./log-list.js";
 import { isLoopbackHost, normalizeLocalHostname } from "./loopback.js";
 import {
   buildSSEHandler,
@@ -874,6 +875,14 @@ export function createLocalControlPlane({
       return c.body(null, 404);
     }
     return c.json({ traces: listTraces(parsedEnvelopes(id)) });
+  });
+
+  app.get(`${CONTROL_PLANE_PREFIX}/sessions/:id/logs`, (c) => {
+    const id = routeSessionId(c);
+    if (!id) {
+      return c.body(null, 404);
+    }
+    return c.json({ logs: listLogs(parsedEnvelopes(id)) });
   });
 
   app.get(`${CONTROL_PLANE_PREFIX}/sessions/:id/traces/:traceId`, (c) => {

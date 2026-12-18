@@ -94,6 +94,10 @@ List decoded events for a Local session
 |----------|-------------|
 | `<session...>` | Session ID or name |
 
+**Flags:**
+- `--type <value>... - Only list events of this type (repeatable)`
+- `-n, --limit <value> - Show only the newest N`
+
 ### `sentry local event view <session event...>`
 
 View a decoded Local event
@@ -103,6 +107,26 @@ View a decoded Local event
 | Argument | Description |
 |----------|-------------|
 | `<session event...>` | Session and event ID, or its first 8+ characters |
+
+### `sentry local log list <session...>`
+
+List logs in a Local session
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `<session...>` | Session ID or name |
+
+**Flags:**
+- `--level <value> - Only list logs at this level or more severe`
+- `-n, --limit <value> - Show only the newest N - (default: "100")`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `logs` | array | Logs, oldest first; with --limit, the newest of them |
 
 ### `sentry local serve`
 
@@ -320,6 +344,9 @@ List traces in a Local session
 | Argument | Description |
 |----------|-------------|
 | `<session...>` | Session ID or name |
+
+**Flags:**
+- `-n, --limit <value> - Show only the newest N`
 
 ### `sentry local trace view <session trace-id...>`
 

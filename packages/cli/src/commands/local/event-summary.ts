@@ -121,7 +121,8 @@ function logTraceId(log: Record<string, unknown>): string | undefined {
  * Severity rank of a log level; unknown levels rank lowest. Logs send `warn`
  * and events send `warning`; both rank the same.
  */
-function levelRank(level: unknown): number {
+/** Severity of a log or event level, or -1 when it is not a known level. */
+export function levelRank(level: unknown): number {
   if (typeof level !== "string") {
     return -1;
   }
