@@ -19,14 +19,18 @@ describe("buildCronsSideQuests", () => {
   it("gives the platform's setup for a project with no monitors", async () => {
     expect(
       await buildCronsSideQuests(
-        { projects: [makeProject("php-laravel", false)], scope: "project" },
+        {
+          projects: [makeProject("php-laravel", false)],
+          hasMore: false,
+          scope: "project",
+        },
         SHOWN_ORG,
         session,
       ),
     ).toEqual([
       {
         id: "crons_never_set_up",
-        tip: "This project has no cron monitors, so this search can't find any. A cron monitor alerts when a scheduled job fails, runs too long, or doesn't run. Set `SENTRY_CRONS_MONITOR_SCHEDULED_TASKS=true` to monitor every scheduled task (`sentry/sentry-laravel` 4.30 and later).",
+        tip: "This project has no cron monitors, so this search can't find any. A cron monitor alerts when a scheduled job fails, runs too long, or doesn't run. Set `SENTRY_CRONS_MONITOR_SCHEDULED_TASKS=true` to monitor every scheduled task (`sentry/sentry-laravel` 4.30 and later). This creates a cron monitor for each task, and each one counts against the cron quota.",
         docs: "https://docs.sentry.io/platforms/php/guides/laravel/crons/",
       },
     ]);
@@ -35,7 +39,11 @@ describe("buildCronsSideQuests", () => {
   it("falls back to the platform family, then the general docs", async () => {
     const [django] =
       (await buildCronsSideQuests(
-        { projects: [makeProject("python-django", false)], scope: "project" },
+        {
+          projects: [makeProject("python-django", false)],
+          hasMore: false,
+          scope: "project",
+        },
         SHOWN_ORG,
         session,
       )) ?? [];
@@ -46,6 +54,7 @@ describe("buildCronsSideQuests", () => {
       (await buildCronsSideQuests(
         {
           projects: [makeProject("ruby", false), makeProject("go", false)],
+          hasMore: false,
           scope: "organization",
         },
         SHOWN_ORG,
@@ -54,8 +63,72 @@ describe("buildCronsSideQuests", () => {
     expect(org?.tip).toMatch(/^This organization has no cron monitors/);
     expect(org?.tip).not.toContain("sidekiq");
     expect(org?.docs).toBe(
-      "https://docs.sentry.io/product/crons/getting-started/",
+      "https://docs.sentry.io/product/monitors-and-alerts/monitors/crons/getting-started/",
     );
+  });
+
+  it("gives the Sidekiq patches for a Ruby project", async () => {
+    const [ruby] =
+      (await buildCronsSideQuests(
+        {
+          projects: [makeProject("ruby-rails", false)],
+          hasMore: false,
+          scope: "project",
+        },
+        SHOWN_ORG,
+        session,
+      )) ?? [];
+    expect(ruby?.tip).toContain(
+      "add `:sidekiq_cron` or `:sidekiq_scheduler` to `config.enabled_patches`",
+    );
+    expect(ruby?.docs).toBe("https://docs.sentry.io/platforms/ruby/crons/");
+  });
+
+  it.each(["javascript-react", "apple-ios", "android", "react-native"])(
+    "stays quiet for a %s project, which can't run scheduled jobs",
+    async (platform) => {
+      expect(
+        await buildCronsSideQuests(
+          {
+            projects: [makeProject(platform, false)],
+            hasMore: false,
+            scope: "project",
+          },
+          SHOWN_ORG,
+          session,
+        ),
+      ).toBeUndefined();
+    },
+  );
+
+  it("still covers server JavaScript", async () => {
+    const [node] =
+      (await buildCronsSideQuests(
+        {
+          projects: [makeProject("node-express", false)],
+          hasMore: false,
+          scope: "project",
+        },
+        SHOWN_ORG,
+        session,
+      )) ?? [];
+    expect(node?.docs).toBe(
+      "https://docs.sentry.io/platforms/javascript/guides/node/crons/",
+    );
+  });
+
+  it("stays quiet when the organization has projects it didn't check", async () => {
+    expect(
+      await buildCronsSideQuests(
+        {
+          projects: [makeProject("go", false)],
+          hasMore: true,
+          scope: "organization",
+        },
+        SHOWN_ORG,
+        session,
+      ),
+    ).toBeUndefined();
   });
 
   it.each([
@@ -66,6 +139,7 @@ describe("buildCronsSideQuests", () => {
       await buildCronsSideQuests(
         {
           projects: [makeProject("go", false), makeProject("go", hasMonitors)],
+          hasMore: false,
           scope: "organization",
         },
         SHOWN_ORG,
@@ -81,7 +155,11 @@ describe("buildCronsSideQuests", () => {
     } as unknown as ReturnType<typeof getActiveSpan>);
     expect(
       await buildCronsSideQuests(
-        { projects: [makeProject("go", false)], scope: "project" },
+        {
+          projects: [makeProject("go", false)],
+          hasMore: false,
+          scope: "project",
+        },
         HELD_OUT_ORG,
         session,
       ),

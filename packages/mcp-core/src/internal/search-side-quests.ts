@@ -359,7 +359,8 @@ const DETECTORS: readonly SideQuestDetector<SearchSideQuestInput>[] = [
   detectMissingInProjects,
 ];
 
-// Random, so that this split is independent of any other experiment's.
+// Random, so the split doesn't line up with other experiments. All side quest
+// experiments share it, so an organization gets all of them or none.
 const SPLIT_SEED = "0ca945747e721eac";
 
 /**

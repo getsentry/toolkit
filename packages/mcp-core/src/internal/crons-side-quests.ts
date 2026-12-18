@@ -9,17 +9,48 @@ import {
 } from "./side-quests";
 import type { ToolSession } from "./tool-helpers/tool-call-formatting";
 
-/** Analytics query this id as a span attribute and metric tag. */
-export const CRONS_NEVER_SET_UP = "crons_never_set_up";
+// Analytics query this id as a span attribute and metric tag, so renaming it
+// breaks dashboards.
+const CRONS_NEVER_SET_UP = "crons_never_set_up";
 
-/** An unfiltered monitor list that found nothing. */
 export interface CronsSideQuestInput {
-  /** The listed project, or the organization's projects. */
+  /** The project the search named, or the first page of the organization's projects. */
   projects: Project[];
+  /** The organization has projects past `projects`, whose flags weren't checked. */
+  hasMore: boolean;
   scope: "project" | "organization";
 }
 
-const CRONS_DOCS = "https://docs.sentry.io/product/crons/getting-started/";
+const CRONS_DOCS =
+  "https://docs.sentry.io/product/monitors-and-alerts/monitors/crons/getting-started/";
+
+// Browser and mobile apps don't run scheduled jobs.
+const CLIENT_PLATFORMS: ReadonlySet<string> = new Set([
+  "android",
+  "apple",
+  "capacitor",
+  "cordova",
+  "electron",
+  "flutter",
+  "godot",
+  "ionic",
+  "javascript",
+  "javascript-angular",
+  "javascript-angularjs",
+  "javascript-backbone",
+  "javascript-capacitor",
+  "javascript-cordova",
+  "javascript-electron",
+  "javascript-ember",
+  "javascript-gatsby",
+  "javascript-react",
+  "javascript-solid",
+  "javascript-svelte",
+  "javascript-vue",
+  "react-native",
+  "unity",
+  "unreal",
+]);
 
 const SETUP_BY_PLATFORM: ReadonlyMap<string, string> = new Map([
   [
@@ -32,7 +63,7 @@ const SETUP_BY_PLATFORM: ReadonlyMap<string, string> = new Map([
   ],
   [
     "php-laravel",
-    "Set `SENTRY_CRONS_MONITOR_SCHEDULED_TASKS=true` to monitor every scheduled task (`sentry/sentry-laravel` 4.30 and later).",
+    "Set `SENTRY_CRONS_MONITOR_SCHEDULED_TASKS=true` to monitor every scheduled task (`sentry/sentry-laravel` 4.30 and later). This creates a cron monitor for each task, and each one counts against the cron quota.",
   ],
 ]);
 
@@ -52,19 +83,29 @@ function lookUp<T>(map: ReadonlyMap<string, T>, platform: string) {
   return map.get(platform) ?? map.get(family);
 }
 
+function isClientPlatform(platform: string) {
+  const [family = ""] = platform.split("-");
+  return CLIENT_PLATFORMS.has(platform) || CLIENT_PLATFORMS.has(family);
+}
+
 function detectNeverSetUp({
   projects,
+  hasMore,
   scope,
 }: CronsSideQuestInput): SideQuestCandidate | null {
-  // Only an explicit false means never; older Sentry versions omit the flag.
-  // The empty list already shows there are none, so unlisted projects can wait.
+  // An unfiltered monitor list only covers the caller's team projects, so the
+  // flags have to cover every project. Older Sentry versions omit the flag.
   if (
+    hasMore ||
     projects.length === 0 ||
     projects.some(({ hasMonitors }) => hasMonitors !== false)
   ) {
     return null;
   }
   const platform = (projects.length === 1 && projects[0]?.platform) || "";
+  if (scope === "project" && isClientPlatform(platform)) {
+    return null;
+  }
   const docsPath = lookUp(DOCS_BY_PLATFORM, platform);
   return {
     rank: 0,
@@ -86,7 +127,6 @@ const DETECTORS: readonly SideQuestDetector<CronsSideQuestInput>[] = [
   detectNeverSetUp,
 ];
 
-/** The side quests for an unfiltered monitor list that found nothing. */
 export async function buildCronsSideQuests(
   input: CronsSideQuestInput,
   organizationSlug: string,

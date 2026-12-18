@@ -360,7 +360,7 @@ describe("find_monitors", () => {
       limit: 10,
     };
 
-    function mockEmpty(hasMonitors: boolean) {
+    function mockEmpty(hasMonitors: boolean, { morePages = false } = {}) {
       const projectRequests: string[] = [];
       const project = {
         id: "1",
@@ -375,7 +375,24 @@ describe("find_monitors", () => {
         ),
         http.get(`${API}/organizations/my-org/projects/`, ({ request }) => {
           projectRequests.push(request.url);
-          return HttpResponse.json([project]);
+          // A full page, so the client stops and reports the next one.
+          const page = morePages
+            ? Array.from({ length: 25 }, (_, i) => ({
+                ...project,
+                id: String(i + 1),
+                slug: `app-${i + 1}`,
+              }))
+            : [project];
+          return HttpResponse.json(
+            page,
+            morePages
+              ? {
+                  headers: {
+                    Link: `<${API}/organizations/my-org/projects/?cursor=0:25:0>; rel="next"; results="true"; cursor="0:25:0"`,
+                  },
+                }
+              : undefined,
+          );
         }),
         http.get(`${API}/projects/my-org/app/`, ({ request }) => {
           projectRequests.push(request.url);
@@ -394,12 +411,33 @@ describe("find_monitors", () => {
 
     it.each([
       ["the organization", {}],
+      ["the organization, with `all`", { projectSlug: "all" }],
       ["a project", { projectSlug: "app" }],
     ])("points out that %s never had a monitor", async (_, overrides) => {
       mockEmpty(false);
       const { monitors, sideQuests } = await run(overrides);
       expect(monitors).toEqual([]);
       expect(sideQuests?.map(({ id }) => id)).toEqual(["crons_never_set_up"]);
+    });
+
+    it("stays quiet when the organization has more projects than one page", async () => {
+      mockEmpty(false, { morePages: true });
+      const { sideQuests } = await run();
+      expect(sideQuests).toBeUndefined();
+    });
+
+    it("returns the empty list when the project lookup fails", async () => {
+      mswServer.use(
+        http.get(`${API}/organizations/my-org/monitors/`, () =>
+          HttpResponse.json([]),
+        ),
+        http.get(`${API}/projects/my-org/app/`, () =>
+          HttpResponse.json({ detail: "boom" }, { status: 500 }),
+        ),
+      );
+      const { monitors, sideQuests } = await run({ projectSlug: "app" });
+      expect(monitors).toEqual([]);
+      expect(sideQuests).toBeUndefined();
     });
 
     it("stays quiet when a project has had monitors", async () => {

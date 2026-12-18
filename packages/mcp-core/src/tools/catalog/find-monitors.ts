@@ -222,32 +222,30 @@ export default defineTool({
     });
 
     const target = { organizationSlug, regionUrl: params.regionUrl };
-    const getSideQuests = async () => {
+    const getProjectsToCheck = async () => {
       if (projectSlug) {
         const project = await tryGetProject(context, {
           ...target,
           projectSlug,
         });
         return project
-          ? { projects: [project], scope: "project" as const }
+          ? { projects: [project], hasMore: false, scope: "project" as const }
           : undefined;
       }
       const listed = await tryListProjects(context, target);
-      return (
-        listed && { projects: listed.projects, scope: "organization" as const }
-      );
+      return listed && { ...listed, scope: "organization" as const };
     };
     // A filter can explain an empty list, so only an unfiltered one gets a tip.
-    const searched =
+    const toCheck =
       monitors.length === 0 &&
       !params.environment &&
       !params.owner &&
       !params.query
-        ? await getSideQuests()
+        ? await getProjectsToCheck()
         : undefined;
     const sideQuests =
-      searched &&
-      (await buildCronsSideQuests(searched, organizationSlug, {
+      toCheck &&
+      (await buildCronsSideQuests(toCheck, organizationSlug, {
         experimentalMode: context.experimentalMode ?? false,
         availableToolNames: context.availableToolNames,
         directToolNames: context.directToolNames,
