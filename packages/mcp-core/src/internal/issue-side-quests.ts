@@ -8,6 +8,10 @@ import {
   MAX_DETAILS,
   buildSideQuests,
 } from "./side-quests";
+import {
+  NETWORK_ERROR_DETECTORS,
+  type NetworkErrorSideQuestInput,
+} from "./network-error-side-quests";
 import { diagnoseSourceMaps, formatFileList } from "./source-map-diagnosis";
 
 /**
@@ -19,7 +23,7 @@ import { diagnoseSourceMaps, formatFileList } from "./source-map-diagnosis";
  * To add one, write a detector that returns a quest or null and add it to
  * `DETECTORS`.
  */
-export interface IssueSideQuestInput {
+export interface IssueSideQuestInput extends NetworkErrorSideQuestInput {
   event: Event;
   /** Optional; a detector works without it. */
   sourceMapDebug?: SourceMapDebug | undefined;
@@ -608,6 +612,7 @@ const DETECTORS: readonly SideQuestDetector<IssueSideQuestInput>[] = [
   detectJsSourceMapFailure,
   detectMissingStackTrace,
   detectMissingUserIdentity,
+  ...NETWORK_ERROR_DETECTORS,
 ];
 
 /** The side quests an issue's event points to, most useful first. */

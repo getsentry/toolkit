@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { SentryApiService } from "../../api-client";
+import type { Project, SentryApiService } from "../../api-client";
 import { ApiClientError, ApiNotFoundError } from "../../api-client";
 import {
   ISSUE_RELATION_TYPES,
@@ -22,6 +22,11 @@ import type {
 import { ConfigurationError, UserInputError } from "../../errors";
 import type { CodeLocation } from "../../internal/code-location";
 import { buildIssueSideQuests } from "../../internal/issue-side-quests";
+import {
+  isBrowserNetworkError,
+  recordHeldOutNetworkErrorSideQuests,
+} from "../../internal/network-error-side-quests";
+import { isHeldOut } from "../../internal/search-side-quests";
 import { type TipHistory, sideQuestsSchema } from "../../internal/side-quests";
 import {
   dedupeReplayIds,
@@ -69,6 +74,7 @@ import {
 import { logError, logIssue } from "../../telem/logging";
 import { setTargetTagsAndAttributes } from "../../telem/scope";
 import type { ServerContext } from "../../types";
+import { tryGetProject } from "../support/search-events/side-quest-requests";
 import { resolveCodeLocation } from "../support/code-location";
 import {
   buildIssueEventPayload,
@@ -267,6 +273,7 @@ type IssueDetailsArgs = {
   availableToolNames?: ReadonlySet<string> | undefined;
   directToolNames?: ReadonlySet<string> | undefined;
   tipHistory?: TipHistory | undefined;
+  tracingProject?: Project | undefined;
 };
 
 /** null for a status this version doesn't know, so the output still matches its schema. */
@@ -358,6 +365,7 @@ async function buildIssueDetailsPayload({
   availableToolNames,
   directToolNames,
   tipHistory,
+  tracingProject,
 }: IssueDetailsArgs): Promise<GetIssueDetailsPayload> {
   const autofix = autofixState?.autofix;
   // the run's own artifacts, not the whole state: an AutofixRunState carries every step and
@@ -372,7 +380,7 @@ async function buildIssueDetailsPayload({
     tipHistory,
   };
   const sideQuests = await buildIssueSideQuests(
-    { event, sourceMapDebug },
+    { event, sourceMapDebug, tracingProject },
     session,
   );
   const eventPayload = buildIssueEventPayload({
@@ -711,6 +719,7 @@ export default defineTool({
           codeLocation,
           committers,
           sourceMapDebug,
+          tracingProject,
         },
         { autofixState, externalIssues, relatedReplayIds, relatedIssues },
       ] = await Promise.all([
@@ -735,7 +744,9 @@ export default defineTool({
             event,
             ...(await fetchEventEnrichment({
               apiService,
+              context,
               organizationSlug: orgSlug,
+              regionUrl: params.regionUrl ?? null,
               event,
               issue,
             })),
@@ -770,6 +781,7 @@ export default defineTool({
         availableToolNames: context.availableToolNames,
         directToolNames: context.directToolNames,
         tipHistory: context.tipHistory,
+        tracingProject,
       });
     }
 
@@ -824,6 +836,7 @@ export default defineTool({
         codeLocation,
         committers,
         sourceMapDebug,
+        tracingProject,
       },
       { autofixState, externalIssues, relatedReplayIds, relatedIssues },
     ] = await Promise.all([
@@ -836,7 +849,9 @@ export default defineTool({
           event,
           ...(await fetchEventEnrichment({
             apiService,
+            context,
             organizationSlug: orgSlug,
+            regionUrl: params.regionUrl ?? null,
             event,
             issue,
           })),
@@ -868,18 +883,23 @@ export default defineTool({
       availableToolNames: context.availableToolNames,
       directToolNames: context.directToolNames,
       tipHistory: context.tipHistory,
+      tracingProject,
     });
   },
 });
 
 async function fetchEventEnrichment({
   apiService,
+  context,
   organizationSlug,
+  regionUrl,
   event,
   issue,
 }: {
   apiService: SentryApiService;
+  context: ServerContext;
   organizationSlug: string;
+  regionUrl: string | null;
   event: Event;
   issue: Issue;
 }): Promise<{
@@ -888,6 +908,7 @@ async function fetchEventEnrichment({
   codeLocation: CodeLocation | undefined;
   committers: CommitterList | undefined;
   sourceMapDebug: SourceMapDebug | undefined;
+  tracingProject: Project | undefined;
 }> {
   const [
     performanceTrace,
@@ -895,6 +916,7 @@ async function fetchEventEnrichment({
     codeLocation,
     committers,
     sourceMapDebug,
+    tracingProject,
   ] = await Promise.all([
     maybeFetchPerformanceTrace({
       apiService,
@@ -924,6 +946,13 @@ async function fetchEventEnrichment({
       projectSlug: issue.project.slug,
       event,
     }),
+    lookUpNetworkErrorProject({
+      context,
+      organizationSlug,
+      regionUrl,
+      event,
+      issue,
+    }),
   ]);
 
   return {
@@ -932,7 +961,40 @@ async function fetchEventEnrichment({
     codeLocation,
     committers,
     sourceMapDebug,
+    tracingProject,
   };
+}
+
+/** The project of a browser network error, for the tracing tip. Held-out orgs are only recorded. */
+async function lookUpNetworkErrorProject({
+  context,
+  organizationSlug,
+  regionUrl,
+  event,
+  issue,
+}: {
+  context: ServerContext;
+  organizationSlug: string;
+  regionUrl: string | null;
+  event: Event;
+  issue: Issue;
+}): Promise<Project | undefined> {
+  if (!isBrowserNetworkError(event, issue.project.platform)) {
+    return undefined;
+  }
+  const project = await tryGetProject(context, {
+    organizationSlug,
+    regionUrl,
+    projectSlugOrId: String(issue.project.id),
+  });
+  if (!project) {
+    return undefined;
+  }
+  if (await isHeldOut(organizationSlug)) {
+    recordHeldOutNetworkErrorSideQuests(project);
+    return undefined;
+  }
+  return project;
 }
 
 /** Keeps issue details available when optional commit lookup fails, reporting unexpected failures. */
