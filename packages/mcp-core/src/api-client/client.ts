@@ -3468,10 +3468,10 @@ export class SentryApiService {
    * datasets, scoped to one project or the whole organization. Deleting a
    * project's context makes the attribute fall back to any org-wide context.
    *
-   * Sentry doesn't check stored data for a delete. It answers 400 for
-   * Sentry-defined attributes, and 404 when no dataset has context for the
-   * attribute type and project or when the org lacks the logs, explore, or
-   * trace metrics features. Otherwise it deletes what it finds and answers
+   * It answers 400 for Sentry-defined attributes, and 404 when there
+   * is no context for the attribute name/type in the provided project scope
+   * or when the org lacks the logs, explore, or trace metrics features.
+   * Otherwise it deletes what it finds and answers
    * 204, or 200 listing the datasets that had no context.
    *
    * @param params Delete parameters
