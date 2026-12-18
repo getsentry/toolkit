@@ -9,8 +9,9 @@
  * transport in `src/lib/envelope/`. The DSN is resolved from `--dsn`, the
  * `SENTRY_DSN` env var, or by auto-detecting it from the project sources.
  *
- * The wrapped command inherits the parent's stdio and signals (SIGINT/SIGTERM
- * are forwarded), and its exit code is preserved. Check-in send failures are
+ * The wrapped command inherits the parent's stdio (with `--json`, its output
+ * lines are collected into the result instead) and signals (SIGINT/SIGTERM are forwarded),
+ * and its exit code is preserved. Check-in send failures are
  * non-fatal — they are logged and the wrapped command still runs and exits
  * with its own code.
  */
@@ -26,6 +27,10 @@ import {
 import type { SentryContext } from "../../context.js";
 import { MonitorRunOutputSchema } from "../../generated/output-schemas/monitor.js";
 import { getMonitor } from "../../lib/api-client.js";
+import {
+  type ChildOutputLineHandler,
+  readChildOutputLines,
+} from "../../lib/child-output.js";
 import { buildCommand, numberParser } from "../../lib/command.js";
 import { isAuthenticated } from "../../lib/db/auth.js";
 import {
@@ -211,6 +216,93 @@ async function sendCheckInSafely(
   }
 }
 
+/** How the wrapped command ended. */
+type ChildOutcome = {
+  exitCode: number;
+  /** Why the command could not start, if it couldn't. */
+  spawnError?: unknown;
+};
+
+/**
+ * Run the wrapped command with its signals forwarded. With `onLine`, its
+ * stdout and stderr are read line by line instead of reaching the terminal.
+ */
+async function runChild(
+  command: readonly string[],
+  cwd: string,
+  monitorSlug: string,
+  onLine?: ChildOutputLineHandler,
+): Promise<ChildOutcome> {
+  const [cmd = "", ...cmdArgs] = command;
+  let child: ChildProcess | undefined;
+
+  // Forward signals so the whole process tree shuts down together.
+  const onSigint = () => child?.kill("SIGINT");
+  const onSigterm = () => child?.kill("SIGTERM");
+  // Use `on` (not `once`) so repeated signals are still forwarded to the
+  // child instead of letting Node's default handler kill the parent — which
+  // would skip the closing check-in and leave the monitor stuck in_progress.
+  process.on("SIGINT", onSigint);
+  process.on("SIGTERM", onSigterm);
+
+  try {
+    // Inside the try: if starting the command throws, the closing check-in
+    // still reports an `error` status. No `cwd`: the child inherits this
+    // process's directory, which still works when that directory was
+    // deleted and `cwd` fell back to a stale PWD.
+    const running = spawnUserCommand(cmd, cmdArgs, {
+      resolveCwd: cwd,
+      env: { ...process.env, SENTRY_MONITOR_SLUG: monitorSlug },
+      stdio: onLine ? ["inherit", "pipe", "pipe"] : "inherit",
+    });
+    child = running;
+    const lines = onLine
+      ? readChildOutputLines(running, onLine)
+      : Promise.resolve();
+    const outcome = await new Promise<ChildOutcome>((resolve) => {
+      let settled = false;
+      running.on("close", (code, signal) => {
+        if (!settled) {
+          settled = true;
+          if (code !== null) {
+            resolve({ exitCode: code });
+          } else if (signal) {
+            // Map signal kills to 128+N (Unix convention: e.g. 130 for
+            // SIGINT, 137 for SIGKILL, 143 for SIGTERM) so CI pipelines
+            // and shell scripts inspecting $? see the correct exit code.
+            const signals: Partial<Record<NodeJS.Signals, number>> =
+              osConstants.signals;
+            const sigNum = signals[signal];
+            resolve({ exitCode: 128 + (sigNum ?? 1) });
+          } else {
+            resolve({ exitCode: 1 });
+          }
+        }
+      });
+      // If spawn itself fails (e.g. ENOENT), 'close' may never fire.
+      // Record the error, treat as a failed run (exit code 1) so the close
+      // check-in still reports an `error` status, then surface a CliError.
+      running.on("error", (err) => {
+        log.debug(`Child process error: ${err.message}`);
+        if (!settled) {
+          settled = true;
+          resolve({ exitCode: 1, spawnError: err });
+        }
+      });
+    });
+    if (outcome.spawnError === undefined) {
+      // Every line is read before the result record follows them.
+      await lines;
+    }
+    return outcome;
+  } catch (err) {
+    return { exitCode: 1, spawnError: err };
+  } finally {
+    process.removeListener("SIGINT", onSigint);
+    process.removeListener("SIGTERM", onSigterm);
+  }
+}
+
 export const runCommand = buildCommand({
   docs: {
     brief: "Wrap a command with cron monitor check-ins",
@@ -254,9 +346,11 @@ sentry monitor run nightly-job -s "0 0 * * *" --max-runtime 30 --timezone UTC --
 
 The wrapped command receives the \`SENTRY_MONITOR_SLUG\` environment variable.
 
-With \`--json\`, the command's standard output goes to standard error, and
-one result record (status, exit code, duration, check-in ID) is written to
-standard output after it exits.`,
+With \`--json\`, the command's output is collected instead of reaching the
+terminal, and one JSON object is written after it exits: the status, exit
+code, duration and check-in ID, and \`output\`, the lines the command wrote
+in order, each with its stream (\`stdout\` or \`stderr\`) and text. Nothing
+the command writes is sent to Sentry.`,
     examples: [
       {
         description: "Wrap a command with cron monitor check-ins (DSN-based)",
@@ -280,8 +374,11 @@ standard output after it exits.`,
         run: "monitor run nightly-job --max-runtime 60 -- ./backup.sh",
       },
       {
-        description: "Write a result record for a script to read",
-        run: "monitor run nightly-job --json -- ./backup.sh",
+        description: "Print the lines the command wrote, from the JSON object",
+        run: {
+          args: "monitor run nightly-job --json -- ./backup.sh",
+          suffix: " | jq -r '.output[].text'",
+        },
       },
     ],
   },
@@ -414,103 +511,55 @@ standard output after it exits.`,
     );
 
     const startedAt = Date.now();
+    /** Run the command and send the closing check-in. */
+    const execute = async (
+      onLine?: ChildOutputLineHandler,
+    ): Promise<ChildOutcome & { result: Omit<MonitorRunOutput, "output"> }> => {
+      const outcome = await runChild(command, cwd, monitorSlug, onLine);
+      const durationSeconds = (Date.now() - startedAt) / 1000;
+      const status = outcome.exitCode === 0 ? "ok" : "error";
 
-    const [cmd = "", ...cmdArgs] = command;
-    let child: ChildProcess | undefined;
-
-    // Forward signals so the whole process tree shuts down together.
-    const onSigint = () => child?.kill("SIGINT");
-    const onSigterm = () => child?.kill("SIGTERM");
-    // Use `on` (not `once`) so repeated signals are still forwarded to the
-    // child instead of letting Node's default handler kill the parent — which
-    // would skip the closing check-in and leave the monitor stuck in_progress.
-    process.on("SIGINT", onSigint);
-    process.on("SIGTERM", onSigterm);
-
-    let exitCode = 1;
-    let spawnError: unknown;
-    try {
-      // Inside the try: if starting the command throws, the closing check-in
-      // below still reports an `error` status. No `cwd`: the child inherits
-      // this process's directory, which still works when that directory was
-      // deleted and `cwd` fell back to a stale PWD.
-      const running = spawnUserCommand(cmd, cmdArgs, {
-        resolveCwd: cwd,
-        env: { ...process.env, SENTRY_MONITOR_SLUG: monitorSlug },
-        // With --json, stdout holds only the result record.
-        stdio: flags.json ? ["inherit", 2, "inherit"] : "inherit",
-      });
-      child = running;
-      exitCode = await new Promise<number>((resolve) => {
-        let settled = false;
-        running.on("close", (code, signal) => {
-          if (!settled) {
-            settled = true;
-            if (code !== null) {
-              resolve(code);
-            } else if (signal) {
-              // Map signal kills to 128+N (Unix convention: e.g. 130 for
-              // SIGINT, 137 for SIGKILL, 143 for SIGTERM) so CI pipelines
-              // and shell scripts inspecting $? see the correct exit code.
-              const signals: Partial<Record<NodeJS.Signals, number>> =
-                osConstants.signals;
-              const sigNum = signals[signal];
-              resolve(128 + (sigNum ?? 1));
-            } else {
-              resolve(1);
-            }
-          }
-        });
-        // If spawn itself fails (e.g. ENOENT), 'close' may never fire.
-        // Record the error, treat as a failed run (exit code 1) so the close
-        // check-in still reports an `error` status, then surface a CliError.
-        running.on("error", (err) => {
-          log.debug(`Child process error: ${err.message}`);
-          if (!settled) {
-            settled = true;
-            spawnError = err;
-            resolve(1);
-          }
-        });
-      });
-    } catch (err) {
-      spawnError = err;
-    } finally {
-      process.removeListener("SIGINT", onSigint);
-      process.removeListener("SIGTERM", onSigterm);
-    }
-
-    const durationSeconds = (Date.now() - startedAt) / 1000;
-    const status = exitCode === 0 ? "ok" : "error";
-
-    // Closing check-in: status from exit code, with duration. No config.
-    await sendCheckInSafely(
-      dsn,
-      dsnComponents,
-      buildCheckIn({
-        checkInId,
-        monitorSlug,
-        status,
-        environment,
-        duration: durationSeconds,
-      }),
-      "final",
-    );
-
-    if (flags.json) {
-      const result: MonitorRunOutput = {
-        monitorSlug,
-        checkInId,
-        environment,
-        status,
-        exitCode,
-        duration: durationSeconds,
+      // Closing check-in: status from exit code, with duration. No config.
+      await sendCheckInSafely(
+        dsn,
+        dsnComponents,
+        buildCheckIn({
+          checkInId,
+          monitorSlug,
+          status,
+          environment,
+          duration: durationSeconds,
+        }),
+        "final",
+      );
+      return {
+        ...outcome,
+        result: {
+          monitorSlug,
+          checkInId,
+          environment,
+          status,
+          exitCode: outcome.exitCode,
+          duration: durationSeconds,
+        },
       };
-      yield new CommandOutput(result);
+    };
+
+    let outcome: ChildOutcome;
+    if (flags.json) {
+      const output: MonitorRunOutput["output"] = [];
+      const done = await execute((stream, text) => {
+        output.push({ stream, text });
+      });
+      yield new CommandOutput<MonitorRunOutput>({ ...done.result, output });
+      outcome = done;
+    } else {
+      outcome = await execute();
     }
+    const { exitCode, spawnError } = outcome;
 
     if (spawnError) {
-      throw spawnFailureError(cmd, spawnError);
+      throw spawnFailureError(command[0] ?? "", spawnError);
     }
 
     if (exitCode !== 0) {
