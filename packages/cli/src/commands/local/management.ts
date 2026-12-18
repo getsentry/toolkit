@@ -29,6 +29,8 @@ import {
 } from "../../lib/errors.js";
 import { formatLocalControlResult } from "../../lib/formatters/local.js";
 import { formatRelativeTime } from "../../lib/formatters/time-utils.js";
+import { sanitize } from "../../lib/formatters/local.js";
+import { shellQuote } from "../../lib/utils.js";
 import {
   formatLocalEnvelopeList,
   formatLocalEventList,
@@ -800,7 +802,7 @@ function buildTelemetryViewCommand(
       const traceId = kind === "event" ? result["traceId"] : undefined;
       return typeof traceId === "string"
         ? {
-            hint: `See its whole trace: ${sentry`local trace view ${session} ${traceId}`}`,
+            hint: `See its whole trace: ${sentry`local trace view ${commandArg(session)} ${commandArg(traceId)}`}`,
           }
         : undefined;
     },
@@ -845,6 +847,11 @@ const traceViewCommand = buildCommand({
     );
   },
 });
+
+/** A session label or ID for a hint: quoted unless it is a plain word. */
+function commandArg(value: string): string {
+  return /^[\w.:-]+$/.test(value) ? value : shellQuote(sanitize(value));
+}
 
 const sessionRetentionCommand = buildCommand({
   ...CONTROL_COMMAND_DEFAULTS,

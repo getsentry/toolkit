@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { formatLocalEventView } from "../../../src/lib/formatters/local-event.js";
 import { stripAnsi } from "../../../src/lib/formatters/plain-detect.js";
 
@@ -123,5 +123,169 @@ describe("formatLocalEventView", () => {
     );
     expect(output).toContain("Event abc");
     expect(output).toContain("client_report");
+  });
+
+  describe("with data an SDK can send but Relay would normalize", () => {
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    /** An error event with this payload merged in. */
+    const odd = (payload: Record<string, unknown>) =>
+      view({ type: "error", title: "Boom" }, [
+        [{ type: "event" }, { exception: [{ type: "Boom" }], ...payload }],
+      ]);
+
+    test.each(["0", "1"])(
+      "draws odd field types instead of throwing (SENTRY_PLAIN_OUTPUT=%s)",
+      (plain) => {
+        vi.stubEnv("SENTRY_PLAIN_OUTPUT", plain);
+        const output = stripAnsi(
+          formatLocalEventView(
+            odd({
+              breadcrumbs: [
+                { message: 42, category: 5, level: { x: 1 } },
+                { message: { nested: true } },
+              ],
+              request: {
+                url: "http://localhost/",
+                headers: [[1, "a"], [2], 3, ["User-Agent", "curl/8"]],
+              },
+              contexts: { trace: { trace_id: 12_345 }, os: "linux" },
+              tags: [
+                ["route", "/x"],
+                ["count", 3],
+              ],
+              exception: [
+                {
+                  type: "Boom",
+                  value: 42,
+                  mechanism: "generic",
+                  stacktrace: {
+                    frames: [
+                      {
+                        filename: "a.py",
+                        lineno: 1,
+                        pre_context: ["x", "y"],
+                        context_line: "z",
+                      },
+                      { filename: "b.py", lineno: 1.5 },
+                    ],
+                  },
+                },
+              ],
+            }),
+          ),
+        );
+        expect(output).toContain("Boom: 42");
+        expect(output).toContain("curl/8");
+        expect(output).toContain("12345");
+        expect(output).toMatch(/route.*\/x/);
+        expect(output).toContain("42");
+        expect(output).not.toContain("a.py:1.5");
+        expect(output).not.toContain("[object Object]");
+      },
+    );
+
+    test("also handles a request with headers in an unknown shape", () => {
+      for (const headers of [{ "User-Agent": null }, [1, 2], "x"]) {
+        // The request shows only in the full view, not the fallback summary.
+        expect(
+          stripAnsi(
+            formatLocalEventView(
+              odd({ request: { url: "http://localhost/", headers } }),
+            ),
+          ),
+        ).toContain("GET http://localhost/");
+      }
+    });
+
+    test.each(["0", "1"])(
+      "sends no escape sequences or bidi overrides to the terminal (SENTRY_PLAIN_OUTPUT=%s)",
+      (plain) => {
+        vi.stubEnv("SENTRY_PLAIN_OUTPUT", plain);
+        const hostile = "\u001b]52;c;aGk=\u0007\u001b[2J\u202eevil";
+        const output = formatLocalEventView(
+          odd({
+            release: hostile,
+            tags: { [hostile]: hostile },
+            user: { email: hostile },
+            request: { url: `http://localhost/${hostile}` },
+            breadcrumbs: [{ message: hostile }],
+            exception: [
+              {
+                type: "Boom",
+                value: hostile,
+                stacktrace: {
+                  frames: [
+                    {
+                      filename: hostile,
+                      lineno: 3,
+                      context_line: hostile,
+                      vars: { [hostile]: hostile },
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+        );
+        expect(output).not.toContain("\u001b]52");
+        expect(output).not.toContain("\u001b[2J");
+        expect(output).not.toContain("\u202e");
+        expect(output).not.toContain("\u0007");
+      },
+    );
+
+    test("shows a log item it can't read by its type", () => {
+      const output = stripAnsi(
+        formatLocalEventView(
+          view({ type: "log", title: "x" }, [
+            [{ type: "log" }, { items: "x" }],
+          ]),
+        ),
+      );
+      expect(output).toContain("• log");
+    });
+  });
+
+  test("shows a message event's whole text and the stack of its thread", () => {
+    const long = `${"price lookup failed ".repeat(20)}\nsecond line`;
+    const output = stripAnsi(
+      formatLocalEventView(
+        view({ type: "message", title: long.slice(0, 200) }, [
+          [
+            { type: "event" },
+            {
+              logentry: { formatted: long },
+              threads: {
+                values: [
+                  {
+                    stacktrace: {
+                      frames: [{ filename: "app/jobs.py", function: "run" }],
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        ]),
+      ),
+    );
+    expect(output).toContain("second line");
+    expect(output).toContain("app/jobs.py");
+    expect(output).toContain("run");
+  });
+
+  test("shows items without a time of their own by type only", () => {
+    const output = stripAnsi(
+      formatLocalEventView(
+        view({ type: "error", title: "Boom" }, [
+          [{ type: "event" }, { exception: [{ type: "Boom" }] }],
+          [{ type: "attachment" }, {}],
+        ]),
+      ),
+    );
+    expect(output).toMatch(/^• attachment$/m);
   });
 });
