@@ -35,6 +35,9 @@ Wrap a command with cron monitor check-ins
 
 | Field | Type | Description |
 |-------|------|-------------|
+| `type` | string | Record type: output or result |
+| `stream` | string | Stream of an output record: stdout or stderr |
+| `text` | string | A line of the command's output |
 | `monitorSlug` | string | Monitor slug |
 | `checkInId` | string | ID of the run's check-ins |
 | `environment` | string | Environment of the check-ins |
@@ -57,7 +60,7 @@ sentry monitor run nightly-job -s "0 0 * * *" --max-runtime 30 --timezone UTC --
 # Change a monitor's settings and keep its schedule (needs a login)
 sentry monitor run nightly-job --max-runtime 60 -- ./backup.sh
 
-# Write a result record for a script to read
+# Write the command's output and its result as records
 sentry monitor run nightly-job --json -- ./backup.sh
 ```
 

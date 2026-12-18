@@ -100,35 +100,52 @@ describe("monitor runCommand.func()", () => {
     expect(closeBody).toContain('"status":"error"');
   });
 
-  test("--json writes one result record after the command exits", async () => {
+  /** The JSON records `monitor run --json` wrote, one per line. */
+  function records(ctx: ReturnType<typeof makeContext>["ctx"]) {
+    return ctx.stdout.write.mock.calls
+      .map((c) => c[0])
+      .join("")
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line));
+  }
+
+  test("--json writes the command's lines as records, then the result", async () => {
     const { ctx } = makeContext();
-    const spawnSpy = vi.spyOn(windowsSpawn, "spawnUserCommand");
     await func.call(
       ctx,
       { dsn: SAAS_DSN, environment: "staging", json: true },
       "my-job",
       NODE,
       "-e",
-      "process.exit(0)",
+      "console.log('one'); console.error('oops'); process.stdout.write('two')",
     );
 
-    const output = ctx.stdout.write.mock.calls.map((c) => c[0]).join("");
-    const record = JSON.parse(output);
-    expect(record).toMatchObject({
+    const written = records(ctx);
+    const output = written.filter((r) => r.type === "output");
+    expect(output).toHaveLength(3);
+    expect(output.filter((r) => r.stream === "stdout")).toEqual([
+      { type: "output", stream: "stdout", text: "one" },
+      { type: "output", stream: "stdout", text: "two" },
+    ]);
+    expect(output.filter((r) => r.stream === "stderr")).toEqual([
+      { type: "output", stream: "stderr", text: "oops" },
+    ]);
+    const result = written.at(-1);
+    expect(result).toMatchObject({
+      type: "result",
       monitorSlug: "my-job",
       environment: "staging",
       status: "ok",
       exitCode: 0,
     });
-    expect(record.checkInId).toMatch(/^[0-9a-f]{32}$/);
-    expect(record.duration).toBeTypeOf("number");
-    // The command's stdout goes to stderr, so stdout holds only the record.
-    expect(spawnSpy.mock.calls[0]?.[2]).toMatchObject({
-      stdio: ["inherit", 2, "inherit"],
-    });
+    expect(result.checkInId).toMatch(/^[0-9a-f]{32}$/);
+    expect(result.duration).toBeTypeOf("number");
+    // Nothing reaches the terminal.
+    expect(ctx.stderr.write).not.toHaveBeenCalled();
   });
 
-  test("--json writes the record and keeps the exit code of a failed command", async () => {
+  test("--json writes the result and keeps the exit code of a failed command", async () => {
     const { ctx } = makeContext();
     await expect(
       func.call(
@@ -141,8 +158,9 @@ describe("monitor runCommand.func()", () => {
       ),
     ).rejects.toMatchObject({ exitCode: 3 });
 
-    const output = ctx.stdout.write.mock.calls.map((c) => c[0]).join("");
-    expect(JSON.parse(output)).toMatchObject({ status: "error", exitCode: 3 });
+    expect(records(ctx)).toEqual([
+      expect.objectContaining({ type: "result", status: "error", exitCode: 3 }),
+    ]);
   });
 
   test("without --json the command writes nothing of its own", async () => {

@@ -7,6 +7,7 @@ import {
   boolean,
   description,
   type InferOutput,
+  literal,
   looseObject,
   nullable,
   number,
@@ -16,6 +17,7 @@ import {
   pipe,
   string,
   union,
+  variant,
 } from "valibot";
 import { orgListItemSchema } from "./org-list.js";
 
@@ -122,8 +124,23 @@ export const SentryMonitorSchema = pipe(
 /** JSON output of `monitor list`: a cron monitor and the org it came from. */
 export const MonitorListItemSchema = orgListItemSchema(SentryMonitorSchema);
 
-/** `monitor run --json`: how the wrapped command ended, written after it exits. */
-export const MonitorRunOutputSchema = object({
+/** The `type` of each `monitor run --json` record, described once. */
+const runRecordType = <T extends string>(type: T) =>
+  pipe(literal(type), description("Record type: output or result"));
+
+/** `monitor run --json`: one line the wrapped command wrote. */
+export const MonitorRunOutputRecordSchema = object({
+  type: runRecordType("output"),
+  stream: pipe(
+    picklist(["stdout", "stderr"]),
+    description("Stream of an output record: stdout or stderr"),
+  ),
+  text: pipe(string(), description("A line of the command's output")),
+});
+
+/** `monitor run --json`: how the wrapped command ended, written last. */
+export const MonitorRunResultRecordSchema = object({
+  type: runRecordType("result"),
   monitorSlug: pipe(string(), description("Monitor slug")),
   checkInId: pipe(string(), description("ID of the run's check-ins")),
   environment: pipe(string(), description("Environment of the check-ins")),
@@ -138,5 +155,13 @@ export const MonitorRunOutputSchema = object({
   duration: pipe(number(), description("Run time in seconds")),
 });
 
-/** Data `monitor run --json` writes. */
-export type MonitorRunOutput = InferOutput<typeof MonitorRunOutputSchema>;
+/** One record of `monitor run --json`. */
+export const MonitorRunRecordSchema = variant("type", [
+  MonitorRunOutputRecordSchema,
+  MonitorRunResultRecordSchema,
+]);
+
+export type MonitorRunRecord = InferOutput<typeof MonitorRunRecordSchema>;
+export type MonitorRunResultRecord = InferOutput<
+  typeof MonitorRunResultRecordSchema
+>;
