@@ -169,7 +169,7 @@ export interface BaseLogOptions {
 
 export interface LogIssueOptions extends BaseLogOptions {
   attachments?: LogAttachments;
-  fingerprint?: string[];
+  fingerprint?: readonly string[];
   tags?: Record<string, string>;
 }
 
