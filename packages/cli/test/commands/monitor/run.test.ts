@@ -28,6 +28,7 @@ import {
   type TestCommandFunction,
 } from "../../helpers.js";
 import type { SentryMonitor, Writer } from "../../../src/types/index.js";
+import type { MonitorRunOutput } from "../../../src/output-schemas/monitor.js";
 
 useTestConfigDir("monitor-run-");
 
@@ -104,9 +105,7 @@ describe("monitor runCommand.func()", () => {
   function written(ctx: ReturnType<typeof makeContext>["ctx"]) {
     return JSON.parse(
       ctx.stdout.write.mock.calls.map((c) => c[0]).join(""),
-    ) as Record<string, unknown> & {
-      output: { stream: string; text: string }[];
-    };
+    ) as MonitorRunOutput;
   }
 
   test("--json writes one object with the result and the command's lines", async () => {
