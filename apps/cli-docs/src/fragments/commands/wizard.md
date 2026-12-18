@@ -143,7 +143,7 @@ or package name.
 | `project-name` | text | What should the new project be called? |
 | `react-router-reveal` | `true` or `false` | Would you like to try running … to generate entry files? |
 | `reduce-pii` | `true` or `false` | Sentry collects request data, user info, and other context by default. Do you want to reduce this to avoid sending personally identifiable information (PII)? More info: … |
-| `run-framework-wizard` | one option | … |
+| `run-framework-wizard` | one option: `"redirect"`, `"continue"`, `"stop"` | Do you want to run the … wizard now? |
 | `sveltekit-tracing` | one option: `"exit-to-upgrade"`, `"install-with-kit-tracing"`, `"install-without-kit-tracing"` | Do you want to continue anyway? |
 | `tool-config-path` | text | Please enter the path to your … config file: |
 | `tunnel-route` | `true` or `false` | Do you want to route Sentry requests in the browser through your Next.js server to avoid ad blockers? |

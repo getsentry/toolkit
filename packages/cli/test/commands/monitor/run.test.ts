@@ -100,6 +100,64 @@ describe("monitor runCommand.func()", () => {
     expect(closeBody).toContain('"status":"error"');
   });
 
+  test("--json writes one result record after the command exits", async () => {
+    const { ctx } = makeContext();
+    const spawnSpy = vi.spyOn(windowsSpawn, "spawnUserCommand");
+    await func.call(
+      ctx,
+      { dsn: SAAS_DSN, environment: "staging", json: true },
+      "my-job",
+      NODE,
+      "-e",
+      "process.exit(0)",
+    );
+
+    const output = ctx.stdout.write.mock.calls.map((c) => c[0]).join("");
+    const record = JSON.parse(output);
+    expect(record).toMatchObject({
+      monitorSlug: "my-job",
+      environment: "staging",
+      status: "ok",
+      exitCode: 0,
+    });
+    expect(record.checkInId).toMatch(/^[0-9a-f]{32}$/);
+    expect(record.duration).toBeTypeOf("number");
+    // The command's stdout goes to stderr, so stdout holds only the record.
+    expect(spawnSpy.mock.calls[0]?.[2]).toMatchObject({
+      stdio: ["inherit", 2, "inherit"],
+    });
+  });
+
+  test("--json writes the record and keeps the exit code of a failed command", async () => {
+    const { ctx } = makeContext();
+    await expect(
+      func.call(
+        ctx,
+        { dsn: SAAS_DSN, environment: "production", json: true },
+        "my-job",
+        NODE,
+        "-e",
+        "process.exit(3)",
+      ),
+    ).rejects.toMatchObject({ exitCode: 3 });
+
+    const output = ctx.stdout.write.mock.calls.map((c) => c[0]).join("");
+    expect(JSON.parse(output)).toMatchObject({ status: "error", exitCode: 3 });
+  });
+
+  test("without --json the command writes nothing of its own", async () => {
+    const { ctx } = makeContext();
+    await func.call(
+      ctx,
+      { dsn: SAAS_DSN, environment: "production" },
+      "my-job",
+      NODE,
+      "-e",
+      "process.exit(0)",
+    );
+    expect(ctx.stdout.write).not.toHaveBeenCalled();
+  });
+
   test("passes SENTRY_MONITOR_SLUG to the child environment", async () => {
     const { ctx } = makeContext();
     // Child exits 0 only if SENTRY_MONITOR_SLUG matches; else exits 1.
