@@ -10,25 +10,22 @@ import {
   summarizeEvent,
 } from "../../lib/formatters/local.js";
 import { stripAnsi } from "../../lib/formatters/strip-ansi.js";
+import type {
+  LocalTraceErrorSchema,
+  LocalTraceLogSchema,
+  LocalTraceSummarySchema,
+} from "../../output-schemas/local.js";
 import type { TraceSpan } from "../../types/index.js";
+import type { InferOutput } from "valibot";
 import type { ParsedReceiverEnvelope } from "./envelope.js";
 import { matchEventIds } from "./event-lookup.js";
 import { parseEventTimestamp } from "./timestamp.js";
 
 /** An error or message event, shown under the span it happened in. */
-export type LocalTraceError = {
-  eventId?: string;
-  level?: string;
-  title: string;
-  timestamp?: number;
-};
+export type LocalTraceError = InferOutput<typeof LocalTraceErrorSchema>;
 
 /** A log, shown under the span it was written in. */
-export type LocalTraceLog = {
-  level?: string;
-  body: string;
-  timestamp?: number;
-};
+export type LocalTraceLog = InferOutput<typeof LocalTraceLogSchema>;
 
 /**
  * A span in the tree, in the shape of the hosted trace API's spans so the
@@ -44,20 +41,7 @@ export type LocalTraceSpan = Omit<TraceSpan, "children" | "errors"> & {
 };
 
 /** One `local trace list` entry. */
-export type LocalTraceSummary = {
-  traceId: string;
-  /** Name of the earliest root span, or of the first error when there are no spans. */
-  root?: string;
-  rootOp?: string;
-  /** Earliest start, epoch seconds. */
-  startTimestamp?: number;
-  /** From the earliest start to the latest end, in milliseconds. */
-  durationMs?: number;
-  spanCount: number;
-  failedSpanCount: number;
-  errorCount: number;
-  logCount: number;
-};
+export type LocalTraceSummary = InferOutput<typeof LocalTraceSummarySchema>;
 
 /** `local trace view` data: the summary, the span tree, and what has no span. */
 export type LocalTraceView = LocalTraceSummary & {

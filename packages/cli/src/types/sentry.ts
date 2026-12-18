@@ -712,43 +712,71 @@ export type LogsResponse = InferOutput<typeof LogsResponseSchema>;
 export const DetailedSentryLogSchema = pipe(
   looseObject({
     /** Unique identifier for deduplication */
-    "sentry.item_id": string(),
+    "sentry.item_id": pipe(string(), description("Unique log entry ID")),
     /** ISO timestamp of the log entry */
-    timestamp: string(),
+    timestamp: pipe(string(), description("Log timestamp (ISO 8601)")),
     /** Nanosecond-precision timestamp for accurate ordering.
      * Coerced from string because the API may return large integers as strings
      * to avoid precision loss beyond Number.MAX_SAFE_INTEGER. */
-    timestamp_precise: pipe(unknown(), transform(Number), number()),
+    timestamp_precise: pipe(
+      unknown(),
+      transform(Number),
+      number(),
+      description("Nanosecond-precision timestamp"),
+    ),
     /** Log message content */
-    message: optional(nullable(string())),
+    message: optional(nullable(pipe(string(), description("Log message")))),
     /** Log severity level (error, warning, info, debug, etc.) */
-    severity: optional(nullable(string())),
+    severity: optional(
+      nullable(
+        pipe(
+          string(),
+          description("Severity level (error, warning, info, debug)"),
+        ),
+      ),
+    ),
     /** Trace ID for correlation with traces */
-    trace: optional(nullable(string())),
+    trace: optional(nullable(pipe(string(), description("Trace ID")))),
     /** Project slug */
-    project: optional(nullable(string())),
+    project: optional(nullable(pipe(string(), description("Project slug")))),
     /** Environment name */
-    environment: optional(nullable(string())),
+    environment: optional(nullable(pipe(string(), description("Environment")))),
     /** Release version */
-    release: optional(nullable(string())),
+    release: optional(nullable(pipe(string(), description("Release version")))),
     /** SDK name */
-    "sdk.name": optional(nullable(string())),
+    "sdk.name": optional(nullable(pipe(string(), description("SDK name")))),
     /** SDK version */
-    "sdk.version": optional(nullable(string())),
+    "sdk.version": optional(
+      nullable(pipe(string(), description("SDK version"))),
+    ),
     /** Span ID for correlation with spans */
-    span_id: optional(nullable(string())),
+    span_id: optional(nullable(pipe(string(), description("Span ID")))),
     /** Function name where log was emitted */
-    "code.function": optional(nullable(string())),
+    "code.function": optional(
+      nullable(pipe(string(), description("Function that emitted the log"))),
+    ),
     /** File path where log was emitted */
-    "code.file.path": optional(nullable(string())),
+    "code.file.path": optional(
+      nullable(pipe(string(), description("File that emitted the log"))),
+    ),
     /** Line number where log was emitted */
-    "code.line.number": optional(nullable(string())),
+    "code.line.number": optional(
+      nullable(pipe(string(), description("Line that emitted the log"))),
+    ),
     /** OpenTelemetry span kind */
-    "sentry.otel.kind": optional(nullable(string())),
+    "sentry.otel.kind": optional(
+      nullable(pipe(string(), description("OpenTelemetry span kind"))),
+    ),
     /** OpenTelemetry status code */
-    "sentry.otel.status_code": optional(nullable(string())),
+    "sentry.otel.status_code": optional(
+      nullable(pipe(string(), description("OpenTelemetry status code"))),
+    ),
     /** OpenTelemetry instrumentation scope name */
-    "sentry.otel.instrumentation_scope.name": optional(nullable(string())),
+    "sentry.otel.instrumentation_scope.name": optional(
+      nullable(
+        pipe(string(), description("OpenTelemetry instrumentation scope")),
+      ),
+    ),
   }),
   description("Detailed Sentry log"),
 );

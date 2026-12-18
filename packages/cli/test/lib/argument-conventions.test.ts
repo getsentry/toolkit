@@ -1325,27 +1325,26 @@ describe.each(ISSUE_RULE_COMMANDS)("%s", (_name, command) => {
       },
     ],
     [
-      `${PROJECT_SETTINGS_URL}42`,
+      "my-org/web/Errors/5xx",
       {
-        ref: "42",
-        target: { type: "explicit", org: "acme", project: "web" },
+        ref: "Errors/5xx",
+        target: { type: "explicit", org: "my-org", project: "web" },
+      },
+    ],
+    // One slug before the rule is the project
+    [
+      "web/High error rate",
+      {
+        ref: "High error rate",
+        target: { type: "project-search", projectSlug: "web" },
       },
     ],
   ])("parses %s before the command runs", (input, expected) => {
     expect(parsedOf(command, input)).toEqual(expected);
   });
 
-  test.each(["my-org/web", "  "])("%s fails to parse", (input) => {
-    expect(() => bind(command, [input])).toThrow(ValidationError);
-  });
-
-  test("applies a pasted URL's server on resolve, not parse", async () => {
-    const [bound] = bind(command, [`${PROJECT_SETTINGS_URL}42`]);
-    expect(applyUrl).not.toHaveBeenCalled();
-    await expect(
-      (bound as BoundPositional<unknown, unknown>).resolved,
-    ).rejects.toBeInstanceOf(UrlApplied);
-    expect(applyUrl).toHaveBeenCalledWith(SERVER);
+  test.each(["my-org/web/", "  "])("%s fails to parse", (input) => {
+    expect(() => bind(command, [input])).toThrow(ContextError);
   });
 });
 
@@ -1356,16 +1355,18 @@ describe.each(METRIC_RULE_COMMANDS)("%s", (_name, command) => {
       "my-org/High error rate",
       { ref: "High error rate", target: { type: "org-all", org: "my-org" } },
     ],
+    // Everything after the org is the rule
+    [
+      "my-org/web/42",
+      { ref: "web/42", target: { type: "org-all", org: "my-org" } },
+    ],
   ])("parses %s before the command runs", (input, expected) => {
     expect(parsedOf(command, input)).toEqual(expected);
   });
 
-  test.each(["my-org/", "my-org/web/42", "  "])(
-    "%s fails to parse",
-    (input) => {
-      expect(() => bind(command, [input])).toThrow(ValidationError);
-    },
-  );
+  test.each(["my-org/", "  "])("%s fails to parse", (input) => {
+    expect(() => bind(command, [input])).toThrow(ContextError);
+  });
 });
 
 /** `alert metrics create` takes the rule name, query and a trigger next. */

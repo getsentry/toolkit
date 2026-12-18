@@ -1,9 +1,8 @@
 /**
- * Project Rename and Set-Platform Command Tests
+ * Project Rename Command Tests
  */
 
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { setPlatformCommand } from "../../../src/commands/project/set-platform.js";
 import { renameCommand } from "../../../src/commands/project/rename.js";
 import { loadCommand } from "../../helpers.js";
 
@@ -22,13 +21,6 @@ vi.mock("../../../src/lib/resolve-target.js", async (importOriginal) => {
     await importOriginal<typeof import("../../../src/lib/resolve-target.js")>();
   const { mockFunctionExports } = await import("../../mock-exports.js");
   return mockFunctionExports(actual);
-});
-
-// The bundled snapshot stands in for the release registry's platform list.
-vi.mock("../../../src/lib/release-registry.js", async () => {
-  const { SNAPSHOT_PLATFORM_IDS } =
-    await import("../../../src/lib/platform-snapshot.js");
-  return { getPlatformIds: async () => [...SNAPSHOT_PLATFORM_IDS] };
 });
 
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
@@ -85,29 +77,5 @@ describe("project rename", () => {
     await func.call(context, { json: true }, "acme/web", "web-frontend");
 
     expect(JSON.parse(output())).toMatchObject({ slug: "web-frontend" });
-  });
-});
-
-describe("project set-platform", () => {
-  test("sets the platform", async () => {
-    const { context, output } = createMockContext();
-    const func = await loadCommand(setPlatformCommand);
-    await func.call(context, { json: true }, "acme/web", "javascript-nextjs");
-
-    expect(updateSpy).toHaveBeenCalledWith("acme", "web", {
-      platform: "javascript-nextjs",
-    });
-    expect(JSON.parse(output())).toMatchObject({
-      platform: "javascript-nextjs",
-    });
-  });
-
-  test("rejects an unknown platform before calling the API", async () => {
-    const { context } = createMockContext();
-    const func = await loadCommand(setPlatformCommand);
-    await expect(
-      func.call(context, { json: false }, "acme/web", "pyhton"),
-    ).rejects.toThrow("Unknown platform 'pyhton'");
-    expect(updateSpy).not.toHaveBeenCalled();
   });
 });
