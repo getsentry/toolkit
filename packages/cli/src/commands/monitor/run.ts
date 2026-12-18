@@ -17,10 +17,7 @@
  */
 
 import type { ChildProcess } from "node:child_process";
-import { once } from "node:events";
 import { constants as osConstants } from "node:os";
-import { createInterface } from "node:readline";
-import type { Readable } from "node:stream";
 import {
   createCheckInEnvelope,
   makeDsn,
@@ -30,6 +27,10 @@ import {
 import type { SentryContext } from "../../context.js";
 import { MonitorRunRecordSchema } from "../../generated/output-schemas/monitor.js";
 import { getMonitor } from "../../lib/api-client.js";
+import {
+  type ChildOutputLineHandler,
+  readChildOutputLines,
+} from "../../lib/child-output.js";
 import { buildCommand, numberParser } from "../../lib/command.js";
 import { isAuthenticated } from "../../lib/db/auth.js";
 import {
@@ -226,19 +227,6 @@ type ChildOutcome = {
   spawnError?: unknown;
 };
 
-/** Call `onLine` with each line of `stream`, and settle when it ends. */
-async function readLines(
-  stream: Readable | null,
-  onLine: (text: string) => void,
-): Promise<void> {
-  if (!stream) {
-    return;
-  }
-  const lines = createInterface({ input: stream, crlfDelay: Infinity });
-  lines.on("line", onLine);
-  await once(lines, "close");
-}
-
 /**
  * Run the wrapped command with its signals forwarded. With `onLine`, its
  * stdout and stderr are read line by line instead of reaching the terminal.
@@ -247,7 +235,7 @@ async function runChild(
   command: readonly string[],
   cwd: string,
   monitorSlug: string,
-  onLine?: (stream: "stdout" | "stderr", text: string) => void,
+  onLine?: ChildOutputLineHandler,
 ): Promise<ChildOutcome> {
   const [cmd = "", ...cmdArgs] = command;
   let child: ChildProcess | undefined;
@@ -273,10 +261,7 @@ async function runChild(
     });
     child = running;
     const lines = onLine
-      ? Promise.all([
-          readLines(running.stdout, (text) => onLine("stdout", text)),
-          readLines(running.stderr, (text) => onLine("stderr", text)),
-        ])
+      ? readChildOutputLines(running, onLine)
       : Promise.resolve();
     const outcome = await new Promise<ChildOutcome>((resolve) => {
       let settled = false;
@@ -530,7 +515,7 @@ when piped. Nothing the command writes is sent to Sentry.`,
     const startedAt = Date.now();
     /** Run the command and send the closing check-in. */
     const execute = async (
-      onLine?: (stream: "stdout" | "stderr", text: string) => void,
+      onLine?: ChildOutputLineHandler,
     ): Promise<ChildOutcome & { result: MonitorRunResultRecord }> => {
       const outcome = await runChild(command, cwd, monitorSlug, onLine);
       const durationSeconds = (Date.now() - startedAt) / 1000;

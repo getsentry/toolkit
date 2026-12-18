@@ -34,6 +34,7 @@ import {
   startsOwnProcessGroup,
   terminalSignalsProcess,
 } from "../../lib/child-signals.js";
+import { readChildOutputLines } from "../../lib/child-output.js";
 import { buildCommand } from "../../lib/command.js";
 import {
   choiceParser,
@@ -60,6 +61,7 @@ import {
   formatEnvelopeLines,
   formatEnvelopeLinesJson,
   type FormatValue,
+  LOCAL_EVENT_SCHEMA_VERSION,
   printLocalViewerHint,
   sanitize,
 } from "../../lib/formatters/local.js";
@@ -732,8 +734,10 @@ export const runCommand = buildCommand({
       "manage.py runserver', to start them together through the shell. The\n" +
       "run ends when the first one exits and stops the others.\n\n" +
       "Use --json to stream versioned JSON records to stdout for agents,\n" +
-      "one per line when piped. Use -A <origin> to let a browser app on a\n" +
-      "custom dev origin, such as https://myapp.local, send to the server.\n" +
+      "one per line when piped. Each line the app writes is then an output\n" +
+      "record (stream and text) instead of terminal output. Use -A <origin>\n" +
+      "to let a browser app on a custom dev origin, such as\n" +
+      "https://myapp.local, send to the server.\n" +
       "Use --open to launch the Sentry Local UI.",
     examples: [
       {
@@ -1002,7 +1006,7 @@ export const runCommand = buildCommand({
       spotlightUrl = daemonIngestUrl ?? `${url}/stream`;
       const baseEnv = buildChildEnv(spotlightUrl, commandSource, this.cwd);
       if (captureOutput) {
-        // In JSON mode the app's stdout goes to stderr, which an agent reads.
+        // In JSON mode the app's output becomes records, not terminal text.
         Object.assign(
           baseEnv,
           outputCaptureEnv(baseEnv, !useJson && isatty(1)),
@@ -1095,20 +1099,38 @@ export const runCommand = buildCommand({
               resolveCwd: this.cwd,
             });
         children.push(child);
+        if (useJson) {
+          // Each line becomes an `output` record, so stdout holds only
+          // records and nothing reaches the terminal.
+          readChildOutputLines(child, (stream, text) =>
+            records.push({
+              schema_version: LOCAL_EVENT_SCHEMA_VERSION,
+              type: "output",
+              stream,
+              text,
+            }),
+          ).catch((error: unknown) =>
+            logger.debug("Could not read the app's output", error),
+          );
+        }
         if (captureOutput) {
           const capture = createOutputCapture({
             ingestUrl: spotlightUrl,
             commandLine: app.args.join(" "),
           });
-          capture.attach(child, {
-            // Where `stdio: "inherit"` would have sent it; not command output.
-            // oxlint-disable-next-line sentry-cli/no-process-stdout-in-commands -- the app's own stdout, passed through
-            stdout: useJson ? process.stderr : process.stdout,
-            stderr: process.stderr,
-          });
+          // Where `stdio: "inherit"` would have sent it; not command output.
+          // With --json, the records above carry it instead.
+          capture.attach(
+            child,
+            useJson
+              ? undefined
+              : {
+                  // oxlint-disable-next-line sentry-cli/no-process-stdout-in-commands -- the app's own stdout, passed through
+                  stdout: process.stdout,
+                  stderr: process.stderr,
+                },
+          );
           captures.push(capture);
-        } else {
-          forwardChildOutput(child, useJson);
         }
       }
     } catch (err) {

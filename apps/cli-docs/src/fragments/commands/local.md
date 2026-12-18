@@ -50,7 +50,7 @@ When `local run` sees `wrangler dev` and a `wrangler.json`, `wrangler.jsonc`, or
 
 ### App output as logs
 
-With `--capture-output`, `local run` records each line your app writes to standard output or standard error as a Sentry log, so the viewer shows the app's output next to its errors and traces, and `--json` adds a `log` record for each line. Your terminal still shows the output, and the terminal tail doesn't print these logs again. It's off by default, because the app loses its terminal (see below).
+With `--capture-output`, `local run` records each line your app writes to standard output or standard error as a Sentry log, so the viewer shows the app's output next to its errors and traces, and `--json` adds a `log` record for each line, next to its `output` record. Your terminal still shows the output, and the terminal tail doesn't print these logs again. It's off by default, because the app loses its terminal (see below).
 
 - A line from standard output is an `info` log and a line from standard error an `error` log, as in `spotlight run`, so the viewer's Errors view lists standard error lines too. Each log has the attributes `log.iostream` (`stdout` or `stderr`), `process.command_line`, and `process.pid`.
 - The log keeps the text a terminal shows: ANSI color codes are removed, and a line redrawn with a carriage return, like a progress bar, keeps its last state. Blank lines are skipped, and lines longer than 8,192 characters are split.
@@ -266,10 +266,19 @@ epoch seconds, even when the SDK sends ISO 8601 strings. Strings never contain
 ANSI color codes, so colored log output from tools like werkzeug or uvicorn
 comes through as plain text. Transaction records add `failed_span_count` when any of their spans failed. Log records list only custom attributes, like the tail; add `-a` to also
 get the attributes the SDK adds (except `sentry.*`). `level` is the value the
-SDK sent, so logs use `warn` and events use `warning`. In `local run --json`, the wrapped app's standard output is also forwarded to standard error,
-leaving standard output exclusively for JSON records. Each line of the
-app's output is also a `log` record there, with `log.iostream` in its
-`attributes` (see [App output as logs](#app-output-as-logs)).
+SDK sent, so logs use `warn` and events use `warning`.
+
+In `local run --json`, the wrapped app's output doesn't reach the terminal:
+each line it writes is an `output` record, with `stream` (`stdout` or
+`stderr`) and `text`, as in `monitor run --json`. `text` is the line as the
+app wrote it. With `--capture-output`, each line is also a `log` record, with
+`log.iostream` in its `attributes` (see [App output as logs](#app-output-as-logs)):
+the `output` record comes as the line is written, and the `log` record once
+the line reaches Sentry Local, which batches them, cleans them up like the
+viewer shows them, and drops some when the app writes very fast. A tail of
+the same session in another terminal gets the `log` records only. A
+`--verify` run of one app writes no records, so its app output still goes
+to standard error.
 
 ## Agent-debugging fixture
 

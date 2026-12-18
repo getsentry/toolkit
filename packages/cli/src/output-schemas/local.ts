@@ -18,6 +18,7 @@ import {
   string,
   unknown,
 } from "valibot";
+import { ChildOutputLineFields } from "./output.js";
 
 /** An optional string field with a description. */
 const text = (about: string) => pipe(optional(string()), description(about));
@@ -38,7 +39,7 @@ export const LocalObservationSchema = looseObject({
   type: pipe(
     string(),
     description(
-      "error, message, invalid, transaction, span, log, replay_event, replay_recording, or the envelope item type",
+      "error, message, invalid, transaction, span, log, replay_event, replay_recording, the envelope item type, or output (local run: a line the app wrote)",
     ),
   ),
   timestamp: count("Epoch seconds"),
@@ -75,6 +76,8 @@ export const LocalObservationSchema = looseObject({
   source: text("Where the record came from, such as server or browser"),
   replay_id: text("Replay ID (replay records)"),
   segment_id: count("Replay segment number (replay records)"),
+  stream: optional(ChildOutputLineFields.entries.stream),
+  text: optional(ChildOutputLineFields.entries.text),
 });
 
 /** One record of the `sentry local` NDJSON stream. */

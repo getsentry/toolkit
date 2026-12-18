@@ -244,12 +244,13 @@ type OutputCaptureOptions = {
 
 export type OutputCapture = {
   /**
-   * Pass the child's stdout and stderr through to `destinations` and record
-   * each line. The child must have been spawned with piped stdout and stderr.
+   * Record each line of the child's stdout and stderr, and pass them through
+   * to `destinations` when given. The child must have been spawned with
+   * piped stdout and stderr.
    */
   attach: (
     child: ChildProcess,
-    destinations: { stdout: Writable; stderr: Writable },
+    destinations?: { stdout: Writable; stderr: Writable },
   ) => void;
   /** Record one raw line; `attach` calls it for every line. */
   record: (stream: OutputStream, raw: string) => void;
@@ -327,13 +328,15 @@ export function createOutputCapture({
   const capture = (
     stream: OutputStream,
     source: Readable | null,
-    destination: Writable,
+    destination: Writable | undefined,
   ) => {
     if (!source) {
       return;
     }
     // `pipe` handles backpressure; pausing the source also pauses `data`.
-    source.pipe(destination, { end: false });
+    if (destination) {
+      source.pipe(destination, { end: false });
+    }
     const splitter = createLineSplitter((line) => record(stream, line));
     splitters.push(splitter);
     source.on("data", (chunk: Buffer) => splitter.push(chunk));
@@ -343,8 +346,8 @@ export function createOutputCapture({
   return {
     attach(child, destinations) {
       pid = child.pid;
-      capture("stdout", child.stdout, destinations.stdout);
-      capture("stderr", child.stderr, destinations.stderr);
+      capture("stdout", child.stdout, destinations?.stdout);
+      capture("stderr", child.stderr, destinations?.stderr);
     },
     record,
     async close() {

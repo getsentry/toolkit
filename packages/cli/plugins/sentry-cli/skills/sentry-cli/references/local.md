@@ -124,7 +124,7 @@ Start the local dev server and tail events
 | Field | Type | Description |
 |-------|------|-------------|
 | `schema_version` | number | Version of the record format, bumped on breaking changes |
-| `type` | string | error, message, invalid, transaction, span, log, replay_event, replay_recording, or the envelope item type |
+| `type` | string | error, message, invalid, transaction, span, log, replay_event, replay_recording, the envelope item type, or output (local run: a line the app wrote) |
 | `timestamp` | number | Epoch seconds |
 | `envelope_id` | string | ID of the envelope the record came in |
 | `event_id` | string | Event ID, when the SDK sent one |
@@ -149,6 +149,8 @@ Start the local dev server and tail events
 | `source` | string | Where the record came from, such as server or browser |
 | `replay_id` | string | Replay ID (replay records) |
 | `segment_id` | number | Replay segment number (replay records) |
+| `stream` | string | Stream of an output record: stdout or stderr |
+| `text` | string | A line the wrapped command wrote (output records) |
 
 **Examples:**
 
@@ -359,7 +361,7 @@ Run a command with the local dev server enabled
 | Field | Type | Description |
 |-------|------|-------------|
 | `schema_version` | number | Version of the record format, bumped on breaking changes |
-| `type` | string | error, message, invalid, transaction, span, log, replay_event, replay_recording, or the envelope item type |
+| `type` | string | error, message, invalid, transaction, span, log, replay_event, replay_recording, the envelope item type, or output (local run: a line the app wrote) |
 | `timestamp` | number | Epoch seconds |
 | `envelope_id` | string | ID of the envelope the record came in |
 | `event_id` | string | Event ID, when the SDK sent one |
@@ -384,6 +386,8 @@ Run a command with the local dev server enabled
 | `source` | string | Where the record came from, such as server or browser |
 | `replay_id` | string | Replay ID (replay records) |
 | `segment_id` | number | Replay segment number (replay records) |
+| `stream` | string | Stream of an output record: stdout or stderr |
+| `text` | string | A line the wrapped command wrote (output records) |
 
 **Examples:**
 
