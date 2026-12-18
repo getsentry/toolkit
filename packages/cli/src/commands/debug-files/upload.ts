@@ -46,6 +46,7 @@ import { reportCliError } from "../../lib/error-reporting.js";
 import {
   createIl2cppLineMapping,
   createSourceBundle,
+  isParserTrap,
 } from "../../lib/dif/index.js";
 import {
   buildDifFilters,
@@ -305,8 +306,7 @@ function warnSkippedCompanion(
   err: unknown,
 ): void {
   log.warn(`Could not build the ${what} for ${file.path}, skipping it`, err);
-  // Matched by name: @types/node 22 does not declare `WebAssembly`.
-  if (err instanceof Error && err.name === "RuntimeError") {
+  if (isParserTrap(err)) {
     reportCliError(err, { tags: { "dif.step": step } });
   }
 }

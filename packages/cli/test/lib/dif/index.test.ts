@@ -6,7 +6,7 @@
  * system binaries required. The same WASM code path parses Mach-O/ELF/PE/PDB.
  */
 
-import { DebugSession, ObjectFile } from "@sentry/symbolic";
+import { Archive, DebugSession, ObjectFile } from "@sentry/symbolic";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { reportCliError } from "../../../src/lib/error-reporting.js";
 import {
@@ -271,6 +271,39 @@ describe("WASM handle cleanup", () => {
     const free = vi.spyOn(DebugSession.prototype, "free");
     listSources(fat());
     expect(free).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("recovery from a parser trap", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const fat = () => new Uint8Array(watchFatMachO());
+  // 2 GiB is over wasm32's isize::MAX, so the WASM allocator aborts with a
+  // trap. Node allocates the zeroed input lazily.
+  const trapping = () => new Uint8Array(2 ** 31);
+
+  test("replaces the WASM instance so later files still parse", () => {
+    parseDebugFile(fat());
+    const fromOldInstance = new Archive(fat());
+
+    expect(() => parseDebugFile(trapping())).toThrow(
+      expect.objectContaining({ name: "RuntimeError" }),
+    );
+
+    expect(() => fromOldInstance.fileFormat).toThrow(/stale object/);
+    expect(parseDebugFile(fat()).objects).toHaveLength(2);
+  });
+
+  test("listSources does not swallow a trap in one object", () => {
+    const trap = Object.assign(new Error("unreachable"), {
+      name: "RuntimeError",
+    });
+    vi.spyOn(ObjectFile.prototype, "debugSession").mockImplementation(() => {
+      throw trap;
+    });
+    expect(() => listSources(fat())).toThrow(trap);
   });
 });
 
