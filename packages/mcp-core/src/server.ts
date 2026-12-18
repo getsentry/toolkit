@@ -20,6 +20,7 @@
  */
 import {
   type CallToolResult,
+  isInitializeRequest,
   type JSONRPCRequest,
   McpServer,
   ProtocolError,
@@ -158,6 +159,47 @@ function markUnknownToolCalls(
       );
     }
     return await handleToolsCall(request, ctx);
+  });
+}
+
+/**
+ * Answers malformed `initialize` requests with -32602 Invalid Params.
+ *
+ * The SDK validates spec requests before calling its handler, but throws a
+ * plain `Error` when validation fails, which it then answers with -32603
+ * Internal Error. Sentry's MCP instrumentation captures every -32603 as a
+ * server error, so clients that omit required fields (e.g.
+ * `clientInfo.version`) created Sentry issues. Errors for valid requests are
+ * left alone so real initialization failures are still reported.
+ */
+function rejectInvalidInitializeParams(server: McpServer): void {
+  // The SDK has no hook for this, so this wraps its initialize handler in the
+  // Protocol's private handler map. If an SDK upgrade changes it, this is a
+  // no-op.
+  const handlers = (server.server as unknown as { _requestHandlers?: unknown })
+    ._requestHandlers;
+  if (!(handlers instanceof Map)) {
+    return;
+  }
+  const requestHandlers = handlers as Map<string, RequestHandler>;
+  const handleInitialize = requestHandlers.get("initialize");
+  if (typeof handleInitialize !== "function") {
+    return;
+  }
+
+  requestHandlers.set("initialize", async (request, ctx) => {
+    try {
+      return await handleInitialize(request, ctx);
+    } catch (error) {
+      if (error instanceof ProtocolError || isInitializeRequest(request)) {
+        throw error;
+      }
+      const message = error instanceof Error ? error.message : String(error);
+      throw new ProtocolError(
+        ProtocolErrorCode.InvalidParams,
+        `Invalid params for initialize: ${message}`,
+      );
+    }
   });
 }
 
@@ -425,6 +467,7 @@ export function buildServer({
       toolCallSpanAttributes,
     );
   }
+  rejectInvalidInitializeParams(server);
   return wrapMcpServerWithSentry(server);
 }
 
