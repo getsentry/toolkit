@@ -747,12 +747,23 @@ describe("local log list", () => {
       { json: true, level: "warn", limit: 2 },
       "logs",
     );
+    // warning, error, and fatal match; --limit 2 leaves out the oldest.
     expect(JSON.parse(json)).toEqual({
       logs: [
         { timestamp: 1_700_000_002, level: "error", body: "lookup failed" },
         { timestamp: 1_700_000_003, level: "fatal", body: "giving up" },
       ],
+      hasMore: true,
     });
+    expect(
+      JSON.parse(
+        await runList(
+          logRoute,
+          { json: true, level: "error", limit: 2 },
+          "logs",
+        ),
+      ),
+    ).toMatchObject({ hasMore: false });
   });
 
   test("asks to restart a daemon too old to have the logs route", async () => {

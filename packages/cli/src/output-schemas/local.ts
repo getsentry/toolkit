@@ -177,4 +177,5 @@ export const LocalLogListSchema = object({
     ),
     description("Logs, oldest first; with --limit, the newest of them"),
   ),
+  hasMore: pipe(boolean(), description("Whether --limit left out older logs")),
 });

@@ -893,7 +893,7 @@ function parseLogLevel(value: string): string {
   const level = value.toLowerCase();
   if (levelRank(level) < 0) {
     throw new ValidationError(
-      `Invalid level "${value}". Valid values: ${LOG_LEVELS.join(", ")}`,
+      `Invalid level "${value}". Valid values: ${LOG_LEVELS.join(", ")} (or warning)`,
       "level",
     );
   }
@@ -994,9 +994,13 @@ type LogListFlags = {
 const logListCommand = buildCommand({
   ...CONTROL_COMMAND_DEFAULTS,
   output: {
-    human: (data: InferOutput<typeof LocalLogListSchemaSource>) =>
-      formatLocalLogList(data),
+    human: (
+      data: InferOutput<typeof LocalLogListSchemaSource> & {
+        sessionIds: string[];
+      },
+    ) => formatLocalLogList(data),
     schema: LocalLogListSchema,
+    jsonExclude: ["sessionIds"],
   },
   docs: {
     brief: "List logs in a Local session",
@@ -1004,8 +1008,9 @@ const logListCommand = buildCommand({
       "List every log of a Local session, oldest first, from every process\n" +
       "that sent to it, with or without a trace. `local event list` shows a\n" +
       "batch of logs as one row; this shows each log.\n\n" +
-      "--level keeps the logs at that level or more severe, and --limit\n" +
-      "keeps the newest N of them.",
+      "--level keeps the logs at that level or more severe (warn or\n" +
+      "warning), and drops logs with a level it doesn't know. --limit keeps\n" +
+      "the newest N of them.",
   },
   parameters: {
     flags: {
@@ -1027,7 +1032,7 @@ const logListCommand = buildCommand({
   async *func(flags: LogListFlags, ...parts: string[]) {
     const reference = singleReference(parts);
     const { logs } = await controlJson<
-      InferOutput<typeof LocalLogListSchemaSource>
+      Pick<InferOutput<typeof LocalLogListSchemaSource>, "logs">
     >(
       `/sessions/${encodeURIComponent(reference)}/logs`,
       {},
@@ -1036,7 +1041,14 @@ const logListCommand = buildCommand({
     const minimum = flags.level === undefined ? -1 : levelRank(flags.level);
     const matching = logs.filter(({ level }) => levelRank(level) >= minimum);
     const shown = matching.slice(-flags.limit);
-    yield new CommandOutput({ logs: shown });
+    yield new CommandOutput({
+      logs: shown,
+      hasMore: shown.length < matching.length,
+      // Shown trace ID prefixes must stay unique among every log's trace.
+      sessionIds: [
+        ...new Set(logs.flatMap(({ traceId }) => (traceId ? [traceId] : []))),
+      ],
+    });
     return shown.length < matching.length
       ? {
           hint: `Showing the newest ${shown.length} of ${matching.length} logs. Pass --limit to see more.`,

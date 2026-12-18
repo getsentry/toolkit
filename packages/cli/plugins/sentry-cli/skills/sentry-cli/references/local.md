@@ -127,6 +127,7 @@ List logs in a Local session
 | Field | Type | Description |
 |-------|------|-------------|
 | `logs` | array | Logs, oldest first; with --limit, the newest of them |
+| `hasMore` | boolean | Whether --limit left out older logs |
 
 ### `sentry local serve`
 

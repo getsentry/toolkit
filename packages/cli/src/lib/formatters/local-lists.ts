@@ -184,7 +184,8 @@ export function formatLocalTraceList(data: Record<string, unknown>): string {
   return formatTable(traces, columns, { truncate: true });
 }
 
-const LOG_COLUMNS: Column<LocalLog>[] = [
+/** The log table's columns; TRACE shows the prefix `trace view` opens. */
+const logColumns = (prefixes: Map<string, string>): Column<LocalLog>[] => [
   {
     header: "TIME",
     value: ({ timestamp }) =>
@@ -195,7 +196,7 @@ const LOG_COLUMNS: Column<LocalLog>[] = [
   { header: "MESSAGE", value: ({ body }) => cell(body) },
   {
     header: "TRACE",
-    value: ({ traceId }) => cell(traceId?.slice(0, 8)),
+    value: ({ traceId }) => cell(traceId && prefixes.get(traceId)),
     shrinkable: false,
   },
 ];
@@ -206,7 +207,11 @@ export function formatLocalLogList(data: Record<string, unknown>): string {
   if (logs.length === 0) {
     return "No logs found.";
   }
-  return formatTable(logs, LOG_COLUMNS, { truncate: true });
+  const prefixes = idPrefixes(
+    data,
+    logs.flatMap(({ traceId }) => (traceId ? [traceId] : [])),
+  );
+  return formatTable(logs, logColumns(prefixes), { truncate: true });
 }
 
 const ENVELOPE_COLUMNS: Column<LocalEnvelopeListEntry>[] = [
