@@ -1,5 +1,5 @@
 /**
- * Tests for the `issue assign`, `issue unassign`, and `issue priority`
+ * Tests for the `issue assign`, `issue unassign`, and `issue prioritize`
  * func() bodies, and the `--reason` comment that every issue-changing
  * command shares (`status-update.ts`).
  */
@@ -34,7 +34,7 @@ import {
   assignCommand,
   unassignCommand,
 } from "../../../src/commands/issue/assign.js";
-import { priorityCommand } from "../../../src/commands/issue/priority.js";
+import { prioritizeCommand } from "../../../src/commands/issue/prioritize.js";
 import { unresolveCommand } from "../../../src/commands/issue/unresolve.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as issueUtils from "../../../src/commands/issue/utils.js";
@@ -169,11 +169,11 @@ describe("issue unassign", () => {
   });
 });
 
-describe("issue priority", () => {
+describe("issue prioritize", () => {
   test("sets the priority", async () => {
     updateSpy.mockResolvedValue(makeIssue({ priority: "high" }));
     const { context, output } = createMockContext();
-    const func = await loadCommand(priorityCommand);
+    const func = await loadCommand(prioritizeCommand);
     await func.call(context, { json: false }, "CLI-G5", "HIGH");
 
     expect(updateSpy).toHaveBeenCalledWith(
@@ -186,7 +186,7 @@ describe("issue priority", () => {
 
   test("rejects an unknown priority before changing anything", async () => {
     const { context } = createMockContext();
-    const func = await loadCommand(priorityCommand);
+    const func = await loadCommand(prioritizeCommand);
     await expect(
       func.call(context, { json: true }, "CLI-G5", "urgent"),
     ).rejects.toThrow("Unknown priority 'urgent'");
@@ -199,7 +199,7 @@ describe("--reason", () => {
     updateSpy.mockResolvedValue(makeIssue({ priority: "low" }));
     noteSpy.mockResolvedValue({ id: "1", type: "note" });
     const { context, output } = createMockContext();
-    const func = await loadCommand(priorityCommand);
+    const func = await loadCommand(prioritizeCommand);
     await func.call(
       context,
       { json: true, reason: "Only on a beta build" },
