@@ -151,6 +151,105 @@ describe("dashboard chart rendering", () => {
   });
 });
 
+describe("dashboard annotation markers", () => {
+  const marker: [number, number, number] = [240, 54, 154];
+
+  function renderWithAnnotations(
+    displayType: string,
+    startTimestamp: string,
+  ): DecodedImage {
+    let captured: DecodedImage | undefined;
+    renderDashboardAsSixel(
+      {
+        widgets: [
+          {
+            title: "Requests",
+            displayType,
+            layout: { x: 0, y: 0, w: 6, h: 2 },
+            data: {
+              type: "timeseries",
+              series: [
+                {
+                  label: "count()",
+                  values: [0, 1, 2, 3].map((index) => ({
+                    timestamp: 1_700_000_000 + index * 60,
+                    value: index + 1,
+                  })),
+                },
+              ],
+            },
+          },
+        ],
+        annotations: [
+          {
+            startTimestamp,
+            annotationType: "releases",
+            title: "web@2",
+            description: "Release web@2",
+          },
+        ],
+      },
+      {
+        pixelWidth: 400,
+        cellWidth: 8,
+        cellHeight: 16,
+        renderTextContent: () => [],
+        encodeImage(image) {
+          captured = image;
+          return "rendered";
+        },
+      },
+    );
+    if (!captured) {
+      throw new Error("Test encoder did not receive a dashboard image");
+    }
+    return captured;
+  }
+
+  /** Columns that carry the marker color, from widget-relative bucket starts. */
+  function markerColumns(image: DecodedImage): number[] {
+    const columns = new Set<number>();
+    for (let y = 0; y < image.height; y += 1) {
+      for (let x = 0; x < image.width; x += 1) {
+        const offset = (y * image.width + x) * 4;
+        if (
+          image.data[offset] === marker[0] &&
+          image.data[offset + 1] === marker[1] &&
+          image.data[offset + 2] === marker[2]
+        ) {
+          columns.add(x);
+        }
+      }
+    }
+    return [...columns];
+  }
+
+  test("marks a time-series widget at the bucket the annotation starts in", () => {
+    // Bucket timestamps are epoch seconds; 1_700_000_130 s falls in bucket 2.
+    const early = renderWithAnnotations(
+      "line",
+      new Date(1_700_000_010_000).toISOString(),
+    );
+    const late = renderWithAnnotations(
+      "line",
+      new Date(1_700_000_130_000).toISOString(),
+    );
+
+    const earlyLine = Math.min(...markerColumns(early));
+    const lateLine = Math.min(...markerColumns(late));
+    expect(earlyLine).toBeLessThan(early.width / 3);
+    expect(lateLine).toBeGreaterThan(late.width / 2);
+  });
+
+  test("draws no markers on categorical bars", () => {
+    const image = renderWithAnnotations(
+      "categorical_bar",
+      new Date(1_700_000_130_000).toISOString(),
+    );
+    expect(markerColumns(image)).toEqual([]);
+  });
+});
+
 describe("dashboard text color", () => {
   /** Renders a chart with a legend above a widget that shows only text. */
   function renderTextWidgets(textColor: Rgb | undefined): DecodedImage {

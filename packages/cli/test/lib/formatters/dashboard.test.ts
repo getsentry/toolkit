@@ -29,6 +29,7 @@ import {
   type DashboardViewWidget,
   formatDashboardWithData,
 } from "../../../src/lib/formatters/dashboard.js";
+import { annotationScopesForDatasets } from "../../../src/lib/annotations.js";
 import type {
   ErrorResult,
   ScalarResult,
@@ -2081,5 +2082,75 @@ describe("createDashboardViewRenderer", () => {
         expect(renderer.finalize!()).toBe("");
       });
     });
+  });
+});
+
+// ===========================================================================
+// Annotation overlay
+// ===========================================================================
+
+describe("dashboard annotation overlay", () => {
+  usePlainMode();
+
+  test("lists a numbered key with UTC timestamps and releases", () => {
+    const data = makeDashboardData({
+      annotations: [
+        {
+          startTimestamp: "2026-11-26T15:46:59Z",
+          annotationType: "releases",
+          title: "backend@2109f9",
+          description: "Release '2109f9' created",
+        },
+        {
+          startTimestamp: "2026-11-26T16:00:00Z",
+          annotationType: "custom",
+          title: "deploy: a | b",
+          description: "rolled | back",
+        },
+      ],
+    });
+    const output = formatDashboardWithData(data);
+    expect(output).toContain("Annotations");
+    // Regression: ISO ms must not be divided to seconds (would print 1970).
+    expect(output).toContain("1. 2026-11-26 15:46:59 UTC");
+    expect(output).toContain("backend@2109f9");
+    // A list, not a table, so a pipe in a title stays content.
+    expect(output).toContain("2. 2026-11-26 16:00:00 UTC");
+    expect(output).toContain("deploy: a | b");
+  });
+
+  test("says when older annotations were left out", () => {
+    const data = makeDashboardData({
+      annotations: [
+        {
+          startTimestamp: "2026-11-26T15:46:59Z",
+          annotationType: "releases",
+          title: "backend@2109f9",
+          description: "Release '2109f9' created",
+        },
+      ],
+      annotationsTruncated: true,
+    });
+    expect(formatDashboardWithData(data)).toContain(
+      "Only the newest 1 annotations in this window are shown.",
+    );
+  });
+
+  test("omits the key when the window has none, or annotations are off", () => {
+    expect(
+      formatDashboardWithData(makeDashboardData({ annotations: [] })),
+    ).not.toContain("Annotations");
+    expect(formatDashboardWithData(makeDashboardData())).not.toContain(
+      "Annotations",
+    );
+  });
+
+  test("unions widget dataset scopes with global, deduplicated", () => {
+    expect(annotationScopesForDatasets(["errors", "spans", "errors"])).toEqual([
+      "global",
+      "errors",
+      "spans",
+    ]);
+    expect(annotationScopesForDatasets([])).toEqual(["global"]);
   });
 });

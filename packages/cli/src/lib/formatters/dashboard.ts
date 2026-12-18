@@ -33,6 +33,10 @@ import {
   terminalPixelWidth,
   tmuxKittyPlacement,
 } from "../sixel.js";
+import {
+  annotationsTruncatedNote,
+  formatAnnotationKey,
+} from "./annotation-markers.js";
 import { SERIES_PALETTE } from "./chart-core.js";
 import { COLORS, muted, terminalLink } from "./colors.js";
 import { renderMarkdown } from "./markdown.js";
@@ -2200,6 +2204,21 @@ export function formatDashboardDroppedData(
   ].join("\n");
 }
 
+/**
+ * Markdown key for the annotations drawn on the dashboard's time-series
+ * widgets, numbered as the chart markers are, or "" when there are none.
+ * Character-cell dashboards draw no markers, so the key lists them instead.
+ */
+export function formatDashboardAnnotations(data: DashboardViewData): string {
+  const annotations = data.annotations ?? [];
+  if (annotations.length === 0) {
+    return data.annotationsTruncated
+      ? annotationsTruncatedNote(annotations.length)
+      : "";
+  }
+  return formatAnnotationKey(annotations, data.annotationsTruncated === true);
+}
+
 /** Format an ingestion delay as a short duration ("90s", "3m", "2h"). */
 function formatDelay(seconds: number): string {
   if (seconds < 120) {
@@ -2237,6 +2256,11 @@ export function formatDashboardWithData(data: DashboardViewData): string {
   const droppedData = formatDashboardDroppedData(data.droppedData);
   if (droppedData) {
     lines.push("", renderMarkdown(droppedData));
+  }
+
+  const annotations = formatDashboardAnnotations(data);
+  if (annotations) {
+    lines.push("", renderMarkdown(annotations));
   }
 
   const transformations = formatDashboardSavedTransformations(data.widgets);
