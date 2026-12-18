@@ -687,50 +687,6 @@ describe("buildServer", () => {
     });
   });
 
-  describe("side quest history", () => {
-    function historyTool(fail = false) {
-      const record = vi.fn(async () => {});
-      const during = { calls: -1 };
-      const server = buildServer({
-        context: {
-          ...baseContext,
-          tipHistory: { seen: async () => new Set(), record },
-        },
-        tools: {
-          tip_tool: createMockTool("tip_tool", {
-            handler: async (_params, context) => {
-              await context.tipHistory?.record("tip", 86_400);
-              during.calls = record.mock.calls.length;
-              if (fail) {
-                throw new UserInputError("nope");
-              }
-              return "ok";
-            },
-          }),
-        },
-      });
-      return { server, record, during };
-    }
-
-    it("records a tip only once the call's result is ready", async () => {
-      const { server, record, during } = historyTool();
-
-      await callRegisteredTool(server, "tip_tool", {});
-
-      expect(during.calls).toBe(0);
-      expect(record).toHaveBeenCalledWith("tip", 86_400);
-    });
-
-    it("doesn't record a tip when the call fails", async () => {
-      const { server, record, during } = historyTool(true);
-
-      await callRegisteredTool(server, "tip_tool", {});
-
-      expect(during.calls).toBe(0);
-      expect(record).not.toHaveBeenCalled();
-    });
-  });
-
   describe("tool failure telemetry", () => {
     it("invokes the tool's onError hook when its handler throws", async () => {
       const onError = vi.fn();

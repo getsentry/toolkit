@@ -219,30 +219,6 @@ export function periodToSeconds(period: RepeatPeriod): number {
   return Number(period.slice(0, -1)) * 86_400;
 }
 
-/**
- * A history for one tool call that holds its writes until `commit`, so a tip
- * counts as seen only once the call's result is ready.
- */
-export function deferTipHistory(history: TipHistory) {
-  const pending: [key: string, everySeconds: number][] = [];
-  const deferred: TipHistory = {
-    seen: (keys) => history.seen(keys),
-    async record(key, everySeconds) {
-      pending.push([key, everySeconds]);
-    },
-  };
-  return {
-    history: deferred,
-    commit() {
-      for (const [key, everySeconds] of pending.splice(0)) {
-        history
-          .record(key, everySeconds)
-          .catch((error: unknown) => logRecordError(key, error));
-      }
-    },
-  };
-}
-
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {

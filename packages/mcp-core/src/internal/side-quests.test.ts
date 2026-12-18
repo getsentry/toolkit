@@ -5,7 +5,6 @@ import {
   type SideQuestCandidate,
   type TipHistory,
   buildSideQuests,
-  deferTipHistory,
   formatSideQuests,
   periodToSeconds,
 } from "./side-quests";
@@ -367,24 +366,6 @@ describe("buildSideQuests repeat limits", () => {
     );
 
     expect(vi.mocked(history.record).mock.calls).toEqual([["daily", 86_400]]);
-  });
-});
-
-describe("deferTipHistory", () => {
-  it("writes only on commit", async () => {
-    const history: TipHistory = {
-      seen: vi.fn(async () => new Set(["a"])),
-      record: vi.fn(async () => {}),
-    };
-    const deferred = deferTipHistory(history);
-
-    expect(await deferred.history.seen(["a", "b"])).toEqual(new Set(["a"]));
-    await deferred.history.record("b", 86_400);
-    expect(history.record).not.toHaveBeenCalled();
-
-    deferred.commit();
-    deferred.commit();
-    expect(vi.mocked(history.record).mock.calls).toEqual([["b", 86_400]]);
   });
 });
 
