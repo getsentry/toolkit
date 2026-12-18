@@ -8,6 +8,9 @@
 
 import { readFile } from "node:fs/promises";
 import type { SentryContext } from "../../../context.js";
+import { DebugFilesProguardUuidOutputSchema } from "../../../generated/output-schemas/debug-files.js";
+import type { DebugFilesProguardUuidOutputSchema as DebugFilesProguardUuidOutputSchemaSource } from "../../../output-schemas/debug-files.js";
+import type { InferOutput } from "valibot";
 import { sentry } from "../../../lib/app-identity.js";
 import { buildCommand } from "../../../lib/command.js";
 import { parseFilePath } from "../../../lib/completion-target.js";
@@ -16,12 +19,9 @@ import { CommandOutput } from "../../../lib/formatters/output.js";
 import { computeProguardUuid } from "../../../lib/proguard.js";
 
 /** Structured result for the proguard uuid command. */
-type ProguardUuidResult = {
-  /** Absolute or user-supplied path to the mapping file. */
-  path: string;
-  /** The computed mapping UUID. */
-  uuid: string;
-};
+type ProguardUuidResult = InferOutput<
+  typeof DebugFilesProguardUuidOutputSchemaSource
+>;
 
 export const uuidCommand = buildCommand({
   docs: {
@@ -48,6 +48,7 @@ export const uuidCommand = buildCommand({
     // legacy `sentry-cli proguard uuid`). JSON output includes the path.
     human: (data: ProguardUuidResult) => data.uuid,
     jsonExclude: [],
+    schema: DebugFilesProguardUuidOutputSchema,
   },
   parameters: {
     positional: {
