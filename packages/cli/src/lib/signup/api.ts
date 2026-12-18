@@ -11,7 +11,8 @@
 import type { Challenge } from "altcha-lib";
 import { looseObject, optional, safeParse, string, boolean } from "valibot";
 import type { GenericSchema, InferOutput } from "valibot";
-import { ApiError, CliError } from "../errors.js";
+import { getLoginCommand } from "../app-identity.js";
+import { ApiError, CliError, EXIT } from "../errors.js";
 import { fetchWithConnectionError } from "../oauth.js";
 import type { ProofOfWork } from "./proof-of-work.js";
 
@@ -54,6 +55,20 @@ export function formatSignupError(body: unknown): string | undefined {
   return messages.length > 0 ? messages.join("\n") : undefined;
 }
 
+/** Sentry's signup error for an email that already has an account. */
+const EMAIL_ALREADY_REGISTERED =
+  "An account is already registered with that email address.";
+
+function isEmailAlreadyRegistered(body: unknown): boolean {
+  if (typeof body !== "object" || body === null || !("email" in body)) {
+    return false;
+  }
+  const { email } = body;
+  return Array.isArray(email)
+    ? email.includes(EMAIL_ALREADY_REGISTERED)
+    : email === EMAIL_ALREADY_REGISTERED;
+}
+
 async function postSignupJson<T>(
   host: string,
   path: string,
@@ -70,6 +85,14 @@ async function postSignupJson<T>(
   if (response.status === 404) {
     throw new CliError(
       "Signing up from the CLI isn't available yet. Sign up at https://sentry.io/signup/ instead.",
+    );
+  }
+  if (response.status === 400 && isEmailAlreadyRegistered(data)) {
+    // Exit code 10 is "run sentry auth login", so agents log in instead of
+    // retrying signup with another address.
+    throw new CliError(
+      `That email already has a Sentry account. Log in with '${getLoginCommand()}' instead.`,
+      EXIT.AUTH_NOT_AUTHENTICATED,
     );
   }
   if (!response.ok) {

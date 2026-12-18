@@ -2,7 +2,7 @@ import { createChallenge } from "altcha-lib";
 import { deriveKey } from "altcha-lib/algorithms/scrypt";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { getAuthConfig } from "../../../src/lib/db/auth.js";
-import { ApiError, ConfigError } from "../../../src/lib/errors.js";
+import { ApiError, CliError, ConfigError } from "../../../src/lib/errors.js";
 import {
   finishSignup,
   getSignupHost,
@@ -117,6 +117,37 @@ describe("startSignup", () => {
       "challenge:success",
       "solve:success",
       "signup:success",
+    ]);
+  });
+
+  test("points an existing account at sentry auth login", async () => {
+    const challenge = await createChallenge({
+      algorithm: "SCRYPT",
+      cost: 1024,
+      memoryCost: 8,
+      keyLength: 32,
+      counter: 2,
+      deriveKey,
+      hmacSignatureSecret: "secret",
+    });
+    stubFetch(
+      Response.json(challenge),
+      Response.json(
+        {
+          email: ["An account is already registered with that email address."],
+        },
+        { status: 400 },
+      ),
+    );
+
+    const error = await startSignup(host, details).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(CliError);
+    expect((error as CliError).message).toContain("sentry auth login");
+    expect((error as CliError).exitCode).toBe(10);
+    expect(outcomes()).toEqual([
+      "challenge:success",
+      "solve:success",
+      "signup:failed",
     ]);
   });
 
