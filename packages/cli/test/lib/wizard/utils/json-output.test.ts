@@ -26,7 +26,11 @@ vi.mock("@clack/prompts", () => ({
   log: { info: mocks.info },
 }));
 
-import { WizardExitError } from "../../../../src/lib/errors.js";
+import {
+  getExitCode,
+  ValidationError,
+  WizardExitError,
+} from "../../../../src/lib/errors.js";
 import { setWizardAnswers } from "../../../../src/lib/wizard/utils/answers.js";
 import {
   clack,
@@ -246,6 +250,19 @@ describe("sentry wizard --json", () => {
       files: null,
       messages: [],
     });
+  });
+
+  it("gives the exit code the CLI exits with for a CLI error", async () => {
+    const error = new ValidationError("`tracing` takes true or false.");
+
+    const { output, thrown } = await record(() => Promise.reject(error));
+
+    expect(thrown).toBe(error);
+    expect(output).toMatchObject({
+      outcome: "error",
+      exitCode: getExitCode(error),
+    });
+    expect(output.exitCode).not.toBe(1);
   });
 
   it("lists the files the run changed, from git status before and after", async () => {

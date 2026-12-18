@@ -13,7 +13,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { WizardExitError } from "../../errors.js";
+import { getExitCode, WizardExitError } from "../../errors.js";
 import {
   getUncommittedOrUntrackedFilePaths,
   getWorkTreePrefix,
@@ -119,7 +119,7 @@ function ending(
     return { outcome: "success", exitCode: 0 };
   }
   if (!(error instanceof WizardExitError)) {
-    return { outcome: "error", exitCode: 1 };
+    return { outcome: "error", exitCode: getExitCode(error) };
   }
   if (unanswered) {
     return { outcome: "needs-answer", exitCode: error.exitCode };
