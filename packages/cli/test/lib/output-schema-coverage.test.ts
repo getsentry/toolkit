@@ -1,11 +1,14 @@
 /**
- * Every command with `--json` declares an `output.schema`.
+ * Every visible command takes `--json` and declares an `output.schema`.
+ *
+ * `NO_JSON` lists the commands that can't take `--json`, with the reason.
  *
  * The schema drives `--fields` completion, the JSON field table in `--help`,
- * the skill references, and the typed SDK. `EXCEPTIONS` lists the commands
- * whose JSON has no fixed shape. `FROZEN` lists the commands that had no
- * schema when this check landed: it only shrinks. Delete an entry when its
- * command gets a schema; never add one.
+ * the skill references, and the typed SDK. A scalar schema, for a command
+ * whose JSON is a bare string or number, counts too. `EXCEPTIONS` lists the
+ * commands whose JSON has no fixed shape. `FROZEN` lists the commands that
+ * had no schema when this check landed: it only shrinks. Delete an entry when
+ * its command gets a schema; never add one.
  */
 
 import { describe, expect, test } from "vitest";
@@ -19,19 +22,18 @@ const EXCEPTIONS: ReadonlyMap<string, string> = new Map([
   ["sentry schema", "returns any part of the Sentry API schema"],
 ]);
 
+/** Commands that take no `--json`, with the reason. */
+const NO_JSON: ReadonlyMap<string, string> = new Map([
+  ["sentry mcp", "stdout carries the MCP server's JSON-RPC messages"],
+  ["sentry wizard", "gets --json with a result record in a follow-up"],
+]);
+
 const FROZEN: readonly string[] = [
   "sentry agent-conversation view",
   "sentry alert issues list",
   "sentry alert issues view",
   "sentry alert metrics list",
   "sentry alert metrics view",
-  "sentry auth login",
-  "sentry auth logout",
-  "sentry auth refresh",
-  "sentry auth status",
-  "sentry auth switch",
-  "sentry auth token",
-  "sentry auth whoami",
   "sentry build download",
   "sentry build upload",
   "sentry cli completion",
@@ -71,20 +73,10 @@ const FROZEN: readonly string[] = [
   "sentry issue unassign",
   "sentry issue unlink",
   "sentry issue unresolve",
-  "sentry local daemon restart",
-  "sentry local daemon start",
-  "sentry local daemon status",
-  "sentry local daemon stop",
   "sentry local envelope list",
   "sentry local envelope view",
   "sentry local event list",
   "sentry local event view",
-  "sentry local session close",
-  "sentry local session create",
-  "sentry local session list",
-  "sentry local session reset",
-  "sentry local session retention",
-  "sentry local session view",
   "sentry local trace list",
   "sentry local trace view",
   "sentry log view",
@@ -108,15 +100,37 @@ const FROZEN: readonly string[] = [
   "sentry trial start",
 ];
 
+/** Every visible command. */
+const visibleCommands = extractAllRoutes(routes as unknown as RouteMap).flatMap(
+  (route) => route.commands,
+);
+
 /** Visible commands that take `--json`, by path, with whether they declare a schema. */
 function jsonCommands(): Map<string, boolean> {
   return new Map(
-    extractAllRoutes(routes as unknown as RouteMap)
-      .flatMap((route) => route.commands)
+    visibleCommands
       .filter((command) => command.flags.some((flag) => flag.name === "json"))
       .map((command) => [command.path, command.jsonFields !== undefined]),
   );
 }
+
+describe("--json", () => {
+  const withoutJson = visibleCommands
+    .filter((command) => !command.flags.some((flag) => flag.name === "json"))
+    .map((command) => command.path);
+
+  test("every visible command takes --json", () => {
+    // Give the command an `output` config (see "Declaring Command Output"
+    // in packages/cli/AGENTS.md) instead of adding an entry here.
+    expect(withoutJson.filter((path) => !NO_JSON.has(path))).toEqual([]);
+  });
+
+  test("NO_JSON lists only commands without --json", () => {
+    expect(
+      [...NO_JSON.keys()].filter((path) => !withoutJson.includes(path)),
+    ).toEqual([]);
+  });
+});
 
 describe("output schemas", () => {
   const commands = jsonCommands();

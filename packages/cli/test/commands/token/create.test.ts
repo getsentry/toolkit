@@ -149,8 +149,8 @@ describe("token create", () => {
 
     expect(target).toBeInstanceOf(BoundPositional);
     expect((target as BoundPositional<unknown, unknown>).parsed).toEqual({
-      orgSlug: "my-org",
-      value: "deploy/prod",
+      org: "my-org",
+      name: "deploy/prod",
     });
     expect(resolveOrgSpy).not.toHaveBeenCalled();
 

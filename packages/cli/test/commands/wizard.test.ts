@@ -50,11 +50,7 @@ import {
 import type { SentryContext } from "../../src/context.js";
 import { buildCommand } from "../../src/lib/command.js";
 import { ValidationError, WizardExitError } from "../../src/lib/errors.js";
-import {
-  hasWizardRunner,
-  INTEGRATION_IDS,
-  runWizard,
-} from "../../src/lib/wizard/run.js";
+import { runWizard } from "../../src/lib/wizard/run.js";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { WIZARD_QUESTIONS } from "../../src/generated/wizard-questions.js";
 import { tmpdir } from "node:os";
@@ -192,7 +188,7 @@ describe("parseWizardArguments", () => {
   test("a bare slug alone is read as an integration, so it must be one", () => {
     expect(() => parseWizardArguments(["my-project"])).toThrow(
       new ValidationError(
-        "Unknown integration 'my-project'. Pick one of: react-native, flutter, ios, apple-snapshots, angular, android, nextjs, nuxt, remix, react-router, sveltekit, cloudflare, sourcemaps.\n" +
+        "Unknown integration 'my-project'. Pick one of: android, angular, apple-snapshots, cloudflare, flutter, ios, nextjs, nuxt, react-native, react-router, remix, sourcemaps, sveltekit.\n" +
           "  To name an org or project instead, write it as <org>/<project>, <org>/ or /<project>.\n" +
           "  Usage: sentry wizard [<org>/<project>] [<integration>]",
         "integration",
@@ -559,17 +555,6 @@ describe("sentry wizard", () => {
       }),
     );
   });
-
-  const unported = INTEGRATION_IDS.find((id) => !hasWizardRunner(id));
-
-  test.runIf(unported)(
-    "reports an integration this version can't set up yet",
-    async () => {
-      await expect(runWizardCommand({}, unported ?? "")).rejects.toThrow(
-        `The ${unported} wizard is not available in this version yet.`,
-      );
-    },
-  );
 
   test("exits with the wizard's code when it stops", async () => {
     runNextjsWizard.mockRejectedValue(new WizardExitError(0));

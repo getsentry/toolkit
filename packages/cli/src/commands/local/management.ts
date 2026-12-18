@@ -1,7 +1,18 @@
 /** Local control-plane management and agent query commands. */
 
 import { basename } from "node:path";
+import type { InferOutput } from "valibot";
 import type { SentryContext } from "../../context.js";
+import {
+  LocalDaemonStateSchema,
+  LocalDaemonStatusSchema,
+  LocalDaemonStopSchema,
+  LocalOkSchema,
+  LocalRetentionSchema,
+  LocalSessionListSchema,
+  LocalSessionSchema,
+  LocalSessionWithUrlsSchema,
+} from "../../generated/output-schemas/local.js";
 import { buildCommand } from "../../lib/command.js";
 import {
   choiceParser,
@@ -25,7 +36,10 @@ import {
   formatLocalTraceList,
 } from "../../lib/formatters/local-lists.js";
 import { formatLocalTraceView } from "../../lib/formatters/local-trace.js";
-import { CommandOutput } from "../../lib/formatters/output.js";
+import {
+  CommandOutput,
+  type OutputConfig,
+} from "../../lib/formatters/output.js";
 import { buildRouteMap } from "../../lib/route-map.js";
 import { joinTextWords, textPositional } from "../../lib/text-positional.js";
 import {
@@ -43,11 +57,20 @@ import {
 import { parsePort } from "./server.js";
 import { AMBIGUOUS_TRACE_CODE } from "./trace-tree.js";
 import { logger } from "../../lib/logger.js";
+import type {
+  LocalDaemonPublicState,
+  LocalDaemonStatusSchema as LocalDaemonStatusSchemaSource,
+  LocalDaemonStopSchema as LocalDaemonStopSchemaSource,
+  LocalOkSchema as LocalOkSchemaSource,
+  LocalSessionListSchema as LocalSessionListSchemaSource,
+  LocalSessionWithUrlsSchema as LocalSessionWithUrlsSchemaSource,
+} from "../../output-schemas/local.js";
 import { redactCredentialText } from "../../lib/credential-redaction.js";
 
 import {
   MAX_ENVELOPES_FLAG,
   OPTIONAL_MAX_ENVELOPES_FLAG,
+  type RetentionSettings,
 } from "./retention-buffer.js";
 import { isLoopbackHost, LOOPBACK_HOSTS } from "./loopback.js";
 import {
@@ -74,7 +97,7 @@ function publicDaemonState({
   pid,
   port,
   version,
-}: LocalDaemonState): ControlResult {
+}: LocalDaemonState): LocalDaemonPublicState {
   return { host, pid, port, version };
 }
 
@@ -132,11 +155,11 @@ type ControlOptions = {
   notFound?: () => CliError | Promise<CliError>;
 };
 
-async function controlJson(
+async function controlJson<T extends ControlResult = ControlResult>(
   path: string,
   init: RequestInit = {},
   { notFound, ...daemon }: ControlOptions = {},
-): Promise<ControlResult> {
+): Promise<T> {
   const state = await ensureLocalDaemon(daemon);
   const response = await requestLocalDaemon(state, path, init);
   noteSessionChoice(response.headers.get(SESSION_CHOICE_HEADER));
@@ -169,9 +192,9 @@ async function controlJson(
     );
   }
   if (response.status === 204 || response.status === 202) {
-    return { ok: true };
+    return { ok: true } as ControlResult as T;
   }
-  return (await response.json()) as ControlResult;
+  return (await response.json()) as T;
 }
 
 type SessionChoice = {
@@ -547,9 +570,16 @@ async function stopLocalDaemon(state: LocalDaemonState): Promise<void> {
   await waitForLocalDaemonShutdown(state);
 }
 
+/** Human and JSON output of `local daemon start` and `restart`. */
+const DAEMON_STATE_OUTPUT = {
+  human: (data: LocalDaemonPublicState) => formatLocalControlResult(data),
+  schema: LocalDaemonStateSchema,
+};
+
 const daemonStartCommand = buildCommand({
   docs: { brief: "Start the Local control-plane daemon" },
   ...CONTROL_COMMAND_DEFAULTS,
+  output: DAEMON_STATE_OUTPUT,
   parameters: {
     flags: {
       foreground: {
@@ -572,6 +602,11 @@ const daemonStartCommand = buildCommand({
 const daemonStatusCommand = buildCommand({
   docs: { brief: "Show Local control-plane status" },
   ...CONTROL_COMMAND_DEFAULTS,
+  output: {
+    human: (data: InferOutput<typeof LocalDaemonStatusSchemaSource>) =>
+      formatLocalControlResult(data),
+    schema: LocalDaemonStatusSchema,
+  },
   parameters: { flags: {} },
   async *func() {
     const daemon = await getRunningLocalDaemon();
@@ -584,6 +619,11 @@ const daemonStatusCommand = buildCommand({
 const daemonStopCommand = buildCommand({
   docs: { brief: "Stop the Local control-plane daemon" },
   ...CONTROL_COMMAND_DEFAULTS,
+  output: {
+    human: (data: InferOutput<typeof LocalDaemonStopSchemaSource>) =>
+      formatLocalControlResult(data),
+    schema: LocalDaemonStopSchema,
+  },
   parameters: { flags: {} },
   async *func() {
     const state = await getRunningLocalDaemon();
@@ -605,6 +645,7 @@ const daemonStopCommand = buildCommand({
 const daemonRestartCommand = buildCommand({
   docs: { brief: "Restart the Local control-plane daemon" },
   ...CONTROL_COMMAND_DEFAULTS,
+  output: DAEMON_STATE_OUTPUT,
   parameters: { flags: {} },
   async *func() {
     const state = await getRunningLocalDaemon();
@@ -623,9 +664,19 @@ const daemonRestartCommand = buildCommand({
   },
 });
 
+/** A session with the URLs and DSN that SDKs and viewers connect to. */
+type SessionWithUrls = InferOutput<typeof LocalSessionWithUrlsSchemaSource>;
+
+/** Human and JSON output of `local session create` and `view`. */
+const SESSION_WITH_URLS_OUTPUT = {
+  human: (data: SessionWithUrls) => formatLocalControlResult(data),
+  schema: LocalSessionWithUrlsSchema,
+};
+
 const sessionCreateCommand = buildCommand({
   docs: { brief: "Create a Local telemetry session" },
   ...CONTROL_COMMAND_DEFAULTS,
+  output: SESSION_WITH_URLS_OUTPUT,
   parameters: {
     flags: {
       clientId: {
@@ -645,7 +696,7 @@ const sessionCreateCommand = buildCommand({
   async *func(this: SentryContext, flags: SessionFlags, ...parts: string[]) {
     const label = joinTextWords(parts) || basename(this.cwd);
     yield new CommandOutput(
-      await controlJson(
+      await controlJson<SessionWithUrls>(
         "/sessions",
         {
           method: "POST",
@@ -666,32 +717,40 @@ const sessionCreateCommand = buildCommand({
 const sessionListCommand = buildCommand({
   docs: { brief: "List Local telemetry sessions" },
   ...CONTROL_COMMAND_DEFAULTS,
-  output: { human: formatLocalSessionList },
+  output: {
+    human: (data: InferOutput<typeof LocalSessionListSchemaSource>) =>
+      formatLocalSessionList(data),
+    schema: LocalSessionListSchema,
+  },
   parameters: { flags: {} },
   async *func() {
-    yield new CommandOutput(await controlJson("/sessions"));
+    yield new CommandOutput(
+      await controlJson<InferOutput<typeof LocalSessionListSchemaSource>>(
+        "/sessions",
+      ),
+    );
   },
 });
 
 /** Commands that target one session share argument parsing and URL construction. */
-function buildSessionCommand(
+function buildSessionCommand<T extends ControlResult>(
   brief: string,
-  suffix = "",
-  method: "GET" | "POST" = "GET",
-  human: (data: ControlResult) => string = formatLocalControlResult,
+  suffix: string,
+  method: "GET" | "POST",
+  output: OutputConfig<T>,
   notFound: (
     session: string,
   ) => CliError | Promise<CliError> = sessionNotFoundError,
 ): ReturnType<typeof buildCommand> {
   return buildCommand({
     ...CONTROL_COMMAND_DEFAULTS,
-    output: { human },
+    output,
     docs: { brief },
     parameters: { flags: {}, positional: SESSION_REFERENCE_POSITIONAL },
     async *func(_flags, ...parts: string[]) {
       const reference = singleReference(parts);
       yield new CommandOutput(
-        await controlJson(
+        await controlJson<T>(
           `/sessions/${encodeURIComponent(reference)}${suffix}`,
           { method },
           { notFound: () => notFound(reference) },
@@ -782,6 +841,10 @@ const traceViewCommand = buildCommand({
 const sessionRetentionCommand = buildCommand({
   ...CONTROL_COMMAND_DEFAULTS,
   docs: { brief: "View or change session envelope retention" },
+  output: {
+    human: (data: RetentionSettings) => formatLocalControlResult(data),
+    schema: LocalRetentionSchema,
+  },
   parameters: {
     flags: { "max-envelopes": OPTIONAL_MAX_ENVELOPES_FLAG },
     positional: SESSION_REFERENCE_POSITIONAL,
@@ -794,7 +857,7 @@ const sessionRetentionCommand = buildCommand({
     const path = `/sessions/${encodeURIComponent(reference)}/retention`;
     const value = flags["max-envelopes"];
     yield new CommandOutput(
-      await controlJson(
+      await controlJson<RetentionSettings>(
         path,
         value === undefined
           ? {}
@@ -824,16 +887,30 @@ export const sessionRoute = buildRouteMap({
     create: sessionCreateCommand,
     retention: sessionRetentionCommand,
     list: sessionListCommand,
-    view: buildSessionCommand("View a Local telemetry session"),
+    view: buildSessionCommand(
+      "View a Local telemetry session",
+      "",
+      "GET",
+      SESSION_WITH_URLS_OUTPUT,
+    ),
     close: buildSessionCommand(
       "Close a Local telemetry session",
       "/close",
       "POST",
+      {
+        human: (data: LocalSession) => formatLocalControlResult(data),
+        schema: LocalSessionSchema,
+      },
     ),
     reset: buildSessionCommand(
       "Clear a Local telemetry session",
       "/reset",
       "POST",
+      {
+        human: (data: InferOutput<typeof LocalOkSchemaSource>) =>
+          formatLocalControlResult(data),
+        schema: LocalOkSchema,
+      },
     ),
   },
   defaultCommand: "list",
@@ -845,7 +922,7 @@ export const envelopeRoute = buildRouteMap({
       "List retained envelopes for a Local session",
       "/envelopes",
       "GET",
-      formatLocalEnvelopeList,
+      { human: formatLocalEnvelopeList },
     ),
     view: buildTelemetryViewCommand("envelope", "View a raw Local envelope"),
   },
@@ -858,7 +935,7 @@ export const eventRoute = buildRouteMap({
       "List decoded events for a Local session",
       "/events",
       "GET",
-      formatLocalEventList,
+      { human: formatLocalEventList },
     ),
     view: buildTelemetryViewCommand("event", "View a decoded Local event"),
   },
@@ -871,7 +948,7 @@ export const traceRoute = buildRouteMap({
       "List traces in a Local session",
       "/traces",
       "GET",
-      formatLocalTraceList,
+      { human: formatLocalTraceList },
       traceListNotFoundError,
     ),
     view: traceViewCommand,

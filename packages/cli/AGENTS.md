@@ -265,7 +265,7 @@ Lint enforcement: `stderr.write()` is banned in command files (GritQL rule). Use
 
 `output.schema` drives `--fields` completion, the JSON field table in `--help`, and the skill references. Nothing validates output against it, so declare each field once and derive the TypeScript type from the schema; the compiler then keeps the two in sync ([#1824](https://github.com/getsentry/toolkit/issues/1824)).
 
-Every command with `--json` declares an `output.schema`; `test/lib/output-schema-coverage.test.ts` enforces it. Its `EXCEPTIONS` list holds the few commands whose JSON has no fixed shape (`explore`, `api`, `schema`). Its `FROZEN` list holds the commands that had no schema when the check landed. It only shrinks: delete a command's entry when you add its schema, and never add one.
+Every visible command takes `--json` and declares an `output.schema`; `test/lib/output-schema-coverage.test.ts` enforces both. A command whose JSON is a bare value declares a scalar schema (`pipe(string(), description(…))`); it has no fields, so `--fields`, the help table, and the skill reference skip it. Its `NO_JSON` list holds the commands that can't take `--json` (`mcp`, whose stdout carries JSON-RPC). Its `EXCEPTIONS` list holds the few commands whose JSON has no fixed shape (`explore`, `api`, `schema`). Its `FROZEN` list holds the commands that had no schema when the check landed. It only shrinks: delete a command's entry when you add its schema, and never add one.
 
 The schemas live in `src/output-schemas/<area>.ts` (one module per top-level command), which only the build loads ([#1914](https://github.com/getsentry/toolkit/issues/1914)). `script/generate-output-schemas.ts` (part of `generate:docs`) reads each exported `…Schema` and writes its field list and `--fields` paths to the gitignored `src/generated/output-schemas/<area>.ts`, under the same export name. A command imports that data as its `output.schema`, so a run loads only its own route's field lists, and none of the schemas:
 
@@ -429,10 +429,10 @@ rather than org `<x>`, `validate: false` to recover malformed IDs once the
 target is known. The result is a `target` string for `parseOrgProjectInput`
 and the IDs. Add a kind to `ID_KINDS` rather than validating IDs in a command;
 the `sentry-cli/no-ad-hoc-id-arguments` lint rule rejects hand-written ID
-parsing (`parseSlashSeparatedArg`, `HEX_ID_RE`, ...) in commands and kinds
-defined outside `ID_KINDS`. A kind without names gets a hint to search
-(`search`) when text is passed for an ID: `validate()` throws it, so it comes
-after any recovery.
+parsing (`parseSlashSeparatedArg`, `HEX_ID_RE`, `parseOrgScopedArg`, ...) in
+commands and kinds defined outside `ID_KINDS`. A kind without names gets a
+hint to search (`search`) when text is passed for an ID: `validate()` throws
+it, so it comes after any recovery.
 
 Some kinds name items without an ID (`IdKind.names`): a dashboard by its
 title (`ID_KINDS.dashboard`; unquoted words after a target are one title),
@@ -445,6 +445,14 @@ fall back to the whole input as the title. Dashboard commands take
 reads a target and a title filter instead (`parseDashboardListArgs`).
 `event view` checks for an issue before an event ID, with
 `ID_KINDS.issue.distinctForm` (`parseEventViewInput`).
+Items that live in an org and never in a project (`IdKind.orgOnly`: tokens,
+releases, and the names `team create` and `token create` take) read one
+`<org>/<rest>` token with everything after the org as the ID or name, so a
+token name or release version keeps its slashes; the org is a lowercase slug,
+so `My Token/prod` is all name. A command that takes such a name and no ID
+parses `[<org>/]<name>` with `parseOrgNameInput` and a name-only kind
+(`ID_KINDS.release`, `newTeam`, `newToken`), not an org-slug regex of its
+own.
 `test/lib/argument-conventions.test.ts` feeds the same inputs to every
 command that takes IDs, issues, or releases, through the command's own
 positional; add a new command to its tables, and encode a legitimate
@@ -932,6 +940,10 @@ All command docs and skill files are generated via `pnpm run generate:docs`. Thi
 - Don't restate a value flag's `default` in its `brief`; help and docs already show it (`test/lib/flag-briefs.test.ts`).
 - `pnpm run check:doc-examples` also checks string-literal `sdk.run(…)` calls in TypeScript fences and `@example` JSDoc (`src/index.ts`). They are found by parsing with the TypeScript compiler (`script/sdk-run-calls.ts`); don't add regex-based source parsing.
 - Lists that mirror code (scanned DSN extensions, alias examples, destructive commands, detected agents, the `library-usage.md` `sdk.run()` sample built from `issue list` examples) are generated sections in `script/generate-docs-sections.ts`; add new mirrors there instead of hand-writing them.
+
+### Wizard Integrations
+
+Each `sentry wizard` integration registers itself: its directory under `src/lib/wizard/` has an `integration.ts` that exports `integration`, its id, picker label, Sentry platforms and `run`, typed `as const satisfies WizardIntegrationDefinition` (`src/lib/wizard/utils/types.ts`). The `wizard-integrations` generator step collects every `src/lib/wizard/*/**/integration.ts` into `src/generated/wizard-integrations.ts` (committed, so type-aware lint sees the ids; the pre-commit hook regenerates it), which the integration ids, the picker and `sentry platform list`'s wizard column read. Adding an integration takes no edit outside its directory. `run` loads the flow with a dynamic `import()`, so `integration.ts` stays light.
 
 ### Wizard Questions
 

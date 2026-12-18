@@ -1,7 +1,6 @@
 /**
  * Point users of a framework that has its own wizard (SvelteKit, React
- * Native) to that wizard instead of the generic source maps one, or to its
- * guides while this version doesn't have that wizard yet.
+ * Native) to that wizard instead of the generic source maps one.
  */
 
 import chalk from "chalk";
@@ -64,11 +63,11 @@ export async function checkIfMoreSuitableWizardExistsAndAskForRedirect(): Promis
   }
 
   // `run.ts` is imported on demand because it imports this flow.
-  const { hasWizardRunner, runWizard } = await import("../../run.js");
+  const { runWizard } = await import("../../run.js");
   const { integration } = framework.info;
-  const wizard: WizardFunction | undefined = hasWizardRunner(integration)
-    ? (options) => runWizard({ integration, wizardOptions: options })
-    : undefined;
+  const wizard: WizardFunction = async (options) => {
+    await runWizard({ integration, wizardOptions: options });
+  };
 
   return await askForRedirect(framework.sdkName, framework.info, wizard);
 }
@@ -102,22 +101,16 @@ async function checkIfMoreSuitableWizardExists(): Promise<
   return { sdkName: installedSdkPackage.name, info };
 }
 
-/**
- * Recommend the framework's wizard, or its guides when `wizard` is unset
- * because this version doesn't have that wizard yet.
- */
+/** Recommend the framework's wizard, and its guides. */
 async function askForRedirect(
   sdkName: string,
   { frameworkName, sourcemapsDocsLink, troubleshootingDocsLink }: FrameworkInfo,
-  wizard: WizardFunction | undefined,
+  wizard: WizardFunction,
 ): Promise<WizardFunction | undefined> {
-  const recommendation = wizard
-    ? `We recommend using our dedicated ${frameworkName} wizard instead of this wizard.
+  const recommendation = `We recommend using our dedicated ${frameworkName} wizard instead of this wizard.
 The ${frameworkName} wizard will set up our ${sdkName} SDK and also configure uploading source maps for you.
 
-If you already tried the ${frameworkName} wizard and it didn't work for you, check out the following guides:`
-    : `This version of the Sentry CLI doesn't have the ${frameworkName} wizard yet.
-We recommend setting up source maps for ${frameworkName} with the following guides instead of this wizard:`;
+If you already tried the ${frameworkName} wizard and it didn't work for you, check out the following guides:`;
 
   clack.log.warn(
     `${chalk.yellow(
@@ -137,29 +130,19 @@ ${troubleshootingDocsLink}
   const nextStep = await abortIfCancelled(
     clack.select<"redirect" | "continue" | "stop">({
       id: "run-framework-wizard",
-      message: wizard
-        ? `Do you want to run the ${frameworkName} wizard now?`
-        : "How do you want to continue?",
+      message: `Do you want to run the ${frameworkName} wizard now?`,
       options: [
-        ...(wizard
-          ? [
-              {
-                label: "Yes",
-                value: "redirect" as const,
-                hint: chalk.green("Recommended"),
-              },
-            ]
-          : []),
         {
-          label: wizard
-            ? "No, continue with this wizard"
-            : "Continue with this wizard",
+          label: "Yes",
+          value: "redirect",
+          hint: chalk.green("Recommended"),
+        },
+        {
+          label: "No, continue with this wizard",
           value: "continue",
         },
         {
-          label: wizard
-            ? "No, I'll check out the guides "
-            : "Exit and check out the guides",
+          label: "No, I'll check out the guides ",
           value: "stop",
           hint: "Exit this wizard",
         },
