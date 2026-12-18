@@ -143,6 +143,7 @@ Query aggregate span data
 - `-e, --environment <value>... - Environment filter (repeatable, comma-separated)`
 - `-n, --limit <value> - Number of table rows (1-1000, default: 25); the chart shows up to 10 groups (default: 9)`
 - `-b, --time-series <value> - Chart bucket size (default: auto, e.g., 15m)`
+- `--cross-query <value>... - Only results from traces that also have a span, log, or metric matching this query: spans:<query>, logs:<query>, or metrics:<query> (repeatable)`
 - `-t, --period <value> - Time range: "7d", "2024-01-01..2024-02-01", ">=2024-01-01" - (default: "24h")`
 - `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
 - `-c, --cursor <value> - Navigate pages: "next", "prev", "first" (or raw cursor string)`
@@ -164,6 +165,9 @@ sentry span explore my-org/cli -F "count()" -q "span.op:http.client OR span.stat
 
 # Transactions by count
 sentry span explore my-org/cli -F transaction -F "count()" -q is_transaction:true
+
+# Slow endpoints whose traces also logged an error
+sentry span explore my-org/cli -F transaction -F "p95(span.duration)" -q is_transaction:true --cross-query logs:severity:error
 
 # Most used agent tools, with their failure rates
 sentry span explore my-org/my-agent -F gen_ai.tool.name -F "count()" -F "failure_rate()" -q "gen_ai.operation.type:tool" --sort "-count()" --period 7d

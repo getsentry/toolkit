@@ -104,6 +104,25 @@ sentry metric explore my-org/ --period 7d   # list the metrics to pick from
 You can also use the raw tracemetrics format in `--field`, with a plain target:
 `aggregation(value,metric_name,metric_type,unit)`.
 
+## Cross event queries
+
+`sentry span explore` takes `--cross-query`, like the cross event queries on the
+Explore Traces page. It keeps only the results whose trace also has a span,
+log, or metric matching a query in Sentry search syntax, given as
+`<dataset>:<query>` with `spans`, `logs`, or `metrics` before the first colon:
+`--cross-query logs:severity:error`. The flag is repeatable, and a trace must
+match every one. It filters the table and the chart, and aggregate conditions
+such as `count():>10` don't work in it. The other commands don't take it, since
+the Explore page has cross event queries only for spans.
+
+```bash
+# Slow endpoints whose traces also logged an error
+sentry span explore my-org/cli -F transaction -F "p95(span.duration)" -q is_transaction:true --cross-query logs:severity:error
+
+# Database spans from traces with a failed checkout metric
+sentry span explore my-org/cli -F span.description -F "count()" -q span.op:db --cross-query "metrics:metric.name:checkout.failed"
+```
+
 ## Rejected expressions
 
 Aggregate support depends on the dataset. When Sentry rejects a known

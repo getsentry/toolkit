@@ -15,6 +15,7 @@ import {
 import { resolveEventsSort } from "@sentry/toolkit-core/events-sort";
 import type { SentryContext } from "../context.js";
 import {
+  type CrossEventQueries,
   EXPLORE_TOP_EVENTS,
   isReplaySortValue,
   listReplays,
@@ -183,6 +184,8 @@ type ExploreFlags = {
   readonly limit?: number;
   /** Bucket duration or "auto"; omitted for tabular output. */
   readonly "time-series"?: string;
+  /** `span explore` only: `<spans|logs|metrics>:<query>` each. */
+  readonly "cross-query"?: readonly string[];
   readonly cursor?: string;
   readonly json: boolean;
   readonly fresh: boolean;
@@ -423,6 +426,7 @@ function appendFlagHints(
     | "limit"
     | "metric"
     | "time-series"
+    | "cross-query"
   >,
 ): string {
   const parts: string[] = [];
@@ -437,6 +441,9 @@ function appendFlagHints(
     for (const environment of flags.environment) {
       parts.push(`-e "${environment}"`);
     }
+  }
+  for (const query of flags["cross-query"] ?? []) {
+    parts.push(`--cross-query ${shellQuote(query)}`);
   }
   appendPeriodHint(parts, flags.period, DEFAULT_PERIOD);
   // Keep the chart's bucket size on the next page.
@@ -567,13 +574,21 @@ function resolveEventsQuery(
 }
 
 /**
- * Reject `--time-series` on replays, which have no chart, before the target
- * resolves. Only the hidden `sentry explore` can pass both.
+ * Reject flags that `dataset` doesn't take, before the target resolves:
+ * `--time-series` on replays, which have no chart, and `--cross-query`
+ * outside spans, where the Explore page has no cross event queries. Only the
+ * hidden `sentry explore` can pass these.
  */
-function validateTimeSeriesFlags(flags: ExploreFlags, dataset: string): void {
+function validateDatasetFlags(flags: ExploreFlags, dataset: string): void {
   if (flags["time-series"] !== undefined && dataset === "replays") {
     throw new ValidationError(
       "Time series support errors, spans, logs, and metrics. The replays dataset is only available as a table.",
+      "dataset",
+    );
+  }
+  if (flags["cross-query"]?.length && dataset !== "spans") {
+    throw new ValidationError(
+      `--cross-query works with ${sentry`span explore`}: the Explore page has cross event queries only for spans, not ${datasetDisplayName(dataset)}.`,
       "dataset",
     );
   }
@@ -671,6 +686,7 @@ function resolveDatasetConfig(params: {
       sort,
       userSort: flags.sort,
     });
+  const crossEventQueries = toCrossEventQueries(flags["cross-query"]);
   const aggregates = fieldList.filter(isAggregateFieldOrEquation);
   const groupBy = fieldList.filter(
     (field) => !isAggregateFieldOrEquation(field),
@@ -685,6 +701,7 @@ function resolveDatasetConfig(params: {
         query,
         projectId,
         interval,
+        crossEventQueries,
         ...timeRangeToApiParams(timeRange),
         // The table's sort ranks the groups, so they match its first rows.
         ...(groupBy.length > 0 && { groupBy, sort, limit }),
@@ -702,6 +719,7 @@ function resolveDatasetConfig(params: {
         sort,
         limit,
         cursor,
+        crossEventQueries,
         ...timeRangeToApiParams(timeRange),
       }).catch((error: unknown): never => {
         throw toFieldError(error);
@@ -731,7 +749,7 @@ function buildResultHint(rowCount: number, nav: string): string | undefined {
 
 /**
  * Run an explore query on `dataset`, for every `<noun> explore` command.
- * Callers run {@link validateTimeSeriesFlags} before resolving the target.
+ * Callers run {@link validateDatasetFlags} before resolving the target.
  */
 /**
  * The interval of an aggregate query's chart, or `undefined` for no chart.
@@ -879,6 +897,7 @@ async function* runExplore(
       env: environment?.join(","),
       fields: fieldList.join(","),
       q: flags.query,
+      crossQ: flags["cross-query"]?.join("\n"),
       sort: config.sort,
       period: serializeTimeRange(timeRange),
     },
@@ -1063,6 +1082,10 @@ const EXPLORE_NOUNS: Readonly<Record<ExploreDataset, ExploreNoun>> = {
         run: 'span explore my-org/cli -F transaction -F "count()" -q is_transaction:true',
       },
       {
+        description: "Slow endpoints whose traces also logged an error",
+        run: 'span explore my-org/cli -F transaction -F "p95(span.duration)" -q is_transaction:true --cross-query logs:severity:error',
+      },
+      {
         description: "Most used agent tools, with their failure rates",
         run: 'span explore my-org/my-agent -F gen_ai.tool.name -F "count()" -F "failure_rate()" -q "gen_ai.operation.type:tool" --sort "-count()" --period 7d',
       },
@@ -1233,6 +1256,78 @@ function metricFlags(hidden: boolean) {
 }
 
 /**
+ * The datasets a cross event query may search, as `--cross-query` prefixes
+ * them, each with the `events` param that Sentry reads it from
+ * (`spanQuery`, `logQuery`, `metricQuery`).
+ */
+const CROSS_QUERY_DATASETS = ["spans", "logs", "metrics"] as const;
+
+type CrossQueryDataset = (typeof CROSS_QUERY_DATASETS)[number];
+
+/**
+ * Split a `--cross-query` value at its first colon into the dataset and the
+ * query, which may hold colons of its own (`logs:severity:error`).
+ *
+ * @throws {ValidationError} When the dataset is unknown or the query empty
+ */
+function parseCrossQuery(value: string): {
+  dataset: CrossQueryDataset;
+  query: string;
+} {
+  const colon = value.indexOf(":");
+  const dataset = colon === -1 ? value : value.slice(0, colon);
+  const query = colon === -1 ? "" : value.slice(colon + 1).trim();
+  const known = CROSS_QUERY_DATASETS.find((name) => name === dataset.trim());
+  if (!known) {
+    throw new ValidationError(
+      `Unknown dataset '${dataset}' in --cross-query '${value}'. ` +
+        `Start it with ${CROSS_QUERY_DATASETS.map((name) => `${name}:`).join(", ")} such as --cross-query logs:severity:error.`,
+      "cross-query",
+    );
+  }
+  if (!query) {
+    throw new ValidationError(
+      `--cross-query '${value}' has no query after '${known}:'.`,
+      "cross-query",
+    );
+  }
+  return { dataset: known, query };
+}
+
+/** The `--cross-query` values, grouped by dataset; `undefined` for none. */
+function toCrossEventQueries(
+  values: readonly string[] | undefined,
+): CrossEventQueries | undefined {
+  if (!values?.length) {
+    return;
+  }
+  const queries: Record<CrossQueryDataset, string[]> = {
+    spans: [],
+    logs: [],
+    metrics: [],
+  };
+  for (const value of values) {
+    // SDK callers pass values without Stricli parsing
+    const { dataset, query } = parseCrossQuery(value);
+    queries[dataset].push(query);
+  }
+  return queries;
+}
+
+const CROSS_QUERY_FLAG = {
+  kind: "parsed",
+  parse: textParser((value: string) => {
+    parseCrossQuery(value);
+    return value;
+  }),
+  placeholder: "dataset:query",
+  brief:
+    "Only results from traces that also have a span, log, or metric matching this query: spans:<query>, logs:<query>, or metrics:<query> (repeatable)",
+  variadic: true,
+  optional: true,
+} as const;
+
+/**
  * The flags of the `<noun> explore` command of `dataset`, or of the hidden
  * `sentry explore` (`undefined`), which takes them all plus `--dataset`.
  */
@@ -1241,6 +1336,7 @@ function exploreParameters(dataset: ExploreDataset | undefined) {
     dataset ? { datasets: base.datasets, default: dataset } : base;
   const metrics = dataset === undefined || dataset === "tracemetrics";
   const timeSeries = dataset !== "replays";
+  const crossQueries = dataset === undefined || dataset === "spans";
   return {
     positional: TARGET_POSITIONAL,
     flags: {
@@ -1295,6 +1391,7 @@ function exploreParameters(dataset: ExploreDataset | undefined) {
           brief: "Chart bucket size (default: auto, e.g., 15m)",
         },
       }),
+      ...(crossQueries && { "cross-query": CROSS_QUERY_FLAG }),
       period: {
         kind: "parsed" as const,
         parse: parsePeriod,
@@ -1346,7 +1443,7 @@ export function buildMetricExploreCommand() {
       flags: ExploreFlags,
       args: MetricArguments,
     ) {
-      validateTimeSeriesFlags(flags, dataset);
+      validateDatasetFlags(flags, dataset);
       const { metric, ...resolved } = await resolveMetricArguments(
         args,
         flags,
@@ -1378,7 +1475,7 @@ export function buildExploreCommand(
       flags: ExploreFlags,
       target: OrgOptionalTarget,
     ) {
-      validateTimeSeriesFlags(flags, dataset);
+      validateDatasetFlags(flags, dataset);
       const resolved = await target.resolved;
       return yield* runExplore.call(this, flags, resolved, dataset);
     },
@@ -1447,7 +1544,7 @@ export const exploreCommand = buildListCommand("explore", {
   ) {
     const translated = translateExploreFlags(flags);
     log.warn(`${sentry`explore`} is now ${translated.command}. Running it.`);
-    validateTimeSeriesFlags(translated.flags, translated.dataset);
+    validateDatasetFlags(translated.flags, translated.dataset);
     const resolved = await target.resolved;
     return yield* runExplore.call(
       this,
