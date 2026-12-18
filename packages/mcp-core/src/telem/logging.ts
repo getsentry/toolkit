@@ -390,7 +390,7 @@ export function logIssue(
     const captureLevel = "error" as const;
     const captureOptions = {
       ...(options.contexts && { contexts: options.contexts }),
-      ...(options.fingerprint && { fingerprint: options.fingerprint }),
+      ...(options.fingerprint && { fingerprint: [...options.fingerprint] }),
       ...(options.tags && { tags: options.tags }),
       level: captureLevel,
     };
