@@ -140,5 +140,5 @@ export async function buildCronsSideQuests(
     recordHeldOutSideQuests(input, DETECTORS);
     return undefined;
   }
-  return buildSideQuests(input, DETECTORS, session);
+  return await buildSideQuests(input, DETECTORS, session);
 }

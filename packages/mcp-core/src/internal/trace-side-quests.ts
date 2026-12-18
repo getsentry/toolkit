@@ -70,5 +70,5 @@ export async function buildTraceSideQuests(
     recordHeldOutSideQuests(input, DETECTORS);
     return undefined;
   }
-  return buildSideQuests(input, DETECTORS, session);
+  return await buildSideQuests(input, DETECTORS, session);
 }
