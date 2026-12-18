@@ -68,6 +68,22 @@ export async function tryListProjects(
   });
 }
 
+/** Gets one project, for a side quest that reads its flags. */
+export async function tryGetProject(
+  context: ServerContext,
+  target: Target & { projectSlug: string },
+): Promise<Project | undefined> {
+  return await tryRequest(
+    context,
+    target,
+    async (apiService) =>
+      await apiService.getProject({
+        organizationSlug: target.organizationSlug,
+        projectSlugOrId: target.projectSlug,
+      }),
+  );
+}
+
 /** Gets what happened to the project's data in the last 24 hours. */
 export async function tryGetRecentUsage(
   context: ServerContext,
