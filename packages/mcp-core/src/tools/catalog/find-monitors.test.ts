@@ -347,4 +347,76 @@ describe("find_monitors", () => {
     expect(structuredContent["hasMore"]).toBe(true);
     expect(structuredContent["monitors"]).toHaveLength(10);
   });
+
+  describe("an empty list", () => {
+    const API = "https://sentry.io/api/0";
+    const params = {
+      organizationSlug: "my-org",
+      regionUrl: null,
+      projectSlug: null,
+      environment: null,
+      owner: null,
+      query: null,
+      limit: 10,
+    };
+
+    function mockEmpty(hasMonitors: boolean) {
+      const projectRequests: string[] = [];
+      const project = {
+        id: "1",
+        slug: "app",
+        name: "app",
+        platform: "python",
+        hasMonitors,
+      };
+      mswServer.use(
+        http.get(`${API}/organizations/my-org/monitors/`, () =>
+          HttpResponse.json([]),
+        ),
+        http.get(`${API}/organizations/my-org/projects/`, ({ request }) => {
+          projectRequests.push(request.url);
+          return HttpResponse.json([project]);
+        }),
+        http.get(`${API}/projects/my-org/app/`, ({ request }) => {
+          projectRequests.push(request.url);
+          return HttpResponse.json(project);
+        }),
+      );
+      return projectRequests;
+    }
+
+    async function run(overrides: Record<string, unknown> = {}) {
+      const content = getStructuredContent(
+        await findMonitors.handler({ ...params, ...overrides }, context),
+      );
+      return findMonitorsOutputSchema.parse(content);
+    }
+
+    it.each([
+      ["the organization", {}],
+      ["a project", { projectSlug: "app" }],
+    ])("points out that %s never had a monitor", async (_, overrides) => {
+      mockEmpty(false);
+      const { monitors, sideQuests } = await run(overrides);
+      expect(monitors).toEqual([]);
+      expect(sideQuests?.map(({ id }) => id)).toEqual(["crons_never_set_up"]);
+    });
+
+    it("stays quiet when a project has had monitors", async () => {
+      mockEmpty(true);
+      const { sideQuests } = await run();
+      expect(sideQuests).toBeUndefined();
+    });
+
+    it.each([
+      ["environment", { environment: "production" }],
+      ["owner", { owner: "myteams" }],
+      ["query", { query: "nightly" }],
+    ])("doesn't look up projects with a %s filter", async (_, overrides) => {
+      const projectRequests = mockEmpty(false);
+      const { sideQuests } = await run(overrides);
+      expect(sideQuests).toBeUndefined();
+      expect(projectRequests).toEqual([]);
+    });
+  });
 });
