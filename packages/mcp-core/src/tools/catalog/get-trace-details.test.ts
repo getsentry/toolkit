@@ -1,5 +1,13 @@
 import { z } from "zod";
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { http, HttpResponse } from "msw";
 import {
   mswServer,
@@ -1466,5 +1474,110 @@ describe("get_trace_details", () => {
       - **Search errors**: Use the Sentry tool \`search_errors\`
       - **Search logs**: Use the Sentry tool \`search_logs\`"
     `);
+  });
+
+  describe("traces without spans", () => {
+    const traceId = "f4d1aae7216b47ff8117cf4e09ce9d0f";
+    const API = "https://sentry.io/api/0/organizations/sentry-mcp-evals";
+
+    function mockTrace(
+      spanCount: number,
+      trace: Array<Record<string, unknown>>,
+      firstTransactionEvent: boolean,
+    ) {
+      const projectRequests: string[] = [];
+      mswServer.use(
+        ...httpGetRegional(`${API}/trace-meta/${traceId}/`, () =>
+          HttpResponse.json({
+            logs: 0,
+            errors: 1,
+            performance_issues: 0,
+            span_count: spanCount,
+            transaction_child_count_map: [],
+            span_count_map: {},
+          }),
+        ),
+        ...httpGetRegional(`${API}/trace/${traceId}/`, () =>
+          HttpResponse.json(trace),
+        ),
+        ...httpGetRegional(
+          "https://sentry.io/api/0/projects/sentry-mcp-evals/:project/",
+          ({ params }) => {
+            projectRequests.push(String(params["project"]));
+            return HttpResponse.json({
+              id: "4",
+              slug: "web",
+              name: "web",
+              platform: "python",
+              firstTransactionEvent,
+            });
+          },
+        ),
+      );
+      return projectRequests;
+    }
+
+    const ERROR_ONLY = [
+      {
+        id: "1",
+        issue_id: 1,
+        project_id: 4,
+        project_slug: "web",
+        title: "ValueError",
+        type: "error",
+      },
+    ];
+
+    async function run(heldOut = false) {
+      vi.restoreAllMocks();
+      vi.spyOn(crypto.subtle, "digest").mockResolvedValue(
+        new Uint8Array([heldOut ? 1 : 0]).buffer,
+      );
+      return await getTraceDetails.handler(
+        { organizationSlug: "sentry-mcp-evals", traceId, regionUrl: null },
+        {
+          constraints: { organizationSlug: null },
+          accessToken: "access-token",
+          userId: "1",
+        },
+      );
+    }
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it("offers tracing when the project has never sent spans", async () => {
+      const requests = mockTrace(0, ERROR_ONLY, false);
+      const result = await run();
+      expect(requests).toEqual(["web"]);
+      expect(result).toContain("## Concerns Identified");
+      expect(result).toContain(
+        "This project has never sent spans to Sentry, so this trace only has its errors.",
+      );
+      expect(result).toContain(
+        "Docs: https://docs.sentry.io/platforms/python/tracing/",
+      );
+    });
+
+    it("doesn't offer tracing when the project has sent spans", async () => {
+      mockTrace(0, ERROR_ONLY, true);
+      expect(await run()).not.toContain("## Concerns Identified");
+    });
+
+    it("doesn't look up projects when the trace has spans", async () => {
+      const requests = mockTrace(
+        1,
+        [buildTraceSpan({ eventId: "e1", spanId: "s1" })],
+        false,
+      );
+      expect(await run()).not.toContain("## Concerns Identified");
+      expect(requests).toEqual([]);
+    });
+
+    it("holds the tip back for the control half", async () => {
+      mockTrace(0, ERROR_ONLY, false);
+      expect(await run(true)).not.toContain("## Concerns Identified");
+    });
   });
 });

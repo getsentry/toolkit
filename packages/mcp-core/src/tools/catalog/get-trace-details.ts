@@ -18,6 +18,9 @@ import {
 import { setTargetTagsAndAttributes } from "../../telem/scope";
 import type { ServerContext } from "../../types";
 import { formatSemanticSpanDisplay } from "../support/traces/semantic-display.js";
+import { tryGetProject } from "../support/search-events/side-quest-requests";
+import { MAX_DETAILS, formatSideQuests } from "../../internal/side-quests";
+import { buildTraceSideQuests } from "../../internal/trace-side-quests";
 
 // Constants for span filtering and tree rendering
 const MAX_TRACE_FETCH_LIMIT = 1000;
@@ -147,9 +150,59 @@ export default defineTool({
       directToolNames: context.directToolNames,
       aiConversations,
     });
-    return markdown;
+    if (params.spanId || traceMeta.span_count > 0) {
+      return markdown;
+    }
+    const sideQuests = await getNoSpansSideQuests(trace, {
+      context,
+      organizationSlug: params.organizationSlug,
+      regionUrl,
+    });
+    return sideQuests
+      ? `${markdown}\n\n${formatSideQuests(sideQuests).trimEnd()}`
+      : markdown;
   },
 });
+
+async function getNoSpansSideQuests(
+  trace: Trace,
+  {
+    context,
+    organizationSlug,
+    regionUrl,
+  }: {
+    context: ServerContext;
+    organizationSlug: string;
+    regionUrl: string | null;
+  },
+) {
+  const projectRefs = new Set(
+    trace.flatMap((node) => {
+      const ref = node.project_slug ?? node.project_id;
+      return ref === undefined ? [] : [String(ref)];
+    }),
+  );
+  if (projectRefs.size === 0 || projectRefs.size > MAX_DETAILS) {
+    return undefined;
+  }
+  const projects = await Promise.all(
+    [...projectRefs].map((projectSlugOrId) =>
+      tryGetProject(context, { organizationSlug, regionUrl, projectSlugOrId }),
+    ),
+  );
+  if (projects.some((project) => project === undefined)) {
+    return undefined;
+  }
+  return await buildTraceSideQuests(
+    { projects: projects.filter((project) => project !== undefined) },
+    organizationSlug,
+    {
+      experimentalMode: context.experimentalMode ?? false,
+      availableToolNames: context.availableToolNames,
+      directToolNames: context.directToolNames,
+    },
+  );
+}
 
 function isTraceSpanNode(node: unknown): node is TraceSpan {
   if (node === null || typeof node !== "object") {
