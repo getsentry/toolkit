@@ -33,8 +33,10 @@ import {
 } from "../../lib/list-command.js";
 import { withProgress } from "../../lib/polling.js";
 import {
-  type BoundArguments,
   boundArguments,
+  type BoundArguments,
+  formatArgs,
+  type PositionalArg,
 } from "../../lib/positional-parse.js";
 import { sanitizeQuery } from "../../lib/search-query.js";
 import { buildTraceUrl } from "../../lib/sentry-web-urls.js";
@@ -94,7 +96,10 @@ function formatTraceLogsHuman(data: TraceLogsData): string {
 const DEFAULT_PERIOD = "14d";
 
 /** Usage hint shown in error messages */
-const usageHint = () => sentry`trace logs [<org>/[<project>/]]<trace-id>`;
+const ARGS: readonly PositionalArg[] = [
+  { name: "trace-id", prefix: "org/[project]" },
+];
+const usageHint = () => sentry`trace logs ${formatArgs(ARGS)}`;
 
 /**
  * Parse --limit flag, delegating range validation to shared utility.
@@ -192,7 +197,7 @@ export const logsCommand = buildCommand({
   },
   parameters: {
     positional: boundArguments({
-      placeholder: "org/project/trace-id",
+      args: ARGS,
       brief:
         "[<org>/[<project>/]]<trace-id> - Optional org/project and required trace ID",
       kind: ORG_PROJECT_TARGET,

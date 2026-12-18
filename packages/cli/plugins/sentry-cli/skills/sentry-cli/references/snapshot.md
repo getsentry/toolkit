@@ -139,7 +139,7 @@ sentry snapshot list my-org/ -c next
 sentry snapshot list --json
 ```
 
-### `sentry snapshot upload <org/project/directory...>`
+### `sentry snapshot upload [<org>/<project>] <path>`
 
 Upload snapshots to a project
 
@@ -147,7 +147,7 @@ Upload snapshots to a project
 
 | Argument | Description |
 |----------|-------------|
-| `<org/project/directory...>` | [&lt;org&gt;/&lt;project&gt;] &lt;folder containing images to upload&gt; |
+| `[<org>/<project>] <path>` | [&lt;org&gt;/&lt;project&gt;] &lt;folder containing images to upload&gt; |
 
 **Flags:**
 - `--app-id <value> - The application identifier`

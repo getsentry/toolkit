@@ -204,7 +204,6 @@ export const viewCommand = buildCommand({
   },
   parameters: {
     positional: dashboardArguments({
-      placeholder: "org/project/dashboard",
       usageHint: () => sentry`dashboard view <org>/ <id>`,
     }),
     flags: {

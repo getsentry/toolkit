@@ -46,8 +46,10 @@ import {
 } from "../../lib/list-command.js";
 import { logger } from "../../lib/logger.js";
 import {
-  type BoundArguments,
   boundArguments,
+  type BoundArguments,
+  formatArgs,
+  type PositionalArg,
 } from "../../lib/positional-parse.js";
 import { resolveOrg } from "../../lib/resolve-target.js";
 import { buildTraceUrl } from "../../lib/sentry-web-urls.js";
@@ -71,7 +73,10 @@ type ViewFlags = {
 };
 
 /** Usage hint for ContextError messages */
-const usageHint = () => sentry`trace view [<org>/<project>/]<trace-id>`;
+const ARGS: readonly PositionalArg[] = [
+  { name: "trace-id", prefix: "org/project" },
+];
+const usageHint = () => sentry`trace view ${formatArgs(ARGS)}`;
 
 /**
  * Build a contextual hint with real values for easy copy-paste.
@@ -529,7 +534,7 @@ export const viewCommand = buildCommand({
   },
   parameters: {
     positional: boundArguments({
-      placeholder: "org/project/trace-id",
+      args: ARGS,
       brief:
         "[<org>/<project>/]<trace-id> - Target (optional) and trace ID (required)",
       kind: ORG_PROJECT_TARGET,
