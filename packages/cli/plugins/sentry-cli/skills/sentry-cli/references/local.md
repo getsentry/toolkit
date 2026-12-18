@@ -197,6 +197,23 @@ Create a Local telemetry session
 - `--port <value> - Control-plane port - (default: "8969")`
 - `--max-envelopes <value> - Maximum envelopes retained by this receiver or session - (default: "500")`
 
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | string | Session ID |
+| `label` | string | Session label |
+| `cwd` | string | Working directory it was created in |
+| `clientId` | string | Idempotency key it was created with |
+| `createdAt` | number | Creation time, epoch milliseconds |
+| `lastActivityAt` | number | Time of its last envelope or change, epoch milliseconds |
+| `state` | string | open takes envelopes; retained keeps them after close |
+| `expiresAt` | number | When a retained session is deleted, epoch milliseconds |
+| `maxEnvelopes` | number | Envelopes it retains at most |
+| `ingestUrl` | string | URL that takes its envelopes |
+| `streamUrl` | string | URL that streams its telemetry |
+| `dsn` | string | DSN that sends to it |
+
 ### `sentry local session retention <session...>`
 
 View or change session envelope retention
@@ -210,9 +227,22 @@ View or change session envelope retention
 **Flags:**
 - `--max-envelopes <value> - Maximum envelopes retained by this receiver or session`
 
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `maxEnvelopes` | number | Envelopes it retains at most |
+| `retainedEnvelopes` | number | Envelopes it holds now |
+
 ### `sentry local session list`
 
 List Local telemetry sessions
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `sessions` | array | Sessions, most recently active first |
 
 ### `sentry local session view <session...>`
 
@@ -224,6 +254,23 @@ View a Local telemetry session
 |----------|-------------|
 | `<session...>` | Session ID or name |
 
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | string | Session ID |
+| `label` | string | Session label |
+| `cwd` | string | Working directory it was created in |
+| `clientId` | string | Idempotency key it was created with |
+| `createdAt` | number | Creation time, epoch milliseconds |
+| `lastActivityAt` | number | Time of its last envelope or change, epoch milliseconds |
+| `state` | string | open takes envelopes; retained keeps them after close |
+| `expiresAt` | number | When a retained session is deleted, epoch milliseconds |
+| `maxEnvelopes` | number | Envelopes it retains at most |
+| `ingestUrl` | string | URL that takes its envelopes |
+| `streamUrl` | string | URL that streams its telemetry |
+| `dsn` | string | DSN that sends to it |
+
 ### `sentry local session close <session...>`
 
 Close a Local telemetry session
@@ -234,6 +281,20 @@ Close a Local telemetry session
 |----------|-------------|
 | `<session...>` | Session ID or name |
 
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | string | Session ID |
+| `label` | string | Session label |
+| `cwd` | string | Working directory it was created in |
+| `clientId` | string | Idempotency key it was created with |
+| `createdAt` | number | Creation time, epoch milliseconds |
+| `lastActivityAt` | number | Time of its last envelope or change, epoch milliseconds |
+| `state` | string | open takes envelopes; retained keeps them after close |
+| `expiresAt` | number | When a retained session is deleted, epoch milliseconds |
+| `maxEnvelopes` | number | Envelopes it retains at most |
+
 ### `sentry local session reset <session...>`
 
 Clear a Local telemetry session
@@ -243,6 +304,12 @@ Clear a Local telemetry session
 | Argument | Description |
 |----------|-------------|
 | `<session...>` | Session ID or name |
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `ok` | boolean | Always true |
 
 ### `sentry local trace list <session...>`
 

@@ -8,7 +8,6 @@
 
 import { WIZARD_INTEGRATION_DEFINITIONS } from "../../generated/wizard-integrations.js";
 import { CLI_VERSION } from "../constants.js";
-import { ValidationError } from "../errors.js";
 import { abortIfCancelled } from "./utils/clack/index.js";
 import { clack } from "./utils/clack/prompts.js";
 import { noteIntegration } from "./utils/json-output.js";
@@ -50,10 +49,9 @@ const INTEGRATIONS_BY_KEY: ReadonlyMap<string, WizardIntegration> = new Map(
   INTEGRATION_IDS.map((id) => [integrationKey(id), id]),
 );
 
-const INTEGRATIONS_BY_ID: ReadonlyMap<string, WizardIntegrationDefinition> =
-  new Map(
-    WIZARD_INTEGRATIONS.map((integration) => [integration.id, integration]),
-  );
+const INTEGRATIONS_BY_ID = Object.fromEntries(
+  WIZARD_INTEGRATIONS.map((integration) => [integration.id, integration]),
+) as Readonly<Record<WizardIntegration, WizardIntegrationDefinition>>;
 
 /**
  * The integration id that `value` spells, in any case and with or without
@@ -69,11 +67,6 @@ export function resolveIntegrationId(
   return INTEGRATIONS_BY_KEY.get(integrationKey(value));
 }
 
-/** Whether `integration` has a flow in this version. */
-export function hasWizardRunner(integration: WizardIntegration): boolean {
-  return INTEGRATIONS_BY_ID.has(integration);
-}
-
 /** What `sentry wizard` passes to {@link runWizard}. */
 export type RunWizardArgs = {
   /** The integration to set up; prompts for one when unset. */
@@ -87,34 +80,28 @@ export type RunWizardArgs = {
 /**
  * Run the wizard of `args.integration`, after asking for one when it is
  * unset.
- *
- * @throws {ValidationError} For an integration that has no flow in this
- *   version yet
  */
 export async function runWizard(args: RunWizardArgs): Promise<void> {
   const integration = args.integration ?? (await askForIntegration());
   noteIntegration(integration);
 
-  const runner = INTEGRATIONS_BY_ID.get(integration)?.run;
-  if (!runner) {
-    throw new ValidationError(
-      `The ${integration} wizard is not available in this version yet.`,
-      "integration",
-    );
-  }
-  await runner(args.wizardOptions, args.appleSnapshotsTargets ?? {});
+  await INTEGRATIONS_BY_ID[integration].run(
+    args.wizardOptions,
+    args.appleSnapshotsTargets ?? {},
+  );
 }
 
-/** Ask which integration to set up, out of the ones that have a flow. */
+/** Ask which integration to set up. */
 async function askForIntegration(): Promise<WizardIntegration> {
   clack.intro(`Sentry Wizard ${CLI_VERSION}`);
   const integration = await abortIfCancelled(
     clack.select<WizardIntegration>({
       id: "integration",
       message: "What do you want to set up?",
-      options: WIZARD_INTEGRATIONS.filter(({ id }) => hasWizardRunner(id)).map(
-        ({ id, label }) => ({ value: id, label }),
-      ),
+      options: WIZARD_INTEGRATIONS.map(({ id, label }) => ({
+        value: id,
+        label,
+      })),
     }),
   );
   clack.outro(`Starting ${integration} setup`);

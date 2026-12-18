@@ -14,6 +14,7 @@ import {
   type IdKind,
   parseIdArgument,
   parseIdArguments,
+  parseOrgNameInput,
 } from "../../src/lib/id-arguments.js";
 
 const HEX = "aaaa1111bbbb2222cccc3333dddd4444";
@@ -479,6 +480,61 @@ describe("org-scoped kinds without hex IDs", () => {
     expect(parse(token, ["CI token"])).toEqual({
       ids: [],
       name: "CI token",
+      warnings: [],
+    });
+  });
+});
+
+describe("org-only kinds", () => {
+  const { token, release } = ID_KINDS;
+
+  test.each([
+    [["acme/42"], { target: "acme/", ids: ["42"] }],
+    [["acme/42/"], { target: "acme/", ids: ["42"] }],
+    [["acme/ 42"], { target: "acme/", ids: ["42"] }],
+    [["acme/ci"], { target: "acme/", ids: [], name: "ci" }],
+    [["acme_old/ci"], { target: "acme_old/", ids: [], name: "ci" }],
+    // Tokens have no project: everything after the org is the name
+    [["acme/deploy/prod"], { target: "acme/", ids: [], name: "deploy/prod" }],
+    [["acme/deploy/42"], { target: "acme/", ids: [], name: "deploy/42" }],
+    [["acme/ My Token"], { target: "acme/", ids: [], name: "My Token" }],
+    // A first part that is no lowercase slug is part of the name
+    [["My Token/prod"], { ids: [], name: "My Token/prod" }],
+    [["ci"], { ids: [], name: "ci" }],
+  ])("token %j → %j", (args, expected) => {
+    expect(parse(token, args)).toEqual({ warnings: [], ...expected });
+  });
+
+  test("<org>/ alone names no token", () => {
+    expect(() => parse(token, ["acme/"])).toThrow(ContextError);
+  });
+
+  test.each([
+    [["1.0.0"], { ids: [], name: "1.0.0" }],
+    [["acme/1.0.0"], { target: "acme/", ids: [], name: "1.0.0" }],
+    [
+      ["acme/sentry-cli@0.24.0"],
+      { target: "acme/", ids: [], name: "sentry-cli@0.24.0" },
+    ],
+    [["sentry-cli@1.0/beta"], { ids: [], name: "sentry-cli@1.0/beta" }],
+    [["1.0/beta"], { ids: [], name: "1.0/beta" }],
+    [["/1.0.0"], { ids: [], name: "/1.0.0" }],
+    // A version is never an ID, even all digits
+    [["acme/42"], { target: "acme/", ids: [], name: "42" }],
+  ])("release %j → %j", (args, expected) => {
+    expect(parse(release, args)).toEqual({ warnings: [], ...expected });
+  });
+
+  test("parseOrgNameInput reads the first non-blank line", () => {
+    expect(
+      parseOrgNameInput("\nacme/1.0.0\nextra note", release, "usage"),
+    ).toMatchObject({ org: "acme", name: "1.0.0" });
+  });
+
+  test("a dashboard, which may have a project, keeps a slash in its title", () => {
+    expect(parse(ID_KINDS.dashboard, ["acme/Latency"])).toEqual({
+      ids: [],
+      name: "acme/Latency",
       warnings: [],
     });
   });

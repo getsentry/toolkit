@@ -29,6 +29,12 @@ export type IdArgumentsGrammarOptions = {
    * project, and URL. Only kinds with names use it.
    */
   wholeIds: boolean;
+  /**
+   * Whether the kind's items live in an org and never in a project: in
+   * `<org>/<rest>`, the rest is the ID or the name. Only kinds with names
+   * use it.
+   */
+  orgOnly: boolean;
 };
 
 /** A token that names an ID, maybe after a target: `[<target>/]<id>`. */
