@@ -113,6 +113,7 @@ import { createRecordStream } from "./record-stream.js";
 import type { LocalObservation } from "../../output-schemas/local.js";
 import {
   createArrivalTracker,
+  likelyDsnOnly,
   localDsn,
   nothingArrivedNotice,
 } from "./run-arrivals.js";
@@ -290,6 +291,11 @@ function isPackageJsonSource(source: string): boolean {
 type EventTail = {
   url: string;
   cleanup: () => Promise<void>;
+  /**
+   * Whether the tail stopped reading before the run ended, such as when it
+   * could not attach, so it may have missed what arrived.
+   */
+  stoppedEarly?: () => boolean;
 };
 
 type EventTailOptions = {
@@ -353,6 +359,7 @@ function attachToExistingServer({
   output: JsonOutput;
 }): EventTail {
   const ac = new AbortController();
+  let stoppedEarly = false;
   const tail = consumeSSE({
     url,
     streamUrl,
@@ -361,13 +368,18 @@ function attachToExistingServer({
     ...output,
     showAttributes,
     onEnvelope,
-  }).catch((err: unknown) => {
-    if (!ac.signal.aborted) {
-      logger.debug(
-        `Event tail stopped: ${err instanceof Error ? err.message : String(err)}`,
-      );
-    }
-  });
+  })
+    .catch((err: unknown) => {
+      if (!ac.signal.aborted) {
+        logger.debug(
+          `Event tail stopped: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    })
+    .finally(() => {
+      // The run aborts the tail when it ends; anything else stopped it early.
+      stoppedEarly = !ac.signal.aborted;
+    });
 
   return {
     url,
@@ -375,6 +387,7 @@ function attachToExistingServer({
       ac.abort();
       await tail;
     },
+    stoppedEarly: () => stoppedEarly,
   };
 }
 
@@ -442,6 +455,12 @@ async function startBackgroundServer({
     },
   };
 }
+
+/**
+ * The port a run without `--port` suggests pinning for SDKs that take only a
+ * DSN: not the default, which the Local daemon may hold.
+ */
+const DEFAULT_LOCAL_DSN_PORT = 8970;
 
 /**
  * How long a tail waits for the last envelopes to come back over its stream
@@ -924,7 +943,9 @@ export const runCommand = buildCommand({
       stop?: () => void;
     } = {};
     const onEnvelope = (envelope: TraceLinkEnvelope) => {
-      arrivals.add(envelope);
+      if (!arrivals.telemetry) {
+        arrivals.add(envelope);
+      }
       if (!traceLinks || verifyState.link) {
         return;
       }
@@ -999,6 +1020,10 @@ export const runCommand = buildCommand({
         });
     let apps: AppCommand[];
     let spotlightUrl: string;
+    // For the notice when nothing arrives: whether an app likely reads only
+    // SENTRY_DSN and got none, and whether the app is a Worker.
+    let needsDsn = false;
+    let worker = false;
     // A run inside a capturing run leaves the output to the outer one.
     const captureOutput = flags["capture-output"] && !insideOutputCapture();
     try {
@@ -1043,6 +1068,7 @@ export const runCommand = buildCommand({
         );
         if (wrangler.injected) {
           logger.info(wranglerInjectedMessage());
+          worker = true;
         }
         const childDsn = sessionDsnFor(args);
         apps = [
@@ -1057,6 +1083,18 @@ export const runCommand = buildCommand({
       for (const app of apps) {
         logger.info(`Starting: ${bold(app.args.join(" "))}`);
       }
+      needsDsn = apps.some((app) => {
+        const argv = app.shell
+          ? (app.args[0] ?? "").trim().split(/\s+/)
+          : app.args;
+        return (
+          !app.childDsn &&
+          likelyDsnOnly(
+            argv,
+            needsSessionDsn(argv, { dsnOnlyApp, rubyProject }),
+          )
+        );
+      });
       const anyDsn = apps.some((app) => app.childDsn);
       const dotenv = anyDsn ? dotenvWithDsn(this.cwd) : undefined;
       if (dotenv) {
@@ -1255,7 +1293,10 @@ export const runCommand = buildCommand({
       // An attached or session tail gets the last batch back over the
       // network; give it a moment before the stream is closed, also so a
       // run doesn't say it got nothing while its last events are on the way.
-      if ((captures.length > 0 && useJson) || !arrivals.telemetry) {
+      if (
+        (captures.length > 0 && useJson) ||
+        !(traceLinks || arrivals.telemetry)
+      ) {
         await new Promise((resolve) => setTimeout(resolve, TAIL_SETTLE_MS));
       }
       await tail.cleanup();
@@ -1263,21 +1304,30 @@ export const runCommand = buildCommand({
     }
     // The records that came in while the run wound down
     yield* records.until(Promise.resolve());
-    if (!(traceLinks || arrivals.telemetry)) {
-      logger.warn(
-        nothingArrivedNotice({
-          housekeeping: arrivals.housekeeping,
-          gaveDsn: apps.some((app) => app.childDsn),
-          userDsn: Boolean(process.env["SENTRY_DSN"]),
-          session: daemonSession?.label,
-          url,
-        }),
-      );
-    }
 
     const exitCode = exit.signal
       ? signalExitCode(exit.signal)
       : (exit.code ?? EXIT.GENERAL);
+    // An app that crashed says why itself, and a tail that stopped early
+    // can't tell whether anything arrived.
+    const crashed =
+      exitCode !== 0 && !interruptState.interrupted && !interruptState.timedOut;
+    if (
+      !(traceLinks || arrivals.telemetry || crashed || tail.stoppedEarly?.())
+    ) {
+      logger.warn(
+        nothingArrivedNotice({
+          housekeeping: arrivals.housekeeping,
+          needsDsn,
+          worker,
+          userDsn: Boolean(process.env["SENTRY_DSN"]),
+          session: daemonSession?.label,
+          url,
+          pinPort: flags.port || DEFAULT_LOCAL_DSN_PORT,
+          workerHint: `A Worker sends nothing until it handles a request. ${wranglerSetupHint()}`,
+        }),
+      );
+    }
     if (traceLinks && !interruptState.interrupted) {
       reportTraceVerification({
         link: verifyState.link,

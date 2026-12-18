@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { CAPTURED_OUTPUT_SDK_NAME } from "../../../src/commands/local/output-capture.js";
 import {
   createArrivalTracker,
+  likelyDsnOnly,
   nothingArrivedNotice,
 } from "../../../src/commands/local/run-arrivals.js";
 
@@ -49,10 +50,13 @@ describe("createArrivalTracker", () => {
 describe("nothingArrivedNotice", () => {
   const base = {
     housekeeping: new Set<string>(),
-    gaveDsn: false,
+    needsDsn: true,
+    worker: false,
     userDsn: false,
     session: undefined,
-    url: "http://127.0.0.1:8970",
+    url: "http://127.0.0.1:41234",
+    pinPort: 8970,
+    workerHint: "A Worker sends nothing until it handles a request.",
   };
 
   test("says the SDK connected when only housekeeping arrived", () => {
@@ -63,16 +67,16 @@ describe("nothingArrivedNotice", () => {
     );
   });
 
-  test("names a DSN and the port to pin for a run without a session", () => {
+  test("names a DSN on the port to pin for a run without a session", () => {
     expect(nothingArrivedNotice(base)).toContain(
       "Set SENTRY_DSN=http://key@127.0.0.1:8970/0 and run with --port 8970, or use --session",
     );
   });
 
-  test("says to create the session first, so its DSN outlives the run", () => {
-    const notice = nothingArrivedNotice({ ...base, session: "api" });
-    expect(notice).toContain("local session create api");
-    expect(notice).toContain("local run --session api");
+  test("says to create the session first, quoting a label with spaces", () => {
+    const notice = nothingArrivedNotice({ ...base, session: "my app" });
+    expect(notice).toContain("local session create 'my app'");
+    expect(notice).toContain("local run --session 'my app'");
   });
 
   test("says where the events go when SENTRY_DSN is already set", () => {
@@ -81,9 +85,29 @@ describe("nothingArrivedNotice", () => {
     );
   });
 
-  test("asks to check the SDK when the run already gave the app a DSN", () => {
-    expect(nothingArrivedNotice({ ...base, gaveDsn: true })).toBe(
-      "Nothing reached Sentry Local from this run. Check that the app starts the Sentry SDK.",
+  test("asks an app with Spotlight support to check its SDK", () => {
+    expect(nothingArrivedNotice({ ...base, needsDsn: false })).toBe(
+      "Nothing reached Sentry Local from this run. Check that the app starts the Sentry SDK; a server sends nothing until it handles a request.",
     );
+  });
+
+  test("tells a Worker to handle a request", () => {
+    expect(nothingArrivedNotice({ ...base, worker: true })).toContain(
+      "A Worker sends nothing until it handles a request.",
+    );
+  });
+});
+
+describe("likelyDsnOnly", () => {
+  test.each([
+    [["./target/debug/api"], false, true],
+    [["/usr/local/bin/api"], false, true],
+    [["./server.js"], false, false],
+    [["/usr/local/bin/node", "-e", "1"], false, false],
+    [["C:\\Python312\\python.exe", "app.py"], false, false],
+    [["node", "app.js"], false, false],
+    [["cargo", "run"], true, true],
+  ] as const)("%j (session DSN program: %s) → %s", (argv, takes, expected) => {
+    expect(likelyDsnOnly(argv, takes)).toBe(expected);
   });
 });
