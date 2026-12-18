@@ -23,6 +23,7 @@ import {
   getOAuthCallbackFailureDetails,
   validateResourceParameter,
 } from "../helpers";
+import { toProviderResource } from "../resource";
 import { parseResourceMcpConstraints } from "../resource-scope";
 import { type OAuthState, verifyAndParseState } from "../state";
 
@@ -310,7 +311,14 @@ export default new Hono<{ Bindings: Env }>().get("/", async (c) => {
   const userLabel = getUpstreamUserLabel(payload);
 
   const { redirectTo } = await c.env.OAUTH_PROVIDER.completeAuthorization({
-    request: oauthReqInfo,
+    // The grant is bound to the provider's one resource; the org/project
+    // scope of `resource` is kept in the props below.
+    request: {
+      ...oauthReqInfo,
+      ...(typeof resource === "string"
+        ? { resource: toProviderResource(resource, new URL(c.req.url)) }
+        : {}),
+    },
     userId: payload.user.id,
     metadata: {
       label: userLabel,

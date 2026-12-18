@@ -259,7 +259,7 @@ describe("app", () => {
       });
     });
 
-    it("should handle dynamic subpaths with query parameters", async () => {
+    it("drops the query of the dialed URL from the canonical resource", async () => {
       const res = await app.request(
         "https://mcp.sentry.dev/.well-known/oauth-protected-resource/mcp/sentry/mcp-server?experimental=1",
         { headers: TEST_HEADERS },
@@ -269,7 +269,7 @@ describe("app", () => {
 
       const json = await res.json();
       expect(json).toEqual({
-        resource: "https://mcp.sentry.dev/mcp/sentry/mcp-server?experimental=1",
+        resource: "https://mcp.sentry.dev/mcp/sentry/mcp-server",
         authorization_servers: ["https://mcp.sentry.dev"],
         scopes_supported: [
           "org:read",
@@ -289,7 +289,7 @@ describe("app", () => {
     // Regression: Claude plugin ships ?utm_source=plugin on the MCP URL.
     // PRM must round-trip that exact resource so clients don't invent a bare
     // /mcp identifier that later disagrees with the authorize request.
-    it("should preserve plugin utm_source on the base /mcp resource", async () => {
+    it("names the bare /mcp resource for the plugin utm_source URL", async () => {
       const res = await app.request(
         "https://mcp.sentry.dev/.well-known/oauth-protected-resource/mcp?utm_source=plugin",
         { headers: TEST_HEADERS },
@@ -299,7 +299,7 @@ describe("app", () => {
 
       const json = await res.json();
       expect(json).toEqual({
-        resource: "https://mcp.sentry.dev/mcp?utm_source=plugin",
+        resource: "https://mcp.sentry.dev/mcp",
         authorization_servers: ["https://mcp.sentry.dev"],
         scopes_supported: [
           "org:read",

@@ -7,6 +7,8 @@ import app from "./app";
 import handler from "./index";
 import mcpHandler from "./lib/mcp-handler";
 import { tokenExchangeCallback } from "./oauth";
+import { withProviderResource } from "./oauth/resource";
+import { parseResourceMcpConstraints } from "./oauth/resource-scope";
 import type { Env, WorkerProps } from "./types";
 
 const workerEnv = {
@@ -36,6 +38,10 @@ function createOAuthApi() {
       authorizeEndpoint: "/oauth/authorize",
       tokenEndpoint: "/oauth/token",
       clientRegistrationEndpoint: "/oauth/register",
+      resourceMetadata: {
+        resource: "https://mcp.sentry.dev/mcp",
+        authorization_servers: ["https://mcp.sentry.dev"],
+      },
       tokenExchangeCallback: (options) =>
         tokenExchangeCallback(
           options,
@@ -135,11 +141,16 @@ async function issueTokens(
     redirectUris: [REDIRECT_URI],
     tokenEndpointAuthMethod: "none",
   });
+  // As the authorize route and callback do: the grant is bound to the
+  // provider's one resource and the URL's scope is kept in the props.
   const authRequest = await oauthApi.parseAuthRequest(
-    createAuthRequest(client.clientId, resource),
+    await withProviderResource(createAuthRequest(client.clientId, resource)),
   );
+  const scope = parseResourceMcpConstraints(resource);
   const props: WorkerProps = {
     ...DEFAULT_WORKER_PROPS,
+    constraintOrganizationSlug: scope?.organizationSlug ?? null,
+    constraintProjectSlug: scope?.projectSlug ?? null,
     ...propsOverrides,
     clientId: client.clientId,
   };
@@ -169,7 +180,8 @@ async function issueTokens(
   const tokens = await tokenResponse.json<TokenResponse>();
 
   expect(tokens.token_type).toBe("bearer");
-  expect(tokens.resource).toBe(resource);
+  // Every token is bound to the one provider resource, whatever the URL.
+  expect(tokens.resource).toBe("https://mcp.sentry.dev/mcp");
 
   return { clientId: client.clientId, tokens };
 }

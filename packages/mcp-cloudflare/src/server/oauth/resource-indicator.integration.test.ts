@@ -8,12 +8,16 @@ import handler from "../index";
 import mcpHandler from "../lib/mcp-handler";
 import type { Env, WorkerProps } from "../types";
 import { CLIENT_ID_METADATA_DOCUMENTS } from "./client-metadata";
+import { withProviderResource } from "./resource";
+import { parseResourceMcpConstraints } from "./resource-scope";
 
-// Clients disagree about whether the RFC 8707 `resource` carries the query
-// string of the configured MCP URL (`?utm_source=plugin`, `?codemode=false`)
-// or a trailing slash. A login with one form followed by a token request with
-// the other must not fail with `invalid_target`, and the issued token must
-// still work on the MCP URL the client dials.
+// Every grant is bound to the one provider resource, `/mcp`. Clients
+// disagree about whether the RFC 8707 `resource` carries the query string of
+// the configured MCP URL (`?utm_source=plugin`, `?codemode=false`) or a
+// trailing slash, so a login with one form followed by a token request with
+// the other must not fail with `invalid_target`. The org/project scope of the
+// URL the user authorized is kept in the grant props and enforced on every
+// MCP request.
 
 const ORIGIN = "https://mcp.sentry.dev";
 const REDIRECT_URI = "http://127.0.0.1:43127/callback";
@@ -31,6 +35,10 @@ function createOAuthApi() {
       authorizeEndpoint: "/oauth/authorize",
       tokenEndpoint: "/oauth/token",
       clientRegistrationEndpoint: "/oauth/register",
+      resourceMetadata: {
+        resource: "https://mcp.sentry.dev/mcp",
+        authorization_servers: ["https://mcp.sentry.dev"],
+      },
       clientIdMetadataDocumentEnabled: true,
       clientIdMetadataDocuments: CLIENT_ID_METADATA_DOCUMENTS,
       scopesSupported: Object.keys(SCOPES),
@@ -60,7 +68,12 @@ async function authorize(resource: string) {
   })) {
     url.searchParams.set(name, value);
   }
-  const request = await oauthApi.parseAuthRequest(new Request(url));
+  // As the authorize route and callback do: the grant is bound to the
+  // provider's one resource and the URL's org/project scope goes in props.
+  const request = await oauthApi.parseAuthRequest(
+    await withProviderResource(new Request(url)),
+  );
+  const scope = parseResourceMcpConstraints(resource);
   const { redirectTo } = await oauthApi.completeAuthorization({
     request,
     userId: "test-user-123",
@@ -74,6 +87,8 @@ async function authorize(resource: string) {
       accessTokenExpiresAt: Date.now() + 60 * 60 * 1000,
       scope: "org:read",
       grantedSkills: ["inspect"],
+      constraintOrganizationSlug: scope?.organizationSlug ?? null,
+      constraintProjectSlug: scope?.projectSlug ?? null,
     } satisfies WorkerProps,
     revokeExistingGrants: false,
   });
@@ -139,7 +154,7 @@ async function expectAccepted(path: string, accessToken: string) {
   await response.body?.cancel();
 }
 
-describe("RFC 8707 resource indicators that differ only by query or trailing slash", () => {
+describe("RFC 8707 resource indicators", () => {
   it("exchanges a code when the login carried the query and the token request does not", async () => {
     const authorization = await authorize(`${ORIGIN}/mcp?utm_source=plugin`);
     const response = await exchangeCode(authorization, `${ORIGIN}/mcp`);
@@ -175,7 +190,7 @@ describe("RFC 8707 resource indicators that differ only by query or trailing sla
     await expectAccepted("/mcp", tokens.access_token);
   });
 
-  it("accepts an existing token whose audience carries a query on the bare MCP URL", async () => {
+  it("exchanges a code when both requests carry the query", async () => {
     const authorization = await authorize(`${ORIGIN}/mcp?utm_source=plugin`);
     const response = await exchangeCode(
       authorization,
@@ -186,23 +201,42 @@ describe("RFC 8707 resource indicators that differ only by query or trailing sla
     await expectAccepted("/mcp", tokens.access_token);
   });
 
-  it("still rejects a token request for a different MCP path", async () => {
+  it("keeps the authorized scope when the token request names another MCP path", async () => {
     const authorization = await authorize(`${ORIGIN}/mcp/sentry`);
     const response = await exchangeCode(authorization, `${ORIGIN}/mcp/other`);
+    expect(response.status).toBe(200);
+    const tokens = await response.json<{ access_token: string }>();
+    const other = await callMcp("/mcp/other", tokens.access_token);
+    expect(other.status).toBe(401);
+    await other.body?.cancel();
+  });
+
+  it("rejects a token request for a resource on another origin", async () => {
+    const authorization = await authorize(`${ORIGIN}/mcp`);
+    const response = await exchangeCode(
+      authorization,
+      "https://attacker.example/mcp",
+    );
     expect(response.status).toBe(400);
     expect(await response.json()).toMatchObject({ error: "invalid_target" });
   });
 
-  it("still rejects a token scoped to one organization on another organization's URL", async () => {
+  it("rejects a token scoped to one organization on a broader or different URL", async () => {
     const authorization = await authorize(
       `${ORIGIN}/mcp/sentry?utm_source=plugin`,
     );
     const response = await exchangeCode(authorization, `${ORIGIN}/mcp/sentry`);
     expect(response.status).toBe(200);
     const tokens = await response.json<{ access_token: string }>();
-    const other = await callMcp("/mcp/other", tokens.access_token);
-    expect(other.status).toBe(401);
-    expect(other.headers.get("WWW-Authenticate")).toContain("Invalid audience");
-    await other.body?.cancel();
+    const rejected = await Promise.all(
+      ["/mcp/other", "/mcp"].map((path) => callMcp(path, tokens.access_token)),
+    );
+    for (const response of rejected) {
+      expect(response.status).toBe(401);
+      expect(response.headers.get("WWW-Authenticate")).toMatch(
+        /^Bearer error="invalid_token"/,
+      );
+    }
+    await Promise.all(rejected.map((response) => response.text()));
   });
 });

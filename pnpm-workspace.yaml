@@ -3,7 +3,7 @@ packages:
   - packages/*
 
 patchedDependencies:
-  "@cloudflare/workers-oauth-provider@0.10.6": patches/@cloudflare__workers-oauth-provider@0.10.6.patch
+  "@cloudflare/workers-oauth-provider@1.5.0": patches/@cloudflare__workers-oauth-provider@1.5.0.patch
   "@stricli/core@1.2.8": packages/cli/patches/@stricli%2Fcore@1.2.8.patch
 
 packageExtensions:
@@ -62,7 +62,7 @@ catalog:
   "@ai-sdk/react": ^3.0.232
   "@cloudflare/vite-plugin": 1.67.0
   "@cloudflare/vitest-plugin": 1.4.12
-  "@cloudflare/workers-oauth-provider": ^0.10.6
+  "@cloudflare/workers-oauth-provider": 1.5.0
   "@cloudflare/workers-types": ^4.20260405.1
   "@modelcontextprotocol/client": 2.6.0
   "@modelcontextprotocol/core": 2.6.0

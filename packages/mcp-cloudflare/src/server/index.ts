@@ -22,6 +22,11 @@ import {
 import { tokenExchangeCallback } from "./oauth";
 import { CLIENT_ID_METADATA_DOCUMENTS } from "./oauth/client-metadata";
 import {
+  canonicalMcpResource,
+  getProviderResource,
+  withProviderResource,
+} from "./oauth/resource";
+import {
   ACCESS_METHOD_ATTRIBUTE,
   CLIENT_REGISTRATION_METHOD_ATTRIBUTE,
   bucketOAuthErrorCode,
@@ -117,7 +122,11 @@ function patchWwwAuthenticate(response: Response, url: URL): Response {
   if (!existing) {
     return response;
   }
-  const prmUrl = `${url.protocol}//${url.host}/.well-known/oauth-protected-resource${url.pathname}${url.search}`;
+  const resource = canonicalMcpResource(url.origin, url.pathname);
+  if (!resource) {
+    return response;
+  }
+  const prmUrl = `${url.origin}/.well-known/oauth-protected-resource${new URL(resource).pathname}`;
   const newResponse = new Response(response.body, response);
 
   newResponse.headers.set(
@@ -193,15 +202,13 @@ const wrappedOAuthProvider = {
       );
     }
 
-    // RFC 9728 metadata must be derived from the exact protected resource
-    // identifier. We expose only path-specific metadata for `/mcp...`.
+    // RFC 9728: we expose only path-specific metadata for `/mcp...`.
     //
-    // workers-oauth-provider >=0.4 intercepts all PRM well-known paths itself.
-    // Its path-aware implementation does not preserve query strings on the
-    // `resource` identifier, and it would also serve origin-level metadata at
-    // `/.well-known/oauth-protected-resource`. Keep our handler in front so
-    // `/mcp...` metadata (including query) stays exact and the origin endpoint
-    // remains 404.
+    // workers-oauth-provider intercepts every PRM well-known path itself, but
+    // it is built per request for one resource and would also serve
+    // origin-level metadata at `/.well-known/oauth-protected-resource`. Keep
+    // our handler in front so every `/mcp...` URL has metadata and the origin
+    // endpoint remains 404.
     if (url.pathname === "/.well-known/oauth-protected-resource") {
       return await finalizeResponse(
         request,
@@ -333,6 +340,13 @@ const wrappedOAuthProvider = {
 
     // --- Phase 2: Let the OAuth library handle the request ---
     // We normalize any CORS headers it returns in the response handling below.
+    // Token requests name the resource in the form body; hand the provider
+    // its one resource (see `getProviderResource`). Authorization requests
+    // are rewritten in the authorize route, which needs the original.
+    const providerRequest =
+      url.pathname === "/oauth/token"
+        ? await withProviderResource(request)
+        : request;
     const oAuthProvider = new OAuthProvider({
       apiRoute: "/mcp",
       apiHandler: sentryMcpHandler,
@@ -341,20 +355,30 @@ const wrappedOAuthProvider = {
       authorizeEndpoint: "/oauth/authorize",
       tokenEndpoint: "/oauth/token",
       clientRegistrationEndpoint: "/oauth/register",
+      // RFC 8707 / RFC 9728: the one protected resource every grant and
+      // token is bound to; it covers every `/mcp/...` path. Path-specific
+      // metadata is served in phase 1.
+      resourceMetadata: {
+        resource: getProviderResource(url.origin),
+        authorization_servers: [url.origin],
+        bearer_methods_supported: ["header"],
+      },
       // Accept HTTPS URL client_ids via Client ID Metadata Documents (CIMD).
       // Requires wrangler `global_fetch_strictly_public` (already set) so the
       // provider can safely fetch metadata without zone-origin SSRF bypass.
       // Root AS metadata advertises support automatically; scoped metadata is
-      // handled in authorization-server-metadata.ts.
+      // handled in authorization-server-metadata.ts. The fallback keeps each
+      // client's last good document for 24 hours, so a brief outage of the
+      // host that serves it does not block authorization or refresh. Codex's
+      // host refuses Worker fetches outright, so its document is pinned in
+      // `clientIdMetadataDocuments`, provided by our workers-oauth-provider
+      // patch.
       clientIdMetadataDocumentEnabled: true,
+      clientIdMetadataDocumentFallback: true,
       clientIdMetadataDocuments: CLIENT_ID_METADATA_DOCUMENTS,
-      // Our PRM echoes the query of the URL a client dials (`?utm_source=`,
-      // `?codemode=`), and clients disagree about whether that query and a
-      // trailing slash belong in the RFC 8707 resource. A login in one form
-      // and a token or refresh request in the other must not fail with
-      // `invalid_target` or an audience mismatch. Path (org/project) binding
-      // still applies. Provided by our workers-oauth-provider patch.
-      resourceMatchCanonical: true,
+      // Native clients such as Cursor register RFC 8252 private-use scheme
+      // redirect URIs (`cursor://...`). 0.x accepted them; keep doing so.
+      allowPrivateUseRedirectUris: true,
       tokenExchangeCallback: (options) =>
         tokenExchangeCallback(options, env, request, clientFamily),
       scopesSupported: Object.keys(SCOPES),
@@ -376,7 +400,7 @@ const wrappedOAuthProvider = {
       },
     });
 
-    const response = await oAuthProvider.fetch(request, env, ctx);
+    const response = await oAuthProvider.fetch(providerRequest, env, ctx);
 
     if (
       request.method === "POST" &&

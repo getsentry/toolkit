@@ -141,7 +141,7 @@ describe("worker entrypoint", () => {
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
-      resource: "https://mcp.sentry.dev/mcp/sentry/mcp-server?experimental=1",
+      resource: "https://mcp.sentry.dev/mcp/sentry/mcp-server",
       authorization_servers: ["https://mcp.sentry.dev"],
       scopes_supported: [
         "org:read",
@@ -202,6 +202,49 @@ describe("worker entrypoint", () => {
         clientRegistrationEndpoint: "/oauth/register",
       }),
     );
+  });
+
+  it("binds the oauth provider to the one /mcp resource", async () => {
+    mockOAuthProviderFetch.mockResolvedValueOnce(new Response("ok"));
+
+    await handler.fetch(
+      new Request("https://mcp.sentry.dev/oauth/token"),
+      env,
+      ctx,
+    );
+
+    expect(MockOAuthProvider).toHaveBeenCalledWith(
+      expect.objectContaining({
+        apiRoute: "/mcp",
+        resourceMetadata: expect.objectContaining({
+          resource: "https://mcp.sentry.dev/mcp",
+        }),
+        allowPrivateUseRedirectUris: true,
+      }),
+    );
+  });
+
+  it("hands the oauth provider token requests with the provider resource", async () => {
+    mockOAuthProviderFetch.mockResolvedValueOnce(new Response("ok"));
+
+    await handler.fetch(
+      new Request("https://mcp.sentry.dev/oauth/token", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          grant_type: "refresh_token",
+          refresh_token: "user:grant:secret",
+          resource: "https://mcp.sentry.dev/mcp/sentry?utm_source=plugin",
+        }).toString(),
+      }),
+      env,
+      ctx,
+    );
+
+    const [providerRequest] = mockOAuthProviderFetch.mock.calls[0] ?? [];
+    expect(providerRequest).toBeInstanceOf(Request);
+    const body = new URLSearchParams(await (providerRequest as Request).text());
+    expect(body.get("resource")).toBe("https://mcp.sentry.dev/mcp");
   });
 
   it("advertises prompt values but not RFC 9207 iss support on root authorization server metadata", async () => {
@@ -391,13 +434,13 @@ describe("worker entrypoint", () => {
 
     expect(response.status).toBe(401);
     expect(response.headers.get("WWW-Authenticate")).toBe(
-      'Bearer error="invalid_token", resource_metadata="https://mcp.sentry.dev/.well-known/oauth-protected-resource/mcp/sentry/mcp-server?experimental=1"',
+      'Bearer error="invalid_token", resource_metadata="https://mcp.sentry.dev/.well-known/oauth-protected-resource/mcp/sentry/mcp-server"',
     );
   });
 
   // Regression: unauthenticated plugin MCP URLs must challenge with PRM that
   // preserves ?utm_source=plugin so OAuth discovery keeps the same resource.
-  it("patches plugin utm_source MCP 401 responses with query-preserving protected resource metadata", async () => {
+  it("patches plugin utm_source MCP 401 responses with the canonical protected resource metadata", async () => {
     mockOAuthProviderFetch.mockResolvedValueOnce(
       new Response("unauthorized", {
         status: 401,
@@ -415,7 +458,7 @@ describe("worker entrypoint", () => {
 
     expect(response.status).toBe(401);
     expect(response.headers.get("WWW-Authenticate")).toBe(
-      'Bearer error="invalid_token", resource_metadata="https://mcp.sentry.dev/.well-known/oauth-protected-resource/mcp?utm_source=plugin"',
+      'Bearer error="invalid_token", resource_metadata="https://mcp.sentry.dev/.well-known/oauth-protected-resource/mcp"',
     );
   });
 

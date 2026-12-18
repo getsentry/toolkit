@@ -307,6 +307,15 @@ export async function handleSentryBearerMcpRequest(
  * Direct mode only parses URL constraints into context and leaves upstream
  * token validity, refresh, and revocation to the caller/provider.
  */
+function scopedTokenMismatchResponse(message: string): Response {
+  return new Response(message, {
+    status: 401,
+    headers: {
+      "WWW-Authenticate": `Bearer error="invalid_token", error_description="${message.replace(/"/g, "'")}"`,
+    },
+  });
+}
+
 async function handleAuthenticatedMcpRequest(
   request: Request,
   env: Env,
@@ -396,19 +405,21 @@ async function handleAuthenticatedMcpRequest(
   }
 
   if (auth.kind === "oauth") {
+    // The token audience covers every /mcp path; the org/project scope the
+    // user authorized lives in the grant props. A token used outside that
+    // scope is invalid for this resource (RFC 6750 §3.1 `invalid_token`), so
+    // the client signs in again for the URL it is calling.
     const tokenOrg = auth.tokenConstraintOrganizationSlug?.trim() || null;
     const tokenProject = auth.tokenConstraintProjectSlug?.trim() || null;
     if (tokenOrg && organizationSlug !== tokenOrg) {
-      return new Response(
+      return scopedTokenMismatchResponse(
         "This token is scoped to an organization. Use the MCP URL for the organization you authorized.",
-        { status: 403 },
       );
     }
     if (tokenProject) {
       if (!projectSlug || projectSlug !== tokenProject) {
-        return new Response(
+        return scopedTokenMismatchResponse(
           "This token is scoped to a project. Use the MCP URL that includes that project (for example /mcp/<org>/<project>).",
-          { status: 403 },
         );
       }
     }

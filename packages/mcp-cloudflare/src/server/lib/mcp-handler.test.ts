@@ -792,7 +792,7 @@ describe("MCP Handler", () => {
       expect(body.result?.protocolVersion).toBeDefined();
     });
 
-    it("returns 403 when the token is org-scoped but the MCP URL uses a different organization", async () => {
+    it("returns 401 invalid_token when the token is org-scoped but the MCP URL uses a different organization", async () => {
       const request = createMcpRequest(
         "initialize",
         {
@@ -808,11 +808,14 @@ describe("MCP Handler", () => {
 
       const response = await mcpHandler.fetch(request, createTestEnv(), ctx);
 
-      expect(response.status).toBe(403);
+      expect(response.status).toBe(401);
+      expect(response.headers.get("WWW-Authenticate")).toMatch(
+        /^Bearer error="invalid_token"/,
+      );
       expect(await response.text()).toContain("scoped to an organization");
     });
 
-    it("returns 403 when the token is project-scoped but the MCP URL uses a different project", async () => {
+    it("returns 401 invalid_token when the token is project-scoped but the MCP URL uses a different project", async () => {
       const request = createMcpRequest(
         "initialize",
         {
@@ -829,11 +832,14 @@ describe("MCP Handler", () => {
 
       const response = await mcpHandler.fetch(request, createTestEnv(), ctx);
 
-      expect(response.status).toBe(403);
+      expect(response.status).toBe(401);
+      expect(response.headers.get("WWW-Authenticate")).toMatch(
+        /^Bearer error="invalid_token"/,
+      );
       expect(await response.text()).toContain("scoped to a project");
     });
 
-    it("returns 403 when the token is project-scoped but the MCP URL omits the project segment", async () => {
+    it("returns 401 invalid_token when the token is project-scoped but the MCP URL omits the project segment", async () => {
       const request = createMcpRequest(
         "initialize",
         {
@@ -850,7 +856,10 @@ describe("MCP Handler", () => {
 
       const response = await mcpHandler.fetch(request, createTestEnv(), ctx);
 
-      expect(response.status).toBe(403);
+      expect(response.status).toBe(401);
+      expect(response.headers.get("WWW-Authenticate")).toMatch(
+        /^Bearer error="invalid_token"/,
+      );
       expect(await response.text()).toContain("scoped to a project");
     });
   });

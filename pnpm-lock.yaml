@@ -190,8 +190,8 @@ catalogs:
       specifier: 1.4.12
       version: 1.4.12
     '@cloudflare/workers-oauth-provider':
-      specifier: ^0.10.6
-      version: 0.10.6
+      specifier: 1.5.0
+      version: 1.5.0
     '@cloudflare/workers-types':
       specifier: ^4.20260405.1
       version: 4.20260405.1
@@ -399,7 +399,7 @@ packageExtensionsChecksum: sha256-PIoL2jn0sFpFHgcMKW97dNeqBXVNxH6qFIzsWIBFOMY=
 pnpmfileChecksum: sha256-Ov3KZHuKeE0QxRj4zRZgvSDmIYPKMRpTDJcVa6X3RPs=
 
 patchedDependencies:
-  '@cloudflare/workers-oauth-provider@0.10.6': 7ad376f7954eff17457b94e4cc266cc9b970c73171893432616d5f7fd238cc24
+  '@cloudflare/workers-oauth-provider@1.5.0': d17f4722aa71a7831305f3b52dd058b077abda30cae98b422000093dd10b3bbc
   '@stricli/core@1.2.8': 9e4597470900d9652fe132b82d5d05961d15e6dba829fb510aca3712f8d264d4
 
 importers:
@@ -967,7 +967,7 @@ importers:
         version: 3.0.232(react@19.2.8)(zod@4.6.7)
       '@cloudflare/workers-oauth-provider':
         specifier: 'catalog:'
-        version: 0.10.6(patch_hash=7ad376f7954eff17457b94e4cc266cc9b970c73171893432616d5f7fd238cc24)
+        version: 1.5.0(patch_hash=d17f4722aa71a7831305f3b52dd058b077abda30cae98b422000093dd10b3bbc)
       '@modelcontextprotocol/server':
         specifier: 'catalog:'
         version: 2.6.0
@@ -2082,8 +2082,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@cloudflare/workers-oauth-provider@0.10.6':
-    resolution: {integrity: sha512-ikIZwGyzRP6lRUx4/MBDZe4UpeqehgA05vtEoFpD+dnbG+JZjvw7gxJrr1RNA6Wp1hrZzAsPt+35kWCuguz4xA==}
+  '@cloudflare/workers-oauth-provider@1.5.0':
+    resolution: {integrity: sha512-XkvUdpCCW0sOPw7r/G4K9b4A0/Sngutp6fAhBa6syfSkch6wczzIXDyHDEq6Mzm+6SQja2Qt/kThPvZ0bDkWRw==}
 
   '@cloudflare/workers-types@4.20260405.1':
     resolution: {integrity: sha512-PokTmySa+D6MY01R1UfYH48korsN462NK/fl3aw47Hg7XuLuSo/RTpjT0vtWaJhJoFY5tHGOBBIbDcIc8wltLg==}
@@ -9726,7 +9726,7 @@ snapshots:
   '@cloudflare/workerd-windows-64@1.20261101.1':
     optional: true
 
-  '@cloudflare/workers-oauth-provider@0.10.6(patch_hash=7ad376f7954eff17457b94e4cc266cc9b970c73171893432616d5f7fd238cc24)': {}
+  '@cloudflare/workers-oauth-provider@1.5.0(patch_hash=d17f4722aa71a7831305f3b52dd058b077abda30cae98b422000093dd10b3bbc)': {}
 
   '@cloudflare/workers-types@4.20260405.1': {}
 
