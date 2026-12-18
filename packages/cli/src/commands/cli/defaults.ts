@@ -13,6 +13,7 @@
 
 import { resolve } from "node:path";
 import type { SentryContext } from "../../context.js";
+import { CliDefaultsOutputSchema } from "../../generated/output-schemas/cli.js";
 import { sentry } from "../../lib/app-identity.js";
 import { buildCommand } from "../../lib/command.js";
 import { choiceParser } from "../../lib/completion-target.js";
@@ -322,6 +323,7 @@ export const defaultsCommand = buildCommand({
   },
   output: {
     human: formatDefaultsResult,
+    schema: CliDefaultsOutputSchema,
     jsonExclude: ["telemetryEffective"],
   },
   parameters: {
