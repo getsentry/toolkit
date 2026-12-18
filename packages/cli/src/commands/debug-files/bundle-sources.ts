@@ -18,6 +18,9 @@ import { readFileSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
 import type { SentryContext } from "../../context.js";
+import { DebugFilesBundleSourcesOutputSchema } from "../../generated/output-schemas/debug-files.js";
+import type { DebugFilesBundleSourcesOutputSchema as DebugFilesBundleSourcesOutputSchemaSource } from "../../output-schemas/debug-files.js";
+import type { InferOutput } from "valibot";
 import { sentry } from "../../lib/app-identity.js";
 import { buildCommand } from "../../lib/command.js";
 import { createSourceBundle } from "../../lib/dif/index.js";
@@ -37,16 +40,9 @@ const log = logger.withTag("debug-files.bundle-sources");
 const usageHint = () => sentry`debug-files bundle-sources <path>`;
 
 /** Structured result for the bundle-sources command. */
-type BundleSourcesResult = {
-  /** Path to the inspected debug information file. */
-  path: string;
-  /** Path the bundle was written to, or `null` if no bundle was produced. */
-  outputPath: string | null;
-  /** Debug id of the bundled object, or `null` if the file has no objects. */
-  debugId: string | null;
-  /** Number of source files included in the bundle. */
-  fileCount: number;
-};
+type BundleSourcesResult = InferOutput<
+  typeof DebugFilesBundleSourcesOutputSchemaSource
+>;
 
 /** Human-readable formatter for the bundle result. */
 function formatBundleResult(data: BundleSourcesResult): string {
@@ -96,6 +92,7 @@ export const bundleSourcesCommand = buildCommand({
   },
   output: {
     human: formatBundleResult,
+    schema: DebugFilesBundleSourcesOutputSchema,
   },
   parameters: {
     positional: {

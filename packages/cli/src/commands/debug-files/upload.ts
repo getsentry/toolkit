@@ -28,6 +28,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import type { SentryContext } from "../../context.js";
+import { DebugFilesUploadOutputSchema } from "../../generated/output-schemas/debug-files.js";
 import {
   type ChunkServerOptions,
   DEFAULT_MAX_DIF_SIZE,
@@ -705,6 +706,7 @@ export const uploadCommand = buildCommand({
   },
   output: {
     human: formatUploadResult,
+    schema: DebugFilesUploadOutputSchema,
   },
   parameters: {
     positional: uploadArguments({
