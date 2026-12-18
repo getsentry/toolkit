@@ -1074,15 +1074,26 @@ const logListCommand = buildCommand({
       {},
       { notFound: () => listNotFoundError(reference, "logs") },
     );
+    // `trace view` resolves a prefix against every trace in the session,
+    // including traces with no logs, so shown prefixes must be unique there.
+    const { traces } = await controlJson<
+      InferOutput<typeof LocalTraceListSchemaSource>
+    >(
+      `/sessions/${encodeURIComponent(reference)}/traces`,
+      {},
+      { notFound: () => listNotFoundError(reference, "traces") },
+    );
     const minimum = flags.level === undefined ? -1 : levelRank(flags.level);
     const matching = logs.filter(({ level }) => levelRank(level) >= minimum);
     const shown = matching.slice(-flags.limit);
     yield new CommandOutput({
       logs: shown,
       hasMore: shown.length < matching.length,
-      // Shown trace ID prefixes must stay unique among every log's trace.
       sessionIds: [
-        ...new Set(logs.flatMap(({ traceId }) => (traceId ? [traceId] : []))),
+        ...new Set([
+          ...traces.map(({ traceId }) => traceId),
+          ...logs.flatMap(({ traceId }) => (traceId ? [traceId] : [])),
+        ]),
       ],
     });
     return shown.length < matching.length

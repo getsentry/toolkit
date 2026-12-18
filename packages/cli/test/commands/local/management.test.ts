@@ -766,6 +766,39 @@ describe("local log list", () => {
     ).toMatchObject({ hasMore: false });
   });
 
+  test("keeps TRACE prefixes unique among traces that have no logs", async () => {
+    const session = plane.sessionStore.create({
+      label: "logtraces",
+      cwd: "/t",
+    });
+    const quiet = "abcdef0123aaaaaaaaaaaaaaaaaaaaaa";
+    const noisy = "abcdef0123bbbbbbbbbbbbbbbbbbbbbb";
+    const response = await plane.app.request(`/stream/${session.id}`, {
+      method: "POST",
+      body: [
+        { event_id: "e".repeat(32) },
+        { type: "event" },
+        {
+          event_id: "e".repeat(32),
+          level: "error",
+          message: "boom",
+          contexts: { trace: { trace_id: quiet, span_id: "1".repeat(16) } },
+        },
+      ]
+        .map((line) => JSON.stringify(line))
+        .join("\n"),
+    });
+    expect(response.status).toBe(200);
+    await ingestLogs(session.id, [
+      { timestamp: 1, level: "info", body: "hello", trace_id: noisy },
+    ]);
+
+    const table = await runList(logRoute, {}, "logtraces");
+    // Alone, the log's trace would show as abcdef01, which `trace view`
+    // can't open while the error's trace is in the session.
+    expect(table).toContain("abcdef0123b");
+  });
+
   test("asks to restart a daemon too old to have the logs route", async () => {
     plane.sessionStore.create({ label: "oldlogs", cwd: "/o" });
     missingRoutes = /\/logs/;
