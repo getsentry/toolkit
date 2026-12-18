@@ -123,3 +123,16 @@ export const ProjectCreateOutputSchema = looseObject({
     ),
   ),
 });
+
+/** `project delete`: what was deleted, or what would be with `--dry-run`. */
+export const ProjectDeleteOutputSchema = object({
+  deleted: pipe(
+    optional(literal(true)),
+    description("True once the project is deleted"),
+  ),
+  dryRun: DryRunOutputField,
+  org: pipe(string(), description("Organization slug")),
+  project: pipe(string(), description("Project slug")),
+  name: pipe(optional(string()), description("Project name (--dry-run)")),
+  url: pipe(optional(string()), description("Project URL (--dry-run)")),
+});

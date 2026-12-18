@@ -10,6 +10,9 @@
 import { tableCell } from "@sentry/toolkit-core/markdown";
 import { relative, resolve as resolvePath } from "node:path";
 import type { SentryContext } from "../../context.js";
+import { SourcemapResolveOutputSchema } from "../../generated/output-schemas/sourcemap.js";
+import type { SourcemapResolveOutputSchema as SourcemapResolveOutputSchemaSource } from "../../output-schemas/sourcemap.js";
+import type { InferOutput } from "valibot";
 import { sentry } from "../../lib/app-identity.js";
 import { buildCommand } from "../../lib/command.js";
 import { parseDirectoryPath } from "../../lib/completion-target.js";
@@ -48,16 +51,9 @@ type ResolveFileEntry = {
 };
 
 /** Result type for the resolve command output. */
-type ResolveCommandResult = {
-  /** Total JS files scanned. */
-  total: number;
-  /** Files with a resolvable sourcemap (companion file, inline, or remote). */
-  resolved: number;
-  /** Files with an injected debug ID. */
-  withDebugId: number;
-  /** Per-file resolution details (relative paths only). */
-  files: ResolveFileEntry[];
-};
+type ResolveCommandResult = InferOutput<
+  typeof SourcemapResolveOutputSchemaSource
+>;
 
 /**
  * Describe how the sourcemap resolved, for the human table's "Source map"
@@ -139,6 +135,7 @@ export const resolveCommand = buildCommand({
   auth: false,
   output: {
     human: formatResolveResult,
+    schema: SourcemapResolveOutputSchema,
   },
   parameters: {
     positional: {

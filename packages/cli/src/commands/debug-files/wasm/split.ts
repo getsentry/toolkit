@@ -18,6 +18,9 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { basename } from "node:path";
 import type { SentryContext } from "../../../context.js";
+import { DebugFilesWasmSplitOutputSchema } from "../../../generated/output-schemas/debug-files.js";
+import type { DebugFilesWasmSplitOutputSchema as DebugFilesWasmSplitOutputSchemaSource } from "../../../output-schemas/debug-files.js";
+import type { InferOutput } from "valibot";
 import { sentry } from "../../../lib/app-identity.js";
 import { buildCommand } from "../../../lib/command.js";
 import {
@@ -64,16 +67,9 @@ type WasmSplitFlags = {
 };
 
 /** Structured result for the wasm-split command. */
-type WasmSplitResult = {
-  /** The module's build id, as lowercase hex. */
-  buildId: string;
-  /** Path of the module that was read. */
-  input: string;
-  /** Where the deployable module was written, absent when nothing changed. */
-  output?: string;
-  /** Where the debug companion was written, absent unless one was requested. */
-  debugOutput?: string;
-};
+type WasmSplitResult = InferOutput<
+  typeof DebugFilesWasmSplitOutputSchemaSource
+>;
 
 export const wasmSplitCommand = buildCommand({
   docs: {
@@ -128,6 +124,7 @@ export const wasmSplitCommand = buildCommand({
     // Print only the bare build id, matching the Rust binary's stdout.
     human: (data: WasmSplitResult) => data.buildId,
     jsonExclude: [],
+    schema: DebugFilesWasmSplitOutputSchema,
   },
   parameters: {
     positional: {

@@ -31,6 +31,8 @@ import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { isSaaSTrustOrigin } from "@sentry/toolkit-core/sentry-origin";
+import type { InferOutput } from "valibot";
+import type { CliImportOutputSchema } from "../output-schemas/cli.js";
 import { sentry } from "./app-identity.js";
 import { DEFAULT_SENTRY_URL, normalizeUrl } from "./constants.js";
 import {
@@ -121,22 +123,7 @@ export type ImportPlan = {
 };
 
 /** Result after executing an import */
-export type ImportResult = {
-  /** Whether the import was executed successfully */
-  imported: boolean;
-  /** Which fields were stored */
-  stored: { token: boolean; url: boolean; org: boolean; project: boolean };
-  /** Whether the token was validated against the API (undefined if skipped) */
-  tokenValid?: boolean;
-  /** User identity from token validation */
-  user?: {
-    name?: string | undefined;
-    email?: string | undefined;
-    username?: string | undefined;
-  };
-  /** Warnings emitted during import */
-  warnings: string[];
-};
+export type ImportResult = InferOutput<typeof CliImportOutputSchema>;
 
 // ---------------------------------------------------------------------------
 // Metadata keys

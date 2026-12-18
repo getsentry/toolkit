@@ -10,6 +10,9 @@
 
 import { resolve } from "node:path";
 import type { SentryContext } from "../../context.js";
+import { BuildDownloadOutputSchema } from "../../generated/output-schemas/build.js";
+import type { BuildDownloadOutputSchema as BuildDownloadOutputSchemaSource } from "../../output-schemas/build.js";
+import type { InferOutput } from "valibot";
 import {
   buildFormatFromUrl,
   downloadBuildArtifact,
@@ -35,16 +38,7 @@ import { sentry } from "../../lib/app-identity.js";
 const usageHint = () => sentry`build download <build-id>`;
 
 /** Structured result for `build download`. */
-type BuildDownloadResult = {
-  /** The downloaded build's ID. */
-  buildId: string;
-  /** Organization slug the build belongs to. */
-  org: string;
-  /** Local path the artifact was written to. */
-  output: string;
-  /** The artifact format (`ipa` or `apk`). */
-  format: "ipa" | "apk";
-};
+type BuildDownloadResult = InferOutput<typeof BuildDownloadOutputSchemaSource>;
 
 /** Human-readable formatter for the download result. */
 function formatDownloadResult(data: BuildDownloadResult): string {
@@ -91,6 +85,7 @@ export const downloadCommand = buildCommand({
   },
   output: {
     human: formatDownloadResult,
+    schema: BuildDownloadOutputSchema,
   },
   parameters: {
     positional: {

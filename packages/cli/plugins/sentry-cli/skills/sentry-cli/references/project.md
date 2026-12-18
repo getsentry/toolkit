@@ -82,6 +82,17 @@ Delete a project
 - `-f, --force - Force the operation without confirmation`
 - `-n, --dry-run - Show what would happen without making changes`
 
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `deleted` | string | True once the project is deleted |
+| `dryRun` | boolean | True when --dry-run made no change |
+| `org` | string | Organization slug |
+| `project` | string | Project slug |
+| `name` | string | Project name (--dry-run) |
+| `url` | string | Project URL (--dry-run) |
+
 **Examples:**
 
 ```bash
@@ -206,46 +217,6 @@ Rename a project
 ```bash
 # Rename a project
 sentry project rename my-org/web web-frontend
-```
-
-### `sentry project set-platform <org/project> <platform>`
-
-Change a project's platform
-
-**Arguments:**
-
-| Argument | Description |
-|----------|-------------|
-| `<org/project>` | &lt;org&gt;/&lt;project&gt; or &lt;project&gt; (search across orgs) |
-| `<platform>` | New platform, e.g. python-django |
-
-**JSON Fields** (use `--json --fields` to select specific fields):
-
-| Field | Type | Description |
-|-------|------|-------------|
-| `id` | string | Project ID |
-| `slug` | string | Project slug |
-| `name` | string | Project name |
-| `platform` | string \| null | Platform of the project |
-| `platforms` | array | Platforms seen in the project's events |
-| `dateCreated` | string | When the project was created (ISO 8601) |
-| `firstEvent` | string \| null | When the project received its first event (ISO 8601) |
-| `status` | string | Project status |
-| `isBookmarked` | boolean | Whether the requesting user bookmarked the project |
-| `isMember` | boolean | Whether the requesting user is a member of a team with access to the project |
-| `hasAccess` | boolean | Whether the requesting user has access to the project |
-| `features` | array | Features enabled for the project |
-| `team` | object \| null | First team with access to the project; use teams instead |
-| `teams` | array | Teams with access to the project |
-| `environments` | array | Environments seen in the project's events |
-| `latestRelease` | object \| null | Latest release of the project |
-| `organization` | object | Organization (detail responses only) |
-
-**Examples:**
-
-```bash
-# Change the platform
-sentry project set-platform my-org/web javascript-nextjs
 ```
 
 ### `sentry project view [<org/project>]`

@@ -79,7 +79,6 @@ function parseDsnKeyInput(
     { usageHint, needsProject: true },
   );
 
-  let targetArg = target;
   let key: DsnKeyRef;
   if (name === undefined) {
     const [id] = ids;
@@ -87,27 +86,11 @@ function parseDsnKeyInput(
       throw new ContextError("Client key ID or name", usageHint);
     }
     key = { id };
-  } else if (target === undefined && name.includes("/")) {
-    // A name takes the whole path, so split `<org>/<project>/<name>` and
-    // `<project>/<name>` like an ID. A name with a slash goes after its
-    // target as a separate argument.
-    const parts = name.split("/");
-    const [first = "", second = ""] = parts;
-    targetArg = parts.length > 2 ? `${first}/${second}` : first;
-    key = {
-      name: (parts.length > 2 ? parts.slice(2).join("/") : second).trim(),
-    };
-    if (key.name === "") {
-      throw new ValidationError(
-        `Missing client key ID or name after '${targetArg}'.\nUse: ${usageHint}`,
-        "positional",
-      );
-    }
   } else {
     key = { name: name.trim() };
   }
 
-  const input = parseOrgProjectInput(targetArg);
+  const input = parseOrgProjectInput(target);
   return omitUndefined({
     target: input.parsed,
     key,
