@@ -24,6 +24,12 @@
 //   <target> <name>               after a target; the name takes all the
 //                                 tokens left, joined with spaces
 //
+// A kind whose items live in an org and never in a project
+// (`options.orgOnly`, such as tokens and releases) reads one token as
+//
+//   <org>/<id-or-name>            the org is a lowercase slug, and the rest,
+//                                 slashes and all, is the ID or the name
+//
 // A token after a target is an ID when the kind says it is one, or may be
 // one; the rest of the tokens are then IDs too. A kind whose IDs carry their
 // own org, project, and URL syntax (`options.wholeIds`, such as issue short
@@ -40,7 +46,7 @@
 // the IDs, validates them, and parses the target like any org/project target.
 
 {
-  const { optional, isId, mayBeId, idUrl, names, wholeIds } = options;
+  const { optional, isId, mayBeId, idUrl, names, wholeIds, orgOnly } = options;
 
   // Whether a token is, or may be, an ID rather than a name
   function idLike(value) {
@@ -112,6 +118,14 @@ namedArguments
     { return { ids: [{ text: i, id: i }, ...x] }; }
   // Any other URL is a target
   / sep t:url n:afterTarget { return { target: t, ...n }; }
+  // `<org>/<id-or-name>` for a kind with no project level: everything after
+  // the org is the ID or the name, and `<org>/` alone names only the org
+  / &{ return orgOnly; } sep o:orgSlug "/" " "* i:idSegment end
+    { return { target: `${o}/`, ids: [{ text: text().slice(1), id: i }] }; }
+  / &{ return orgOnly; } sep o:orgSlug "/" " "* n:token end
+    { return { target: `${o}/`, ids: [], name: n }; }
+  / &{ return orgOnly; } sep o:orgSlug "/" end
+    { return { target: `${o}/`, ids: [] }; }
   // `<id> <org>/<project> [<id>...]`: reversed; only a real ID can come
   // first
   / !{ return wholeIds; } sep i:segment &{ return isId(i); } sep !idPath
@@ -166,6 +180,10 @@ slugPath
   / i:idSegment argEnd { return { text: text(), id: i }; }
 
 slug = $[a-zA-Z0-9_-]+
+
+// An org slug: lowercase, so a name such as `My Token/prod` or a version
+// such as `sentry-cli@1.0/beta` keeps its slash
+orgSlug = $([a-z0-9] [a-z0-9_-]*)
 
 // An ID, and the slashes after it
 idSegment

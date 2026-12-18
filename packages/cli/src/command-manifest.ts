@@ -112,6 +112,7 @@ const MANIFEST = {
   ),
   docs: group(() => import("./commands/docs/index.js"), "docsRoute"),
   dsn: group(() => import("./commands/dsn/index.js"), "dsnRoute"),
+  member: group(() => import("./commands/member/index.js"), "memberRoute"),
   org: group(() => import("./commands/org/index.js"), "orgRoute"),
   platform: group(
     () => import("./commands/platform/index.js"),
@@ -210,6 +211,7 @@ const MANIFEST = {
     "listCommand",
   ),
   issues: hidden(() => import("./commands/issue/list.js"), "listCommand"),
+  members: hidden(() => import("./commands/member/list.js"), "listCommand"),
   orgs: hidden(() => import("./commands/org/list.js"), "listCommand"),
   organizations: hidden(() => import("./commands/org/list.js"), "listCommand"),
   platforms: hidden(() => import("./commands/platform/list.js"), "listCommand"),
