@@ -7,6 +7,7 @@
 
 import { resolve } from "node:path";
 import type { SentryContext } from "../../context.js";
+import { ReplayDownloadOutputSchema } from "../../generated/output-schemas/replay.js";
 import {
   getReplayRecordingSegments,
   resolveReplay,
@@ -89,6 +90,7 @@ export const downloadCommand = buildCommand({
   },
   output: {
     human: formatReplayDownloadResult,
+    schema: ReplayDownloadOutputSchema,
   },
   parameters: {
     positional: replayArguments("download", usageHint),

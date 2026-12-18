@@ -29,7 +29,6 @@ const NO_JSON: ReadonlyMap<string, string> = new Map([
 ]);
 
 const FROZEN: readonly string[] = [
-  "sentry agent-conversation view",
   "sentry alert issues list",
   "sentry alert issues view",
   "sentry alert metrics list",
@@ -44,7 +43,6 @@ const FROZEN: readonly string[] = [
   "sentry cli setup",
   "sentry cli uninstall",
   "sentry cli upgrade",
-  "sentry code-mappings upload",
   "sentry debug-files bundle-jvm",
   "sentry debug-files bundle-sources",
   "sentry debug-files check",
@@ -57,11 +55,7 @@ const FROZEN: readonly string[] = [
   "sentry debug-files wasm split",
   "sentry docs list",
   "sentry docs query",
-  "sentry dsn list",
-  "sentry event send",
   "sentry help",
-  "sentry info",
-  "sentry integration delete",
   "sentry issue archive",
   "sentry issue assign",
   "sentry issue explain",
@@ -79,10 +73,6 @@ const FROZEN: readonly string[] = [
   "sentry local event view",
   "sentry local trace list",
   "sentry local trace view",
-  "sentry log view",
-  "sentry project delete",
-  "sentry release propose-version",
-  "sentry replay download",
   "sentry snapshots diff",
   "sentry snapshots download",
   "sentry snapshots upload",
@@ -91,13 +81,10 @@ const FROZEN: readonly string[] = [
   "sentry sourcemap react-native xcode",
   "sentry sourcemap resolve",
   "sentry sourcemap upload",
-  "sentry span view",
-  "sentry status show",
   "sentry token create",
   "sentry token delete",
   "sentry trace logs",
   "sentry trace view",
-  "sentry trial start",
 ];
 
 /** Every visible command. */

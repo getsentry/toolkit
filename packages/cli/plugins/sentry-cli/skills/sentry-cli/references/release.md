@@ -575,6 +575,13 @@ sentry release set-commits 1.0.0 --clear
 
 Propose a release version
 
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `version` | string | Proposed release version |
+| `source` | string | Where it came from: an environment variable, or git |
+
 **Examples:**
 
 ```bash

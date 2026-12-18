@@ -25,6 +25,20 @@ Upload code mappings for stack trace linking
 - `--repo <value> - Repository name (e.g., owner/repo). Auto-detected from git remote if omitted.`
 - `--default-branch <value> - Default branch name. Auto-detected from git remote HEAD if omitted.`
 
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `org` | string | Organization slug |
+| `project` | string | Project slug |
+| `repository` | string | Repository the mappings point to |
+| `defaultBranch` | string | Default branch of the mappings |
+| `created` | number | Mappings created |
+| `updated` | number | Mappings updated |
+| `errors` | number | Mappings that failed |
+| `totalMappings` | number | Mappings in the file |
+| `errorDetails` | array | Each failed mapping: its stackRoot and sourceRoot, and why |
+
 **Examples:**
 
 ```bash
