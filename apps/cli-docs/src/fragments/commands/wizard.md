@@ -155,6 +155,61 @@ or package name.
 | `xcode-target` | one option | … |
 <!-- GENERATED:END wizard-questions -->
 
+## Running from a script or agent
+
+With `--json`, the wizard never asks a question. It writes one JSON object to
+standard output when the run ends, however it ends, instead of its terminal
+output:
+
+- `outcome`: `success`, `cancelled`, `aborted`, `needs-answer` or `error`,
+  and `exitCode`.
+- `integration`, `org` and `project`, once known, and the `packages` it
+  installed with their package manager.
+- `files`: the files it changed, from `git status` before and after the run,
+  relative to the repository root, or `null` outside a git repository. A file
+  that was already changed counts only if the run changed it again.
+- `question`, when a question nothing answered stopped the run: its `id`, the
+  kind of `answer` it takes, its `options` and `default`, and a `hint` saying
+  how to answer it. The run then exits with code 1.
+- `messages`: what the wizard logged as it ran, in order: `log` messages
+  with a `level`, the `step`s it started, and `snippet`s to copy as they
+  are, all without colors.
+
+To answer the `question`, add its `id` to the `--answers` file, or pass its
+flag for a yes/no question, and run the wizard again. The questions answered
+before it stay answered by the file. A Next.js run whose answers file gives
+the package manager and `reduce-pii` ends with:
+
+```json
+{
+  "outcome": "needs-answer",
+  "exitCode": 1,
+  "integration": "nextjs",
+  "packages": [{ "name": "@sentry/nextjs@^11", "packageManager": "npm" }],
+  "files": ["package-lock.json", "package.json"],
+  "question": {
+    "id": "tunnel-route",
+    "answer": "boolean",
+    "message": "Do you want to route Sentry requests in the browser through your Next.js server to avoid ad blockers?",
+    "options": [
+      { "value": true, "label": "Yes" },
+      { "value": false, "label": "No" }
+    ],
+    "default": true,
+    "hint": "pass --tunnel-route or --no-tunnel-route"
+  },
+  "messages": [
+    { "type": "log", "level": "info", "message": "Please select your package manager. NPM (--answers)" },
+    { "type": "step", "message": "Installing @sentry/nextjs with NPM." },
+    { "type": "log", "level": "success", "message": "Installed @sentry/nextjs with NPM." },
+    { "type": "log", "level": "info", "message": "Sentry collects request data, user info, and other context by default. Do you want to reduce this to avoid sending personally identifiable information (PII)? no (--answers)" }
+  ]
+}
+```
+
+With `jq`, `.outcome` says how it ended, `.question.id` names what to answer
+next, and `.files[]?` lists the changed files.
+
 ## Coming from `@sentry/wizard`
 
 `sentry wizard` takes the same integration ids as `npx @sentry/wizard -i`,

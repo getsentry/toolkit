@@ -10,7 +10,7 @@ import { linkCommand } from "./link.js";
 import { listCommand } from "./list.js";
 import { mergeCommand } from "./merge.js";
 import { planCommand } from "./plan.js";
-import { priorityCommand } from "./priority.js";
+import { prioritizeCommand } from "./prioritize.js";
 import { resolveCommand } from "./resolve.js";
 import { tagsCommand } from "./tags.js";
 import { unlinkCommand } from "./unlink.js";
@@ -33,14 +33,14 @@ export const issueRoute = buildRouteMap({
     archive: archiveCommand,
     assign: assignCommand,
     unassign: unassignCommand,
-    priority: priorityCommand,
+    prioritize: prioritizeCommand,
     comment: commentCommand,
     merge: mergeCommand,
     link: linkCommand,
     unlink: unlinkCommand,
   },
   // `reopen` is a friendlier synonym for `unresolve`, `ignore` for `archive`.
-  aliases: { reopen: "unresolve", ignore: "archive" },
+  aliases: { reopen: "unresolve", ignore: "archive", priority: "prioritize" },
   defaultCommand: "view",
   docs: {
     brief: topLevelBrief("issue"),
@@ -60,7 +60,7 @@ export const issueRoute = buildRouteMap({
       "  archive    Archive/ignore an issue (alias: ignore)\n" +
       "  assign     Assign issues to a user or team\n" +
       "  unassign   Clear the assignee of issues\n" +
-      "  priority   Set the priority of issues\n" +
+      "  prioritize Set the priority of issues\n" +
       "  comment    Add a comment to an issue\n" +
       "  merge      Merge 2+ issues into a single group\n" +
       "  link       Link an existing external issue\n" +

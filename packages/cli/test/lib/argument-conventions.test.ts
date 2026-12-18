@@ -54,7 +54,7 @@ import { resolveCommand as issueResolveCommand } from "../../src/commands/issue/
 import { tagsCommand as issueTagsCommand } from "../../src/commands/issue/tags.js";
 import { unlinkCommand as issueUnlinkCommand } from "../../src/commands/issue/unlink.js";
 import { unresolveCommand as issueUnresolveCommand } from "../../src/commands/issue/unresolve.js";
-import { priorityCommand as issuePriorityCommand } from "../../src/commands/issue/priority.js";
+import { prioritizeCommand as issuePrioritizeCommand } from "../../src/commands/issue/prioritize.js";
 import { userReportsCommand as issueUserReportsCommand } from "../../src/commands/issue/user-reports.js";
 import { viewCommand as issueViewCommand } from "../../src/commands/issue/view.js";
 import { listCommand as logListCommand } from "../../src/commands/log/list.js";
@@ -717,7 +717,7 @@ const MULTI_ISSUE_COMMANDS: readonly IssueCommand[] = [
   ["issue archive", archiveCommand],
   ["issue assign", issueAssignCommand, ISSUES_WITH_VALUE_SHAPE("@me")],
   ["issue unassign", issueUnassignCommand],
-  ["issue priority", issuePriorityCommand, ISSUES_WITH_VALUE_SHAPE("high")],
+  ["issue prioritize", issuePrioritizeCommand, ISSUES_WITH_VALUE_SHAPE("high")],
 ];
 
 describe.each(MULTI_ISSUE_COMMANDS)("%s", (name, command, shape) => {
