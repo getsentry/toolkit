@@ -229,7 +229,8 @@ care about, and pick an aggregate:
   `count_unique(gen_ai.conversation.id)`.
 - To rank by number of failures, sort by `equation|failure_rate() * count()`.
   `failure_rate()` alone puts rarely used items first.
-- `--time-series` cannot group, so chart one item at a time by adding it to `--query`.
+- With `--time-series`, a grouping field charts its top 9 values by the first aggregate
+  (`-n` for up to 10), such as `-F gen_ai.tool.name -F "count()" --time-series`.
 
 ```bash
 # 1. Which tools are used most, and how often do they fail?
