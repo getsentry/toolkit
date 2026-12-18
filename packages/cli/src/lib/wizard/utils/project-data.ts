@@ -57,7 +57,6 @@ import type {
 import { Sentry, traceStep } from "../telemetry.js";
 import { abort, abortIfCancelled } from "./clack/index.js";
 import { clack } from "./clack/prompts.js";
-import { noteProject } from "./json-output.js";
 import type { SentryProjectData, WizardOptions } from "./types.js";
 
 const log = logger.withTag("wizard");
@@ -121,8 +120,6 @@ export async function getOrAskForProjectData(
   }
 
   if (options.preSelectedProject) {
-    const { project } = options.preSelectedProject;
-    noteProject(project.organization.slug, project.slug);
     return {
       selfHosted: options.preSelectedProject.selfHosted,
       sentryUrl: withTrailingSlash(getApiBaseUrl()),
@@ -154,7 +151,6 @@ export async function getOrAskForProjectData(
     selectProject(org, target?.project, platform),
   );
   Sentry.setTag("project", project.slug);
-  noteProject(org.slug, project.slug);
   Sentry.setUser({ id: org.slug });
 
   const dsn = await getDsn(org.slug, project.slug);
@@ -348,7 +344,7 @@ async function createProject(
       !(error instanceof ApiError && error.status === 403) ||
       error.detail?.includes(MEMBER_PROJECT_CREATION_DISABLED_DETAIL)
     ) {
-      spinner.stop("Could not create the project.", 2);
+      spinner.stop("Could not create the project.");
       throw error;
     }
     log.debug("403 on the team-based flow, using the org-scoped endpoint");

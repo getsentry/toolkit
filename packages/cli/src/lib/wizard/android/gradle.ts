@@ -385,7 +385,7 @@ export async function addGradlePlugin(
     // network, an already broken project), so the caller warns and goes on
     // instead of reporting it.
     debug(error);
-    buildSpinner.stop(`${gradlew} failed.`, 2);
+    buildSpinner.stop(`${gradlew} failed.`);
     return {
       pluginAdded: true,
       gradleCheck: "failed",

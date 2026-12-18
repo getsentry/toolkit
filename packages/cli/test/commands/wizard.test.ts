@@ -63,7 +63,6 @@ import {
   type WizardAnswerFlag,
   type WizardQuestionId,
 } from "../../src/lib/wizard/utils/answers.js";
-import { clack } from "../../src/lib/wizard/utils/clack/prompts.js";
 import type { WizardOptions } from "../../src/lib/wizard/utils/types.js";
 import type { Writer } from "../../src/types/index.js";
 import { loadCommand, useTestConfigDir } from "../helpers.js";
@@ -74,19 +73,10 @@ async function runWizardCommand(
   flags: Record<string, unknown> = {},
   ...args: string[]
 ): Promise<void> {
-  await runWizardCommandWithOutput(flags, ...args);
-}
-
-/** Run `sentry wizard`, and return what it wrote to stdout. */
-async function runWizardCommandWithOutput(
-  flags: Record<string, unknown> = {},
-  ...args: string[]
-): Promise<string> {
-  const write = vi.fn<Writer["write"]>(() => true);
   const context = {
     process,
     env: process.env,
-    stdout: { write },
+    stdout: { write: vi.fn<Writer["write"]>(() => true) },
     stderr: { write: vi.fn<Writer["write"]>(() => true) },
     stdin: process.stdin,
     cwd: "/tmp",
@@ -95,7 +85,6 @@ async function runWizardCommandWithOutput(
   } as unknown as SentryContext;
   const func = await loadCommand(wizardCommand);
   await func.call(context, { force: false, ...flags }, ...args);
-  return write.mock.calls.map(([chunk]) => String(chunk)).join("");
 }
 
 /** The options the Next.js flow was called with. */
@@ -130,7 +119,7 @@ describe("sentry wizard flags", () => {
     },
   }).parameters;
 
-  test("the wizard's flags are --force (-f), the Apple Snapshots targets, the answer flags and --json, none hidden", () => {
+  test("the wizard's flags are --force (-f), the Apple Snapshots targets, and the answer flags, none hidden", () => {
     const { flags = {}, aliases = {} } = wizardCommand.parameters as {
       flags?: Record<string, { hidden?: boolean }>;
       aliases?: Record<string, string>;
@@ -148,8 +137,6 @@ describe("sentry wizard flags", () => {
       "hosted-test-target",
       "answers",
       ...WIZARD_YES_NO_IDS,
-      "json",
-      "fields",
     ]);
     for (const name of ownFlags) {
       expect(flags[name]?.hidden).toBeUndefined();
@@ -582,41 +569,6 @@ describe("sentry wizard", () => {
 
     await runWizardCommand({}, "nextjs");
 
-    expect(process.exitCode).toBe(1);
-  });
-
-  test("--json writes one object when the run ends, with its messages", async () => {
-    runNextjsWizard.mockImplementation(async () => {
-      clack.log.success("Installed @sentry/nextjs with NPM.");
-    });
-
-    const output = await runWizardCommandWithOutput({ json: true }, "nextjs");
-
-    expect(JSON.parse(output)).toEqual({
-      outcome: "success",
-      exitCode: 0,
-      integration: "nextjs",
-      packages: [],
-      files: null,
-      messages: [
-        {
-          type: "log",
-          level: "success",
-          message: "Installed @sentry/nextjs with NPM.",
-        },
-      ],
-    });
-  });
-
-  test("--json ends a stopped run with its output and exit code", async () => {
-    runNextjsWizard.mockRejectedValue(new WizardExitError(1));
-
-    const output = await runWizardCommandWithOutput({ json: true }, "nextjs");
-
-    expect(JSON.parse(output)).toMatchObject({
-      outcome: "aborted",
-      exitCode: 1,
-    });
     expect(process.exitCode).toBe(1);
   });
 });
