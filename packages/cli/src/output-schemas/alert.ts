@@ -1,6 +1,6 @@
 /**
- * JSON output of the `sentry alert issues|metrics create|edit|delete`
- * commands, and the TypeScript types derived from it.
+ * JSON output of the `sentry alert issues|metrics` commands, and the
+ * TypeScript types derived from it.
  *
  * Each schema is written once; the command's output type is its
  * `InferOutput`, so the compiler keeps the two in sync. The schemas feed
@@ -34,13 +34,17 @@ import {
   type GenericSchema,
   type InferOutput,
   looseObject,
+  nullable,
   number,
   object,
   optional,
+  partial,
+  pick,
   picklist,
   pipe,
   record,
   string,
+  union,
   unknown,
 } from "valibot";
 import { DryRunOutputField, type WithOutputFields } from "./output.js";
@@ -251,3 +255,91 @@ export const MetricAlertDeleteOutputSchema = object(
 export type MetricAlertDeleteOutput = InferOutput<
   typeof MetricAlertDeleteOutputSchema
 >;
+
+// Rules as `list` and `view` return them
+
+const ruleFields = {
+  environment: pipe(nullable(string()), description("Environment filter")),
+  owner: pipe(nullable(string()), description("Owner (user:ID or team:ID)")),
+  projects: pipe(array(string()), description("Project slugs")),
+  dateCreated: pipe(string(), description("When the rule was created")),
+};
+
+/** An issue alert rule (a workflow attached to a project's detectors). */
+export const IssueAlertRuleSchema = object({
+  id: pipe(string(), description("Alert rule ID")),
+  name: pipe(string(), description("Alert rule name")),
+  status: pipe(string(), description("Rule status (active, disabled)")),
+  actionMatch: pipe(
+    string(),
+    description("How the conditions combine (all, any, none)"),
+  ),
+  conditions: pipe(
+    optional(array(unknown())),
+    description("Trigger conditions"),
+  ),
+  actions: pipe(optional(array(unknown())), description("Actions to run")),
+  frequency: pipe(
+    number(),
+    description("Minutes between notifications for the same issue"),
+  ),
+  ...ruleFields,
+  detectorIds: pipe(
+    optional(array(union([string(), number()]))),
+    description("Detectors the workflow is attached to"),
+  ),
+});
+
+/** A single issue alert rule. */
+export type IssueAlertRule = InferOutput<typeof IssueAlertRuleSchema>;
+
+/** A metric alert rule (a metric-issue detector). */
+export const MetricAlertRuleSchema = object({
+  ...partial(
+    pick(vGetOrganizationDetectorResponse, [
+      "config",
+      "conditionGroup",
+      "workflowIds",
+    ]),
+  ).entries,
+  id: pipe(string(), description("Alert rule ID")),
+  name: pipe(string(), description("Alert rule name")),
+  status: pipe(
+    optional(union([number(), string()])),
+    description("0 or absent when active, 1 when disabled"),
+  ),
+  query: pipe(string(), description("Event filter")),
+  aggregate: pipe(string(), description("Aggregate the threshold watches")),
+  dataset: pipe(string(), description("Dataset the query runs on")),
+  timeWindow: pipe(number(), description("Time window in minutes")),
+  ...ruleFields,
+});
+
+/** A single metric alert rule. */
+export type MetricAlertRule = InferOutput<typeof MetricAlertRuleSchema>;
+
+/** `alert issues view`: the rule and its target. */
+export const IssueAlertViewOutputSchema = object({
+  ...IssueAlertRuleSchema.entries,
+  org,
+  project,
+});
+
+/** `alert metrics view`: the rule and the workflows that notify for it. */
+export const MetricAlertViewOutputSchema = object({
+  ...MetricAlertRuleSchema.entries,
+  org,
+  workflows: pipe(
+    array(vGetOrganizationWorkflowResponse),
+    description("Workflows the rule notifies through"),
+  ),
+  workflowErrors: pipe(
+    array(
+      object({
+        id: pipe(string(), description("Workflow ID")),
+        status: pipe(number(), description("HTTP status of the failed fetch")),
+      }),
+    ),
+    description("Workflows that could not be fetched"),
+  ),
+});

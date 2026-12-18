@@ -1,9 +1,9 @@
 /**
  * Print how to export SwiftUI preview snapshots with `xcodebuild` and upload
- * them with `sentry snapshots upload`, or the project's Fastlane lane when it
+ * them with `sentry snapshot upload`, or the project's Fastlane lane when it
  * has one.
  *
- * The wizard runs through `sentry`, whose `snapshots upload` is built in, so
+ * The wizard runs through `sentry`, whose `snapshot upload` is built in, so
  * there is no CLI to check or install here: the upload runs later from the
  * user's terminal or CI.
  */
@@ -135,9 +135,9 @@ function printSnapshotsUploadGuidance({
       "",
       "After SnapshotPreviews exports images, verify local upload with:",
       // `sentry` reads the org and project from SENTRY_ORG and SENTRY_PROJECT,
-      // or from .sentryclirc; `snapshots upload` has no flags for them.
+      // or from .sentryclirc; `snapshot upload` has no flags for them.
       "SENTRY_ORG=your-org SENTRY_PROJECT=your-ios-project \\",
-      sentry`snapshots upload "$PWD/snapshot-images" \\`,
+      sentry`snapshot upload "$PWD/snapshot-images" \\`,
       verificationGuidance.appId
         ? `  --app-id ${verificationGuidance.appId}`
         : "  --app-id YOUR_APP_BUNDLE_ID # replace with your app bundle identifier",

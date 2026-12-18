@@ -4,7 +4,7 @@
  * Sentry symbolicates wasm frames in the native pipeline, which reads debug
  * files, so a module's source map is uploaded as a debug file next to the
  * module rather than in a JavaScript artifact bundle. Both upload commands
- * (`debug-files upload` and `sourcemap upload`) pair a module with its map
+ * (`debug-file upload` and `sourcemap upload`) pair a module with its map
  * through this module, so the pairing rule lives in one place.
  */
 
@@ -31,7 +31,7 @@ export function wasmSourceMapPath(modulePath: string): string {
  * The uploads for a prepared debug file: the file itself, followed by its
  * source map when it is a WebAssembly module that has one.
  *
- * Both `debug-files upload` and `sourcemap upload` build their lists with
+ * Both `debug-file upload` and `sourcemap upload` build their lists with
  * this, so a module is sent the same way by either command.
  *
  * @param file - A prepared debug file

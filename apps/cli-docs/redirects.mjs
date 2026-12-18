@@ -1,10 +1,13 @@
-// Pages of commands that moved into a group. Other docs, such as
+// Pages of commands that moved into a group or were renamed. Other docs, such as
 // docs.sentry.io, link to them. Astro builds an HTML redirect page for each,
 // and vercel/build-output.mjs redirects Markdown requests for them.
 export const redirects = {
+  "/commands/code-mappings": "/commands/code-mapping/",
   "/commands/dart-symbol-map":
-    "/commands/debug-files/#sentry-debug-files-dart-symbol-map-upload-path",
-  "/commands/proguard": "/commands/debug-files/#sentry-debug-files-proguard-upload-path",
+    "/commands/debug-file/#sentry-debug-file-dart-symbol-map-upload-path",
+  "/commands/debug-files": "/commands/debug-file/",
+  "/commands/proguard": "/commands/debug-file/#sentry-debug-file-proguard-upload-path",
   "/commands/react-native": "/commands/sourcemap/#react-native-build-steps",
-  "/commands/wasm-split": "/commands/debug-files/#sentry-debug-files-wasm-split-input",
+  "/commands/snapshots": "/commands/snapshot/",
+  "/commands/wasm-split": "/commands/debug-file/#sentry-debug-file-wasm-split-input",
 };
