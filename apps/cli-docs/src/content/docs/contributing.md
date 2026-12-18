@@ -80,7 +80,7 @@ toolkit/
 │       │   │   ├── release/     # archive, create, delete, deploy, deploys, finalize, list, propose-version, restore, set-commits, view
 │       │   │   ├── replay/      # download, list, view
 │       │   │   ├── repo/        # list
-│       │   │   ├── snapshot/    # diff, download, upload
+│       │   │   ├── snapshot/    # diff, download, list, upload
 │       │   │   ├── sourcemap/   # gradle, inject, resolve, upload, xcode
 │       │   │   ├── span/        # list, view
 │       │   │   ├── status/      # view

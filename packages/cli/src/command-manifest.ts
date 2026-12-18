@@ -152,10 +152,6 @@ const MANIFEST = {
     () => import("./commands/snapshot/index.js"),
     "snapshotRoute",
   ),
-  snapshots: hidden(
-    () => import("./commands/snapshot/index.js"),
-    "snapshotRoute",
-  ),
   sourcemap: group(
     () => import("./commands/sourcemap/index.js"),
     "sourcemapRoute",
@@ -235,6 +231,7 @@ const MANIFEST = {
   tokens: hidden(() => import("./commands/token/list.js"), "listCommand"),
   logs: hidden(() => import("./commands/log/list.js"), "listCommand"),
   monitors: hidden(() => import("./commands/monitor/list.js"), "listCommand"),
+  snapshots: hidden(() => import("./commands/snapshot/list.js"), "listCommand"),
   spans: hidden(() => import("./commands/span/list.js"), "listCommand"),
   traces: hidden(() => import("./commands/trace/list.js"), "listCommand"),
   trials: hidden(() => import("./commands/trial/list.js"), "listCommand"),
