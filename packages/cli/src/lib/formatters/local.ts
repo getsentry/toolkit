@@ -81,7 +81,7 @@ export function sanitize(text: string): string {
 /** Canonical content type for Sentry envelopes. */
 export const SENTRY_CONTENT_TYPE = "application/x-sentry-envelope";
 
-/** Output format options for `--format`. */
+/** Output format options for the hidden `--format`, kept for `-F json`. */
 export const FORMAT_VALUES = ["human", "json"] as const;
 export type FormatValue = (typeof FORMAT_VALUES)[number];
 

@@ -366,13 +366,18 @@ const TARGET_UPLOADS: readonly {
   readonly path: readonly [string, ...string[]];
   readonly rules: readonly FlagRule[];
 }[] = [
+  { path: ["debug-file", "upload"], rules: DEBUG_FILES_UPLOAD_RULES },
+  { path: ["debug-file", "proguard", "upload"], rules: [] },
+  { path: ["debug-file", "dart-symbol-map", "upload"], rules: [] },
   { path: ["debug-files", "upload"], rules: DEBUG_FILES_UPLOAD_RULES },
   { path: ["debug-files", "proguard", "upload"], rules: [] },
   { path: ["debug-files", "dart-symbol-map", "upload"], rules: [] },
   { path: ["proguard", "upload"], rules: [] },
   { path: ["dart-symbol-map", "upload"], rules: [] },
   { path: ["build", "upload"], rules: [] },
+  { path: ["snapshot", "upload"], rules: [] },
   { path: ["snapshots", "upload"], rules: [] },
+  { path: ["code-mapping", "upload"], rules: [] },
   { path: ["code-mappings", "upload"], rules: [] },
 ];
 
@@ -852,7 +857,7 @@ function isRouteName(word: string): boolean {
 
 /**
  * Top-level v3 commands that moved under a v4 group, and the words v4 runs in
- * their place. `difutil` maps only the subcommands `debug-files` has;
+ * their place. `difutil` maps only the subcommands `debug-file` has;
  * `deploys` goes through the release translator, which moves `--release`
  * and `-e` into the positionals.
  */
@@ -861,10 +866,10 @@ const MOVED_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   logout: ["auth", "logout"],
   update: ["cli", "upgrade"],
   uninstall: ["cli", "uninstall"],
-  "upload-dif": ["debug-files", "upload"],
-  "upload-dsym": ["debug-files", "upload"],
-  "upload-proguard": ["debug-files", "proguard", "upload"],
-  difutil: ["debug-files"],
+  "upload-dif": ["debug-file", "upload"],
+  "upload-dsym": ["debug-file", "upload"],
+  "upload-proguard": ["debug-file", "proguard", "upload"],
+  difutil: ["debug-file"],
   deploys: ["release", "deploys"],
 };
 

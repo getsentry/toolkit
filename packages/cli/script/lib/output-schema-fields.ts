@@ -145,11 +145,12 @@ function valibotTypeToString(input: ValibotSchemaNode): {
 }
 
 /**
- * Extract field metadata from a valibot object schema.
+ * Extract field metadata from a valibot object schema, or from a union or
+ * variant of object schemas (merged as {@link fieldsOf} describes).
  *
  * Returns an array of {@link SchemaFieldInfo} describing each top-level
  * field's name, type, description, and optionality. Returns an empty
- * array for non-object schemas.
+ * array for other schemas.
  *
  * @param schema - A valibot schema (typically `object({...})`)
  */
@@ -172,10 +173,21 @@ function fieldsOfSchema(
   withItems: boolean,
 ): DocFieldInfo[] {
   const node = schema as unknown as ValibotSchemaNode;
-  if (node.type !== "object" && node.type !== "loose_object") {
-    return [];
+  if (node.type === "object" || node.type === "loose_object") {
+    return fieldsOf([node], withItems);
   }
-  return fieldsOf([node], withItems);
+  if (node.type === "union" || node.type === "variant") {
+    const objects = ((node.options ?? []) as ValibotSchemaNode[]).map(
+      unwrapPipe,
+    );
+    if (
+      objects.length > 0 &&
+      objects.every((member) => member.entries !== undefined)
+    ) {
+      return fieldsOf(objects, withItems);
+    }
+  }
+  return [];
 }
 
 /** Wrapper types {@link objectsOf} looks through to the schema they hold. */
@@ -199,34 +211,56 @@ function objectsOf(schema: ValibotSchemaNode): ValibotSchemaNode[] {
 }
 
 /**
- * The fields of `objects`, once per name in first-seen order. With
- * `withItems`, each also gets the item fields of an array of objects in
- * {@link DocFieldInfo.items}.
+ * The fields of `objects`, such as the members of a union of records told
+ * apart by `type`: once per name, in first-seen order. A field is optional
+ * unless every object has it, its type joins the objects' types, and its
+ * description is the first one. With `withItems`, each also gets the item
+ * fields of its arrays of objects in {@link DocFieldInfo.items}.
  */
 function fieldsOf(
   objects: ValibotSchemaNode[],
   withItems: boolean,
 ): DocFieldInfo[] {
-  const fields = new Map<string, DocFieldInfo>();
+  const fields = new Map<string, SchemaFieldInfo>();
+  const schemas = new Map<string, ValibotSchemaNode[]>();
   for (const { entries = {} } of objects) {
     for (const [name, fieldSchema] of Object.entries(entries)) {
-      if (fields.has(name)) {
+      const { type, optional } = valibotTypeToString(fieldSchema);
+      const seen = fields.get(name);
+      if (seen) {
+        const types = new Set([
+          ...seen.type.split(" | "),
+          ...type.split(" | "),
+        ]);
+        seen.type = [...types].join(" | ");
+        seen.optional ||= optional;
+        seen.description ??= findDescription(fieldSchema);
+        schemas.get(name)?.push(fieldSchema);
         continue;
       }
-      const { type, optional } = valibotTypeToString(fieldSchema);
-      const items = withItems
-        ? fieldsOf(arrayItemsOf(fieldSchema).flatMap(objectsOf), true)
-        : [];
       fields.set(name, {
         name,
         type,
         description: findDescription(fieldSchema),
         optional,
-        ...(items.length > 0 && { items }),
       });
+      schemas.set(name, [fieldSchema]);
     }
   }
-  return [...fields.values()];
+  return [...fields.values()].map((field): DocFieldInfo => {
+    if (objects.some(({ entries = {} }) => !(field.name in entries))) {
+      field.optional = true;
+    }
+    const items = withItems
+      ? fieldsOf(
+          (schemas.get(field.name) ?? [])
+            .flatMap(arrayItemsOf)
+            .flatMap(objectsOf),
+          true,
+        )
+      : [];
+    return items.length > 0 ? { ...field, items } : field;
+  });
 }
 
 /**

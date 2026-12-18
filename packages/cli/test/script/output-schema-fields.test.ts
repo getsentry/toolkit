@@ -1,7 +1,9 @@
 import {
   array,
   description,
+  literal,
   nullable,
+  number,
   object,
   optional,
   pipe,
@@ -10,6 +12,7 @@ import {
   string,
   union,
   unknown,
+  variant,
 } from "valibot";
 import { describe, expect, test } from "vitest";
 import {
@@ -156,6 +159,37 @@ describe("extractSchemaFields", () => {
       object({ formatted: pipe(apiField, description("CLI description")) }),
     );
     expect(field?.description).toBe("CLI description");
+  });
+
+  test("merges the fields of a variant's members, such as stream records", () => {
+    const fields = extractSchemaFields(
+      variant("type", [
+        object({
+          type: pipe(literal("log"), description("Record type")),
+          message: string(),
+        }),
+        object({
+          type: literal("result"),
+          message: optional(pipe(number(), description("Exit code"))),
+          files: array(string()),
+        }),
+      ]),
+    );
+    expect(fields).toEqual([
+      {
+        name: "type",
+        type: "string",
+        description: "Record type",
+        optional: false,
+      },
+      {
+        name: "message",
+        type: "string | number",
+        description: "Exit code",
+        optional: true,
+      },
+      { name: "files", type: "array", description: undefined, optional: true },
+    ]);
   });
 });
 

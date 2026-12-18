@@ -38,8 +38,9 @@ test/skill-eval/results.json
 # caches
 *.tsbuildinfo
 
-# generated files (rebuilt at build time)
-src/generated/
+# generated files (rebuilt at build time), except the committed ones below
+src/generated/*
 src/sdk.generated.ts
 src/sdk.generated.d.cts
 !src/generated/banner-image.ts
+!src/generated/wizard-integrations.ts

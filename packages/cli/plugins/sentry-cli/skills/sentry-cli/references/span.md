@@ -94,6 +94,33 @@ View details of specific spans
 - `--spans <value> - Span tree depth limit (number, "all" for unlimited, "no" to disable) - (default: "3")`
 - `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
 
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `span_id` | string | Span ID |
+| `parent_span_id` | string \| null | Parent span ID |
+| `trace_id` | string | Trace ID |
+| `op` | string | Span operation |
+| `description` | string \| null | Span description |
+| `start_timestamp` | number | Start time (Unix seconds) |
+| `end_timestamp` | number | End time (Unix seconds) |
+| `duration` | number | Duration (ms) |
+| `project_slug` | string | Project slug |
+| `transaction` | string | Transaction name |
+| `depth` | number | Depth in the span tree |
+| `ancestors` | array | Ancestor spans, root first: span_id, op, description |
+| `ancestors[].span_id` | string |  |
+| `ancestors[].op` | string |  |
+| `ancestors[].description` | string \| null |  |
+| `children` | array | Direct children: span_id, op, description |
+| `children[].span_id` | string |  |
+| `children[].op` | string |  |
+| `children[].description` | string \| null |  |
+| `data` | object | The span's attributes, when fetched |
+
 **Examples:**
 
 ```bash

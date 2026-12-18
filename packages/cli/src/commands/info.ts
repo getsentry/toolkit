@@ -7,6 +7,7 @@
  */
 
 import type { SentryContext } from "../context.js";
+import { InfoOutputSchema } from "../generated/output-schemas/info.js";
 import { getCurrentUser } from "../lib/api/users.js";
 import { sentry } from "../lib/app-identity.js";
 import { buildCommand } from "../lib/command.js";
@@ -141,6 +142,7 @@ export const infoCommand = buildCommand({
   auth: false,
   output: {
     human: formatInfo,
+    schema: InfoOutputSchema,
   },
   parameters: {
     flags: {
