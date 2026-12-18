@@ -165,7 +165,7 @@ minimumReleaseAgeExclude:
   - "@sentry/api@4.4.0"
   - miniflare@5.20261101.0-beta
   - wrangler@4.156.1
-  - "@sentry/symbolic@14.0.0-alpha.8"
+  - "@sentry/symbolic@14.0.0-alpha.9"
   - "@vitest-evals/core@0.18.0"
   - "@vitest-evals/report-ui@0.18.0"
   - vitest-evals@0.18.0
