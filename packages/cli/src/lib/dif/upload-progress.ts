@@ -1,5 +1,5 @@
 /**
- * Progress output for `sentry debug-files upload`.
+ * Progress output for `sentry debug-file upload`.
  *
  * Turns {@link DebugFilesUploadProgress} events into progress the user sees
  * while files upload, as the legacy sentry-cli did:

@@ -54,7 +54,7 @@ terminal, which needs no Sentry project. It resolves the SnapshotPreviews
 package and runs the export command the wizard printed, exactly as printed, in
 the app's directory, and checks that it exits with exit code 0 and that a PNG
 of the `ContentView` preview lands in `snapshot-images/`. The printed `sentry
-snapshots upload` command is only checked, not run. It then runs the wizard
+snapshot upload` command is only checked, not run. It then runs the wizard
 again, and on a copy with a second hosted test target checks that a run stops
 and asks for `--hosted-test-target` until it gets one.
 

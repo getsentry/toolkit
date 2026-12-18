@@ -313,7 +313,7 @@ async function resolveTargetArgument(
  *
  * @param options.brief - Help text for the arguments
  * @param options.usageHint - Usage for errors, e.g.
- *   `sentry debug-files upload [<org>/<project>] <path>...`
+ *   `sentry debug-file upload [<org>/<project>] <path>...`
  * @param options.single - The command takes one path: its SDK param name
  *   and help. The SDK call keeps named params, `target` and this one, as the
  *   one-path tuple the command had

@@ -52,6 +52,7 @@ export const VERBS = [
   "merge",
   "plan",
   "print",
+  "prioritize",
   "propose",
   "query",
   "refresh",
@@ -120,8 +121,6 @@ export type TopLevelCommand = (typeof TOP_LEVEL_COMMANDS)[number];
 
 /** Top-level groups whose plural name stays, and why. */
 export const PLURAL_GROUP_EXCEPTIONS: Readonly<Record<string, string>> = {
-  "code-mappings": "Keeps the sentry-cli v3 name that build scripts call",
-  "debug-files": "Keeps the sentry-cli v3 name that build scripts call",
   docs: "Names the Sentry documentation as a whole",
 };
 
@@ -131,7 +130,7 @@ export const COMMAND_NAME_EXCEPTIONS: Readonly<Record<string, string>> = {
   "auth whoami": "Reads as the action it runs",
   "cli completion": "Prints the completion script, as `gh completion` does",
   "cli feedback": "Reads as the action it runs, with the feedback as its words",
-  "debug-files proguard uuid": "Keeps the sentry-cli v3 name",
+  "debug-file proguard uuid": "Keeps the sentry-cli v3 name",
   "dsn loader": "Changes the Loader Script settings of a key",
   "dsn rate-limit": "Sets or removes the rate limit of a key",
   "issue activity": "Lists the issue's activity, which has no plural",

@@ -4,7 +4,7 @@
  * Commands whose positionals are declared as a tuple of several parameters must forward one argv
  * token per parameter. The generator used to join their placeholders into a single param, so the
  * whole string arrived as argv[0] and every later argument was missing - `release deploy` and
- * `snapshots diff` failed outright because their second positional is required.
+ * `snapshot diff` failed outright because their second positional is required.
  *
  * These tests drive the generated method tree with a recording invoker, so they fail if the
  * generator regresses without anyone having to read the generated output.
@@ -105,10 +105,10 @@ describe("generated SDK positional arguments", () => {
     expect(calls[0]?.positional).toEqual(["1.0.0", "", "Deploy #42"]);
   });
 
-  test("snapshots diff passes both directories", async () => {
+  test("snapshot diff passes both directories", async () => {
     const { calls, sdk } = createRecordingSDK();
 
-    await sdk.snapshots.diff({ baseDir: "./base", headDir: "./head" });
+    await sdk.snapshot.diff({ baseDir: "./base", headDir: "./head" });
 
     expect(calls[0]?.positional).toEqual(["./base", "./head"]);
   });
