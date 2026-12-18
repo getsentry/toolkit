@@ -51,19 +51,12 @@ const systemFailure = (message: string, status = 502): OAuthFailureDetails => ({
   shouldLogIssue: true,
 });
 
-function isRetryableInvalidGrant(errorDescription?: string): boolean {
+function hasSystemMismatchInvalidGrant(errorDescription?: string): boolean {
   if (!errorDescription) {
     return false;
   }
 
   const normalized = errorDescription.toLowerCase();
-  const userRetryablePatterns = [
-    "expired",
-    "already used",
-    "already been used",
-    "invalid or expired",
-    "authorization code expired",
-  ];
   const systemMismatchPatterns = [
     "redirect_uri",
     "client_id",
@@ -73,10 +66,7 @@ function isRetryableInvalidGrant(errorDescription?: string): boolean {
     "mismatch",
   ];
 
-  return (
-    userRetryablePatterns.some((pattern) => normalized.includes(pattern)) &&
-    !systemMismatchPatterns.some((pattern) => normalized.includes(pattern))
-  );
+  return systemMismatchPatterns.some((pattern) => normalized.includes(pattern));
 }
 
 export function getOAuthCallbackFailureDetails({
@@ -185,14 +175,18 @@ export function getTokenExchangeFailureDetails({
         "The authorization request was rejected. Please try again.",
       );
     case "invalid_grant":
-      if (isRetryableInvalidGrant(errorDescription)) {
-        return userFailure(
-          "The authorization code was invalid or expired. Please try connecting your account again.",
+      // Most invalid_grant responses are user-side: expired or replayed
+      // authorization codes. Only a description that implicates our own
+      // request parameters (redirect_uri, client, PKCE) is a system
+      // failure worth an issue; everything else is a reconnect prompt.
+      if (hasSystemMismatchInvalidGrant(errorDescription)) {
+        return systemFailure(
+          "The authorization code could not be validated. Please try again.",
         );
       }
 
-      return systemFailure(
-        "The authorization code could not be validated. Please try again.",
+      return userFailure(
+        "The authorization code was invalid or expired. Please try connecting your account again.",
       );
     case "invalid_scope":
       return systemFailure(
@@ -470,6 +464,11 @@ export async function exchangeCodeForAccessToken({
       },
       extra: {
         responseBodyPreview: responseText.slice(0, 1000),
+      },
+      fingerprint: ["oauth-token-exchange", upstreamError.error ?? "unknown"],
+      tags: {
+        oauth_error: upstreamError.error ?? "unknown",
+        oauth_status: String(resp.status),
       },
       loggerScope: ["cloudflare", "oauth", "callback"],
     } as const;
