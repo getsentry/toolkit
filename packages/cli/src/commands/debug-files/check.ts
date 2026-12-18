@@ -13,6 +13,7 @@
  */
 
 import type { SentryContext } from "../../context.js";
+import { DebugFilesCheckOutputSchema } from "../../generated/output-schemas/debug-files.js";
 import { buildCommand } from "../../lib/command.js";
 import {
   type DifArchiveInfo,
@@ -203,6 +204,7 @@ export const checkCommand = buildCommand({
   },
   output: {
     human: formatCheckResult,
+    schema: DebugFilesCheckOutputSchema,
   },
   parameters: {
     positional: {

@@ -27,6 +27,9 @@ import { readFile, rm, unlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname } from "node:path";
 import type { SentryContext } from "../../context.js";
+import { CliUninstallOutputSchema } from "../../generated/output-schemas/cli.js";
+import type { CliUninstallOutputSchema as CliUninstallOutputSchemaSource } from "../../output-schemas/cli.js";
+import type { InferOutput } from "valibot";
 import { getSkillInstallPath } from "../../lib/agent-skills.js";
 import {
   getPackageManagerUninstallCommand,
@@ -96,16 +99,7 @@ type UninstallArtifact = {
 /**
  * Result of the uninstall operation.
  */
-type UninstallResult = {
-  /** Artifacts that were removed */
-  removed: string[];
-  /** Artifacts that were skipped (didn't exist) */
-  skipped: string[];
-  /** Artifacts that failed to remove */
-  failed: { label: string; error: string }[];
-  /** Whether this was a dry run */
-  dryRun: boolean;
-};
+type UninstallResult = InferOutput<typeof CliUninstallOutputSchemaSource>;
 
 /**
  * Remove sentry-related lines from a shell config file.
@@ -443,6 +437,7 @@ export const uninstallCommand = buildDeleteCommand({
   },
   output: {
     human: formatUninstallHuman,
+    schema: CliUninstallOutputSchema,
   },
   parameters: {
     flags: {

@@ -1,5 +1,5 @@
 /**
- * sentry project set-platform
+ * sentry platform set
  *
  * Change a project's platform.
  */
@@ -18,9 +18,9 @@ import {
   projectBoundTarget,
 } from "../../lib/target-positional.js";
 import type { SentryProject } from "../../types/index.js";
-import { formatUpdatedProject } from "./updated.js";
+import { formatUpdatedProject } from "../project/updated.js";
 
-type SetPlatformFlags = { readonly json: boolean; readonly fields?: string[] };
+type SetFlags = { readonly json: boolean; readonly fields?: string[] };
 
 /**
  * Check a platform against the release registry's list, like `project
@@ -42,7 +42,7 @@ async function assertValidPlatform(platform: string): Promise<void> {
   );
 }
 
-export const setPlatformCommand = buildCommand({
+export const setCommand = buildCommand({
   docs: {
     brief: "Change a project's platform",
     fullDescription:
@@ -51,7 +51,7 @@ export const setPlatformCommand = buildCommand({
     examples: [
       {
         description: "Change the platform",
-        run: "project set-platform my-org/web javascript-nextjs",
+        run: "platform set javascript-nextjs my-org/web",
       },
     ],
   },
@@ -65,23 +65,23 @@ export const setPlatformCommand = buildCommand({
       kind: "tuple",
       parameters: [
         {
-          placeholder: "org/project",
-          brief: "<org>/<project> or <project> (search across orgs)",
-          parse: projectBoundTarget,
-        },
-        {
           placeholder: "platform",
           brief: "New platform, e.g. python-django",
           parse: parsePlatform,
+        },
+        {
+          placeholder: "org/project",
+          brief: "<org>/<project> or <project> (search across orgs)",
+          parse: projectBoundTarget,
         },
       ],
     },
   },
   async *func(
     this: SentryContext,
-    _flags: SetPlatformFlags,
-    target: ProjectBoundTarget,
+    _flags: SetFlags,
     platform: string,
+    target: ProjectBoundTarget,
   ) {
     await assertValidPlatform(platform);
     const { org, project } = await target.resolved;

@@ -539,3 +539,35 @@ describe("org-only kinds", () => {
     });
   });
 });
+
+describe("in-project kinds", () => {
+  const { issueAlertRule: rule } = ID_KINDS;
+  const inProject = (args: readonly string[]) =>
+    parse(rule, args, { needsProject: true });
+
+  test.each([
+    [["acme/web/42"], { target: "acme/web", ids: ["42"] }],
+    [["acme/web/ 42"], { target: "acme/web", ids: ["42"] }],
+    [["web/42"], { target: "web", ids: ["42"] }],
+    [["acme/web/5xx"], { target: "acme/web", ids: [], name: "5xx" }],
+    // Everything after the project is the name
+    [
+      ["acme/web/Errors/5xx"],
+      { target: "acme/web", ids: [], name: "Errors/5xx" },
+    ],
+    [
+      ["web/High error rate"],
+      { target: "web", ids: [], name: "High error rate" },
+    ],
+    [["acme/web"], { target: "acme", ids: [], name: "web" }],
+    // A first part that is no lowercase slug is part of the name
+    [["Errors/5xx"], { ids: [], name: "Errors/5xx" }],
+    [["42"], { ids: ["42"] }],
+  ])("rule %j → %j", (args, expected) => {
+    expect(inProject(args)).toEqual({ warnings: [], ...expected });
+  });
+
+  test.each(["acme/web/", "web/"])("%s alone names no rule", (input) => {
+    expect(() => inProject([input])).toThrow(ContextError);
+  });
+});

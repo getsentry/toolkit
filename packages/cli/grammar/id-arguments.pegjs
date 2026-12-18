@@ -30,6 +30,12 @@
 //   <org>/<id-or-name>            the org is a lowercase slug, and the rest,
 //                                 slashes and all, is the ID or the name
 //
+// and a kind whose items live in a project (`options.inProject`, such as
+// client keys and issue alert rules) as
+//
+//   [<org>/]<project>/<id-or-name>
+//                                 the org and project are lowercase slugs
+//
 // A token after a target is an ID when the kind says it is one, or may be
 // one; the rest of the tokens are then IDs too. A kind whose IDs carry their
 // own org, project, and URL syntax (`options.wholeIds`, such as issue short
@@ -46,7 +52,8 @@
 // the IDs, validates them, and parses the target like any org/project target.
 
 {
-  const { optional, isId, mayBeId, idUrl, names, wholeIds, orgOnly } = options;
+  const { optional, isId, mayBeId, idUrl, names, wholeIds, orgOnly, inProject } =
+    options;
 
   // Whether a token is, or may be, an ID rather than a name
   function idLike(value) {
@@ -126,6 +133,21 @@ namedArguments
     { return { target: `${o}/`, ids: [], name: n }; }
   / &{ return orgOnly; } sep o:orgSlug "/" end
     { return { target: `${o}/`, ids: [] }; }
+  // `[<org>/]<project>/<id-or-name>` for a kind whose items live in a
+  // project: everything after the project is the ID or the name, and
+  // `[<org>/]<project>/` alone names only the project
+  / &{ return inProject; } sep t:$(orgSlug "/" orgSlug) "/" " "* i:idSegment end
+    { return { ...pathTarget(t), ids: [{ text: text().slice(1), id: i }] }; }
+  / &{ return inProject; } sep t:$(orgSlug "/" orgSlug) "/" " "* n:token end
+    { return { ...pathTarget(t), ids: [], name: n }; }
+  / &{ return inProject; } sep t:$(orgSlug "/" orgSlug) "/" end
+    { return { ...pathTarget(t), ids: [] }; }
+  / &{ return inProject; } sep p:orgSlug "/" " "* i:idSegment end
+    { return { ...pathTarget(p), ids: [{ text: text().slice(1), id: i }] }; }
+  / &{ return inProject; } sep p:orgSlug "/" " "* n:token end
+    { return { ...pathTarget(p), ids: [], name: n }; }
+  / &{ return inProject; } sep p:orgSlug "/" end
+    { return { ...pathTarget(p), ids: [] }; }
   // `<id> <org>/<project> [<id>...]`: reversed; only a real ID can come
   // first
   / !{ return wholeIds; } sep i:segment &{ return isId(i); } sep !idPath
@@ -181,8 +203,8 @@ slugPath
 
 slug = $[a-zA-Z0-9_-]+
 
-// An org slug: lowercase, so a name such as `My Token/prod` or a version
-// such as `sentry-cli@1.0/beta` keeps its slash
+// An org or project slug: lowercase, so a name such as `My Token/prod` or a
+// version such as `sentry-cli@1.0/beta` keeps its slash
 orgSlug = $([a-z0-9] [a-z0-9_-]*)
 
 // An ID, and the slashes after it
