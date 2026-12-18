@@ -90,14 +90,14 @@ such as `http://localhost:8969/stream/<id>`.
 
 It also differs from `spotlight run` in these ways:
 
-- **App output is captured as logs only with `--capture-output`.**
-  `spotlight run` always sent your app's standard output and standard error to
-  Spotlight as log events. `sentry local run` passes them through to your
-  terminal unchanged (to standard error with `--json`) and shows only what
-  the SDK sends. Add `--capture-output` to record them as logs too, such as
-  `sentry local run --capture-output -- npm run dev`. The app then writes to
-  a pipe instead of your terminal, so interactive prompts and some colors can
-  change; see [App output as logs](/commands/local/#app-output-as-logs).
+- **App output still reaches your terminal.** Like `spotlight run`,
+  `sentry local run` records each line your app writes to standard output and
+  standard error as a log, and stops once your SDK sends those lines as logs
+  itself. It also passes the lines to your terminal unchanged, where
+  `spotlight run` printed them as log events. Pass `--no-capture-output` to
+  give the app your terminal and record only what the SDK sends, such as
+  `sentry local run --no-capture-output -- npm run dev`; see
+  [App output as logs](/commands/local/#app-output-as-logs).
 - **Port 8969 may move.** When the Local daemon behind `--session` holds port
   8969, a plain `sentry local run` listens on a free port and says so. SDKs
   that read `SENTRY_SPOTLIGHT` follow it. One that hard-codes 8969 doesn't, so

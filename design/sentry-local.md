@@ -73,11 +73,22 @@ account.
 - A missing or evicted session, event, trace, or envelope is a not-found error that
   names what is missing and the list command to run
   (`sentry-local#missing-session-exit`).
-- `local run` leaves the app the terminal by default. With
-  `--capture-output`, it records each line the app writes to stdout or
-  stderr as a log in its session or receiver, and still passes the output to
-  the terminal. Human tails don't print those logs, so no line shows twice.
-  Captured output adds at most one envelope per second.
+- `local run` records each line the app writes to stdout or stderr as a log
+  in its session or receiver, as `spotlight run` does, and still passes the
+  output to the terminal; `--no-capture-output` leaves the app the terminal.
+  Human tails don't print those logs, so no line shows twice. With `--json`,
+  the output reaches no terminal, and its lines are the log records.
+- Captured output never drops a line: when 2,000 lines wait to be sent,
+  `local run` pauses the app's stdout and stderr pipes until half are sent,
+  and the exit wait sends the rest. Full batches of 1,000 lines go
+  back-to-back and partial ones once a second, so captured output adds an
+  envelope per second or per 1,000 lines, whichever comes first.
+- Once a log the app sent itself repeats a line it wrote, `local run` stops
+  recording its output, so an app that already logs to Sentry doesn't log
+  each line twice. The match is a substring of at least 8 characters, after
+  removing escapes and control characters and collapsing whitespace. Lines
+  after that point are dropped, as in `spotlight run`, including ones the
+  SDK doesn't log.
 - A `sentry local` command started by a capturing run neither records nor
   prints captured output, so output never loops back into itself.
 - `local run` with two or more quoted commands starts them together, all

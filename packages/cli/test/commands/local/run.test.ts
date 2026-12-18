@@ -1707,7 +1707,7 @@ setInterval(() => {}, 1000);
       expect(spawnCapture.env?.[CAPTURING_OUTPUT_ENV]).toBe("1");
     });
 
-    test("adds the logs to the JSON tail and keeps the app's lines off stdout", async () => {
+    test("adds the logs to the JSON tail and keeps the app's lines off the terminal", async () => {
       const savedFetch = globalThis.fetch;
       globalThis.fetch = originalFetch();
       const stdout: string[] = [];
@@ -1762,11 +1762,70 @@ setInterval(() => {}, 1000);
           attributes: { "log.iostream": "stdout" },
         }),
       ]);
-      expect(stderr.join("")).toContain("ready on 3000\n");
+      expect(stderr.join("")).not.toContain("ready on 3000");
+    });
+
+    test("stops recording the app's lines once its SDK sends them as logs", async () => {
+      const savedFetch = globalThis.fetch;
+      globalThis.fetch = originalFetch();
+      const ctx = makeContext();
+      // The app prints a line, sends it as a log the way an SDK with console
+      // logging does, then prints another line.
+      const app = `
+const line = ["server", "started", "on", "3000"].join(" ");
+console.log(line);
+const envelope = [
+  {},
+  { type: "log", item_count: 1, content_type: "application/vnd.sentry.items.log+json" },
+  { items: [{ timestamp: Date.now() / 1000, level: "info", body: line, attributes: {} }] },
+].map((part) => JSON.stringify(part)).join("\\n") + "\\n";
+fetch(process.env.SENTRY_SPOTLIGHT, {
+  method: "POST",
+  headers: { "Content-Type": "application/x-sentry-envelope" },
+  body: envelope,
+}).then(() => setTimeout(() => {
+  console.log(["after", "the", "log"].join(" "));
+  setTimeout(() => {}, 1500);
+}, 300));
+`;
+      const stderrSpy = vi
+        .spyOn(process.stderr, "write")
+        .mockImplementation(() => true);
+      try {
+        const func = (await runCommand.loader()) as unknown as RunFunc;
+        await func.call(
+          ctx,
+          {
+            port: 0,
+            host: "127.0.0.1",
+            verify: false,
+            timeout: 0,
+            format: "json",
+            "capture-output": true,
+          },
+          process.execPath,
+          "-e",
+          app,
+        );
+      } finally {
+        stderrSpy.mockRestore();
+        globalThis.fetch = savedFetch;
+      }
+
+      const messages = ctx.stdout.write.mock.calls
+        .map(([chunk]) => String(chunk))
+        .join("")
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line) as Record<string, unknown>)
+        .filter((record) => record["type"] === "log")
+        .map((record) => record["message"]);
+      expect(messages).toContain("server started on 3000");
+      expect(messages).not.toContain("after the log");
     });
 
     test.each([
-      ["the default", {}, false],
+      ["--no-capture-output", { "capture-output": false }, false],
       ["a run inside a capturing run", { "capture-output": true }, true],
     ] as const)(
       "leaves the terminal to the app with %s",
