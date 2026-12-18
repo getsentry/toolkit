@@ -252,8 +252,10 @@ export const wizardCommand = buildCommand({
       "to standard output when it ends, instead of its terminal output: the " +
       "outcome, the packages installed, the files changed, the `question` " +
       "it stopped at, if any, and its `messages`. A question nothing " +
-      "answered stops the run with exit code 1; answer it with the flag or " +
-      "`--answers` key its `id` names, and run the wizard again.\n\n" +
+      "answered stops the run with exit code 1, and `rerun` says how to run " +
+      "again: the `target` to pass, and `answers` that keep what the run did. " +
+      "Add the question's answer under its `id` and pass them to " +
+      "`--answers -`.\n\n" +
       "Set `SENTRY_SPOTLIGHT=1` to set up Spotlight for local development " +
       "instead, without a Sentry account or login. Use the global " +
       "`--verbose` flag for the wizard's debug output.\n\n" +
@@ -282,6 +284,20 @@ export const wizardCommand = buildCommand({
         description:
           "Set up Next.js for a script or agent, writing a JSON object",
         run: "wizard my-org/my-project nextjs --answers answers.json --json",
+      },
+      {
+        description:
+          "Answer the question a --json run stopped at, and run it again",
+        run: [
+          {
+            args: "wizard my-org/my-project nextjs --answers answers.json --json",
+            suffix: " > run.json",
+          },
+          {
+            prefix: `jq '.rerun.answers + {"tunnel-route": true}' run.json | `,
+            args: 'wizard "$(jq -r .rerun.target run.json)" nextjs --answers - --json',
+          },
+        ],
       },
       {
         description: "Set up Next.js for Spotlight, without a Sentry account",

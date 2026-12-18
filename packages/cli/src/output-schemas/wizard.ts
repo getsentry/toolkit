@@ -19,6 +19,7 @@ import {
   optional,
   picklist,
   pipe,
+  record,
   string,
   union,
   unknown,
@@ -143,6 +144,17 @@ export const WizardOutputSchema = object({
     optional(WizardQuestionSchema),
     description(
       "The question the run stopped at, when outcome is needs-answer",
+    ),
+  ),
+  rerun: pipe(
+    optional(
+      object({
+        target: optional(string()),
+        answers: record(string(), unknown()),
+      }),
+    ),
+    description(
+      "When outcome is needs-answer, how to run again: target, the <org>/<project> to pass so a project the run created isn't created again, and answers for --answers: the answers this run was given, plus force, update-packages and modify-config set to keep what it already did. Add the question's answer to them",
     ),
   ),
   messages: pipe(
