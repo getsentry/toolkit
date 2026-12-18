@@ -25,18 +25,34 @@ const execFileAsync = promisify(execFile);
  */
 const RN_MODULAR_PODS_VERSION = "0.79.0";
 
+/**
+ * The first `@sentry/react-native` version whose `RNSentry` pod no longer
+ * depends on `React-hermes` (getsentry/sentry-react-native#7241), so it
+ * integrates without `use_modular_headers!` on every React Native version.
+ */
+const RN_SDK_NO_MODULAR_HEADERS_VERSION = "8.40.0";
+
 export function usesCocoaPod(projPath: string): boolean {
   return existsSync(path.join(projPath, "Podfile"));
 }
 
 /**
- * Whether the Podfile needs `use_modular_headers!` for the React Native
- * version in `package.json` (a range such as `^0.74.0`): when the lowest
- * version it allows is below 0.79, or when the version is unknown.
+ * Whether the Podfile needs `use_modular_headers!` for the React Native and
+ * `@sentry/react-native` versions in `package.json` (ranges such as
+ * `^0.74.0`): not when the lowest SDK version allowed is 8.40.0 or later.
+ * Otherwise, when the lowest React Native version allowed is below 0.79, or
+ * when the React Native version is unknown.
  */
 export function needsModularHeaders(
   rnVersionRange: string | undefined,
+  sdkVersionRange: string | undefined,
 ): boolean {
+  const lowestSdk = sdkVersionRange
+    ? safeMinVersion(sdkVersionRange)
+    : undefined;
+  if (lowestSdk && !lt(lowestSdk, RN_SDK_NO_MODULAR_HEADERS_VERSION)) {
+    return false;
+  }
   const lowest = rnVersionRange ? safeMinVersion(rnVersionRange) : undefined;
   return !lowest || lt(lowest, RN_MODULAR_PODS_VERSION);
 }

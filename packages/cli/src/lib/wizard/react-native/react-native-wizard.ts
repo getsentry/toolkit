@@ -529,7 +529,7 @@ export async function patchNativeFiles({
   if (patchIos) {
     Sentry.setTag("patch-ios", true);
     await traceStep("patch-xcode-files", () =>
-      patchXcodeFiles(propertiesConfig, rnVersion),
+      patchXcodeFiles(propertiesConfig, rnVersion, sdkVersion),
     );
   }
   if (patchAndroid) {
@@ -601,6 +601,7 @@ function hasAuthTokenLine(file: string): boolean {
 async function patchXcodeFiles(
   config: CliSetupConfigContent,
   rnVersion: string | undefined,
+  sdkVersion: string | undefined,
 ) {
   await addSentryCliConfig(config, {
     ...propertiesCliSetupConfig,
@@ -629,11 +630,11 @@ async function patchXcodeFiles(
       )} and does not run ${chalk.cyan("pod install")}.`,
     );
   } else {
-    // The RNSentry pod is a Swift pod. Below React Native 0.79 it needs
-    // `use_modular_headers!` in the Podfile to integrate as a static library.
-    // Patch it before `pod install` so the install succeeds now and any later
-    // manual `pod install` keeps working.
-    if (usesCocoaPod("ios") && needsModularHeaders(rnVersion)) {
+    // The RNSentry pod is a Swift pod. Before SDK 8.40.0, below React Native
+    // 0.79 it needs `use_modular_headers!` in the Podfile to integrate as a
+    // static library. Patch it before `pod install` so the install succeeds
+    // now and any later manual `pod install` keeps working.
+    if (usesCocoaPod("ios") && needsModularHeaders(rnVersion, sdkVersion)) {
       traceStep("add-modular-headers", () => addModularHeaders("ios"));
     }
 
