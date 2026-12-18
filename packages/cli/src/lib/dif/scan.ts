@@ -23,6 +23,7 @@ import { open, readFile, stat } from "node:fs/promises";
 import { basename, extname, resolve } from "node:path";
 import type { DifContent, DifFile } from "../api/debug-files.js";
 import { stringifyUnknown, ValidationError } from "../errors.js";
+import { formatBytes } from "../formatters/numbers.js";
 import { logger } from "../logger.js";
 import { type WalkEntry, walkFiles } from "../scan/index.js";
 import {
@@ -619,7 +620,7 @@ async function prepareFileDif(
     maxFileSize > 0 && peeked.size > maxFileSize
       ? `exceeds maximum file size ${maxFileSize}`
       : peeked.size > MAX_READABLE_DIF_SIZE
-        ? "is over 2 GiB, which the CLI cannot read yet"
+        ? `is over ${formatBytes(MAX_READABLE_DIF_SIZE)}, which the CLI cannot read yet`
         : undefined;
   if (tooLarge) {
     // Oversized drives the command's exit code only for files of a requested
