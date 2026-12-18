@@ -224,7 +224,7 @@ registrations from incoming requests or use a failed fetch to restore previously
 removed metadata.
 
 The `clientIdMetadataDocuments` option is provided by the version-specific pnpm
-patch in [`patches/`](../../patches/@cloudflare__workers-oauth-provider@0.10.3.patch), because provider 0.10.3 has no supported
+patch in [`patches/`](../../patches/@cloudflare__workers-oauth-provider@0.10.6.patch), because provider 0.10.6 has no supported
 registration override while CIMD is enabled. It resolves registrations in the
 provider's common client lookup, covering authorization helpers and the token
 endpoint. When upgrading the provider, port the patch or adopt an equivalent
