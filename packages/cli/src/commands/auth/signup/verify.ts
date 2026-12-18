@@ -23,6 +23,8 @@ import { formatSignupOutput } from "./start.js";
 export const verifyCommand = buildCommand({
   auth: false,
   skipRcUrlCheck: true,
+  // The emailed code is a secret.
+  redactTelemetry: { args: true },
   docs: {
     brief: "Finish a signup with the emailed code",
     fullDescription:

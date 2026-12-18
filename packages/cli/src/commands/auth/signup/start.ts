@@ -215,6 +215,8 @@ export const startCommand = buildCommand({
   // Safe to skip: getSignupHost() always signs up on sentry.io, so a repo's
   // .sentryclirc can't redirect the signup.
   skipRcUrlCheck: true,
+  // The email, name and organization name are personal data.
+  redactTelemetry: { args: true, flags: ["name", "org"] },
   docs: {
     brief: "Start a signup",
     fullDescription:
@@ -327,7 +329,8 @@ export const startCommand = buildCommand({
     clearPendingSignup();
     log.info("Solving the signup challenge (a few seconds)...");
     const verificationId = await startSignup(host, details);
-    log.info(`We emailed a code to ${details.email}.`);
+    // Logs go to Sentry, so this line leaves out the email address.
+    log.info("We emailed you a code.");
     yield new CommandOutput<SignupOutput>({
       status: "signed_up",
       email: details.email,

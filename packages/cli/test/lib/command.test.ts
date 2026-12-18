@@ -393,6 +393,42 @@ describe("buildCommand telemetry integration", () => {
     });
   });
 
+  test("redacts positional args when the command asks", async () => {
+    const command = buildCommand<Record<string, never>, [string], TestContext>({
+      auth: false,
+      docs: { brief: "Test" },
+      redactTelemetry: { args: true },
+      parameters: {
+        positional: {
+          kind: "tuple",
+          parameters: [{ brief: "Code", parse: String }],
+        },
+      },
+      // oxlint-disable-next-line require-yield -- test command — no output to yield
+      async *func(
+        this: TestContext,
+        _flags: Record<string, never>,
+        _code: string,
+      ) {
+        // no-op
+      },
+    });
+
+    const routeMap = buildRouteMap({
+      routes: { test: command },
+      docs: { brief: "Test app" },
+    });
+    const app = buildApplication(routeMap, { name: "test" });
+    const ctx = createTestContext();
+
+    await run(app, ["test", "AB12CD34"], ctx as TestContext);
+
+    expect(setContextSpy).toHaveBeenCalledWith("args", {
+      values: ["[REDACTED]"],
+      count: 1,
+    });
+  });
+
   test("preserves this context for command functions", async () => {
     let capturedStdout = false;
 

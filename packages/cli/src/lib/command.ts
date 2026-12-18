@@ -222,6 +222,16 @@ type LocalCommandBuilderArguments<
    */
   readonly skipRcUrlCheck?: boolean;
   /**
+   * Keep this command's input out of telemetry. Positional values, when
+   * `args` is set, and the values of the named flags are sent as
+   * `[REDACTED]`. For personal data and secrets, such as a signup's email,
+   * name and emailed code.
+   */
+  readonly redactTelemetry?: {
+    readonly args?: boolean;
+    readonly flags?: readonly string[];
+  };
+  /**
    * Mark the command as destructive or irreversible. Defaults to `false`.
    *
    * Destructive commands are listed in the agent Safety Rules (generated from
@@ -612,6 +622,8 @@ export function buildCommand<
   const requiresAuth = builderArgs.auth !== false && builderArgs.auth !== "dsn";
   const skipRcUrlCheck =
     builderArgs.skipRcUrlCheck === true || builderArgs.auth === "dsn";
+  const redactArgs = builderArgs.redactTelemetry?.args === true;
+  const redactedFlags = new Set(builderArgs.redactTelemetry?.flags);
 
   // Merge global flags into the command's flag definitions.
   const existingParams = builderArgs.parameters ?? {};
@@ -856,9 +868,11 @@ export function buildCommand<
     );
 
     const cleanFlags = cleanRawFlags(flags);
-    setFlagContext(cleanFlags);
+    setFlagContext(cleanFlags, redactedFlags);
     if (args.length > 0) {
-      setArgsContext(args.flatMap(rawPositional));
+      setArgsContext(
+        redactArgs ? args.map(() => "[REDACTED]") : args.flatMap(rawPositional),
+      );
     }
 
     // Environment-based JSON mode (used by library entry point)
