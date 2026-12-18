@@ -154,7 +154,7 @@ export async function podInstall(dir = ".") {
     installSpinner.stop("Pods installed.");
     Sentry.setTag("pods-installed", true);
   } catch (e) {
-    installSpinner.stop("Failed to install pods.");
+    installSpinner.stop("Failed to install pods.", 2);
     Sentry.setTag("pods-installed", false);
     clack.log.error(
       `${chalk.red(
