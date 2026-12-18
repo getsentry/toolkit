@@ -105,6 +105,27 @@ View an agent conversation transcript
 **Flags:**
 - `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
 
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `conversationId` | string | Conversation ID |
+| `org` | string | Organization slug |
+| `title` | string \| null | Conversation title, or null before one is set |
+| `turns` | array | Each turn: its span and trace, start and end (Unix seconds), user and assistant content, tool calls, model, agent and tokens |
+| `errors` | number | Errors in the conversation |
+| `llmCalls` | number | LLM calls |
+| `toolCalls` | number | Tool calls |
+| `toolErrors` | number | Tool calls that failed |
+| `totalCost` | number | Total cost in USD |
+| `totalTokens` | number | Total tokens |
+| `traceIds` | array | Traces the conversation spans |
+| `spanCount` | number | Spans fetched |
+| `projects` | array | Slugs of the projects in it |
+| `startTimestamp` | number | Start, in Unix seconds |
+| `endTimestamp` | number | End, in Unix seconds |
+| `truncated` | boolean | Whether the span fetch hit its limit |
+
 **Examples:**
 
 ```bash

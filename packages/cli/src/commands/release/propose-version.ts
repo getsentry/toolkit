@@ -23,6 +23,7 @@
  */
 
 import type { SentryContext } from "../../context.js";
+import { ReleaseProposeVersionOutputSchema } from "../../generated/output-schemas/release.js";
 import { buildCommand } from "../../lib/command.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
 import {
@@ -72,6 +73,7 @@ export const proposeVersionCommand = buildCommand({
   },
   output: {
     human: formatProposedVersion,
+    schema: ReleaseProposeVersionOutputSchema,
   },
   parameters: {},
   async *func(

@@ -146,3 +146,13 @@ export const ReplayViewOutputSchema = pipe(
   }),
   description("Replay view output"),
 );
+
+/** `replay download`. */
+export const ReplayDownloadOutputSchema = object({
+  org: pipe(string(), description("Organization slug")),
+  replayId: pipe(string(), description("ID of the replay downloaded")),
+  output: pipe(string(), description("Path the rrweb JSON was written to")),
+  segmentCount: pipe(number(), description("Recording segments fetched")),
+  eventCount: pipe(number(), description("rrweb events written")),
+  durationMs: pipe(number(), description("Replay duration in milliseconds")),
+});

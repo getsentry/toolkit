@@ -197,3 +197,40 @@ describe("sourcemap inject — Hermes bytecode without a debug ID", () => {
     });
   });
 });
+
+describe("sourcemap inject --json", () => {
+  let dir: string;
+  let func: CmdFunc;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "sentry-inject-json-"));
+    func = (await injectCommand.loader()) as unknown as CmdFunc;
+  });
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  test("reports only the declared fields of an inline map", async () => {
+    const map = Buffer.from(
+      JSON.stringify({ version: 3, sources: ["a.ts"], mappings: "" }),
+    ).toString("base64");
+    const jsPath = join(dir, "app.js");
+    await writeFile(
+      jsPath,
+      `console.log(1);\n//# sourceMappingURL=data:application/json;base64,${map}\n`,
+    );
+    const ctx = makeContext();
+    await func.call(ctx, { json: true }, dir);
+
+    const output = JSON.parse(ctx.stdout.write.mock.calls.join(""));
+    expect(output.modified).toBe(1);
+    expect(output.files).toHaveLength(1);
+    expect(Object.keys(output.files[0]).sort()).toEqual([
+      "debugId",
+      "injected",
+      "jsPath",
+    ]);
+    expect(output.files[0]).toMatchObject({ jsPath, injected: true });
+  });
+});
