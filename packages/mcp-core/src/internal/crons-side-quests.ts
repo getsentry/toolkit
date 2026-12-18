@@ -52,30 +52,98 @@ const CLIENT_PLATFORMS: ReadonlySet<string> = new Set([
   "unreal",
 ]);
 
-const SETUP_BY_PLATFORM: ReadonlyMap<string, string> = new Map([
+const DOCS = "https://docs.sentry.io/platforms";
+
+interface Setup {
+  line: string;
+  docs: string;
+}
+
+const SETUP_BY_PLATFORM: ReadonlyMap<string, Setup> = new Map([
   [
     "python",
-    "If the app runs Celery beat, add `CeleryIntegration(monitor_beat_tasks=True)` to `integrations` in `sentry_sdk.init` to monitor every beat task.",
+    {
+      line: `If the app runs Celery beat, set \`monitor_beat_tasks=True\` on \`CeleryIntegration\` to monitor every beat task (${DOCS}/python/integrations/celery/crons/). APScheduler, arq, Huey and RQ jobs can be monitored automatically too.`,
+      docs: `${DOCS}/python/crons/#automatic-crons-instrumentation`,
+    },
   ],
   [
     "ruby",
-    "If the app uses sidekiq-cron or sidekiq-scheduler, add `:sidekiq_cron` or `:sidekiq_scheduler` to `config.enabled_patches` to monitor its jobs.",
+    {
+      line: "If the app uses sidekiq-cron, sidekiq-scheduler, rufus-scheduler, GoodJob or Solid Queue, add `:sidekiq_cron`, `:sidekiq_scheduler`, `:rufus_scheduler`, `:good_job_cron` or `:solid_queue_recurring` to `config.enabled_patches` to monitor its jobs.",
+      docs: `${DOCS}/ruby/crons/#job-monitoring`,
+    },
+  ],
+  [
+    "php",
+    {
+      line: "Wrap each job in `\\Sentry\\withMonitor('<monitor-slug>', fn () => ..., $monitorConfig)` to send its check-ins; with a `MonitorConfig`, Sentry creates the monitor.",
+      docs: `${DOCS}/php/crons/#check-ins-recommended`,
+    },
   ],
   [
     "php-laravel",
-    "Set `SENTRY_CRONS_MONITOR_SCHEDULED_TASKS=true` to monitor every scheduled task (`sentry/sentry-laravel` 4.30 and later). This creates a cron monitor for each task, and each one counts against the cron quota.",
+    {
+      line: "Turn on `crons.monitor_scheduled_tasks` in `config/sentry.php`, or set `SENTRY_CRONS_MONITOR_SCHEDULED_TASKS=true`, to monitor every scheduled task (`sentry/sentry-laravel` 4.30 and later). This creates a cron monitor for each task, and each one counts against the cron quota.",
+      docs: `${DOCS}/php/guides/laravel/crons/#monitor-all-scheduled-tasks`,
+    },
   ],
-]);
-
-const DOCS_BY_PLATFORM: ReadonlyMap<string, string> = new Map([
-  ["dotnet", "dotnet/crons"],
-  ["go", "go/crons"],
-  ["java", "java/crons"],
-  ["node", "javascript/guides/node/crons"],
-  ["php", "php/crons"],
-  ["php-laravel", "php/guides/laravel/crons"],
-  ["python", "python/crons"],
-  ["ruby", "ruby/crons"],
+  [
+    "php-symfony",
+    {
+      line: "Set `scheduler.enabled: true` in the `sentry` bundle config to monitor every recurring Symfony Scheduler message (`sentry/sentry-symfony` 5.18 and later).",
+      docs: "https://github.com/getsentry/sentry-symfony/releases/tag/5.18.0",
+    },
+  ],
+  [
+    "java",
+    {
+      line: "If the app uses Quartz, add `SentryJobListener` from `sentry-quartz` to monitor its jobs.",
+      docs: `${DOCS}/java/integrations/quartz/`,
+    },
+  ],
+  [
+    "java-spring-boot",
+    {
+      line: "Set `sentry.monitor-scheduled-tasks=true` to monitor every `@Scheduled` method (Sentry Java SDK 8.64.0 and later, with `org.aspectj:aspectjweaver`).",
+      docs: `${DOCS}/java/guides/spring-boot/crons/#monitor-all-scheduled-methods`,
+    },
+  ],
+  [
+    "dotnet",
+    {
+      line: `If the app uses Hangfire or Quartz.NET, the \`Sentry.Hangfire\` (${DOCS}/dotnet/crons/hangfire/) or \`Sentry.Quartz\` (${DOCS}/dotnet/crons/quartz/) package monitors its jobs.`,
+      docs: `${DOCS}/dotnet/crons/`,
+    },
+  ],
+  [
+    "go",
+    {
+      line: "If the app uses robfig/cron, add jobs with `sentrycron.AddFunc` from `github.com/getsentry/sentry-go/cron` to monitor them (sentry-go 0.50.0 and later).",
+      docs: `${DOCS}/go/crons/#robfigcron`,
+    },
+  ],
+  [
+    "node",
+    {
+      line: "If the app uses `cron`, `node-cron` or `node-schedule`, add `cronJobIntegration`, `nodeCronIntegration` or `nodeScheduleIntegration` to monitor every named job (SDK 11.11.0 and later).",
+      docs: `${DOCS}/javascript/guides/node/crons/#automatic-crons-instrumentation`,
+    },
+  ],
+  [
+    "javascript-nestjs",
+    {
+      line: "Set `monitorCronJobs: true` on `nestIntegration` to monitor every `@Cron` method (SDK 11.11.0 and later).",
+      docs: `${DOCS}/javascript/guides/nestjs/crons/#monitor-all-cron-methods`,
+    },
+  ],
+  [
+    "javascript-nextjs",
+    {
+      line: "If the app runs Vercel Cron Jobs, set `_experimental.vercelCronsMonitoring` to `true` in the Sentry options in `next.config.js` to monitor them.",
+      docs: `${DOCS}/javascript/guides/nextjs/crons/#automatic-check-ins-vercel-only`,
+    },
+  ],
 ]);
 
 function lookUp<T>(map: ReadonlyMap<string, T>, platform: string) {
@@ -110,20 +178,18 @@ function detectNeverSetUp({
   if (scope === "project" && isClientPlatform(platform)) {
     return null;
   }
-  const docsPath = lookUp(DOCS_BY_PLATFORM, platform);
+  const setup = lookUp(SETUP_BY_PLATFORM, platform);
   return {
     rank: 0,
     id: CRONS_NEVER_SET_UP,
     tip: [
       `This ${scope} has no cron monitors, so this search can't find any.`,
       "A cron monitor alerts when a scheduled job fails, runs too long, or doesn't run.",
-      lookUp(SETUP_BY_PLATFORM, platform),
+      setup?.line,
     ]
       .filter(Boolean)
       .join(" "),
-    docs: docsPath
-      ? `https://docs.sentry.io/platforms/${docsPath}/`
-      : CRONS_DOCS,
+    docs: setup?.docs ?? CRONS_DOCS,
   };
 }
 
