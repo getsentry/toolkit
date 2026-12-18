@@ -68,10 +68,9 @@ export async function tryListProjects(
   });
 }
 
-/** Gets one project, for a side quest that reads its flags. */
 export async function tryGetProject(
   context: ServerContext,
-  target: Target & { projectSlug: string },
+  target: Target & { projectSlugOrId: string },
 ): Promise<Project | undefined> {
   return await tryRequest(
     context,
@@ -79,7 +78,8 @@ export async function tryGetProject(
     async (apiService) =>
       await apiService.getProject({
         organizationSlug: target.organizationSlug,
-        projectSlugOrId: target.projectSlug,
+        projectSlugOrId: target.projectSlugOrId,
+        collapse: "organization",
       }),
   );
 }

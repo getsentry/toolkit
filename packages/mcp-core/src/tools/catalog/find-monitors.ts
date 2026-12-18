@@ -226,7 +226,7 @@ export default defineTool({
       if (projectSlug) {
         const project = await tryGetProject(context, {
           ...target,
-          projectSlug,
+          projectSlugOrId: projectSlug,
         });
         return project
           ? { projects: [project], hasMore: false, scope: "project" as const }

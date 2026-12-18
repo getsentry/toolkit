@@ -149,7 +149,10 @@ function getSteps(platform: string): SetupSteps | null {
     : (STEPS_BY_PLATFORM.get(family) ?? null);
 }
 
-function getPlatformDocs(platform: string, page: string): string | undefined {
+export function getPlatformDocs(
+  platform: string,
+  page: string,
+): string | undefined {
   const [family = ""] = platform.split("-");
   const path = DOCS_BY_PLATFORM.get(platform) ?? DOCS_BY_PLATFORM.get(family);
   return path && `https://docs.sentry.io/platforms/${path}/${page}/`;
@@ -185,6 +188,15 @@ const PRODUCTS = {
 } as const;
 
 export type SideQuestDataset = keyof typeof PRODUCTS;
+
+/** The platform's setup step, if known, and why the data is worth sending. */
+export function getSetupSentences(
+  platform: string,
+  dataset: SideQuestDataset,
+): string[] {
+  const step = getSteps(platform)?.[dataset];
+  return [...(step ? [step] : []), PRODUCTS[dataset].why];
+}
 
 export function getSetupDocs(
   platform: string,
@@ -239,11 +251,8 @@ function detectNeverSent(
     tip: [
       `${only ? "This project has never" : "No project in this organization has ever"} sent ${product.data} to Sentry, so no ${product.search} can match.`,
       `Tell the user, and offer to ${product.offer}.`,
-      getSteps(platform)?.[dataset],
-      product.why,
-    ]
-      .filter(Boolean)
-      .join(" "),
+      ...getSetupSentences(platform, dataset),
+    ].join(" "),
     docs: getSetupDocs(platform, dataset),
   };
 }
