@@ -55,8 +55,6 @@ const FROZEN: readonly string[] = [
   "sentry debug-files proguard uuid",
   "sentry debug-files upload",
   "sentry debug-files wasm split",
-  "sentry docs list",
-  "sentry docs query",
   "sentry dsn list",
   "sentry event send",
   "sentry help",
