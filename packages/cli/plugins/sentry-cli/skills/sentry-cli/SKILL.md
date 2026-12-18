@@ -239,7 +239,8 @@ care about, and pick an aggregate:
   `count_unique(gen_ai.conversation.id)`.
 - To rank by number of failures, sort by `equation|failure_rate() * count()`.
   `failure_rate()` alone puts rarely used items first.
-- `--time-series` cannot group, so chart one item at a time by adding it to `--query`.
+- With `--time-series`, a grouping field charts its top 9 values by the first aggregate
+  (`-n` for up to 10), such as `-F gen_ai.tool.name -F "count()" --time-series`.
 
 ```bash
 # 1. Which tools are used most, and how often do they fail?
@@ -262,13 +263,13 @@ sentry agent-conversation view my-org/conv-123 --json
 
 ```bash
 # Add a build id to a wasm module (no auth required)
-sentry debug-files wasm split app.wasm
+sentry debug-file wasm split app.wasm
 
-# Capture the build id for a later debug-files upload
-BUILD_ID=$(sentry debug-files wasm split app.wasm)
+# Capture the build id for a later debug-file upload
+BUILD_ID=$(sentry debug-file wasm split app.wasm)
 
 # Split debug data into a companion and strip the shipped binary
-sentry debug-files wasm split app.wasm --debug-out app.debug.wasm --strip
+sentry debug-file wasm split app.wasm --debug-out app.debug.wasm --strip
 ```
 
 #### Arbitrary API Access
@@ -475,7 +476,7 @@ Manage Sentry issues
 - `sentry issue archive <issue...>` — Archive (ignore) one or more issues
 - `sentry issue assign <issue assignee...>` — Assign one or more issues to a user or team
 - `sentry issue unassign <issue...>` — Clear the assignee of one or more issues
-- `sentry issue priority <issue priority...>` — Set the priority of one or more issues
+- `sentry issue prioritize <issue priority...>` — Set the priority of one or more issues
 - `sentry issue comment <issue text...>` — Add a comment to an issue
 - `sentry issue merge <issue...>` — Merge 2+ issues into a single canonical group
 - `sentry issue link <issue> <url>` — Link an existing external issue
@@ -555,13 +556,13 @@ CLI-related commands
 
 → Full flags and examples: `references/cli.md`
 
-### Code-mappings
+### Code-mapping
 
 Manage code mappings for stack trace linking
 
-- `sentry code-mappings upload <org/project/path...>` — Upload code mappings for stack trace linking
+- `sentry code-mapping upload <org/project/path...>` — Upload code mappings for stack trace linking
 
-→ Full flags and examples: `references/code-mappings.md`
+→ Full flags and examples: `references/code-mapping.md`
 
 ### Agent-conversation
 
@@ -572,22 +573,22 @@ List and view agent conversations
 
 → Full flags and examples: `references/agent-conversation.md`
 
-### Debug-files
+### Debug-file
 
 Work with debug information files
 
-- `sentry debug-files check <path>` — Inspect a debug information file
-- `sentry debug-files find <id...>` — Locate debug files for given debug identifiers
-- `sentry debug-files upload <org/project/path...>` — Upload debug information files to Sentry
-- `sentry debug-files print-sources <path>` — List the source files a debug file references
-- `sentry debug-files bundle-sources <path>` — Bundle a debug file's source files for source context
-- `sentry debug-files bundle-jvm <path>` — Create a JVM source bundle for source context
-- `sentry debug-files proguard upload <org/project/path...>` — Upload ProGuard/R8 mapping files to Sentry
-- `sentry debug-files proguard uuid <path>` — Compute the UUID for a ProGuard mapping file
-- `sentry debug-files dart-symbol-map upload <org/project/path...>` — Upload a Dart/Flutter symbol map to Sentry
-- `sentry debug-files wasm split <input>` — Add build ids to WebAssembly modules and split out debug data
+- `sentry debug-file check <path>` — Inspect a debug information file
+- `sentry debug-file find <id...>` — Locate debug files for given debug identifiers
+- `sentry debug-file upload <org/project/path...>` — Upload debug information files to Sentry
+- `sentry debug-file print-sources <path>` — List the source files a debug file references
+- `sentry debug-file bundle-sources <path>` — Bundle a debug file's source files for source context
+- `sentry debug-file bundle-jvm <path>` — Create a JVM source bundle for source context
+- `sentry debug-file proguard upload <org/project/path...>` — Upload ProGuard/R8 mapping files to Sentry
+- `sentry debug-file proguard uuid <path>` — Compute the UUID for a ProGuard mapping file
+- `sentry debug-file dart-symbol-map upload <org/project/path...>` — Upload a Dart/Flutter symbol map to Sentry
+- `sentry debug-file wasm split <input>` — Add build ids to WebAssembly modules and split out debug data
 
-→ Full flags and examples: `references/debug-files.md`
+→ Full flags and examples: `references/debug-file.md`
 
 ### Dashboard
 
@@ -758,15 +759,16 @@ Work with Sentry cron monitors
 
 → Full flags and examples: `references/monitor.md`
 
-### Snapshots
+### Snapshot
 
 Manage and compare snapshots
 
-- `sentry snapshots diff <base-dir> <head-dir>` — Compare two directories of snapshot images
-- `sentry snapshots download [<snapshot-id|app-id>]` — Download baseline snapshot images
-- `sentry snapshots upload <org/project/directory...>` — Upload snapshots to a project
+- `sentry snapshot diff <base-dir> <head-dir>` — Compare two directories of snapshot images
+- `sentry snapshot download [<snapshot-id|app-id>]` — Download baseline snapshot images
+- `sentry snapshot list [<org/project>]` — List snapshots
+- `sentry snapshot upload <org/project/directory...>` — Upload snapshots to a project
 
-→ Full flags and examples: `references/snapshots.md`
+→ Full flags and examples: `references/snapshot.md`
 
 ### Sourcemap
 
@@ -793,7 +795,7 @@ List and view spans in projects or traces
 
 Check Sentry service status
 
-- `sentry status show` — Show Sentry service status
+- `sentry status view` — View Sentry service status
 
 → Full flags and examples: `references/status.md`
 

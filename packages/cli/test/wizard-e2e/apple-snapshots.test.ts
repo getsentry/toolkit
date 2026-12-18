@@ -256,7 +256,7 @@ describe.runIf(process.platform === "darwin")("Apple Snapshots", () => {
   test("the printed upload command uploads the export folder for the app's bundle ID", () => {
     const lines = printedLines(wizardStdout);
     const uploadIndex = lines.findIndex((line) =>
-      line.endsWith(' snapshots upload "$PWD/snapshot-images" \\'),
+      line.endsWith(' snapshot upload "$PWD/snapshot-images" \\'),
     );
     expect(uploadIndex, "upload command").not.toBe(-1);
     expect(lines[uploadIndex + 1]).toBe(`  --app-id ${APP_BUNDLE_ID}`);

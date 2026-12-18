@@ -28,7 +28,7 @@ the warning says so.
 A WebAssembly module with its source map next to it, `<name>.wasm.map`
 (where Emscripten's `-gsource-map` and dart2wasm write it), needs no flag.
 `sourcemap upload` sends the module and the map as debug files, the same way
-`debug-files upload` does, because Sentry symbolicates WASM frames in its native
+`debug-file upload` does, because Sentry symbolicates WASM frames in its native
 pipeline rather than from artifact bundles.
 
 Sentry matches a WASM frame to the module by the module's build id. A module

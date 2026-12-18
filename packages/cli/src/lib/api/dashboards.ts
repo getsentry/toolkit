@@ -10,7 +10,6 @@ import {
   getOrganizationDashboard,
   listOrganizationDashboardRevisions,
   listOrganizationDashboards,
-  type ListOrganizationEventsTimeseriesData,
   listOrganizationEvents,
   listOrganizationEventsTimeseries,
   restoreOrganizationDashboardRevision,
@@ -67,6 +66,7 @@ import {
   validateResponse,
 } from "./infrastructure.js";
 import { getDroppedEvents } from "./dropped-events.js";
+import { buildTopEventsParams } from "./explore.js";
 import { omitUndefined } from "../omit-undefined.js";
 
 /**
@@ -497,38 +497,6 @@ function parseEventsTimeseriesResponse(
 }
 
 /**
- * Build the topEvents params for a grouped timeseries query.
- *
- * Mirrors the Sentry UI: `groupBy` carries the group-by columns plus the
- * aggregates (and the sort column, which Sentry requires to be selected),
- * and the "Other" series is only requested for a single-axis, single-query
- * widget.
- */
-function buildTopEventsParams(
-  widget: DashboardWidget,
-  columns: string[],
-  aggregates: string[],
-  orderby: string | undefined,
-): Pick<
-  EventsTimeseriesQuery,
-  "groupBy" | "sort" | "topEvents" | "excludeOther"
-> {
-  const { fields, sort } = resolveEventsSort({
-    fields: [...columns, ...aggregates],
-    sort: orderby ?? null,
-  });
-  const params: ReturnType<typeof buildTopEventsParams> = {
-    groupBy: fields,
-    ...(sort !== undefined && { sort }),
-    topEvents: widget.limit ?? 5,
-  };
-  if (aggregates.length !== 1 || (widget.queries?.length ?? 1) !== 1) {
-    params.excludeOther = "1";
-  }
-  return params;
-}
-
-/**
  * Query time-series data for a chart widget.
  *
  * Calls `GET /organizations/{org}/events-timeseries/` with params derived
@@ -555,8 +523,6 @@ type WidgetQueryParams = {
   periodSeconds?: number | undefined;
   options?: WidgetQueryOptions;
 };
-
-type EventsTimeseriesQuery = ListOrganizationEventsTimeseriesData["query"];
 
 /** Widget query params once the widget's type has resolved to a dataset. */
 type DatasetWidgetQueryParams = WidgetQueryParams & { dataset: EventsDataset };
@@ -598,7 +564,15 @@ async function queryWidgetTimeseries(
         project: options.project,
         // Group-by columns enable topEvents mode
         ...(columns.length > 0 &&
-          buildTopEventsParams(widget, columns, aggregates, query.orderby)),
+          buildTopEventsParams({
+            columns,
+            aggregates,
+            sort: query.orderby,
+            limit: widget.limit ?? undefined,
+            // The Sentry UI shows "Other" only for a single-axis, single-query widget.
+            excludeOther:
+              aggregates.length !== 1 || (widget.queries?.length ?? 1) !== 1,
+          })),
       }),
     });
     const data = unwrapValidatedResult(
