@@ -350,12 +350,18 @@ function detectNotStored({
   };
 }
 
-/** The side quests for an empty search of a project that has sent the data. */
+/**
+ * The side quests for an empty search of a project that has sent the data, and
+ * whether none of it was stored, which holds even when the tip isn't shown.
+ */
 export async function buildNotStoredSideQuests(
   input: NotStoredInput,
   session: SideQuestSession,
-): Promise<SideQuest[] | undefined> {
-  return await buildSideQuests(input, [detectNotStored], session);
+): Promise<{ sideQuests?: SideQuest[] | undefined; notStored: boolean }> {
+  return {
+    sideQuests: await buildSideQuests(input, [detectNotStored], session),
+    notStored: detectNotStored(input) !== null,
+  };
 }
 
 const DETECTORS: readonly SideQuestDetector<SearchSideQuestInput>[] = [

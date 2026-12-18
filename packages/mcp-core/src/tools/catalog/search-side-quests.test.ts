@@ -292,6 +292,17 @@ describe("searches of data that stopped arriving", () => {
     expect(notes.join(" ")).toContain("Try another query.");
   });
 
+  it("still doesn't suggest another query for that time once the tip is hidden", async () => {
+    mockSentry([], SENT_BEFORE);
+    mockUsage([...QUOTA]);
+    const { history } = createMemoryTipHistory();
+    await runLogs({ period: "6h" }, history);
+    const { notes, sideQuests } = await runLogs({ period: "6h" }, history);
+    expect(sideQuests).toBeUndefined();
+    expect(notes).toEqual(["No results found."]);
+    expect(suggestSearchEventsFix).not.toHaveBeenCalled();
+  });
+
   it("doesn't suggest another query when the search only covers that time", async () => {
     mockSentry([], SENT_BEFORE);
     mockUsage();

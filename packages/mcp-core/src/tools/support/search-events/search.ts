@@ -673,22 +673,22 @@ export async function runSearchEvents(
             projectId,
             dataset: sideQuestDataset,
           });
-    const sideQuests =
-      usage &&
-      (await buildNotStoredSideQuests(
-        {
-          dataset: sideQuestDataset,
-          organizationSlug,
-          project: searchedProject,
-          usage,
-        },
-        sideQuestSession,
-      ));
+    if (!usage) {
+      return { cannotMatch: false };
+    }
+    const { sideQuests, notStored } = await buildNotStoredSideQuests(
+      {
+        dataset: sideQuestDataset,
+        organizationSlug,
+        project: searchedProject,
+        usage,
+      },
+      sideQuestSession,
+    );
     const searchedSeconds = statsPeriodToSeconds(statsPeriod ?? "") ?? Infinity;
     return {
       sideQuests,
-      cannotMatch:
-        sideQuests !== undefined && searchedSeconds <= ONE_DAY_SECONDS,
+      cannotMatch: notStored && searchedSeconds <= ONE_DAY_SECONDS,
     };
   };
 

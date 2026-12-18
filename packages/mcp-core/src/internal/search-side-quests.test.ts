@@ -261,7 +261,7 @@ type Row = [outcome: string, reason: string | null, quantity: number];
 
 describe("buildNotStoredSideQuests", () => {
   async function buildNotStored(dataset: "logs" | "spans", ...rows: Row[]) {
-    return await buildNotStoredSideQuests(
+    const { sideQuests } = await buildNotStoredSideQuests(
       {
         dataset,
         organizationSlug: SHOWN_ORG,
@@ -275,6 +275,7 @@ describe("buildNotStoredSideQuests", () => {
       },
       { ...session, tipHistory: createMemoryTipHistory().history },
     );
+    return sideQuests;
   }
 
   it("says when the organization's quota is used up", async () => {
