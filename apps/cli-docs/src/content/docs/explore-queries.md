@@ -53,7 +53,9 @@ series for the events outside the top groups. `--cursor` pages the table; the
 chart covers the whole query on every page.
 
 The table and the chart are two requests that run in parallel, as on the
-Explore page. If either fails, the command fails.
+Explore page. If either fails, the command fails. A `--period` shorter than 15
+seconds is too short for a chart, so the command returns only the table, as for
+a sample query; with `--time-series`, it fails instead.
 
 JSON output for an aggregate query is `{ "table": …, "timeSeries": … }`. `table`
 is the same envelope a sample query returns: `data`, `meta`, `hasMore`,

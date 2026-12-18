@@ -107,6 +107,7 @@ import {
   parsePeriod,
   serializeTimeRange,
   type TimeRange,
+  type TimeRangeApiParams,
   timeRangeToApiParams,
 } from "../lib/time-range.js";
 
@@ -732,6 +733,31 @@ function buildResultHint(rowCount: number, nav: string): string | undefined {
  * Run an explore query on `dataset`, for every `<noun> explore` command.
  * Callers run {@link validateTimeSeriesFlags} before resolving the target.
  */
+/**
+ * The interval of an aggregate query's chart, or `undefined` for no chart.
+ * Without `--time-series`, a range too short for a chart leaves it out, since
+ * the table still answers; with it, the range error stands.
+ */
+function exploreChartInterval(
+  timeParams: TimeRangeApiParams,
+  timeSeries: string | undefined,
+): string | undefined {
+  if (timeSeries !== undefined) {
+    return resolveTimeSeriesInterval(
+      timeParams,
+      timeSeriesFlagInterval(timeSeries),
+    );
+  }
+  try {
+    return resolveTimeSeriesInterval(timeParams);
+  } catch (error) {
+    if (error instanceof ValidationError) {
+      return undefined;
+    }
+    throw error;
+  }
+}
+
 async function* runExplore(
   this: SentryContext,
   flags: ExploreFlags,
@@ -864,7 +890,9 @@ async function* runExplore(
   );
 
   const timeParams = timeRangeToApiParams(timeRange);
-  const fetchTimeSeries = aggregating ? config.fetchTimeSeries : undefined;
+  const chartInterval = aggregating
+    ? exploreChartInterval(timeParams, flags["time-series"])
+    : undefined;
   // An unparseable user --query is a user input mistake, not a CLI bug.
   const toQueryError = (error: unknown): never => {
     throw toSearchQueryError(error, flags.query);
@@ -879,20 +907,19 @@ async function* runExplore(
         config
           .fetch({ cursor, limit: flags.limit ?? DEFAULT_LIMIT, timeRange })
           .catch(toQueryError),
-        fetchTimeSeries?.({
-          interval: resolveTimeSeriesInterval(
-            timeParams,
-            flags["time-series"] === undefined
-              ? undefined
-              : timeSeriesFlagInterval(flags["time-series"]),
-          ),
-          // The chart shows the top groups; a smaller --limit shows fewer.
-          limit:
-            flags.limit === undefined
-              ? undefined
-              : Math.min(flags.limit, MAX_TOP_EVENTS),
-          timeRange,
-        }).catch(toQueryError),
+        chartInterval === undefined
+          ? undefined
+          : config
+              .fetchTimeSeries?.({
+                interval: chartInterval,
+                // The chart shows the top groups; a smaller --limit shows fewer.
+                limit:
+                  flags.limit === undefined
+                    ? undefined
+                    : Math.min(flags.limit, MAX_TOP_EVENTS),
+                timeRange,
+              })
+              .catch(toQueryError),
       ]),
   );
 

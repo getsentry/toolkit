@@ -1158,6 +1158,37 @@ describe("sentry explore", () => {
       );
     });
 
+    test("returns only the table of an aggregate query over a range too short for a chart", async () => {
+      const result = await runExploreArgs([
+        "test-org/",
+        "--json",
+        "--period",
+        "10s",
+      ]);
+
+      expect(result.exitCode).toBe(0);
+      expect(queryEventsTimeSeriesSpy).not.toHaveBeenCalled();
+      expect(JSON.parse(result.getStdout())).toMatchObject({
+        dataset: "errors",
+        hasMore: false,
+      });
+    });
+
+    test("rejects a range too short for the chart --time-series asks for", async () => {
+      const result = await runExploreArgs([
+        "test-org/",
+        "--json",
+        "--period",
+        "10s",
+        "--time-series",
+        "auto",
+      ]);
+
+      expect(result.exitCode).not.toBe(0);
+      expect(result.getStderr()).toContain("at least 15 seconds");
+      expect(queryEventsSpy).not.toHaveBeenCalled();
+    });
+
     test("keeps a query without aggregates as a table of samples", async () => {
       const result = await runExploreArgs([
         "test-org/",
