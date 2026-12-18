@@ -37,7 +37,7 @@ Wrap a command with cron monitor check-ins
 |-------|------|-------------|
 | `type` | string | Record type: output or result |
 | `stream` | string | Stream of an output record: stdout or stderr |
-| `text` | string | A line of the command's output |
+| `text` | string | A line the wrapped command wrote (output records) |
 | `monitorSlug` | string | Monitor slug |
 | `checkInId` | string | ID of the run's check-ins |
 | `environment` | string | Environment of the check-ins |

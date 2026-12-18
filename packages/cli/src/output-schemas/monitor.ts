@@ -20,6 +20,7 @@ import {
   variant,
 } from "valibot";
 import { orgListItemSchema } from "./org-list.js";
+import { ChildOutputLineFields } from "./output.js";
 
 /**
  * Configuration of a cron monitor's expected schedule and thresholds.
@@ -131,11 +132,7 @@ const runRecordType = <T extends string>(type: T) =>
 /** `monitor run --json`: one line the wrapped command wrote. */
 export const MonitorRunOutputRecordSchema = object({
   type: runRecordType("output"),
-  stream: pipe(
-    picklist(["stdout", "stderr"]),
-    description("Stream of an output record: stdout or stderr"),
-  ),
-  text: pipe(string(), description("A line of the command's output")),
+  ...ChildOutputLineFields.entries,
 });
 
 /** `monitor run --json`: how the wrapped command ended, written last. */
