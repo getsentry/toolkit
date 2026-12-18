@@ -18,6 +18,16 @@ Show Sentry service status
 **Flags:**
 - `--url <value> - Status page base URL to query - (default: "https://status.sentry.io")`
 
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `indicator` | string | Overall status: none, minor, major, critical or maintenance |
+| `description` | string | Overall status, in words |
+| `url` | string | Status page URL |
+| `components` | array | Each service and its status |
+| `incidents` | array | Unresolved incidents: name, status, impact and link |
+
 **Examples:**
 
 ```bash
