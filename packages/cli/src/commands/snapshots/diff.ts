@@ -12,6 +12,12 @@
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, extname, join, resolve } from "node:path";
 import type { SentryContext } from "../../context.js";
+import { SnapshotsDiffOutputSchema } from "../../generated/output-schemas/snapshots.js";
+import type {
+  SnapshotImageDiffSchema as SnapshotImageDiffSchemaSource,
+  SnapshotsDiffOutputSchema as SnapshotsDiffOutputSchemaSource,
+} from "../../output-schemas/snapshots.js";
+import type { InferOutput } from "valibot";
 import { buildCommand } from "../../lib/command.js";
 import { parseDirectoryPath, textParser } from "../../lib/completion-target.js";
 import { ValidationError } from "../../lib/errors.js";
@@ -31,46 +37,16 @@ import {
 const DEFAULT_OUTPUT = "./diff-output/";
 
 /** Per-image comparison status. */
-type ImageStatus =
-  | "unchanged"
-  | "changed"
-  | "layout_changed"
-  | "added"
-  | "removed"
-  | "skipped"
-  | "error";
+type ImageStatus = ImageResult["status"];
 
 /** Result for a single image. */
-type ImageResult = {
-  name: string;
-  status: ImageStatus;
-  /** Percentage of differing pixels (0–100); set only for `changed`. */
-  diffPercentage?: number;
-  diffPixelCount?: number;
-  diffMaskPath?: string;
-  error?: string;
-};
+type ImageResult = InferOutput<typeof SnapshotImageDiffSchemaSource>;
 
 /** Aggregate counts across all images. */
-type DiffSummary = {
-  total: number;
-  changed: number;
-  unchanged: number;
-  added: number;
-  removed: number;
-  skipped: number;
-  errored: number;
-};
+type DiffSummary = DiffReport["summary"];
 
 /** Structured result for `snapshots diff`. */
-type DiffReport = {
-  baseDir: string;
-  headDir: string;
-  outputDir: string;
-  threshold: number;
-  summary: DiffSummary;
-  images: ImageResult[];
-};
+type DiffReport = InferOutput<typeof SnapshotsDiffOutputSchemaSource>;
 
 /** Flags accepted by `snapshots diff`. */
 type DiffFlags = {
@@ -252,6 +228,7 @@ export const diffCommand = buildCommand({
   },
   output: {
     human: formatDiffReport,
+    schema: SnapshotsDiffOutputSchema,
   },
   parameters: {
     positional: {

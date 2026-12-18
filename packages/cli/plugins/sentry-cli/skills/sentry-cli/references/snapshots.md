@@ -29,6 +29,17 @@ Compare two directories of snapshot images
 - `--fail-on-diff - Exit non-zero if any diffs (changed/added/removed/errored) are found`
 - `--selective - Treat images missing from head as skipped instead of removed`
 
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `baseDir` | string | Directory of the baseline images |
+| `headDir` | string | Directory of the head images |
+| `outputDir` | string | Directory the diff masks go to |
+| `threshold` | number | Pixel color difference threshold, 0.0 to 1.0 |
+| `summary` | object | Image counts: total and by status |
+| `images` | array | Each image: its name and status, and for a changed one the share and count of pixels that differ and its diff mask |
+
 **Examples:**
 
 ```bash
@@ -55,6 +66,15 @@ Download baseline snapshot images
 **Flags:**
 - `--branch <value> - Git branch to take the app's latest baseline from (cannot be used with a snapshot ID)`
 - `-o, --output <value> - Directory for extracted images (default: ./snapshots-base/)`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `org` | string | Organization slug |
+| `snapshotId` | string | ID of the snapshot downloaded |
+| `output` | string | Directory the images went to |
+| `imageCount` | number | Images extracted |
 
 **Examples:**
 
@@ -95,6 +115,15 @@ Upload snapshots to a project
 - `--pr-number <value> - Pull request number (auto-detected in pull_request GitHub Actions runs)`
 - `--force-git-metadata - Force collecting git metadata even outside CI (conflicts with --no-git-metadata)`
 - `--no-git-metadata - Disable automatic git metadata collection`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `imagesFound` | number | Image files found |
+| `uploaded` | number | Images uploaded |
+| `skipped` | number | Images already uploaded before |
+| `snapshot` | object \| null | The snapshot created, with its artifactId, imageCount and snapshotUrl; null when there was nothing to record |
 
 **Examples:**
 

@@ -9,8 +9,10 @@
 import { readFile, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { SentryContext } from "../../context.js";
+import { SnapshotsUploadOutputSchema } from "../../generated/output-schemas/snapshots.js";
+import type { SnapshotsUploadOutputSchema as SnapshotsUploadOutputSchemaSource } from "../../output-schemas/snapshots.js";
+import type { InferOutput } from "valibot";
 import {
-  type CreateSnapshotResponse,
   createPreprodSnapshot,
   fetchSnapshotsUploadOptions,
   type SnapshotManifest,
@@ -77,16 +79,9 @@ type UploadFlags = {
 } & VcsFlags;
 
 /** Structured result for `snapshots upload`. */
-type SnapshotUploadResult = {
-  /** Number of image files discovered. */
-  imagesFound: number;
-  /** Number of images newly uploaded to objectstore. */
-  uploaded: number;
-  /** Number of images skipped (already present in objectstore). */
-  skipped: number;
-  /** The created snapshot, or `null` when there was nothing to record. */
-  snapshot: CreateSnapshotResponse | null;
-};
+type SnapshotUploadResult = InferOutput<
+  typeof SnapshotsUploadOutputSchemaSource
+>;
 
 /** Parse `--diff-threshold` as a float in [0, 1]. */
 function parseDiffThreshold(value: string): number {
@@ -366,6 +361,7 @@ export const uploadCommand = buildCommand({
   },
   output: {
     human: formatUploadResult,
+    schema: SnapshotsUploadOutputSchema,
   },
   parameters: {
     positional: uploadArguments({
