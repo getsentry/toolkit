@@ -9,6 +9,7 @@ import { getReplayIdFromEvent } from "../replay-search.js";
 import { formatEventDetails, formatIssueDetails } from "./human.js";
 import { filterFieldsIfSet } from "./json.js";
 import { renderMarkdown } from "./markdown.js";
+import { omitUndefined } from "../omit-undefined.js";
 import type { IssueViewOutputFields } from "../../output-schemas/issue.js";
 
 /**
@@ -107,6 +108,10 @@ function flattenIssueView(entry: SingleIssueViewData, fields?: string[]) {
       org: entry.org,
       replayIds: entry.replayIds,
       trace: entry.trace,
+      ...omitUndefined({
+        seer: entry.seer,
+        externalIssues: entry.externalIssues,
+      }),
     },
     fields,
   );

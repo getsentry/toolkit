@@ -501,7 +501,8 @@ View, list, query, and send Sentry events
 - `sentry event send <target-or-file...>` — Send a Sentry event
 - `sentry event analytics [<org/project>]` — Analytics for events Sentry accepted and dropped
 - `sentry event attachment list <org/project/event-id...>` — List an event's attachments
-- `sentry event attachment download <org/project/event-id attachment-id...>` — Download an event attachment
+- `sentry event attachment view <org/project/event-id attachment...>` — Show an event attachment in the terminal
+- `sentry event attachment download <org/project/event-id attachment...>` — Download an event attachment
 - `sentry event explore [<target>]` — Query aggregate error data
 
 → Full flags and examples: `references/event.md`
@@ -735,7 +736,7 @@ View, stream, and query Sentry logs
 
 Query Sentry metrics
 
-- `sentry metric explore [<target>]` — Query aggregate metric data
+- `sentry metric explore <org/project/metric...>` — Query aggregate metric data
 
 → Full flags and examples: `references/metric.md`
 
@@ -761,7 +762,7 @@ Work with Sentry cron monitors
 Manage and compare snapshots
 
 - `sentry snapshots diff <base-dir> <head-dir>` — Compare two directories of snapshot images
-- `sentry snapshots download` — Download baseline snapshot images
+- `sentry snapshots download [<snapshot-id|app-id>]` — Download baseline snapshot images
 - `sentry snapshots upload <org/project/directory...>` — Upload snapshots to a project
 
 → Full flags and examples: `references/snapshots.md`

@@ -1,9 +1,9 @@
 /**
  * sentry metric explore
  *
- * Query aggregate data of the tracemetrics dataset; see {@link buildExploreCommand}.
+ * Query aggregate data of the tracemetrics dataset; see {@link buildMetricExploreCommand}.
  */
 
-import { buildExploreCommand } from "../explore.js";
+import { buildMetricExploreCommand } from "../explore.js";
 
-export const exploreCommand = buildExploreCommand("tracemetrics");
+export const exploreCommand = buildMetricExploreCommand();

@@ -3,17 +3,17 @@
  * checks before they change files, against a real repository.
  */
 
-import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { getUncommittedOrUntrackedFilePaths } from "../../src/lib/git.js";
+import { runGit } from "../helpers.js";
 
 let repo: string;
 
 function git(...args: string[]): void {
-  execFileSync("git", args, { cwd: repo, stdio: "ignore" });
+  runGit(repo, args);
 }
 
 beforeEach(() => {
