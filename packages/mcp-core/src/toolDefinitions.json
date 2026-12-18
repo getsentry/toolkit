@@ -14003,7 +14003,7 @@
         "externalIssueUrl": {
           "type": "string",
           "format": "uri",
-          "description": "URL of the existing external ticket or GitHub pull request. For Sentry Apps, the canonical issue URL from the provider."
+          "description": "URL of the existing external ticket or GitHub pull request. For Sentry Apps such as Linear, the provider's full canonical issue URL, including its title slug."
         },
         "integrationId": {
           "description": "Native integration ID, only needed when multiple installations match the URL.",
@@ -19227,7 +19227,7 @@
         "externalIssueUrl": {
           "type": "string",
           "format": "uri",
-          "description": "URL of the existing external ticket or GitHub pull request. For Sentry Apps, the canonical issue URL from the provider."
+          "description": "URL of the existing external ticket or GitHub pull request. For Sentry Apps such as Linear, the provider's full canonical issue URL, including its title slug."
         },
         "integrationId": {
           "description": "Native integration ID, only needed when multiple installations match the URL.",
