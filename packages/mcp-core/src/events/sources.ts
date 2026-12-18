@@ -65,7 +65,7 @@ export const SubscriptionArgumentsSchema = z.object(
   SubscriptionArgumentsFields,
 );
 
-type SubscriptionArguments = z.infer<typeof SubscriptionArgumentsSchema>;
+export type SubscriptionArguments = z.infer<typeof SubscriptionArgumentsSchema>;
 
 /** A subscription's arguments once the project slug is resolved to an ID. */
 export type ResolvedSubscription = SubscriptionArguments & {

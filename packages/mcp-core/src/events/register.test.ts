@@ -102,11 +102,33 @@ function serve(factory: () => McpServer) {
   return wire;
 }
 
-function eventsServer() {
+function eventsServer(serverContext: ServerContext = context) {
   const server = new McpServer({ name: "events-test", version: "1" });
-  registerEvents(server, context, { checkIntervalMs: 20 });
+  registerEvents(server, serverContext, { checkIntervalMs: 20 });
   return server;
 }
+
+/** Records the bearer token of each issue search for `org`, answering 401 to `rejected`. */
+function recordIssueSearches(org: string, rejected: string) {
+  const tokens: string[] = [];
+  mswServer.use(
+    http.get(`*/api/0/organizations/${org}/issues/`, ({ request }) => {
+      const token =
+        request.headers.get("authorization")?.replace("Bearer ", "") ?? "";
+      tokens.push(token);
+      return token === rejected
+        ? HttpResponse.json({ detail: "Invalid token" }, { status: 401 })
+        : HttpResponse.json([]);
+    }),
+  );
+  return tokens;
+}
+
+const pollNow = (organizationSlug: string) => ({
+  name: "feedback.created",
+  arguments: { organizationSlug },
+  cursor: encodeCursor({ watermark: new Date(), deliveredAtWatermark: [] }),
+});
 
 function request(
   wire: FakeWire,
@@ -167,7 +189,7 @@ describe("MCP Events over stdio", () => {
         HttpResponse.json(issues),
       ),
     );
-    const wire = serve(eventsServer);
+    const wire = serve(() => eventsServer());
     const args = { organizationSlug: "acme", release: "demo@1.0.0" };
 
     request(wire, 1, "events/poll", {
@@ -206,7 +228,7 @@ describe("MCP Events over stdio", () => {
   });
 
   it("answers an unknown event type with NotFound", async () => {
-    const wire = serve(eventsServer);
+    const wire = serve(() => eventsServer());
     request(wire, 1, "events/poll", { name: "nope", arguments: {} });
     expect((await wire.next(isResponse(1))).error).toMatchObject({
       code: -32023,
@@ -215,7 +237,7 @@ describe("MCP Events over stdio", () => {
   });
 
   it("answers invalid arguments with InvalidParams", async () => {
-    const wire = serve(eventsServer);
+    const wire = serve(() => eventsServer());
     request(wire, 1, "events/poll", {
       name: "feedback.created",
       arguments: { release: "demo@1.0.0" },
@@ -231,7 +253,7 @@ describe("MCP Events over stdio", () => {
         HttpResponse.json({ detail: "Invalid token" }, { status: 401 }),
       ),
     );
-    const wire = serve(eventsServer);
+    const wire = serve(() => eventsServer());
     request(wire, 1, "events/poll", {
       name: "feedback.created",
       arguments: { organizationSlug: "acme" },
@@ -245,6 +267,55 @@ describe("MCP Events over stdio", () => {
     });
   });
 
+  it("uses the credential that tool calls for the organization use", async () => {
+    const tokens = recordIssueSearches("other-org", "expired-token");
+    let token = "expired-token";
+    const wire = serve(() =>
+      eventsServer({
+        ...context,
+        credentialRouter: {
+          async resolve({ organizationSlug }) {
+            return organizationSlug === "other-org"
+              ? {
+                  id: "other",
+                  accessToken: token,
+                  refresh: async () => {
+                    token = "other-token";
+                    return token;
+                  },
+                }
+              : { id: "default", accessToken: "test-token" };
+          },
+          async list() {
+            return [];
+          },
+        },
+      }),
+    );
+    request(wire, 1, "events/poll", pollNow("other-org"));
+    expect((await wire.next(isResponse(1))).result).toMatchObject({
+      events: [],
+    });
+    expect(tokens).toEqual(["expired-token", "other-token"]);
+  });
+
+  it("refreshes the token after a 401 and checks again", async () => {
+    const tokens = recordIssueSearches("acme", "test-token");
+    const wire = serve(() =>
+      eventsServer({
+        ...context,
+        onUpstreamUnauthorized: async () => "fresh-token",
+      }),
+    );
+    request(wire, 1, "events/poll", pollNow("acme"));
+    expect((await wire.next(isResponse(1))).result).toMatchObject({
+      events: [],
+    });
+    request(wire, 2, "events/poll", pollNow("acme"));
+    await wire.next(isResponse(2));
+    expect(tokens).toEqual(["test-token", "fresh-token", "fresh-token"]);
+  });
+
   it("pushes feedback on an events/stream until it is cancelled", async () => {
     const issues: unknown[] = [];
     mswServer.use(
@@ -252,7 +323,7 @@ describe("MCP Events over stdio", () => {
         HttpResponse.json(issues),
       ),
     );
-    const wire = serve(eventsServer);
+    const wire = serve(() => eventsServer());
 
     request(wire, 5, "events/stream", {
       name: "feedback.created",
@@ -302,7 +373,7 @@ describe("MCP Events over stdio", () => {
           : HttpResponse.json([]),
       ),
     );
-    const wire = serve(eventsServer);
+    const wire = serve(() => eventsServer());
     request(wire, 3, "events/stream", {
       name: "feedback.created",
       arguments: { organizationSlug: "acme" },

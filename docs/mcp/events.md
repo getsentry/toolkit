@@ -56,6 +56,9 @@ also sets `truncated`, because older matches may be missing. On a quiet check
 the watermark moves up to 2 minutes behind now, so issues that search indexes
 late are still found.
 
-Sentry API 401 and 403 responses end a stream with
+Each check runs with the credential that a tool call for the subscription's
+organization would use, so the CLI's stored logins apply. After a 401 the
+server refreshes that credential, as a tool call does, and checks once more.
+If that still fails, or Sentry answers 403, the stream ends with
 `notifications/events/terminated` (`Forbidden`). Other failed checks send
 `notifications/events/error` and the stream keeps going.
