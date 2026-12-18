@@ -26,6 +26,10 @@ import {
 } from "../../internal/formatting";
 import { isPlainObject } from "../../internal/type-guards";
 import {
+  toUptimeHeadersForOutput,
+  uptimeHeaderSchema,
+} from "../catalog/support/uptime-monitors";
+import {
   type StructuredThread,
   mapStructuredStacktrace,
   mapStructuredThread,
@@ -92,7 +96,14 @@ export const issueEventSchema = z.object({
       "The event-level stacktrace, which Sentry keeps outside exceptions and threads, as on a captured message.",
     ),
   request: z
-    .object({ method: z.string().nullable(), url: z.string().nullable() })
+    .object({
+      method: z.string().nullable(),
+      url: z.string().nullable(),
+      query: z.array(uptimeHeaderSchema),
+      headers: z
+        .array(uptimeHeaderSchema)
+        .describe("Request headers; sensitive values are redacted."),
+    })
     .nullable(),
   csp: z
     .object({
@@ -278,7 +289,12 @@ function mapRequest(event: Event): IssueEventPayload["request"] {
   const data = record(findEntry(event, "request")?.data);
   const method = nonEmptyString(data?.["method"]);
   const url = nonEmptyString(data?.["url"]);
-  return method || url ? { method, url } : null;
+  // cookies, body and env stay out
+  const query = toUptimeHeadersForOutput(data?.["query"]);
+  const headers = toUptimeHeadersForOutput(data?.["headers"]);
+  return method || url || query.length > 0 || headers.length > 0
+    ? { method, url, query, headers }
+    : null;
 }
 
 function mapCsp(event: Event): IssueEventPayload["csp"] {

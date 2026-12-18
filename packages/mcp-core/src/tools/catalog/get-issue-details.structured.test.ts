@@ -237,12 +237,16 @@ const djangoErrorEvent = {
         apiTarget: null,
         method: "POST",
         url: "https://shop.example.com/api/orders/",
-        query: [["source", "cart"]],
+        query: [
+          ["source", "cart"],
+          ["api_key", "query-key-must-not-leak"],
+        ],
         fragment: "",
         data: { order_id: "ord_8812" },
         headers: [
           ["Authorization", "Bearer sk_live_must_not_leak"],
           ["Content-Type", "application/json"],
+          ["Cookie", "sessionid=session-cookie-must-not-leak"],
           ["User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5)"],
         ],
         cookies: [["sessionid", "session-cookie-must-not-leak"]],
@@ -523,7 +527,35 @@ describe("get_issue_details structuredContent for a realistic error", () => {
           "performance": null,
           "platform": "python",
           "request": {
+            "headers": [
+              {
+                "name": "Authorization",
+                "value": "[REDACTED]",
+              },
+              {
+                "name": "Content-Type",
+                "value": "application/json",
+              },
+              {
+                "name": "Cookie",
+                "value": "[REDACTED]",
+              },
+              {
+                "name": "User-Agent",
+                "value": "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5)",
+              },
+            ],
             "method": "POST",
+            "query": [
+              {
+                "name": "source",
+                "value": "cart",
+              },
+              {
+                "name": "api_key",
+                "value": "[REDACTED]",
+              },
+            ],
             "url": "https://shop.example.com/api/orders/",
           },
           "stacktrace": null,
@@ -684,8 +716,9 @@ describe("get_issue_details structuredContent for a realistic error", () => {
     const serialized = JSON.stringify(getStructuredContent(result));
 
     for (const leak of [
-      // request plumbing the payload does not surface
+      // request secrets, cookies and env
       "sk_live_must_not_leak",
+      "query-key-must-not-leak",
       "session-cookie-must-not-leak",
       "SERVER_PORT",
       // integration and sharing plumbing
