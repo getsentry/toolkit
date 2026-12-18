@@ -25,6 +25,7 @@ const EXCEPTIONS: ReadonlyMap<string, string> = new Map([
 /** Commands that take no `--json`, with the reason. */
 const NO_JSON: ReadonlyMap<string, string> = new Map([
   ["sentry mcp", "stdout carries the MCP server's JSON-RPC messages"],
+  ["sentry wizard", "gets --json with a result record in a follow-up"],
 ]);
 
 const FROZEN: readonly string[] = [
