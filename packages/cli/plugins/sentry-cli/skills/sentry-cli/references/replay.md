@@ -103,7 +103,7 @@ sentry replay list my-org/frontend --json
 sentry replay list frontend
 ```
 
-### `sentry replay view <replay-id-or-url...>`
+### `sentry replay view [<org>/<project>] <replay-id-or-url>`
 
 View a Session Replay
 
@@ -111,7 +111,7 @@ View a Session Replay
 
 | Argument | Description |
 |----------|-------------|
-| `<replay-id-or-url...>` | [&lt;org&gt;/&lt;project&gt;] &lt;replay-id or trace-id&gt; or &lt;replay-url&gt; |
+| `[<org>/<project>] <replay-id-or-url>` | [&lt;org&gt;/&lt;project&gt;] &lt;replay-id or trace-id&gt; or &lt;replay-url&gt; |
 
 **Flags:**
 - `-w, --web - Open in browser`
@@ -180,7 +180,7 @@ sentry replay view my-org/frontend/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 sentry replay view my-org/346789a703f6454384f1de473b8b9fcc --web
 ```
 
-### `sentry replay download <replay-id-or-url...>`
+### `sentry replay download [<org>/<project>] <replay-id-or-url>`
 
 Download a Session Replay as rrweb JSON
 
@@ -188,11 +188,22 @@ Download a Session Replay as rrweb JSON
 
 | Argument | Description |
 |----------|-------------|
-| `<replay-id-or-url...>` | [&lt;org&gt;/&lt;project&gt;] &lt;replay-id or trace-id&gt; or &lt;replay-url&gt; |
+| `[<org>/<project>] <replay-id-or-url>` | [&lt;org&gt;/&lt;project&gt;] &lt;replay-id or trace-id&gt; or &lt;replay-url&gt; |
 
 **Flags:**
 - `-o, --output <value> - Output path, or - for stdout (default: <replay-id>.rrweb.json in the current directory)`
 - `-f, --force - Replace the output file if it already exists`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `org` | string | Organization slug |
+| `replayId` | string | ID of the replay downloaded |
+| `output` | string | Path the rrweb JSON was written to |
+| `segmentCount` | number | Recording segments fetched |
+| `eventCount` | number | rrweb events written |
+| `durationMs` | number | Replay duration in milliseconds |
 
 **Examples:**
 

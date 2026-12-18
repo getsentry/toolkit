@@ -38,8 +38,10 @@ import { formatBytes } from "../../../lib/formatters/numbers.js";
 import { CommandOutput } from "../../../lib/formatters/output.js";
 import { sanitizeTerminalText } from "../../../lib/formatters/strip-ansi.js";
 import {
-  type BoundArguments,
   boundArguments,
+  type BoundArguments,
+  formatArgs,
+  type PositionalArg,
 } from "../../../lib/positional-parse.js";
 import { isAllDigits } from "../../../lib/utils.js";
 import type { EventViewAttachment } from "../../../types/index.js";
@@ -50,8 +52,13 @@ import {
   resolveAttachmentEvent,
 } from "./list.js";
 
+/** The arguments of `download` and `view`: an event, then one attachment. */
+export const ATTACHMENT_ARGS: readonly PositionalArg[] = [
+  { name: "event-id", prefix: "org/project" },
+  { name: "attachment" },
+];
 const usageHint = () =>
-  sentry`event attachment download [<org>/<project>/]<event-id> <attachment>`;
+  sentry`event attachment download ${formatArgs(ATTACHMENT_ARGS)}`;
 
 /** An event and one of its attachments, as `download` and `view` take them. */
 export type AttachmentInput = {
@@ -203,7 +210,7 @@ export const downloadCommand = buildCommand({
   },
   parameters: {
     positional: boundArguments({
-      placeholder: "org/project/event-id attachment",
+      args: ATTACHMENT_ARGS,
       brief:
         "[<org>/<project>/]<event-id> <attachment> - The event, and the attachment's numeric ID or file name",
       kind: ORG_PROJECT_TARGET,

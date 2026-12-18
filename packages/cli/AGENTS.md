@@ -174,16 +174,16 @@ Top-level layout:
   only the CLI needs; the bundle script fails on commands, markdown rendering,
   agent skills, completions, terminal images, and the SQLite WASM fallback.
 - **`src/commands/`** — one directory per command group (`agent-conversation`,
-  `alert`, `auth`, `build`, `cli`, `code-mappings`, `dashboard`,
-  `debug-files`, `docs`, `dsn`, `event`, `feedback`, `integration`, `issue`,
+  `alert`, `auth`, `build`, `cli`, `code-mapping`, `dashboard`,
+  `debug-file`, `docs`, `dsn`, `event`, `feedback`, `integration`, `issue`,
   `local`, `log`, `monitor`, `org`, `platform`, `project`, `release`,
   `replay`, `repo`, `snapshots`, `sourcemap`, `span`, `status`, `team`,
   `token`, `trace`, `trial`) plus standalone command files (`api.ts`,
   `explore.ts`, `help.ts`, `info.ts`, `init.ts`, `mcp.ts`, `schema.ts`, plus
   the hidden `bash-hook.ts`, `send-event.ts`, and `send-envelope.ts`). A
   command for one platform, language, or build tool goes in the group for
-  the artifact it handles, not at the top level: `debug-files proguard`,
-  `debug-files dart-symbol-map`, `debug-files wasm split`, and
+  the artifact it handles, not at the top level: `debug-file proguard`,
+  `debug-file dart-symbol-map`, `debug-file wasm split`, and
   `sourcemap react-native`. When a command moves, keep its old top-level
   name as a hidden route in `app.ts` and the manifest, because build scripts
   call it. The library SDK drops hidden routes, so add the old SDK accessor
@@ -372,14 +372,18 @@ and only shrink.
   the named exceptions. Reuse a verb before adding one. CODEOWNERS asks for a
   review of every change to that file. `src/command-manifest.ts` fails to
   compile on a visible top-level command that `TOP_LEVEL_COMMANDS` doesn't
-  list: use `group()` for a noun and `hidden()` for an alias.
+  list: use `group()` for a noun and `hidden()` for an alias. To rename a
+  shipped command, keep its old name routing (a `hidden()` route or a route
+  alias) and add it to `RENAMED_COMMANDS` in `script/generate-sdk.ts`, which
+  keeps the old SDK accessor and type names as deprecated aliases.
 
-- **One verb subcommand per action.** `issue assign`, `issue priority`,
+- **One verb subcommand per action.** `issue assign`, `issue prioritize`,
   `issue resolve`, not `issue edit --assignee … --priority …`. A subcommand
   named `edit`, `update`, `set`, `change`, `modify`, or `patch` fails the
-  test; the alert-rule and widget `edit` commands are the exceptions.
+  test; the alert-rule and widget `edit` commands are the exceptions, and
+  so is `platform set`, which sets one field.
 - **No required flags.** A value the command cannot run without is a
-  positional: `issue assign <issue>... <assignee>`, `issue priority
+  positional: `issue assign <issue>... <assignee>`, `issue prioritize
   <issue>... <priority>`. Flags are optional add-ons (`--reason`, `--json`).
   For issues followed by one value, use `issuesWithValuePositional` from
   `src/commands/issue/positional.ts`.
@@ -452,7 +456,9 @@ token name or release version keeps its slashes; the org is a lowercase slug,
 so `My Token/prod` is all name. A command that takes such a name and no ID
 parses `[<org>/]<name>` with `parseOrgNameInput` and a name-only kind
 (`ID_KINDS.release`, `newTeam`, `newToken`), not an org-slug regex of its
-own.
+own. Items that live in a project (`IdKind.inProject`: client keys and issue
+alert rules) read `[<org>/]<project>/<rest>` the same way, with
+`needsProject`.
 `test/lib/argument-conventions.test.ts` feeds the same inputs to every
 command that takes IDs, issues, or releases, through the command's own
 positional; add a new command to its tables, and encode a legitimate
@@ -523,9 +529,9 @@ and gets `{ ref, target }` from `await rule.resolved`.
 
 **Upload positionals:** a command that uploads files takes
 `[<org>/<project>] <path>...` from `uploadArguments({ brief, usageHint })` in
-`src/lib/upload-target.ts` (`debug-files upload`, `debug-files proguard
-upload`, `debug-files dart-symbol-map upload`, `sourcemap upload`, `build
-upload`, `snapshots upload`, `code-mappings upload`). The first argument is
+`src/lib/upload-target.ts` (`debug-file upload`, `debug-file proguard
+upload`, `debug-file dart-symbol-map upload`, `sourcemap upload`, `build
+upload`, `snapshot upload`, `code-mapping upload`). The first argument is
 the target only when it is not on disk and is slug-shaped; when it resolves,
 the resolver logs one stderr line saying it was read as the target.
 A command that takes one path passes `single: { name, brief }`: a lone
@@ -581,6 +587,15 @@ this for trace targets). Commands that recover a malformed ID (`trace view`,
 `resolve`, which can look the prefix up: `parseTraceArgumentsInput` and
 `resolveTraceArguments` do this for trace IDs. A missing ID or a bad target
 still fails the parse.
+
+Its `args` list is the one place the positional's syntax is written: each
+entry is one argument word (`name`, plus `prefix`, `optional`, `variadic`),
+so `[{ name: "event-id", prefix: "org/project" }]` is
+`[<org>/<project>/]<event-id>`. `buildCommand` turns it into the usage line
+of `--help`, `sentry help --json`, the docs and the skill references, since
+Stricli can only print an array positional as `<placeholder>...`. Error
+hints that show the usage use `formatArgs(ARGS)` on the same list. There is
+no `docs.customUsage`; `CommandDocumentation` leaves it out.
 
 Which argument is the ID and which is its target is decided by
 `grammar/id-arguments.pegjs`, not by counting arguments in TypeScript. The
@@ -953,6 +968,7 @@ Every wizard prompt (`clack.confirm`, `clack.select`, `clack.multiselect`, `clac
 - One id is one question. Reuse an id only for a prompt asked in the same words, or for a yes/no question that several prompts word differently (`continue-unsupported`, `modify-config`), which goes in `WIZARD_ANSWER_FLAGS` (`src/lib/wizard/utils/answers.ts`) with its canonical wording. The generator rejects anything else.
 - Before adding a yes/no question, which adds a flag, reuse an id that means the same; infer the answer from the project with the prompt's `inferred` (as `uses-ci` does from CI config files); or, for a step only a person can do, such as pasting a snippet, ask with `clack.atTerminal`, which has no id and logs its `followUp` without a terminal. `test/lib/wizard/utils/answer-flags.test.ts` freezes the flags and lists the most similar questions when one is added.
 - Import prompts only from `clack` in `prompts.ts`: oxlint rejects `@clack/prompts` and `terminal` elsewhere in `src/lib/wizard/`, and `clack` leaves off clack's prompts that take no id, such as `password`.
+- Write output only through `clack` (its log helpers, `note`, `spinner`, `rawOutput`), never to `process.stdout`: under `sentry wizard --json` they add `messages` to the one object the run ends with (`src/lib/wizard/utils/json-output.ts`), and a question nothing answered becomes its `question` and stops the run instead of asking. A child process that would inherit stdout sends it to stderr while `wizardRecordSink()` is set, as `runBuildCommand` does.
 - A test that stands in for the person at the terminal stubs `terminal.select` (and the other prompts) from `prompts.ts`, not `clack.select`, so flags and `--answers` still answer. For a `clack.atTerminal` step, it stubs `terminal.attached` to return `true`, and the `@clack/prompts` prompt.
 
 ### Valibot Schemas for Validation

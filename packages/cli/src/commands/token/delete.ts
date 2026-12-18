@@ -9,6 +9,9 @@
 
 import { inlineCode, text } from "@sentry/toolkit-core/markdown";
 import type { SentryContext } from "../../context.js";
+import { TokenDeleteOutputSchema } from "../../generated/output-schemas/token.js";
+import type { TokenDeleteOutputSchema as TokenDeleteOutputSchemaSource } from "../../output-schemas/token.js";
+import type { InferOutput } from "valibot";
 import { deleteOrgAuthToken, listOrgAuthTokens } from "../../lib/api-client.js";
 import { sentry } from "../../lib/app-identity.js";
 import { ORG_TARGET } from "../../lib/completion-target.js";
@@ -24,8 +27,10 @@ import {
   isConfirmationBypassed,
 } from "../../lib/mutate-command.js";
 import {
-  type BoundArguments,
   boundArguments,
+  type BoundArguments,
+  formatArgs,
+  type PositionalArg,
 } from "../../lib/positional-parse.js";
 import {
   type OrgInput,
@@ -39,8 +44,10 @@ import {
   explainTokenForbidden,
 } from "./shared.js";
 
-const USAGE = "[<org>/]<token-id-or-name>";
-const usageHint = () => sentry`token delete ${USAGE}`;
+const ARGS: readonly PositionalArg[] = [
+  { name: "token-id-or-name", prefix: "org" },
+];
+const usageHint = () => sentry`token delete ${formatArgs(ARGS)}`;
 const log = logger.withTag("token.delete");
 
 /** Sentry org (`sntrys_`) and user (`sntryu_`) auth token values. */
@@ -54,13 +61,7 @@ type DeleteFlags = {
   readonly fields?: string[];
 };
 
-type DeleteResult = {
-  deleted: boolean;
-  org: string;
-  id: string;
-  name: string;
-  dryRun?: boolean;
-};
+type DeleteResult = InferOutput<typeof TokenDeleteOutputSchemaSource>;
 
 function formatTokenDeleted(result: DeleteResult): string {
   const label = `org auth token ${inlineCode(result.name)} (id ${result.id})`;
@@ -167,7 +168,6 @@ async function findToken(org: string, ref: TokenRef): Promise<OrgAuthToken> {
 export const deleteCommand = buildDeleteCommand({
   docs: {
     brief: "Revoke an org auth token",
-    customUsage: [USAGE],
     fullDescription:
       "Revoke an org auth token. Anything still using it (CI jobs, build " +
       "plugins) stops being able to upload right away.\n\n" +
@@ -200,10 +200,11 @@ export const deleteCommand = buildDeleteCommand({
   },
   output: {
     human: formatTokenDeleted,
+    schema: TokenDeleteOutputSchema,
   },
   parameters: {
     positional: boundArguments({
-      placeholder: "org/token-id-or-name",
+      args: ARGS,
       brief:
         "[<org>/]<token-id-or-name> - ID or name from sentry token list (not the token value)",
       kind: ORG_TARGET,

@@ -135,27 +135,10 @@ function valibotTypeToString(input: ValibotSchemaNode): {
   return { type: VALIBOT_TYPE_MAP[schema.type] ?? "unknown", optional: false };
 }
 
-/**
- * Extract field metadata from a valibot object schema.
- *
- * Returns an array of {@link SchemaFieldInfo} describing each top-level
- * field's name, type, description, and optionality. Returns an empty
- * array for non-object schemas.
- *
- * @param schema - A valibot schema (typically `object({...})`)
- */
-export function extractSchemaFields(schema: GenericSchema): SchemaFieldInfo[] {
-  const node = schema as unknown as ValibotSchemaNode;
-
-  if (node.type !== "object" && node.type !== "loose_object") {
-    return [];
-  }
-
-  const entries = node.entries;
-  if (!entries) {
-    return [];
-  }
-
+/** The field metadata of one object schema's entries. */
+function objectFields(
+  entries: Record<string, ValibotSchemaNode>,
+): SchemaFieldInfo[] {
   return Object.entries(entries).map(([name, fieldSchema]) => {
     const { type, optional } = valibotTypeToString(fieldSchema);
     return {
@@ -165,6 +148,74 @@ export function extractSchemaFields(schema: GenericSchema): SchemaFieldInfo[] {
       optional,
     };
   });
+}
+
+/**
+ * The fields of a union or variant of object schemas, such as the records
+ * of a stream told apart by `type`: every member's fields, in the order
+ * they first appear. A field is optional unless every member has it, its
+ * type joins the members' types, and its description is the first one.
+ */
+function mergedFields(members: ValibotSchemaNode[]): SchemaFieldInfo[] {
+  const merged = new Map<string, SchemaFieldInfo>();
+  const fieldsOfMembers = members.map((member) =>
+    objectFields(member.entries ?? {}),
+  );
+  for (const fields of fieldsOfMembers) {
+    for (const field of fields) {
+      const seen = merged.get(field.name);
+      if (!seen) {
+        merged.set(field.name, { ...field });
+        continue;
+      }
+      const types = new Set([
+        ...seen.type.split(" | "),
+        ...field.type.split(" | "),
+      ]);
+      seen.type = [...types].join(" | ");
+      seen.optional ||= field.optional;
+      seen.description ??= field.description;
+    }
+  }
+  for (const field of merged.values()) {
+    if (
+      fieldsOfMembers.some(
+        (fields) => !fields.some((f) => f.name === field.name),
+      )
+    ) {
+      field.optional = true;
+    }
+  }
+  return [...merged.values()];
+}
+
+/**
+ * Extract field metadata from a valibot object schema, or from a union or
+ * variant of object schemas (see {@link mergedFields}).
+ *
+ * Returns an array of {@link SchemaFieldInfo} describing each top-level
+ * field's name, type, description, and optionality. Returns an empty
+ * array for other schemas.
+ *
+ * @param schema - A valibot schema (typically `object({...})`)
+ */
+export function extractSchemaFields(schema: GenericSchema): SchemaFieldInfo[] {
+  const node = schema as unknown as ValibotSchemaNode;
+
+  if (node.type === "object" || node.type === "loose_object") {
+    return node.entries ? objectFields(node.entries) : [];
+  }
+  if (node.type === "union" || node.type === "variant") {
+    const members = (node.options ?? []) as ValibotSchemaNode[];
+    const objects = members.map(unwrapPipe);
+    if (
+      objects.length > 0 &&
+      objects.every((member) => member.entries !== undefined)
+    ) {
+      return mergedFields(objects);
+    }
+  }
+  return [];
 }
 
 /** Wrapper types {@link objectsOf} looks through to the schema they hold. */

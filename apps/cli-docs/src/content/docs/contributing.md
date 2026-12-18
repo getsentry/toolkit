@@ -61,29 +61,29 @@ toolkit/
 │       │   │   ├── auth/        # bootstrap, list, login, logout, refresh, status, switch, token, whoami
 │       │   │   ├── build/       # download, upload
 │       │   │   ├── cli/         # completion, defaults, feedback, fix, import, setup, uninstall, upgrade
-│       │   │   ├── code-mappings/# upload
+│       │   │   ├── code-mapping/# upload
 │       │   │   ├── dashboard/   # add, create, delete, edit, list, restore, revisions, view
-│       │   │   ├── debug-files/ # bundle-jvm, bundle-sources, check, find, print-sources, split, upload, uuid
+│       │   │   ├── debug-file/  # bundle-jvm, bundle-sources, check, find, print-sources, split, upload, uuid
 │       │   │   ├── docs/        # list, query
 │       │   │   ├── dsn/         # create, disable, enable, list, loader, rate-limit, rename
 │       │   │   ├── event/       # analytics, download, list, send, view
 │       │   │   ├── feedback/    # list, resolve, spam, unresolve, view
 │       │   │   ├── integration/ # delete, list
-│       │   │   ├── issue/       # activity, archive, assign, comment, events, explain, link, list, merge, plan, priority, resolve, tags, unassign, unlink, unresolve, user-reports, view
+│       │   │   ├── issue/       # activity, archive, assign, comment, events, explain, link, list, merge, plan, prioritize, resolve, tags, unassign, unlink, unresolve, user-reports, view
 │       │   │   ├── local/       # close, create, list, reset, restart, retention, run, serve, start, status, stop, view
 │       │   │   ├── log/         # list, tail, view
 │       │   │   ├── member/      # list
 │       │   │   ├── monitor/     # list, run
 │       │   │   ├── org/         # list, view
-│       │   │   ├── platform/    # list, view
-│       │   │   ├── project/     # create, delete, list, rename, set-platform, view
+│       │   │   ├── platform/    # list, set, view
+│       │   │   ├── project/     # create, delete, list, rename, view
 │       │   │   ├── release/     # archive, create, delete, deploy, deploys, finalize, list, propose-version, restore, set-commits, view
 │       │   │   ├── replay/      # download, list, view
 │       │   │   ├── repo/        # list
-│       │   │   ├── snapshots/   # diff, download, upload
+│       │   │   ├── snapshot/    # diff, download, list, upload
 │       │   │   ├── sourcemap/   # gradle, inject, resolve, upload, xcode
 │       │   │   ├── span/        # list, view
-│       │   │   ├── status/      # show
+│       │   │   ├── status/      # view
 │       │   │   ├── team/        # create, link, list, unlink
 │       │   │   ├── token/       # create, delete, list
 │       │   │   ├── trace/       # list, logs, view

@@ -1,7 +1,7 @@
 /**
  * The shape every command takes, across the real route tree:
  *
- * - Each action is its own verb subcommand (`issue assign`, `issue priority`,
+ * - Each action is its own verb subcommand (`issue assign`, `issue prioritize`,
  *   `issue resolve`), not a catch-all such as `issue edit --priority high`
  *   whose flags pick what to change.
  * - What a command cannot run without is a positional. Flags are optional
@@ -50,13 +50,16 @@ const CATCH_ALL_NAMES = new Set([
 ]);
 
 /**
- * Catch-all commands that predate the rule. Each edits an alert rule or a
- * widget, whose definition is many fields that a user changes together.
+ * Commands whose name is a catch-all verb. The `edit` ones predate the rule:
+ * each edits an alert rule or a widget, whose definition is many fields that
+ * a user changes together.
  */
 const CATCH_ALL_EXCEPTIONS = new Set([
   "alert issues edit",
   "alert metrics edit",
   "dashboard widget edit",
+  // Sets one field, a project's platform, next to `platform list` and `view`
+  "platform set",
 ]);
 
 /** Flags that predate the rule, as `<command> --<flag>`. */
@@ -64,11 +67,11 @@ const REQUIRED_FLAG_EXCEPTIONS = new Set([
   // Predate the rule
   "alert issues create --name",
   "dashboard widget add --display",
-  "snapshots upload --app-id",
+  "snapshot upload --app-id",
   // Keep the flags of the sentry-cli v3 commands they mirror
-  "debug-files bundle-jvm --output",
-  "debug-files bundle-jvm --debug-id",
-  "debug-files dart-symbol-map upload --debug-id",
+  "debug-file bundle-jvm --output",
+  "debug-file bundle-jvm --debug-id",
+  "debug-file dart-symbol-map upload --debug-id",
   "sourcemap react-native gradle --sourcemap",
   "sourcemap react-native gradle --bundle",
 ]);
@@ -152,12 +155,6 @@ describe("command shape", () => {
   });
 });
 
-/**
- * Names that break the noun-verb rule until their rename ships. Only shrinks:
- * see "Command Shape" in `packages/cli/AGENTS.md`.
- */
-const PENDING_RENAMES = new Set(["snapshots", "issue priority", "status show"]);
-
 const verbs = new Set<string>(VERBS);
 const topLevelCommands = new Set<string>(TOP_LEVEL_COMMANDS);
 
@@ -198,25 +195,16 @@ function commandNameProblem(path: string, name: string): string | undefined {
     : `\`${path}\`: name it after a verb in VERBS or a plural noun (src/lib/command-vocabulary.ts)`;
 }
 
-const topLevelProblems = root
-  .getAllEntries()
-  .filter((entry) => !entry.hidden)
-  .map((entry) => ({
-    name: entry.name.original,
-    problem: topLevelProblem(entry.name.original, entry.target),
-  }))
-  .filter(({ problem }) => problem !== undefined);
-
-// Top-level commands are checked by `topLevelProblem`.
-const commandNameProblems = commands
-  .filter(({ path }) => path.includes(" "))
-  .map(({ path, name }) => ({
-    name: path,
-    problem: commandNameProblem(path, name),
-  }))
-  .filter(({ problem }) => problem !== undefined);
-
-const nounVerbProblems = [...topLevelProblems, ...commandNameProblems];
+const nounVerbProblems = [
+  ...root
+    .getAllEntries()
+    .filter((entry) => !entry.hidden)
+    .map((entry) => topLevelProblem(entry.name.original, entry.target)),
+  // Top-level commands are checked by `topLevelProblem`.
+  ...commands
+    .filter(({ path }) => path.includes(" "))
+    .map(({ path, name }) => commandNameProblem(path, name)),
+].filter((problem) => problem !== undefined);
 
 describe("noun-verb command names", () => {
   test("every word list is in use", () => {
@@ -254,17 +242,6 @@ describe("noun-verb command names", () => {
   });
 
   test("top-level groups are singular nouns, and commands end in a verb or a plural noun", () => {
-    expect(
-      nounVerbProblems
-        .filter(({ name }) => !PENDING_RENAMES.has(name))
-        .map(({ problem }) => problem),
-    ).toEqual([]);
-  });
-
-  test("each pending rename still breaks the rule", () => {
-    const broken = new Set(nounVerbProblems.map(({ name }) => name));
-    expect([...PENDING_RENAMES].filter((name) => !broken.has(name))).toEqual(
-      [],
-    );
+    expect(nounVerbProblems).toEqual([]);
   });
 });

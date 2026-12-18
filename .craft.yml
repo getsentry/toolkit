@@ -68,12 +68,9 @@ workspaces:
         tagPrefix: "cli@"
         # The maven target publishes this bundle of the .gz assets.
         excludeNames: &maven-bundle '/^maven-sentry-cli\.zip$/'
-      # PyPI and Sentry's internal index, under the v3 package name.
+      # PyPI, under the v3 package name.
       - name: pypi
         includeNames: &wheels '/^sentry_cli-.*\.whl$/'
-      - name: sentry-pypi
-        internalPypiRepo: getsentry/pypi
-        includeNames: *wheels
       # The v3 download location, downloads.sentry-cdn.com/sentry-cli/. v4
       # binaries keep their own names, so URLs of v3 binary names keep serving
       # v3: the v3 releases' files, and the 3.x files left in latest/.

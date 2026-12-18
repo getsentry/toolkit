@@ -138,11 +138,11 @@ describe("extractRequiredScopes", () => {
   test("rejects scope-shaped strings that are not real Sentry scopes", () => {
     // Catches regressions where the regex accidentally widens to
     // `<ns>:<action>` products that Sentry doesn't actually define —
-    // e.g. `release:read` (no `release` namespace; the real scope is
-    // `project:releases`) or `alerts:admin` (no admin tier).
+    // e.g. `widget:read` (no `widget` namespace) or `alerts:admin` (no
+    // admin tier).
     expect(
       extractRequiredScopes(
-        "Not real: release:read release:write alerts:admin team:superuser",
+        "Not real: widget:read widget:write alerts:admin team:superuser",
       ),
     ).toEqual([]);
   });

@@ -152,12 +152,11 @@ async function resolveWholeTitle(
  * @param options.usageHint - Usage shown in errors and warnings
  */
 export function dashboardArguments(options: {
-  readonly placeholder: string;
   readonly usageHint: LazyCommand;
 }) {
-  const { placeholder, usageHint } = options;
+  const { usageHint } = options;
   return boundArguments({
-    placeholder,
+    args: [{ name: "org/project", optional: true }, { name: "dashboard" }],
     brief: "[<org/project>] <dashboard-id-or-title>",
     kind: DASHBOARD_TARGET,
     parse: (args) => parseDashboardInput(args, usageHint()),
@@ -207,7 +206,11 @@ function parseWidgetArgs(
  */
 export function widgetArguments(usageHint: LazyCommand) {
   return boundArguments({
-    placeholder: "org/project/dashboard/widget",
+    args: [
+      { name: "org/project", optional: true },
+      { name: "dashboard" },
+      { name: "widget" },
+    ],
     brief: "[<org/project>] <dashboard> <widget-index-or-title>",
     kind: DASHBOARD_TARGET,
     parse: (args) => parseWidgetArgs(args, usageHint()),
@@ -285,7 +288,10 @@ function parseDashboardListInput(args: readonly string[]): DashboardListInput {
  */
 export function dashboardListArguments(usageHint: LazyCommand) {
   return boundArguments({
-    placeholder: "org/title-filter",
+    args: [
+      { name: "org/project", optional: true },
+      { name: "name-glob", optional: true },
+    ],
     brief: "[<org/project>] [<name-glob>]",
     kind: ORG_PROJECT_TARGET,
     parse: parseDashboardListInput,

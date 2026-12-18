@@ -1,4 +1,5 @@
 import type { SentryContext } from "../../../context.js";
+import { IssueAlertViewOutputSchema } from "../../../generated/output-schemas/alert.js";
 import { sentry } from "../../../lib/app-identity.js";
 import { openInBrowser } from "../../../lib/browser.js";
 import { buildCommand } from "../../../lib/command.js";
@@ -73,6 +74,7 @@ export const viewCommand = buildCommand({
         },
         fields,
       ),
+    schema: IssueAlertViewOutputSchema,
   },
   parameters: {
     positional: {

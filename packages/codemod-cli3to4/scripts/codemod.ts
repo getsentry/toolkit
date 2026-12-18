@@ -8,7 +8,7 @@ import type TSX from "codemod:ast-grep/langs/tsx";
  * `sentry` package (`createSentrySDK` factory + typed command methods).
  *
  * It also moves v4 SDK calls of commands that left the top level, such as
- * `sdk.proguard.upload` → `sdk["debug-files"].proguard.upload`.
+ * `sdk.proguard.upload` → `sdk["debug-file"].proguard.upload`.
  *
  * The transform is intentionally conservative: it only touches files that
  * import `@sentry/cli` or `sentry`, keeps the user's binding name, and drops a
@@ -32,18 +32,18 @@ const METHOD_MAP: Record<string, [string, string]> = {
 
 /** v4 SDK accessors of commands that moved off the top level → their new path. */
 const MOVED_COMMANDS = new Map([
-  ["proguard", '["debug-files"].proguard'],
-  ["dart-symbol-map", '["debug-files"]["dart-symbol-map"]'],
-  ["wasm-split", '["debug-files"].wasm.split'],
+  ["proguard", '["debug-file"].proguard'],
+  ["dart-symbol-map", '["debug-file"]["dart-symbol-map"]'],
+  ["wasm-split", '["debug-file"].wasm.split'],
   ["react-native", '.sourcemap["react-native"]'],
 ]);
 
 /** v4 parameter types of those commands, renamed after their new path. */
 const MOVED_TYPES = new Map([
-  ["ProguardUploadParams", "DebugFilesProguardUploadParams"],
-  ["ProguardUuidParams", "DebugFilesProguardUuidParams"],
-  ["DartSymbolMapUploadParams", "DebugFilesDartSymbolMapUploadParams"],
-  ["WasmSplitParams", "DebugFilesWasmSplitParams"],
+  ["ProguardUploadParams", "DebugFileProguardUploadParams"],
+  ["ProguardUuidParams", "DebugFileProguardUuidParams"],
+  ["DartSymbolMapUploadParams", "DebugFileDartSymbolMapUploadParams"],
+  ["WasmSplitParams", "DebugFileWasmSplitParams"],
   ["ReactNativeGradleParams", "SourcemapReactNativeGradleParams"],
   ["ReactNativeXcodeParams", "SourcemapReactNativeXcodeParams"],
 ]);
@@ -607,7 +607,7 @@ const codemod: Codemod<L> = async (root) => {
   }
 
   // 5) v4 SDK calls of moved commands: replace the old accessor with the new
-  //    path, `sdk.proguard.upload(…)` → `sdk["debug-files"].proguard.upload(…)`.
+  //    path, `sdk.proguard.upload(…)` → `sdk["debug-file"].proguard.upload(…)`.
   //    SDK factories are the v3 bindings rewritten above plus v4 imports.
   const factories = new Set(bindings);
   const modules = new Set(nsBindings);

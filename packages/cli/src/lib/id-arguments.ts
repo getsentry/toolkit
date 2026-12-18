@@ -94,6 +94,13 @@ export type IdKind = {
    */
   readonly orgOnly?: boolean;
   /**
+   * Items of this kind live in a project (client keys, issue alert rules):
+   * in one token `[<org>/]<project>/<rest>`, the org and project are
+   * lowercase slugs and the rest, slashes and all, is the ID or the name.
+   * Only for kinds with names, parsed with `needsProject`.
+   */
+  readonly inProject?: boolean;
+  /**
    * For a kind without names: the list command that searches for items.
    * {@link IdKind.validate} fails on text with a hint to search for it,
    * instead of how the ID is malformed.
@@ -319,6 +326,27 @@ export const ID_KINDS = {
     validate: (value) => validateHexId(value, "client key ID"),
     fromUrl: () => undefined,
     names: true,
+    inProject: true,
+  },
+  // A numeric ID, or a rule's name, which may hold spaces and slashes
+  issueAlertRule: {
+    label: "Rule ID or name",
+    isId: isAllDigits,
+    mayBeId: () => false,
+    validate: (value) => value,
+    fromUrl: () => undefined,
+    names: true,
+    inProject: true,
+  },
+  metricAlertRule: {
+    label: "Rule ID or name",
+    isId: isAllDigits,
+    mayBeId: () => false,
+    validate: (value) => value,
+    fromUrl: () => undefined,
+    names: true,
+    orgScoped: true,
+    orgOnly: true,
   },
   // A numeric ID, or a token's name, which may hold spaces and slashes
   token: {
@@ -415,6 +443,7 @@ export function parseIdArguments(
     names: kind.names ?? false,
     wholeIds: kind.wholeIds ?? false,
     orgOnly: kind.orgOnly ?? false,
+    inProject: kind.inProject ?? false,
   });
   const warnings: string[] = [];
 

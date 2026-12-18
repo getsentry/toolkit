@@ -11,7 +11,7 @@ requires:
 
 View, list, and send Sentry events
 
-### `sentry event view <org/project/event-id...>`
+### `sentry event view [<org>/<project>] [<event-id>...]`
 
 View details of one or more events
 
@@ -19,7 +19,7 @@ View details of one or more events
 
 | Argument | Description |
 |----------|-------------|
-| `<org/project/event-id...>` | [&lt;org&gt;/&lt;project&gt;] [&lt;event-id&gt;...] - Target (optional) and event IDs, or a selector (default: @latest) |
+| `[<org>/<project>] [<event-id>...]` | [&lt;org&gt;/&lt;project&gt;] [&lt;event-id&gt;...] - Target (optional) and event IDs, or a selector (default: @latest) |
 
 **Flags:**
 - `-w, --web - Open in browser`
@@ -218,6 +218,13 @@ Send a Sentry event
 - `--with-categories - Parse 'CATEGORY: message' prefixes from logfile breadcrumbs`
 - `--raw - Send file contents as-is without parsing`
 
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `eventId` | string | ID of the event sent |
+| `file` | string | File the event was read from, when it came from one |
+
 **Examples:**
 
 ```bash
@@ -308,7 +315,7 @@ sentry event analytics my-org/my-project --outcome rate_limited --reason spike_p
 sentry event analytics my-org/my-project --json --fields outcome,reason,events
 ```
 
-### `sentry event attachment list <org/project/event-id...>`
+### `sentry event attachment list [<org>/<project>/]<event-id>`
 
 List an event's attachments
 
@@ -316,7 +323,7 @@ List an event's attachments
 
 | Argument | Description |
 |----------|-------------|
-| `<org/project/event-id...>` | [&lt;org&gt;/&lt;project&gt;/]&lt;event-id&gt; - The event |
+| `[<org>/<project>/]<event-id>` | [&lt;org&gt;/&lt;project&gt;/]&lt;event-id&gt; - The event |
 
 **Flags:**
 - `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
@@ -349,7 +356,7 @@ sentry event attachment list abc123def456abc123def456abc12345
 sentry event attachment list abc123def456abc123def456abc12345 --json --fields id,name,download
 ```
 
-### `sentry event attachment view <org/project/event-id attachment...>`
+### `sentry event attachment view [<org>/<project>/]<event-id> <attachment>`
 
 Show an event attachment in the terminal
 
@@ -357,7 +364,7 @@ Show an event attachment in the terminal
 
 | Argument | Description |
 |----------|-------------|
-| `<org/project/event-id attachment...>` | [&lt;org&gt;/&lt;project&gt;/]&lt;event-id&gt; &lt;attachment&gt; - The event, and the attachment's numeric ID or file name |
+| `[<org>/<project>/]<event-id> <attachment>` | [&lt;org&gt;/&lt;project&gt;/]&lt;event-id&gt; &lt;attachment&gt; - The event, and the attachment's numeric ID or file name |
 
 **Flags:**
 - `-q, --quiet - Print only the attachment's content, without its metadata`
@@ -394,7 +401,7 @@ sentry event attachment view abc123def456abc123def456abc12345 app.log --quiet
 sentry event attachment view abc123def456abc123def456abc12345 123456 --json --fields name,content
 ```
 
-### `sentry event attachment download <org/project/event-id attachment...>`
+### `sentry event attachment download [<org>/<project>/]<event-id> <attachment>`
 
 Download an event attachment
 
@@ -402,7 +409,7 @@ Download an event attachment
 
 | Argument | Description |
 |----------|-------------|
-| `<org/project/event-id attachment...>` | [&lt;org&gt;/&lt;project&gt;/]&lt;event-id&gt; &lt;attachment&gt; - The event, and the attachment's numeric ID or file name |
+| `[<org>/<project>/]<event-id> <attachment>` | [&lt;org&gt;/&lt;project&gt;/]&lt;event-id&gt; &lt;attachment&gt; - The event, and the attachment's numeric ID or file name |
 
 **Flags:**
 - `-o, --output <value> - Output path, or - for stdout (default: the attachment's name in the current directory)`

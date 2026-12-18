@@ -624,6 +624,7 @@ function configureServer({
                 await formatErrorForUser(error, {
                   transport: context.transport,
                   session: contextWithToolAvailability,
+                  toolName: tool.name,
                 })
               ).toWellFormed(),
             },

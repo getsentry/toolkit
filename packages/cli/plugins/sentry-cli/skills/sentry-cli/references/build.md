@@ -11,7 +11,7 @@ requires:
 
 Manage mobile build artifacts
 
-### `sentry build upload <org/project/path...>`
+### `sentry build upload [<org>/<project>] <path...>`
 
 Upload builds to a project
 
@@ -19,7 +19,7 @@ Upload builds to a project
 
 | Argument | Description |
 |----------|-------------|
-| `<org/project/path...>` | [&lt;org&gt;/&lt;project&gt;] &lt;build&gt;... (APK, AAB, IPA, or XCArchive) |
+| `[<org>/<project>] <path...>` | [&lt;org&gt;/&lt;project&gt;] &lt;build&gt;... (APK, AAB, IPA, or XCArchive) |
 
 **Flags:**
 - `--build-configuration <value> - Build configuration for the upload (defaults to the current version)`
@@ -36,6 +36,13 @@ Upload builds to a project
 - `--pr-number <value> - Pull request number (auto-detected in pull_request GitHub Actions runs)`
 - `--force-git-metadata - Force collecting git metadata even outside CI (conflicts with --no-git-metadata)`
 - `--no-git-metadata - Disable automatic git metadata collection`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `builds` | array | Each build file: its path, and the artifact URL, or null and the error when it failed |
+| `uploadedCount` | number | Builds uploaded |
 
 **Examples:**
 
@@ -75,6 +82,15 @@ Download a build artifact
 **Flags:**
 - `-o, --output <value> - Output path, or - for stdout (default: the artifact's name in the current directory)`
 - `-f, --force - Replace the output file if it already exists`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `buildId` | string | ID of the build downloaded |
+| `org` | string | Organization slug |
+| `output` | string | Path the artifact was written to |
+| `format` | string | Artifact format: ipa or apk |
 
 **Examples:**
 
