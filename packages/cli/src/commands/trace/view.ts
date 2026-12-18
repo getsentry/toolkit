@@ -5,6 +5,9 @@
  */
 
 import type { SentryContext } from "../../context.js";
+import { TraceViewOutputSchema } from "../../generated/output-schemas/trace.js";
+import type { TraceViewOutputSchema as TraceViewOutputSchemaSource } from "../../output-schemas/trace.js";
+import type { InferOutput } from "valibot";
 import {
   attributesToDict,
   fetchMultiSpanDetails,
@@ -366,7 +369,7 @@ function filterSpanMeasurements(span: TraceSpan): TraceSpan {
 function jsonTransformTraceView(
   data: TraceViewData,
   fields?: string[],
-): unknown {
+): Partial<InferOutput<typeof TraceViewOutputSchemaSource>> {
   const { summary, spans, details } = data;
   const cleanedSpans = (spans as TraceSpan[]).map((span) => {
     const cleaned = filterSpanMeasurements(span);
@@ -522,6 +525,7 @@ export const viewCommand = buildCommand({
   output: {
     human: formatTraceView,
     jsonTransform: jsonTransformTraceView,
+    schema: TraceViewOutputSchema,
   },
   parameters: {
     positional: boundArguments({
