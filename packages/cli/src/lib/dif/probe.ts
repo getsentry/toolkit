@@ -26,6 +26,21 @@ export const PROBED_FORMATS: ReadonlySet<string> = new Set(["pdb", "elf"]);
 
 const NIL_DEBUG_ID = "00000000-0000-0000-0000-000000000000";
 
+/**
+ * The most bytes one read may allocate. Real metadata structures are far
+ * smaller; a size field asking for more is either corrupt or hostile, so the
+ * probe gives up instead of allocating whatever the file claims.
+ */
+const MAX_READ_SIZE = 64 * 1024 * 1024;
+
+/** A read asked for more than {@link MAX_READ_SIZE}. */
+class ReadLimitError extends Error {
+  constructor(length: number) {
+    super(`Refusing to read ${length} bytes of debug file metadata`);
+    this.name = "ReadLimitError";
+  }
+}
+
 /** Random-access reads within a file of known size. */
 class FileReader {
   readonly #fh: FileHandle;
@@ -47,10 +62,18 @@ class FileReader {
     );
   }
 
-  /** Read exactly `length` bytes at `offset`, or `null` if they run past the end. */
+  /**
+   * Read exactly `length` bytes at `offset`, or `null` if they run past the
+   * end.
+   *
+   * @throws {ReadLimitError} If `length` exceeds {@link MAX_READ_SIZE}.
+   */
   async read(offset: number, length: number): Promise<Buffer | null> {
     if (!this.contains(offset, length)) {
       return null;
+    }
+    if (length > MAX_READ_SIZE) {
+      throw new ReadLimitError(length);
     }
     const buf = Buffer.alloc(length);
     let done = 0;
@@ -77,9 +100,9 @@ class FileReader {
  * @param path - The file to read.
  * @param format - Its format, from the header peek: `pdb` or `elf`.
  * @returns The object's metadata, or `null` when the file is not one this
- *   reader understands, such as a truncated or malformed file. symbolic would
- *   reject most of those too; callers fall back to it when the file fits in
- *   memory.
+ *   reader understands, such as a truncated or malformed file, or one whose
+ *   metadata claims more than {@link MAX_READ_SIZE} bytes. Callers fall back
+ *   to symbolic when the file fits in memory.
  */
 export async function probeDebugFile(
   path: string,
@@ -96,6 +119,11 @@ export async function probeDebugFile(
       return await probeElf(reader);
     }
     return null;
+  } catch (err) {
+    if (err instanceof ReadLimitError) {
+      return null;
+    }
+    throw err;
   } finally {
     await fh.close();
   }
@@ -219,11 +247,15 @@ async function openMsf(reader: FileReader): Promise<Msf | null> {
   return streamTable ? { ...msf, streamTable } : null;
 }
 
-/** Read one stream of an MSF container, or `null` if it is missing or broken. */
+/**
+ * Read the first `limit` bytes of one stream of an MSF container, or `null`
+ * if it is missing or broken.
+ */
 async function readStream(
   reader: FileReader,
   msf: Msf,
   index: number,
+  limit: number,
 ): Promise<Buffer | null> {
   const table = msf.streamTable;
   if (table.length < 4) {
@@ -254,7 +286,7 @@ async function readStream(
   for (let i = 0; i < pageCount; i++) {
     pages.push(table.readUInt32LE(pageIndex + i * 4));
   }
-  return await readPages(reader, msf, pages, size);
+  return await readPages(reader, msf, pages, Math.min(size, limit));
 }
 
 /**
@@ -267,8 +299,8 @@ async function probePdb(reader: FileReader): Promise<DifObjectInfo | null> {
   if (!msf) {
     return null;
   }
-  const info = await readStream(reader, msf, PDB_INFO_STREAM);
-  const dbi = await readStream(reader, msf, DBI_STREAM);
+  const info = await readStream(reader, msf, PDB_INFO_STREAM, 28);
+  const dbi = await readStream(reader, msf, DBI_STREAM, DBI_HEADER_SIZE);
   // symbolic rejects a PDB with an old-style DBI header (signature not -1).
   if (
     !info ||
@@ -501,18 +533,10 @@ type ElfFile = {
 };
 
 /**
- * goblin's `check_size`: a section's data must lie within the file, unless it
- * is empty or has no data (`SHT_NOBITS`).
+ * symbolic's `get_strtab`: a string table section. `null` means none (an index
+ * past the section headers); `undefined` means a parse error, because the
+ * table lies outside the file.
  */
-function sectionInFile(reader: FileReader, sh: SectionHeader): boolean {
-  return (
-    sh.type === SHT_NOBITS ||
-    sh.size === 0 ||
-    reader.contains(sh.offset, sh.size)
-  );
-}
-
-/** symbolic's `get_strtab`: a string table section; `undefined` means a parse error. */
 async function loadStrtab(
   reader: FileReader,
   shdrs: SectionHeader[],
@@ -521,9 +545,6 @@ async function loadStrtab(
   const sh = shdrs[index];
   if (!sh) {
     return null;
-  }
-  if (!sectionInFile(reader, sh)) {
-    return undefined;
   }
   return (await reader.read(sh.offset, sh.size)) ?? undefined;
 }
@@ -812,8 +833,9 @@ async function parseElf(reader: FileReader): Promise<ElfFile | null> {
       return elf;
     }
     elf.symbolCount = count;
-    // oxlint-disable-next-line no-await-in-loop -- symbolic stops at the first bad string table
-    if ((await loadStrtab(reader, shdrs, sh.link)) === undefined) {
+    // symbolic stops at the first string table outside the file.
+    const strtab = shdrs[sh.link];
+    if (strtab && !reader.contains(strtab.offset, strtab.size)) {
       return elf;
     }
   }

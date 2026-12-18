@@ -7,7 +7,14 @@
  * the symbolication tests use.
  */
 
-import { copyFile, mkdtemp, readFile, rm, truncate } from "node:fs/promises";
+import {
+  copyFile,
+  mkdtemp,
+  open,
+  readFile,
+  rm,
+  truncate,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -59,6 +66,31 @@ describe("probeDebugFile", () => {
         // oxlint-disable-next-line no-await-in-loop -- one copy at a time
         expect(await probeDebugFile(copy, format)).toBeNull();
       }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("gives up on metadata that claims more than 64 MiB", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "dif-probe-"));
+    try {
+      // Point libcrash.so's section name table at 100 MiB of a sparse tail.
+      const copy = join(dir, "libhostile.so");
+      await copyFile(fixture("symbolication/libcrash.so"), copy);
+      await truncate(copy, 200 * 1024 * 1024);
+      const fh = await open(copy, "r+");
+      try {
+        const header = Buffer.alloc(64);
+        await fh.read(header, 0, 64, 0);
+        const shoff = Number(header.readBigUInt64LE(40));
+        const shstrndx = header.readUInt16LE(62);
+        const size = Buffer.alloc(8);
+        size.writeBigUInt64LE(BigInt(100 * 1024 * 1024));
+        await fh.write(size, 0, 8, shoff + shstrndx * 64 + 32);
+      } finally {
+        await fh.close();
+      }
+      expect(await probeDebugFile(copy, "elf")).toBeNull();
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
