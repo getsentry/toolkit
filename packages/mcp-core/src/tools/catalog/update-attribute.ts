@@ -33,6 +33,12 @@ export const updateAttributeOutputSchema = z.object({
     .describe("Null when the context applies to the whole organization."),
   attributeKey: z.string(),
   attributeType: TraceItemAttributeTypeSchema.exclude(["array"]),
+  datasetsWithoutContext: z
+    .array(datasetSchema)
+    .optional()
+    .describe(
+      "After a delete, the datasets that had no saved context, so there was nothing to delete in them.",
+    ),
   contexts: z
     .array(
       z.object({
@@ -61,7 +67,7 @@ export default defineTool({
   experimental: true,
   includeInSkillDefinitions: false,
   description:
-    "Set the description, notes, and example values Sentry shows for a custom span, log, or metric attribute, for one project or the whole organization. Sentry-defined attributes can't be changed. Tags or attributes in other datasets cannot be changed using this tool. Always call search_attributes first, even when the user names the exact key, and use the key and type it returns.",
+    "Set or delete the description, notes, and example values Sentry shows for a custom span, log, or metric attribute, for one project or the whole organization. Sentry-defined attributes can't be changed. Tags or attributes in other datasets cannot be changed using this tool. Always call search_attributes first, even when the user names the exact key, and use the key and type it returns.",
   inputSchema: {
     organizationSlug: ParamOrganizationSlug,
     regionUrl: ParamRegionUrl.nullable().default(null),
@@ -69,11 +75,11 @@ export default defineTool({
       "The project to set the context in, or lowercase `all` for the whole organization.",
     ),
     delete: z
-      .literal(false, {
-        error: "update_attribute does not support context deletion yet.",
-      })
+      .boolean()
       .default(false)
-      .describe("Context deletion isn't supported yet; omit this field."),
+      .describe(
+        "Delete the description, notes, and examples saved in these datasets. Use it only when the user wants the description removed, including when they ask to empty every field. To clear just the notes or examples, keep this false and send them empty.",
+      ),
     datasets: z
       .array(z.enum(SEARCH_ATTRIBUTES_DATASETS))
       .nonempty("Pass at least one dataset in `datasets`.")
@@ -126,22 +132,55 @@ export default defineTool({
       projectSlug: isOrganizationWide ? undefined : projectSlug,
     });
 
+    const apiService = apiServiceFromContext(context, {
+      regionUrl: params.regionUrl ?? undefined,
+    });
+
     const [firstDataset, ...otherDatasets] = params.datasets.map(
       (dataset): TraceItemType =>
         dataset === "metrics" ? "tracemetrics" : dataset,
     );
     if (!firstDataset) {
-      // The input schema requires a dataset.
       throw new Error("update_attribute received no datasets");
     }
 
-    const apiService = apiServiceFromContext(context, {
-      regionUrl: params.regionUrl ?? undefined,
-    });
+    if (params.delete) {
+      let deleteResponse;
+      try {
+        deleteResponse = await apiService.deleteTraceItemAttributeContext({
+          organizationSlug,
+          attributeKey,
+          attributeType,
+          datasets: [firstDataset, ...otherDatasets],
+          project: isOrganizationWide ? "-1" : projectSlug,
+        });
+      } catch (error) {
+        if (error instanceof ApiValidationError) {
+          const sentryMessage = z
+            .object({ detail: z.string() })
+            .safeParse(error.responseBody);
+          if (sentryMessage.success) {
+            throw new UserInputError(sentryMessage.data.detail);
+          }
+        }
 
-    let savedContexts;
+        throw error;
+      }
+
+      return structuredResult({
+        organizationSlug,
+        projectSlug: isOrganizationWide ? null : projectSlug,
+        attributeKey,
+        attributeType,
+        datasetsWithoutContext: deleteResponse.missingDatasets?.map((dataset) =>
+          dataset === "tracemetrics" ? "metrics" : dataset,
+        ),
+        contexts: [],
+      });
+    }
+
     try {
-      savedContexts = await apiService.updateTraceItemAttributeContext({
+      const savedContexts = await apiService.updateTraceItemAttributeContext({
         organizationSlug,
         attributeKey,
         datasets: [firstDataset, ...otherDatasets],
@@ -152,6 +191,24 @@ export default defineTool({
           additionalContext: params.additionalContext,
           examples: params.examples,
         }),
+      });
+
+      return structuredResult({
+        organizationSlug,
+        projectSlug: isOrganizationWide ? null : projectSlug,
+        attributeKey,
+        attributeType,
+        contexts: savedContexts.map((saved) => ({
+          // translate back to mcp familiar metrics dataset.
+          dataset: datasetSchema.parse(
+            saved.dataset === "tracemetrics" ? "metrics" : saved.dataset,
+          ),
+          brief: saved.brief,
+          additionalContext: saved.additionalContext,
+          examples: saved.examples,
+          dateCreated: saved.dateCreated,
+          dateUpdated: saved.dateUpdated,
+        })),
       });
     } catch (error) {
       if (error instanceof ApiValidationError) {
@@ -174,26 +231,7 @@ export default defineTool({
           );
         }
       }
-
       throw error;
     }
-
-    return structuredResult({
-      organizationSlug,
-      projectSlug: isOrganizationWide ? null : projectSlug,
-      attributeKey,
-      attributeType,
-      contexts: savedContexts.map((saved) => ({
-        // translate back to mcp familiar metrics dataset.
-        dataset: datasetSchema.parse(
-          saved.dataset === "tracemetrics" ? "metrics" : saved.dataset,
-        ),
-        brief: saved.brief,
-        additionalContext: saved.additionalContext,
-        examples: saved.examples,
-        dateCreated: saved.dateCreated,
-        dateUpdated: saved.dateUpdated,
-      })),
-    });
   },
 });
