@@ -123,6 +123,9 @@ The code works for 2 hours, and a wrong code can be tried again, up to 5
 times. Tell the user Sentry emailed them a link to set a password, and when it
 expires (`account.passwordSetupExpiresAt`). Signup works only on sentry.io.
 
+If signup says the email already has an account (exit code 10), offer
+`sentry auth login` instead. Don't retry signup with another address.
+
 ### Explore Traces and Performance
 
 ```bash
