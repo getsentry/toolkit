@@ -100,17 +100,16 @@ describe("monitor runCommand.func()", () => {
     expect(closeBody).toContain('"status":"error"');
   });
 
-  /** The JSON records `monitor run --json` wrote, one per line. */
-  function records(ctx: ReturnType<typeof makeContext>["ctx"]) {
-    return ctx.stdout.write.mock.calls
-      .map((c) => c[0])
-      .join("")
-      .split("\n")
-      .filter(Boolean)
-      .map((line) => JSON.parse(line));
+  /** The one JSON object `monitor run --json` wrote. */
+  function written(ctx: ReturnType<typeof makeContext>["ctx"]) {
+    return JSON.parse(
+      ctx.stdout.write.mock.calls.map((c) => c[0]).join(""),
+    ) as Record<string, unknown> & {
+      output: { stream: string; text: string }[];
+    };
   }
 
-  test("--json writes the command's lines as records, then the result", async () => {
+  test("--json writes one object with the result and the command's lines", async () => {
     const { ctx } = makeContext();
     await func.call(
       ctx,
@@ -121,26 +120,25 @@ describe("monitor runCommand.func()", () => {
       "console.log('one'); console.error('oops'); process.stdout.write('two')",
     );
 
-    const written = records(ctx);
-    const output = written.filter((r) => r.type === "output");
-    expect(output).toHaveLength(3);
-    expect(output.filter((r) => r.stream === "stdout")).toEqual([
-      { type: "output", stream: "stdout", text: "one" },
-      { type: "output", stream: "stdout", text: "two" },
-    ]);
-    expect(output.filter((r) => r.stream === "stderr")).toEqual([
-      { type: "output", stream: "stderr", text: "oops" },
-    ]);
-    const result = written.at(-1);
+    const result = written(ctx);
     expect(result).toMatchObject({
-      type: "result",
       monitorSlug: "my-job",
       environment: "staging",
       status: "ok",
       exitCode: 0,
     });
+    expect(result).not.toHaveProperty("type");
     expect(result.checkInId).toMatch(/^[0-9a-f]{32}$/);
     expect(result.duration).toBeTypeOf("number");
+    // Each stream keeps its order; how they interleave is up to the OS.
+    expect(result.output.filter((l) => l.stream === "stdout")).toEqual([
+      { stream: "stdout", text: "one" },
+      { stream: "stdout", text: "two" },
+    ]);
+    expect(result.output.filter((l) => l.stream === "stderr")).toEqual([
+      { stream: "stderr", text: "oops" },
+    ]);
+    expect(result.output).toHaveLength(3);
     // Nothing reaches the terminal.
     expect(ctx.stderr.write).not.toHaveBeenCalled();
   });
@@ -158,9 +156,11 @@ describe("monitor runCommand.func()", () => {
       ),
     ).rejects.toMatchObject({ exitCode: 3 });
 
-    expect(records(ctx)).toEqual([
-      expect.objectContaining({ type: "result", status: "error", exitCode: 3 }),
-    ]);
+    expect(written(ctx)).toMatchObject({
+      status: "error",
+      exitCode: 3,
+      output: [],
+    });
   });
 
   test("without --json the command writes nothing of its own", async () => {

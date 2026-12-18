@@ -1,7 +1,7 @@
 /**
  * Turns the records a command's callbacks produce into the yields of its
- * generator, so `--json` output goes through the shared output path: a
- * local tail's records, and `monitor run --json`'s.
+ * generator, so `--json` output goes through the shared output path, such
+ * as a local tail's records.
  */
 
 import { CommandOutput } from "./formatters/output.js";
