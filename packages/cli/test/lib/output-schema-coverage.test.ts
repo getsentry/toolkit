@@ -45,9 +45,6 @@ const FROZEN: readonly string[] = [
   "sentry issue unassign",
   "sentry issue unlink",
   "sentry issue unresolve",
-  "sentry snapshot diff",
-  "sentry snapshot download",
-  "sentry snapshot upload",
   "sentry trace logs",
   "sentry trace view",
 ];

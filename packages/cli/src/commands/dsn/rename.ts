@@ -65,10 +65,9 @@ export const renameCommand = buildCommand({
     positional: dsnKeyPositional({
       command: "dsn rename",
       usageHint,
-      placeholder: "org/project/key new-name",
       brief:
         "[<org>/<project>/]<key-id-or-name> or <dsn>, then the key's new name",
-      value: { label: "New key name", parse: parseName },
+      value: { label: "New key name", name: "new-name", parse: parseName },
     }),
     flags: {},
   },

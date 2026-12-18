@@ -92,10 +92,9 @@ export const prioritizeCommand = buildCommand({
   },
   parameters: {
     positional: issuesWithValuePositional({
-      placeholder: "issue priority",
       brief: `One or more issue IDs, or quoted search text, then the priority: ${ISSUE_PRIORITIES.join(", ")}`,
       usageHint,
-      value: { label: "Priority", parse: parsePriority },
+      value: { name: "priority", label: "Priority", parse: parsePriority },
     }),
     flags: { reason: REASON_FLAG },
   },

@@ -11,7 +11,7 @@ requires:
 
 Query Sentry metrics
 
-### `sentry metric explore <org/project/metric...>`
+### `sentry metric explore [[<org>/[<project>/]]<metric>]`
 
 Query aggregate metric data
 
@@ -19,7 +19,7 @@ Query aggregate metric data
 
 | Argument | Description |
 |----------|-------------|
-| `<org/project/metric...>` | [&lt;org&gt;/[&lt;project&gt;/]]&lt;metric&gt;, or &lt;target&gt; &lt;metric&gt; |
+| `[[<org>/[<project>/]]<metric>]` | [&lt;org&gt;/[&lt;project&gt;/]]&lt;metric&gt;, or &lt;target&gt; &lt;metric&gt; |
 
 **Flags:**
 - `-F, --field <value>... - API field or aggregate (repeatable). E.g., title, "count()", "p50(span.duration)"`

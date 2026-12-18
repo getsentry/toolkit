@@ -45,8 +45,10 @@ import {
 } from "../../lib/list-command.js";
 import { logger } from "../../lib/logger.js";
 import {
-  type BoundArguments,
   boundArguments,
+  type BoundArguments,
+  formatArgs,
+  type PositionalArg,
 } from "../../lib/positional-parse.js";
 import {
   parseTraceArgumentsInput,
@@ -67,8 +69,11 @@ type ViewFlags = {
 };
 
 /** Usage hint for ContextError messages */
-const usageHint = () =>
-  sentry`span view [<org>/<project>/]<trace-id> <span-id> [<span-id>...]`;
+const ARGS: readonly PositionalArg[] = [
+  { name: "trace-id", prefix: "org/project" },
+  { name: "span-id", variadic: true },
+];
+const usageHint = () => sentry`span view ${formatArgs(ARGS)}`;
 
 /** The arguments of `span view`, parsed but with the IDs as typed. */
 export type SpanViewInput = {
@@ -386,7 +391,7 @@ export const viewCommand = buildCommand({
   },
   parameters: {
     positional: boundArguments({
-      placeholder: "trace-id/span-id",
+      args: ARGS,
       brief:
         "[<org>/<project>/]<trace-id> <span-id> [<span-id>...] - Trace ID and one or more span IDs",
       kind: ORG_PROJECT_TARGET,

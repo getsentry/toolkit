@@ -474,10 +474,10 @@ Manage Sentry issues
 - `sentry issue resolve <issue...>` — Mark one or more issues as resolved
 - `sentry issue unresolve <issue...>` — Reopen one or more resolved issues
 - `sentry issue archive <issue...>` — Archive (ignore) one or more issues
-- `sentry issue assign <issue assignee...>` — Assign one or more issues to a user or team
+- `sentry issue assign <issue...> <assignee>` — Assign one or more issues to a user or team
 - `sentry issue unassign <issue...>` — Clear the assignee of one or more issues
-- `sentry issue prioritize <issue priority...>` — Set the priority of one or more issues
-- `sentry issue comment <issue text...>` — Add a comment to an issue
+- `sentry issue prioritize <issue...> <priority>` — Set the priority of one or more issues
+- `sentry issue comment <issue> <text...>` — Add a comment to an issue
 - `sentry issue merge <issue...>` — Merge 2+ issues into a single canonical group
 - `sentry issue link <issue> <url>` — Link an existing external issue
 - `sentry issue unlink <issue> <url>` — Unlink an external issue
@@ -488,13 +488,13 @@ Manage Sentry issues
 
 View, list, query, and send Sentry events
 
-- `sentry event view <org/project/event-id...>` — View details of one or more events
+- `sentry event view [<org>/<project>] [<event-id>...]` — View details of one or more events
 - `sentry event list <issue>` — List events for an issue
 - `sentry event send <target-or-file...>` — Send a Sentry event
 - `sentry event analytics [<org/project>]` — Analytics for events Sentry accepted and dropped
-- `sentry event attachment list <org/project/event-id...>` — List an event's attachments
-- `sentry event attachment view <org/project/event-id attachment...>` — Show an event attachment in the terminal
-- `sentry event attachment download <org/project/event-id attachment...>` — Download an event attachment
+- `sentry event attachment list [<org>/<project>/]<event-id>` — List an event's attachments
+- `sentry event attachment view [<org>/<project>/]<event-id> <attachment>` — Show an event attachment in the terminal
+- `sentry event attachment download [<org>/<project>/]<event-id> <attachment>` — Download an event attachment
 - `sentry event explore [<target>]` — Query aggregate error data
 
 → Full flags and examples: `references/event.md`
@@ -518,7 +518,7 @@ Manage Sentry alert rules
 - `sentry alert issues edit <org/project/rule-id-or-name>` — Edit an issue alert rule
 - `sentry alert metrics list [<target>]` — List metric alert rules
 - `sentry alert metrics view <org/rule-id-or-name>` — View a metric alert rule
-- `sentry alert metrics create <org>/<project>[,<project>...] <name> <query> <trigger...>` — Create a metric alert rule
+- `sentry alert metrics create <org>/<project> <name> <query> <trigger...>` — Create a metric alert rule
 - `sentry alert metrics delete <org/rule-id-or-name>` — Delete a metric alert rule
 - `sentry alert metrics edit <org/rule-id-or-name>` — Edit a metric alert rule
 
@@ -529,7 +529,7 @@ Manage Sentry alert rules
 Explore span, log, and metric attributes
 
 - `sentry attribute list [<target>] [<filter>]` — List attribute keys for spans, logs, or metrics
-- `sentry attribute view <attribute...>` — View an attribute's details
+- `sentry attribute view [<org>/<project>] <attribute>` — View an attribute's details
 
 → Full flags and examples: `references/attribute.md`
 
@@ -537,7 +537,7 @@ Explore span, log, and metric attributes
 
 Manage mobile build artifacts
 
-- `sentry build upload <org/project/path...>` — Upload builds to a project
+- `sentry build upload [<org>/<project>] <path...>` — Upload builds to a project
 - `sentry build download <build-id>` — Download a build artifact
 
 → Full flags and examples: `references/build.md`
@@ -561,7 +561,7 @@ CLI-related commands
 
 Manage code mappings for stack trace linking
 
-- `sentry code-mapping upload <org/project/path...>` — Upload code mappings for stack trace linking
+- `sentry code-mapping upload [<org>/<project>] <path>` — Upload code mappings for stack trace linking
 
 → Full flags and examples: `references/code-mapping.md`
 
@@ -580,13 +580,13 @@ Work with debug information files
 
 - `sentry debug-file check <path>` — Inspect a debug information file
 - `sentry debug-file find <id...>` — Locate debug files for given debug identifiers
-- `sentry debug-file upload <org/project/path...>` — Upload debug information files to Sentry
+- `sentry debug-file upload [<org>/<project>] <path...>` — Upload debug information files to Sentry
 - `sentry debug-file print-sources <path>` — List the source files a debug file references
 - `sentry debug-file bundle-sources <path>` — Bundle a debug file's source files for source context
 - `sentry debug-file bundle-jvm <path>` — Create a JVM source bundle for source context
-- `sentry debug-file proguard upload <org/project/path...>` — Upload ProGuard/R8 mapping files to Sentry
+- `sentry debug-file proguard upload [<org>/<project>] <path...>` — Upload ProGuard/R8 mapping files to Sentry
 - `sentry debug-file proguard uuid <path>` — Compute the UUID for a ProGuard mapping file
-- `sentry debug-file dart-symbol-map upload <org/project/path...>` — Upload a Dart/Flutter symbol map to Sentry
+- `sentry debug-file dart-symbol-map upload [<org>/<project>] <path>` — Upload a Dart/Flutter symbol map to Sentry
 - `sentry debug-file wasm split <input>` — Add build ids to WebAssembly modules and split out debug data
 
 → Full flags and examples: `references/debug-file.md`
@@ -595,14 +595,14 @@ Work with debug information files
 
 Manage Sentry dashboards
 
-- `sentry dashboard list <org/title-filter...>` — List dashboards
-- `sentry dashboard view <org/project/dashboard...>` — View a dashboard
-- `sentry dashboard create <org/project/title...>` — Create a dashboard
-- `sentry dashboard widget add <org/project/dashboard/title...>` — Add a widget to a dashboard
-- `sentry dashboard widget edit <org/project/dashboard/widget...>` — Edit a widget in a dashboard
-- `sentry dashboard widget delete <org/project/dashboard/widget...>` — Delete a widget from a dashboard
-- `sentry dashboard revisions <org/dashboard...>` — List dashboard revisions
-- `sentry dashboard restore [<org/project>] <dashboard> <revision>` — Restore a dashboard revision
+- `sentry dashboard list [<org>/<project>] [<name-glob>]` — List dashboards
+- `sentry dashboard view [<org>/<project>] <dashboard>` — View a dashboard
+- `sentry dashboard create [<org>/<project>] <title>` — Create a dashboard
+- `sentry dashboard widget add [<org>/<project>] <dashboard> <title>` — Add a widget to a dashboard
+- `sentry dashboard widget edit [<org>/<project>] <dashboard> <widget>` — Edit a widget in a dashboard
+- `sentry dashboard widget delete [<org>/<project>] <dashboard> <widget>` — Delete a widget from a dashboard
+- `sentry dashboard revisions [<org>/<project>] <dashboard>` — List dashboard revisions
+- `sentry dashboard restore [<org>/<project>] <dashboard> <revision>` — Restore a dashboard revision
 
 → Full flags and examples: `references/dashboard.md`
 
@@ -620,12 +620,12 @@ Search and query current Sentry documentation
 Manage Sentry DSNs
 
 - `sentry dsn list [<org/project>]` — List DSNs
-- `sentry dsn create <org/project/name...>` — Create a DSN
-- `sentry dsn rename <org/project/key new-name...>` — Rename a DSN
-- `sentry dsn enable <org/project/key...>` — Enable a DSN
-- `sentry dsn disable <org/project/key...>` — Disable a DSN
-- `sentry dsn rate-limit <org/project/key limit...>` — Set or remove a DSN's rate limit
-- `sentry dsn loader <org/project/key...>` — Change a DSN's Loader Script settings
+- `sentry dsn create [<org>/<project>/]<name>` — Create a DSN
+- `sentry dsn rename [<org>/<project>/]<key> <new-name>` — Rename a DSN
+- `sentry dsn enable [<org>/<project>/]<key>` — Enable a DSN
+- `sentry dsn disable [<org>/<project>/]<key>` — Disable a DSN
+- `sentry dsn rate-limit [<org>/<project>/]<key> <limit>` — Set or remove a DSN's rate limit
+- `sentry dsn loader [<org>/<project>/]<key>` — Change a DSN's Loader Script settings
 
 → Full flags and examples: `references/dsn.md`
 
@@ -652,8 +652,8 @@ List, view, and set Sentry platforms
 Search and inspect Session Replays
 
 - `sentry replay list [<org/project>]` — List recent Session Replays
-- `sentry replay view <replay-id-or-url...>` — View a Session Replay
-- `sentry replay download <replay-id-or-url...>` — Download a Session Replay as rrweb JSON
+- `sentry replay view [<org>/<project>] <replay-id-or-url>` — View a Session Replay
+- `sentry replay download [<org>/<project>] <replay-id-or-url>` — Download a Session Replay as rrweb JSON
 - `sentry replay explore [<target>]` — Query replays by their fields
 
 → Full flags and examples: `references/replay.md`
@@ -730,9 +730,9 @@ Manage User Feedback
 
 View, stream, and query Sentry logs
 
-- `sentry log list <org/project-or-trace-id...>` — List logs from a project
-- `sentry log tail <org/project-or-trace-id...>` — Stream new logs from a project or trace
-- `sentry log view <org/project/log-id...>` — View details of one or more log entries
+- `sentry log list [<target>]` — List logs from a project
+- `sentry log tail [<target>]` — Stream new logs from a project or trace
+- `sentry log view [<org>/<project>] <log-id...>` — View details of one or more log entries
 - `sentry log explore [<target>]` — Query aggregate log data
 
 → Full flags and examples: `references/log.md`
@@ -741,7 +741,7 @@ View, stream, and query Sentry logs
 
 Query Sentry metrics
 
-- `sentry metric explore <org/project/metric...>` — Query aggregate metric data
+- `sentry metric explore [[<org>/[<project>/]]<metric>]` — Query aggregate metric data
 
 → Full flags and examples: `references/metric.md`
 
@@ -769,7 +769,7 @@ Manage and compare snapshots
 - `sentry snapshot diff <base-dir> <head-dir>` — Compare two directories of snapshot images
 - `sentry snapshot download [<snapshot-id|app-id>]` — Download baseline snapshot images
 - `sentry snapshot list [<org/project>]` — List snapshots
-- `sentry snapshot upload <org/project/directory...>` — Upload snapshots to a project
+- `sentry snapshot upload [<org>/<project>] <path>` — Upload snapshots to a project
 
 → Full flags and examples: `references/snapshot.md`
 
@@ -778,7 +778,7 @@ Manage and compare snapshots
 Manage sourcemaps
 
 - `sentry sourcemap inject <directory>` — Inject debug IDs into JavaScript files and sourcemaps
-- `sentry sourcemap upload <org/project/directory...>` — Upload sourcemaps to Sentry
+- `sentry sourcemap upload [<org>/<project>] <directory>` — Upload sourcemaps to Sentry
 - `sentry sourcemap resolve <directory>` — Resolve and report sourcemap linkage for JavaScript files
 - `sentry sourcemap react-native gradle` — Upload a React Native bundle + sourcemap (Gradle build step)
 - `sentry sourcemap react-native xcode <script-arg...>` — Upload React Native sourcemaps (Xcode build step)
@@ -789,8 +789,8 @@ Manage sourcemaps
 
 List, view, and query spans in projects or traces
 
-- `sentry span list <org/project/trace-id...>` — List spans in a project or trace
-- `sentry span view <trace-id/span-id...>` — View details of specific spans
+- `sentry span list [[<org>/<project>/]<trace-id>]` — List spans in a project or trace
+- `sentry span view [<org>/<project>/]<trace-id> <span-id...>` — View details of specific spans
 - `sentry span explore [<target>]` — Query aggregate span data
 
 → Full flags and examples: `references/span.md`
@@ -808,8 +808,8 @@ Check Sentry service status
 View distributed traces
 
 - `sentry trace list [<org/project>]` — List recent traces in a project
-- `sentry trace view <org/project/trace-id...>` — View details of a specific trace
-- `sentry trace logs <org/project/trace-id...>` — View logs associated with a trace
+- `sentry trace view [<org>/<project>/]<trace-id>` — View details of a specific trace
+- `sentry trace logs [<org>/[<project>/]]<trace-id>` — View logs associated with a trace
 
 → Full flags and examples: `references/trace.md`
 
