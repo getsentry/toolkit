@@ -7,7 +7,11 @@ import { viewCommand } from "../../../../src/commands/alert/metrics/view.js";
 import type { MetricAlertRule } from "../../../../src/lib/api-client.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as apiClient from "../../../../src/lib/api-client.js";
-import { ApiError, ValidationError } from "../../../../src/lib/errors.js";
+import {
+  ApiError,
+  ContextError,
+  ValidationError,
+} from "../../../../src/lib/errors.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as resolveTarget from "../../../../src/lib/resolve-target.js";
 import { useTestConfigDir } from "../../../helpers.js";
@@ -62,7 +66,7 @@ describe("alert metrics view", () => {
     resolveSpy.mockRestore();
   });
 
-  test("rejects org/ with no rule id or name (ValidationError)", async () => {
+  test("rejects org/ with no rule id or name", async () => {
     const { context } = createContext();
     // Parse fails before target resolution; no need to mock resolve
     const func = (await viewCommand.loader()) as unknown as (
@@ -73,7 +77,7 @@ describe("alert metrics view", () => {
 
     await expect(
       func.call(context, { web: false, json: true }, "acme/"),
-    ).rejects.toBeInstanceOf(ValidationError);
+    ).rejects.toBeInstanceOf(ContextError);
   });
 
   test("numeric id: propagates non-404 API errors (e.g. 500)", async () => {

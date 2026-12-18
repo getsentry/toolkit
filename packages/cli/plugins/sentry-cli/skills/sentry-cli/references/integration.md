@@ -78,6 +78,17 @@ Remove an installed integration
 - `-f, --force - Force the operation without confirmation`
 - `-n, --dry-run - Show what would happen without making changes`
 
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `deleted` | boolean | Whether it was removed; false when cancelled or a dry run |
+| `org` | string | Organization slug |
+| `id` | string | Integration ID |
+| `name` | string | Integration name |
+| `provider` | string | Integration provider |
+| `dryRun` | boolean | True when --dry-run made no change |
+
 **Examples:**
 
 ```bash

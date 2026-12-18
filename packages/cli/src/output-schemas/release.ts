@@ -165,3 +165,12 @@ export const ReleaseListItemSchema = looseObject({
   ...SentryReleaseSchema.entries,
   ...ReleaseListItemOutputFields.entries,
 });
+
+/** `release propose-version`. */
+export const ReleaseProposeVersionOutputSchema = object({
+  version: pipe(string(), description("Proposed release version")),
+  source: pipe(
+    string(),
+    description("Where it came from: an environment variable, or git"),
+  ),
+});

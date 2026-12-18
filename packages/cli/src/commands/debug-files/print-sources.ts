@@ -14,6 +14,7 @@
 import { inlineCode } from "@sentry/toolkit-core/markdown";
 import { existsSync } from "node:fs";
 import type { SentryContext } from "../../context.js";
+import { DebugFilesPrintSourcesOutputSchema } from "../../generated/output-schemas/debug-files.js";
 import { sentry } from "../../lib/app-identity.js";
 import { buildCommand } from "../../lib/command.js";
 import {
@@ -124,6 +125,7 @@ export const printSourcesCommand = buildCommand({
   },
   output: {
     human: formatPrintSources,
+    schema: DebugFilesPrintSourcesOutputSchema,
   },
   parameters: {
     positional: {

@@ -21,6 +21,20 @@ Inspect a debug information file
 |----------|-------------|
 | `<path>` | Path to the debug information file |
 
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `path` | string | File checked |
+| `fileFormat` | string | Container format |
+| `objects` | array | Each object: debugId, codeId, arch, fileFormat, kind, and which of symbols, debug info, unwind info and sources it has |
+| `usable` | boolean | Whether the file can be used for symbolication |
+| `type` | string | v3: the file type, fileFormat with Mach-O named dsym |
+| `variants` | array | v3: each object's debug_id, code_id and arch |
+| `features` | string | v3: features of all objects, such as symtab, debug, or none |
+| `is_usable` | boolean | v3: same as usable |
+| `problem` | string \| null | v3: why the file isn't usable, or null |
+
 **Examples:**
 
 ```bash
@@ -49,6 +63,13 @@ Locate debug files for given debug identifiers
 - `--no-well-known - Do not look for debug files in well-known locations`
 - `--no-cwd - Do not look for debug files in the current directory`
 - `-p, --path <value>... - Add a directory to search recursively (repeatable)`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `matches` | array | Files found: their type, debug ID and path |
+| `missing` | array | Debug IDs not found, with a guess at their file type |
 
 **Examples:**
 
@@ -87,6 +108,16 @@ Upload debug information files to Sentry
 - `--no-upload - Scan and print what would be uploaded without uploading`
 - `--wait[=<value>] - Wait for the server to fully process the uploaded files, up to the given seconds (default: 300, 0 = no limit; on in CI)`
 - `--no-wait - Exit once Sentry accepts the upload, even in CI`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `org` | string | Organization slug; absent with --no-upload |
+| `project` | string | Project slug; absent with --no-upload |
+| `uploaded` | boolean | Whether files were uploaded; false with --no-upload |
+| `files` | array | Each file: its name, debug ID, assembly state on the server, and the server's detail |
+| `filesUploaded` | number | Files uploaded |
 
 **Examples:**
 
@@ -138,6 +169,13 @@ List the source files a debug file references
 |----------|-------------|
 | `<path>` | Path to the debug information file |
 
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `path` | string | Debug information file read |
+| `objects` | array | Each object and the source files it references, with whether each is embedded, linked or on disk |
+
 **Examples:**
 
 ```bash
@@ -160,6 +198,15 @@ Bundle a debug file's source files for source context
 
 **Flags:**
 - `-o, --output <value> - Output path for the source bundle ZIP (default: <path>.src.zip)`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `path` | string | Debug information file read |
+| `outputPath` | string \| null | Path the bundle was written to, or null when none was |
+| `debugId` | string \| null | Debug ID of the bundled object, or null when there is none |
+| `fileCount` | number | Source files in the bundle |
 
 **Examples:**
 
@@ -185,6 +232,15 @@ Create a JVM source bundle for source context
 - `-o, --output <value> - Output directory for the bundle ZIP`
 - `-d, --debug-id <value> - Debug ID (UUID) to stamp on the bundle`
 - `-e, --exclude <value>... - Additional directory names to exclude (repeatable)`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `outputPath` | string | Path the source bundle was written to |
+| `debugId` | string | Debug ID of the bundle |
+| `fileCount` | number | Source files in the bundle |
+| `collisionCount` | number | Source files left out because another had the same path |
 
 **Examples:**
 
@@ -214,6 +270,15 @@ Upload ProGuard/R8 mapping files to Sentry
 - `--no-upload - Compute and print UUIDs without uploading (dry-run)`
 - `--require-one - Require at least one mapping file (error if none provided)`
 - `--write-properties <value> - Write the mapping UUIDs to this Java properties file as io.sentry.ProguardUuids`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `org` | string | Organization slug; absent with --no-upload |
+| `project` | string | Project slug; absent with --no-upload |
+| `mappings` | array | Each mapping file and its UUID |
+| `filesUploaded` | number | Mapping files uploaded |
 
 **Examples:**
 
@@ -247,6 +312,13 @@ Compute the UUID for a ProGuard mapping file
 |----------|-------------|
 | `<path>` | Path to the ProGuard mapping file |
 
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `path` | string | Mapping file |
+| `uuid` | string | UUID of the mapping file |
+
 **Examples:**
 
 ```bash
@@ -270,6 +342,16 @@ Upload a Dart/Flutter symbol map to Sentry
 **Flags:**
 - `-d, --debug-id <value> - Debug ID (UUID) from the companion native debug file`
 - `--no-upload - Validate the file without uploading (dry-run)`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `org` | string | Organization slug; absent with --no-upload |
+| `project` | string | Project slug; absent with --no-upload |
+| `path` | string | Mapping file |
+| `debugId` | string | Debug ID the mapping belongs to |
+| `uploaded` | boolean | Whether the file was uploaded |
 
 **Examples:**
 
@@ -302,6 +384,15 @@ Add build ids to WebAssembly modules and split out debug data
 - `-q, --quiet - Do not print the build id`
 - `--build-id <value> - Explicit build id to use, as a UUID`
 - `--external-dwarf-url <value> - URL for browsers to fetch the separate DWARF debug symbol file`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `buildId` | string | Build ID of the module, lowercase hex |
+| `input` | string | Module read |
+| `output` | string | Where the deployable module was written; absent when unchanged |
+| `debugOutput` | string | Where the debug companion was written, when one was asked for |
 
 **Examples:**
 
