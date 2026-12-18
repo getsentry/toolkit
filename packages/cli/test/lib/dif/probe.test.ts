@@ -14,6 +14,7 @@ import {
   readFile,
   rm,
   truncate,
+  writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -91,6 +92,42 @@ describe("probeDebugFile", () => {
         await fh.close();
       }
       expect(await probeDebugFile(copy, "elf")).toBeNull();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("gives up on a PDB stream table that claims more than 64 MiB", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "dif-probe-"));
+    try {
+      // 1 MiB pages and a 1 GiB stream table, spread over 1024 sparse pages.
+      const pageSize = 1024 * 1024;
+      const tablePages = 1024;
+      const copy = join(dir, "hostile.pdb");
+      const header = Buffer.alloc(4096);
+      header.write("Microsoft C/C++ MSF 7.00\r\n\x1aDS\0\0\0", "latin1");
+      header.writeUInt32LE(pageSize, 32);
+      header.writeUInt32LE(tablePages + 2, 40);
+      header.writeUInt32LE(tablePages * pageSize, 44);
+      header.writeUInt32LE(1, 52);
+      const list = Buffer.alloc(tablePages * 4);
+      for (let i = 0; i < tablePages; i++) {
+        list.writeUInt32LE(i + 2, i * 4);
+      }
+      await writeFile(copy, header);
+      const fh = await open(copy, "r+");
+      try {
+        await fh.write(list, 0, list.length, pageSize);
+      } finally {
+        await fh.close();
+      }
+      await truncate(copy, (tablePages + 2) * pageSize);
+
+      const before = process.memoryUsage().arrayBuffers;
+      expect(await probeDebugFile(copy, "pdb")).toBeNull();
+      expect(process.memoryUsage().arrayBuffers - before).toBeLessThan(
+        64 * 1024 * 1024,
+      );
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

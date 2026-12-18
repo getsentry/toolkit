@@ -174,6 +174,9 @@ type Msf = {
 /**
  * Read the first `length` bytes of the data stored in `pages`, or `null` when
  * a page number is out of range or the data runs past the end of the file.
+ *
+ * @throws {ReadLimitError} If `length` exceeds {@link MAX_READ_SIZE}, which
+ *   each page read alone would not catch.
  */
 async function readPages(
   reader: FileReader,
@@ -181,6 +184,9 @@ async function readPages(
   pages: number[],
   length: number,
 ): Promise<Buffer | null> {
+  if (length > MAX_READ_SIZE) {
+    throw new ReadLimitError(length);
+  }
   if (pages.some((page) => page === 0 || page > msf.pagesUsed)) {
     return null;
   }
@@ -217,6 +223,9 @@ async function openMsf(reader: FileReader): Promise<Msf | null> {
     pageSize > 128 * 0x10000
   ) {
     return null;
+  }
+  if (directorySize > MAX_READ_SIZE) {
+    throw new ReadLimitError(directorySize);
   }
   const msf = { pageSize, pagesUsed };
 
@@ -282,11 +291,21 @@ async function readStream(
   if (pageIndex + pageCount * 4 > table.length) {
     return null;
   }
+  // pdb2 rejects the stream if any of its page numbers is out of range, but
+  // only the pages that hold the first `limit` bytes are read.
+  const length = Math.min(size, limit);
+  const needed = Math.ceil(length / msf.pageSize);
   const pages: number[] = [];
   for (let i = 0; i < pageCount; i++) {
-    pages.push(table.readUInt32LE(pageIndex + i * 4));
+    const page = table.readUInt32LE(pageIndex + i * 4);
+    if (page === 0 || page > msf.pagesUsed) {
+      return null;
+    }
+    if (i < needed) {
+      pages.push(page);
+    }
   }
-  return await readPages(reader, msf, pages, Math.min(size, limit));
+  return await readPages(reader, msf, pages, length);
 }
 
 /**
