@@ -888,6 +888,61 @@ describe("MCP Handler", () => {
       expect(toolNames).not.toContain("get_issue_details");
       expect(toolNames).not.toContain("search_sentry_tools");
     });
+
+    it("rejects a browser Origin from another host", async () => {
+      const request = createMcpRequest(
+        "tools/list",
+        {},
+        {
+          headers: { Origin: "https://attacker.example" },
+        },
+      );
+
+      const response = await mcpHandler.fetch(
+        request,
+        createTestEnv(),
+        createMcpContext(),
+      );
+
+      expect(response.status).toBe(403);
+    });
+
+    it("accepts a browser Origin from the serving host", async () => {
+      const request = createMcpRequest(
+        "tools/list",
+        {},
+        {
+          headers: { Origin: "http://localhost" },
+        },
+      );
+
+      const response = await mcpHandler.fetch(
+        request,
+        createTestEnv(),
+        createMcpContext(),
+      );
+
+      expect(response.status).toBe(200);
+    });
+
+    it("answers GET with 405 because the server keeps no event stream", async () => {
+      const request = new Request("http://localhost/mcp", {
+        method: "GET",
+        headers: {
+          Accept: "text/event-stream",
+          "CF-Connecting-IP": "192.0.2.1",
+          Host: "localhost",
+        },
+      });
+
+      const response = await mcpHandler.fetch(
+        request,
+        createTestEnv(),
+        createMcpContext(),
+      );
+
+      expect(response.status).toBe(405);
+    });
   });
 
   describe("request limits", () => {
