@@ -1,7 +1,7 @@
 ---
 name: sentry-cli-platform
 version: 4.9.0-dev.0
-description: List, view, and set Sentry platforms
+description: List, view, detect, and set Sentry platforms
 requires:
   bins: ["sentry"]
   auth: true
@@ -9,7 +9,34 @@ requires:
 
 # Platform Commands
 
-List, view, and set Sentry platforms
+List, view, detect, and set Sentry platforms
+
+### `sentry platform detect [<path>]`
+
+Detect the Sentry platforms of the apps in a directory
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `[<path>]` | Directory to search (default: the current directory) |
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `path` | string | Directory that was searched |
+| `apps` | array | Apps found, shallowest first |
+
+**Examples:**
+
+```bash
+# Detect the current directory
+sentry platform detect
+
+# Detect another directory, as JSON
+sentry platform detect ./apps/web --json
+```
 
 ### `sentry platform list`
 
