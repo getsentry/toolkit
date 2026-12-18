@@ -24,6 +24,7 @@ import {
   uuid4,
 } from "@sentry/core";
 import type { SentryContext } from "../../context.js";
+import { MonitorRunOutputSchema } from "../../generated/output-schemas/monitor.js";
 import { getMonitor } from "../../lib/api-client.js";
 import { buildCommand, numberParser } from "../../lib/command.js";
 import { isAuthenticated } from "../../lib/db/auth.js";
@@ -52,7 +53,9 @@ import {
   ConfigError,
   ValidationError,
 } from "../../lib/errors.js";
+import { CommandOutput } from "../../lib/formatters/output.js";
 import { logger } from "../../lib/logger.js";
+import type { MonitorRunOutput } from "../../output-schemas/monitor.js";
 import { resolveDsnTarget } from "../../lib/resolve-target.js";
 import { spawnFailureError } from "../../lib/spawn-failure.js";
 import { spawnUserCommand } from "../../lib/windows-spawn.js";
@@ -66,6 +69,7 @@ const usageHint = () => sentry`monitor run <monitor-slug> -- <command>`;
 type RunFlags = CheckInConfigFlags & {
   dsn?: string;
   environment: string;
+  json: boolean;
 };
 
 /** Parse a positive integer flag value (minimum 1). */
@@ -248,7 +252,11 @@ login, they need \`--schedule\`.
 sentry monitor run nightly-job -s "0 0 * * *" --max-runtime 30 --timezone UTC -- ./backup.sh
 \`\`\`
 
-The wrapped command receives the \`SENTRY_MONITOR_SLUG\` environment variable.`,
+The wrapped command receives the \`SENTRY_MONITOR_SLUG\` environment variable.
+
+With \`--json\`, the command's standard output goes to standard error, and
+one result record (status, exit code, duration, check-in ID) is written to
+standard output after it exits.`,
     examples: [
       {
         description: "Wrap a command with cron monitor check-ins (DSN-based)",
@@ -271,9 +279,18 @@ The wrapped command receives the \`SENTRY_MONITOR_SLUG\` environment variable.`,
           "Change a monitor's settings and keep its schedule (needs a login)",
         run: "monitor run nightly-job --max-runtime 60 -- ./backup.sh",
       },
+      {
+        description: "Write a result record for a script to read",
+        run: "monitor run nightly-job --json -- ./backup.sh",
+      },
     ],
   },
   auth: "dsn",
+  output: {
+    // Only --json yields: a human run's output is the command's own.
+    human: (_result: MonitorRunOutput) => "",
+    schema: MonitorRunOutputSchema,
+  },
   parameters: {
     positional: {
       kind: "array",
@@ -339,7 +356,6 @@ The wrapped command receives the \`SENTRY_MONITOR_SLUG\` environment variable.`,
       s: "schedule",
     },
   },
-  // oxlint-disable-next-line require-yield -- The command contract requires an async generator even when it yields no output.
   async *func(this: SentryContext, flags: RunFlags, ...rawArgs: string[]) {
     const { cwd } = this;
 
@@ -421,7 +437,8 @@ The wrapped command receives the \`SENTRY_MONITOR_SLUG\` environment variable.`,
       const running = spawnUserCommand(cmd, cmdArgs, {
         resolveCwd: cwd,
         env: { ...process.env, SENTRY_MONITOR_SLUG: monitorSlug },
-        stdio: "inherit",
+        // With --json, stdout holds only the result record.
+        stdio: flags.json ? ["inherit", 2, "inherit"] : "inherit",
       });
       child = running;
       exitCode = await new Promise<number>((resolve) => {
@@ -464,6 +481,7 @@ The wrapped command receives the \`SENTRY_MONITOR_SLUG\` environment variable.`,
     }
 
     const durationSeconds = (Date.now() - startedAt) / 1000;
+    const status = exitCode === 0 ? "ok" : "error";
 
     // Closing check-in: status from exit code, with duration. No config.
     await sendCheckInSafely(
@@ -472,12 +490,24 @@ The wrapped command receives the \`SENTRY_MONITOR_SLUG\` environment variable.`,
       buildCheckIn({
         checkInId,
         monitorSlug,
-        status: exitCode === 0 ? "ok" : "error",
+        status,
         environment,
         duration: durationSeconds,
       }),
       "final",
     );
+
+    if (flags.json) {
+      const result: MonitorRunOutput = {
+        monitorSlug,
+        checkInId,
+        environment,
+        status,
+        exitCode,
+        duration: durationSeconds,
+      };
+      yield new CommandOutput(result);
+    }
 
     if (spawnError) {
       throw spawnFailureError(cmd, spawnError);

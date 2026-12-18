@@ -669,7 +669,7 @@ export type OrgListCommandDocs = CommandDocumentation;
  * @param config - The OrgListConfig providing the `displayTable` renderer
  * @returns Formatted string for terminal output
  */
-function formatListHuman<TEntity, TWithOrg>(
+export function formatListHuman<TEntity, TWithOrg>(
   result: ListResult<TWithOrg>,
   config: OrgListConfig<TEntity, TWithOrg>,
 ): string {
