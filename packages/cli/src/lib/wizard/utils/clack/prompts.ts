@@ -29,10 +29,10 @@
  * such as `password`, are left off `clack`, so every question has an id.
  *
  * Under `sentry wizard --json` (`json-output.ts`), the log helpers, intro,
- * outro, notes, spinners and `rawOutput` write records instead, and a
- * question nothing answered writes its `question` record and stops the
- * wizard with exit code 1. Nothing is asked, and nothing else reaches
- * stdout.
+ * outro, notes, spinners and `rawOutput` add messages to its output instead,
+ * and a question nothing answered becomes its `question` and stops the
+ * wizard with exit code 1. Nothing is asked, and nothing reaches stdout
+ * until the output.
  */
 
 import { isatty } from "node:tty";
@@ -55,7 +55,7 @@ import {
   type QuestionPrompt,
   type WizardQuestionId,
 } from "../answers.js";
-import type { WizardRecord } from "../../../../output-schemas/wizard.js";
+import type { WizardMessage } from "../../../../output-schemas/wizard.js";
 import { stopAtQuestion, wizardRecordSink } from "../json-output.js";
 
 /** Shows the terminal cursor, which a prompt hides while it waits. */
@@ -99,12 +99,12 @@ type AtTerminal = {
   followUp?: string;
 };
 
-/** `text` without the colors of a terminal, for a record. */
+/** `text` without the colors of a terminal, for a message. */
 const plain = (text = "") => stripVTControlCharacters(text);
 
 /**
  * Print `value` to stdout on its own lines, outside clack's gutter, or
- * write it as a `snippet` record.
+ * add it as a `snippet` message.
  */
 function rawOutput(value: string): void {
   const record = wizardRecordSink();
@@ -116,15 +116,15 @@ function rawOutput(value: string): void {
 }
 
 type Sink = NonNullable<ReturnType<typeof wizardRecordSink>>;
-type LogLevel = Extract<WizardRecord, { type: "log" }>["level"];
+type LogLevel = Extract<WizardMessage, { type: "log" }>["level"];
 
 /**
  * Clack's output helper `name`, or under `--json` one that writes the
- * record `toRecord` makes of its arguments.
+ * message `toRecord` makes of its arguments.
  */
 function recordedOr<K extends "intro" | "outro" | "note" | "cancel">(
   name: K,
-  toRecord: (...args: Parameters<(typeof clackPrompts)[K]>) => WizardRecord,
+  toRecord: (...args: Parameters<(typeof clackPrompts)[K]>) => WizardMessage,
 ): (...args: Parameters<(typeof clackPrompts)[K]>) => void {
   return (...args) => {
     const record = wizardRecordSink();
@@ -136,7 +136,7 @@ function recordedOr<K extends "intro" | "outro" | "note" | "cancel">(
   };
 }
 
-/** `clack.log` under `--json`: each line a `log` record, a step a `step` one. */
+/** `clack.log` under `--json`: each line a `log` message, a step a `step` one. */
 function recordLog(record: Sink) {
   const line = (level: LogLevel) => (message?: string) =>
     record({ type: "log", level, message: plain(message) });
@@ -152,7 +152,7 @@ function recordLog(record: Sink) {
   };
 }
 
-/** Clack's log helpers, or under `--json` ones that write records. */
+/** Clack's log helpers, or under `--json` ones that add messages. */
 function log(): typeof clackPrompts.log {
   const record = wizardRecordSink();
   return record ? recordLog(record) : clackPrompts.log;
@@ -307,7 +307,7 @@ function answeredOrAsked<K extends QuestionPrompt>(
     }
     if (!given && wizardRecordSink()) {
       Sentry.setTag("wizard.outcome", "needs-answer");
-      stopAtQuestion({ type: "question", ...describeQuestion(name, opts) });
+      stopAtQuestion(describeQuestion(name, opts));
     }
     if (!given) {
       return await (terminal[name] as (o: typeof opts) => Promise<unknown>)(

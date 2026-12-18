@@ -1872,7 +1872,7 @@ async function runBuildCommand(buildCommand: string): Promise<boolean> {
   spinner.start(`Running ${chalk.cyan(command)}...`);
   try {
     execSync(command, {
-      // Under --json, stdout holds only the wizard's records.
+      // Under --json, stdout holds only the wizard's output.
       stdio: wizardRecordSink() ? ["inherit", 2, "inherit"] : "inherit",
       cwd: process.cwd(),
     });

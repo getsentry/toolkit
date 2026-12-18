@@ -13,7 +13,7 @@
 import { readFile } from "node:fs/promises";
 import { text } from "node:stream/consumers";
 import type { SentryContext } from "../context.js";
-import { WizardRecordSchema } from "../generated/output-schemas/wizard.js";
+import { WizardOutputSchema } from "../generated/output-schemas/wizard.js";
 import { sentry } from "../lib/app-identity.js";
 import {
   type ParsedOrgProject,
@@ -27,12 +27,12 @@ import {
 } from "../lib/completion-target.js";
 import { getEnv } from "../lib/env.js";
 import { ValidationError, WizardExitError } from "../lib/errors.js";
+import { CommandOutput } from "../lib/formatters/output.js";
 import { parseBoolValue } from "../lib/parse-bool.js";
 import {
   type BoundArguments,
   boundArguments,
 } from "../lib/positional-parse.js";
-import { createRecordStream } from "../lib/record-stream.js";
 import { applySentryUrlContext } from "../lib/sentry-url-parser.js";
 import { isTelemetryEnabled } from "../lib/telemetry.js";
 import {
@@ -50,7 +50,7 @@ import {
   type WizardAnswers,
   type WizardFlagId,
 } from "../lib/wizard/utils/answers.js";
-import type { WizardRecord } from "../output-schemas/wizard.js";
+import type { WizardOutput } from "../output-schemas/wizard.js";
 import { topLevelBrief } from "../top-level-briefs.js";
 
 const USAGE = "[<org>/<project>] [<integration>]";
@@ -248,13 +248,12 @@ export const wizardCommand = buildCommand({
       '`{"tracing": true, "package-manager": "pnpm"}`; `--answers -` reads ' +
       "it from standard input. A flag wins over the file, and the wizard " +
       "still asks the questions nothing answered.\n\n" +
-      "With `--json`, the wizard asks nothing and writes JSON records to " +
-      "standard output instead of its terminal output, one per line when " +
-      "piped: `log`, `step` and `snippet` records as it runs, a `question` " +
-      "record for a question nothing answered, and a final `result` record " +
-      "with the outcome, the packages installed, and the files changed. A " +
-      "`question` record stops the run with exit code 1; answer it with the " +
-      "flag or `--answers` key its `id` names, and run the wizard again.\n\n" +
+      "With `--json`, the wizard asks nothing and writes one JSON object " +
+      "to standard output when it ends, instead of its terminal output: the " +
+      "outcome, the packages installed, the files changed, the `question` " +
+      "it stopped at, if any, and its `messages`. A question nothing " +
+      "answered stops the run with exit code 1; answer it with the flag or " +
+      "`--answers` key its `id` names, and run the wizard again.\n\n" +
       "Set `SENTRY_SPOTLIGHT=1` to set up Spotlight for local development " +
       "instead, without a Sentry account or login. Use the global " +
       "`--verbose` flag for the wizard's debug output.\n\n" +
@@ -281,7 +280,7 @@ export const wizardCommand = buildCommand({
       },
       {
         description:
-          "Set up Next.js for a script or agent, writing JSON records",
+          "Set up Next.js for a script or agent, writing a JSON object",
         run: "wizard my-org/my-project nextjs --answers answers.json --json",
       },
       {
@@ -292,10 +291,9 @@ export const wizardCommand = buildCommand({
   },
   output: {
     // Only --json yields: a person sees the wizard's own terminal output.
-    human: (_record: WizardRecord) => "",
-    schema: WizardRecordSchema,
+    human: (_output: WizardOutput) => "",
+    schema: WizardOutputSchema,
   },
-  streams: true,
   parameters: {
     positional: boundArguments({
       placeholder: "org/project-or-integration",
@@ -369,8 +367,11 @@ export const wizardCommand = buildCommand({
       });
     try {
       if (flags.json) {
-        const records = createRecordStream<WizardRecord>();
-        yield* records.until(recordWizardRun(records.push, this.cwd, run));
+        const outcome = await recordWizardRun(this.cwd, run);
+        yield new CommandOutput(outcome.output);
+        if (outcome.failed) {
+          throw outcome.error;
+        }
       } else {
         await run();
       }

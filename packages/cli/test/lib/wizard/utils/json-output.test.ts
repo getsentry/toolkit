@@ -1,7 +1,7 @@
 /**
- * `sentry wizard --json`: the wizard's output as records, a question nothing
- * answered as a `question` record that stops the run, and the `result`
- * record every run ends with.
+ * `sentry wizard --json`: the one object every run ends with, holding the
+ * wizard's output as messages and the question nothing answered, which
+ * stops the run.
  */
 
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -38,7 +38,6 @@ import {
   noteProject,
   recordWizardRun,
 } from "../../../../src/lib/wizard/utils/json-output.js";
-import type { WizardRecord } from "../../../../src/output-schemas/wizard.js";
 import { runGit } from "../../../helpers.js";
 
 let dir: string;
@@ -55,23 +54,22 @@ afterEach(() => {
 });
 
 /**
- * Run `run` with records on, from `cwd` (the test directory by default), and
- * return its records and what it threw.
+ * Run `run` with the output collected, from `cwd` (the test directory by
+ * default), and return its output and what it threw.
  */
 async function record(run: () => Promise<void>, cwd = dir) {
-  const records: WizardRecord[] = [];
-  const thrown = await recordWizardRun((r) => records.push(r), cwd, run).then(
-    () => undefined,
-    (error: unknown) => error,
-  );
-  return { records, thrown };
+  const outcome = await recordWizardRun(cwd, run);
+  return {
+    output: outcome.output,
+    thrown: outcome.failed ? outcome.error : undefined,
+  };
 }
 
 describe("sentry wizard --json", () => {
-  it("writes the wizard's output as records, without colors, and nothing to stdout", async () => {
+  it("collects the wizard's output as messages, without colors, and writes nothing to stdout", async () => {
     const write = vi.spyOn(process.stdout, "write");
 
-    const { records, thrown } = await record(async () => {
+    const { output, thrown } = await record(async () => {
       clack.intro(chalk.inverse(" Sentry Next.js Wizard "));
       clack.log.info(`Found ${chalk.cyan("next.config.js")}`);
       clack.log.step("Configuring the SDK");
@@ -87,57 +85,57 @@ describe("sentry wizard --json", () => {
     });
 
     expect(thrown).toBeUndefined();
-    expect(records).toEqual([
-      { type: "step", message: "Sentry Next.js Wizard" },
-      { type: "log", level: "info", message: "Found next.config.js" },
-      { type: "step", message: "Configuring the SDK" },
-      {
-        type: "log",
-        level: "info",
-        message: "Add this to your layout",
-        title: "Next steps",
-      },
-      { type: "snippet", text: "<SentryProvider />" },
-      { type: "step", message: "Installing @sentry/nextjs with NPM." },
-      {
-        type: "log",
-        level: "success",
-        message: "Installed @sentry/nextjs with NPM.",
-      },
-      {
-        type: "result",
-        outcome: "success",
-        exitCode: 0,
-        integration: "nextjs",
-        org: "my-org",
-        project: "my-project",
-        packages: [{ name: "@sentry/nextjs", packageManager: "npm" }],
-        files: "unknown",
-      },
-    ]);
+    expect(output).toEqual({
+      outcome: "success",
+      exitCode: 0,
+      integration: "nextjs",
+      org: "my-org",
+      project: "my-project",
+      packages: [{ name: "@sentry/nextjs", packageManager: "npm" }],
+      files: null,
+      messages: [
+        { type: "step", message: "Sentry Next.js Wizard" },
+        { type: "log", level: "info", message: "Found next.config.js" },
+        { type: "step", message: "Configuring the SDK" },
+        {
+          type: "log",
+          level: "info",
+          message: "Add this to your layout",
+          title: "Next steps",
+        },
+        { type: "snippet", text: "<SentryProvider />" },
+        { type: "step", message: "Installing @sentry/nextjs with NPM." },
+        {
+          type: "log",
+          level: "success",
+          message: "Installed @sentry/nextjs with NPM.",
+        },
+      ],
+    });
     expect(write).not.toHaveBeenCalled();
     expect(mocks.intro).not.toHaveBeenCalled();
     expect(mocks.info).not.toHaveBeenCalled();
     expect(mocks.spinner).not.toHaveBeenCalled();
   });
 
-  it("writes a spinner stopped with the failed code as an error log", async () => {
-    const { records } = await record(async () => {
+  it("adds a spinner stopped with the failed code as an error log", async () => {
+    const { output } = await record(async () => {
       const spinner = clack.spinner();
       spinner.start("Installing @sentry/nextjs with NPM.");
       spinner.stop("Installation failed.", 2);
     });
 
-    expect(records).toContainEqual({
+    expect(output.messages).toContainEqual({
       type: "log",
       level: "error",
       message: "Installation failed.",
     });
   });
 
-  it("writes an unanswered question as a record and stops with exit code 1, without asking", async () => {
+  it("puts an unanswered question in the output and stops with exit code 1, without asking", async () => {
     const pnpm = { name: "pnpm" };
-    const { records, thrown } = await record(async () => {
+    const { output, thrown } = await record(async () => {
+      clack.log.info("Found package.json");
       await clack.select({
         id: "package-manager",
         message: `Please select your ${chalk.bold("package manager")}.`,
@@ -153,9 +151,12 @@ describe("sentry wizard --json", () => {
     expect(thrown).toBeInstanceOf(WizardExitError);
     expect((thrown as WizardExitError).exitCode).toBe(1);
     expect(mocks.select).not.toHaveBeenCalled();
-    expect(records).toEqual([
-      {
-        type: "question",
+    expect(output).toEqual({
+      outcome: "needs-answer",
+      exitCode: 1,
+      packages: [],
+      files: null,
+      question: {
         id: "package-manager",
         answer: "choice",
         message: "Please select your package manager.",
@@ -166,18 +167,12 @@ describe("sentry wizard --json", () => {
         default: "PNPM",
         hint: 'answer "package-manager" in an --answers file',
       },
-      {
-        type: "result",
-        outcome: "needs-answer",
-        exitCode: 1,
-        packages: [],
-        files: "unknown",
-      },
-    ]);
+      messages: [{ type: "log", level: "info", message: "Found package.json" }],
+    });
   });
 
   it("names the answer a question takes as --answers does, whatever the prompt", async () => {
-    const { records } = await record(async () => {
+    const { output } = await record(async () => {
       await clack.select({
         id: "reduce-pii",
         message: "Reduce PII?",
@@ -189,8 +184,7 @@ describe("sentry wizard --json", () => {
       });
     });
 
-    expect(records[0]).toMatchObject({
-      type: "question",
+    expect(output.question).toMatchObject({
       answer: "boolean",
       options: [
         { value: true, label: "Yes" },
@@ -201,27 +195,28 @@ describe("sentry wizard --json", () => {
     });
   });
 
-  it("logs a given answer as a record and goes on", async () => {
+  it("logs a given answer as a message and goes on", async () => {
     setWizardAnswers({ tracing: true });
 
-    const { records } = await record(async () => {
+    const { output } = await record(async () => {
       await expect(
         clack.confirm({ id: "tracing", message: "Enable tracing?" }),
       ).resolves.toBe(true);
     });
 
-    expect(records[0]).toEqual({
-      type: "log",
-      level: "info",
-      message: "Tracing: yes (--tracing)",
+    expect(output).toMatchObject({
+      outcome: "success",
+      messages: [
+        { type: "log", level: "info", message: "Tracing: yes (--tracing)" },
+      ],
     });
-    expect(records[1]).toMatchObject({ type: "result", outcome: "success" });
+    expect(output).not.toHaveProperty("question");
   });
 
   it("logs the follow-up of a step only a person can do, even at a terminal", async () => {
     vi.spyOn(terminal, "attached").mockReturnValue(true);
 
-    const { records } = await record(async () => {
+    const { output } = await record(async () => {
       await clack.atTerminal.confirm({
         message: "Did you paste the snippet?",
         followUp: "Paste the snippet into your layout.",
@@ -229,28 +224,28 @@ describe("sentry wizard --json", () => {
     });
 
     expect(mocks.confirm).not.toHaveBeenCalled();
-    expect(records[0]).toEqual({
-      type: "log",
-      level: "warn",
-      message: "Follow-up: Paste the snippet into your layout.",
-    });
-  });
-
-  it("ends with an error result and throws what the run threw", async () => {
-    const error = new Error("boom");
-
-    const { records, thrown } = await record(() => Promise.reject(error));
-
-    expect(thrown).toBe(error);
-    expect(records).toEqual([
+    expect(output.messages).toEqual([
       {
-        type: "result",
-        outcome: "error",
-        exitCode: 1,
-        packages: [],
-        files: "unknown",
+        type: "log",
+        level: "warn",
+        message: "Follow-up: Paste the snippet into your layout.",
       },
     ]);
+  });
+
+  it("ends with an error outcome and returns what the run threw", async () => {
+    const error = new Error("boom");
+
+    const { output, thrown } = await record(() => Promise.reject(error));
+
+    expect(thrown).toBe(error);
+    expect(output).toEqual({
+      outcome: "error",
+      exitCode: 1,
+      packages: [],
+      files: null,
+      messages: [],
+    });
   });
 
   it("lists the files the run changed, from git status before and after", async () => {
@@ -268,16 +263,17 @@ describe("sentry wizard --json", () => {
     writeFileSync(join(dir, "dirty.js"), "b\n");
     writeFileSync(join(dir, "left-dirty.js"), "b\n");
 
-    const { records } = await record(async () => {
+    const { output } = await record(async () => {
       writeFileSync(join(dir, "changed.js"), "c\n");
       writeFileSync(join(dir, "dirty.js"), "c\n");
       writeFileSync(join(dir, "sentry.server.config.js"), "c\n");
     });
 
-    expect(records.at(-1)).toMatchObject({
-      type: "result",
-      files: ["changed.js", "dirty.js", "sentry.server.config.js"],
-    });
+    expect(output.files).toEqual([
+      "changed.js",
+      "dirty.js",
+      "sentry.server.config.js",
+    ]);
   });
 
   it("lists the files changed from a subdirectory, relative to the repository root", async () => {
@@ -294,13 +290,10 @@ describe("sentry wizard --json", () => {
     // Uncommitted before the run, and changed again by it.
     writeFileSync(join(app, "dirty.js"), "b\n");
 
-    const { records } = await record(async () => {
+    const { output } = await record(async () => {
       writeFileSync(join(app, "dirty.js"), "c\n");
     }, app);
 
-    expect(records.at(-1)).toMatchObject({
-      type: "result",
-      files: ["app/dirty.js"],
-    });
+    expect(output.files).toEqual(["app/dirty.js"]);
   });
 });
