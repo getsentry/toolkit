@@ -10,7 +10,7 @@
  * `SENTRY_DSN` env var, or by auto-detecting it from the project sources.
  *
  * The wrapped command inherits the parent's stdio (with `--json`, its output
- * lines become records instead) and signals (SIGINT/SIGTERM are forwarded),
+ * lines are collected into the result instead) and signals (SIGINT/SIGTERM are forwarded),
  * and its exit code is preserved. Check-in send failures are
  * non-fatal — they are logged and the wrapped command still runs and exits
  * with its own code.
@@ -25,7 +25,7 @@ import {
   uuid4,
 } from "@sentry/core";
 import type { SentryContext } from "../../context.js";
-import { MonitorRunRecordSchema } from "../../generated/output-schemas/monitor.js";
+import { MonitorRunOutputSchema } from "../../generated/output-schemas/monitor.js";
 import { getMonitor } from "../../lib/api-client.js";
 import {
   type ChildOutputLineHandler,
@@ -60,11 +60,7 @@ import {
 } from "../../lib/errors.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
 import { logger } from "../../lib/logger.js";
-import type {
-  MonitorRunRecord,
-  MonitorRunResultRecord,
-} from "../../output-schemas/monitor.js";
-import { createRecordStream } from "../../lib/record-stream.js";
+import type { MonitorRunOutput } from "../../output-schemas/monitor.js";
 import { resolveDsnTarget } from "../../lib/resolve-target.js";
 import { spawnFailureError } from "../../lib/spawn-failure.js";
 import { spawnUserCommand } from "../../lib/windows-spawn.js";
@@ -350,11 +346,11 @@ sentry monitor run nightly-job -s "0 0 * * *" --max-runtime 30 --timezone UTC --
 
 The wrapped command receives the \`SENTRY_MONITOR_SLUG\` environment variable.
 
-With \`--json\`, the command's output becomes records instead of reaching
-the terminal: an \`output\` record for each line it writes, with its stream
-(\`stdout\` or \`stderr\`) and text, then a \`result\` record (status, exit
-code, duration, check-in ID) after it exits. They're written one per line
-when piped. Nothing the command writes is sent to Sentry.`,
+With \`--json\`, the command's output is collected instead of reaching the
+terminal, and one JSON object is written after it exits: the status, exit
+code, duration and check-in ID, and \`output\`, the lines the command wrote
+in order, each with its stream (\`stdout\` or \`stderr\`) and text. Nothing
+the command writes is sent to Sentry.`,
     examples: [
       {
         description: "Wrap a command with cron monitor check-ins (DSN-based)",
@@ -378,18 +374,20 @@ when piped. Nothing the command writes is sent to Sentry.`,
         run: "monitor run nightly-job --max-runtime 60 -- ./backup.sh",
       },
       {
-        description: "Write the command's output and its result as records",
-        run: "monitor run nightly-job --json -- ./backup.sh",
+        description: "Print the lines the command wrote, from the JSON object",
+        run: {
+          args: "monitor run nightly-job --json -- ./backup.sh",
+          suffix: " | jq -r '.output[].text'",
+        },
       },
     ],
   },
   auth: "dsn",
   output: {
     // Only --json yields: a human run's output is the command's own.
-    human: (_record: MonitorRunRecord) => "",
-    schema: MonitorRunRecordSchema,
+    human: (_result: MonitorRunOutput) => "",
+    schema: MonitorRunOutputSchema,
   },
-  streams: true,
   parameters: {
     positional: {
       kind: "array",
@@ -516,7 +514,7 @@ when piped. Nothing the command writes is sent to Sentry.`,
     /** Run the command and send the closing check-in. */
     const execute = async (
       onLine?: ChildOutputLineHandler,
-    ): Promise<ChildOutcome & { result: MonitorRunResultRecord }> => {
+    ): Promise<ChildOutcome & { result: Omit<MonitorRunOutput, "output"> }> => {
       const outcome = await runChild(command, cwd, monitorSlug, onLine);
       const durationSeconds = (Date.now() - startedAt) / 1000;
       const status = outcome.exitCode === 0 ? "ok" : "error";
@@ -537,7 +535,6 @@ when piped. Nothing the command writes is sent to Sentry.`,
       return {
         ...outcome,
         result: {
-          type: "result",
           monitorSlug,
           checkInId,
           environment,
@@ -550,13 +547,11 @@ when piped. Nothing the command writes is sent to Sentry.`,
 
     let outcome: ChildOutcome;
     if (flags.json) {
-      const records = createRecordStream<MonitorRunRecord>();
-      const done = yield* records.until(
-        execute((stream, text) =>
-          records.push({ type: "output", stream, text }),
-        ),
-      );
-      yield new CommandOutput<MonitorRunRecord>(done.result);
+      const output: MonitorRunOutput["output"] = [];
+      const done = await execute((stream, text) => {
+        output.push({ stream, text });
+      });
+      yield new CommandOutput<MonitorRunOutput>({ ...done.result, output });
       outcome = done;
     } else {
       outcome = await execute();

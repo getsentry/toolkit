@@ -44,9 +44,10 @@ export const DryRunOutputField = optional(
 );
 
 /**
- * The fields of an `output` record: one line a wrapped command wrote, which
- * `monitor run --json` and `local run --json` write instead of passing it to
- * the terminal (`readChildOutputLines` in `lib/child-output.ts`).
+ * One line a wrapped command wrote: an entry of `monitor run --json`'s
+ * `output`, and the fields of `local run --json`'s `output` records, written
+ * instead of passing it to the terminal (`readChildOutputLines` in
+ * `lib/child-output.ts`).
  */
 export const ChildOutputLineFields = object({
   stream: pipe(
