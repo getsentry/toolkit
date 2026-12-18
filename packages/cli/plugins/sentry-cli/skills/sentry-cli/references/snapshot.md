@@ -69,6 +69,56 @@ sentry snapshot download my-app --branch main
 sentry snapshot download my-app --output ./baseline/
 ```
 
+### `sentry snapshot list [<org/project>]`
+
+List snapshots
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `[<org/project>]` | &lt;org&gt;/ (all projects), &lt;org&gt;/&lt;project&gt;, or &lt;project&gt; (search) |
+
+**Flags:**
+- `--app-id <value> - Only snapshots of this app ID (e.g. com.example.app)`
+- `--branch <value> - Only snapshots from this Git branch`
+- `-n, --limit <value> - Number of snapshots (1-100) - (default: "25")`
+- `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
+- `-c, --cursor <value> - Navigate pages: "next", "prev", "first" (or raw cursor string)`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `head_artifact_id` | string | ID of the build the snapshot belongs to, which identifies the snapshot |
+| `project_id` | string | ID of the project |
+| `project_slug` | string | Slug of the project |
+| `app_id` | string \| null | App identifier of the build |
+| `state` | string | State of the build: UPLOADING, UPLOADED, PROCESSED or FAILED |
+| `image_count` | number | Number of images in the snapshot |
+| `is_selective` | boolean | Whether the upload contained only a subset of the app's images |
+| `date_added` | string | When the build was uploaded (ISO 8601) |
+| `vcs_info` | object | Version control details of the build. Empty when the build has none |
+
+**Examples:**
+
+```bash
+# List snapshots (organization auto-detected)
+sentry snapshot list
+
+# List snapshots across every project in an organization
+sentry snapshot list my-org/
+
+# List one app's snapshots on a branch
+sentry snapshot list my-org/mobile --app-id com.example.app --branch main
+
+# Fetch the next page
+sentry snapshot list my-org/ -c next
+
+# Output as JSON
+sentry snapshot list --json
+```
+
 ### `sentry snapshot upload <org/project/directory...>`
 
 Upload snapshots to a project
