@@ -11,6 +11,9 @@
 import { mkdir, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type { SentryContext } from "../../context.js";
+import { DebugFilesBundleJvmOutputSchema } from "../../generated/output-schemas/debug-files.js";
+import type { DebugFilesBundleJvmOutputSchema as DebugFilesBundleJvmOutputSchemaSource } from "../../output-schemas/debug-files.js";
+import type { InferOutput } from "valibot";
 import { buildCommand } from "../../lib/command.js";
 import { parseDirectoryPath, parseText } from "../../lib/completion-target.js";
 import { ValidationError } from "../../lib/errors.js";
@@ -26,12 +29,9 @@ const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Data shape yielded by the command and rendered by both human and JSON modes. */
-type BundleJvmResult = {
-  outputPath: string;
-  debugId: string;
-  fileCount: number;
-  collisionCount: number;
-};
+type BundleJvmResult = InferOutput<
+  typeof DebugFilesBundleJvmOutputSchemaSource
+>;
 
 /** Human-readable formatter for the bundle result. */
 function formatBundleResult(data: BundleJvmResult): string {
@@ -74,6 +74,7 @@ export const bundleJvmCommand = buildCommand({
   },
   output: {
     human: formatBundleResult,
+    schema: DebugFilesBundleJvmOutputSchema,
   },
   parameters: {
     positional: {

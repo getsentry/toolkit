@@ -7,11 +7,17 @@ import {
   LocalDaemonStateSchema,
   LocalDaemonStatusSchema,
   LocalDaemonStopSchema,
+  LocalEnvelopeListSchema,
+  LocalEnvelopeSchema,
+  LocalEventListSchema,
+  LocalEventSchema,
   LocalOkSchema,
   LocalRetentionSchema,
   LocalSessionListSchema,
   LocalSessionSchema,
   LocalSessionWithUrlsSchema,
+  LocalTraceListSchema,
+  LocalTraceViewSchema,
 } from "../../generated/output-schemas/local.js";
 import { buildCommand } from "../../lib/command.js";
 import {
@@ -61,9 +67,15 @@ import type {
   LocalDaemonPublicState,
   LocalDaemonStatusSchema as LocalDaemonStatusSchemaSource,
   LocalDaemonStopSchema as LocalDaemonStopSchemaSource,
+  LocalEnvelopeListSchema as LocalEnvelopeListSchemaSource,
+  LocalEnvelopeSchema as LocalEnvelopeSchemaSource,
+  LocalEventListSchema as LocalEventListSchemaSource,
+  LocalEventSchema as LocalEventSchemaSource,
   LocalOkSchema as LocalOkSchemaSource,
   LocalSessionListSchema as LocalSessionListSchemaSource,
   LocalSessionWithUrlsSchema as LocalSessionWithUrlsSchemaSource,
+  LocalTraceListSchema as LocalTraceListSchemaSource,
+  LocalTraceViewSchema as LocalTraceViewSchemaSource,
 } from "../../output-schemas/local.js";
 import { redactCredentialText } from "../../lib/credential-redaction.js";
 
@@ -761,12 +773,14 @@ function buildSessionCommand<T extends ControlResult>(
 }
 
 /** Event and envelope lookup both use the final argument as the telemetry ID. */
-function buildTelemetryViewCommand(
+function buildTelemetryViewCommand<T extends ControlResult>(
   kind: "event" | "envelope",
   brief: string,
+  output: OutputConfig<T>,
 ): ReturnType<typeof buildCommand> {
   return buildCommand({
     ...CONTROL_COMMAND_DEFAULTS,
+    output,
     docs: { brief },
     parameters: {
       flags: {},
@@ -789,7 +803,7 @@ function buildTelemetryViewCommand(
         throw new ValidationError(`Provide a session and ${kind} ID.`, kind);
       }
       yield new CommandOutput(
-        await controlJson(
+        await controlJson<T>(
           `/sessions/${encodeURIComponent(session)}/${kind}s/${encodeURIComponent(id)}`,
           {},
           { notFound: () => telemetryNotFoundError(kind, session, id) },
@@ -801,7 +815,11 @@ function buildTelemetryViewCommand(
 
 const traceViewCommand = buildCommand({
   ...CONTROL_COMMAND_DEFAULTS,
-  output: { human: formatLocalTraceView },
+  output: {
+    human: (data: InferOutput<typeof LocalTraceViewSchemaSource>) =>
+      formatLocalTraceView(data),
+    schema: LocalTraceViewSchema,
+  },
   docs: {
     brief: "View a Local trace as a span tree",
     fullDescription:
@@ -829,7 +847,7 @@ const traceViewCommand = buildCommand({
       throw new ValidationError("Provide a session and trace ID.", "trace");
     }
     yield new CommandOutput(
-      await controlJson(
+      await controlJson<InferOutput<typeof LocalTraceViewSchemaSource>>(
         `/sessions/${encodeURIComponent(session)}/traces/${encodeURIComponent(id)}`,
         {},
         { notFound: () => traceNotFoundError(session, id) },
@@ -922,9 +940,17 @@ export const envelopeRoute = buildRouteMap({
       "List retained envelopes for a Local session",
       "/envelopes",
       "GET",
-      { human: formatLocalEnvelopeList },
+      {
+        human: (data: InferOutput<typeof LocalEnvelopeListSchemaSource>) =>
+          formatLocalEnvelopeList(data),
+        schema: LocalEnvelopeListSchema,
+      },
     ),
-    view: buildTelemetryViewCommand("envelope", "View a raw Local envelope"),
+    view: buildTelemetryViewCommand("envelope", "View a raw Local envelope", {
+      human: (data: InferOutput<typeof LocalEnvelopeSchemaSource>) =>
+        formatLocalControlResult(data),
+      schema: LocalEnvelopeSchema,
+    }),
   },
   defaultCommand: "list",
   docs: { brief: "Query Local envelopes" },
@@ -935,9 +961,17 @@ export const eventRoute = buildRouteMap({
       "List decoded events for a Local session",
       "/events",
       "GET",
-      { human: formatLocalEventList },
+      {
+        human: (data: InferOutput<typeof LocalEventListSchemaSource>) =>
+          formatLocalEventList(data),
+        schema: LocalEventListSchema,
+      },
     ),
-    view: buildTelemetryViewCommand("event", "View a decoded Local event"),
+    view: buildTelemetryViewCommand("event", "View a decoded Local event", {
+      human: (data: InferOutput<typeof LocalEventSchemaSource>) =>
+        formatLocalControlResult(data),
+      schema: LocalEventSchema,
+    }),
   },
   defaultCommand: "list",
   docs: { brief: "Query Local decoded events" },
@@ -948,7 +982,11 @@ export const traceRoute = buildRouteMap({
       "List traces in a Local session",
       "/traces",
       "GET",
-      { human: formatLocalTraceList },
+      {
+        human: (data: InferOutput<typeof LocalTraceListSchemaSource>) =>
+          formatLocalTraceList(data),
+        schema: LocalTraceListSchema,
+      },
       traceListNotFoundError,
     ),
     view: traceViewCommand,
