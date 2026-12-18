@@ -16,10 +16,7 @@ import {
 } from "./side-quests";
 import type { ToolSession } from "./tool-helpers/tool-call-formatting";
 
-/**
- * The id analytics query as a span attribute and metric tag, so renaming it
- * breaks dashboards.
- */
+/** Analytics query this id as a span attribute and metric tag, so renaming it breaks dashboards. */
 export const TRACE_SIDE_QUEST_IDS = {
   traceSpansNeverSent: "trace_spans_never_sent",
 } as const;
@@ -29,7 +26,6 @@ export interface TraceSideQuestInput {
   projects: Project[];
 }
 
-/** Offers tracing when no project in a trace without spans has sent spans. */
 function detectSpansNeverSent({
   projects,
 }: TraceSideQuestInput): SideQuestCandidate | null {
@@ -46,7 +42,7 @@ function detectSpansNeverSent({
     rank: 0,
     id: TRACE_SIDE_QUEST_IDS.traceSpansNeverSent,
     tip: [
-      `${only ? "This project has" : "These projects have"} never sent spans to Sentry, so this trace only has its errors.`,
+      `${only ? `Project ${inlineCode(only.slug)} has` : "These projects have"} never sent spans to Sentry, so this trace has no spans.`,
       "To see the requests and calls around an error, turn on tracing.",
       ...getSetupSentences(platform, "spans"),
     ].join(" "),

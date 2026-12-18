@@ -34,7 +34,7 @@ describe("buildTraceSideQuests", () => {
     ).toEqual([
       {
         id: "trace_spans_never_sent",
-        tip: "This project has never sent spans to Sentry, so this trace only has its errors. To see the requests and calls around an error, turn on tracing. Set `traces_sample_rate` in `sentry_sdk.init`. Sentry links traces to errors, and tracing has its own included quota.",
+        tip: "Project `app` has never sent spans to Sentry, so this trace has no spans. To see the requests and calls around an error, turn on tracing. Set `traces_sample_rate` in `sentry_sdk.init`. Sentry links traces to errors, and tracing has its own included quota.",
         docs: "https://docs.sentry.io/platforms/python/tracing/",
       },
     ]);

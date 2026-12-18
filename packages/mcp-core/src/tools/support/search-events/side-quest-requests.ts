@@ -68,7 +68,6 @@ export async function tryListProjects(
   });
 }
 
-/** Gets a project, for a side quest that needs its flags. */
 export async function tryGetProject(
   context: ServerContext,
   target: Target & { projectSlugOrId: string },
@@ -80,6 +79,7 @@ export async function tryGetProject(
       await apiService.getProject({
         organizationSlug: target.organizationSlug,
         projectSlugOrId: target.projectSlugOrId,
+        collapse: "organization",
       }),
   );
 }

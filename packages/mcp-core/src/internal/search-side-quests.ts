@@ -189,7 +189,7 @@ const PRODUCTS = {
 
 export type SideQuestDataset = keyof typeof PRODUCTS;
 
-/** The setup step and why it's worth it, as tip sentences. */
+/** The platform's setup step, if known, and why the data is worth sending. */
 export function getSetupSentences(
   platform: string,
   dataset: SideQuestDataset,
@@ -368,7 +368,8 @@ const DETECTORS: readonly SideQuestDetector<SearchSideQuestInput>[] = [
   detectMissingInProjects,
 ];
 
-// Random, so that this split is independent of any other experiment's.
+// Random, so the split doesn't line up with other experiments. Every side quest
+// experiment shares it, so an organization gets all of these tips or none.
 const SPLIT_SEED = "0ca945747e721eac";
 
 /**
