@@ -6,7 +6,8 @@
  * system binaries required. The same WASM code path parses Mach-O/ELF/PE/PDB.
  */
 
-import { Archive, DebugSession, ObjectFile } from "@sentry/symbolic";
+import { readFileSync } from "node:fs";
+import { Archive, DebugSession, ObjectFile, PeFile } from "@sentry/symbolic";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { reportCliError } from "../../../src/lib/error-reporting.js";
 import {
@@ -296,10 +297,26 @@ describe("recovery from a parser trap", () => {
     expect(parseDebugFile(fat()).objects).toHaveLength(2);
   });
 
-  test("listSources does not swallow a trap in one object", () => {
-    const trap = Object.assign(new Error("unreachable"), {
-      name: "RuntimeError",
+  const trap = Object.assign(new Error("unreachable"), {
+    name: "RuntimeError",
+  });
+
+  test("extractEmbeddedPpdb rethrows a trap even when freeing fails", () => {
+    vi.spyOn(PeFile.prototype, "embeddedPpdb").mockImplementation(() => {
+      throw trap;
     });
+    vi.spyOn(PeFile.prototype, "free").mockImplementation(() => {
+      throw new Error("attempted to take ownership of Rust value");
+    });
+    const managedPe = new Uint8Array(
+      readFileSync(
+        new URL("../../fixtures/dif/embedded-ppdb.dll", import.meta.url),
+      ),
+    );
+    expect(() => extractEmbeddedPpdb(managedPe)).toThrow(trap);
+  });
+
+  test("listSources does not swallow a trap in one object", () => {
     vi.spyOn(ObjectFile.prototype, "debugSession").mockImplementation(() => {
       throw trap;
     });

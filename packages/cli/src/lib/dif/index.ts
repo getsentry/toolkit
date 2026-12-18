@@ -324,7 +324,9 @@ export function extractEmbeddedPpdb(
             err,
           );
         } finally {
-          pe.free();
+          // A bare free() that throws after a trap would replace the trap
+          // being rethrown, and withParser would not reset the parser.
+          freeHandles([pe]);
         }
       }
       return null;
