@@ -85,7 +85,11 @@ function lookUp<T>(map: ReadonlyMap<string, T>, platform: string) {
 
 function isClientPlatform(platform: string) {
   const [family = ""] = platform.split("-");
-  return CLIENT_PLATFORMS.has(platform) || CLIENT_PLATFORMS.has(family);
+  // Full-stack JavaScript frameworks such as javascript-nextjs run jobs.
+  return (
+    CLIENT_PLATFORMS.has(platform) ||
+    (family !== "javascript" && CLIENT_PLATFORMS.has(family))
+  );
 }
 
 function detectNeverSetUp({

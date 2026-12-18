@@ -117,6 +117,20 @@ describe("buildCronsSideQuests", () => {
     );
   });
 
+  it("still covers full-stack JavaScript frameworks", async () => {
+    expect(
+      await buildCronsSideQuests(
+        {
+          projects: [makeProject("javascript-nextjs", false)],
+          hasMore: false,
+          scope: "project",
+        },
+        SHOWN_ORG,
+        session,
+      ),
+    ).toHaveLength(1);
+  });
+
   it("stays quiet when the organization has projects it didn't check", async () => {
     expect(
       await buildCronsSideQuests(
