@@ -4,7 +4,7 @@
  * record every run ends with.
  */
 
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import chalk from "chalk";
@@ -54,10 +54,13 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-/** Run `run` with records on, and return its records and what it threw. */
-async function record(run: () => Promise<void>) {
+/**
+ * Run `run` with records on, from `cwd` (the test directory by default), and
+ * return its records and what it threw.
+ */
+async function record(run: () => Promise<void>, cwd = dir) {
   const records: WizardRecord[] = [];
-  const thrown = await recordWizardRun((r) => records.push(r), dir, run).then(
+  const thrown = await recordWizardRun((r) => records.push(r), cwd, run).then(
     () => undefined,
     (error: unknown) => error,
   );
@@ -260,6 +263,30 @@ describe("sentry wizard --json", () => {
     expect(records.at(-1)).toMatchObject({
       type: "result",
       files: ["changed.js", "dirty.js", "sentry.server.config.js"],
+    });
+  });
+
+  it("lists the files changed from a subdirectory, relative to the repository root", async () => {
+    const git = (...args: string[]) => runGit(dir, args);
+    git("init", "--quiet", "--initial-branch=main");
+    git("config", "user.email", "test@example.com");
+    git("config", "user.name", "Test");
+    git("config", "commit.gpgsign", "false");
+    const app = join(dir, "app");
+    mkdirSync(app);
+    writeFileSync(join(app, "dirty.js"), "a\n");
+    git("add", "--all");
+    git("commit", "--quiet", "-m", "Initial");
+    // Uncommitted before the run, and changed again by it.
+    writeFileSync(join(app, "dirty.js"), "b\n");
+
+    const { records } = await record(async () => {
+      writeFileSync(join(app, "dirty.js"), "c\n");
+    }, app);
+
+    expect(records.at(-1)).toMatchObject({
+      type: "result",
+      files: ["app/dirty.js"],
     });
   });
 });
