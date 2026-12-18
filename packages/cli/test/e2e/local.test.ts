@@ -151,17 +151,20 @@ async function createSession(
   return JSON.parse(result.stdout) as Session;
 }
 
-/** The `output` records of a `local run --json` stream: the lines the app wrote. */
-function appOutput(stdout: string): { stream: string; text: string }[] {
+/** The lines the app wrote, from the log records of a `local run --json` stream. */
+function appLines(stdout: string): string[] {
   return stdout
     .split("\n")
     .filter((line) => line.startsWith("{"))
     .map((line) => JSON.parse(line) as Record<string, unknown>)
-    .filter((record) => record["type"] === "output")
-    .map(({ stream, text }) => ({
-      stream: String(stream),
-      text: String(text),
-    }));
+    .filter(
+      (record) =>
+        record["type"] === "log" &&
+        (record["attributes"] as Record<string, unknown> | undefined)?.[
+          "log.iostream"
+        ] !== undefined,
+    )
+    .map((record) => String(record["message"]));
 }
 
 async function ingest(session: Session, eventId: string, message: string) {
@@ -840,10 +843,7 @@ describe("Local daemon E2E", () => {
       },
     );
     expect(result.exitCode, result.stderr).toBe(0);
-    expect(appOutput(result.stdout)).toContainEqual({
-      stream: "stderr",
-      text: "app completed",
-    });
+    expect(appLines(result.stdout)).toContain("app completed");
     expect(result.stderr).not.toContain("app completed");
     expect(result.stdout).toContain("wrapped app");
     const listed = await cli("session", "list");
@@ -1071,8 +1071,8 @@ setInterval(() => {}, 1000);
       },
     );
     expect(result.exitCode, result.stderr).toBe(0);
-    const eventId = appOutput(result.stdout)
-      .map(({ text }) => text.match(/^SDK_EVENT:([a-f0-9]{32})$/)?.[1])
+    const eventId = appLines(result.stdout)
+      .map((line) => line.match(/^SDK_EVENT:([a-f0-9]{32})$/)?.[1])
       .find(Boolean);
     expect(eventId, result.stdout).toBeDefined();
     expect(result.stdout).toContain("Local real SDK event");
@@ -1884,6 +1884,8 @@ setInterval(() => {}, 1000);
             "--port",
             String(receiver.port),
             ...(explicit ? ["--max-envelopes", "1000"] : []),
+            // Captured output would add envelopes to the retained ones.
+            "--no-capture-output",
             "--",
             process.execPath,
             script,

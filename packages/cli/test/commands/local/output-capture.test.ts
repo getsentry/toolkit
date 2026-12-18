@@ -10,8 +10,10 @@ import {
   createLineSplitter,
   createOutputCapture,
   FLUSH_INTERVAL_MS,
+  logRepeatsLine,
   MAX_BATCH_LINES,
   MAX_PENDING_LINES,
+  MAX_RECENT_LINES,
   outputCaptureEnv,
   tailShowsEnvelope,
 } from "../../../src/commands/local/output-capture.js";
@@ -186,6 +188,90 @@ describe("createOutputCapture", () => {
     expect(bodies).not.toContain(`line ${MAX_BATCH_LINES}`);
     expect(warn).toHaveBeenCalledOnce();
   });
+
+  describe("observe", () => {
+    /** An envelope of log items with these bodies, from `sdk`. */
+    const logEnvelope = (bodies: string[], sdk = "sentry.python") =>
+      [
+        { sdk: { name: sdk } },
+        [[{ type: "log" }, { items: bodies.map((body) => ({ body })) }]],
+      ] as const;
+
+    /** The bodies a capture sends for `lines`, with `observe` called between. */
+    async function sentBodies(
+      steps: ((capture: ReturnType<typeof createOutputCapture>) => void)[],
+    ): Promise<string[]> {
+      const sent: string[] = [];
+      const capture = createOutputCapture({
+        ingestUrl: "http://localhost:8969/stream",
+        commandLine: "app",
+        send: async (body) => {
+          sent.push(body);
+        },
+      });
+      for (const step of steps) {
+        step(capture);
+      }
+      await capture.close();
+      return sent.flatMap((body) =>
+        parseEnvelope(body).items.map((item) => item.body),
+      );
+    }
+
+    test("stops the capture once a log the app sent repeats one of its lines", async () => {
+      const bodies = await sentBodies([
+        (c) => c.record("stdout", "INFO:app:server started on 8000"),
+        (c) => c.observe(logEnvelope(["server started on 8000"])),
+        (c) => c.record("stdout", "INFO:app:request handled"),
+      ]);
+      // Lines already recorded are still sent; later ones aren't recorded.
+      expect(bodies).toEqual(["INFO:app:server started on 8000"]);
+    });
+
+    test.each([
+      ["a log that repeats no line", logEnvelope(["something else entirely"])],
+      ["a short log", logEnvelope(["started"])],
+      [
+        "captured output, such as a nested run's",
+        logEnvelope(["server started on 8000"], CAPTURED_OUTPUT_SDK_NAME),
+      ],
+      [
+        "an item that isn't a log",
+        [
+          { sdk: { name: "sentry.python" } },
+          [[{ type: "event" }, { message: "server started on 8000" }]],
+        ] as const,
+      ],
+    ])("keeps capturing after %s", async (_name, envelope) => {
+      const bodies = await sentBodies([
+        (c) => c.record("stdout", "server started on 8000"),
+        (c) => c.observe(envelope),
+        (c) => c.record("stdout", "next line"),
+      ]);
+      expect(bodies).toEqual(["server started on 8000", "next line"]);
+    });
+
+    test("compares logs with the latest lines only", async () => {
+      vi.spyOn(logger, "warn").mockImplementation(() => {});
+      const bodies = await sentBodies([
+        (c) => c.record("stdout", "the very first line"),
+        (c) => {
+          for (let i = 0; i < MAX_RECENT_LINES; i++) {
+            c.record("stdout", `filler ${i}`);
+          }
+        },
+        (c) => c.observe(logEnvelope(["the very first line"])),
+        (c) => c.record("stdout", "still captured"),
+      ]);
+      expect(bodies.at(-1)).toBe("still captured");
+    });
+  });
+});
+
+test("logRepeatsLine finds the log in the line, from 8 characters on", () => {
+  expect(logRepeatsLine("hello world", "[12:00] hello world")).toBe(true);
+  expect(logRepeatsLine("hello world", "hello there")).toBe(false);
+  expect(logRepeatsLine("hello", "hello world")).toBe(false);
 });
 
 test("outputCaptureEnv keeps the user's settings and colors only a terminal", () => {

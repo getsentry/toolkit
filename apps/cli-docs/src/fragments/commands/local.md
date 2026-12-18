@@ -50,13 +50,13 @@ When `local run` sees `wrangler dev` and a `wrangler.json`, `wrangler.jsonc`, or
 
 ### App output as logs
 
-With `--capture-output`, `local run` records each line your app writes to standard output or standard error as a Sentry log, so the viewer shows the app's output next to its errors and traces, and `--json` adds a `log` record for each line, next to its `output` record. Your terminal still shows the output, and the terminal tail doesn't print these logs again. It's off by default, because the app loses its terminal (see below).
+`local run` records each line your app writes to standard output or standard error as a Sentry log, as `spotlight run` does, so the viewer shows the app's output next to its errors and traces, and `--json` gets a `log` record for each line. Your terminal still shows the output, and the terminal tail doesn't print these logs again. The app loses its terminal (see below); pass `--no-capture-output` to leave it the terminal and record only what the SDK sends.
 
 - A line from standard output is an `info` log and a line from standard error an `error` log, as in `spotlight run`, so the viewer's Errors view lists standard error lines too. Each log has the attributes `log.iostream` (`stdout` or `stderr`), `process.command_line`, and `process.pid`.
 - The log keeps the text a terminal shows: ANSI color codes are removed, and a line redrawn with a carriage return, like a progress bar, keeps its last state. Blank lines are skipped, and lines longer than 8,192 characters are split.
 - Lines go to the receiver at most once a second, up to 200 lines per batch, so captured output adds at most one envelope per second toward `--max-envelopes`. A steady stream still fills the default 500 in about 8 minutes and pushes out older errors and traces, so raise `--max-envelopes` for a chatty app. When the app writes faster than that, the oldest waiting lines are dropped, and `local run` warns once.
 - To read the output, `local run` gets it through a pipe instead of handing the app your terminal. So that Python output isn't held back until exit and color stays on, it sets `PYTHONUNBUFFERED=1` and, when standard output is a terminal, `FORCE_COLOR=1`, unless you set them or `NO_COLOR`. Other runtimes, such as Ruby or C programs, may hold output back until they exit, and tools that check for a terminal change their output or turn off interactive prompts. Lines written to standard output and standard error at nearly the same time can show in a different order than they would on a terminal.
-- If your SDK already sends console or `logging` output as logs, such as with `consoleLoggingIntegration` or Python's `enable_logs`, each line arrives twice.
+- If your SDK already sends console or `logging` output as logs, such as with `consoleLoggingIntegration` or Python's `enable_logs`, `local run` stops recording the app's output once one of those logs repeats a line the app wrote: a log body of 8 or more characters found in one of the app's latest 10,000 lines. The lines recorded before that arrive twice. With `--json`, the app's lines after that point reach neither standard output nor the terminal, only the logs the SDK sends.
 - A `sentry local` command that your app starts, such as a `local run` in its `dev` script, leaves the output alone, since the outer run already records it.
 
 `--verify` never records output, since a log from the app's own output would count as its first event.
@@ -268,17 +268,12 @@ comes through as plain text. Transaction records add `failed_span_count` when an
 get the attributes the SDK adds (except `sentry.*`). `level` is the value the
 SDK sent, so logs use `warn` and events use `warning`.
 
-In `local run --json`, the wrapped app's output doesn't reach the terminal:
-each line it writes is an `output` record, with `stream` (`stdout` or
-`stderr`) and `text`, as in `monitor run --json`. `text` is the line as the
-app wrote it. With `--capture-output`, each line is also a `log` record, with
-`log.iostream` in its `attributes` (see [App output as logs](#app-output-as-logs)):
-the `output` record comes as the line is written, and the `log` record once
-the line reaches Sentry Local, which batches them, cleans them up like the
-viewer shows them, and drops some when the app writes very fast. A tail of
-the same session in another terminal gets the `log` records only. A
-`--verify` run of one app writes no records, so its app output still goes
-to standard error.
+In `local run --json`, the wrapped app's output doesn't reach the terminal,
+leaving standard output exclusively for JSON records: each line the app
+writes is a `log` record, with `log.iostream` in its `attributes` (see
+[App output as logs](#app-output-as-logs)). With `--no-capture-output`, and
+in a `--verify` run of one app, the app's output goes to standard error
+instead.
 
 ## Agent-debugging fixture
 

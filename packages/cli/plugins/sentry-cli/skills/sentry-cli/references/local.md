@@ -160,7 +160,7 @@ Start the local dev server and tail events
 | Field | Type | Description |
 |-------|------|-------------|
 | `schema_version` | number | Version of the record format, bumped on breaking changes |
-| `type` | string | error, message, invalid, transaction, span, log, replay_event, replay_recording, the envelope item type, or output (local run: a line the app wrote) |
+| `type` | string | error, message, invalid, transaction, span, log, replay_event, replay_recording, or the envelope item type |
 | `timestamp` | number | Epoch seconds |
 | `envelope_id` | string | ID of the envelope the record came in |
 | `event_id` | string | Event ID, when the SDK sent one |
@@ -185,8 +185,6 @@ Start the local dev server and tail events
 | `source` | string | Where the record came from, such as server or browser |
 | `replay_id` | string | Replay ID (replay records) |
 | `segment_id` | number | Replay segment number (replay records) |
-| `stream` | string | Stream of an output record: stdout or stderr |
-| `text` | string | A line the wrapped command wrote (output records) |
 
 **Examples:**
 
@@ -411,7 +409,7 @@ Run a command with the local dev server enabled
 - `-a, --attributes - Also show SDK attributes, under each transaction, span and log or in JSON`
 - `-o, --open - Open Sentry Local UI in the browser`
 - `--max-envelopes <value> - Maximum envelopes retained by this receiver or session`
-- `--capture-output - Record the app's stdout and stderr as logs (the app loses its terminal)`
+- `--capture-output - Record the app's stdout and stderr as logs; --no-capture-output leaves the app its terminal`
 - `-A, --allowed-origin <value>... - Also let browser pages from this origin or hostname reach the receiver (repeatable)`
 - `--session <value> - Capture into the open daemon session with this label, or create one`
 
@@ -420,7 +418,7 @@ Run a command with the local dev server enabled
 | Field | Type | Description |
 |-------|------|-------------|
 | `schema_version` | number | Version of the record format, bumped on breaking changes |
-| `type` | string | error, message, invalid, transaction, span, log, replay_event, replay_recording, the envelope item type, or output (local run: a line the app wrote) |
+| `type` | string | error, message, invalid, transaction, span, log, replay_event, replay_recording, or the envelope item type |
 | `timestamp` | number | Epoch seconds |
 | `envelope_id` | string | ID of the envelope the record came in |
 | `event_id` | string | Event ID, when the SDK sent one |
@@ -445,8 +443,6 @@ Run a command with the local dev server enabled
 | `source` | string | Where the record came from, such as server or browser |
 | `replay_id` | string | Replay ID (replay records) |
 | `segment_id` | number | Replay segment number (replay records) |
-| `stream` | string | Stream of an output record: stdout or stderr |
-| `text` | string | A line the wrapped command wrote (output records) |
 
 **Examples:**
 

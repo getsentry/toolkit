@@ -2,12 +2,16 @@
  * Record the wrapped app's stdout and stderr as Sentry log items.
  *
  * `sentry local run` passes the app's output through to the terminal
- * unchanged and also sends each line, as a log, to the receiver the app sends
- * to. The viewer and the JSON tail then show the app's output next to its
+ * unchanged, except with `--json`, and sends each line, as a log, to the
+ * receiver the app sends to. The viewer and the JSON tail then show the app's output next to its
  * telemetry. Lines are batched into one log envelope per flush, so a chatty
  * app uses up the receiver's envelope retention slowly, and the queue is
  * bounded, so an app that writes faster than the receiver takes loses lines
  * instead of growing memory.
+ *
+ * As in `spotlight run`, capture stops once a log the app sent itself repeats
+ * one of the lines it wrote: the app already logs to Sentry, and capturing
+ * would show each of those lines twice.
  */
 
 import type { ChildProcess } from "node:child_process";
@@ -17,6 +21,7 @@ import { CLI_VERSION } from "../../lib/constants.js";
 import { SENTRY_CONTENT_TYPE } from "../../lib/formatters/local.js";
 import { stripAnsi } from "../../lib/formatters/strip-ansi.js";
 import { logger } from "../../lib/logger.js";
+import type { TraceLinkEnvelope } from "./trace-links.js";
 
 /** SDK name in the header of every envelope of captured output. */
 export const CAPTURED_OUTPUT_SDK_NAME = "sentry.cli.local.output";
@@ -40,6 +45,19 @@ export const MAX_PENDING_LINES = 2000;
 /** How long a line waits for others before its envelope is sent. */
 export const FLUSH_INTERVAL_MS = 1000;
 
+/**
+ * How many of the app's latest lines a log it sent itself is compared with.
+ * SDKs send logs in batches every few seconds, so this covers a few seconds
+ * of a chatty app.
+ */
+export const MAX_RECENT_LINES = 10_000;
+
+/**
+ * Shortest log body compared with the app's lines. A shorter one, like "ok",
+ * is found in too many lines to say that the app logs its output to Sentry.
+ */
+const MIN_REPEATED_LOG_LENGTH = 8;
+
 /** How long one envelope POST may take. */
 const SEND_TIMEOUT_MS = 5000;
 
@@ -60,6 +78,31 @@ type CapturedLine = {
   body: string;
   timestamp: number;
 };
+
+/**
+ * Whether a log the app sent itself, with `body`, repeats `line`, a line it
+ * wrote: the line contains the body, so a logger's prefix, like
+ * `INFO:root:`, doesn't hide the repeat.
+ */
+export function logRepeatsLine(body: string, line: string): boolean {
+  return body.length >= MIN_REPEATED_LOG_LENGTH && line.includes(body);
+}
+
+/** The body of each log item in an envelope. */
+function* logBodies(envelope: TraceLinkEnvelope): Generator<string> {
+  for (const [itemHeader, payload] of envelope[1]) {
+    if (itemHeader["type"] !== "log") {
+      continue;
+    }
+    const items = (payload as { items?: unknown } | null)?.items;
+    for (const item of Array.isArray(items) ? items : []) {
+      const body = (item as { body?: unknown } | null)?.body;
+      if (typeof body === "string") {
+        yield cleanLine(body).trim();
+      }
+    }
+  }
+}
 
 /** Whether this process runs inside a `local run` that captures output. */
 export function insideOutputCapture(): boolean {
@@ -254,6 +297,11 @@ export type OutputCapture = {
   ) => void;
   /** Record one raw line; `attach` calls it for every line. */
   record: (stream: OutputStream, raw: string) => void;
+  /**
+   * Look at an envelope the receiver got. A log in it that the app sent
+   * itself and that repeats one of its recent lines stops the capture.
+   */
+  observe: (envelope: TraceLinkEnvelope) => void;
   /** Send what is left, waiting at most a few seconds. */
   close: () => Promise<void>;
 };
@@ -272,6 +320,10 @@ export function createOutputCapture({
   let inFlight: Promise<void> | undefined;
   let dropped = 0;
   let sendFailed = false;
+  // The latest lines, oldest first from `next` on, to compare logs with.
+  const recent: string[] = [];
+  let next = 0;
+  let stopped = false;
 
   const schedule = () => {
     if (timer === undefined && inFlight === undefined && pending.length > 0) {
@@ -306,10 +358,15 @@ export function createOutputCapture({
   }
 
   const record = (stream: OutputStream, raw: string) => {
+    if (stopped) {
+      return;
+    }
     const body = cleanLine(raw);
     if (!body.trim()) {
       return;
     }
+    recent[next] = body;
+    next = (next + 1) % MAX_RECENT_LINES;
     if (pending.length >= MAX_PENDING_LINES) {
       // Keep the newest lines: the last ones before a crash matter most.
       if (dropped === 0) {
@@ -350,6 +407,20 @@ export function createOutputCapture({
       capture("stderr", child.stderr, destinations?.stderr);
     },
     record,
+    observe(envelope) {
+      if (stopped || isCapturedOutput(envelope[0])) {
+        return;
+      }
+      for (const body of logBodies(envelope)) {
+        if (recent.some((line) => logRepeatsLine(body, line))) {
+          stopped = true;
+          logger.debug(
+            "The app sends its output to Sentry as logs, so its output is no longer recorded",
+          );
+          return;
+        }
+      }
+    },
     async close() {
       // `end` already fired for streams that closed; ending twice is a no-op.
       for (const splitter of splitters) {

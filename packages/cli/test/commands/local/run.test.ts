@@ -1707,72 +1707,7 @@ setInterval(() => {}, 1000);
       expect(spawnCapture.env?.[CAPTURING_OUTPUT_ENV]).toBe("1");
     });
 
-    test("writes each line of the app as an output record with --json", async () => {
-      const stdout: string[] = [];
-      const stderr: string[] = [];
-      const stdoutSpy = vi
-        .spyOn(process.stdout, "write")
-        .mockImplementation((chunk: string | Uint8Array) => {
-          stdout.push(chunk.toString());
-          return true;
-        });
-      const stderrSpy = vi
-        .spyOn(process.stderr, "write")
-        .mockImplementation((chunk: string | Uint8Array) => {
-          stderr.push(chunk.toString());
-          return true;
-        });
-      const ctx = makeContext();
-      try {
-        const func = (await runCommand.loader()) as unknown as RunFunc;
-        await func.call(
-          ctx,
-          {
-            port: 0,
-            host: "127.0.0.1",
-            verify: false,
-            timeout: 0,
-            json: true,
-          },
-          process.execPath,
-          "-e",
-          // Built at runtime, so the logged command line doesn't contain them.
-          "console.log('ready', 'on', 3000); console.error('a', 'warning')",
-        );
-      } finally {
-        stdoutSpy.mockRestore();
-        stderrSpy.mockRestore();
-      }
-
-      expect(stdout).toEqual([]);
-      const records = ctx.stdout.write.mock.calls
-        .map(([chunk]) => String(chunk))
-        .join("")
-        .trim()
-        .split("\n")
-        .map((line) => JSON.parse(line) as Record<string, unknown>);
-      expect(records).toEqual(
-        expect.arrayContaining([
-          {
-            schema_version: 1,
-            type: "output",
-            stream: "stdout",
-            text: "ready on 3000",
-          },
-          {
-            schema_version: 1,
-            type: "output",
-            stream: "stderr",
-            text: "a warning",
-          },
-        ]),
-      );
-      expect(records).toHaveLength(2);
-      expect(stderr.join("")).not.toContain("ready on 3000");
-      expect(stderr.join("")).not.toContain("a warning");
-    });
-
-    test("adds the logs to the JSON tail next to the output records", async () => {
+    test("adds the logs to the JSON tail and keeps the app's lines off the terminal", async () => {
       const savedFetch = globalThis.fetch;
       globalThis.fetch = originalFetch();
       const stdout: string[] = [];
@@ -1820,12 +1755,6 @@ setInterval(() => {}, 1000);
         .split("\n")
         .map((line) => JSON.parse(line) as Record<string, unknown>);
       expect(records).toEqual([
-        {
-          schema_version: 1,
-          type: "output",
-          stream: "stdout",
-          text: "ready on 3000",
-        },
         expect.objectContaining({
           type: "log",
           level: "info",
@@ -1836,8 +1765,67 @@ setInterval(() => {}, 1000);
       expect(stderr.join("")).not.toContain("ready on 3000");
     });
 
+    test("stops recording the app's lines once its SDK sends them as logs", async () => {
+      const savedFetch = globalThis.fetch;
+      globalThis.fetch = originalFetch();
+      const ctx = makeContext();
+      // The app prints a line, sends it as a log the way an SDK with console
+      // logging does, then prints another line.
+      const app = `
+const line = ["server", "started", "on", "3000"].join(" ");
+console.log(line);
+const envelope = [
+  {},
+  { type: "log", item_count: 1, content_type: "application/vnd.sentry.items.log+json" },
+  { items: [{ timestamp: Date.now() / 1000, level: "info", body: line, attributes: {} }] },
+].map((part) => JSON.stringify(part)).join("\\n") + "\\n";
+fetch(process.env.SENTRY_SPOTLIGHT, {
+  method: "POST",
+  headers: { "Content-Type": "application/x-sentry-envelope" },
+  body: envelope,
+}).then(() => setTimeout(() => {
+  console.log(["after", "the", "log"].join(" "));
+  setTimeout(() => {}, 1500);
+}, 300));
+`;
+      const stderrSpy = vi
+        .spyOn(process.stderr, "write")
+        .mockImplementation(() => true);
+      try {
+        const func = (await runCommand.loader()) as unknown as RunFunc;
+        await func.call(
+          ctx,
+          {
+            port: 0,
+            host: "127.0.0.1",
+            verify: false,
+            timeout: 0,
+            format: "json",
+            "capture-output": true,
+          },
+          process.execPath,
+          "-e",
+          app,
+        );
+      } finally {
+        stderrSpy.mockRestore();
+        globalThis.fetch = savedFetch;
+      }
+
+      const messages = ctx.stdout.write.mock.calls
+        .map(([chunk]) => String(chunk))
+        .join("")
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line) as Record<string, unknown>)
+        .filter((record) => record["type"] === "log")
+        .map((record) => record["message"]);
+      expect(messages).toContain("server started on 3000");
+      expect(messages).not.toContain("after the log");
+    });
+
     test.each([
-      ["the default", {}, false],
+      ["--no-capture-output", { "capture-output": false }, false],
       ["a run inside a capturing run", { "capture-output": true }, true],
     ] as const)(
       "leaves the terminal to the app with %s",

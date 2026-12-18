@@ -34,7 +34,6 @@ import {
   startsOwnProcessGroup,
   terminalSignalsProcess,
 } from "../../lib/child-signals.js";
-import { readChildOutputLines } from "../../lib/child-output.js";
 import { buildCommand } from "../../lib/command.js";
 import {
   choiceParser,
@@ -61,7 +60,6 @@ import {
   formatEnvelopeLines,
   formatEnvelopeLinesJson,
   type FormatValue,
-  LOCAL_EVENT_SCHEMA_VERSION,
   printLocalViewerHint,
   sanitize,
 } from "../../lib/formatters/local.js";
@@ -724,20 +722,21 @@ export const runCommand = buildCommand({
       "    traces do not link. Python also drops logs buffered at exit.\n" +
       "  - The Next.js edge runtime sends no messages or logs here; its\n" +
       "    errors still arrive through the Node.js server.\n\n" +
-      "With --capture-output, each line the app writes to stdout or stderr\n" +
-      "also becomes a log (info for stdout, error for stderr) in the viewer\n" +
-      "and the JSON tail, and the terminal still shows it. The app's output\n" +
-      "then goes through a pipe, so the app loses its terminal; the run sets\n" +
-      "PYTHONUNBUFFERED=1 and, on a terminal, FORCE_COLOR=1 unless they are\n" +
-      "set.\n\n" +
+      "Each line the app writes to stdout or stderr also becomes a log (info\n" +
+      "for stdout, error for stderr) in the viewer and the JSON tail, as in\n" +
+      "spotlight run, and the terminal still shows it. Once a log the app\n" +
+      "sends itself repeats one of its lines, the run stops recording them:\n" +
+      "the app already logs to Sentry. The app's output goes through a pipe,\n" +
+      "so the app loses its terminal; the run sets PYTHONUNBUFFERED=1 and,\n" +
+      "on a terminal, FORCE_COLOR=1 unless they are set. Pass\n" +
+      "--no-capture-output to leave the app its terminal.\n\n" +
       "Pass several quoted commands, such as 'npm run dev' 'python\n" +
       "manage.py runserver', to start them together through the shell. The\n" +
       "run ends when the first one exits and stops the others.\n\n" +
       "Use --json to stream versioned JSON records to stdout for agents,\n" +
-      "one per line when piped. Each line the app writes is then an output\n" +
-      "record (stream and text) instead of terminal output. Use -A <origin>\n" +
-      "to let a browser app on a custom dev origin, such as\n" +
-      "https://myapp.local, send to the server.\n" +
+      "one per line when piped. The app's output then reaches no terminal:\n" +
+      "each line is a log record. Use -A <origin> to let a browser app on a\n" +
+      "custom dev origin, such as https://myapp.local, send to the server.\n" +
       "Use --open to launch the Sentry Local UI.",
     examples: [
       {
@@ -846,8 +845,8 @@ export const runCommand = buildCommand({
       "capture-output": {
         kind: "boolean",
         brief:
-          "Record the app's stdout and stderr as logs (the app loses its terminal)",
-        default: false,
+          "Record the app's stdout and stderr as logs; --no-capture-output leaves the app its terminal",
+        default: true,
       },
       "allowed-origin": ALLOWED_ORIGIN_FLAG,
       session: {
@@ -917,17 +916,24 @@ export const runCommand = buildCommand({
       link?: TraceLink | undefined;
       stop?: () => void;
     } = {};
-    const onEnvelope = traceLinks
-      ? (envelope: TraceLinkEnvelope) => {
-          if (verifyState.link) {
-            return;
+    // A run inside a capturing run leaves the output to the outer one.
+    const captureOutput = flags["capture-output"] && !insideOutputCapture();
+    const captures: OutputCapture[] = [];
+    const onEnvelope =
+      traceLinks || captureOutput
+        ? (envelope: TraceLinkEnvelope) => {
+            for (const capture of captures) {
+              capture.observe(envelope);
+            }
+            if (!traceLinks || verifyState.link) {
+              return;
+            }
+            verifyState.link = traceLinks.add(envelope);
+            if (verifyState.link) {
+              verifyState.stop?.();
+            }
           }
-          verifyState.link = traceLinks.add(envelope);
-          if (verifyState.link) {
-            verifyState.stop?.();
-          }
-        }
-      : undefined;
+        : undefined;
     const timeout =
       flags.verify && flags.timeout === 0
         ? DEFAULT_VERIFY_TIMEOUT_S
@@ -994,8 +1000,6 @@ export const runCommand = buildCommand({
         });
     let apps: AppCommand[];
     let spotlightUrl: string;
-    // A run inside a capturing run leaves the output to the outer one.
-    const captureOutput = flags["capture-output"] && !insideOutputCapture();
     try {
       url = tail.url;
       const viewerStreamUrl = daemonStreamUrl ?? url;
@@ -1006,7 +1010,7 @@ export const runCommand = buildCommand({
       spotlightUrl = daemonIngestUrl ?? `${url}/stream`;
       const baseEnv = buildChildEnv(spotlightUrl, commandSource, this.cwd);
       if (captureOutput) {
-        // In JSON mode the app's output becomes records, not terminal text.
+        // In JSON mode the app's output reaches no terminal.
         Object.assign(
           baseEnv,
           outputCaptureEnv(baseEnv, !useJson && isatty(1)),
@@ -1077,7 +1081,6 @@ export const runCommand = buildCommand({
       ? process.platform !== "win32"
       : startsOwnProcessGroup();
     const children: ChildProcess[] = [];
-    const captures: OutputCapture[] = [];
     // The app whose spawn failed, for the error.
     let failedApp = apps[0];
     try {
@@ -1099,27 +1102,13 @@ export const runCommand = buildCommand({
               resolveCwd: this.cwd,
             });
         children.push(child);
-        if (useJson) {
-          // Each line becomes an `output` record, so stdout holds only
-          // records and nothing reaches the terminal.
-          readChildOutputLines(child, (stream, text) =>
-            records.push({
-              schema_version: LOCAL_EVENT_SCHEMA_VERSION,
-              type: "output",
-              stream,
-              text,
-            }),
-          ).catch((error: unknown) =>
-            logger.debug("Could not read the app's output", error),
-          );
-        }
         if (captureOutput) {
           const capture = createOutputCapture({
             ingestUrl: spotlightUrl,
             commandLine: app.args.join(" "),
           });
           // Where `stdio: "inherit"` would have sent it; not command output.
-          // With --json, the records above carry it instead.
+          // With --json, its lines arrive as log records instead.
           capture.attach(
             child,
             useJson
@@ -1131,6 +1120,8 @@ export const runCommand = buildCommand({
                 },
           );
           captures.push(capture);
+        } else {
+          forwardChildOutput(child, useJson);
         }
       }
     } catch (err) {
