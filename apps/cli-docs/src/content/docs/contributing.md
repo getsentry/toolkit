@@ -61,9 +61,9 @@ toolkit/
 │       │   │   ├── auth/        # bootstrap, list, login, logout, refresh, status, switch, token, whoami
 │       │   │   ├── build/       # download, upload
 │       │   │   ├── cli/         # completion, defaults, feedback, fix, import, setup, uninstall, upgrade
-│       │   │   ├── code-mappings/# upload
+│       │   │   ├── code-mapping/# upload
 │       │   │   ├── dashboard/   # add, create, delete, edit, list, restore, revisions, view
-│       │   │   ├── debug-files/ # bundle-jvm, bundle-sources, check, find, print-sources, split, upload, uuid
+│       │   │   ├── debug-file/  # bundle-jvm, bundle-sources, check, find, print-sources, split, upload, uuid
 │       │   │   ├── docs/        # list, query
 │       │   │   ├── dsn/         # create, disable, enable, list, loader, rate-limit, rename
 │       │   │   ├── event/       # analytics, download, list, send, view

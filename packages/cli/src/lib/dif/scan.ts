@@ -2,7 +2,7 @@
  * Debug information file scanning and filtering.
  *
  * Walks files and directories for debug information files, parses each via the
- * bundled `symbolic` WASM module, and applies the `debug-files upload` filter
+ * bundled `symbolic` WASM module, and applies the `debug-file upload` filter
  * rules (`--type`, `--id`, `--no-debug`/`--no-unwind`/`--no-sources`). The pure
  * filter predicates ({@link objectPassesFilters}, {@link normalizeDebugId}) are
  * separated from the I/O ({@link scanPaths}, {@link prepareDifs}) so the matching

@@ -55,7 +55,7 @@ describe("getCompletions: git", () => {
   });
 
   test("repository names complete from the remotes", async () => {
-    expect(await values(["code-mappings", "upload", "--repo"], "")).toEqual([
+    expect(await values(["code-mapping", "upload", "--repo"], "")).toEqual([
       "acme/app",
     ]);
   });

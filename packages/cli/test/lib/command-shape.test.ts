@@ -69,9 +69,9 @@ const REQUIRED_FLAG_EXCEPTIONS = new Set([
   "dashboard widget add --display",
   "snapshot upload --app-id",
   // Keep the flags of the sentry-cli v3 commands they mirror
-  "debug-files bundle-jvm --output",
-  "debug-files bundle-jvm --debug-id",
-  "debug-files dart-symbol-map upload --debug-id",
+  "debug-file bundle-jvm --output",
+  "debug-file bundle-jvm --debug-id",
+  "debug-file dart-symbol-map upload --debug-id",
   "sourcemap react-native gradle --sourcemap",
   "sourcemap react-native gradle --bundle",
 ]);

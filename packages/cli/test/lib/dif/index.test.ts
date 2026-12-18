@@ -231,7 +231,7 @@ describe("WASM handle cleanup", () => {
 
   // Each ObjectFile and DebugSession keeps the file's bytes alive in WASM
   // memory. Finalizers never run inside the synchronous source-bundle loop of
-  // `debug-files upload`, so a handle left for them to free pins every file
+  // `debug-file upload`, so a handle left for them to free pins every file
   // until the 4 GiB WASM heap runs out (`RuntimeError: unreachable`).
   const fat = () => new Uint8Array(watchFatMachO());
   const cases: [string, () => unknown][] = [
