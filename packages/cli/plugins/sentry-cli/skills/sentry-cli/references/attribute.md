@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-attribute
-version: 4.9.0-dev.0
+version: 4.10.0-dev.0
 description: Explore span, log, and metric attributes
 requires:
   bins: ["sentry"]

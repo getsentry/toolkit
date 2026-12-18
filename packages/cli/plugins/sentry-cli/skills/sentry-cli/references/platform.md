@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-platform
-version: 4.9.0-dev.0
+version: 4.10.0-dev.0
 description: List, view, and set Sentry platforms
 requires:
   bins: ["sentry"]

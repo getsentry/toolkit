@@ -128,6 +128,7 @@ export const ProjectSchema = z
     hasReplays: z.boolean().optional(),
     hasLogs: z.boolean().optional(),
     firstTransactionEvent: z.boolean().optional(),
+    hasMonitors: z.boolean().optional(),
   })
   .passthrough() satisfies z.ZodType<SentryNamedResource>;
 
