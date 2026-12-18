@@ -2,6 +2,8 @@
  * Tests for recording `sentry local run`'s app output as Sentry logs.
  */
 
+import type { ChildProcess } from "node:child_process";
+import { PassThrough } from "node:stream";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import {
   CAPTURED_OUTPUT_SDK_NAME,
@@ -11,9 +13,11 @@ import {
   createOutputCapture,
   FLUSH_INTERVAL_MS,
   logRepeatsLine,
+  MAX_BATCH_BYTES,
   MAX_BATCH_LINES,
   MAX_PENDING_LINES,
   MAX_RECENT_LINES,
+  normalizeForMatch,
   outputCaptureEnv,
   tailShowsEnvelope,
 } from "../../../src/commands/local/output-capture.js";
@@ -140,28 +144,66 @@ describe("createOutputCapture", () => {
     await capture.close();
   });
 
-  test("sends a full batch on the timer, not right away", async () => {
+  test("sends a full batch right away, and the next once the previous request is done", async () => {
     vi.useFakeTimers();
-    const send = vi.fn(async (_body: string) => {});
+    let release: () => void = () => {};
+    const send = vi.fn(
+      (_body: string) =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    );
     const capture = createOutputCapture({
       ingestUrl: "http://localhost:8969/stream",
       commandLine: "app",
       send,
     });
-    for (let i = 0; i < MAX_BATCH_LINES * 2; i++) {
+    for (let i = 0; i < MAX_BATCH_LINES * 2 + 1; i++) {
       capture.record("stdout", `line ${i}`);
     }
-    expect(send).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(FLUSH_INTERVAL_MS);
     expect(send).toHaveBeenCalledOnce();
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(send).toHaveBeenCalledTimes(2);
+    release();
+    // The one line left is a partial batch: it waits for the timer.
+    await vi.advanceTimersByTimeAsync(FLUSH_INTERVAL_MS - 1);
+    expect(send).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(send).toHaveBeenCalledTimes(3);
+    expect(
+      send.mock.calls.map(([body]) => parseEnvelope(body).items.length),
+    ).toEqual([MAX_BATCH_LINES, MAX_BATCH_LINES, 1]);
+    release();
     await capture.close();
   });
 
-  test("keeps the newest lines when the receiver falls behind", async () => {
-    const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
-    let release: () => void = () => {};
+  test("ends a batch early when its lines are long", async () => {
+    const sent: string[] = [];
+    const capture = createOutputCapture({
+      ingestUrl: "http://localhost:8969/stream",
+      commandLine: "app",
+      send: async (body) => {
+        sent.push(body);
+      },
+    });
+    const total = 300;
+    for (let i = 0; i < total; i++) {
+      capture.record("stdout", `${i} ${"x".repeat(8000)}`);
+    }
+    await capture.close();
+    const counts = sent.map((body) => parseEnvelope(body).items.length);
+    expect(counts.reduce((a, b) => a + b, 0)).toBe(total);
+    expect(sent.length).toBeGreaterThan(1);
+    for (const body of sent) {
+      expect(Buffer.byteLength(body)).toBeLessThan(MAX_BATCH_BYTES);
+    }
+  });
+
+  test("pauses the app's output instead of dropping lines when the receiver falls behind", async () => {
+    let unblock: () => void = () => {};
     const blocked = new Promise<void>((resolve) => {
-      release = resolve;
+      unblock = resolve;
     });
     const sent: string[] = [];
     const capture = createOutputCapture({
@@ -172,21 +214,48 @@ describe("createOutputCapture", () => {
         await blocked;
       },
     });
-    // Only the timer sends, so a burst overflows the queue before anything goes out.
-    const total = MAX_BATCH_LINES + MAX_PENDING_LINES + MAX_BATCH_LINES;
+    const stdout = new PassThrough();
+    const stderr = new PassThrough();
+    capture.attach({ pid: 42, stdout, stderr } as unknown as ChildProcess);
+    const total = MAX_BATCH_LINES + MAX_PENDING_LINES + 2000;
+    // Long enough to fill the pipe's buffer (64 KB) behind the held write.
     for (let i = 0; i < total; i++) {
-      capture.record("stdout", `line ${i}`);
+      stdout.write(`line ${i} ${"x".repeat(60)}\n`);
     }
-    release();
-    await capture.close();
+    stdout.write("after the pause\n");
+    await new Promise((resolve) => setImmediate(resolve));
 
+    // One request is out and the rest wait, so the pipe stays paused.
+    expect(sent).toHaveLength(1);
+    expect(stdout.isPaused()).toBe(true);
+
+    unblock();
+    stdout.end();
+    stderr.end();
+    await new Promise((resolve) => setImmediate(resolve));
+    await capture.close();
     const bodies = sent.flatMap((body) =>
       parseEnvelope(body).items.map((item) => item.body),
     );
-    expect(bodies).toHaveLength(MAX_PENDING_LINES);
-    expect(bodies.at(-1)).toBe(`line ${total - 1}`);
-    expect(bodies).not.toContain(`line ${MAX_BATCH_LINES}`);
-    expect(warn).toHaveBeenCalledOnce();
+    expect(bodies).toHaveLength(total + 1);
+    expect(bodies[0]).toMatch(/^line 0 x+$/);
+    expect(bodies.at(-1)).toBe("after the pause");
+  });
+
+  test("close stops once a request fails", async () => {
+    const send = vi.fn(async (_body: string) => {
+      throw new Error("connection refused");
+    });
+    const capture = createOutputCapture({
+      ingestUrl: "http://localhost:8969/stream",
+      commandLine: "app",
+      send,
+    });
+    for (let i = 0; i < MAX_BATCH_LINES * 5; i++) {
+      capture.record("stdout", `line ${i}`);
+    }
+    await capture.close();
+    expect(send).toHaveBeenCalledOnce();
   });
 
   describe("observe", () => {
@@ -229,6 +298,31 @@ describe("createOutputCapture", () => {
     });
 
     test.each([
+      [
+        "a colored line with padded fields",
+        "\x1b[32mINFO\x1b[0m   app:  server   started\ton 8000",
+        "server started on 8000",
+      ],
+      [
+        "a colored log body",
+        "2026-12-18 12:00:00 [info] server started on 8000",
+        "\x1b[1mserver started\x1b[22m on 8000\n",
+      ],
+      [
+        "a logger prefix with control characters",
+        "\x1b]0;my app\x07[app] \x00server started on 8000",
+        "server started on 8000",
+      ],
+    ])("matches %s", async (_name, line, body) => {
+      const bodies = await sentBodies([
+        (c) => c.record("stdout", line),
+        (c) => c.observe(logEnvelope([body])),
+        (c) => c.record("stdout", "INFO:app:request handled"),
+      ]);
+      expect(bodies).toHaveLength(1);
+    });
+
+    test.each([
       ["a log that repeats no line", logEnvelope(["something else entirely"])],
       ["a short log", logEnvelope(["started"])],
       [
@@ -266,6 +360,15 @@ describe("createOutputCapture", () => {
       expect(bodies.at(-1)).toBe("still captured");
     });
   });
+});
+
+test("normalizeForMatch removes escapes and control characters and collapses whitespace", () => {
+  expect(
+    normalizeForMatch(
+      "\x1b[31m  ERROR\x1b[0m\t\x1b]8;;http://x\x07link\x1b]8;;\x07  \r\n",
+    ),
+  ).toBe("ERROR link");
+  expect(normalizeForMatch("a\u0000b\u0085c")).toBe("a b c");
 });
 
 test("logRepeatsLine finds the log in the line, from 8 characters on", () => {
