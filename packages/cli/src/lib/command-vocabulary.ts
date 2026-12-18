@@ -127,6 +127,7 @@ export const PLURAL_GROUP_EXCEPTIONS: Readonly<Record<string, string>> = {
 
 /** Commands whose last word is neither a verb nor a plural noun, and why. */
 export const COMMAND_NAME_EXCEPTIONS: Readonly<Record<string, string>> = {
+  "auth signup": "Reads as the action it runs, next to `auth login`",
   "auth token": "Prints the stored token, as `gh auth token` does",
   "auth whoami": "Reads as the action it runs",
   "cli completion": "Prints the completion script, as `gh completion` does",
