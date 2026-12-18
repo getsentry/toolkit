@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "sentry-events": {
+      "command": "node",
+      "args": [
+        "/ABSOLUTE/PATH/TO/toolkit/packages/cli/dist/bin.cjs",
+        "mcp",
+        "--experimental"
+      ],
+      "env": {
+        "SENTRY_URL": "http://localhost:8000",
+        "SENTRY_AUTH_TOKEN": "sntryu_..."
+      }
+    }
+  }
+}

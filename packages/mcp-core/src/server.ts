@@ -39,6 +39,7 @@ import { isApiAuthenticationErrorDeep } from "./api-client";
 import { withCallSignal } from "./internal/tool-helpers/call-signal";
 import { openOutputSchema } from "./internal/tool-helpers/output-schema";
 import { isUnauthorizedHandled } from "./internal/tool-helpers/credential-routing";
+import { registerEvents } from "./events/register";
 import { MAX_TOOL_INPUT_ELEMENTS } from "@sentry/toolkit-core/mcp-limits";
 import { MCP_SERVER_INFO } from "./constants";
 import { buildServerInstructions } from "./server-instructions";
@@ -345,10 +346,16 @@ function recordResultSize(
 export function buildServer({
   context,
   experimentalMode = false,
+  events = false,
   tools: customTools,
 }: {
   context: ServerContext;
   experimentalMode?: boolean;
+  /**
+   * Serve the MCP Events extension. Clients only see it on a connection that
+   * negotiates protocol revision 2026-07-28.
+   */
+  events?: boolean;
   tools?: ToolRegistry;
 }): McpServer {
   const contextWithModes: ServerContext = {
@@ -424,6 +431,9 @@ export function buildServer({
       new Set(registrations.map(({ name }) => name)),
       toolCallSpanAttributes,
     );
+  }
+  if (events) {
+    registerEvents(server, contextWithModes);
   }
   return wrapMcpServerWithSentry(server);
 }

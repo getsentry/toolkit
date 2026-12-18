@@ -10,6 +10,11 @@ them. The [Toolkit index](../README.md) also links the CLI and shared guides.
 - [Supported harnesses](harnesses.md) — tier 1 and tier 2 agent harnesses we
   design for, and their native MCP tool search support.
 
+## Events
+
+- [MCP Events](events.md) — the experimental `feedback.created` and
+  `issue.created` event types, and how the stdio server delivers them.
+
 ## Save and reopen Explore queries
 
 Use `create_explore_saved_query` to save a query and
