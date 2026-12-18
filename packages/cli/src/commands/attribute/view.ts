@@ -53,8 +53,10 @@ import {
 import { logger } from "../../lib/logger.js";
 import { withProgress } from "../../lib/polling.js";
 import {
-  type BoundArguments,
   boundArguments,
+  type BoundArguments,
+  formatArgs,
+  type PositionalArg,
 } from "../../lib/positional-parse.js";
 import {
   type ResolvedProjectBoundTarget,
@@ -68,7 +70,11 @@ import { buildUsageTip } from "./list.js";
 
 const log = logger.withTag("attribute.view");
 
-const usageHint = () => sentry`attribute view [<org>/<project>] <attribute>`;
+const ARGS: readonly PositionalArg[] = [
+  { name: "org/project", optional: true },
+  { name: "attribute" },
+];
+const usageHint = () => sentry`attribute view ${formatArgs(ARGS)}`;
 
 /** `--dataset` values: the datasets the details endpoint merges. */
 const DATASETS = buildDatasetParser(ATTRIBUTE_DATASETS);
@@ -172,7 +178,7 @@ export const viewCommand = buildCommand({
   },
   parameters: {
     positional: boundArguments({
-      placeholder: "attribute",
+      args: ARGS,
       brief: "[<org>/<project>] <attribute name or typed key>",
       kind: ORG_PROJECT_TARGET,
       parse: parseAttributeViewArguments,

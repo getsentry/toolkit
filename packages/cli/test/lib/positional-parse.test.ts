@@ -32,10 +32,12 @@ import {
 import { LIST_TARGET_POSITIONAL } from "../../src/lib/list-command.js";
 import {
   applyBoundPositionals,
+  argumentsUsage,
+  boundArguments,
   type BoundArguments,
   BoundPositional,
-  boundArguments,
   checkDestructive,
+  formatArgs,
   rawPositional,
   skipLeadingArgument,
   skippedArgument,
@@ -348,7 +350,7 @@ const idResolver = vi.fn(
 );
 
 const idArguments = boundArguments({
-  placeholder: "target-or-id",
+  args: [{ name: "target", optional: true }, { name: "id" }],
   brief: "[<target>] <id>",
   kind: ORG_PROJECT_TARGET,
   parse: parseIdArguments,
@@ -407,7 +409,42 @@ async function runWithArguments(
   return { resolved, stderr, exitCode: context.process.exitCode };
 }
 
+describe("formatArgs", () => {
+  test.each([
+    [
+      [{ name: "event-id", prefix: "org/project" }],
+      "[<org>/<project>/]<event-id>",
+    ],
+    [
+      [{ name: "trace-id", prefix: "org/[project]" }],
+      "[<org>/[<project>/]]<trace-id>",
+    ],
+    [[{ name: "conversation-id", prefix: "org" }], "[<org>/]<conversation-id>"],
+    [
+      [{ name: "org/project", optional: true }, { name: "attribute" }],
+      "[<org>/<project>] <attribute>",
+    ],
+    [
+      [{ name: "issue", variadic: true }, { name: "assignee" }],
+      "<issue...> <assignee>",
+    ],
+    [[{ name: "event-id", optional: true, variadic: true }], "[<event-id>...]"],
+    [
+      [{ name: "name:platform", prefix: "org", variadic: true }],
+      "[<org>/]<name>:<platform>...",
+    ],
+  ] as const)("%j is %s", (args, usage) => {
+    expect(formatArgs(args)).toBe(usage);
+  });
+});
+
 describe("boundArguments", () => {
+  test("names the usage line after its args", () => {
+    expect(argumentsUsage(idArguments)).toBe("[<target>] <id>");
+    expect(idArguments.parameter.placeholder).toBe("target id");
+    expect(argumentsUsage({ kind: "array" })).toBeUndefined();
+  });
+
   test("parses every argument at once, so the count decides what each means", async () => {
     expect((await runWithArguments(["abc"])).resolved).toEqual([
       { id: "abc", cwd: "/work", raw: ["abc"] },
@@ -425,7 +462,7 @@ describe("boundArguments", () => {
     ]);
     expect(resolved).toEqual([]);
     expect(exitCode).toBe(ExitCode.InvalidArgument);
-    expect(stderr).toContain('Failed to parse "a b c" for target-or-id');
+    expect(stderr).toContain('Failed to parse "a b c" for [<target>] <id>');
     expect(stderr).toContain("Too many arguments");
   });
 
