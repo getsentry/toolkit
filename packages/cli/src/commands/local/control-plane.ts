@@ -44,6 +44,15 @@ import {
   spotlightEnvelopeId,
 } from "./server.js";
 import { logger } from "../../lib/logger.js";
+import type {
+  LocalEnvelopeListSchema,
+  LocalEnvelopeSchema,
+  LocalEventSchema,
+  LocalEventSummarySchema,
+  LocalTraceListSchema,
+  LocalTraceViewSchema,
+} from "../../output-schemas/local.js";
+import type { InferOutput } from "valibot";
 import {
   AMBIGUOUS_SESSION_CODE,
   createLocalSessionStore,
@@ -199,7 +208,7 @@ function eventSummary(parsed: {
 function describeEvent(
   container: ReceiverEnvelope,
   parsed: ParsedReceiverEnvelope,
-) {
+): InferOutput<typeof LocalEventSummarySchema> {
   const receivedAt = receiverEnvelopeReceivedAt(container);
   return {
     ...eventSummary(parsed),
@@ -773,27 +782,28 @@ export function createLocalControlPlane({
     if (!id) {
       return c.body(null, 404);
     }
-    const envelopes = sessionStore
-      .getBuffer(id)
-      .read({ all: true })
-      .map((container) => {
-        const parsed = container.getParsedEnvelope();
-        return {
-          id: receiverEnvelopeId(container),
-          contentType: container.getContentType(),
-          itemTypes:
-            parsed?.envelope[1]
-              .map((item: unknown) =>
-                Array.isArray(item) && typeof item[0] === "object" && item[0]
-                  ? stringifyUnknown(
-                      (item[0] as { type?: unknown }).type ?? "unknown",
-                    )
-                  : "unknown",
-              )
-              .filter(Boolean) ?? [],
-        };
-      })
-      .reverse();
+    const envelopes: InferOutput<typeof LocalEnvelopeListSchema>["envelopes"] =
+      sessionStore
+        .getBuffer(id)
+        .read({ all: true })
+        .map((container) => {
+          const parsed = container.getParsedEnvelope();
+          return {
+            id: receiverEnvelopeId(container),
+            contentType: container.getContentType(),
+            itemTypes:
+              parsed?.envelope[1]
+                .map((item: unknown) =>
+                  Array.isArray(item) && typeof item[0] === "object" && item[0]
+                    ? stringifyUnknown(
+                        (item[0] as { type?: unknown }).type ?? "unknown",
+                      )
+                    : "unknown",
+                )
+                .filter(Boolean) ?? [],
+          };
+        })
+        .reverse();
     return c.json({ envelopes });
   });
 
@@ -851,10 +861,11 @@ export function createLocalControlPlane({
     if (!match) {
       return c.body(null, 404);
     }
-    return c.json({
+    const event: InferOutput<typeof LocalEventSchema> = {
       ...describeEvent(match.container, match.parsed),
       envelope: match.parsed.envelope,
-    });
+    };
+    return c.json(event);
   });
 
   /** Decoded envelopes of a session, oldest first. */
@@ -873,7 +884,10 @@ export function createLocalControlPlane({
     if (!id) {
       return c.body(null, 404);
     }
-    return c.json({ traces: listTraces(parsedEnvelopes(id)) });
+    const traces: InferOutput<typeof LocalTraceListSchema> = {
+      traces: listTraces(parsedEnvelopes(id)),
+    };
+    return c.json(traces);
   });
 
   app.get(`${CONTROL_PLANE_PREFIX}/sessions/:id/traces/:traceId`, (c) => {
@@ -898,7 +912,8 @@ export function createLocalControlPlane({
         409,
       );
     }
-    return c.json(found.view);
+    const view: InferOutput<typeof LocalTraceViewSchema> = found.view;
+    return c.json(view);
   });
 
   app.get(`${CONTROL_PLANE_PREFIX}/sessions/:id/envelopes/:envelopeId`, (c) => {
@@ -912,11 +927,12 @@ export function createLocalControlPlane({
     if (!container) {
       return c.body(null, 404);
     }
-    return c.json({
+    const envelope: InferOutput<typeof LocalEnvelopeSchema> = {
       contentType: container.getContentType(),
       data: Buffer.from(container.getData()).toString("base64"),
       id: c.req.param("envelopeId"),
-    });
+    };
+    return c.json(envelope);
   });
 
   app.post(`${CONTROL_PLANE_PREFIX}/daemon/stop`, (c) => {

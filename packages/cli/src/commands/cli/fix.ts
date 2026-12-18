@@ -7,6 +7,12 @@
 import { execFileSync } from "node:child_process";
 import { chmod, chown, stat } from "node:fs/promises";
 import type { SentryContext } from "../../context.js";
+import { CliFixOutputSchema } from "../../generated/output-schemas/cli.js";
+import type {
+  CliFixIssueSchema as CliFixIssueSchemaSource,
+  CliFixOutputSchema as CliFixOutputSchemaSource,
+} from "../../output-schemas/cli.js";
+import type { InferOutput } from "valibot";
 import { sentry } from "../../lib/app-identity.js";
 import { buildCommand } from "../../lib/command.js";
 import { getConfigDir, getDbPath, getRawDatabase } from "../../lib/db/index.js";
@@ -35,35 +41,13 @@ type FixFlags = {
  * field indicates the repair outcome: `true` = fixed, `false` = failed,
  * `undefined` = not attempted (dry-run or skipped).
  */
-export type FixIssue = {
-  /** Which diagnostic category this issue belongs to */
-  category: "ownership" | "permission" | "schema";
-  /** Human-readable description of the problem */
-  description: string;
-  /** Repair outcome: true=fixed, false=failed, undefined=not attempted */
-  repaired?: boolean;
-  /** Detail message for the repair success or failure */
-  repairMessage?: string;
-};
+export type FixIssue = InferOutput<typeof CliFixIssueSchemaSource>;
 
 /**
  * Complete result of the fix command, collecting all diagnosed issues
  * across ownership, permission, and schema categories.
  */
-export type FixResult = {
-  /** Absolute path to the database file */
-  dbPath: string;
-  /** Expected schema version */
-  schemaVersion: number;
-  /** Whether this was a dry-run (no repairs attempted) */
-  dryRun: boolean;
-  /** All diagnosed issues across all categories */
-  issues: FixIssue[];
-  /** True when at least one issue couldn't be repaired */
-  repairFailed: boolean;
-  /** Manual instructions when automatic repair isn't possible */
-  instructions?: string | undefined;
-};
+export type FixResult = InferOutput<typeof CliFixOutputSchemaSource>;
 
 /** Format a schema issue as a human-readable string for display. */
 function formatIssue(issue: SchemaIssue): string {
@@ -686,7 +670,7 @@ export const fixCommand = buildCommand({
       },
     ],
   },
-  output: { human: formatFixResult },
+  output: { human: formatFixResult, schema: CliFixOutputSchema },
   parameters: {
     flags: {
       "dry-run": {

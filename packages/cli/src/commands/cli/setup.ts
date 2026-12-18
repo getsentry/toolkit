@@ -18,6 +18,9 @@ import {
 import { dirname, join, resolve } from "node:path";
 import { isatty } from "node:tty";
 import type { SentryContext } from "../../context.js";
+import { CliSetupOutputSchema } from "../../generated/output-schemas/cli.js";
+import type { CliSetupOutputSchema as CliSetupOutputSchemaSource } from "../../output-schemas/cli.js";
+import type { InferOutput } from "valibot";
 import { completeAgentHandoff } from "../../lib/agent-handoff.js";
 import { installAgentSkills } from "../../lib/agent-skills.js";
 import { sentry } from "../../lib/app-identity.js";
@@ -99,18 +102,7 @@ type SetupFlags = {
 type Logger = (msg: string) => void;
 
 /** Structured result of the setup operation */
-type SetupResult = {
-  /** Status messages collected during setup */
-  messages: string[];
-  /** Warning messages from best-effort steps that failed non-fatally */
-  warnings: string[];
-  /** Whether a fresh binary was installed */
-  freshInstall: boolean;
-  /** Path to the installed binary */
-  binaryPath: string;
-  /** CLI version */
-  version: string;
-};
+type SetupResult = InferOutput<typeof CliSetupOutputSchemaSource>;
 
 /** Format setup result for human-readable output */
 function formatSetupResult(result: SetupResult): string {
@@ -759,7 +751,7 @@ export const setupCommand = buildCommand({
       },
     },
   },
-  output: { human: formatSetupResult },
+  output: { human: formatSetupResult, schema: CliSetupOutputSchema },
   async *func(this: SentryContext, flags: SetupFlags) {
     const { process, homeDir } = this;
 
