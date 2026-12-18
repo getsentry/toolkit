@@ -513,7 +513,7 @@ describe("update_attribute", () => {
           "attributeKey": "custom.tier",
           "attributeType": "string",
           "contexts": [],
-          "datasetsDeleteUnavailable": undefined,
+          "datasetsWithoutContext": undefined,
           "organizationSlug": "sentry-mcp-evals",
           "projectSlug": "cloudflare-mcp",
         }
@@ -537,7 +537,7 @@ describe("update_attribute", () => {
           "attributeKey": "custom.tier",
           "attributeType": "string",
           "contexts": [],
-          "datasetsDeleteUnavailable": [
+          "datasetsWithoutContext": [
             "logs",
             "metrics",
           ],

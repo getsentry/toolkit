@@ -33,11 +33,11 @@ export const updateAttributeOutputSchema = z.object({
     .describe("Null when the context applies to the whole organization."),
   attributeKey: z.string(),
   attributeType: TraceItemAttributeTypeSchema.exclude(["array"]),
-  datasetsDeleteUnavailable: z
+  datasetsWithoutContext: z
     .array(datasetSchema)
     .optional()
     .describe(
-      "When a context is being deleted, a list of datasets that the context didn't exist for and didn't have to delete.",
+      "After a delete, the datasets that had no saved context, so there was nothing to delete in them.",
     ),
   contexts: z
     .array(
@@ -67,7 +67,7 @@ export default defineTool({
   experimental: true,
   includeInSkillDefinitions: false,
   description:
-    "Set the description, notes, and example values Sentry shows for a custom span, log, or metric attribute, for one project or the whole organization. Sentry-defined attributes can't be changed. Tags or attributes in other datasets cannot be changed using this tool. Always call search_attributes first, even when the user names the exact key, and use the key and type it returns.",
+    "Set or delete the description, notes, and example values Sentry shows for a custom span, log, or metric attribute, for one project or the whole organization. Sentry-defined attributes can't be changed. Tags or attributes in other datasets cannot be changed using this tool. Always call search_attributes first, even when the user names the exact key, and use the key and type it returns.",
   inputSchema: {
     organizationSlug: ParamOrganizationSlug,
     regionUrl: ParamRegionUrl.nullable().default(null),
@@ -77,7 +77,9 @@ export default defineTool({
     delete: z
       .boolean()
       .default(false)
-      .describe("Context deletion isn't supported yet; omit this field."),
+      .describe(
+        "Delete the description, notes, and examples saved in these datasets. Use it only when the user wants the description removed, including when they ask to empty every field. To clear just the notes or examples, keep this false and send them empty.",
+      ),
     datasets: z
       .array(z.enum(SEARCH_ATTRIBUTES_DATASETS))
       .nonempty("Pass at least one dataset in `datasets`.")
@@ -170,8 +172,8 @@ export default defineTool({
         projectSlug: isOrganizationWide ? null : projectSlug,
         attributeKey,
         attributeType,
-        datasetsDeleteUnavailable: deleteResponse.missingDatasets?.map(
-          (dataset) => (dataset === "tracemetrics" ? "metrics" : dataset),
+        datasetsWithoutContext: deleteResponse.missingDatasets?.map((dataset) =>
+          dataset === "tracemetrics" ? "metrics" : dataset,
         ),
         contexts: [],
       });
