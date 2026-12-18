@@ -1,0 +1,110 @@
+/**
+ * Tests for reading debug file metadata without loading the file.
+ *
+ * The probe must report what symbolic reports for the same file, so each
+ * fixture is checked against a full parse. The fixtures come from symbolic's
+ * own test files (see test/fixtures/dif/probe/README.md), plus the ELF library
+ * the symbolication tests use.
+ */
+
+import { copyFile, mkdtemp, readFile, rm, truncate } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { parseDebugFile } from "../../../src/lib/dif/index.js";
+import { probeDebugFile } from "../../../src/lib/dif/probe.js";
+import {
+  buildDifFilters,
+  prepareDifs,
+  scanPaths,
+} from "../../../src/lib/dif/scan.js";
+
+function fixture(path: string): string {
+  return fileURLToPath(new URL(`../../fixtures/${path}`, import.meta.url));
+}
+
+const FIXTURES = [
+  ["dif/probe/CrashWithException.pdb", "pdb"],
+  ["dif/probe/arm32_debuginfo", "elf"],
+  ["dif/probe/arm32_executable", "elf"],
+  ["dif/probe/cfi_test", "elf"],
+  ["dif/probe/dynsyms_only", "elf"],
+  ["dif/probe/elf_compressed_gnu", "elf"],
+  ["dif/probe/elf_compressed_shf", "elf"],
+  ["dif/probe/variables", "elf"],
+  ["symbolication/libcrash.so", "elf"],
+] as const;
+
+describe("probeDebugFile", () => {
+  test.each(FIXTURES)("matches a full parse of %s", async (path, format) => {
+    const parsed = parseDebugFile(
+      new Uint8Array(await readFile(fixture(path))),
+    );
+    expect(parsed.objects).toHaveLength(1);
+    expect(await probeDebugFile(fixture(path), format)).toEqual(
+      parsed.objects[0],
+    );
+  });
+
+  test("returns null for a truncated file", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "dif-probe-"));
+    try {
+      for (const [path, format] of FIXTURES) {
+        const copy = join(dir, "truncated");
+        // oxlint-disable-next-line no-await-in-loop -- one copy at a time
+        await copyFile(fixture(path), copy);
+        // oxlint-disable-next-line no-await-in-loop -- one copy at a time
+        await truncate(copy, 40);
+        // oxlint-disable-next-line no-await-in-loop -- one copy at a time
+        expect(await probeDebugFile(copy, format)).toBeNull();
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("prepareDifs with files over 2 GiB", () => {
+  let dir: string;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "dif-probe-large-"));
+  });
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  // Padding a fixture with a sparse tail past 2 GiB leaves its metadata
+  // readable, but makes the file too large for fs.readFile and symbolic.
+  test.each([
+    ["dif/probe/CrashWithException.pdb", "huge.pdb"],
+    ["symbolication/libcrash.so", "libhuge.so"],
+  ])(
+    "reads the metadata of %s padded past 2 GiB",
+    async (path, name) => {
+      const expected = parseDebugFile(
+        new Uint8Array(await readFile(fixture(path))),
+      ).objects[0];
+      const copy = join(dir, name);
+      await copyFile(fixture(path), copy);
+      await truncate(copy, 2 ** 31 + 4096);
+
+      const { prepared, oversizedCount } = await prepareDifs(
+        await scanPaths([copy]),
+        buildDifFilters({}),
+      );
+
+      expect(oversizedCount).toBe(0);
+      expect(prepared).toHaveLength(1);
+      expect(prepared[0]?.debugId).toBe(expected?.debugId);
+      expect(prepared[0]?.objects).toEqual([expected]);
+      expect(prepared[0]?.content).toMatchObject({
+        path: copy,
+        size: 2 ** 31 + 4096,
+      });
+    },
+    60_000,
+  );
+});

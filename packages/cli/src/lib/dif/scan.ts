@@ -32,6 +32,7 @@ import {
   peekFormat,
   splitDebugFile,
 } from "./index.js";
+import { PROBED_FORMATS, probeDebugFile, sha1File } from "./probe.js";
 import { type ShaderInfo, ShaderManifestCache } from "./shader-manifest.js";
 import { DEFAULT_MAX_ZIP_TOTAL_SIZE, readZipDifEntries } from "./zip.js";
 
@@ -613,14 +614,25 @@ async function prepareFileDif(
     return { difs: [], oversized: false, invalid: false };
   }
   // Gate on size before the full read so an oversized file is never buffered.
+  const overLimit = maxFileSize > 0 && peeked.size > maxFileSize;
+  if (!overLimit && PROBED_FORMATS.has(peeked.format)) {
+    const probed = await probeFileDif(
+      path,
+      peeked.format,
+      peeked.size,
+      filters,
+    );
+    if (probed) {
+      return probed;
+    }
+  }
   // Node's readFile also refuses anything over MAX_READABLE_DIF_SIZE, so such a
   // file would otherwise fail the read below and be skipped without a word.
-  const tooLarge =
-    maxFileSize > 0 && peeked.size > maxFileSize
-      ? `exceeds maximum file size ${maxFileSize}`
-      : peeked.size > MAX_READABLE_DIF_SIZE
-        ? "is over 2 GiB, which the CLI cannot read yet"
-        : undefined;
+  const tooLarge = overLimit
+    ? `exceeds maximum file size ${maxFileSize}`
+    : peeked.size > MAX_READABLE_DIF_SIZE
+      ? "is over 2 GiB, which the CLI cannot read yet"
+      : undefined;
   if (tooLarge) {
     // Oversized drives the command's exit code only for files of a requested
     // format; a PE read solely to extract its PPDB is not itself a requested
@@ -642,6 +654,44 @@ async function prepareFileDif(
   // read only for its PPDB is not a requested file, so it is never invalid.
   const result = await readMatchedDif(path, filters, maxFileSize, shaderInfo);
   return { ...result, invalid: result.invalid && formatOk };
+}
+
+/**
+ * Read a PDB or ELF file's metadata from disk, without loading the file, into
+ * its {@link PreparedDif} (empty when it doesn't pass the filters). Returns
+ * `null` when the file isn't one {@link probeDebugFile} understands, so the
+ * caller falls back to a full parse.
+ *
+ * @param path - The candidate file path (already size-gated).
+ * @param format - Its format from the header peek: `pdb` or `elf`.
+ * @param size - Its size in bytes.
+ * @param filters - The resolved filter set.
+ */
+async function probeFileDif(
+  path: string,
+  format: string,
+  size: number,
+  filters: DifFilters,
+): Promise<FileDifResult | null> {
+  let object: DifObjectInfo | null;
+  try {
+    object = await probeDebugFile(path, format);
+  } catch (err) {
+    log.debug(`Could not read ${path} without loading it`, err);
+    return null;
+  }
+  if (!object) {
+    return null;
+  }
+  if (!objectPassesFilters(object, filters)) {
+    return { difs: [], oversized: false, invalid: false };
+  }
+  const file: DifFile = { path, size, sha1: await sha1File(path) };
+  return {
+    difs: [{ path, content: file, debugId: object.debugId, objects: [object] }],
+    oversized: false,
+    invalid: false,
+  };
 }
 
 /**
