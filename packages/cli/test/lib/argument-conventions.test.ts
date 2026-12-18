@@ -75,6 +75,8 @@ import { downloadCommand as replayDownloadCommand } from "../../src/commands/rep
 import { viewCommand as replayViewCommand } from "../../src/commands/replay/view.js";
 import { listCommand as spanListCommand } from "../../src/commands/span/list.js";
 import { viewCommand as spanViewCommand } from "../../src/commands/span/view.js";
+import { createCommand as teamCreateCommand } from "../../src/commands/team/create.js";
+import { createCommand as tokenCreateCommand } from "../../src/commands/token/create.js";
 import { deleteCommand as tokenDeleteCommand } from "../../src/commands/token/delete.js";
 import { listCommand as tokenListCommand } from "../../src/commands/token/list.js";
 import { logsCommand as traceLogsCommand } from "../../src/commands/trace/logs.js";
@@ -1050,8 +1052,11 @@ describe("dashboard list arguments", () => {
   });
 });
 
-/** Commands that take a `[<org>/]<version>` release. */
-const RELEASE_COMMANDS: readonly (readonly [string, unknown])[] = [
+/**
+ * Commands that take `[<org>/]<name>` of an item in an org: a release's
+ * version, or the name of a team or token to create.
+ */
+const ORG_NAME_COMMANDS: readonly (readonly [string, unknown])[] = [
   ["release view", releaseViewCommand],
   ["release archive", releaseArchiveCommand],
   ["release create", releaseCreateCommand],
@@ -1061,15 +1066,18 @@ const RELEASE_COMMANDS: readonly (readonly [string, unknown])[] = [
   ["release finalize", releaseFinalizeCommand],
   ["release restore", releaseRestoreCommand],
   ["release set-commits", releaseSetCommitsCommand],
+  ["team create", teamCreateCommand],
+  ["token create", tokenCreateCommand],
 ];
 
-describe.each(RELEASE_COMMANDS)("%s", (_name, command) => {
+describe.each(ORG_NAME_COMMANDS)("%s", (_name, command) => {
   test.each([
-    ["1.0.0", { version: "1.0.0" }],
-    ["my-org/1.0.0", { orgSlug: "my-org", version: "1.0.0" }],
-    // A prefix that is not a slug is part of the version
-    ["sentry-cli@2.0.0", { version: "sentry-cli@2.0.0" }],
-    ["my-org/feature/x", { orgSlug: "my-org", version: "feature/x" }],
+    ["1.0.0", { name: "1.0.0" }],
+    ["my-org/1.0.0", { org: "my-org", name: "1.0.0" }],
+    // A prefix that is not a lowercase slug is part of the name
+    ["sentry-cli@2.0.0", { name: "sentry-cli@2.0.0" }],
+    ["My Token/prod", { name: "My Token/prod" }],
+    ["my-org/feature/x", { org: "my-org", name: "feature/x" }],
   ])("parses %s before the command runs", (input, expected) => {
     const [bound] = bind(command, [input]);
     expect(bound).toBeInstanceOf(BoundPositional);
@@ -1078,8 +1086,9 @@ describe.each(RELEASE_COMMANDS)("%s", (_name, command) => {
     );
   });
 
-  test("a blank version fails to parse", () => {
+  test("a blank name, or an org alone, fails to parse", () => {
     expect(() => bind(command, ["  "])).toThrow(ContextError);
+    expect(() => bind(command, ["my-org/"])).toThrow(ContextError);
   });
 });
 
