@@ -1087,13 +1087,7 @@ export const runCommand = buildCommand({
         const argv = app.shell
           ? (app.args[0] ?? "").trim().split(/\s+/)
           : app.args;
-        return (
-          !app.childDsn &&
-          likelyDsnOnly(
-            argv,
-            needsSessionDsn(argv, { dsnOnlyApp, rubyProject }),
-          )
-        );
+        return !app.childDsn && likelyDsnOnly(argv);
       });
       const anyDsn = apps.some((app) => app.childDsn);
       const dotenv = anyDsn ? dotenvWithDsn(this.cwd) : undefined;

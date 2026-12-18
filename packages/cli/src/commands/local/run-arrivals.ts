@@ -131,22 +131,22 @@ const SPOTLIGHT_RUNTIME_RE =
 /** Script files a runtime with Spotlight support, such as Node.js, runs. */
 const SCRIPT_RE = /\.(?:[cm]?[jt]sx?|py|php|sh)$/i;
 
+/** Programs whose SDKs read only SENTRY_DSN: Go and Rust. */
+const DSN_ONLY_PROGRAMS = new Set(["go", "cargo"]);
+
 /**
- * Whether a program likely reads only SENTRY_DSN: one `local run` hands a
- * session DSN, or a binary started by its path, such as
- * `./target/debug/api`.
+ * Whether a program likely reads only SENTRY_DSN: `go` or `cargo`, or a
+ * binary started by its path, such as `./target/debug/api`. Ruby reads
+ * SENTRY_SPOTLIGHT on its own, so a Rails app doesn't count.
  */
-export function likelyDsnOnly(
-  argv: readonly string[],
-  takesSessionDsn: boolean,
-): boolean {
+export function likelyDsnOnly(argv: readonly string[]): boolean {
   const command = argv[0] ?? "";
   const program = win32
     .basename(command)
     .toLowerCase()
     .replace(/\.(exe|cmd|bat)$/, "");
   return (
-    takesSessionDsn ||
+    DSN_ONLY_PROGRAMS.has(program) ||
     (/[\\/]/.test(command) &&
       !SCRIPT_RE.test(command) &&
       !SPOTLIGHT_RUNTIME_RE.test(program))

@@ -100,14 +100,18 @@ describe("nothingArrivedNotice", () => {
 
 describe("likelyDsnOnly", () => {
   test.each([
-    [["./target/debug/api"], false, true],
-    [["/usr/local/bin/api"], false, true],
-    [["./server.js"], false, false],
-    [["/usr/local/bin/node", "-e", "1"], false, false],
-    [["C:\\Python312\\python.exe", "app.py"], false, false],
-    [["node", "app.js"], false, false],
-    [["cargo", "run"], true, true],
-  ] as const)("%j (session DSN program: %s) → %s", (argv, takes, expected) => {
-    expect(likelyDsnOnly(argv, takes)).toBe(expected);
+    [["./target/debug/api"], true],
+    [["/usr/local/bin/api"], true],
+    [["cargo", "run"], true],
+    [["go", "run", "."], true],
+    [["./server.js"], false],
+    [["node", "app.js"], false],
+    [["/usr/local/bin/node", "-e", "1"], false],
+    [["C:\\Python312\\python.exe", "app.py"], false],
+    // Ruby reads SENTRY_SPOTLIGHT on its own.
+    [["ruby", "bin/rails", "server"], false],
+    [["bundle", "exec", "rackup"], false],
+  ] as const)("%j → %s", (argv, expected) => {
+    expect(likelyDsnOnly(argv)).toBe(expected);
   });
 });
