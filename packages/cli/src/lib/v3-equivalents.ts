@@ -376,7 +376,6 @@ const TARGET_UPLOADS: readonly {
   { path: ["dart-symbol-map", "upload"], rules: [] },
   { path: ["build", "upload"], rules: [] },
   { path: ["snapshot", "upload"], rules: [] },
-  { path: ["snapshots", "upload"], rules: [] },
   { path: ["code-mapping", "upload"], rules: [] },
   { path: ["code-mappings", "upload"], rules: [] },
 ];
@@ -758,7 +757,9 @@ function translateCommand(
       first === route && isPositionalPrefix(rest, sub),
   );
   if (upload) {
-    return translateTargetUpload(rest, upload);
+    const translation = translateTargetUpload(rest, upload);
+    // A plural list alias stood for the group (`snapshots upload`)
+    return { ...translation, changed: fromPlural || translation.changed };
   }
   const args = [...rest];
   const { notes, changed, env } = applyFlagRules(args, [ORG_RULE], () => []);

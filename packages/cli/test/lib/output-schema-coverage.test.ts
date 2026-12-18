@@ -28,10 +28,6 @@ const NO_JSON: ReadonlyMap<string, string> = new Map([
 ]);
 
 const FROZEN: readonly string[] = [
-  "sentry alert issues list",
-  "sentry alert issues view",
-  "sentry alert metrics list",
-  "sentry alert metrics view",
   "sentry issue archive",
   "sentry issue assign",
   "sentry issue explain",
