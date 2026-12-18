@@ -392,6 +392,12 @@ function walkDebugFileDir(dir: string): AsyncIterable<WalkEntry> {
 
 const PEEK_HEADER_BYTES = 4096;
 
+/**
+ * The largest file `fs.readFile` reads (2 GiB - 1 byte). Above it, the read
+ * fails with `ERR_FS_FILE_TOO_LARGE`, even when the server accepts the file.
+ */
+const MAX_READABLE_DIF_SIZE = 2 ** 31 - 1;
+
 /** A candidate file's recognised format and total size in bytes. */
 type PeekResult = {
   /**
@@ -607,18 +613,24 @@ async function prepareFileDif(
     return { difs: [], oversized: false, invalid: false };
   }
   // Gate on size before the full read so an oversized file is never buffered.
-  if (maxFileSize > 0 && peeked.size > maxFileSize) {
+  // Node's readFile also refuses anything over MAX_READABLE_DIF_SIZE, so such a
+  // file would otherwise fail the read below and be skipped without a word.
+  const tooLarge =
+    maxFileSize > 0 && peeked.size > maxFileSize
+      ? `exceeds maximum file size ${maxFileSize}`
+      : peeked.size > MAX_READABLE_DIF_SIZE
+        ? "is over 2 GiB, which the CLI cannot read yet"
+        : undefined;
+  if (tooLarge) {
     // Oversized drives the command's exit code only for files of a requested
     // format; a PE read solely to extract its PPDB is not itself a requested
     // match, so it must not inflate the oversized count.
     if (formatOk) {
-      log.warn(
-        `Skipping ${path}: size ${peeked.size} exceeds maximum file size ${maxFileSize}`,
-      );
+      log.warn(`Skipping ${path}: size ${peeked.size} ${tooLarge}`);
       return { difs: [], oversized: true, invalid: false };
     }
     log.debug(
-      `Skipping ${path} for embedded PPDB extraction: size ${peeked.size} exceeds maximum file size ${maxFileSize}`,
+      `Skipping ${path} for embedded PPDB extraction: size ${peeked.size} ${tooLarge}`,
     );
     return { difs: [], oversized: false, invalid: false };
   }
