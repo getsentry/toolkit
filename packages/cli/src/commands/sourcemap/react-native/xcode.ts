@@ -29,6 +29,9 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { SentryContext } from "../../../context.js";
+import { SourcemapReactNativeXcodeOutputSchema } from "../../../generated/output-schemas/sourcemap.js";
+import type { SourcemapReactNativeXcodeOutputSchema as SourcemapReactNativeXcodeOutputSchemaSource } from "../../../output-schemas/sourcemap.js";
+import type { InferOutput } from "valibot";
 import type { ArtifactFile } from "../../../lib/api/sourcemaps.js";
 import { uploadSourcemaps } from "../../../lib/api/sourcemaps.js";
 import { stripProjectRoot } from "../../../lib/sourcemap/strip-sources.js";
@@ -84,15 +87,9 @@ type XcodeFlags = {
 };
 
 /** Structured result for the xcode command. */
-type XcodeResult = {
-  mode: "debug" | "fetch" | "wrap";
-  bundle?: string;
-  sourcemap?: string;
-  debugId?: string | undefined;
-  release?: string | undefined;
-  dist?: string[] | undefined;
-  uploads: number;
-};
+type XcodeResult = InferOutput<
+  typeof SourcemapReactNativeXcodeOutputSchemaSource
+>;
 
 /** A resolved bundle + sourcemap pair to upload. */
 type BundlePair = { bundle: string; sourcemap: string };
@@ -498,6 +495,7 @@ export const xcodeCommand = buildCommand({
   auth: false,
   output: {
     human: formatResult,
+    schema: SourcemapReactNativeXcodeOutputSchema,
   },
   parameters: {
     flags: {

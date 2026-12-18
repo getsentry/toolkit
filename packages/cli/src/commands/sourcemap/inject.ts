@@ -6,6 +6,7 @@
  */
 
 import type { SentryContext } from "../../context.js";
+import { SourcemapInjectOutputSchema } from "../../generated/output-schemas/sourcemap.js";
 import { sentry } from "../../lib/app-identity.js";
 import { buildCommand } from "../../lib/command.js";
 import { parseDirectoryPath } from "../../lib/completion-target.js";
@@ -133,6 +134,7 @@ export const injectCommand = buildCommand({
   auth: false,
   output: {
     human: formatInjectResult,
+    schema: SourcemapInjectOutputSchema,
   },
   parameters: {
     positional: {
