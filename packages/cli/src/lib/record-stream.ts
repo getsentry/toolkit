@@ -1,9 +1,10 @@
 /**
- * Turns the records a local tail's callbacks produce into the yields of its
- * command, so `--json` output goes through the shared output path.
+ * Turns the records a command's callbacks produce into the yields of its
+ * generator, so `--json` output goes through the shared output path, such
+ * as a local tail's records.
  */
 
-import { CommandOutput } from "../../lib/formatters/output.js";
+import { CommandOutput } from "./formatters/output.js";
 
 /** Records pushed by callbacks, yielded by the command's generator. */
 export type RecordStream<T> = {
