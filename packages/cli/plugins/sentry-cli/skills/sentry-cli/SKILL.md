@@ -48,7 +48,7 @@ The `sentry` CLI follows conventions from well-known tools — if you're familia
 
 ### Safety Rules
 
-- Always confirm with the user before running destructive commands: `alert issues delete`, `alert metrics delete`, `cli uninstall`, `dashboard widget delete`, `integration delete`, `issue merge`, `issue unlink`, `project delete`, `release delete`, `team unlink`, `token delete`, `trial start`
+- Always confirm with the user before running destructive commands: `alert issues delete`, `alert metrics delete`, `cli uninstall`, `dashboard widget delete`, `integration delete`, `issue merge`, `issue unlink`, `project delete`, `project unlink`, `release delete`, `team unlink`, `token delete`, `trial start`
 - For mutations, verify the org/project context looks correct in the command output before proceeding with further changes
 - Never store or log authentication tokens — the CLI manages credentials automatically
 - If the CLI reports the wrong org/project, override with explicit `<org>/<project>` arguments
@@ -454,6 +454,8 @@ Work with Sentry projects
 - `sentry project create [<org>/]<name>:<platform>...` — Create one or more projects
 - `sentry project delete <org/project>` — Delete a project
 - `sentry project list [<org/project>]` — List projects
+- `sentry project rename <org/project> <new-slug>` — Rename a project
+- `sentry project unlink <org/project> <repository>` — Unlink a repository from a project
 - `sentry project view [<org/project>]` — View details of a project
 
 → Full flags and examples: `references/project.md`
@@ -627,12 +629,21 @@ Manage Sentry DSNs
 
 → Full flags and examples: `references/dsn.md`
 
+### Member
+
+Work with Sentry organization members
+
+- `sentry member list [<org/project>]` — List organization members
+
+→ Full flags and examples: `references/member.md`
+
 ### Platform
 
-List, view, and detect Sentry platforms and their SDKs
+List, view, detect, and set Sentry platforms
 
 - `sentry platform detect [<path>]` — Detect the Sentry platforms of the apps in a directory
 - `sentry platform list` — List all valid Sentry platform identifiers
+- `sentry platform set <platform> <org/project>` — Change a project's platform
 - `sentry platform view <platform>` — View the SDK that sets up a Sentry platform
 
 → Full flags and examples: `references/platform.md`
@@ -651,7 +662,7 @@ Search and inspect Session Replays
 
 Work with Sentry releases
 
-- `sentry release list [<org/project>]` — List releases with adoption and health metrics
+- `sentry release list [<org/project>] [<query>]` — List releases with adoption and health metrics
 - `sentry release view <org/version>` — View release details with health metrics
 - `sentry release create <org/version>` — Create a release
 - `sentry release finalize <org/version>` — Finalize a release
@@ -660,6 +671,7 @@ Work with Sentry releases
 - `sentry release restore <org/version>` — Restore an archived release
 - `sentry release deploy <org/version> <environment> [<name>]` — Create a deploy for a release
 - `sentry release deploys <org/version>` — List deploys for a release
+- `sentry release commits <org/version>` — List commits in a release
 - `sentry release set-commits <org/version>` — Set commits for a release
 - `sentry release propose-version` — Propose a release version
 
@@ -843,19 +855,16 @@ Sentry for local development
 - `sentry local daemon restart` — Restart the Local control-plane daemon
 - `sentry local envelope list <session...>` — List retained envelopes for a Local session
 - `sentry local envelope view <session envelope...>` — View a raw Local envelope
-- `sentry local event list <session...>` — List decoded events for a Local session
-- `sentry local event view <session event...>` — View a decoded Local event
-- `sentry local log list <session...>` — List logs in a Local session
 - `sentry local serve` — Start the local dev server and tail events
 - `sentry local session create <name...>` — Create a Local telemetry session
 - `sentry local session retention <session...>` — View or change session envelope retention
 - `sentry local session list` — List Local telemetry sessions
-- `sentry local session view <session...>` — View a Local telemetry session
+- `sentry local session view <session...>` — View a Local telemetry session and the processes of its runs
 - `sentry local session close <session...>` — Close a Local telemetry session
+- `sentry local session restart <session> [<process>...]` — Restart the processes of a Local session's runs
 - `sentry local session reset <session...>` — Clear a Local telemetry session
-- `sentry local trace list <session...>` — List traces in a Local session
-- `sentry local trace view <session trace-id...>` — View a Local trace as a span tree
 - `sentry local run <command...>` — Run a command with the local dev server enabled
+- `sentry local tail <session...>` — Show what a session captured, then follow it
 
 → Full flags and examples: `references/local.md`
 
