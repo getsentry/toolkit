@@ -108,9 +108,5 @@ a terminal, with as little setup as the current project allows.
   require `--schedule`: a check-in can update a monitor only with its
   schedule, and a DSN cannot read the current one.
 
-- `sentry dashboard widget edit` and `delete` still need `--index` or
-  `--title` to name the widget: the variadic `[<org/project>] <dashboard>`
-  arguments they share leave no positional slot for it.
-
 - `sentry dashboard view --refresh` keeps redrawing through a flag instead of
   its own command.

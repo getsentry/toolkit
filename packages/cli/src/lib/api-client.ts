@@ -66,6 +66,13 @@ export {
   getStacktraceLink,
 } from "./api/event-context.js";
 export {
+  getMemberTeams,
+  listMembers,
+  listMembersPaginated,
+  listProjectMembers,
+  type SentryMember,
+} from "./api/members.js";
+export {
   downloadEventAttachment,
   findEventAcrossOrgs,
   getEvent,
@@ -193,10 +200,12 @@ export {
   MEMBER_PROJECT_CREATION_DISABLED_DETAIL,
   matchesWordBoundary,
   type ProjectSearchResult,
+  type ProjectUpdate,
   type ProjectWithOrg,
   resolveOrgDisplayName,
   searchProjects,
   tryGetPrimaryDsn,
+  updateProject,
 } from "./api/projects.js";
 export {
   correctRefRepositories,
@@ -256,11 +265,12 @@ export {
   triggerSolutionPlanning,
 } from "./api/seer.js";
 export {
-  addMemberToTeam,
+  addTeamToProject,
   createTeam,
   listProjectTeams,
   listTeams,
   listTeamsPaginated,
+  removeTeamFromProject,
 } from "./api/teams.js";
 export type {
   FetchMultiSpanDetailsOptions,

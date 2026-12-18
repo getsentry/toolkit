@@ -153,7 +153,7 @@ describe("command metadata in generated references", () => {
     ]);
     expect(docs).toContain(":::caution[Destructive]");
     expect(skill).toContain("**Destructive:**");
-    // Only the delete section carries the notice
+    // Only the `project delete` section carries it
     expect(docs.match(/:::caution\[Destructive\]/g)).toHaveLength(1);
   });
 

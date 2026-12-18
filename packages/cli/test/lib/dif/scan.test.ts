@@ -7,7 +7,14 @@
  * `prepareDifs` size gate.
  */
 
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  rm,
+  symlink,
+  truncate,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
@@ -100,6 +107,21 @@ describe("prepareDifs size gate", () => {
       files,
       buildDifFilters({ types: ["breakpad"] }),
       { maxFileSize: 1 },
+    );
+    expect(prepared).toHaveLength(0);
+    expect(oversizedCount).toBe(1);
+  });
+
+  test("skips and counts a file too large to read, even without a size limit", async () => {
+    const path = join(tempDir, "huge.sym");
+    await writeFile(path, BREAKPAD_FIXTURE);
+    // A sparse 2 GiB file: one byte over what fs.readFile reads, without
+    // writing 2 GiB to disk.
+    await truncate(path, 2 ** 31);
+    const files = await scanPaths([path]);
+    const { prepared, oversizedCount } = await prepareDifs(
+      files,
+      buildDifFilters({}),
     );
     expect(prepared).toHaveLength(0);
     expect(oversizedCount).toBe(1);
