@@ -5,7 +5,7 @@ import type {
   SentryApiService,
   TraceMeta,
 } from "../../api-client";
-import { ApiClientError } from "../../api-client";
+import { ApiClientError, ApiNotFoundError } from "../../api-client";
 import { ConfigurationError, UserInputError } from "../../errors";
 import {
   REPLAY_TIMELINE_CATEGORIES,
@@ -273,10 +273,23 @@ export default defineTool({
       limit: params.limit ?? DEFAULT_TIMELINE_LIMIT,
       skip: params.skip ?? 0,
     };
-    const replay = await apiService.getReplayDetails({
-      organizationSlug: resolved.organizationSlug,
-      replayId: resolved.replayId,
-    });
+    const replay = await apiService
+      .getReplayDetails({
+        organizationSlug: resolved.organizationSlug,
+        replayId: resolved.replayId,
+      })
+      .catch((error: unknown) => {
+        // The endpoint searches every accessible project over the last 90 days and 404s
+        // with no detail. Usually the ID came from an event: SDKs set it before the replay
+        // is sent, so a replay that was sampled out or never sent has an ID but no replay.
+        if (error instanceof ApiNotFoundError) {
+          throw new UserInputError(
+            `Replay \`${resolved.replayId}\` not found: it was never stored or is over 90 days old. Try search_replays.`,
+            { cause: error },
+          );
+        }
+        throw error;
+      });
     await assertReplayWithinProjectConstraint({
       apiService,
       organizationSlug: resolved.organizationSlug,
