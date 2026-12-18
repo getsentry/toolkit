@@ -885,7 +885,7 @@ export async function autoPaginate<T>(
  * Fetch up to `limit` rows and a cursor that resumes after the last one.
  *
  * This is the only supported way to build a limit-bounded list; the
- * `sentry-cli/no-manual-pagination` lint rule rejects hand-written loops
+ * `toolkit/no-manual-pagination` lint rule rejects hand-written loops
  * (#1458, #1608). Page sizing and resume-safe cursors live in
  * `@sentry/api/client`, shared with the MCP; this wrapper sets
  * the CLI's page cap and default limit and logs the CLI's warnings.

@@ -28,6 +28,23 @@ List issue alert rules
 - `-c, --cursor <value> - Pagination cursor (use "next" for next page, "prev" for previous)`
 - `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
 
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | string | Alert rule ID |
+| `name` | string | Alert rule name |
+| `status` | string | Rule status (active, disabled) |
+| `actionMatch` | string | How the conditions combine (all, any, none) |
+| `conditions` | array | Trigger conditions |
+| `actions` | array | Actions to run |
+| `frequency` | number | Minutes between notifications for the same issue |
+| `environment` | string \| null | Environment filter |
+| `owner` | string \| null | Owner (user:ID or team:ID) |
+| `projects` | array | Project slugs |
+| `dateCreated` | string | When the rule was created |
+| `detectorIds` | array | Detectors the workflow is attached to |
+
 **Examples:**
 
 ```bash
@@ -59,6 +76,25 @@ View an issue alert rule
 
 **Flags:**
 - `-w, --web - Open issue alert rules page in browser`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | string | Alert rule ID |
+| `name` | string | Alert rule name |
+| `status` | string | Rule status (active, disabled) |
+| `actionMatch` | string | How the conditions combine (all, any, none) |
+| `conditions` | array | Trigger conditions |
+| `actions` | array | Actions to run |
+| `frequency` | number | Minutes between notifications for the same issue |
+| `environment` | string \| null | Environment filter |
+| `owner` | string \| null | Owner (user:ID or team:ID) |
+| `projects` | array | Project slugs |
+| `dateCreated` | string | When the rule was created |
+| `detectorIds` | array | Detectors the workflow is attached to |
+| `org` | string | Organization slug |
+| `project` | string | Project slug |
 
 **Examples:**
 
@@ -240,6 +276,25 @@ List metric alert rules
 - `-c, --cursor <value> - Pagination cursor (use "next" for next page, "prev" for previous)`
 - `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
 
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `config` | object | Configuration of the monitor, which depends on its type |
+| `conditionGroup` | object \| null | Conditions that decide the monitor's status |
+| `workflowIds` | array \| null | IDs of the alerts connected to the monitor |
+| `id` | string | Alert rule ID |
+| `name` | string | Alert rule name |
+| `status` | number \| string | 0 or absent when active, 1 when disabled |
+| `query` | string | Event filter |
+| `aggregate` | string | Aggregate the threshold watches |
+| `dataset` | string | Dataset the query runs on |
+| `timeWindow` | number | Time window in minutes |
+| `environment` | string \| null | Environment filter |
+| `owner` | string \| null | Owner (user:ID or team:ID) |
+| `projects` | array | Project slugs |
+| `dateCreated` | string | When the rule was created |
+
 **Examples:**
 
 ```bash
@@ -265,6 +320,28 @@ View a metric alert rule
 
 **Flags:**
 - `-w, --web - Open metric alert rules page in browser`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `config` | object | Configuration of the monitor, which depends on its type |
+| `conditionGroup` | object \| null | Conditions that decide the monitor's status |
+| `workflowIds` | array \| null | IDs of the alerts connected to the monitor |
+| `id` | string | Alert rule ID |
+| `name` | string | Alert rule name |
+| `status` | number \| string | 0 or absent when active, 1 when disabled |
+| `query` | string | Event filter |
+| `aggregate` | string | Aggregate the threshold watches |
+| `dataset` | string | Dataset the query runs on |
+| `timeWindow` | number | Time window in minutes |
+| `environment` | string \| null | Environment filter |
+| `owner` | string \| null | Owner (user:ID or team:ID) |
+| `projects` | array | Project slugs |
+| `dateCreated` | string | When the rule was created |
+| `org` | string | Organization slug |
+| `workflows` | array | Workflows the rule notifies through |
+| `workflowErrors` | array | Workflows that could not be fetched |
 
 **Examples:**
 

@@ -5,7 +5,7 @@
 
 # distroless has no package manager, so take the extra files from Debian 12,
 # which distroless/cc-debian12 is built from. `release set-commits --auto`,
-# `release propose-version`, and `code-mappings upload` read the mounted
+# `release propose-version`, and `code-mapping upload` read the mounted
 # checkout with git, which needs libpcre2 and zlib. A checkout mounted from the
 # host belongs to another user, so git must trust the /work mount point.
 #

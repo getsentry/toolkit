@@ -123,7 +123,7 @@ function ensureInitialized(): void {
  * Every `ObjectFile` and `DebugSession` holds a reference to the full file
  * bytes copied into WASM memory, so freeing only the `Archive` does not
  * release them. Finalizers run only between event-loop tasks, and
- * `debug-files upload` builds source bundles in one synchronous loop, so
+ * `debug-file upload` builds source bundles in one synchronous loop, so
  * without this each file's bytes stay in the 4 GiB WASM heap until the
  * allocator aborts with `RuntimeError: unreachable`.
  *

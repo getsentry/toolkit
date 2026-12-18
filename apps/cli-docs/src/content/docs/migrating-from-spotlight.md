@@ -60,15 +60,16 @@ For example, `spotlight tail errors logs` becomes `sentry local -f error -f log`
 |-----------|----------------|
 | `-p, --port <port>` | `-p, --port <port>`. `0` picks a free port, as before |
 | `-o, --open` | `-o, --open`. It needs a loopback `--host` |
-| `-f, --format <format>` | `-F, --format <format>`. `-f` is `--filter` now |
-| `--format md`, `--format logfmt` | No equivalent. Use `-F json` for machine-readable output, or the default `human` format |
+| `-f, --format json` | `--json`. `-f` is `--filter` now |
+| `-f, --format human` | The default, so no flag |
+| `--format md`, `--format logfmt` | No equivalent. Use `--json` for machine-readable output, or the default human output |
 | `-d, --debug` | `--log-level debug` |
 | `-A, --allowed-origin <origin>` | Same flag, with stricter values; see [Browser origins](#browser-origins) |
 | — | `-H, --host` on `serve`, `--host` on `run` |
 
-In the default `human` format, `sentry local` writes the tail to standard
-error. With `-F json`, it writes NDJSON records to standard output and keeps
-status messages on standard error. See [JSON output](/commands/local/#json-output)
+By default, `sentry local` writes the tail to standard error. With `--json`,
+it writes JSON records to standard output, one per line (NDJSON) when piped,
+and keeps status messages on standard error. See [JSON output](/commands/local/#json-output)
 for the record format.
 
 ## `sentry local run`
@@ -92,7 +93,7 @@ It also differs from `spotlight run` in these ways:
 - **App output is captured as logs only with `--capture-output`.**
   `spotlight run` always sent your app's standard output and standard error to
   Spotlight as log events. `sentry local run` passes them through to your
-  terminal unchanged (to standard error with `-F json`) and shows only what
+  terminal unchanged (to standard error with `--json`) and shows only what
   the SDK sends. Add `--capture-output` to record them as logs too, such as
   `sentry local run --capture-output -- npm run dev`. The app then writes to
   a pipe instead of your terminal, so interactive prompts and some colors can
@@ -169,7 +170,7 @@ returns one event with its raw envelope, and accepts the short ID that
 `event list` prints. To watch events as they arrive, stream NDJSON instead:
 
 ```bash
-sentry local run --format json -f error -f transaction -f log -f ai -- npm run dev
+sentry local run --json -f error -f transaction -f log -f ai -- npm run dev
 ```
 
 See [Daemon-owned sessions](/commands/local/#daemon-owned-sessions) for how

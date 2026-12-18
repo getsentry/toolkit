@@ -1,5 +1,5 @@
 /**
- * Property-based tests for `debug-files upload` scanning filters.
+ * Property-based tests for `debug-file upload` scanning filters.
  *
  * Verifies the pure filter predicates in `src/lib/dif/scan.ts`
  * ({@link objectPassesFilters}, {@link normalizeDebugId}, {@link buildDifFilters})

@@ -31,6 +31,17 @@ Wrap a command with cron monitor check-ins
 - `--failure-issue-threshold <value> - Consecutive failures before an issue is created`
 - `--recovery-threshold <value> - Consecutive successes before an issue is resolved`
 
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `monitorSlug` | string | Monitor slug |
+| `checkInId` | string | ID of the run's check-ins |
+| `environment` | string | Environment of the check-ins |
+| `status` | string | Status of the closing check-in: ok when the command exited 0 |
+| `exitCode` | number | Exit code of the command (128+N when killed by signal N) |
+| `duration` | number | Run time in seconds |
+
 **Examples:**
 
 ```bash
@@ -45,6 +56,9 @@ sentry monitor run nightly-job -s "0 0 * * *" --max-runtime 30 --timezone UTC --
 
 # Change a monitor's settings and keep its schedule (needs a login)
 sentry monitor run nightly-job --max-runtime 60 -- ./backup.sh
+
+# Write a result record for a script to read
+sentry monitor run nightly-job --json -- ./backup.sh
 ```
 
 ### `sentry monitor list [<org/project>]`

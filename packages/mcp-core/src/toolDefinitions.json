@@ -11616,8 +11616,9 @@
           "type": ["string", "number"]
         },
         "transactionName": {
-          "description": "Exact, case-sensitive transaction name, such as /api/users or POST /graphql. Required; find names with search_traces.",
-          "type": "string"
+          "type": "string",
+          "minLength": 1,
+          "description": "Exact, case-sensitive transaction name, such as /api/users or POST /graphql. Find names with search_traces."
         },
         "period": {
           "default": "7d",
@@ -11646,7 +11647,8 @@
           "description": "Bypass cached reads.",
           "type": "boolean"
         }
-      }
+      },
+      "required": ["transactionName"]
     },
     "outputSchema": {
       "type": "object",
@@ -17686,6 +17688,52 @@
               "type": "null"
             }
           ]
+        },
+        "sideQuests": {
+          "description": "Optional setup fixes and follow-ups, most useful first. Not needed for the current task.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "tip": {
+                "type": "string"
+              },
+              "next": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "tool": {
+                      "type": "string"
+                    },
+                    "args": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": ["tool", "args"],
+                  "additionalProperties": false
+                }
+              },
+              "docs": {
+                "type": "string"
+              },
+              "details": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": ["id", "tip"],
+            "additionalProperties": false
+          }
         }
       },
       "required": [
@@ -19021,6 +19069,52 @@
               "type": "null"
             }
           ]
+        },
+        "sideQuests": {
+          "description": "Optional setup fixes and follow-ups, most useful first. Not needed for the current task.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "tip": {
+                "type": "string"
+              },
+              "next": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "tool": {
+                      "type": "string"
+                    },
+                    "args": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": ["tool", "args"],
+                  "additionalProperties": false
+                }
+              },
+              "docs": {
+                "type": "string"
+              },
+              "details": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": ["id", "tip"],
+            "additionalProperties": false
+          }
         }
       },
       "required": [

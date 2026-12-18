@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { flamegraphFixture, mswServer } from "@sentry/mcp-server-mocks";
 import { http, HttpResponse } from "msw";
 import { describe, it, expect } from "vitest";
@@ -527,28 +528,13 @@ describe("get_profile", () => {
       );
     });
 
-    it("throws when transactionName is missing", async () => {
-      await expect(
-        getProfile.handler(
-          {
-            organizationSlug: "sentry-mcp-evals",
-            projectSlugOrId: "cloudflare-mcp",
-            period: "7d",
-            focusOnUserCode: true,
-            maxHotPaths: 5,
-            regionUrl: null,
-          },
-          {
-            constraints: {
-              organizationSlug: null,
-            },
-            accessToken: "access-token",
-            userId: "1",
-          },
-        ),
-      ).rejects.toThrowErrorMatchingInlineSnapshot(
-        `[UserInputError: Transaction name is required for flamegraph analysis. Please provide a transactionName parameter.]`,
-      );
+    it("requires transactionName in its input schema", () => {
+      expect(
+        z.object(getProfile.inputSchema).safeParse({
+          organizationSlug: "sentry-mcp-evals",
+          projectSlugOrId: "cloudflare-mcp",
+        }).success,
+      ).toBe(false);
     });
 
     it("throws when projectSlugOrId is missing", async () => {
@@ -583,6 +569,7 @@ describe("get_profile", () => {
             period: "7d",
             focusOnUserCode: true,
             maxHotPaths: 5,
+            transactionName: "/api/users",
             regionUrl: null,
           },
           {

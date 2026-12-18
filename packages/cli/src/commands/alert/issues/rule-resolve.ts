@@ -1,5 +1,5 @@
 /**
- * Shared issue alert rule reference parsing and resolution (view / delete / edit).
+ * Shared issue alert rule reference resolution (view / delete / edit).
  */
 
 import {
@@ -20,7 +20,7 @@ import { mapBounded } from "../../../lib/fan-out.js";
 import { fuzzyMatch } from "../../../lib/fuzzy.js";
 import { logger } from "../../../lib/logger.js";
 import type { ResolvedTarget } from "../../../lib/resolve-target.js";
-import { countChar, isAllDigits } from "../../../lib/utils.js";
+import { isAllDigits } from "../../../lib/utils.js";
 import { alertRuleParameter } from "../arguments.js";
 
 const log = logger.withTag("alert.issues");
@@ -31,59 +31,15 @@ export type IssueRuleResolution = {
 };
 
 /**
- * Parse `org/project/<rule-id-or-name>` (two+ slashes) or a bare `rule-id-or-name` (no slashes).
- * A single `org/project` (exactly one slash) is invalid — the rule id or name is required.
- */
-export function parseIssueRuleArg(
-  arg: string,
-  usageHint: string,
-): {
-  ref: string;
-  targetArg: string | undefined;
-} {
-  const trimmed = arg.trim();
-  if (!trimmed) {
-    throw new ValidationError(
-      `Rule id or name is required.\nUse: ${usageHint}`,
-      "rule",
-    );
-  }
-
-  const slashCount = countChar(trimmed, "/");
-  if (slashCount === 0) {
-    return { ref: trimmed, targetArg: undefined };
-  }
-  if (slashCount === 1) {
-    throw new ValidationError(
-      `Missing rule id or name after the project (got '${trimmed}').\n` +
-        `Use: ${usageHint}\n` +
-        `Example: ${trimmed}/<rule-id-or-name>`,
-      "rule",
-    );
-  }
-
-  const lastSlash = trimmed.lastIndexOf("/");
-  const targetPart = trimmed.slice(0, lastSlash).trim();
-  const ref = trimmed.slice(lastSlash + 1).trim();
-  if (!ref) {
-    throw new ValidationError(
-      `Invalid rule reference '${arg}'.\nUse: ${usageHint}`,
-      "rule",
-    );
-  }
-  return { ref, targetArg: targetPart || undefined };
-}
-
-/**
  * The `<org>/<project>/<rule-id-or-name>` parameter of an issue alert
- * command, parsed with {@link parseIssueRuleArg} before the command runs.
+ * command, parsed with the ID grammar before the command runs.
  */
 export function issueRuleParameter(usageHint: LazyCommand, brief: string) {
   return alertRuleParameter({
     placeholder: "org/project/rule-id-or-name",
     brief,
     kind: ORG_PROJECT_TARGET,
-    split: parseIssueRuleArg,
+    rule: "issueAlertRule",
     usageHint,
   });
 }

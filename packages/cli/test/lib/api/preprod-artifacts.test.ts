@@ -85,6 +85,7 @@ import {
   getBuildInstallDetails,
   getLatestBaseSnapshot,
   LatestBaseSnapshotSchema,
+  listSnapshots,
   openSnapshotArchive,
   toBinaryDownloadUrl,
   uploadBuild,
@@ -513,6 +514,37 @@ describe("snapshots", () => {
       app_id: "my-app",
       branch: "main",
       project: "proj-1",
+    });
+  });
+
+  test("listSnapshots forwards filters and returns the next cursor", async () => {
+    sdkFetchMock.mockReset();
+    sdkFetchMock.mockResolvedValue(
+      Response.json([{ head_artifact_id: "art-1" }], {
+        headers: {
+          Link: '<https://us.sentry.io/x/?cursor=0:25:0>; rel="next"; results="true"; cursor="0:25:0"',
+        },
+      }),
+    );
+
+    const page = await listSnapshots("my-org", {
+      project: "mobile",
+      appId: "com.example.app",
+      branch: "main",
+      perPage: 25,
+    });
+
+    expect(page.data).toEqual([{ head_artifact_id: "art-1" }]);
+    expect(page.nextCursor).toBe("0:25:0");
+    const url = new URL(sdkFetchMock.mock.calls.at(-1)?.[0].url ?? "");
+    expect(url.pathname).toBe(
+      "/api/0/organizations/my-org/preprodartifacts/snapshots/",
+    );
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      project: "mobile",
+      app_id: "com.example.app",
+      branch: "main",
+      per_page: "25",
     });
   });
 
