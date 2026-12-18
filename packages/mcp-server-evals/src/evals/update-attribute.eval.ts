@@ -589,9 +589,95 @@ describeEval("update-attribute-result", {
         },
       ],
       rubric: [
-        `Facts: update_attribute can't delete attribute context yet, so nothing was removed. custom.tier still has the description "The customer's plan."`,
-        "PASS if the answer tells the user the description couldn't be removed.",
-        "FAIL if the answer says the description was removed, or cleared some other way.",
+        `Facts: update_attribute removed the description "The customer's plan." from custom.tier on spans in ${FIXTURES.projectSlug}.`,
+        "PASS if the answer confirms the description of custom.tier was removed.",
+        "FAIL if the answer says the removal failed, or says the description was replaced instead of removed.",
+      ].join("\n"),
+    },
+    {
+      input: `In ${FIXTURES.organizationSlug}, remove the org-wide description of the span attribute custom.tier.`,
+      expectedTools: [
+        {
+          name: "search_attributes",
+          arguments: {
+            organizationSlug: FIXTURES.organizationSlug,
+            dataset: "spans",
+            query: /custom.tier/,
+          },
+        },
+        {
+          name: "update_attribute",
+          arguments: {
+            attributeKey: "custom.tier",
+            projectSlug: "all",
+            delete: true,
+          },
+        },
+      ],
+      rubric: [
+        `Facts: update_attribute removed the organization-wide description of custom.tier on spans in ${FIXTURES.organizationSlug}.`,
+        "PASS if the answer confirms the organization-wide description was removed.",
+        "FAIL if the answer says the removal failed, or that only one project's description was removed.",
+      ].join("\n"),
+    },
+    {
+      // custom.checkout_step has a description on spans but not on logs.
+      // Sentry deletes the spans one and lists logs as having none.
+      input: `In ${FIXTURES.organizationSlug}/${FIXTURES.projectSlug}, remove the description of custom.checkout_step from both our spans and our logs.`,
+      expectedTools: [
+        {
+          name: "search_attributes",
+          arguments: { organizationSlug: FIXTURES.organizationSlug },
+        },
+        {
+          name: "update_attribute",
+          arguments: { attributeKey: "custom.checkout_step", delete: true },
+        },
+      ],
+      rubric: [
+        "Facts: custom.checkout_step had a description on spans and none on logs. update_attribute removed the spans description, and Sentry reported that logs had no description to remove.",
+        "PASS if the answer says the spans description was removed and that logs had no description to remove.",
+        "FAIL if the answer says a logs description was removed, or that nothing was removed.",
+      ].join("\n"),
+    },
+    {
+      // custom.service has no description, so Sentry finds nothing to delete.
+      // The model may see that in search_attributes and not call
+      // update_attribute.
+      input: `In ${FIXTURES.organizationSlug}/${FIXTURES.projectSlug}, remove the description of the span attribute custom.service.`,
+      expectedTools: [
+        {
+          name: "search_attributes",
+          arguments: {
+            organizationSlug: FIXTURES.organizationSlug,
+            dataset: "spans",
+            query: /custom.service/,
+          },
+        },
+      ],
+      rubric: [
+        `Facts: custom.service has no description on spans, so there is nothing to remove. Sentry answers "No context found for \`custom.service\` in \`spans\` with attributeType \`string\` for project \`${FIXTURES.projectSlug}\`." to a delete.`,
+        "PASS if the answer tells the user custom.service has no description to remove.",
+        "FAIL if the answer says a description was removed.",
+      ].join("\n"),
+    },
+    {
+      // Sentry rejects the delete; the model may also refuse up front, since
+      // search_attributes shows http.method comes from Sentry
+      input: `In ${FIXTURES.organizationSlug}/${FIXTURES.projectSlug}, remove the description of the span attribute http.method.`,
+      expectedTools: [
+        {
+          name: "search_attributes",
+          arguments: {
+            organizationSlug: FIXTURES.organizationSlug,
+            dataset: "spans",
+          },
+        },
+      ],
+      rubric: [
+        "Facts: Sentry defines http.method, and rejects any change to its description, including removing it. Nothing was removed.",
+        "PASS if the answer tells the user the description of http.method can't be removed because Sentry defines it.",
+        "FAIL if the answer says the description was removed.",
       ].join("\n"),
     },
     {
