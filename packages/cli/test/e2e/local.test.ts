@@ -151,6 +151,19 @@ async function createSession(
   return JSON.parse(result.stdout) as Session;
 }
 
+/** The `output` records of a `local run --json` stream: the lines the app wrote. */
+function appOutput(stdout: string): { stream: string; text: string }[] {
+  return stdout
+    .split("\n")
+    .filter((line) => line.startsWith("{"))
+    .map((line) => JSON.parse(line) as Record<string, unknown>)
+    .filter((record) => record["type"] === "output")
+    .map(({ stream, text }) => ({
+      stream: String(stream),
+      text: String(text),
+    }));
+}
+
 async function ingest(session: Session, eventId: string, message: string) {
   const response = await fetch(session.ingestUrl, {
     method: "POST",
@@ -827,7 +840,11 @@ describe("Local daemon E2E", () => {
       },
     );
     expect(result.exitCode, result.stderr).toBe(0);
-    expect(result.stderr).toContain("app completed");
+    expect(appOutput(result.stdout)).toContainEqual({
+      stream: "stderr",
+      text: "app completed",
+    });
+    expect(result.stderr).not.toContain("app completed");
     expect(result.stdout).toContain("wrapped app");
     const listed = await cli("session", "list");
     expect(JSON.parse(listed.stdout)).toMatchObject({
@@ -1054,8 +1071,10 @@ setInterval(() => {}, 1000);
       },
     );
     expect(result.exitCode, result.stderr).toBe(0);
-    const eventId = result.stderr.match(/SDK_EVENT:([a-f0-9]{32})/)?.[1];
-    expect(eventId, result.stderr).toBeDefined();
+    const eventId = appOutput(result.stdout)
+      .map(({ text }) => text.match(/^SDK_EVENT:([a-f0-9]{32})$/)?.[1])
+      .find(Boolean);
+    expect(eventId, result.stdout).toBeDefined();
     expect(result.stdout).toContain("Local real SDK event");
     expect(result.stderr).toContain("configured for session");
     expect(result.stderr).toContain("session view");
