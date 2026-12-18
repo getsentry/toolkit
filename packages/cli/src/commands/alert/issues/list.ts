@@ -12,6 +12,7 @@
 
 import { tableCell } from "@sentry/toolkit-core/markdown";
 import type { SentryContext } from "../../../context.js";
+import { IssueAlertRuleSchema } from "../../../generated/output-schemas/alert.js";
 import { buildProjectAliasMap } from "../../../lib/alias.js";
 import type { IssueAlertRule } from "../../../lib/api/alerts.js";
 import { paginate } from "../../../lib/api/infrastructure.js";
@@ -42,7 +43,10 @@ import {
   withAuthGuard,
 } from "../../../lib/errors.js";
 import { colorTag } from "../../../lib/formatters/markdown.js";
-import { CommandOutput } from "../../../lib/formatters/output.js";
+import {
+  CommandOutput,
+  listOrArrayOf,
+} from "../../../lib/formatters/output.js";
 import { type Column, writeTable } from "../../../lib/formatters/table.js";
 import {
   buildListCommand,
@@ -505,7 +509,12 @@ function formatIssueAlertListHuman(result: IssueAlertListResult): string {
   return parts.join("").trimEnd();
 }
 
-const jsonTransformIssueAlertList = jsonTransformListResult;
+function jsonTransformIssueAlertList(
+  result: IssueAlertListResult,
+  fields?: string[],
+) {
+  return jsonTransformListResult(result, fields);
+}
 
 // Command
 
@@ -545,6 +554,7 @@ export const listCommand = buildListCommand("alert issues", {
   output: {
     human: formatIssueAlertListHuman,
     jsonTransform: jsonTransformIssueAlertList,
+    schema: listOrArrayOf(IssueAlertRuleSchema),
   },
   parameters: {
     positional: LIST_TARGET_POSITIONAL,

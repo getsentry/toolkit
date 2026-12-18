@@ -13,6 +13,7 @@
 import { readFile } from "node:fs/promises";
 import { text } from "node:stream/consumers";
 import type { SentryContext } from "../context.js";
+import { WizardOutputSchema } from "../generated/output-schemas/wizard.js";
 import { sentry } from "../lib/app-identity.js";
 import {
   type ParsedOrgProject,
@@ -26,6 +27,7 @@ import {
 } from "../lib/completion-target.js";
 import { getEnv } from "../lib/env.js";
 import { ValidationError, WizardExitError } from "../lib/errors.js";
+import { CommandOutput } from "../lib/formatters/output.js";
 import { parseBoolValue } from "../lib/parse-bool.js";
 import {
   type BoundArguments,
@@ -39,6 +41,7 @@ import {
   runWizard,
   type WizardIntegration,
 } from "../lib/wizard/run.js";
+import { recordWizardRun } from "../lib/wizard/utils/json-output.js";
 import {
   answerFlagBrief,
   parseWizardAnswers,
@@ -47,12 +50,14 @@ import {
   type WizardAnswers,
   type WizardFlagId,
 } from "../lib/wizard/utils/answers.js";
+import type { WizardOutput } from "../output-schemas/wizard.js";
 import { topLevelBrief } from "../top-level-briefs.js";
 
 const USAGE = "[<org>/<project>] [<integration>]";
 const usageHint = () => sentry`wizard ${USAGE}`;
 
 type WizardFlags = {
+  readonly json: boolean;
   readonly force: boolean;
   readonly "app-target"?: string;
   readonly "hosted-test-target"?: string;
@@ -243,6 +248,12 @@ export const wizardCommand = buildCommand({
       '`{"tracing": true, "package-manager": "pnpm"}`; `--answers -` reads ' +
       "it from standard input. A flag wins over the file, and the wizard " +
       "still asks the questions nothing answered.\n\n" +
+      "With `--json`, the wizard asks nothing and writes one JSON object " +
+      "to standard output when it ends, instead of its terminal output: the " +
+      "outcome, the packages installed, the files changed, the `question` " +
+      "it stopped at, if any, and its `messages`. A question nothing " +
+      "answered stops the run with exit code 1; answer it with the flag or " +
+      "`--answers` key its `id` names, and run the wizard again.\n\n" +
       "Set `SENTRY_SPOTLIGHT=1` to set up Spotlight for local development " +
       "instead, without a Sentry account or login. Use the global " +
       "`--verbose` flag for the wizard's debug output.\n\n" +
@@ -268,10 +279,20 @@ export const wizardCommand = buildCommand({
         run: "wizard my-org/my-project nextjs --answers answers.json",
       },
       {
+        description:
+          "Set up Next.js for a script or agent, writing a JSON object",
+        run: "wizard my-org/my-project nextjs --answers answers.json --json",
+      },
+      {
         description: "Set up Next.js for Spotlight, without a Sentry account",
         run: { prefix: "SENTRY_SPOTLIGHT=1 ", args: "wizard nextjs" },
       },
     ],
+  },
+  output: {
+    // Only --json yields: a person sees the wizard's own terminal output.
+    human: (_output: WizardOutput) => "",
+    schema: WizardOutputSchema,
   },
   parameters: {
     positional: boundArguments({
@@ -322,7 +343,6 @@ export const wizardCommand = buildCommand({
     },
     aliases: { f: "force" },
   },
-  // oxlint-disable-next-line require-yield -- The wizard prints its own interactive output; the command yields none.
   async *func(this: SentryContext, flags: WizardFlags, args: WizardArguments) {
     const { target, integration } = await args.resolved;
     const fromFile =
@@ -330,8 +350,8 @@ export const wizardCommand = buildCommand({
         ? {}
         : await readAnswersFile(flags.answers, this.stdin);
     setWizardAnswers(answersFromFlags(flags), fromFile);
-    try {
-      await runWizard({
+    const run = () =>
+      runWizard({
         integration,
         wizardOptions: {
           telemetryEnabled: isTelemetryEnabled(),
@@ -345,6 +365,16 @@ export const wizardCommand = buildCommand({
           hostedTestTarget: flags["hosted-test-target"],
         },
       });
+    try {
+      if (flags.json) {
+        const outcome = await recordWizardRun(this.cwd, run);
+        yield new CommandOutput(outcome.output);
+        if (outcome.failed) {
+          throw outcome.error;
+        }
+      } else {
+        await run();
+      }
     } catch (error) {
       if (!(error instanceof WizardExitError)) {
         throw error;

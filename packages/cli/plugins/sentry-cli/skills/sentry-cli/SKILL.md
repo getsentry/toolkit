@@ -764,6 +764,7 @@ Manage and compare snapshots
 
 - `sentry snapshot diff <base-dir> <head-dir>` — Compare two directories of snapshot images
 - `sentry snapshot download [<snapshot-id|app-id>]` — Download baseline snapshot images
+- `sentry snapshot list [<org/project>]` — List snapshots
 - `sentry snapshot upload <org/project/directory...>` — Upload snapshots to a project
 
 → Full flags and examples: `references/snapshot.md`
