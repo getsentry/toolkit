@@ -162,3 +162,123 @@ export const LocalRetentionSchema = object({
 export const LocalOkSchema = object({
   ok: pipe(boolean(), description("Always true")),
 });
+
+/** One retained envelope of a Local session. */
+export const LocalEnvelopeListEntrySchema = object({
+  id: pipe(string(), description("Envelope ID")),
+  contentType: pipe(string(), description("Content type it was sent with")),
+  itemTypes: pipe(
+    array(string()),
+    description("Type of each item, such as event, transaction, or log"),
+  ),
+});
+
+/** `local envelope list`. */
+export const LocalEnvelopeListSchema = object({
+  envelopes: pipe(
+    array(LocalEnvelopeListEntrySchema),
+    description("Retained envelopes, oldest first"),
+  ),
+});
+
+/** `local envelope view`: one raw envelope. */
+export const LocalEnvelopeSchema = object({
+  id: pipe(string(), description("Envelope ID")),
+  contentType: pipe(string(), description("Content type it was sent with")),
+  data: pipe(string(), description("The raw envelope, base64-encoded")),
+});
+
+/** One decoded envelope of a Local session, summarized from its main item. */
+export const LocalEventSummarySchema = object({
+  eventId: pipe(
+    string(),
+    description(
+      "Event ID, <replay_id>:<segment_id> for a replay segment, or the envelope ID",
+    ),
+  ),
+  envelopeId: pipe(string(), description("Envelope ID")),
+  itemTypes: pipe(array(string()), description("Type of each item")),
+  type: text(
+    "error, message, or the item type, such as transaction, log, or span",
+  ),
+  level: text("Event or log level"),
+  title: text("Error, message, log text, or transaction or span name"),
+  timestamp: text("When the SDK recorded it, ISO 8601"),
+  traceId: text("Trace ID, when the item or envelope header has one"),
+  count: count("Logs in a log batch, or spans in a span batch"),
+  receivedAt: text("When the receiver accepted it, ISO 8601"),
+});
+
+/** `local event list`. */
+export const LocalEventListSchema = object({
+  events: pipe(
+    array(LocalEventSummarySchema),
+    description("Decoded envelopes, oldest first"),
+  ),
+});
+
+/** `local event view`: the summary plus the decoded envelope. */
+export const LocalEventSchema = object({
+  ...LocalEventSummarySchema.entries,
+  envelope: pipe(
+    unknown(),
+    description("The decoded envelope: [header, [[item header, payload], …]]"),
+  ),
+});
+
+/** An error or message event of a Local trace. */
+export const LocalTraceErrorSchema = object({
+  eventId: text("Event ID"),
+  level: text("Event level"),
+  title: pipe(string(), description("Error or message")),
+  timestamp: count("When the SDK recorded it, epoch seconds"),
+});
+
+/** A log of a Local trace. */
+export const LocalTraceLogSchema = object({
+  level: text("Log level"),
+  body: pipe(string(), description("Log text")),
+  timestamp: count("When the SDK recorded it, epoch seconds"),
+});
+
+/** One `local trace list` entry. */
+export const LocalTraceSummarySchema = object({
+  traceId: pipe(string(), description("Trace ID")),
+  root: text(
+    "Name of the earliest root span, or of the first error when there are no spans",
+  ),
+  rootOp: text("Operation of the earliest root span"),
+  startTimestamp: count("Earliest start, epoch seconds"),
+  durationMs: count("From the earliest start to the latest end, milliseconds"),
+  spanCount: pipe(number(), description("Spans in the trace")),
+  failedSpanCount: pipe(number(), description("Spans with a failed status")),
+  errorCount: pipe(number(), description("Error and message events")),
+  logCount: pipe(number(), description("Logs")),
+});
+
+/** `local trace list`. */
+export const LocalTraceListSchema = object({
+  traces: pipe(
+    array(LocalTraceSummarySchema),
+    description("Traces of the session, latest start first"),
+  ),
+});
+
+/** `local trace view`: the summary, the span tree, and what has no span. */
+export const LocalTraceViewSchema = object({
+  ...LocalTraceSummarySchema.entries,
+  spans: pipe(
+    array(unknown()),
+    description(
+      "Root spans in the shape of the trace API's spans (span_id, op, description, start_timestamp, duration, status), each with its children, errors and logs nested",
+    ),
+  ),
+  errors: pipe(
+    array(LocalTraceErrorSchema),
+    description("Errors whose span is not in the session"),
+  ),
+  logs: pipe(
+    array(LocalTraceLogSchema),
+    description("Logs whose span is not in the session"),
+  ),
+});

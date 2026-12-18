@@ -1,5 +1,5 @@
 /**
- * Shared metric alert rule reference parsing and resolution (view / delete / edit).
+ * Shared metric alert rule reference resolution (view / delete / edit).
  */
 
 import {
@@ -19,7 +19,7 @@ import { ResolutionError, ValidationError } from "../../../lib/errors.js";
 import { mapBounded } from "../../../lib/fan-out.js";
 import { fuzzyMatch } from "../../../lib/fuzzy.js";
 import { logger } from "../../../lib/logger.js";
-import { countChar, isAllDigits } from "../../../lib/utils.js";
+import { isAllDigits } from "../../../lib/utils.js";
 import { alertRuleParameter } from "../arguments.js";
 
 const log = logger.withTag("alert.metrics");
@@ -30,58 +30,15 @@ export type MetricRuleResolution = {
 };
 
 /**
- * Parse `org/<rule-id-or-name>` (one slash), or bare `rule-id-or-name` for auto-detect.
- * Trailing-only org is invalid (empty ref).
- */
-export function parseMetricRuleArg(
-  arg: string,
-  usageHint: string,
-): {
-  ref: string;
-  targetArg: string | undefined;
-} {
-  const trimmed = arg.trim();
-  if (!trimmed) {
-    throw new ValidationError(
-      `Rule id or name is required.\nUse: ${usageHint}`,
-      "rule",
-    );
-  }
-
-  if (!trimmed.includes("/")) {
-    return { ref: trimmed, targetArg: undefined };
-  }
-
-  const slashCount = countChar(trimmed, "/");
-  if (slashCount > 1) {
-    throw new ValidationError(
-      `Metric alerts are org-scoped — use '<org>/<rule-id-or-name>', not '<org>/<project>/<rule>'.\nUse: ${usageHint}`,
-      "rule",
-    );
-  }
-
-  const lastSlash = trimmed.lastIndexOf("/");
-  const targetPart = trimmed.slice(0, lastSlash).trim();
-  const ref = trimmed.slice(lastSlash + 1).trim();
-  if (!ref) {
-    throw new ValidationError(
-      `Invalid rule reference '${arg}' (missing id or name after org).\nUse: ${usageHint}`,
-      "rule",
-    );
-  }
-  return { ref, targetArg: targetPart ? `${targetPart}/` : undefined };
-}
-
-/**
  * The `<org>/<rule-id-or-name>` parameter of a metric alert command,
- * parsed with {@link parseMetricRuleArg} before the command runs.
+ * parsed with the ID grammar before the command runs.
  */
 export function metricRuleParameter(usageHint: LazyCommand, brief: string) {
   return alertRuleParameter({
     placeholder: "org/rule-id-or-name",
     brief,
     kind: ORG_TARGET,
-    split: parseMetricRuleArg,
+    rule: "metricAlertRule",
     usageHint,
   });
 }
