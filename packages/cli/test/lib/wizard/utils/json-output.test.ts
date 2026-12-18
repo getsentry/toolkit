@@ -121,6 +121,20 @@ describe("sentry wizard --json", () => {
     expect(mocks.spinner).not.toHaveBeenCalled();
   });
 
+  it("writes a spinner stopped with the failed code as an error log", async () => {
+    const { records } = await record(async () => {
+      const spinner = clack.spinner();
+      spinner.start("Installing @sentry/nextjs with NPM.");
+      spinner.stop("Installation failed.", 2);
+    });
+
+    expect(records).toContainEqual({
+      type: "log",
+      level: "error",
+      message: "Installation failed.",
+    });
+  });
+
   it("writes an unanswered question as a record and stops with exit code 1, without asking", async () => {
     const pnpm = { name: "pnpm" };
     const { records, thrown } = await record(async () => {

@@ -348,7 +348,7 @@ async function createProject(
       !(error instanceof ApiError && error.status === 403) ||
       error.detail?.includes(MEMBER_PROJECT_CREATION_DISABLED_DETAIL)
     ) {
-      spinner.stop("Could not create the project.");
+      spinner.stop("Could not create the project.", 2);
       throw error;
     }
     log.debug("403 on the team-based flow, using the org-scoped endpoint");
