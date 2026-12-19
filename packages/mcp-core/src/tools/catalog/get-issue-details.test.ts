@@ -2554,7 +2554,7 @@ describe("structuredContent", () => {
     // an issue whose only replay is attached would otherwise report no replays at all
     mswServer.use(
       http.get(
-        "https://sentry.io/api/0/organizations/sentry-mcp-evals/issues/6507376925/events/latest/",
+        "https://sentry.io/api/0/organizations/sentry-mcp-evals/issues/:issueId/events/:eventId/",
         () =>
           HttpResponse.json({
             ...createDefaultEvent(),
@@ -2599,7 +2599,7 @@ describe("structuredContent", () => {
     // upstream schemas are passthrough, so anything not mapped must not appear
     mswServer.use(
       http.get(
-        "https://sentry.io/api/0/organizations/sentry-mcp-evals/issues/6507376925/events/latest/",
+        "https://sentry.io/api/0/organizations/sentry-mcp-evals/issues/:issueId/events/:eventId/",
         () =>
           HttpResponse.json({
             ...createDefaultEvent(),
@@ -2634,7 +2634,7 @@ describe("structuredContent", () => {
     // renders and the payload drops is a regression for every MCP user
     mswServer.use(
       http.get(
-        "https://sentry.io/api/0/organizations/sentry-mcp-evals/issues/6507376925/events/latest/",
+        "https://sentry.io/api/0/organizations/sentry-mcp-evals/issues/:issueId/events/:eventId/",
         () =>
           HttpResponse.json({
             ...createDefaultEvent(),
@@ -2754,7 +2754,7 @@ describe("structuredContent", () => {
     );
     mswServer.use(
       http.get(
-        "https://sentry.io/api/0/organizations/sentry-mcp-evals/issues/6507376925/events/latest/",
+        "https://sentry.io/api/0/organizations/sentry-mcp-evals/issues/:issueId/events/:eventId/",
         () =>
           HttpResponse.json({
             ...createDefaultEvent(),
@@ -3868,11 +3868,13 @@ describe("get_issue_details network error tracing tip", () => {
         }),
       ),
       http.get(
-        "https://sentry.io/api/0/organizations/sentry-mcp-evals/issues/6507376925/events/latest/",
+        "https://sentry.io/api/0/organizations/sentry-mcp-evals/issues/:issueId/events/:eventId/",
         () =>
           HttpResponse.json({
             ...eventFixture,
             title: "TypeError: Failed to fetch",
+            type: "error",
+            contexts: { browser: { name: "Chrome", type: "browser" } },
             platform: platform.startsWith("javascript") ? "javascript" : "node",
             sdk: { name: "sentry.javascript.react", version: "10.0.0" },
             entries: [
@@ -3899,9 +3901,11 @@ describe("get_issue_details network error tracing tip", () => {
   async function run({
     heldOut = false,
     tipHistory,
+    eventId,
   }: {
     heldOut?: boolean;
     tipHistory?: ReturnType<typeof createMemoryTipHistory>["history"];
+    eventId?: string;
   } = {}) {
     vi.spyOn(crypto.subtle, "digest").mockResolvedValue(
       new Uint8Array([heldOut ? 1 : 0]).buffer,
@@ -3910,8 +3914,8 @@ describe("get_issue_details network error tracing tip", () => {
       await getIssueDetails.handler(
         {
           organizationSlug: "sentry-mcp-evals",
-          issueId: "CLOUDFLARE-MCP-41",
-          eventId: undefined,
+          issueId: eventId ? undefined : "CLOUDFLARE-MCP-41",
+          eventId,
           issueUrl: undefined,
           regionUrl: null,
         },
@@ -3936,6 +3940,42 @@ describe("get_issue_details network error tracing tip", () => {
 
     const second = await run({ tipHistory: history });
     expect(second.sideQuests?.map(({ id }) => id) ?? []).not.toContain(
+      "network_error_spans_never_sent",
+    );
+  });
+
+  it("offers tracing when the issue is found by event ID", async () => {
+    mockNetworkError();
+    mswServer.use(
+      http.get(
+        "https://sentry.io/api/0/organizations/sentry-mcp-evals/issues/",
+        () =>
+          HttpResponse.json([
+            {
+              ...issueFixture,
+              project: {
+                ...issueFixture.project,
+                platform: "javascript-react",
+              },
+            },
+          ]),
+      ),
+    );
+    const { history } = createMemoryTipHistory();
+    const payload = await run({
+      tipHistory: history,
+      eventId: "7ca573c0f4814912aaa9bdc77d1a7d51",
+    });
+    expect(payload.sideQuests?.map(({ id }) => id)).toContain(
+      "network_error_spans_never_sent",
+    );
+  });
+
+  it("doesn't look up the project when no history can be kept", async () => {
+    const requests = mockNetworkError();
+    const payload = await run();
+    expect(requests).toEqual([]);
+    expect(payload.sideQuests?.map(({ id }) => id) ?? []).not.toContain(
       "network_error_spans_never_sent",
     );
   });

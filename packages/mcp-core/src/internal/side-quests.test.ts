@@ -199,6 +199,65 @@ describe("side quest telemetry", () => {
     ]);
   });
 
+  it("counts a held-out quest with the shown ones, without touching the history", async () => {
+    const seen = vi.fn(async () => new Set<string>());
+    const record = vi.fn(async () => {});
+    const quests = await buildSideQuests(
+      null,
+      [
+        detector({ rank: 0, id: "first", tip: "First." }),
+        detector({
+          rank: 1,
+          id: "control",
+          tip: "Control.",
+          repeat: { every: "30d" },
+          heldOut: true,
+        }),
+      ],
+      { ...session, tipHistory: { seen, record } },
+    );
+
+    expect(quests?.map(({ id }) => id)).toEqual(["first"]);
+    expect(setAttributes).toHaveBeenCalledWith({
+      "app.side_quests.detected": 2,
+      "app.side_quests.shown": 1,
+      "app.side_quest.first": "shown",
+      "app.side_quest.control": "held_out",
+    });
+    expect(vi.mocked(metrics.count).mock.calls).toContainEqual([
+      "app.side_quest.held_out",
+      1,
+      { attributes: { "side_quest.id": "control" } },
+    ]);
+    expect(seen).not.toHaveBeenCalled();
+    expect(record).not.toHaveBeenCalled();
+  });
+
+  it("doesn't record a repeat quest the cap cut", async () => {
+    const { history } = createMemoryTipHistory();
+    const record = vi.spyOn(history, "record");
+    await buildSideQuests(
+      null,
+      [
+        detector({ rank: 0, id: "a", tip: "A." }),
+        detector({ rank: 1, id: "b", tip: "B." }),
+        detector({ rank: 2, id: "c", tip: "C." }),
+        detector({
+          rank: 3,
+          id: "late",
+          tip: "Late.",
+          repeat: { every: "30d" },
+        }),
+      ],
+      { ...session, tipHistory: history },
+    );
+
+    expect(setAttributes).toHaveBeenCalledWith(
+      expect.objectContaining({ "app.side_quest.late": "capped" }),
+    );
+    expect(record).not.toHaveBeenCalled();
+  });
+
   it("records zero counts when no detector finds anything", async () => {
     await buildSideQuests(null, [detector(null)], session);
 
