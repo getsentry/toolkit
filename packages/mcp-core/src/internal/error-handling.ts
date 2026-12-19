@@ -368,9 +368,7 @@ export async function formatErrorForUser(
       return [
         "**Sentry Requires Action**",
         `Sentry refused this request until you act in Sentry: ${challenge.message ?? "see Sentry"} (\`${challenge.code}\`).`,
-        challenge.url
-          ? `Resolve it at ${challenge.url}, then retry. This session stays signed in.`
-          : "Resolve it in Sentry (for example, enable two-factor authentication on your account), then retry. This session stays signed in.",
+        "Resolve it in Sentry (for example, enable two-factor authentication on your account), then retry. This session stays signed in.",
       ].join("\n\n");
     }
     // With no hook to revoke a grant or refresh the token, the client sent

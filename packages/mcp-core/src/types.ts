@@ -122,17 +122,13 @@ export type ServerContext = {
    */
   distribution?: Distribution;
   /**
-   * Invoked when a tool call surfaces an upstream 401, with that error.
-   * Transports wire this to revoke the MCP grant so the session doesn't keep
-   * getting wrapper tokens backed by an upstream token Sentry has already
-   * rejected; `getSentryAuthChallenge(error)` tells those apart from 401s
-   * the user clears in Sentry, such as `2fa-required`. Hosts that can
-   * refresh their credential return the new token, which later tool calls
-   * use. Callback errors are swallowed.
+   * Invoked when a tool call surfaces an upstream 401. Transports wire this
+   * to revoke the MCP grant so the session doesn't keep getting wrapper
+   * tokens backed by an upstream token Sentry has already rejected. Hosts
+   * that can refresh their credential return the new token, which later tool
+   * calls use. Callback errors are swallowed.
    */
-  onUpstreamUnauthorized?: (
-    error: unknown,
-  ) => void | string | Promise<void | string>;
+  onUpstreamUnauthorized?: () => void | string | Promise<void | string>;
   /**
    * The command that logs in again with the default scopes plus `scopes`.
    * `sentry mcp` sets it when it serves a stored login, so a tool can name the

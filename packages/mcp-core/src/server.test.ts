@@ -285,18 +285,10 @@ describe("buildServer", () => {
       expect(text).not.toContain("re-authorize");
     });
 
-    it("passes the error to onUpstreamUnauthorized", async () => {
+    it("leaves the session alone and says what Sentry wants on a challenge", async () => {
       const onUpstreamUnauthorized = vi.fn();
-      await callRejectedTool({ ...baseContext, onUpstreamUnauthorized });
-
-      expect(onUpstreamUnauthorized).toHaveBeenCalledWith(
-        expect.any(ApiAuthenticationError),
-      );
-    });
-
-    it("tells the user what Sentry wants instead of asking to re-authorize", async () => {
       const server = buildServer({
-        context: { ...baseContext, onUpstreamUnauthorized: () => {} },
+        context: { ...baseContext, onUpstreamUnauthorized },
         tools: {
           token_tool: createMockTool("token_tool", {
             handler: async () => {
@@ -332,6 +324,7 @@ describe("buildServer", () => {
           "Organization requires two-factor authentication to be enabled (`2fa-required`)",
         );
         expect(content?.text).toContain("enable two-factor authentication");
+        expect(onUpstreamUnauthorized).not.toHaveBeenCalled();
         expect(content?.text).not.toContain("re-authorize");
       } finally {
         await client.close();

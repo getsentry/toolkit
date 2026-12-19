@@ -24,26 +24,7 @@ describe("getSentryAuthChallenge", () => {
     globalThis.fetch = originalFetch;
   });
 
-  it("reads Sentry's structured 401 detail", async () => {
-    const error = await rejectWith({
-      detail: {
-        code: "sso-required",
-        message: "Must login via SSO",
-        extra: {
-          loginUrl: "https://acme.sentry.io/auth/login/acme/",
-          organizationSlug: "acme",
-        },
-      },
-    });
-
-    expect(getSentryAuthChallenge(error)).toEqual({
-      code: "sso-required",
-      message: "Must login via SSO",
-      url: "https://acme.sentry.io/auth/login/acme/",
-    });
-  });
-
-  it("leaves out a relative link", async () => {
+  it("reads Sentry's structured 401 detail through the real client", async () => {
     const error = await rejectWith({
       detail: {
         code: "member-disabled-over-limit",
@@ -66,7 +47,7 @@ describe("getSentryAuthChallenge", () => {
   });
 
   it("looks through a cause wrapper", () => {
-    const authError = new ApiAuthenticationError("Must login via SSO", "", {
+    const authError = new ApiAuthenticationError("Enable 2FA", "", {
       detail: { code: "2fa-required", message: "Enable 2FA" },
     });
 
