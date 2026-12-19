@@ -505,6 +505,10 @@ export const viewCommand = buildCommand({
         run: "trace view cli-server abc123def456abc123def456abc12345",
       },
       {
+        description: "View a trace that Sentry Local captured, with no login",
+        run: "trace view local/abc123def456abc123def456abc12345",
+      },
+      {
         description:
           "Select the trace ID and an attribute across the whole span tree",
         run: "trace view abc123def456abc123def456abc12345 --json --fields traceId,http.method",

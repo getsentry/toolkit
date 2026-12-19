@@ -29,6 +29,9 @@ account.
 - `--session <name>` on `run` and `serve`, and the `sentry local session`,
   `sentry local event`, `sentry local trace`, and `sentry local envelope`
   commands that query a session.
+- The organization `local` in the regular CLI, as in
+  `sentry trace list local/<session>` and `sentry trace view local/<trace-id>`,
+  which reads the daemon through a Sentry-compatible API under `/api/0/`.
 - `sentry local daemon start|status|stop|restart`.
 - The browser viewer at <https://local.sentry.dev/>, opened with `--open`.
 
@@ -73,6 +76,17 @@ account.
 - A missing or evicted session, event, trace, or envelope is a not-found error that
   names what is missing and the list command to run
   (`sentry-local#missing-session-exit`).
+- The organization `local` is a built-in Sentry server: the daemon, found
+  through its state file, never a host from the environment or a flag. Its
+  projects are sessions, by name or ID, and with no project it reads the
+  newest open session.
+- A command on organization `local` needs no login, and sends the daemon a
+  fixed placeholder token. It never sends a stored or environment token, a
+  refreshed token, or `SENTRY_CUSTOM_HEADERS`, because any local process can
+  listen on the daemon's port.
+- The daemon's Sentry API answers only the routes and fields that
+  `trace list` and `trace view` send, with the shapes Sentry returns. Any other
+  route under `/api/0/` is a 404 that names the route.
 - `local run` leaves the app the terminal by default. With
   `--capture-output`, it records each line the app writes to stdout or
   stderr as a log in its session or receiver, and still passes the output to
@@ -105,4 +119,11 @@ account.
 
 ## Gaps
 
-None.
+- The daemon's Sentry API does not serve trace-meta, replays, the project
+  list, attribute names or values, issues, single events, datasets other
+  than spans, or any aggregate.
+  `trace view` skips its replay lookup, and other commands on `local` fail.
+- A real Sentry organization with the slug `local` is not reachable from the
+  CLI, because `local` is not a reserved slug in Sentry.
+- Hints that `trace list` and `trace view` print name hosted commands and
+  URLs, without the `local/` prefix.

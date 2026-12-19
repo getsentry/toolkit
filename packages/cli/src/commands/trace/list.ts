@@ -223,6 +223,11 @@ export const listCommand = buildListCommand("trace", {
         description: "Find a project across organizations",
         run: "trace list backend",
       },
+      {
+        description:
+          "List slow traces from the Sentry Local session 'web', with no login",
+        run: 'trace list local/web -q "span.duration:>100ms"',
+      },
     ],
   },
   output: {

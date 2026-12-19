@@ -1,0 +1,96 @@
+/**
+ * The built-in `local` organization: Sentry API commands read from the
+ * Sentry Local daemon when their organization is `local`, with no login.
+ *
+ * The daemon serves the Sentry API routes those commands call (see
+ * `commands/local/sentry-api.ts`), and the project of a `local/<project>`
+ * target is a session name or ID. Requests to the daemon carry a dummy
+ * token: any process can listen on the daemon's loopback port, so the
+ * transport never sends a real credential there, whatever account is active
+ * (see {@link localCredentialFor}).
+ */
+
+import { sentry } from "./app-identity.js";
+import type { CredentialContext } from "./db/auth.js";
+import { invocationState } from "./env.js";
+import { CliError } from "./errors.js";
+import { normalizeHttpOrigin } from "./sentry-urls.js";
+
+/** Organization slug that selects Sentry Local. */
+export const LOCAL_ORG = "local";
+
+/** Identity of the local credential, so no response cache entry is shared. */
+export const LOCAL_IDENTITY = "sentry-local";
+
+/** The only token the CLI sends to Sentry Local. */
+const LOCAL_TOKEN = "sentry-local";
+
+/** Whether an organization slug selects Sentry Local. */
+export function isLocalOrg(org: string | undefined): boolean {
+  return org === LOCAL_ORG;
+}
+
+/**
+ * Whether a raw positional argument names a `local/...` target, so a
+ * command can run without a login.
+ */
+export function isLocalTargetArgument(raw: unknown): boolean {
+  return typeof raw === "string" && raw.startsWith(`${LOCAL_ORG}/`);
+}
+
+/** Origin of the daemon this invocation resolved, if any. */
+const state = invocationState<{ origin: string | undefined }>(() => ({
+  origin: undefined,
+}));
+
+/**
+ * The running daemon's base URL, which the transport then treats as Sentry
+ * Local. Discovery only accepts a loopback host.
+ *
+ * @throws {CliError} When no daemon is running
+ */
+export async function resolveLocalServerUrl(): Promise<string> {
+  const [{ getRunningLocalDaemon }, { formatLocalServerUrl }] =
+    await Promise.all([
+      import("../commands/local/daemon.js"),
+      import("../commands/local/ui.js"),
+    ]);
+  const daemon = await getRunningLocalDaemon();
+  if (!daemon) {
+    throw new CliError(
+      "Sentry Local isn't running, so organization 'local' has no data.\n\n" +
+        "Capture telemetry into a session first:\n" +
+        `  ${sentry`local run --session <name> -- <command>`}`,
+    );
+  }
+  const url = formatLocalServerUrl(daemon.host, daemon.port);
+  state().origin = normalizeHttpOrigin(url);
+  return url;
+}
+
+/** Whether a request goes to the Sentry Local daemon this invocation resolved. */
+export function isLocalServerRequest(url: string): boolean {
+  const { origin } = state();
+  return origin !== undefined && normalizeHttpOrigin(url) === origin;
+}
+
+/**
+ * The credential for a Sentry Local request: a dummy token scoped to the
+ * daemon's origin, so it passes the host-scope guard there and nowhere else.
+ * The transport uses it for every request to the daemon, before it looks at
+ * stored or environment credentials.
+ */
+export function localCredentialFor(url: string): CredentialContext {
+  return Object.freeze({
+    token: LOCAL_TOKEN,
+    host: normalizeHttpOrigin(url) ?? "",
+    identity: LOCAL_IDENTITY,
+    source: "local",
+    refreshable: false,
+  });
+}
+
+/** @internal Test-only. */
+export function resetLocalServerForTesting(): void {
+  state().origin = undefined;
+}

@@ -421,6 +421,17 @@ A self-hosted `SENTRY_HOST`/`SENTRY_URL` alone is still not trusted enough to
 make the env token an account next to stored logins; only a claim or a SaaS
 host is.
 
+### Sentry Local Is Never Trusted
+
+The organization `local` routes to the Sentry Local daemon on a loopback
+port, which any process on the machine can listen on. The daemon's address
+comes from its state file, never from the environment, a flag, or a file in
+the working tree. Requests to it carry a fixed placeholder token and no
+`SENTRY_CUSTOM_HEADERS`, even when a real token is scoped to that same origin,
+and a 401 from it never refreshes or retries with a real token
+(`packages/cli/src/lib/local-server.ts`,
+`packages/cli/test/lib/security/local-server-token.test.ts`).
+
 ### Out of Scope: Workflow Authors
 
 Anyone who can edit the workflow file of a job that has secrets can print the
