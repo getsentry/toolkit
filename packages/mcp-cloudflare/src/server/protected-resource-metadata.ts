@@ -6,9 +6,12 @@ const PROTECTED_RESOURCE_METADATA_PREFIX =
 
 /**
  * RFC 9728 path-specific metadata for an MCP URL. `resource` is the canonical
- * resource tokens for that URL are bound to (see `canonicalMcpResource`), so
- * the query of the URL a client dials is not part of it. Returns undefined for
- * a path that is not an MCP URL.
+ * MCP URL for the path (see `canonicalMcpResource`) plus the query of the URL
+ * the client dials, which the challenge carries over: some clients, such as
+ * VS Code, require `resource` to equal their configured URL exactly
+ * (RFC 9728 §3.3), query included. `toProviderResource` maps it to the
+ * provider's one resource before the authorization server sees it. Returns
+ * undefined for a path that is not an MCP URL.
  */
 export function getProtectedResourceMetadata(requestUrl: URL) {
   const resource = canonicalMcpResource(
@@ -20,7 +23,7 @@ export function getProtectedResourceMetadata(requestUrl: URL) {
   }
 
   return {
-    resource,
+    resource: `${resource}${requestUrl.search}`,
     authorization_servers: [requestUrl.origin],
     scopes_supported: Object.keys(SCOPES),
     bearer_methods_supported: ["header"],

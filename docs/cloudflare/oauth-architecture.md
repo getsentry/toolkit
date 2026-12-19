@@ -432,9 +432,12 @@ The MCP worker exposes:
 - `/.well-known/oauth-authorization-server/mcp...` - Compatibility metadata for clients that probe path-scoped RFC 8414 discovery from the MCP resource URL
 
 The worker only serves path-specific protected-resource metadata for `/mcp...`
-resources. Each document names the canonical resource for its path:
-`/mcp`, `/mcp/{org}`, or `/mcp/{org}/{project}`, with no query or trailing
-slash. MCP 401 challenges point at the same document.
+resources. Each document names the canonical resource for its path, `/mcp`,
+`/mcp/{org}`, or `/mcp/{org}/{project}` with no trailing slash, plus the query
+of the URL the client dials. MCP 401 challenges point at the document for the
+same path and query. Some clients, such as VS Code, require the metadata
+`resource` to equal their configured URL exactly, query included (RFC 9728
+§3.3).
 
 The path-scoped RFC 8414 discovery endpoint is a compatibility shim. It is not
 the canonical MCP discovery flow. Instead, it exists for clients that infer the
@@ -455,7 +458,10 @@ this for the provider only and read the org/project scope from the original
 (`constraintOrganizationSlug`, `constraintProjectSlug`). The MCP handler
 enforces that scope on every request and answers a token used outside it with
 `401 invalid_token`, so a token for a scoped URL never works on a broader or
-different one. Grants stored by provider 0.x with any other resource fail
+different one. The provider cannot see that scope, so `tokenExchangeCallback`
+answers a refresh whose `resource` falls outside it with `invalid_grant`, which
+revokes the grant: MCP clients refresh after a 401 and authorize again only
+when the refresh fails. Grants stored by provider 0.x with any other resource fail
 refresh with `invalid_grant`, and the client signs in again once.
 
 When a constrained OAuth request includes `resource=/mcp/{org}` or

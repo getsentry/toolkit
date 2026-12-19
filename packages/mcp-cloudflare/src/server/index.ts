@@ -24,6 +24,7 @@ import { CLIENT_ID_METADATA_DOCUMENTS } from "./oauth/client-metadata";
 import {
   canonicalMcpResource,
   getProviderResource,
+  readTokenRequestResource,
   withProviderResource,
 } from "./oauth/resource";
 import {
@@ -33,6 +34,8 @@ import {
   bucketOAuthErrorDescription,
   getOAuthErrorTelemetry,
   OAUTH_ERROR_ATTRIBUTE,
+  OAUTH_ERROR_INTERNAL_CATEGORY_ATTRIBUTE,
+  OAUTH_ERROR_INTERNAL_REASON_ATTRIBUTE,
   OAUTH_ERROR_REASON_ATTRIBUTE,
 } from "./oauth/telemetry";
 import { patchRootAuthorizationServerMetadata } from "./authorization-server-metadata";
@@ -126,7 +129,8 @@ function patchWwwAuthenticate(response: Response, url: URL): Response {
   if (!resource) {
     return response;
   }
-  const prmUrl = `${url.origin}/.well-known/oauth-protected-resource${new URL(resource).pathname}`;
+  // Carry the dialed query so the metadata names the URL the client uses.
+  const prmUrl = `${url.origin}/.well-known/oauth-protected-resource${new URL(resource).pathname}${url.search}`;
   const newResponse = new Response(response.body, response);
 
   newResponse.headers.set(
@@ -343,10 +347,13 @@ const wrappedOAuthProvider = {
     // Token requests name the resource in the form body; hand the provider
     // its one resource (see `getProviderResource`). Authorization requests
     // are rewritten in the authorize route, which needs the original.
-    const providerRequest =
-      url.pathname === "/oauth/token"
-        ? await withProviderResource(request)
-        : request;
+    const isTokenRequest = url.pathname === "/oauth/token";
+    const requestedResource = isTokenRequest
+      ? await readTokenRequestResource(request)
+      : undefined;
+    const providerRequest = isTokenRequest
+      ? await withProviderResource(request)
+      : request;
     const oAuthProvider = new OAuthProvider({
       apiRoute: "/mcp",
       apiHandler: sentryMcpHandler,
@@ -380,13 +387,15 @@ const wrappedOAuthProvider = {
       // redirect URIs (`cursor://...`). 0.x accepted them; keep doing so.
       allowPrivateUseRedirectUris: true,
       tokenExchangeCallback: (options) =>
-        tokenExchangeCallback(options, env, request, clientFamily),
+        tokenExchangeCallback(options, env, request, clientFamily, {
+          requestedResource,
+        }),
       scopesSupported: Object.keys(SCOPES),
       // Expire grants after 30 days to prevent unbounded KV accumulation.
       // Sentry access tokens also have a 30-day lifetime, so re-auth is
       // required after this window regardless.
       refreshTokenTTL: 30 * 24 * 60 * 60,
-      onError: ({ status, code, description }) => {
+      onError: ({ status, code, description, internal }) => {
         logWarn(`OAuth error response: ${status} ${code} - ${description}`, {
           loggerScope: ["cloudflare", "oauth", "provider"],
           extra: {
@@ -394,6 +403,10 @@ const wrappedOAuthProvider = {
             [OAUTH_ERROR_ATTRIBUTE]: bucketOAuthErrorCode(code),
             [OAUTH_ERROR_REASON_ATTRIBUTE]:
               bucketOAuthErrorDescription(description),
+            // 1.x's stable slug for the failed check, such as
+            // `grant_audience_unbound` for a grant stored for another resource.
+            [OAUTH_ERROR_INTERNAL_CATEGORY_ATTRIBUTE]: internal.category,
+            [OAUTH_ERROR_INTERNAL_REASON_ATTRIBUTE]: internal.reason,
             "app.client.family": clientFamily,
           },
         });

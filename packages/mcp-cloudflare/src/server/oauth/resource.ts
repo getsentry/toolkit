@@ -100,3 +100,23 @@ export async function withProviderResource(request: Request): Promise<Request> {
     body: body.toString(),
   });
 }
+
+/**
+ * The `resource` a token request (form body) names, as the client sent it.
+ * Reads a clone, so the request stays readable.
+ */
+export async function readTokenRequestResource(
+  request: Request,
+): Promise<string | undefined> {
+  const contentType = request.headers.get("Content-Type") ?? "";
+  if (
+    request.method !== "POST" ||
+    !contentType.includes("application/x-www-form-urlencoded")
+  ) {
+    return undefined;
+  }
+  return (
+    new URLSearchParams(await request.clone().text()).get("resource") ??
+    undefined
+  );
+}

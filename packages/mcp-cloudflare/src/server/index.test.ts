@@ -141,7 +141,7 @@ describe("worker entrypoint", () => {
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
-      resource: "https://mcp.sentry.dev/mcp/sentry/mcp-server",
+      resource: "https://mcp.sentry.dev/mcp/sentry/mcp-server?experimental=1",
       authorization_servers: ["https://mcp.sentry.dev"],
       scopes_supported: [
         "org:read",
@@ -434,13 +434,13 @@ describe("worker entrypoint", () => {
 
     expect(response.status).toBe(401);
     expect(response.headers.get("WWW-Authenticate")).toBe(
-      'Bearer error="invalid_token", resource_metadata="https://mcp.sentry.dev/.well-known/oauth-protected-resource/mcp/sentry/mcp-server"',
+      'Bearer error="invalid_token", resource_metadata="https://mcp.sentry.dev/.well-known/oauth-protected-resource/mcp/sentry/mcp-server?experimental=1"',
     );
   });
 
   // Regression: unauthenticated plugin MCP URLs must challenge with PRM that
   // preserves ?utm_source=plugin so OAuth discovery keeps the same resource.
-  it("patches plugin utm_source MCP 401 responses with the canonical protected resource metadata", async () => {
+  it("patches plugin utm_source MCP 401 responses with query-preserving protected resource metadata", async () => {
     mockOAuthProviderFetch.mockResolvedValueOnce(
       new Response("unauthorized", {
         status: 401,
@@ -458,7 +458,7 @@ describe("worker entrypoint", () => {
 
     expect(response.status).toBe(401);
     expect(response.headers.get("WWW-Authenticate")).toBe(
-      'Bearer error="invalid_token", resource_metadata="https://mcp.sentry.dev/.well-known/oauth-protected-resource/mcp"',
+      'Bearer error="invalid_token", resource_metadata="https://mcp.sentry.dev/.well-known/oauth-protected-resource/mcp?utm_source=plugin"',
     );
   });
 

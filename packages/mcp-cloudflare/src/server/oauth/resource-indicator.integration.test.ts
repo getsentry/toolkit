@@ -182,6 +182,55 @@ describe("RFC 8707 resource indicators", () => {
     await expectAccepted("/mcp?codemode=false", tokens.access_token);
   });
 
+  it("refreshes a scoped grant for its own URL and narrower ones", async () => {
+    const authorization = await authorize(`${ORIGIN}/mcp/sentry`);
+    const exchange = await exchangeCode(authorization, `${ORIGIN}/mcp/sentry`);
+    const { refresh_token } = await exchange.json<{ refresh_token: string }>();
+
+    const ownUrl = await requestToken({
+      grant_type: "refresh_token",
+      client_id: authorization.clientId,
+      refresh_token,
+      resource: `${ORIGIN}/mcp/sentry?utm_source=plugin`,
+    });
+    expect(ownUrl.status).toBe(200);
+    const rotated = await ownUrl.json<{ refresh_token: string }>();
+
+    const narrower = await requestToken({
+      grant_type: "refresh_token",
+      client_id: authorization.clientId,
+      refresh_token: rotated.refresh_token,
+      resource: `${ORIGIN}/mcp/sentry/backend`,
+    });
+    expect(narrower.status).toBe(200);
+    await narrower.body?.cancel();
+  });
+
+  // MCP clients refresh after a 401 and only authorize again when the refresh
+  // fails, so a refresh for a URL outside the grant's scope must fail.
+  it.each([`${ORIGIN}/mcp`, `${ORIGIN}/mcp/other`])(
+    "refuses to refresh an organization-scoped grant for %s",
+    async (resource) => {
+      const authorization = await authorize(`${ORIGIN}/mcp/sentry`);
+      const exchange = await exchangeCode(
+        authorization,
+        `${ORIGIN}/mcp/sentry`,
+      );
+      const { refresh_token } = await exchange.json<{
+        refresh_token: string;
+      }>();
+
+      const refresh = await requestToken({
+        grant_type: "refresh_token",
+        client_id: authorization.clientId,
+        refresh_token,
+        resource,
+      });
+      expect(refresh.status).toBe(400);
+      expect(await refresh.json()).toMatchObject({ error: "invalid_grant" });
+    },
+  );
+
   it("exchanges a code when only a trailing slash differs", async () => {
     const authorization = await authorize(`${ORIGIN}/mcp/`);
     const response = await exchangeCode(authorization, `${ORIGIN}/mcp`);

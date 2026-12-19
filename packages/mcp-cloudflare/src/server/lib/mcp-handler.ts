@@ -31,6 +31,7 @@ import {
   boundMcpRequestBody,
 } from "@sentry/toolkit-core/mcp-limits";
 import { annotateResponseMetric } from "../metrics";
+import { getGrantScopeViolation } from "../oauth/resource-scope";
 import {
   ACCESS_METHOD_ATTRIBUTE,
   getOAuthGrantLifecycleTelemetry,
@@ -409,19 +410,22 @@ async function handleAuthenticatedMcpRequest(
     // user authorized lives in the grant props. A token used outside that
     // scope is invalid for this resource (RFC 6750 §3.1 `invalid_token`), so
     // the client signs in again for the URL it is calling.
-    const tokenOrg = auth.tokenConstraintOrganizationSlug?.trim() || null;
-    const tokenProject = auth.tokenConstraintProjectSlug?.trim() || null;
-    if (tokenOrg && organizationSlug !== tokenOrg) {
+    const violation = getGrantScopeViolation(
+      {
+        organizationSlug: auth.tokenConstraintOrganizationSlug,
+        projectSlug: auth.tokenConstraintProjectSlug,
+      },
+      { organizationSlug, projectSlug },
+    );
+    if (violation === "organization") {
       return scopedTokenMismatchResponse(
         "This token is scoped to an organization. Use the MCP URL for the organization you authorized.",
       );
     }
-    if (tokenProject) {
-      if (!projectSlug || projectSlug !== tokenProject) {
-        return scopedTokenMismatchResponse(
-          "This token is scoped to a project. Use the MCP URL that includes that project (for example /mcp/<org>/<project>).",
-        );
-      }
+    if (violation === "project") {
+      return scopedTokenMismatchResponse(
+        "This token is scoped to a project. Use the MCP URL that includes that project (for example /mcp/<org>/<project>).",
+      );
     }
   }
 
