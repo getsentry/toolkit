@@ -57,13 +57,14 @@ describe("nothingArrivedNotice", () => {
     url: "http://127.0.0.1:41234",
     pinPort: 8970,
     workerHint: "A Worker sends nothing until it handles a request.",
+    agent: false,
   };
 
   test("says the SDK connected when only housekeeping arrived", () => {
     expect(
       nothingArrivedNotice({ ...base, housekeeping: new Set(["session"]) }),
     ).toBe(
-      "The SDK connected but sent only session: no errors, traces, or logs reached Sentry Local.",
+      "Nothing to catch this time; maybe your app forgot to throw.\nThe SDK connected but sent only session: no errors, traces, or logs reached Sentry Local.\nDocs: https://cli.sentry.dev/commands/local/",
     );
   });
 
@@ -85,9 +86,63 @@ describe("nothingArrivedNotice", () => {
     );
   });
 
-  test("asks an app with Spotlight support to check its SDK", () => {
-    expect(nothingArrivedNotice({ ...base, needsDsn: false })).toBe(
-      "Nothing reached Sentry Local from this run. Check that the app starts the Sentry SDK; a server sends nothing until it handles a request.",
+  test("starts a person's notice with a light line, then says nothing came", () => {
+    const lines = nothingArrivedNotice({ ...base, needsDsn: false }).split(
+      "\n",
+    );
+    expect(lines).toEqual([
+      "Nothing to catch this time; maybe your app forgot to throw.",
+      "We didn't receive any events from this run. Check that the app starts the Sentry SDK; a server sends nothing until it handles a request.",
+      "Docs: https://cli.sentry.dev/commands/local/",
+    ]);
+  });
+
+  test("gives a coding agent numbered steps to start receiving events", () => {
+    const lines = nothingArrivedNotice({
+      ...base,
+      needsDsn: false,
+      agent: true,
+    }).split("\n");
+    expect(lines[1]).toBe("To debug it and start receiving events:");
+    expect(lines[2]).toMatch(/^1\. Check that the app calls Sentry\.init/);
+    expect(lines[3]).toMatch(/^2\. Make the app send something/);
+    expect(lines[4]).toMatch(/^3\. Run it again with --verify/);
+    expect(lines[5]).toMatch(/^4\. .*help local run/);
+    expect(lines.at(-1)).toBe("Docs: https://cli.sentry.dev/commands/local/");
+    expect(lines.join("\n")).not.toContain("forgot to throw");
+  });
+
+  test("tells an agent on a session run to list what arrived, not --verify", () => {
+    const notice = nothingArrivedNotice({
+      ...base,
+      agent: true,
+      session: "my app",
+    });
+    expect(notice).toContain("local event list 'my app' --json");
+    expect(notice).not.toContain("--verify");
+    expect(notice).toContain("1. Give the app the Sentry Local DSN");
+  });
+
+  test("gives an agent the Local DSN when SENTRY_DSN points elsewhere", () => {
+    const notice = nothingArrivedNotice({
+      ...base,
+      agent: true,
+      userDsn: true,
+    });
+    expect(notice).toContain(
+      "1. Point SENTRY_DSN at Sentry Local instead: Set SENTRY_DSN=http://key@127.0.0.1:8970/0 and run with --port 8970",
+    );
+  });
+
+  test("tells an agent whose SDK sent only housekeeping to capture something", () => {
+    expect(
+      nothingArrivedNotice({
+        ...base,
+        agent: true,
+        housekeeping: new Set(["session"]),
+      }),
+    ).toContain(
+      "1. The SDK reaches Sentry Local, so make it capture something",
     );
   });
 

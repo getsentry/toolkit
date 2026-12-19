@@ -41,6 +41,7 @@ import {
   parseText,
   textParser,
 } from "../../lib/completion-target.js";
+import { detectAgent } from "../../lib/detect-agent.js";
 import { detectDevCommand } from "../../lib/dev-script.js";
 import {
   CliError,
@@ -1319,6 +1320,7 @@ export const runCommand = buildCommand({
           url,
           pinPort: flags.port || DEFAULT_LOCAL_DSN_PORT,
           workerHint: `A Worker sends nothing until it handles a request. ${wranglerSetupHint()}`,
+          agent: detectAgent() !== undefined,
         }),
       );
     }
