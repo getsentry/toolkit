@@ -137,10 +137,31 @@ async function ask(message: string, defaultValue?: string): Promise<string> {
   return value || (await ask(message, defaultValue));
 }
 
+/** Time zones outside `Europe/` that are in the European Union. */
+const EU_ATLANTIC_TIME_ZONES = new Set([
+  "Atlantic/Azores",
+  "Atlantic/Canary",
+  "Atlantic/Madeira",
+]);
+
+/**
+ * The region to preselect when asking where to store data: the European
+ * Union for a European time zone, the United States otherwise. The person
+ * still picks; this only saves a keystroke for most of them.
+ */
+export function suggestedRegion(
+  timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone,
+): Region {
+  return timeZone.startsWith("Europe/") || EU_ATLANTIC_TIME_ZONES.has(timeZone)
+    ? "de"
+    : "us";
+}
+
 async function askRegion(): Promise<Region> {
   const region = await prompt("Where should Sentry store your data?", {
     type: "select",
     options: REGIONS,
+    initial: suggestedRegion(),
   });
   if (typeof region !== "string") {
     throw new SignupCancelledError();
@@ -266,7 +287,8 @@ export const startCommand = buildCommand({
       "Create a Sentry account on sentry.io without a browser, and log the CLI in to it.\n\n" +
       "In a terminal, asks for your email (default: git config user.email), name (default: " +
       "git config user.name), organization name, and where to store your data (--region: us for " +
-      "the United States, de for the European Union), unless arguments give them. Sentry emails " +
+      "the United States, de for the European Union; a European time zone preselects de), unless " +
+      "arguments give them. Sentry emails " +
       "you a code; enter it to create the account.\n\n" +
       "Without a terminal, or with --json, it never asks: the email, --name, --org, --region and " +
       "--agree-terms must be given. It stops once Sentry emails the code; finish with " +
