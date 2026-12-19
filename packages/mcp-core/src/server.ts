@@ -28,6 +28,7 @@ import {
 } from "@modelcontextprotocol/server";
 import {
   getActiveSpan,
+  metrics,
   type Span,
   type SpanAttributeValue,
   setUser,
@@ -35,7 +36,10 @@ import {
   setTags,
 } from "@sentry/core";
 import { wrapMcpServerWithSentry } from "@sentry/core/server";
-import { isApiAuthenticationErrorDeep } from "./api-client";
+import {
+  getSentryAuthChallenge,
+  isApiAuthenticationErrorDeep,
+} from "./api-client";
 import { withCallSignal } from "./internal/tool-helpers/call-signal";
 import { openOutputSchema } from "./internal/tool-helpers/output-schema";
 import { isUnauthorizedHandled } from "./internal/tool-helpers/credential-routing";
@@ -584,8 +588,16 @@ function configureServer({
         // Upstream 401 during a tool call — route via the transport so it
         // can revoke the MCP grant or refresh the token; swallow callback
         // errors since the formatted tool response still needs to land.
-        // A routed call already refreshed its own credential.
-        if (
+        // A routed call already refreshed its own credential. A challenge
+        // (such as `2fa-required`) leaves the token valid, so neither
+        // revoking nor refreshing it can help; the tool result says what
+        // to do in Sentry.
+        const challenge = getSentryAuthChallenge(error);
+        if (challenge) {
+          metrics.count("app.upstream.challenge", 1, {
+            attributes: { "app.upstream.challenge_code": challenge.code },
+          });
+        } else if (
           isApiAuthenticationErrorDeep(error) &&
           !isUnauthorizedHandled(error) &&
           context.onUpstreamUnauthorized
