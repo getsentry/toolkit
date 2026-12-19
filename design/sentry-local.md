@@ -86,7 +86,9 @@ account.
 - Once a log the app sent itself repeats a line it wrote, `local run` stops
   recording its output, so an app that already logs to Sentry doesn't log
   each line twice. The match is a substring of at least 8 characters, after
-  removing escapes and control characters and collapsing whitespace. Lines
+  removing escapes and control characters and collapsing whitespace. Of
+  several apps, only the one whose line is closest in time to the log stops,
+  and logs received before the run started don't count. Lines
   after that point are dropped, as in `spotlight run`, including ones the
   SDK doesn't log.
 - A `sentry local` command started by a capturing run neither records nor

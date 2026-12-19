@@ -25,6 +25,7 @@ import { SENTRY_CONTENT_TYPE } from "../../lib/formatters/local.js";
 import { stripAnsi } from "../../lib/formatters/strip-ansi.js";
 import { logger } from "../../lib/logger.js";
 import type { TraceLinkEnvelope } from "./trace-links.js";
+import { envelopeReceivedAt } from "./viewer-protocol.js";
 
 /** SDK name in the header of every envelope of captured output. */
 export const CAPTURED_OUTPUT_SDK_NAME = "sentry.cli.local.output";
@@ -123,19 +124,67 @@ export function logRepeatsLine(body: string, line: string): boolean {
   return body.length >= MIN_REPEATED_LOG_LENGTH && line.includes(body);
 }
 
-/** The body of each log item in an envelope. */
-function* logBodies(envelope: TraceLinkEnvelope): Generator<string> {
+/** A log item of an envelope: its body, normalized, and its time in seconds. */
+type SentLog = { body: string; timestamp: number | undefined };
+
+/** The log items of an envelope. */
+function* sentLogs(envelope: TraceLinkEnvelope): Generator<SentLog> {
   for (const [itemHeader, payload] of envelope[1]) {
     if (itemHeader["type"] !== "log") {
       continue;
     }
     const items = (payload as { items?: unknown } | null)?.items;
     for (const item of Array.isArray(items) ? items : []) {
-      const body = (item as { body?: unknown } | null)?.body;
+      const { body, timestamp } = (item ?? {}) as {
+        body?: unknown;
+        timestamp?: unknown;
+      };
       if (typeof body === "string") {
-        yield normalizeForMatch(body);
+        yield {
+          body: normalizeForMatch(body),
+          timestamp: typeof timestamp === "number" ? timestamp : undefined,
+        };
       }
     }
+  }
+}
+
+/**
+ * Look at an envelope the receiver got. Each log in it that an app sent
+ * itself stops the capture of the app whose recent line it repeats. When
+ * several apps wrote such a line, as in a run of two apps, only the one whose
+ * line is closest in time to the log stops: one app's log can't silence
+ * another app's output. Envelopes the receiver took before `since` (epoch
+ * milliseconds) are skipped, since a receiver or session the run attaches to
+ * replays what it already holds.
+ */
+export function observeLogs(
+  captures: readonly OutputCapture[],
+  envelope: TraceLinkEnvelope,
+  since: number,
+): void {
+  const [header] = envelope;
+  const id = header["__spotlight_envelope_id"];
+  const receivedAt =
+    typeof id === "string" ? envelopeReceivedAt(id) : undefined;
+  if (
+    captures.length === 0 ||
+    isCapturedOutput(header) ||
+    (receivedAt !== undefined && receivedAt < since)
+  ) {
+    return;
+  }
+  for (const log of sentLogs(envelope)) {
+    let closest: OutputCapture | undefined;
+    let closestDistance = Number.POSITIVE_INFINITY;
+    for (const capture of captures) {
+      const distance = capture.repeatDistance(log);
+      if (distance !== undefined && distance < closestDistance) {
+        closest = capture;
+        closestDistance = distance;
+      }
+    }
+    closest?.stop();
   }
 }
 
@@ -333,10 +382,14 @@ export type OutputCapture = {
   /** Record one raw line; `attach` calls it for every line. */
   record: (stream: OutputStream, raw: string) => void;
   /**
-   * Look at an envelope the receiver got. A log in it that the app sent
-   * itself and that repeats one of its recent lines stops the capture.
+   * How many seconds lie between a log the app may have sent and the
+   * closest of its recent lines that the log repeats, or `undefined` when
+   * it repeats none or the capture has stopped. A log without a time is 0
+   * seconds from any line. See {@link observeLogs}.
    */
-  observe: (envelope: TraceLinkEnvelope) => void;
+  repeatDistance: (log: SentLog) => number | undefined;
+  /** Stop recording: the app sends its output as logs itself. */
+  stop: () => void;
   /**
    * Send what is left. Stops early only when a request fails, since the
    * receiver is then gone or stuck.
@@ -364,8 +417,9 @@ export function createOutputCapture({
   let inFlight: Promise<void> | undefined;
   let sendFailed = false;
   // The latest lines, normalized, oldest first from `next` on, to compare
-  // logs with.
+  // logs with, and when each was written, in seconds.
   const recent: string[] = [];
+  const recentAt: number[] = [];
   let next = 0;
   let stopped = false;
 
@@ -452,11 +506,13 @@ export function createOutputCapture({
     if (!body.trim()) {
       return;
     }
+    const timestamp = now() / 1000;
     recent[next] = normalizeForMatch(body);
+    recentAt[next] = timestamp;
     next = (next + 1) % MAX_RECENT_LINES;
     const bytes =
       Buffer.byteLength(body) + commandLineBytes + ITEM_OVERHEAD_BYTES;
-    pending.push({ stream, body, timestamp: now() / 1000, bytes });
+    pending.push({ stream, body, timestamp, bytes });
     pendingBytes += bytes;
     schedule();
   };
@@ -500,20 +556,32 @@ export function createOutputCapture({
       capture("stderr", child.stderr, destinations?.stderr);
     },
     record,
-    observe(envelope) {
-      if (stopped || isCapturedOutput(envelope[0])) {
+    repeatDistance({ body, timestamp }) {
+      if (stopped) {
         return;
       }
-      for (const body of logBodies(envelope)) {
-        if (recent.some((line) => logRepeatsLine(body, line))) {
-          // Later lines are dropped, as in `spotlight run`.
-          stopped = true;
-          logger.debug(
-            "The app sends its output to Sentry as logs, so its output is no longer recorded",
-          );
-          return;
+      let closest: number | undefined;
+      for (const [index, line] of recent.entries()) {
+        if (!logRepeatsLine(body, line)) {
+          continue;
+        }
+        const at = recentAt[index] ?? 0;
+        const distance = timestamp === undefined ? 0 : Math.abs(timestamp - at);
+        if (closest === undefined || distance < closest) {
+          closest = distance;
         }
       }
+      return closest;
+    },
+    stop() {
+      if (stopped) {
+        return;
+      }
+      // Later lines are dropped, as in `spotlight run`.
+      stopped = true;
+      logger.debug(
+        "The app sends its output to Sentry as logs, so its output is no longer recorded",
+      );
     },
     async close() {
       // Output still buffered in a paused pipe reaches the splitters now.

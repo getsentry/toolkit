@@ -127,6 +127,7 @@ import {
 } from "./trace-links.js";
 import {
   createOutputCapture,
+  observeLogs,
   insideOutputCapture,
   type OutputCapture,
   outputCaptureEnv,
@@ -950,9 +951,7 @@ export const runCommand = buildCommand({
     const captureOutput = flags["capture-output"] && !insideOutputCapture();
     const captures: OutputCapture[] = [];
     const onEnvelope = (envelope: TraceLinkEnvelope) => {
-      for (const capture of captures) {
-        capture.observe(envelope);
-      }
+      observeLogs(captures, envelope, runStart);
       if (!arrivals.telemetry) {
         arrivals.add(envelope);
       }
