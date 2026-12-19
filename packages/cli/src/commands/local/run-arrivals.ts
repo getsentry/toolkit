@@ -91,22 +91,32 @@ function commandArg(value: string): string {
   return /^[\w.:-]+$/.test(value) ? value : shellQuote(sanitize(value));
 }
 
-/** The last line a person sees, so an empty run ends on a lighter note. */
-const PERSON_SIGNOFF =
-  "Nothing to catch this time; maybe your SDK forgot to throw.";
+/** The first line a person sees, so an empty run starts on a lighter note. */
+const PERSON_OPENER =
+  "Nothing to catch this time; maybe your app forgot to throw.";
 
 /**
  * Why a run captured nothing, what to do about it, and the docs link. A
- * person also gets a light last line. A coding agent instead gets numbered
+ * person gets a light first line. A coding agent instead gets numbered
  * steps to debug the setup until events arrive: it acts on steps and
  * commands more readily than on prose, and they would crowd a terminal.
  */
 export function nothingArrivedNotice(context: NothingArrivedContext): string {
-  const reason = nothingArrivedReason(context);
   const docs = `Docs: ${LOCAL_DOCS_URL}`;
   if (!context.agent) {
-    return [reason, docs, PERSON_SIGNOFF].join("\n");
+    return [
+      PERSON_OPENER,
+      nothingArrivedReason(
+        context,
+        "We didn't receive any events from this run.",
+      ),
+      docs,
+    ].join("\n");
   }
+  const reason = nothingArrivedReason(
+    context,
+    "Nothing reached Sentry Local from this run.",
+  );
   const steps = agentSteps(context).map((step, i) => `${i + 1}. ${step}`);
   return [
     reason,
@@ -159,20 +169,22 @@ function setupStep(context: NothingArrivedContext): string {
 }
 
 /** The first line of {@link nothingArrivedNotice}. */
-function nothingArrivedReason({
-  housekeeping,
-  needsDsn,
-  worker,
-  userDsn,
-  session,
-  url,
-  pinPort,
-  workerHint,
-}: NothingArrivedContext): string {
+function nothingArrivedReason(
+  {
+    housekeeping,
+    needsDsn,
+    worker,
+    userDsn,
+    session,
+    url,
+    pinPort,
+    workerHint,
+  }: NothingArrivedContext,
+  lead: string,
+): string {
   if (housekeeping.size > 0) {
     return `The SDK connected but sent only ${[...housekeeping].join(", ")}: no errors, traces, or logs reached Sentry Local.`;
   }
-  const lead = "Nothing reached Sentry Local from this run.";
   if (worker) {
     return `${lead} ${workerHint}`;
   }

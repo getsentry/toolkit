@@ -64,7 +64,7 @@ describe("nothingArrivedNotice", () => {
     expect(
       nothingArrivedNotice({ ...base, housekeeping: new Set(["session"]) }),
     ).toBe(
-      "The SDK connected but sent only session: no errors, traces, or logs reached Sentry Local.\nDocs: https://cli.sentry.dev/commands/local/\nNothing to catch this time; maybe your SDK forgot to throw.",
+      "Nothing to catch this time; maybe your app forgot to throw.\nThe SDK connected but sent only session: no errors, traces, or logs reached Sentry Local.\nDocs: https://cli.sentry.dev/commands/local/",
     );
   });
 
@@ -86,14 +86,14 @@ describe("nothingArrivedNotice", () => {
     );
   });
 
-  test("ends a person's notice with the docs and a light last line", () => {
+  test("starts a person's notice with a light line, then says nothing came", () => {
     const lines = nothingArrivedNotice({ ...base, needsDsn: false }).split(
       "\n",
     );
     expect(lines).toEqual([
-      "Nothing reached Sentry Local from this run. Check that the app starts the Sentry SDK; a server sends nothing until it handles a request.",
+      "Nothing to catch this time; maybe your app forgot to throw.",
+      "We didn't receive any events from this run. Check that the app starts the Sentry SDK; a server sends nothing until it handles a request.",
       "Docs: https://cli.sentry.dev/commands/local/",
-      "Nothing to catch this time; maybe your SDK forgot to throw.",
     ]);
   });
 

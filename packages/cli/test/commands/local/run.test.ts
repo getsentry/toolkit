@@ -228,7 +228,7 @@ describe("sentry local run", () => {
       "process.exit(0)",
     );
     expect(warnings.join("\n")).toContain(
-      "Nothing reached Sentry Local from this run. Check that the app starts the Sentry SDK; a server sends nothing until it handles a request.\n",
+      "from this run. Check that the app starts the Sentry SDK; a server sends nothing until it handles a request.\n",
     );
   });
 
@@ -254,7 +254,9 @@ describe("sentry local run", () => {
       "-e",
       `await fetch(process.env.SENTRY_SPOTLIGHT, { method: "POST", body: '{}\\n{"type":"event"}\\n{"message":"hi"}' })`,
     );
-    expect(warnings.join("\n")).not.toContain("Nothing reached");
+    expect(warnings.join("\n")).not.toContain(
+      "Docs: https://cli.sentry.dev/commands/local/",
+    );
   });
 
   test("leaves a crash to the exit error", async () => {
@@ -264,7 +266,9 @@ describe("sentry local run", () => {
       "process.exit(3)",
     );
     expect(warnings.join("\n")).toContain("Process exited with code 3");
-    expect(warnings.join("\n")).not.toContain("Nothing reached");
+    expect(warnings.join("\n")).not.toContain(
+      "Docs: https://cli.sentry.dev/commands/local/",
+    );
   });
 
   test("throws ValidationError when no command and no auto-detect", async () => {
@@ -1900,7 +1904,9 @@ setInterval(() => {}, 1000);
 
     expect(writes.join("")).toContain("Could not attach to the event stream");
     // The run can't see what arrived, so it doesn't claim nothing did.
-    expect(writes.join("")).not.toContain("Nothing reached Sentry Local");
+    expect(writes.join("")).not.toContain(
+      "Docs: https://cli.sentry.dev/commands/local/",
+    );
   });
 
   test("injects spotlight URL under every framework client prefix", async () => {
