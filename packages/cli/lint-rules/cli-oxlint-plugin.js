@@ -140,6 +140,7 @@ const BOUND_TARGET_TYPES = new Set([
   "ReplayArguments",
   "SpanListArguments",
   "SpanViewArguments",
+  "TeamCreateTarget",
   "TokenArguments",
   "TokenCreateTarget",
   "TraceLogsArguments",
@@ -237,6 +238,16 @@ const AD_HOC_ID_PARSING = new Set([
   "detectSwappedViewArgs",
   "HEX_ID_RE",
   "SPAN_ID_RE",
+  // `[<org>/]<name>` split on an org-slug regex: names of org-only kinds
+  // (`ID_KINDS.release`, `token`, ...) go through `parseOrgNameInput()` or
+  // `parseIdArguments()`
+  "parseOrgScopedArg",
+  "ORG_SLUG_RE",
+  "parseReleaseArg",
+  // Alert rules split on slashes: `ID_KINDS.issueAlertRule` and
+  // `metricAlertRule` read `[<org>/]<project>/<rule>` and `<org>/<rule>`
+  "parseIssueRuleArg",
+  "parseMetricRuleArg",
 ]);
 
 /**
@@ -362,7 +373,7 @@ function untaggedParser(value) {
 
 /**
  * Top-level routes of the CLI, read from `src/command-manifest.ts` (one
- * `name: route(…)` or `name: hidden(…)` entry each). Only `sentry <route>`
+ * `name: group(…)`, `name: command(…)`, or `name: hidden(…)` entry each). Only `sentry <route>`
  * is a command; `sentry binary` or `sentry v1.2` is prose.
  */
 const ROUTE_NAMES = new Set(
@@ -370,7 +381,7 @@ const ROUTE_NAMES = new Set(
     ...readFileSync(
       new URL("../src/command-manifest.ts", import.meta.url),
       "utf-8",
-    ).matchAll(/^ {2}"?([a-z][a-z0-9-]*)"?: (?:route|hidden)\(/gm),
+    ).matchAll(/^ {2}"?([a-z][a-z0-9-]*)"?: (?:group|command|hidden)\(/gm),
   ].map(([, routeName]) => routeName),
 );
 
@@ -520,6 +531,8 @@ export const MANUAL_API_REQUEST_EXCEPTIONS = new Map([
   ["lib/ghcr.ts", true],
   // GitHub release notes.
   ["lib/release-notes.ts", true],
+  // Sentry's release registry, not the Sentry API.
+  ["lib/release-registry.ts", true],
   // Docs service, not the Sentry API.
   ["lib/docs-service.ts", true],
   // Games leaderboard Worker, not the Sentry API.
@@ -559,10 +572,6 @@ export const DEPENDENT_FLAG_EXCEPTIONS = new Map([
   // when logged in, but check-ins authenticate by DSN, so without a login the
   // other monitor settings still need --schedule.
   ["lib/envelope/checkin-builder.ts", ["--schedule"]],
-  // The widget to change: its positional slot is taken by the variadic
-  // `[<org/project>] <dashboard>` arguments these commands share.
-  ["commands/dashboard/widget/delete.ts", ["--index"]],
-  ["commands/dashboard/widget/edit.ts", ["--index"]],
 ]);
 
 /**
@@ -971,31 +980,6 @@ const rules = {
             },
           }
         : {},
-  ),
-  "no-manual-pagination": rule(
-    "Use the shared pagination helpers instead of a limit-bounded cursor loop: paginate() or fetchAllPages() from infrastructure.js in the CLI; paginate() from @sentry/api/client or fetchEveryPage() from api-client/pagination.ts in mcp-core.",
-    (_context, file, report) => {
-      if (
-        !file.includes("/src/") ||
-        file.endsWith("/lib/api/infrastructure.ts")
-      )
-        return {};
-      // A loop that follows cursors and also counts toward a limit is
-      // re-deriving per_page and cursor-after-trim rules that paginate() owns.
-      const check = (node) => {
-        const followsCursors =
-          containsIdentifier(node, "MAX_PAGINATION_PAGES") ||
-          containsIdentifier(node, "nextCursor");
-        if (followsCursors && containsIdentifier(node, "limit")) report(node);
-      };
-      return {
-        ForStatement: check,
-        WhileStatement: check,
-        DoWhileStatement: check,
-      };
-    },
-    [],
-    ["/packages/cli/", "/packages/mcp-core/"],
   ),
   "no-manual-api-request": rule(
     "Call the generated @sentry/api operation instead of apiRequest*/customFetch. Sanctioned exceptions live in MANUAL_API_REQUEST_EXCEPTIONS.",

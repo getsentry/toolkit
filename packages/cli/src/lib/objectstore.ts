@@ -1,5 +1,5 @@
 /**
- * Objectstore uploads for `snapshots upload`.
+ * Objectstore uploads for `snapshot upload`.
  *
  * The protocol client (batched HEADs and inserts, concurrency limits, key
  * encoding) lives in `@sentry/api/client`. This module adapts it to the CLI:

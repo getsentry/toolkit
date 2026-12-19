@@ -52,7 +52,7 @@ When `local run` sees `wrangler dev` and a `wrangler.json`, `wrangler.jsonc`, or
 
 ### App output as logs
 
-With `--capture-output`, `local run` records each line your app writes to standard output or standard error as a Sentry log, so the viewer shows the app's output next to its errors and traces, and `--format json` adds a `log` record for each line. Your terminal still shows the output, and the terminal tail doesn't print these logs again. It's off by default, because the app loses its terminal (see below).
+With `--capture-output`, `local run` records each line your app writes to standard output or standard error as a Sentry log, so the viewer shows the app's output next to its errors and traces, and `--json` adds a `log` record for each line. Your terminal still shows the output, and the terminal tail doesn't print these logs again. It's off by default, because the app loses its terminal (see below).
 
 - A line from standard output is an `info` log and a line from standard error an `error` log, as in `spotlight run`, so the viewer's Errors view lists standard error lines too. Each log has the attributes `log.iostream` (`stdout` or `stderr`), `process.command_line`, and `process.pid`.
 - The log keeps the text a terminal shows: ANSI color codes are removed, and a line redrawn with a carriage return, like a progress bar, keeps its last state. Blank lines are skipped, and lines longer than 8,192 characters are split.
@@ -205,13 +205,13 @@ Events and logs use the same labels: a warning is `[WARNING]` whether the SDK se
 
 The source tag comes from the event's platform and runtime, so a Next.js or SvelteKit app shows `[BROWSER]` for client events and `[SERVER]` for server events. Logs and spans don't carry that, so they're tagged from the SDK name. Server-only SDKs such as Node, Bun, or Cloudflare always show `[SERVER]`. SDKs that run on both sides, such as Next.js, SvelteKit, Nuxt, Remix, or Astro, show `[BROWSER]` when the item has signs of the browser SDK (a `pageload`, `navigation`, `ui.*` or `resource.*` span, a browser instrumentation origin, `browser.*` attributes, or a session replay ID) and `[SERVER]` otherwise. A browser log sent while no replay is recording, or a custom browser span outside a pageload or navigation, has none of these, so it shows `[SERVER]`.
 
-A session replay prints one line the first time the tail sees it, with its short ID, page, and the segment the tail first saw, such as `[REPLAY]  [BROWSER] replay 4d1c5b0e http://localhost:3000/ [from segment 0]`. The segments it sends every few seconds after that don't print anything, so they don't bury errors and logs; `local event list` lists every segment, and `--format json` has a record for each one. A replay the tail first sees partway through prints without a page, since later segments only list the pages visited during them, which is often none.
+A session replay prints one line the first time the tail sees it, with its short ID, page, and the segment the tail first saw, such as `[REPLAY]  [BROWSER] replay 4d1c5b0e http://localhost:3000/ [from segment 0]`. The segments it sends every few seconds after that don't print anything, so they don't bury errors and logs; `local event list` lists every segment, and `--json` has a record for each one. A replay the tail first sees partway through prints without a page, since later segments only list the pages visited during them, which is often none.
 
 Use `--filter` / `-f` to narrow the output to specific event types. The flag is
 repeatable, so `-f error -f log` shows only errors and logs. The `error` filter
 covers every event item, so it includes messages too.
 
-SDKs that stream spans (JavaScript SDK 11 and later) send each span on its own. The tail groups them back into one line per segment, such as a request or a pageload, with the segment's duration and the number of other spans sent with it. Spans whose segment wasn't in the same batch, like web vitals sent after a pageload or children sent before their segment, print as one line named after the segment, such as `Pageload [+3 spans]`. A single such span prints in full with `[+1 span]`, so the counts still add up. Add `--attributes` (`-a`) to list every span with its attributes under the segment line; `--format json` always gives one record per span.
+SDKs that stream spans (JavaScript SDK 11 and later) send each span on its own. The tail groups them back into one line per segment, such as a request or a pageload, with the segment's duration and the number of other spans sent with it. Spans whose segment wasn't in the same batch, like web vitals sent after a pageload or children sent before their segment, print as one line named after the segment, such as `Pageload [+3 spans]`. A single such span prints in full with `[+1 span]`, so the counts still add up. Add `--attributes` (`-a`) to list every span with its attributes under the segment line; `--json` always gives one record per span.
 
 Use `--quiet` to suppress tail output entirely if you only need the SSE stream.
 
@@ -233,7 +233,7 @@ To watch only agent activity, filter to the `ai` item type with `-f ai`, and add
 
 ## JSON output
 
-Use `--format json` (or `-F json`) for machine-readable NDJSON output, one JSON object per envelope item.
+Use `--json` for machine-readable output, one JSON object per envelope item. When standard output is piped or redirected, each record is one line (NDJSON); on a terminal, records are pretty-printed. `--fields` keeps only the fields you list in each record, such as `--fields type,message,trace_id`. The older `-F json` (`--format json`) still works.
 
 `local run` supports the same JSON, attribute, and filter options while it
 starts your app and injects the receiver URL. For an agent-friendly stream
@@ -257,7 +257,7 @@ An event whose payload is not JSON is a `"type":"invalid"` record with
 `"level":"invalid"`, in this stream and in `event list`. `-f error` still shows
 it, but `--verify` does not count it as an event from your app.
 
-In JSON mode, event records are versioned NDJSON on standard output. Startup,
+In JSON mode, event records are versioned JSON on standard output. Startup,
 connection, and shutdown messages stay on standard error, so an agent can pipe
 the evidence stream without parsing terminal status text. Records include
 `schema_version`, `trace_id`, and, when supplied by the SDK, `event_id` and
@@ -268,9 +268,8 @@ epoch seconds, even when the SDK sends ISO 8601 strings. Strings never contain
 ANSI color codes, so colored log output from tools like werkzeug or uvicorn
 comes through as plain text. Transaction records add `failed_span_count` when any of their spans failed. Log records list only custom attributes, like the tail; add `-a` to also
 get the attributes the SDK adds (except `sentry.*`). `level` is the value the
-SDK sent, so logs use `warn` and events use `warning`. In `local run --format
-json`, the wrapped app's standard output is also forwarded to standard error,
-leaving standard output exclusively for NDJSON observations. Each line of the
+SDK sent, so logs use `warn` and events use `warning`. In `local run --json`, the wrapped app's standard output is also forwarded to standard error,
+leaving standard output exclusively for JSON records. Each line of the
 app's output is also a `log` record there, with `log.iostream` in its
 `attributes` (see [App output as logs](#app-output-as-logs)).
 
@@ -284,7 +283,7 @@ In one terminal, start the local receiver:
 
 <!-- allow-commands: step of a multi-terminal fixture walkthrough -->
 ```bash
-sentry local serve --format json --attributes
+sentry local serve --json --attributes
 ```
 
 In another, run the fixture with Spotlight pointed at that receiver:

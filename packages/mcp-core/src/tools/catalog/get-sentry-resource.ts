@@ -17,6 +17,7 @@ import {
   ParamEventId,
   ParamOrganizationSlug,
   ParamPackageNames,
+  ParamTraceId,
 } from "../../schema";
 import { setTargetTagsAndAttributes } from "../../telem/scope";
 import type { ServerContext } from "../../types";
@@ -206,12 +207,20 @@ export function resolveResourceParams(params: {
         eventId: resourceId,
       };
 
-    case "trace":
+    case "trace": {
+      // getTraceDetails.handler runs without its input schema.
+      const traceId = ParamTraceId.safeParse(resourceId);
+      if (!traceId.success) {
+        throw new UserInputError(
+          traceId.error.issues.map((issue) => issue.message).join(" "),
+        );
+      }
       return {
         type: "trace",
         organizationSlug,
-        traceId: resourceId,
+        traceId: traceId.data,
       };
+    }
 
     case "ai_conversation":
       return {
@@ -633,6 +642,7 @@ export default defineTool({
       (resolved.type !== "event" ||
         !ParamEventId.safeParse(resolved.eventId).success)
     ) {
+      // oxlint-disable-next-line toolkit/no-handler-input-checks -- the resource type comes from the URL; only events take packageNames
       throw new UserInputError(
         "`packageNames` requires an event URL or resourceType='event' with a 32-character hexadecimal event ID.",
       );

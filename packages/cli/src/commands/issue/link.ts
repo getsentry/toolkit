@@ -1,6 +1,7 @@
 /** Associate an existing tracker issue with a Sentry issue. */
 
 import type { SentryContext } from "../../context.js";
+import { IssueLinkOutputSchema } from "../../generated/output-schemas/issue.js";
 import { buildCommand } from "../../lib/command.js";
 import { parseAppLinkField } from "../../lib/completion-target.js";
 import { formatIssueLinkResult } from "../../lib/formatters/issue-links.js";
@@ -58,7 +59,7 @@ export const linkCommand = buildCommand({
       },
     ],
   },
-  output: { human: formatIssueLinkResult },
+  output: { human: formatIssueLinkResult, schema: IssueLinkOutputSchema },
   parameters: {
     positional: externalIssuePositionals("link"),
     flags: {

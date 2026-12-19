@@ -410,6 +410,8 @@ export type ApiRequestOptions<T = unknown> = {
    * dedupes (see `idempotent` in sentry-client.ts).
    */
   idempotent?: boolean;
+  /** Aborts the request, including its retries */
+  signal?: AbortSignal | undefined;
 };
 
 /**
@@ -883,7 +885,7 @@ export async function autoPaginate<T>(
  * Fetch up to `limit` rows and a cursor that resumes after the last one.
  *
  * This is the only supported way to build a limit-bounded list; the
- * `sentry-cli/no-manual-pagination` lint rule rejects hand-written loops
+ * `toolkit/no-manual-pagination` lint rule rejects hand-written loops
  * (#1458, #1608). Page sizing and resume-safe cursors live in
  * `@sentry/api/client`, shared with the MCP; this wrapper sets
  * the CLI's page cap and default limit and logs the CLI's warnings.
@@ -990,6 +992,7 @@ export async function apiRequestToRegion<T>(
     credential,
     validatedRedirects,
     idempotent,
+    signal,
   } = options;
   const config = getSdkConfig(regionUrl, {
     credential,
@@ -1009,6 +1012,7 @@ export async function apiRequestToRegion<T>(
     method,
     headers,
     ...(body !== undefined && { body: JSON.stringify(body) }),
+    ...(signal && { signal }),
   });
 
   if (!response.ok) {

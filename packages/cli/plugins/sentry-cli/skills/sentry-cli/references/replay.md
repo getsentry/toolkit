@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-replay
-version: 4.9.0-dev.0
+version: 4.10.0-dev.0
 description: Search and inspect Session Replays
 requires:
   bins: ["sentry"]
@@ -103,7 +103,7 @@ sentry replay list my-org/frontend --json
 sentry replay list frontend
 ```
 
-### `sentry replay view <replay-id-or-url...>`
+### `sentry replay view [<org>/<project>] <replay-id-or-url>`
 
 View a Session Replay
 
@@ -111,7 +111,7 @@ View a Session Replay
 
 | Argument | Description |
 |----------|-------------|
-| `<replay-id-or-url...>` | [&lt;org&gt;/&lt;project&gt;] &lt;replay-id or trace-id&gt; or &lt;replay-url&gt; |
+| `[<org>/<project>] <replay-id-or-url>` | [&lt;org&gt;/&lt;project&gt;] &lt;replay-id or trace-id&gt; or &lt;replay-url&gt; |
 
 **Flags:**
 - `-w, --web - Open in browser`
@@ -119,9 +119,14 @@ View a Session Replay
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `activity` | array | Summarized replay activity |
+| `activity[].timestampMs` | number \| null | Milliseconds since UNIX epoch for the activity event |
+| `activity[].label` | string | Activity label |
+| `activity[].details` | array | Supplemental activity details |
 | `browser` | object \| null | Browser metadata |
 | `count_dead_clicks` | number \| null | Dead click count |
 | `count_errors` | number \| null | Associated error count |
@@ -156,7 +161,16 @@ View a Session Replay
 | `replay_type` | string \| null | Replay type |
 | `org` | string | Organization slug |
 | `relatedIssues` | array | Replay-related issues |
+| `relatedIssues[].eventId` | string | Replay-linked event ID |
+| `relatedIssues[].issueId` | string \| null | Resolved issue ID |
+| `relatedIssues[].shortId` | string \| null | Resolved issue short ID |
+| `relatedIssues[].title` | string \| null | Resolved issue title |
 | `relatedTraces` | array | Replay-related traces |
+| `relatedTraces[].traceId` | string | Replay-linked trace ID |
+| `relatedTraces[].errorCount` | number \| null | Trace error count |
+| `relatedTraces[].logCount` | number \| null | Trace log count |
+| `relatedTraces[].performanceIssueCount` | number \| null | Trace performance issue count |
+| `relatedTraces[].spanCount` | number \| null | Trace span count |
 
 **Examples:**
 
@@ -180,7 +194,7 @@ sentry replay view my-org/frontend/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 sentry replay view my-org/346789a703f6454384f1de473b8b9fcc --web
 ```
 
-### `sentry replay download <replay-id-or-url...>`
+### `sentry replay download [<org>/<project>] <replay-id-or-url>`
 
 Download a Session Replay as rrweb JSON
 
@@ -188,11 +202,22 @@ Download a Session Replay as rrweb JSON
 
 | Argument | Description |
 |----------|-------------|
-| `<replay-id-or-url...>` | [&lt;org&gt;/&lt;project&gt;] &lt;replay-id or trace-id&gt; or &lt;replay-url&gt; |
+| `[<org>/<project>] <replay-id-or-url>` | [&lt;org&gt;/&lt;project&gt;] &lt;replay-id or trace-id&gt; or &lt;replay-url&gt; |
 
 **Flags:**
 - `-o, --output <value> - Output path, or - for stdout (default: <replay-id>.rrweb.json in the current directory)`
 - `-f, --force - Replace the output file if it already exists`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `org` | string | Organization slug |
+| `replayId` | string | ID of the replay downloaded |
+| `output` | string | Path the rrweb JSON was written to |
+| `segmentCount` | number | Recording segments fetched |
+| `eventCount` | number | rrweb events written |
+| `durationMs` | number | Replay duration in milliseconds |
 
 **Examples:**
 

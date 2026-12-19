@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-agent-conversation
-version: 4.9.0-dev.0
+version: 4.10.0-dev.0
 description: List and view agent conversations
 requires:
   bins: ["sentry"]
@@ -104,6 +104,47 @@ View an agent conversation transcript
 
 **Flags:**
 - `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `conversationId` | string | Conversation ID |
+| `org` | string | Organization slug |
+| `title` | string \| null | Conversation title, or null before one is set |
+| `turns` | array | Each turn: its span and trace, start and end (Unix seconds), user and assistant content, tool calls, model, agent and tokens |
+| `turns[].turn` | number |  |
+| `turns[].spanId` | string |  |
+| `turns[].traceId` | string |  |
+| `turns[].started` | number |  |
+| `turns[].ended` | number |  |
+| `turns[].durationMs` | number |  |
+| `turns[].userContent` | string \| null |  |
+| `turns[].assistantContent` | string \| null |  |
+| `turns[].toolCalls` | array |  |
+| `turns[].toolCalls[].name` | string |  |
+| `turns[].toolCalls[].spanId` | string |  |
+| `turns[].toolCalls[].timestamp` | number |  |
+| `turns[].toolCalls[].durationMs` | number |  |
+| `turns[].toolCalls[].status` | string \| null |  |
+| `turns[].model` | string \| null |  |
+| `turns[].agentName` | string \| null |  |
+| `turns[].totalTokens` | number |  |
+| `turns[].status` | string \| null |  |
+| `errors` | number | Errors in the conversation |
+| `llmCalls` | number | LLM calls |
+| `toolCalls` | number | Tool calls |
+| `toolErrors` | number | Tool calls that failed |
+| `totalCost` | number | Total cost in USD |
+| `totalTokens` | number | Total tokens |
+| `traceIds` | array | Traces the conversation spans |
+| `spanCount` | number | Spans fetched |
+| `projects` | array | Slugs of the projects in it |
+| `startTimestamp` | number | Start, in Unix seconds |
+| `endTimestamp` | number | End, in Unix seconds |
+| `truncated` | boolean | Whether the span fetch hit its limit |
 
 **Examples:**
 

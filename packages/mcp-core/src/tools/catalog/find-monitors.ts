@@ -1,5 +1,7 @@
 import { z } from "zod";
 import type { Monitor } from "../../api-client/types";
+import { buildCronsSideQuests } from "../../internal/crons-side-quests";
+import { sideQuestsSchema } from "../../internal/side-quests";
 import { apiServiceFromContext } from "../../internal/tool-helpers/api";
 import { defineTool } from "../../internal/tool-helpers/define";
 import { structuredResult } from "../../internal/tool-helpers/results";
@@ -11,6 +13,10 @@ import {
 import { setTargetTagsAndAttributes } from "../../telem/scope";
 import type { ServerContext } from "../../types";
 import { assertProjectRefWithinConstraint } from "./support/project-constraints";
+import {
+  tryGetProject,
+  tryListProjects,
+} from "../support/search-events/side-quest-requests";
 
 const ENVIRONMENT_LIMIT = 5;
 
@@ -45,6 +51,7 @@ const monitorSummaryOutputSchema = z.object({
 export const findMonitorsOutputSchema = z.object({
   monitors: z.array(monitorSummaryOutputSchema),
   hasMore: z.boolean(),
+  sideQuests: sideQuestsSchema,
 });
 
 function getOwnerName(monitor: Monitor): string | null {
@@ -214,6 +221,37 @@ export default defineTool({
       limit: params.limit + 1,
     });
 
+    const target = { organizationSlug, regionUrl: params.regionUrl };
+    const getProjectsToCheck = async () => {
+      if (projectSlug) {
+        const project = await tryGetProject(context, {
+          ...target,
+          projectSlugOrId: projectSlug,
+        });
+        return project
+          ? { projects: [project], hasMore: false, scope: "project" as const }
+          : undefined;
+      }
+      const listed = await tryListProjects(context, target);
+      return listed && { ...listed, scope: "organization" as const };
+    };
+    // A filter can explain an empty list, so only an unfiltered one gets a tip.
+    const toCheck =
+      monitors.length === 0 &&
+      !params.environment &&
+      !params.owner &&
+      !params.query
+        ? await getProjectsToCheck()
+        : undefined;
+    const sideQuests =
+      toCheck &&
+      (await buildCronsSideQuests(toCheck, organizationSlug, {
+        experimentalMode: context.experimentalMode ?? false,
+        availableToolNames: context.availableToolNames,
+        directToolNames: context.directToolNames,
+        tipHistory: context.tipHistory,
+      }));
+
     return structuredResult({
       monitors: monitors.slice(0, params.limit).map((monitor) => {
         const projectSlug =
@@ -245,6 +283,7 @@ export default defineTool({
         };
       }),
       hasMore: monitors.length > params.limit,
+      ...(sideQuests && { sideQuests }),
     });
   },
 });

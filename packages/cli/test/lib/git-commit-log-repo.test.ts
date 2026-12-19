@@ -3,12 +3,12 @@
  * `release set-commits --local`, against a real repository.
  */
 
-import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { getCommitLog } from "../../src/lib/git.js";
+import { runGit } from "../helpers.js";
 
 let repo: string;
 let commitTime = Date.parse("2026-01-01T00:00:00Z") / 1000;
@@ -17,11 +17,10 @@ let commitTime = Date.parse("2026-01-01T00:00:00Z") / 1000;
 function git(...args: string[]): string {
   commitTime += 60;
   const date = `${commitTime} +0000`;
-  return execFileSync("git", args, {
-    cwd: repo,
-    encoding: "utf8",
-    env: { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date },
-  }).trim();
+  return runGit(repo, args, {
+    GIT_AUTHOR_DATE: date,
+    GIT_COMMITTER_DATE: date,
+  });
 }
 
 function commit(message: string): void {

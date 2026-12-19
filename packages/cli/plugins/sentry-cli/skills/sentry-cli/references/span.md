@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-span
-version: 4.9.0-dev.0
+version: 4.10.0-dev.0
 description: List and view spans in projects or traces
 requires:
   bins: ["sentry"]
@@ -11,7 +11,7 @@ requires:
 
 List and view spans in projects or traces
 
-### `sentry span list <org/project/trace-id...>`
+### `sentry span list [[<org>/<project>/]<trace-id>]`
 
 List spans in a project or trace
 
@@ -19,7 +19,7 @@ List spans in a project or trace
 
 | Argument | Description |
 |----------|-------------|
-| `<org/project/trace-id...>` | [&lt;org&gt;/&lt;project&gt;] or [&lt;org&gt;/&lt;project&gt;/]&lt;trace-id&gt; |
+| `[[<org>/<project>/]<trace-id>]` | [&lt;org&gt;/&lt;project&gt;] or [&lt;org&gt;/&lt;project&gt;/]&lt;trace-id&gt; |
 
 **Flags:**
 - `-n, --limit <value> - Number of spans (<=1000) - (default: "25")`
@@ -80,7 +80,7 @@ sentry span list cli-server abc123def456abc123def456abc12345
 sentry span list abc123def456abc123def456abc12345 -c next
 ```
 
-### `sentry span view <trace-id/span-id...>`
+### `sentry span view [<org>/<project>/]<trace-id> <span-id...>`
 
 View details of specific spans
 
@@ -88,11 +88,38 @@ View details of specific spans
 
 | Argument | Description |
 |----------|-------------|
-| `<trace-id/span-id...>` | [&lt;org&gt;/&lt;project&gt;/]&lt;trace-id&gt; &lt;span-id&gt; [&lt;span-id&gt;...] - Trace ID and one or more span IDs |
+| `[<org>/<project>/]<trace-id> <span-id...>` | [&lt;org&gt;/&lt;project&gt;/]&lt;trace-id&gt; &lt;span-id&gt; [&lt;span-id&gt;...] - Trace ID and one or more span IDs |
 
 **Flags:**
 - `--spans <value> - Span tree depth limit (number, "all" for unlimited, "no" to disable) - (default: "3")`
 - `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `span_id` | string | Span ID |
+| `parent_span_id` | string \| null | Parent span ID |
+| `trace_id` | string | Trace ID |
+| `op` | string | Span operation |
+| `description` | string \| null | Span description |
+| `start_timestamp` | number | Start time (Unix seconds) |
+| `end_timestamp` | number | End time (Unix seconds) |
+| `duration` | number | Duration (ms) |
+| `project_slug` | string | Project slug |
+| `transaction` | string | Transaction name |
+| `depth` | number | Depth in the span tree |
+| `ancestors` | array | Ancestor spans, root first: span_id, op, description |
+| `ancestors[].span_id` | string |  |
+| `ancestors[].op` | string |  |
+| `ancestors[].description` | string \| null |  |
+| `children` | array | Direct children: span_id, op, description |
+| `children[].span_id` | string |  |
+| `children[].op` | string |  |
+| `children[].description` | string \| null |  |
+| `data` | object | The span's attributes, when fetched |
 
 **Examples:**
 

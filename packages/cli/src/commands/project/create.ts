@@ -71,12 +71,11 @@ import { renderPlatformGrid } from "../../lib/platform-grid.js";
 import {
   type BoundArguments,
   boundArguments,
+  formatArgs,
+  type PositionalArg,
 } from "../../lib/positional-parse.js";
-import {
-  COMMON_PLATFORMS,
-  isValidPlatform,
-  suggestPlatform,
-} from "../../lib/platforms.js";
+import { COMMON_PLATFORMS, suggestPlatform } from "../../lib/platforms.js";
+import { getPlatformIds } from "../../lib/release-registry.js";
 import { type ResolvedOrg, resolveOrg } from "../../lib/resolve-target.js";
 import {
   buildOrgNotFoundError,
@@ -103,7 +102,10 @@ function requestedSlug(name: string): string | undefined {
 }
 
 /** Full usage hint shown in errors and help text. */
-const usageHint = () => sentry`project create [<org>/]<name>:<platform>...`;
+const ARGS: readonly PositionalArg[] = [
+  { name: "name:platform", prefix: "org", variadic: true },
+];
+const usageHint = () => sentry`project create ${formatArgs(ARGS)}`;
 
 type CreateFlags = {
   readonly team?: string;
@@ -151,19 +153,21 @@ function isPlatformError(error: ApiError): boolean {
  *
  * @param nameArg - The project name to echo in the usage example
  * @param platform - The invalid platform string, if provided
+ * @param suggestions - Valid platforms close to `platform`
  */
-function buildPlatformError(nameArg: string, platform?: string): string {
+function buildPlatformError(
+  nameArg: string,
+  platform?: string,
+  suggestions: readonly string[] = [],
+): string {
   const heading = platform
     ? `Invalid platform '${platform}'.`
     : "Platform is required.";
 
-  let didYouMean = "";
-  if (platform) {
-    const suggestions = suggestPlatform(platform);
-    if (suggestions.length > 0) {
-      didYouMean = `\nDid you mean?\n${renderPlatformGrid(suggestions)}`;
-    }
-  }
+  const didYouMean =
+    suggestions.length > 0
+      ? `\nDid you mean?\n${renderPlatformGrid(suggestions)}`
+      : "";
 
   const platformTable = renderPlatformGrid([...COMMON_PLATFORMS]);
 
@@ -434,7 +438,7 @@ type ParsedProjectSpec = {
   org?: string | undefined;
   /** Project display name. */
   name: string;
-  /** Validated Sentry platform identifier. */
+  /** Sentry platform identifier, validated when the org resolves. */
   platform: string;
 };
 
@@ -503,7 +507,7 @@ function parseProjectName(
   }
 }
 
-/** Validate and normalize a platform associated with a project name. */
+/** Normalize a platform associated with a project name. */
 function parseProjectPlatform(
   rawName: string,
   rawPlatform: string,
@@ -513,14 +517,28 @@ function parseProjectPlatform(
   if (trimmedPlatform === "") {
     throw new ValidationError(buildPlatformError(rawName), "platform");
   }
-  const platform = normalizePlatform(trimmedPlatform, warnings);
-  if (!isValidPlatform(platform)) {
+  return normalizePlatform(trimmedPlatform, warnings);
+}
+
+/**
+ * Reject the first platform that Sentry doesn't accept, by the release
+ * registry's list, with the valid platforms closest to it.
+ */
+async function assertValidPlatforms(
+  parsed: readonly ParsedProjectSpec[],
+): Promise<void> {
+  const platforms = await getPlatformIds();
+  const invalid = parsed.find(({ platform }) => !platforms.includes(platform));
+  if (invalid) {
     throw new ValidationError(
-      buildPlatformError(rawName, platform),
+      buildPlatformError(
+        invalid.name,
+        invalid.platform,
+        suggestPlatform(invalid.platform, platforms),
+      ),
       "platform",
     );
   }
-  return platform;
 }
 
 /**
@@ -591,8 +609,9 @@ function parseProjectSpecs(rawSpecs: readonly string[]): ProjectSpecsInput {
 
 /**
  * Resolve the org every project is created in, after applying a pasted
- * URL's server and logging the parse's warnings.
+ * URL's server, logging the parse's warnings, and checking the platforms.
  *
+ * @throws {ValidationError} When a platform isn't valid
  * @throws {ContextError} When no org is given or detected
  */
 async function resolveProjectSpecsOrg(
@@ -605,6 +624,7 @@ async function resolveProjectSpecsOrg(
   for (const warning of input.warnings) {
     log.warn(warning);
   }
+  await assertValidPlatforms(input.parsed);
   const resolved = await resolveOrg({ org: input.explicitOrg, cwd });
   if (!resolved) {
     throw new ContextError("Organization", usageHint(), [
@@ -871,7 +891,6 @@ async function createOneProject(opts: {
 export const createCommand = buildCommand({
   docs: {
     brief: "Create one or more projects",
-    customUsage: ["[<org>/]<name>:<platform>..."],
     fullDescription:
       "Create Sentry projects in an organization.\n\n" +
       "Names support org/name syntax to specify the organization explicitly.\n" +
@@ -932,7 +951,7 @@ export const createCommand = buildCommand({
   },
   parameters: {
     positional: boundArguments({
-      placeholder: "name:platform",
+      args: ARGS,
       kind: PROJECT_SPEC_TARGET,
       brief: "One or more project name and platform pairs",
       parse: parseProjectSpecs,
