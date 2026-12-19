@@ -86,6 +86,7 @@ import {
   type StructuredSearchDataset,
 } from "./structured";
 import {
+  formatDashNegationNote,
   formatEventsValidationResults,
   formatLiteralTextQueryNote,
   isAggregateQuery,
@@ -742,6 +743,10 @@ export async function runSearchEvents(
         literalTextQuerySyntaxExample(dataset),
         dataset,
       );
+  const dashNegationNote = formatDashNegationNote(
+    params.query,
+    dataset === "errors" ? "message" : undefined,
+  );
 
   // Fetched at most once: to flag a requested environment that doesn't exist,
   // and to ground the agent's suggestion.
@@ -789,9 +794,11 @@ export async function runSearchEvents(
     if (resultCount > 0) {
       return leadingNotes;
     }
-    const emptyNote =
-      emptySuggestionNote ??
-      (literalTextNote ? `**Note:** ${literalTextNote}` : null);
+    // A `-` negation is a sure cause, so it wins over the agent's guess.
+    const emptyNote = dashNegationNote
+      ? `**Note:** ${dashNegationNote}`
+      : (emptySuggestionNote ??
+        (literalTextNote ? `**Note:** ${literalTextNote}` : null));
     return emptyNote ? [...leadingNotes, emptyNote] : leadingNotes;
   };
   const suggestFix = async (problem: string): Promise<string | null> =>
