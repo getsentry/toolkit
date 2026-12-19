@@ -15,6 +15,10 @@ import { clack } from "../utils/clack/prompts.js";
 import { debug } from "../utils/debug.js";
 import { updateAppConfigMod } from "./codemods/app-config.js";
 import { updateAppEntryMod } from "./codemods/main.js";
+import {
+  DEFAULT_REPLAY_SAMPLE_RATES,
+  type ReplaySampleRates,
+} from "../utils/replay-sample-rates.js";
 
 /** Import Sentry and call `Sentry.init()` in `src/main.ts`. */
 export async function initializeSentryOnApplicationEntry(
@@ -24,6 +28,7 @@ export async function initializeSentryOnApplicationEntry(
     replay: boolean;
   },
   reduceDataCollection: boolean,
+  replaySampleRates: ReplaySampleRates = DEFAULT_REPLAY_SAMPLE_RATES,
 ): Promise<void> {
   const appEntryFilename = "main.ts";
   const appEntryPath = path.join(process.cwd(), "src", appEntryFilename);
@@ -60,6 +65,7 @@ Skipping adding Sentry functionality to ${chalk.cyan(appEntryFilename)}.`,
     dsn,
     selectedFeatures,
     reduceDataCollection,
+    replaySampleRates,
   );
 
   try {

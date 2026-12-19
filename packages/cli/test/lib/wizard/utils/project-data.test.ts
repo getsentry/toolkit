@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   getApiBaseUrl: vi.fn(),
   resolveOrgOptionalTarget: vi.fn(),
   warn: vi.fn(),
+  getOrganizationSdkDefaults: vi.fn(),
 }));
 
 vi.mock("@clack/prompts", () => ({
@@ -72,6 +73,7 @@ vi.mock("../../../../src/lib/scope-recovery.js", () => ({
 }));
 vi.mock("../../../../src/lib/api/organizations.js", () => ({
   listOrganizations: mocks.listOrganizations,
+  getOrganizationSdkDefaults: mocks.getOrganizationSdkDefaults,
 }));
 vi.mock("../../../../src/lib/api/org-auth-tokens.js", () => ({
   createOrgAuthToken: mocks.createOrgAuthToken,
@@ -102,6 +104,7 @@ import {
   getOrAskForProjectData,
 } from "../../../../src/lib/wizard/utils/project-data.js";
 import type { SentryProjectData } from "../../../../src/lib/wizard/utils/types.js";
+import { DEFAULT_REPLAY_SAMPLE_RATES } from "../../../../src/lib/wizard/utils/replay-sample-rates.js";
 
 const ORG = { id: "1", slug: "acme", name: "Acme" };
 const PROJECT = { id: "42", slug: "web", name: "web", platform: "javascript" };
@@ -135,6 +138,10 @@ beforeEach(async () => {
   mocks.getProjectKeys.mockResolvedValue([KEY]);
   mocks.ensureScopesForAction.mockResolvedValue("ready");
   mocks.createOrgAuthToken.mockResolvedValue({ token: "sntrys_new" });
+  mocks.getOrganizationSdkDefaults.mockResolvedValue({
+    replaysSessionSampleRate: 0.1,
+    replaysOnErrorSampleRate: 1.0,
+  });
   mocks.resolveOrgOptionalTarget.mockImplementation(
     (parsed: ParsedOrgProject) => {
       switch (parsed.type) {
@@ -158,7 +165,11 @@ describe("getOrAskForProjectData", () => {
       spotlight: true,
     });
 
-    expect(result).toEqual({ spotlight: true });
+    expect(result).toEqual({
+      replaySampleRates: DEFAULT_REPLAY_SAMPLE_RATES,
+      spotlight: true,
+    });
+    expect(mocks.getOrganizationSdkDefaults).not.toHaveBeenCalled();
     expect(mocks.listOrganizations).not.toHaveBeenCalled();
   });
 
@@ -181,7 +192,9 @@ describe("getOrAskForProjectData", () => {
       sentryUrl: "https://sentry.io/",
       authToken: "tok",
       selectedProject: project,
+      replaySampleRates: DEFAULT_REPLAY_SAMPLE_RATES,
     });
+    expect(mocks.getOrganizationSdkDefaults).toHaveBeenCalledWith("acme");
     expect(mocks.listOrganizations).not.toHaveBeenCalled();
   });
 
@@ -210,6 +223,25 @@ describe("getOrAskForProjectData", () => {
         organization: ORG,
         keys: [{ dsn: { public: KEY.dsn.public } }],
       },
+      replaySampleRates: DEFAULT_REPLAY_SAMPLE_RATES,
+    });
+  });
+
+  it("records replays only on errors for a plan with only the included replays", async () => {
+    mocks.getOrganizationSdkDefaults.mockResolvedValue({
+      replaysSessionSampleRate: 0,
+      replaysOnErrorSampleRate: 1.0,
+    });
+
+    const result = await getOrAskForProjectData({
+      telemetryEnabled: false,
+      target: ACME_WEB,
+    });
+
+    expect(mocks.getOrganizationSdkDefaults).toHaveBeenCalledWith("acme");
+    expect(result.replaySampleRates).toEqual({
+      sessionSampleRate: 0,
+      onErrorSampleRate: 1,
     });
   });
 
