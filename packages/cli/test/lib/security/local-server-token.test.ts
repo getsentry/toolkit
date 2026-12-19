@@ -6,11 +6,14 @@
  * tested: the real token is scoped to the daemon's own origin.
  */
 
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { getProject } from "../../../src/lib/api/projects.js";
 import { _resetCustomHeadersCache } from "../../../src/lib/custom-headers.js";
 import { captureEnvTokenHost } from "../../../src/lib/env-token-host.js";
-import { resetLocalServerForTesting } from "../../../src/lib/local-server.js";
+import {
+  resetLocalServerForTesting,
+  setLocalServerLocator,
+} from "../../../src/lib/local-server.js";
 import { resetAuthenticatedFetch } from "../../../src/lib/sentry-client.js";
 import {
   resetHostScopingState,
@@ -21,16 +24,6 @@ import {
 const REAL_TOKEN = "sntryu_real_token_for_this_host";
 
 const port = 47_123;
-
-vi.mock("../../../src/commands/local/daemon.js", () => ({
-  getRunningLocalDaemon: async () => ({
-    host: "127.0.0.1",
-    port,
-    pid: process.pid,
-    token: "control-token",
-    version: 1,
-  }),
-}));
 
 describe("Sentry Local gets only the dummy token", () => {
   useTestConfigDir("local-server-token-");
@@ -73,6 +66,7 @@ describe("Sentry Local gets only the dummy token", () => {
     _resetCustomHeadersCache();
     resetAuthenticatedFetch();
     resetLocalServerForTesting();
+    setLocalServerLocator(async () => `http://127.0.0.1:${port}`);
   });
 
   afterEach(async () => {

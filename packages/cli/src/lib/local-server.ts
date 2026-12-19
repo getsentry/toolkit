@@ -43,27 +43,41 @@ const state = invocationState<{ origin: string | undefined }>(() => ({
   origin: undefined,
 }));
 
+/** Finds the running daemon's base URL; the CLI registers it at startup. */
+type LocalServerLocator = () => Promise<string | undefined>;
+
+let locator: LocalServerLocator | undefined;
+
+/**
+ * Register how to find the running daemon. Only the CLI app does, so the
+ * daemon's modules stay out of the MCP server bundle, where organization
+ * `local` is not available.
+ */
+export function setLocalServerLocator(locate: LocalServerLocator): void {
+  locator = locate;
+}
+
 /**
  * The running daemon's base URL, which the transport then treats as Sentry
  * Local. Discovery only accepts a loopback host.
  *
- * @throws {CliError} When no daemon is running
+ * @throws {CliError} When organization `local` is not available or no
+ *   daemon is running
  */
 export async function resolveLocalServerUrl(): Promise<string> {
-  const [{ getRunningLocalDaemon }, { formatLocalServerUrl }] =
-    await Promise.all([
-      import("../commands/local/daemon.js"),
-      import("../commands/local/ui.js"),
-    ]);
-  const daemon = await getRunningLocalDaemon();
-  if (!daemon) {
+  if (!locator) {
+    throw new CliError(
+      "Organization 'local' is only available in the Sentry CLI.",
+    );
+  }
+  const url = await locator();
+  if (!url) {
     throw new CliError(
       "Sentry Local isn't running, so organization 'local' has no data.\n\n" +
         "Capture telemetry into a session first:\n" +
         `  ${sentry`local run --session <name> -- <command>`}`,
     );
   }
-  const url = formatLocalServerUrl(daemon.host, daemon.port);
   state().origin = normalizeHttpOrigin(url);
   return url;
 }

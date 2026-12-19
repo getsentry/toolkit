@@ -108,7 +108,6 @@ const DURATION_UNIT_MS: Readonly<Record<string, number>> = {
 
 const DAY_MS = 86_400_000;
 const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/;
-const FREE_TEXT_TERM_RE = /"((?:[^"\\]|\\.)*)"|(\S+)/g;
 
 /**
  * Parse a query for {@link matchSearch}.
@@ -374,13 +373,46 @@ function wildcardRegExp(pattern: string): RegExp {
 function matchFreeText(token: FreeTextToken, context: Context): boolean {
   const value = context.getField(context.freeTextKey);
   const text = isPresent(value) ? String(value) : "";
-  for (const match of token.value.matchAll(FREE_TEXT_TERM_RE)) {
-    const term = match[1]?.replace(/\\(.)/g, "$1") ?? match[2] ?? "";
-    if (term && !textEquals(text, `*${term}*`)) {
-      return false;
+  return freeTextTerms(token.value).every((term) => text.includes(term));
+}
+
+/**
+ * Terms of free text: `"quoted text"` with `\` escapes, or runs of
+ * non-space characters. One linear scan, so no input backtracks.
+ */
+function freeTextTerms(input: string): string[] {
+  const terms: string[] = [];
+  // Once a quote has no closing quote, no later one has either: its scan
+  // read every later quote as escaped and reached the end.
+  let quotesClose = true;
+  let i = 0;
+  while (i < input.length) {
+    if (/\s/.test(input.charAt(i))) {
+      i += 1;
+      continue;
     }
+    if (quotesClose && input.charAt(i) === '"') {
+      let term = "";
+      let j = i + 1;
+      while (j < input.length && input.charAt(j) !== '"') {
+        if (input.charAt(j) === "\\" && j + 1 < input.length) j += 1;
+        term += input.charAt(j);
+        j += 1;
+      }
+      if (j < input.length) {
+        if (term) terms.push(term);
+        i = j + 1;
+        continue;
+      }
+      quotesClose = false;
+    }
+    // An unclosed quote is part of a plain term, as Sentry reads it.
+    let end = i;
+    while (end < input.length && !/\s/.test(input.charAt(end))) end += 1;
+    terms.push(input.slice(i, end));
+    i = end;
   }
-  return true;
+  return terms;
 }
 
 /**

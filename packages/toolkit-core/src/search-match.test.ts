@@ -63,12 +63,21 @@ describe("matchSearch", () => {
     ["users", true],
     ["api users", true],
     ['"api/users"', true],
+    ['"GET /api"', true],
+    ['"api\\"users"', false],
+    ['"api', false],
     ["orders", false],
     ["span.op:db OR transaction:GET*", true],
     ["span.op:db OR transaction:POST*", false],
     ["span.op:http.server (span.op:db OR is_transaction:true)", true],
   ])("%s → %s", (query, expected) => {
     expect(matches(query)).toBe(expected);
+  });
+
+  it("reads adversarial free text in linear time", () => {
+    const started = performance.now();
+    expect(matches(`"${'\\"!'.repeat(20_000)}`)).toBe(false);
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 
   it("refuses filters it can't evaluate", () => {
