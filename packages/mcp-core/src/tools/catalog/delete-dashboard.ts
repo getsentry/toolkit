@@ -31,6 +31,7 @@ export default defineTool({
       .regex(/^\d+$/)
       .describe("Numeric dashboard ID from find_dashboards."),
   },
+  undo: { irreversible: "Sentry deletes the dashboard." },
   annotations: {
     readOnlyHint: false,
     destructiveHint: true,

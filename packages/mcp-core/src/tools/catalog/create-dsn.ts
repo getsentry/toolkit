@@ -31,6 +31,9 @@ export default defineTool({
     projectSlug: ParamProjectSlug,
     name: z.string().trim().describe("Key name, such as `Production`."),
   },
+  undo: {
+    irreversible: "No tool deletes a client key; update_dsn can deactivate it.",
+  },
   annotations: {
     readOnlyHint: false,
     destructiveHint: false,

@@ -96,6 +96,7 @@ export default defineTool({
   outputSchema: submitFeedbackToSentryTeamOutputSchema,
   skills: ALL_SKILLS,
   requiredScopes: [],
+  undo: { irreversible: "Sends the feedback to Sentry." },
   annotations: {
     readOnlyHint: false,
     destructiveHint: false,

@@ -42,6 +42,7 @@ export default defineTool({
     monitor: metricMonitorDetailsSchema,
     guidance: z.string().optional(),
   }),
+  undo: { tool: "delete_metric_monitor" },
   annotations: {
     readOnlyHint: false,
     destructiveHint: false,

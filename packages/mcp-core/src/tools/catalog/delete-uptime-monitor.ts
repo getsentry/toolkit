@@ -36,6 +36,7 @@ export default defineTool({
       .min(1)
       .describe("Uptime monitor ID from find_uptime_monitors."),
   },
+  undo: { irreversible: "Sentry deletes the uptime monitor." },
   annotations: {
     readOnlyHint: false,
     destructiveHint: true,

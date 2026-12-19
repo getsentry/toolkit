@@ -74,6 +74,7 @@ export default defineTool({
       .optional()
       .describe("IDs of widgets to delete, from get_dashboard_details."),
   },
+  undo: "self",
   annotations: {
     readOnlyHint: false,
     destructiveHint: true,

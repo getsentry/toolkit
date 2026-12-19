@@ -48,6 +48,7 @@ export default defineTool({
       .default(null),
     platform: ParamPlatform.nullable().default(null),
   },
+  undo: "self",
   annotations: {
     readOnlyHint: false,
     destructiveHint: true,

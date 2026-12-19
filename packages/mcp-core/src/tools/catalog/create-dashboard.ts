@@ -77,6 +77,7 @@ export default defineTool({
       "Default time range, such as `24h` or `14d`.",
     ),
   },
+  undo: { tool: "delete_dashboard" },
   annotations: {
     readOnlyHint: false,
     destructiveHint: false,

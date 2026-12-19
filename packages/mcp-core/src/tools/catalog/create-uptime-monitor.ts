@@ -91,6 +91,7 @@ export default defineTool({
       .describe("Consecutive failed checks required to mark down.")
       .optional(),
   },
+  undo: { tool: "delete_uptime_monitor" },
   annotations: {
     readOnlyHint: false,
     destructiveHint: false,

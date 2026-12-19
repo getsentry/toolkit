@@ -31,6 +31,7 @@ export default defineTool({
         "Alert workflow ID from get_alert_rule with `issue`. Metric Monitor and legacy metric alert IDs are not workflow IDs.",
       ),
   },
+  undo: { irreversible: "Sentry deletes the alert rule." },
   annotations: {
     readOnlyHint: false,
     destructiveHint: true,

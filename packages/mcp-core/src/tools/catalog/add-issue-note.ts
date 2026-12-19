@@ -60,6 +60,7 @@ export default defineTool({
       .max(4096)
       .describe("The comment text, posted as is."),
   },
+  undo: { irreversible: "No tool deletes an issue note." },
   annotations: {
     readOnlyHint: false,
     destructiveHint: false,

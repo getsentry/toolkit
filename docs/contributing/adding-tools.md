@@ -145,6 +145,14 @@ annotations: {
 }
 ```
 
+**Undo**: a tool with `readOnlyHint: false` declares `undo`, so an agent can
+reverse a mistaken write: the tool that reverses it (`{ tool: "unlink_issue" }`),
+`"self"` when calling it again with the old values reverses it, the reversing
+action for each value of an `action` enum (`{ actions: { archive: "unarchive" } }`),
+or why nothing can (`{ irreversible: "No tool deletes a team." }`). Prefer adding
+the reversing tool or action over `irreversible`. `tools/tool-contract.test.ts`
+checks that the reversing tool exists and is listed wherever this one is.
+
 The catalog gives every tool with `readOnlyHint: true` and
 `openWorldHint: true` a shared `fresh` input (`ParamFresh`), except the docs
 tools, which do not call the Sentry API. Do not declare `fresh` yourself. A
