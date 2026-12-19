@@ -81,11 +81,13 @@ export async function copyToClipboard(text: string): Promise<boolean> {
  *
  * @param stdin - The stdin stream to listen on
  * @param getText - Function that returns the text to copy
+ * @param onInterrupt - Called on Ctrl+C, just before the process exits
  * @returns Cleanup function to restore stdin state
  */
 export function setupCopyKeyListener(
   stdin: NodeJS.ReadStream,
   getText: () => string,
+  onInterrupt?: () => void,
 ): () => void {
   if (!stdin.isTTY) {
     return () => {
@@ -115,6 +117,7 @@ export function setupCopyKeyListener(
     if (key === CTRL_C) {
       stdin.setRawMode(false);
       stdin.pause();
+      onInterrupt?.();
       // oxlint-disable-next-line sentry-cli/no-process-exit -- Ctrl+C in raw mode: exit 130 like SIGINT would.
       process.exit(130);
     }
