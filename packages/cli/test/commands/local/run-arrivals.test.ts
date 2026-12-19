@@ -123,6 +123,17 @@ describe("nothingArrivedNotice", () => {
     expect(notice).toContain("1. Give the app the Sentry Local DSN");
   });
 
+  test("gives an agent the Local DSN when SENTRY_DSN points elsewhere", () => {
+    const notice = nothingArrivedNotice({
+      ...base,
+      agent: true,
+      userDsn: true,
+    });
+    expect(notice).toContain(
+      "1. Point SENTRY_DSN at Sentry Local instead: Set SENTRY_DSN=http://key@127.0.0.1:8970/0 and run with --port 8970",
+    );
+  });
+
   test("tells an agent whose SDK sent only housekeeping to capture something", () => {
     expect(
       nothingArrivedNotice({
