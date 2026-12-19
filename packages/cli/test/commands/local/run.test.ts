@@ -1834,7 +1834,7 @@ setInterval(() => {}, 1000);
           type: "log",
           level: "info",
           message: "ready on 3000",
-          attributes: { "log.iostream": "stdout" },
+          attributes: { "log.iostream": "stdout", "service.name": "1" },
         }),
       ]);
       expect(stderr.join("")).toContain("ready on 3000\n");
@@ -2189,6 +2189,22 @@ setInterval(() => {}, 1000);
     }
   }, 30_000);
 
+  test("--verify with one Procfile line passes on its first telemetry", async () => {
+    vi.spyOn(logger, "info").mockImplementation(() => {});
+    try {
+      const func = (await runCommand.loader()) as unknown as RunFunc;
+      // One app can't link a trace across services, so its first
+      // transaction is enough, as for any single command.
+      await func.call(
+        makeContext(),
+        { port: 0, host: "127.0.0.1", verify: true, timeout: 5 },
+        `api: ${await api()}`,
+      );
+    } finally {
+      vi.restoreAllMocks();
+    }
+  }, 30_000);
+
   test("--verify fails when the apps send traces that never cross", async () => {
     vi.spyOn(logger, "info").mockImplementation(() => {});
     try {
@@ -2311,16 +2327,43 @@ setInterval(() => {}, 1000);
 });
 
 describe("splitAppCommands", () => {
-  test("reads two or more arguments with spaces as shell commands", () => {
+  test("reads two or more arguments with spaces as shell commands named by position", () => {
     expect(
       splitAppCommands(["npm run dev", "python manage.py runserver"]),
-    ).toEqual(["npm run dev", "python manage.py runserver"]);
+    ).toEqual([
+      { name: "1", command: "npm run dev" },
+      { name: "2", command: "python manage.py runserver" },
+    ]);
+  });
+
+  test("takes Procfile names, and keeps positions for unnamed commands", () => {
+    expect(
+      splitAppCommands(["api: python manage.py runserver", "npm run dev"]),
+    ).toEqual([
+      { name: "api", command: "python manage.py runserver" },
+      { name: "2", command: "npm run dev" },
+    ]);
+  });
+
+  test("reads one Procfile line as a named shell command", () => {
+    expect(splitAppCommands(["web: npm run dev"])).toEqual([
+      { name: "web", command: "npm run dev" },
+    ]);
+  });
+
+  test("refuses two commands with one name", () => {
+    expect(() =>
+      splitAppCommands(["web: npm run dev", "web: npm start"]),
+    ).toThrow('Two commands are named "web"');
   });
 
   test.each([
     [["npm", "run", "dev"]],
     [["node", "-e", "process.exit(0)"]],
     [["npm run dev"]],
+    // A colon needs whitespace after it to end a name.
+    [["C:\\tools\\app.exe --serve"]],
+    [["http://localhost:3000 is up"]],
   ])("keeps %j as one command's argv", (args) => {
     expect(splitAppCommands(args)).toBeUndefined();
   });

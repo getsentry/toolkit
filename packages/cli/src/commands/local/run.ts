@@ -23,6 +23,7 @@ import {
 } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import type { Server } from "node:http";
+import type { Writable } from "node:stream";
 import { basename, join, resolve, win32 } from "node:path";
 import { isatty } from "node:tty";
 import type { Hono } from "hono";
@@ -52,7 +53,14 @@ import {
   ValidationError,
   VerifyFailedError,
 } from "../../lib/errors.js";
-import { bold } from "../../lib/formatters/colors.js";
+import {
+  blue,
+  bold,
+  cyan,
+  green,
+  magenta,
+  yellow,
+} from "../../lib/formatters/colors.js";
 import {
   FILTER_VALUES,
   type FilterValue,
@@ -130,8 +138,15 @@ import {
   insideOutputCapture,
   type OutputCapture,
   outputCaptureEnv,
+  prefixLines,
   tailShowsContainer,
 } from "./output-capture.js";
+import {
+  type NamedCommand,
+  nameCommands,
+  parseNamedCommand,
+  SINGLE_COMMAND_NAME,
+} from "./process-names.js";
 
 type RunFlags = {
   /** Omitted unless the user passed `--port`; plain runs then use {@link DEFAULT_PORT}. */
@@ -684,16 +699,20 @@ function buildChildEnv(
 const WHITESPACE_RE = /\s/;
 
 /**
- * The shell commands of a run that starts several apps, concurrently-style:
- * two or more arguments that each hold a space, such as
- * `'npm run dev' 'python manage.py runserver'`. Anything else is one
- * command's argv, as before.
+ * The named shell commands of a run, concurrently-style: two or more
+ * arguments that each hold a space, such as
+ * `'api: npm run dev' 'python manage.py runserver'`, or one Procfile line,
+ * `'api: npm run dev'`. Anything else is one command's argv, as before.
  */
 export function splitAppCommands(
   args: readonly string[],
-): string[] | undefined {
+): NamedCommand[] | undefined {
+  if (args.length === 1) {
+    const named = parseNamedCommand(args[0] ?? "");
+    return named ? [named] : undefined;
+  }
   return args.length > 1 && args.every((arg) => WHITESPACE_RE.test(arg.trim()))
-    ? [...args]
+    ? nameCommands(args)
     : undefined;
 }
 
@@ -758,9 +777,11 @@ export const runCommand = buildCommand({
       "then goes through a pipe, so the app loses its terminal; the run sets\n" +
       "PYTHONUNBUFFERED=1 and, on a terminal, FORCE_COLOR=1 unless they are\n" +
       "set.\n\n" +
-      "Pass several quoted commands, such as 'npm run dev' 'python\n" +
-      "manage.py runserver', to start them together through the shell. The\n" +
-      "run ends when the first one exits and stops the others.\n\n" +
+      "Pass several quoted commands, such as 'web: npm run dev'\n" +
+      "'api: python manage.py runserver', to start them together through the\n" +
+      "shell. A Procfile-style 'name:' names a process; others are named by\n" +
+      "position (1, 2, ...). The run ends when the first one exits and stops\n" +
+      "the others.\n\n" +
       "Use --json to stream versioned JSON records to stdout for agents,\n" +
       "one per line when piped. Use -A <origin> to let a browser app on a\n" +
       "custom dev origin, such as https://myapp.local, send to the server.\n" +
@@ -916,8 +937,21 @@ export const runCommand = buildCommand({
     );
 
     const shellCommands = splitAppCommands(args);
-    if (flags.verify && flags.session === undefined && !shellCommands) {
-      yield* runWithVerify(args, flags, this.cwd, commandSource);
+    // One app, such as one Procfile line, verifies by its first telemetry;
+    // only several apps can link a trace across services.
+    const single = shellCommands?.length === 1 ? shellCommands[0] : undefined;
+    if (
+      flags.verify &&
+      flags.session === undefined &&
+      (!shellCommands || single)
+    ) {
+      yield* runWithVerify(
+        single ? [single.command] : args,
+        flags,
+        this.cwd,
+        commandSource,
+        single !== undefined,
+      );
       return;
     }
 
@@ -1054,9 +1088,10 @@ export const runCommand = buildCommand({
           ? daemonDsn
           : undefined;
       if (shellCommands) {
-        apps = shellCommands.map((command) => {
+        apps = shellCommands.map(({ name, command }) => {
           const childDsn = sessionDsnFor(command.trim().split(/\s+/));
           return {
+            name,
             args: [command],
             shell: true,
             env: childDsn ? { ...baseEnv, SENTRY_DSN: childDsn } : baseEnv,
@@ -1076,6 +1111,7 @@ export const runCommand = buildCommand({
         const childDsn = sessionDsnFor(args);
         apps = [
           {
+            name: SINGLE_COMMAND_NAME,
             args: wrangler.args,
             shell: false,
             env: childDsn ? { ...baseEnv, SENTRY_DSN: childDsn } : baseEnv,
@@ -1084,7 +1120,11 @@ export const runCommand = buildCommand({
         ];
       }
       for (const app of apps) {
-        logger.info(`Starting: ${bold(app.args.join(" "))}`);
+        logger.info(
+          shellCommands
+            ? `Starting ${bold(app.name)}: ${app.args.join(" ")}`
+            : `Starting: ${bold(app.args.join(" "))}`,
+        );
       }
       needsDsn = apps.some((app) => {
         const argv = app.shell
@@ -1116,17 +1156,43 @@ export const runCommand = buildCommand({
     const ownGroup = shellCommands
       ? process.platform !== "win32"
       : startsOwnProcessGroup();
+    const piped = useJson || captureOutput;
+    // Where `stdio: "inherit"` would have sent the app's output. Several
+    // processes get their names before each line, as foreman shows them, but
+    // only when this run reads their output anyway: the default leaves each
+    // app its terminal.
+    const nameWidth = Math.max(...apps.map(({ name }) => name.length));
+    const outputFor = (
+      name: string,
+      index: number,
+    ): ProcessOutput | undefined => {
+      if (!piped) {
+        return;
+      }
+      // oxlint-disable-next-line sentry-cli/no-process-stdout-in-commands -- the app's own stdout, passed through
+      const stdout = useJson ? process.stderr : process.stdout;
+      if (apps.length === 1) {
+        return { stdout, stderr: process.stderr };
+      }
+      const color = PREFIX_COLORS[index % PREFIX_COLORS.length] ?? cyan;
+      const prefix = `${color(name.padEnd(nameWidth))} | `;
+      return {
+        stdout: prefixLines(stdout, prefix),
+        stderr: prefixLines(process.stderr, prefix),
+      };
+    };
     const children: ChildProcess[] = [];
     const captures: OutputCapture[] = [];
+    const outputs: ProcessOutput[] = [];
     // The app whose spawn failed, for the error.
     let failedApp = apps[0];
     try {
-      for (const app of apps) {
+      for (const [index, app] of apps.entries()) {
         failedApp = app;
         const options = {
           cwd: this.cwd,
           env: app.env,
-          stdio: childStdio(useJson || captureOutput),
+          stdio: childStdio(piped),
           detached: ownGroup,
         };
         const [cmd = "", ...cmdArgs] = app.args;
@@ -1139,20 +1205,22 @@ export const runCommand = buildCommand({
               resolveCwd: this.cwd,
             });
         children.push(child);
+        const output = outputFor(app.name, index);
+        if (!output) {
+          continue;
+        }
+        outputs.push(output);
         if (captureOutput) {
           const capture = createOutputCapture({
             ingestUrl: spotlightUrl,
             commandLine: app.args.join(" "),
+            name: app.name,
           });
-          capture.attach(child, {
-            // Where `stdio: "inherit"` would have sent it; not command output.
-            // oxlint-disable-next-line sentry-cli/no-process-stdout-in-commands -- the app's own stdout, passed through
-            stdout: useJson ? process.stderr : process.stdout,
-            stderr: process.stderr,
-          });
+          capture.attach(child, output);
           captures.push(capture);
         } else {
-          forwardChildOutput(child, useJson);
+          child.stdout?.pipe(output.stdout, { end: false });
+          child.stderr?.pipe(output.stderr, { end: false });
         }
       }
     } catch (err) {
@@ -1287,6 +1355,13 @@ export const runCommand = buildCommand({
       process.removeListener("SIGHUP", onSighup);
       // The receiver must still be up to take the last lines.
       await Promise.all(captures.map((capture) => capture.close()));
+      // A line a process left open still gets its name.
+      if (apps.length > 1) {
+        for (const output of outputs) {
+          output.stdout.end();
+          output.stderr.end();
+        }
+      }
       // An attached or session tail gets the last batch back over the
       // network; give it a moment before the stream is closed, also so a
       // run doesn't say it got nothing while its last events are on the way.
@@ -1364,8 +1439,10 @@ export const runCommand = buildCommand({
   },
 });
 
-/** One app a run starts: its argv, or one shell command, and its env. */
+/** One app a run starts: its name, its argv or one shell command, and its env. */
 type AppCommand = {
+  /** The Procfile name the user gave it, or its position; see `process-names.ts`. */
+  name: string;
   args: string[];
   /** Whether `args` is one command line for the platform shell. */
   shell: boolean;
@@ -1373,6 +1450,12 @@ type AppCommand = {
   /** The session DSN the app gets as SENTRY_DSN, if any. */
   childDsn: string | undefined;
 };
+
+/** Where a process's stdout and stderr go when the run reads them. */
+type ProcessOutput = { stdout: Writable; stderr: Writable };
+
+/** Colors of the names before each line, in command order. */
+const PREFIX_COLORS = [cyan, magenta, yellow, green, blue];
 
 /** How the wrapped app ended, from the child's `close` event. */
 type ChildExit = {
@@ -1628,6 +1711,8 @@ async function* runWithVerify(
   flags: RunFlags,
   cwd: string,
   commandSource: string,
+  /** Whether `args` is one command line for the platform shell. */
+  shell = false,
 ): AsyncGenerator<never, void, unknown> {
   const retention = createLocalRetentionBuffer(flags["max-envelopes"]);
   const buffer = retention.buffer;
@@ -1678,27 +1763,31 @@ async function* runWithVerify(
   };
 
   const childEnv = buildChildEnv(spotlightUrl, commandSource, cwd);
-  const wrangler = await injectWranglerSpotlightBinding(
-    args,
-    spotlightUrl,
-    cwd,
-  );
+  // A shell command line runs as is, as each app of a multi-command run does.
+  const wrangler = shell
+    ? { args, injected: false }
+    : await injectWranglerSpotlightBinding(args, spotlightUrl, cwd);
   if (wrangler.injected) {
     logger.info(wranglerInjectedMessage());
   }
 
   let child: ChildProcess;
   const useJson = flags.json;
-  const ownGroup = startsOwnProcessGroup();
+  // The shell passes no signal on, so its app gets its own group to stop.
+  const ownGroup = shell
+    ? process.platform !== "win32"
+    : startsOwnProcessGroup();
   try {
     const [cmd = "", ...cmdArgs] = wrangler.args;
-    child = spawnUserCommand(cmd, cmdArgs, {
+    const options = {
       cwd,
-      resolveCwd: cwd,
       env: childEnv,
       stdio: childStdio(useJson),
       detached: ownGroup,
-    });
+    };
+    child = shell
+      ? spawn(cmd, [], { ...options, shell: true })
+      : spawnUserCommand(cmd, cmdArgs, { ...options, resolveCwd: cwd });
     forwardChildOutput(child, useJson);
   } catch (err) {
     await shutdownServer(server);
