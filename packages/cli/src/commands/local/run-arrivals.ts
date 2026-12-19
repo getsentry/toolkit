@@ -91,24 +91,74 @@ function commandArg(value: string): string {
   return /^[\w.:-]+$/.test(value) ? value : shellQuote(sanitize(value));
 }
 
+/** The last line a person sees, so an empty run ends on a lighter note. */
+const PERSON_SIGNOFF =
+  "Nothing to catch this time; maybe your SDK forgot to throw.";
+
 /**
- * Why a run captured nothing and what to do about it, then the docs link.
- * A coding agent also gets commands it can run next: it acts on those more
- * readily than on prose, and the extra lines would only crowd a terminal.
+ * Why a run captured nothing, what to do about it, and the docs link. A
+ * person also gets a light last line. A coding agent instead gets numbered
+ * steps to debug the setup until events arrive: it acts on steps and
+ * commands more readily than on prose, and they would crowd a terminal.
  */
 export function nothingArrivedNotice(context: NothingArrivedContext): string {
-  const lines = [nothingArrivedReason(context)];
-  if (context.agent) {
-    lines.push(`How each SDK finds Sentry Local: ${sentry`help local run`}`);
-    if (context.session !== undefined) {
-      const label = commandArg(context.session);
-      lines.push(
-        `What the session holds: ${sentry`local event list ${label} --json`}`,
-      );
-    }
+  const reason = nothingArrivedReason(context);
+  const docs = `Docs: ${LOCAL_DOCS_URL}`;
+  if (!context.agent) {
+    return [reason, docs, PERSON_SIGNOFF].join("\n");
   }
-  lines.push(`Docs: ${LOCAL_DOCS_URL}`);
-  return lines.join("\n");
+  const steps = agentSteps(context).map((step, i) => `${i + 1}. ${step}`);
+  return [
+    reason,
+    "To debug it and start receiving events:",
+    ...steps,
+    docs,
+  ].join("\n");
+}
+
+/** What an agent does to get events into Sentry Local, in order. */
+function agentSteps(context: NothingArrivedContext): string[] {
+  const steps = [setupStep(context)];
+  steps.push(
+    context.worker
+      ? "Send the Worker a request, such as curl against the URL wrangler prints."
+      : "Make the app send something: load a page, call an endpoint, or throw a test error.",
+  );
+  if (context.session === undefined) {
+    // With --session, --verify waits for a trace across two services instead.
+    steps.push(
+      "Run it again with --verify, which waits for the app's first event and fails if none comes.",
+    );
+  } else {
+    const label = commandArg(context.session);
+    steps.push(
+      `Check what arrived: ${sentry`local event list ${label} --json`}`,
+    );
+  }
+  steps.push(`For each SDK's setup, read ${sentry`help local run`}.`);
+  return steps;
+}
+
+/** The first step: make the SDK send to Sentry Local at all. */
+function setupStep({
+  housekeeping,
+  needsDsn,
+  worker,
+  userDsn,
+}: NothingArrivedContext): string {
+  if (housekeeping.size > 0) {
+    return "The SDK reaches Sentry Local, so make it capture something: an error, or turn on tracing (tracesSampleRate) or logs (enableLogs).";
+  }
+  if (worker) {
+    return "Set tunnel: env.SENTRY_SPOTLIGHT and a DSN in the Worker's Sentry config.";
+  }
+  if (userDsn && needsDsn) {
+    return "Unset SENTRY_DSN, or point it at Sentry Local as above, so the SDK sends here.";
+  }
+  if (needsDsn) {
+    return "Give the app the Sentry Local DSN as above; its SDK ignores SENTRY_SPOTLIGHT.";
+  }
+  return "Check that the app calls Sentry.init when it starts, with Spotlight on; it reads SENTRY_SPOTLIGHT, which this run sets.";
 }
 
 /** The first line of {@link nothingArrivedNotice}. */
