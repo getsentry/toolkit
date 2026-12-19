@@ -91,6 +91,7 @@ allowedTools:
   - update_dashboard
   - update_dsn
   - update_explore_saved_query
+  - update_inbox_items
   - update_issue
   - update_metric_monitor
   - update_project

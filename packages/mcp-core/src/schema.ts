@@ -318,3 +318,8 @@ export const ParamAttachmentId = z
   .trim()
   .superRefine(validateResourceId)
   .describe("The attachment ID.");
+
+export const ParamInboxItemId = z
+  .string()
+  .trim()
+  .regex(/^\d+$/, "Expected a numeric inbox item ID.");
