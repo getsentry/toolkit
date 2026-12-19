@@ -20,6 +20,7 @@ import {
   listEvents,
   sessionStoreSource,
 } from "../../../src/commands/local/sentry-api.js";
+import { TransactionsResponseSchema } from "../../../src/types/sentry.js";
 
 const CONTROL_TOKEN = "control-token";
 const TRACE_ID = "aaaaaaaa000000000000000000000001";
@@ -150,6 +151,32 @@ describe("listEvents", () => {
       ],
       meta: { fields: { "span.duration": "duration", timestamp: "date" } },
     });
+  });
+
+  test("fills the name and duration of a root span sent without them", async () => {
+    const bare = envelope("span", {
+      items: [
+        {
+          trace_id: "dddddddd000000000000000000000003",
+          span_id: "d000000000000001",
+          is_segment: true,
+          start_timestamp: T0 + 50,
+        },
+      ],
+    });
+    const { source } = await sessionWith(bare);
+    const result = listEvents(source, {
+      org: "local",
+      url: "http://localhost:8969/api/0/organizations/local/events/",
+      now: NOW,
+      query: { ...TRACE_LIST, query: "is_transaction:true" },
+    });
+    expect(result.body).toMatchObject({
+      data: [{ id: "d000000000000001", transaction: "", "span.duration": 0 }],
+    });
+    expect(safeParse(TransactionsResponseSchema, result.body).success).toBe(
+      true,
+    );
   });
 
   test("evaluates the query, sort, and page", async () => {

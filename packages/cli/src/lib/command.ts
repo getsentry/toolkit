@@ -942,12 +942,13 @@ export function buildCommand<
 
       // A usable stored account defers the check: the command's target may
       // select it even when the account in effect is logged out. A
-      // `local/...` target needs no login (lib/local-server.ts).
+      // `local/...` target needs no login (lib/local-server.ts), in any
+      // position: `trace view <id> local/<session>` is accepted too.
       if (
         requiresAuth &&
         !getAuthConfig() &&
         !hasUsableStoredAccount() &&
-        !isLocalTargetArgument(args.flatMap(rawPositional)[0])
+        !args.flatMap(rawPositional).some(isLocalTargetArgument)
       ) {
         // Without a SQLite driver a stored login can't be read, and logging
         // in can't save one, so say why instead of offering a login.

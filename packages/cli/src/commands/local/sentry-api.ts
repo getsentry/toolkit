@@ -287,6 +287,15 @@ function searchField(
   }
 }
 
+/**
+ * Values of fields Sentry always sets on a span, for a span that has none:
+ * an unnamed span, or one the SDK sent without an end.
+ */
+const ROW_DEFAULTS: Record<string, LocalAttributeValue> = {
+  transaction: "",
+  "span.duration": 0,
+};
+
 /** Response value of a field: like {@link searchField}, with ISO dates. */
 function rowField(
   span: LocalSpanRecord,
@@ -296,7 +305,7 @@ function rowField(
   if (key === "timestamp") {
     return new Date(span.start * 1000).toISOString();
   }
-  return searchField(span, session, key) ?? null;
+  return searchField(span, session, key) ?? ROW_DEFAULTS[key] ?? null;
 }
 
 /** Keys whose values are numbers in any span, so comparisons parse on them. */
