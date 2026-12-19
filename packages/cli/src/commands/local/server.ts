@@ -576,6 +576,22 @@ export function buildApp(
   app.post("/api/:projectId/envelope/", ingest);
   app.post("/api/:projectId/envelope", ingest);
 
+  // OTLP/HTTP exporters take `/stream` as their endpoint and append
+  // `/v1/<signal>`, as for a session URL.
+  for (const signal of ["traces", "logs"] as const)
+    for (const path of [`/stream/v1/${signal}`, `/stream/v1/${signal}/`])
+      app.post(path, async (c) => {
+        const { ingestOtlp, otlpResponse } = await import("./otlp.js");
+        const outcome = await ingestOtlp(buffer, signal, {
+          body: await readReceiverBody(c.req.raw, MAX_BODY_BYTES),
+          contentType: c.req.header("content-type"),
+          encoding: c.req.header("content-encoding"),
+          receiverUrl: c.req.url,
+          userAgent: c.req.header("user-agent"),
+        });
+        return otlpResponse(c, outcome);
+      });
+
   /**
    * SSE stream — overlay / UI clients connect here to receive a
    * live feed of envelopes. The SSE event format:

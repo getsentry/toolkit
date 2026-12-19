@@ -8,8 +8,9 @@
  *
  * 1. Steps the route tree depends on: the API schema, the grammar parsers,
  *    the output-schema field data that commands import, the banner, the
- *    `sentry init` guide, the wizard questions and integrations, and the
- *    release registry's platforms.
+ *    `sentry init` guide, the wizard questions and integrations, the
+ *    release registry's platforms, and the attribute renames of
+ *    `sentry local`'s OTLP ingest.
  *    They are independent of each other and run concurrently; the grammar
  *    compiles in a child process. Nothing in this phase may load the route
  *    tree. A step that lists its `files` is skipped when their content
@@ -194,6 +195,17 @@ function wizardIntegrationFiles(): StepFiles {
   };
 }
 
+/** The conventions' attribute metadata, which names each deprecation. */
+function attributeRenameFiles(): StepFiles {
+  return {
+    inputs: [
+      fileURLToPath(import.meta.resolve("@sentry/conventions/attributes")),
+      "script/generate-attribute-renames.ts",
+    ],
+    outputs: ["src/generated/attribute-renames.json"],
+  };
+}
+
 /**
  * Phase 1: steps whose outputs the route tree imports. `output-schemas`
  * has no `files`: it loads `src/output-schemas/` and everything that
@@ -238,6 +250,11 @@ const PRE_TREE_STEPS: readonly Step[] = [
     name: "platform-snapshot",
     load: () => import("./generate-platform-snapshot.js"),
     files: platformSnapshotFiles,
+  },
+  {
+    name: "attribute-renames",
+    load: () => import("./generate-attribute-renames.js"),
+    files: attributeRenameFiles,
   },
 ];
 

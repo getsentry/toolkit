@@ -732,6 +732,9 @@ importers:
       '@sentry/api':
         specifier: 'catalog:'
         version: 4.4.1(valibot@1.4.2(typescript@7.0.2))(zod@4.6.7)
+      '@sentry/conventions':
+        specifier: 0.38.0
+        version: 0.38.0
       '@sentry/core':
         specifier: 'catalog:'
         version: 11.27.0

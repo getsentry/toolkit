@@ -674,6 +674,13 @@ function buildChildEnv(
     SENTRY_TRACES_SAMPLE_RATE: process.env["SENTRY_TRACES_SAMPLE_RATE"] ?? "1",
     SENTRY_RELEASE: process.env["SENTRY_RELEASE"] ?? "sentry-cli-local",
   };
+  // OpenTelemetry exporters append `/v1/traces` and `/v1/logs` to the
+  // endpoint. Local serves OTLP over HTTP only, so the protocol goes with
+  // the endpoint; an app's own collector setup stays untouched.
+  if (process.env["OTEL_EXPORTER_OTLP_ENDPOINT"] === undefined) {
+    env["OTEL_EXPORTER_OTLP_ENDPOINT"] = spotlightUrl;
+    env["OTEL_EXPORTER_OTLP_PROTOCOL"] ??= "http/protobuf";
+  }
   if (isPackageJsonSource(commandSource)) {
     env = augmentPathForNode(env, cwd);
   }
@@ -730,7 +737,11 @@ export const runCommand = buildCommand({
       "automatically and shut down when the child process exits.\n\n" +
       "The child process inherits all current env vars plus\n" +
       "SENTRY_SPOTLIGHT, the same URL under framework client prefixes\n" +
-      "(NEXT_PUBLIC_, VITE_, etc.), and SENTRY_TRACES_SAMPLE_RATE=1.\n\n" +
+      "(NEXT_PUBLIC_, VITE_, etc.), and SENTRY_TRACES_SAMPLE_RATE=1.\n" +
+      "Unless OTEL_EXPORTER_OTLP_ENDPOINT is set, it also gets that URL as\n" +
+      "OTEL_EXPORTER_OTLP_ENDPOINT, and OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf\n" +
+      "unless that is set, so OpenTelemetry exporters send traces and logs\n" +
+      "over OTLP/HTTP. Local takes protobuf and JSON, not gRPC or metrics.\n\n" +
       "What your SDK needs:\n" +
       "  - Node.js, Python, and Ruby servers read SENTRY_SPOTLIGHT on their own.\n" +
       "  - PHP needs 'spotlight' => getenv('SENTRY_SPOTLIGHT') in its options.\n" +
