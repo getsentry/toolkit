@@ -60,6 +60,11 @@ import {
 import { extractInputUrl } from "./fetch-input.js";
 import type { Http1Dispatcher, NodeRequestInit } from "./http1-dispatcher.js";
 import { isIdempotentOperation } from "./idempotent-operations.js";
+import {
+  isLocalServerRequest,
+  LOCAL_IDENTITY,
+  localCredentialFor,
+} from "./local-server.js";
 import { logger } from "./logger.js";
 import { isSentrySaasUrl } from "./sentry-urls.js";
 import {
@@ -187,11 +192,13 @@ function prepareHeaders(
   }
 
   // Inject user-configured custom headers for self-hosted proxies (IAP,
-  // mTLS, etc.) — scoped to the request URL.
+  // mTLS, etc.) — scoped to the request URL. Sentry Local never gets them:
+  // any process can listen on its loopback port.
   applyCustomHeaders(
     headers,
     input,
-    isRequestOriginTrustedForCustomHeadersInContext(input, credential),
+    credential.source !== "local" &&
+      isRequestOriginTrustedForCustomHeadersInContext(input, credential),
   );
 }
 
@@ -222,6 +229,11 @@ async function prepareCredential(
 async function refreshAfterUnauthorized(
   credential: CredentialContext,
 ): Promise<CredentialContext | undefined> {
+  // Sentry Local has nothing to refresh, and a refresh must never swap a
+  // stored token in for its dummy one.
+  if (credential.source === "local") {
+    return;
+  }
   // refreshToken handles the token selection: it refreshes OAuth when OAuth is
   // the effective auth source, or returns the env token without refresh when
   // SENTRY_FORCE_ENV_TOKEN is set. If the token can't be refreshed (env token,
@@ -306,10 +318,16 @@ async function readErrorDetail(
 
 /** The response cache, keyed by the CLI's identity fingerprint. */
 const responseCache: TransportCache = {
+  // Sentry Local's data changes with every envelope, so it is never cached.
   lookup: async ({ url, requestHeaders, identity }) =>
-    await lookupCachedResponse("GET", url, requestHeaders, identity),
-  store: async ({ url, requestHeaders, identity }, response) =>
-    await storeCachedResponse("GET", url, requestHeaders, response, identity),
+    identity === LOCAL_IDENTITY
+      ? undefined
+      : await lookupCachedResponse("GET", url, requestHeaders, identity),
+  store: async ({ url, requestHeaders, identity }, response) => {
+    if (identity !== LOCAL_IDENTITY) {
+      await storeCachedResponse("GET", url, requestHeaders, response, identity);
+    }
+  },
   /** Prefix computation: {@link computeInvalidationPrefixes}. */
   invalidate: async (url, identity) => {
     const prefixes = computeInvalidationPrefixes(url, getApiBaseUrl());
@@ -391,6 +409,11 @@ function createCliTransport({
   return createApiTransport<CredentialContext>({
     credentials: {
       current: async (request) => {
+        // Checked first: a request to Sentry Local carries only the dummy
+        // token, whatever credential is pinned or stored.
+        if (isLocalServerRequest(request.url)) {
+          return localCredentialFor(request.url);
+        }
         if (!credential) {
           selectAccountForRequest(request);
         }

@@ -38,6 +38,7 @@ import { summarizeEnvelope } from "./event-summary.js";
 import type { ParsedReceiverEnvelope } from "./envelope.js";
 import { AMBIGUOUS_TRACE_CODE, findTrace, listTraces } from "./trace-tree.js";
 import { listLogs } from "./log-list.js";
+import { mountLocalSentryApi, sessionStoreSource } from "./sentry-api.js";
 import { isLoopbackHost, normalizeLocalHostname } from "./loopback.js";
 import {
   buildSSEHandler,
@@ -943,6 +944,10 @@ export function createLocalControlPlane({
     };
     return c.json(envelope);
   });
+
+  // Sentry API routes for organization `local`. Read-only, like a session's
+  // stream, so they need no control token.
+  mountLocalSentryApi(app, sessionStoreSource(sessionStore));
 
   app.post(`${CONTROL_PLANE_PREFIX}/daemon/stop`, (c) => {
     if (!onStop) {

@@ -1,0 +1,399 @@
+/**
+ * The Sentry API routes the Local daemon serves for organization `local`.
+ * Envelopes arrive over the real ingest path; the handlers are called
+ * directly, and once through HTTP for the mount and the Link header.
+ */
+
+import {
+  vListOrganizationEventsResponse,
+  vRetrieveProjectTraceItemResponse,
+} from "@sentry/api/valibot";
+import { safeParse } from "valibot";
+import { describe, expect, test } from "vitest";
+import { createLocalControlPlane } from "../../../src/commands/local/control-plane.js";
+import { createLocalRetentionBuffer } from "../../../src/commands/local/retention-buffer.js";
+import { buildApp } from "../../../src/commands/local/server.js";
+import {
+  getProject,
+  getTrace,
+  getTraceItem,
+  listEvents,
+  sessionStoreSource,
+} from "../../../src/commands/local/sentry-api.js";
+
+const CONTROL_TOKEN = "control-token";
+const TRACE_ID = "aaaaaaaa000000000000000000000001";
+const NOW = 1_700_000_100_000;
+const T0 = NOW / 1000 - 60;
+
+/** An envelope with one item, as an SDK sends it. */
+function envelope(type: string, payload: Record<string, unknown>): string {
+  return `{}\n${JSON.stringify({ type })}\n${JSON.stringify(payload)}`;
+}
+
+const checkout = envelope("transaction", {
+  event_id: "e1",
+  transaction: "POST /checkout",
+  platform: "node",
+  sdk: { name: "sentry.javascript.node" },
+  start_timestamp: T0,
+  timestamp: T0 + 0.4,
+  tags: { region: "eu" },
+  contexts: {
+    trace: {
+      trace_id: TRACE_ID,
+      span_id: "a000000000000001",
+      op: "http.server",
+      status: "internal_error",
+      data: { "http.response.status_code": 500 },
+    },
+  },
+  spans: [
+    {
+      span_id: "a000000000000002",
+      parent_span_id: "a000000000000001",
+      op: "db",
+      description: "SELECT * FROM carts",
+      start_timestamp: T0 + 0.01,
+      timestamp: T0 + 0.05,
+      data: { "db.system": "postgresql" },
+    },
+  ],
+});
+
+const worker = envelope("span", {
+  items: [
+    {
+      trace_id: TRACE_ID,
+      span_id: "b000000000000001",
+      parent_span_id: "a000000000000001",
+      is_segment: true,
+      name: "charge card",
+      start_timestamp: T0 + 0.1,
+      end_timestamp: T0 + 0.12,
+      status: "ok",
+      attributes: { "sentry.op": { type: "string", value: "queue.task" } },
+    },
+  ],
+});
+
+const users = envelope("transaction", {
+  event_id: "e2",
+  transaction: "GET /users",
+  start_timestamp: T0 + 40,
+  timestamp: T0 + 40.02,
+  contexts: {
+    trace: {
+      trace_id: "cccccccc000000000000000000000002",
+      span_id: "c000000000000001",
+      op: "http.server",
+      data: { "http.response.status_code": 200 },
+    },
+  },
+});
+
+async function sessionWith(...bodies: string[]) {
+  const plane = createLocalControlPlane({ controlToken: CONTROL_TOKEN });
+  const created = await plane.app.request("/_local/v1/sessions", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${CONTROL_TOKEN}` },
+    body: JSON.stringify({ label: "web", cwd: "/web" }),
+  });
+  const { ingestUrl } = (await created.json()) as { ingestUrl: string };
+  for (const body of bodies) {
+    // oxlint-disable-next-line no-await-in-loop -- envelopes arrive in order
+    const response = await plane.app.request(ingestUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-sentry-envelope" },
+      body,
+    });
+    expect(response.status).toBe(200);
+  }
+  return { plane, source: sessionStoreSource(plane.sessionStore) };
+}
+
+const TRACE_LIST = {
+  dataset: "spans" as const,
+  field: [
+    "trace",
+    "id",
+    "transaction",
+    "timestamp",
+    "span.duration",
+    "project",
+  ],
+  statsPeriod: "7d",
+  sort: "-timestamp",
+};
+
+describe("listEvents", () => {
+  test("lists transactions of the named session, newest first", async () => {
+    const { source } = await sessionWith(checkout, worker, users);
+    const result = listEvents(source, {
+      org: "local",
+      url: "http://localhost:8969/api/0/organizations/local/events/",
+      now: NOW,
+      query: { ...TRACE_LIST, query: "is_transaction:true project:web" },
+    });
+    expect(result.status).toBe(200);
+    expect(result.body).toMatchObject({
+      data: [
+        { transaction: "GET /users", project: "web" },
+        { transaction: "charge card", project: "web" },
+        {
+          trace: TRACE_ID,
+          id: "a000000000000001",
+          transaction: "POST /checkout",
+          project: "web",
+          timestamp: new Date(T0 * 1000).toISOString(),
+        },
+      ],
+      meta: { fields: { "span.duration": "duration", timestamp: "date" } },
+    });
+  });
+
+  test("evaluates the query, sort, and page", async () => {
+    const { source } = await sessionWith(checkout, worker, users);
+    const run = (query: string, extra: Record<string, unknown> = {}) =>
+      listEvents(source, {
+        org: "local",
+        url: "http://localhost:8969/api/0/organizations/local/events/",
+        now: NOW,
+        query: { ...TRACE_LIST, query, ...extra },
+      });
+    const names = (query: string, extra?: Record<string, unknown>) =>
+      (
+        run(query, extra).body as unknown as { data: { transaction: string }[] }
+      ).data.map((row) => row.transaction);
+
+    expect(names("is_transaction:true span.duration:>100ms")).toEqual([
+      "POST /checkout",
+    ]);
+    expect(
+      names("is_transaction:true http.response.status_code:>=500"),
+    ).toEqual(["POST /checkout"]);
+    expect(names("is_transaction:true region:eu")).toEqual(["POST /checkout"]);
+    expect(names("is_transaction:true !has:region")).toEqual([
+      "GET /users",
+      "charge card",
+    ]);
+    expect(names("span.op:[db,queue.task]")).toEqual([
+      "charge card",
+      "POST /checkout",
+    ]);
+    expect(names("carts")).toEqual(["POST /checkout"]);
+    expect(
+      names("is_transaction:true", { sort: "-span.duration", per_page: 2 }),
+    ).toEqual(["POST /checkout", "charge card"]);
+    expect(
+      run("is_transaction:true", { per_page: 2 }).headers?.["Link"],
+    ).toContain('rel="next"; results="true"; cursor="0:2:0"');
+    expect(
+      names("is_transaction:true", { per_page: 2, cursor: "0:2:0" }),
+    ).toEqual(["POST /checkout"]);
+    expect(names("is_transaction:true", { statsPeriod: "30s" })).toEqual([
+      "GET /users",
+    ]);
+  });
+
+  test("refuses what it can't serve", async () => {
+    const { source } = await sessionWith(checkout);
+    const base = { url: "http://localhost/", now: NOW };
+    expect(
+      listEvents(source, {
+        ...base,
+        org: "local",
+        query: { ...TRACE_LIST, query: "project:nope" },
+      }),
+    ).toMatchObject({ status: 404 });
+    expect(
+      listEvents(source, {
+        ...base,
+        org: "local",
+        query: { ...TRACE_LIST, query: "count():>1" },
+      }),
+    ).toMatchObject({ status: 400 });
+    expect(
+      listEvents(source, {
+        ...base,
+        org: "local",
+        query: { ...TRACE_LIST, dataset: "logs" },
+      }),
+    ).toMatchObject({ status: 400 });
+    expect(
+      listEvents(source, { ...base, org: "acme", query: TRACE_LIST }),
+    ).toMatchObject({ status: 404 });
+  });
+});
+
+describe("getTrace", () => {
+  test("joins the spans of every process into one tree", async () => {
+    const { source } = await sessionWith(checkout, worker, users);
+    const result = getTrace(source, {
+      org: "local",
+      traceId: TRACE_ID,
+      query: { additional_attributes: ["db.system"] },
+    });
+    expect(result.status).toBe(200);
+    const [root] = result.body as unknown as {
+      event_id: string;
+      transaction: string;
+      children: {
+        event_id: string;
+        op: string;
+        transaction: string;
+        additional_attributes?: Record<string, unknown>;
+      }[];
+    }[];
+    expect(root).toMatchObject({
+      event_id: "a000000000000001",
+      event_type: "span",
+      is_transaction: true,
+      project_slug: "web",
+      sdk_name: "sentry.javascript.node",
+    });
+    expect(root?.children).toMatchObject([
+      {
+        event_id: "a000000000000002",
+        op: "db",
+        transaction: "POST /checkout",
+        additional_attributes: { "db.system": "postgresql" },
+      },
+      { event_id: "b000000000000001", op: "queue.task" },
+    ]);
+  });
+
+  test("answers an empty list for an unknown trace", async () => {
+    const { source } = await sessionWith(checkout);
+    expect(
+      getTrace(source, {
+        org: "local",
+        traceId: "dddddddd000000000000000000000000",
+        query: {},
+      }),
+    ).toEqual({ status: 200, body: [] });
+  });
+});
+
+describe("getTraceItem and getProject", () => {
+  test("returns a span's attributes and a session as a project", async () => {
+    const { source } = await sessionWith(checkout);
+    expect(
+      getTraceItem(source, {
+        org: "local",
+        itemId: "a000000000000002",
+        traceId: TRACE_ID,
+        itemType: "spans",
+      }),
+    ).toMatchObject({
+      status: 200,
+      body: {
+        itemId: "a000000000000002",
+        attributes: expect.arrayContaining([
+          { name: "span.op", type: "str", value: "db" },
+          { name: "db.system", type: "str", value: "postgresql" },
+          { name: "region", type: "str", value: "eu" },
+        ]),
+      },
+    });
+    const project = getProject(source, { org: "local", project: "web" });
+    expect(project).toMatchObject({
+      status: 200,
+      body: { slug: "web", name: "web" },
+    });
+    expect(getProject(source, { org: "local", project: "nope" })).toMatchObject(
+      { status: 404 },
+    );
+  });
+});
+
+describe("response shapes", () => {
+  // vGetOrganizationTraceResponse is `array(unknown)`, so the trace route
+  // relies on its GetOrganizationTraceResponse return type instead.
+  test("match the @sentry/api response schemas", async () => {
+    const { source } = await sessionWith(checkout, worker, users);
+    const issues = (schema: Parameters<typeof safeParse>[0], body: unknown) =>
+      safeParse(schema, body).issues?.map(
+        (issue) =>
+          `${issue.path?.map((p) => p.key).join(".")}: ${issue.message}`,
+      );
+    const events = listEvents(source, {
+      org: "local",
+      url: "http://localhost/",
+      now: NOW,
+      query: TRACE_LIST,
+    });
+    expect(
+      issues(vListOrganizationEventsResponse, events.body),
+    ).toBeUndefined();
+    const item = getTraceItem(source, {
+      org: "local",
+      itemId: "a000000000000002",
+      traceId: TRACE_ID,
+      itemType: "spans",
+    });
+    expect(
+      issues(vRetrieveProjectTraceItemResponse, item.body),
+    ).toBeUndefined();
+  });
+});
+
+describe("HTTP", () => {
+  test("serves the routes under /api/0 and refuses the rest", async () => {
+    const { plane } = await sessionWith(checkout);
+    const project = await plane.app.request(
+      "http://localhost:8969/api/0/projects/local/web/",
+    );
+    expect(project.status).toBe(200);
+    const issues = await plane.app.request(
+      "http://localhost:8969/api/0/organizations/local/issues/",
+    );
+    expect(issues.status).toBe(404);
+    expect(((await issues.json()) as { detail: string }).detail).toContain(
+      "Sentry Local does not serve GET /api/0/organizations/local/issues/",
+    );
+    const foreign = await plane.app.request(
+      "http://attacker.example:8969/api/0/projects/local/web/",
+    );
+    expect(foreign.status).toBe(403);
+  });
+});
+
+describe("plain receiver", () => {
+  test("serves its buffer as project 'default', only on loopback", async () => {
+    const { buffer } = createLocalRetentionBuffer(50);
+    const app = buildApp(buffer, { uiActions: true });
+    const ingest = await app.request("http://localhost:8969/api/0/envelope/", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-sentry-envelope" },
+      body: checkout,
+    });
+    expect(ingest.status).toBe(200);
+
+    const project = await app.request(
+      "http://localhost:8969/api/0/projects/local/default/",
+    );
+    expect(await project.json()).toMatchObject({ slug: "default" });
+    const trace = await app.request(
+      `http://localhost:8969/api/0/organizations/local/trace/${TRACE_ID}/`,
+    );
+    expect(await trace.json()).toMatchObject([
+      { event_id: "a000000000000001", project_slug: "default" },
+    ]);
+
+    const hosted = await app.request(
+      "http://localhost:8969/api/0/projects/local/default/",
+      { headers: { Origin: "https://local.sentry.dev" } },
+    );
+    expect(hosted.status).toBe(403);
+
+    const exposed = buildApp(buffer, { uiActions: false });
+    expect(
+      (
+        await exposed.request(
+          "http://localhost:8969/api/0/projects/local/default/",
+        )
+      ).status,
+    ).toBe(404);
+  });
+});
