@@ -20,9 +20,15 @@ each session reaches only the Sentry data and tools that they chose.
 - An MCP client can ask that the user sign in to Sentry through a named
   identity provider. Sentry decides what each provider name does. Sentry MCP
   only carries the request, and it never counts as proof of who the user is.
-- A remote connection has 30 minutes after approval to finish on Sentry, so
-  a new user can sign in, create a Sentry account, and approve consent
-  without starting over.
+- A remote connection has 30 minutes to finish signing in on Sentry, so a
+  new user can sign in, create a Sentry account, and approve consent without
+  starting over.
+- The Sentry MCP consent screen shows which Sentry account a remote
+  connection uses, and the user can switch to another account before
+  granting anything.
+- The consent screen shows the host the grant goes to under the client name.
+  Any client can copy another's name, but the host shows who receives the
+  grant.
 
 ## Entry points
 
@@ -60,9 +66,14 @@ each session reaches only the Sentry data and tools that they chose.
 - A sign-in hint never skips the Sentry MCP approval screen or Sentry's
   consent screen. A hinted connection always shows Sentry's consent screen,
   even when the user approved Sentry MCP before.
-- Sentry MCP forwards one well-formed hint to Sentry after the user approves.
+- Sentry MCP forwards one well-formed hint to Sentry when sign-in starts.
   A missing, repeated, or malformed hint is dropped, and the connection runs
   as if the client sent none.
+- A remote connection gets no MCP grant until the user approves the Sentry
+  MCP consent screen. Until then, the Sentry token from sign-in stays
+  encrypted in the consent form, and the browser cannot read it.
+- Switching accounts on the consent screen always shows Sentry's account
+  prompt, even when the user approved Sentry MCP before.
 - An org auth token is sent only to the Sentry host it was issued for.
 - Without a login or a token, `sentry mcp` exits with a message that says to
   run `sentry auth login`. It does not start a session that fails every call.

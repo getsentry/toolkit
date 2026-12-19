@@ -1,15 +1,15 @@
 import type { ClientInfo } from "@cloudflare/workers-oauth-provider";
 import skillDefinitions from "@sentry/mcp-core/skillDefinitions";
-import { logError, logIssue, logWarn } from "@sentry/mcp-core/telem/logging";
-import {
-  type OAuthState,
-  signState,
-  verifyAndParseState,
-} from "../oauth/state";
+import { logError, logWarn } from "@sentry/mcp-core/telem/logging";
+import { TokenResponseSchema } from "../oauth/constants";
+import { type OAuthState, openSealedState, sealState } from "../oauth/state";
 import { z } from "zod";
-import { getUrlHost, sanitizeHrefUrl, sanitizeHtml } from "./html-utils";
+import {
+  describeRedirectTarget,
+  sanitizeHrefUrl,
+  sanitizeHtml,
+} from "./html-utils";
 
-const COOKIE_NAME = "mcp-approved-clients";
 export const SKILL_PREFERENCES_COOKIE_NAME = "mcp-skill-preferences";
 const ONE_YEAR_IN_SECONDS = 31536000;
 const MAX_SKILL_PREFERENCE_CLIENTS = 10;
@@ -173,50 +173,6 @@ async function createSignedCookieValue(
   return `${signature}.${btoa(payload)}`;
 }
 
-/**
- * Parses the signed cookie and verifies its integrity.
- * @param cookieHeader - The value of the Cookie header from the request.
- * @param secret - The secret key used for signing.
- * @returns A promise resolving to the list of approved client IDs if the cookie is valid, otherwise null.
- */
-async function getApprovedClientsFromCookie(
-  cookieHeader: string | null,
-  secret: string,
-): Promise<string[] | null> {
-  const payload = await getSignedCookiePayload(
-    cookieHeader,
-    COOKIE_NAME,
-    secret,
-  );
-  if (!payload) return null;
-
-  try {
-    const parsed: unknown = JSON.parse(payload);
-    if (!Array.isArray(parsed)) {
-      logWarn("Approval cookie payload is not an array", {
-        loggerScope: ["cloudflare", "approval-dialog"],
-      });
-      return null; // Payload isn't an array
-    }
-    // Ensure all elements are strings
-    const approvedClients: unknown[] = parsed;
-    if (
-      !approvedClients.every((item): item is string => typeof item === "string")
-    ) {
-      logWarn("Approval cookie payload contains non-string elements", {
-        loggerScope: ["cloudflare", "approval-dialog"],
-      });
-      return null;
-    }
-    return approvedClients;
-  } catch (e) {
-    logIssue(
-      new Error(`Error parsing cookie payload: ${String(e)}`, { cause: e }),
-    );
-    return null; // JSON parsing failed
-  }
-}
-
 function filterApprovableSkillIds(input: unknown): string[] {
   if (!Array.isArray(input)) return [];
 
@@ -330,30 +286,6 @@ async function createSkillPreferencesSetCookie(
 }
 
 /**
- * Checks if a given client ID has already been approved by the user,
- * based on a signed cookie.
- *
- * @param request - The incoming Request object to read cookies from.
- * @param clientId - The OAuth client ID to check approval for.
- * @param cookieSecret - The secret key used to sign/verify the approval cookie.
- * @returns A promise resolving to true if the client ID is in the list of approved clients in a valid cookie, false otherwise.
- */
-export async function clientIdAlreadyApproved(
-  request: Request,
-  clientId: string,
-  cookieSecret: string,
-): Promise<boolean> {
-  if (!clientId) return false;
-  const cookieHeader = request.headers.get("Cookie");
-  const approvedClients = await getApprovedClientsFromCookie(
-    cookieHeader,
-    cookieSecret,
-  );
-
-  return approvedClients?.includes(clientId) ?? false;
-}
-
-/**
  * Configuration for the approval dialog
  */
 export interface ApprovalDialogOptions {
@@ -377,6 +309,14 @@ export interface ApprovalDialogOptions {
     projectSlug: string | null;
   } | null;
   /**
+   * The Sentry account that signed in on Sentry for this authorization.
+   */
+  account: {
+    name: string | null;
+    email?: string | null | undefined;
+    id: string;
+  };
+  /**
    * The specific redirect URI selected for this authorization request.
    */
   redirectUri?: string | null;
@@ -386,7 +326,7 @@ export interface ApprovalDialogOptions {
    */
   state: Record<string, unknown>;
   /**
-   * HMAC secret key for signing state parameters
+   * Secret key for sealing state parameters
    */
   cookieSecret: string;
   /**
@@ -397,10 +337,11 @@ export interface ApprovalDialogOptions {
 }
 
 /**
- * Encodes and signs arbitrary data to a HMAC-signed compact string.
+ * Encrypts arbitrary data for the consent form. The state carries the
+ * upstream Sentry token, so the browser must not be able to read it.
  * @param data - The data to encode (will be stringified).
- * @param secret - HMAC secret key for signing.
- * @returns A HMAC-signed compact string (signature.base64payload).
+ * @param secret - Secret key the sealing key is derived from.
+ * @returns A sealed compact string (iv.ciphertext).
  */
 async function encodeState(
   data: Record<string, unknown>,
@@ -413,7 +354,7 @@ async function encodeState(
       iat: now,
       exp: now + 10 * 60 * 1000, // 10 minute expiry
     };
-    return await signState(payload, secret);
+    return await sealState(payload, secret);
   } catch (error) {
     logError(error, {
       loggerScope: ["cloudflare", "approval-dialog"],
@@ -426,28 +367,28 @@ async function encodeState(
 }
 
 /**
- * Decodes and verifies a HMAC-signed string back to its original data.
- * @param encoded - The HMAC-signed compact string.
- * @param secret - HMAC secret key for verification.
+ * Decrypts and verifies sealed consent form state.
+ * @param encoded - The sealed compact string.
+ * @param secret - Secret key the sealing key is derived from.
  * @returns The original data.
- * @throws Error if signature is invalid or state has expired.
+ * @throws Error if decryption fails or state has expired.
  */
 async function decodeState(
   encoded: string,
   secret: string,
 ): Promise<Record<string, unknown>> {
   try {
-    const parsed = await verifyAndParseState(encoded, secret);
+    const parsed = await openSealedState(encoded, secret);
     return parsed.req;
   } catch (error) {
     logError(error, {
       loggerScope: ["cloudflare", "approval-dialog"],
       extra: {
         message:
-          "Error decoding approval dialog state - signature verification failed or expired",
+          "Error decoding approval dialog state - decryption failed or expired",
       },
     });
-    throw new Error("Could not decode state - invalid signature or expired");
+    throw new Error("Could not decode state - invalid or expired");
   }
 }
 
@@ -456,41 +397,39 @@ async function decodeState(
  * The dialog displays information about the client and server
  * and includes a form to submit approval
  *
- * @param request - The HTTP request
  * @param options - Configuration for the approval dialog
  * @returns A Response containing the HTML approval dialog
  */
 export async function renderApprovalDialog(
-  request: Request,
   options: ApprovalDialogOptions,
 ): Promise<Response> {
-  const { client, scope, redirectUri, state, cookieSecret, defaultSkills } =
-    options;
+  const {
+    client,
+    account,
+    scope,
+    redirectUri,
+    state,
+    cookieSecret,
+    defaultSkills,
+  } = options;
   const defaultSkillIds =
     defaultSkills === undefined
       ? new Set(APPROVABLE_SKILLS.map((skill) => skill.id))
       : new Set(filterApprovableSkillIds(defaultSkills));
 
-  // Skill definitions are bundled at build time. Tool counts are left out on
-  // purpose: clients find tools through harness tool search, so the number of
-  // tools a skill adds says nothing useful about what the user is granting.
-  // Each row is a <details>: the checkbox label toggles the grant, and the rest
-  // of the row expands the description, so the list stays short without JS.
+  // Skill definitions are bundled at build time. Only names are shown: the
+  // page lists what the user grants, and the docs explain each one. The page
+  // calls them permissions, since "skill" means nothing to the person here.
   const skillsHtml = APPROVABLE_SKILLS.map(
     (skill) => `
-            <details class="skill">
-              <summary>
-                <label>
-                  <input type="checkbox" name="skill" value="${sanitizeHtml(skill.id)}"${defaultSkillIds.has(skill.id) ? " checked" : ""}>
-                  <span class="skill-name">${sanitizeHtml(skill.name)}</span>
-                </label>
-                <svg class="chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-              </summary>
-              <p class="skill-description">${sanitizeHtml(skill.description)}</p>
-            </details>`,
+            <label class="permission">
+              <input type="checkbox" name="skill" value="${sanitizeHtml(skill.id)}"${defaultSkillIds.has(skill.id) ? " checked" : ""}>
+              <span>${sanitizeHtml(skill.name)}</span>
+            </label>`,
   ).join("");
 
-  // Encode state for form submission (HMAC-signed to prevent tampering)
+  // Encode state for form submission (encrypted, so the Sentry token in it
+  // stays private)
   const encodedState = await encodeState(state, cookieSecret);
 
   // Sanitize any untrusted content
@@ -520,52 +459,62 @@ export async function renderApprovalDialog(
         ? client.redirectUris[0]
         : null;
 
-  const redirectWarningUri = rawRedirectUri
-    ? sanitizeHtml(rawRedirectUri)
+  // Any client can call itself "Claude Code", but the redirect host shows who
+  // receives the grant, so it sits under the client name.
+  const redirectTarget = rawRedirectUri
+    ? describeRedirectTarget(rawRedirectUri)
     : null;
-  const redirectHost = rawRedirectUri ? getUrlHost(rawRedirectUri) : "";
-  const redirectDestination = redirectHost
-    ? `<strong>${sanitizeHtml(redirectHost)}</strong>`
-    : "this URL";
-
-  const redirectWarningsHtml = redirectWarningUri
+  const redirectTargetHtml = redirectTarget
     ? `
-        <section class="redirect" aria-label="Redirect destination">
-          <p>After approval, you will be redirected to ${redirectDestination}. Only approve if you recognize and trust this destination.</p>
-          <code class="uri">${redirectWarningUri}</code>
-        </section>`
+      <p class="client-host">${sanitizeHtml(redirectTarget)}</p>`
     : "";
 
-  const scopeHtml = scope
-    ? `
-        <section class="scope" role="note" aria-label="Session scope">
-          <p class="scope-chip">Scoped to <strong>${sanitizeHtml(scope.organizationSlug)}</strong>${
-            scope.projectSlug
-              ? ` / <strong>${sanitizeHtml(scope.projectSlug)}</strong>`
-              : ""
-          }</p>
-        </section>`
-    : "";
+  const accessLabel = scope
+    ? `Access to <code>${sanitizeHtml(
+        scope.projectSlug
+          ? `${scope.organizationSlug}/${scope.projectSlug}`
+          : scope.organizationSlug,
+      )}</code>`
+    : "Access to all your organizations";
+
+  const accountName = account.name?.trim() || account.email?.trim() || null;
+  const accountDetail =
+    account.email && account.email.trim() !== accountName
+      ? account.email.trim()
+      : null;
+  const accountTitle = sanitizeHtml(accountName ?? `User ${account.id}`);
+  const accountInitial = sanitizeHtml((accountName?.[0] ?? "?").toUpperCase());
+  // Switching restarts sign-in on Sentry with its account prompt, so the user
+  // can pick another account before anything is granted. The button submits
+  // its own form, so pressing Enter in the consent form still approves.
+  const accountHtml = `
+      <section class="account" aria-label="Sentry account">
+        <span class="account-avatar" aria-hidden="true">${accountInitial}</span>
+        <span class="account-who" title="${sanitizeHtml(accountDetail ? `${accountName} (${accountDetail})` : (accountName ?? ""))}"><span class="account-name">${accountTitle}</span>${
+          accountDetail
+            ? `<span class="account-email">${sanitizeHtml(accountDetail)}</span>`
+            : ""
+        }</span>
+        <button type="submit" form="switch-account" name="decision" value="switch_account" class="icon-button" aria-label="Switch Sentry account" title="Switch account">
+          <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h11l-3-3"/><path d="M16 13H5l3 3"/></svg>
+        </button>
+      </section>`;
 
   const linkAttrs = 'target="_blank" rel="noopener noreferrer"';
+  const policyLinks = [
+    policyUri ? `<a href="${policyUri}" ${linkAttrs}>Privacy Policy</a>` : "",
+    tosUri ? `<a href="${tosUri}" ${linkAttrs}>Terms of Service</a>` : "",
+  ].filter(Boolean);
   const policyHtml =
-    policyUri || tosUri
+    policyLinks.length > 0
       ? `
-        <p class="fine-print">By approving, you agree to ${clientName}'s ${[
-          policyUri
-            ? `<a href="${policyUri}" ${linkAttrs}>Privacy Policy</a>`
-            : "",
-          tosUri ? `<a href="${tosUri}" ${linkAttrs}>Terms of Service</a>` : "",
-        ]
-          .filter(Boolean)
-          .join(" and ")}.</p>`
+        <p class="fine-print">${policyLinks.join(" · ")}</p>`
       : "";
 
   const sentryLogo = `<svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M17.48 1.996c.45.26.823.633 1.082 1.083l13.043 22.622a2.962 2.962 0 0 1-2.562 4.44h-3.062c.043-.823.039-1.647 0-2.472h3.052a.488.488 0 0 0 .43-.734L16.418 4.315a.489.489 0 0 0-.845 0L12.582 9.51a23.16 23.16 0 0 1 7.703 8.362 23.19 23.19 0 0 1 2.8 11.024v1.234h-7.882v-1.236a15.284 15.284 0 0 0-6.571-12.543l-1.48 2.567a12.301 12.301 0 0 1 5.105 9.987v1.233h-9.3a2.954 2.954 0 0 1-2.56-1.48A2.963 2.963 0 0 1 .395 25.7l1.864-3.26a6.854 6.854 0 0 1 2.15 1.23l-1.883 3.266a.49.49 0 0 0 .43.734h6.758a9.985 9.985 0 0 0-4.83-7.272l-1.075-.618 3.927-6.835 1.075.615a17.728 17.728 0 0 1 6.164 5.956 17.752 17.752 0 0 1 2.653 8.154h2.959a20.714 20.714 0 0 0-3.05-9.627 20.686 20.686 0 0 0-7.236-7.036l-1.075-.618 4.215-7.309a2.958 2.958 0 0 1 4.038-1.083Z" fill="currentColor"></path></svg>`;
 
-  // Layout follows the GitHub and Linear consent screens: one narrow card, the
-  // two parties at the top, and a compact permission list. Colors and type
-  // follow the mcp.sentry.dev web UI (src/client/index.css).
+  // One narrow card with the two parties at the top. Colors and type follow
+  // the mcp.sentry.dev web UI (src/client/index.css).
   const htmlContent = `<!DOCTYPE html>
 <html lang="en">
   <head>
@@ -580,18 +529,17 @@ export async function renderApprovalDialog(
         color-scheme: dark;
         --bg: #160f24;
         --surface: #201633;
-        --border: rgba(255, 255, 255, 0.1);
+        --border: rgba(255, 255, 255, 0.09);
+        --border-strong: rgba(255, 255, 255, 0.14);
         --text: #ededed;
         --text-muted: #cbd5e1;
         --text-subtle: #94a3b8;
         --accent: #c4b5fd;
         --accent-hover: #ddd6fe;
-        --warning: #fcd34d;
-        --radius: 0.75rem;
+        --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       }
 
       * { box-sizing: border-box; }
-
       body {
         margin: 0;
         min-height: 100vh;
@@ -599,122 +547,138 @@ export async function renderApprovalDialog(
         background: var(--bg);
         color: var(--text);
         font-family: "Rubik", -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
-        font-size: 0.9375rem;
+        font-size: 0.875rem;
         line-height: 1.5;
         -webkit-font-smoothing: antialiased;
       }
-
       p { margin: 0; }
       a { color: var(--accent); text-underline-offset: 2px; }
       a:hover { color: var(--accent-hover); }
-      a:focus-visible, button:focus-visible, input:focus-visible, summary:focus-visible {
+      a:focus-visible, button:focus-visible, input:focus-visible {
         outline: 2px solid var(--accent);
         outline-offset: 2px;
       }
-
       main {
-        max-width: 28rem;
+        max-width: 26rem;
         margin: 0 auto;
-        padding: 2rem;
+        padding: 1.75rem;
         background: var(--surface);
         border: 1px solid var(--border);
-        border-radius: 1rem;
+        border-radius: 0.875rem;
       }
-
       .parties {
         display: flex;
         align-items: center;
         justify-content: center;
-        gap: 0.75rem;
-        margin-bottom: 1.25rem;
+        gap: 0.5rem;
+        margin-bottom: 1rem;
       }
-
-      .avatar {
+      .mark {
         display: grid;
         place-items: center;
-        width: 3rem;
-        height: 3rem;
+        width: 2.25rem;
+        height: 2.25rem;
         border: 1px solid var(--border);
-        border-radius: var(--radius);
+        border-radius: 0.5rem;
         background: #392f59;
-        font-size: 1.25rem;
         font-weight: 600;
       }
-
-      .avatar svg { width: 1.75rem; height: 1.75rem; }
-
+      .mark svg { width: 1.25rem; height: 1.25rem; }
       .connector {
-        width: 2.5rem;
-        border-top: 2px dotted var(--text-subtle);
+        width: 1.25rem;
+        border-top: 1.5px dotted var(--text-subtle);
       }
-
       h1 {
-        margin: 0 0 1.5rem;
-        font-size: 1.25rem;
+        margin: 0;
+        font-size: 1.0625rem;
         font-weight: 500;
         line-height: 1.35;
         text-align: center;
         text-wrap: balance;
       }
-
-      h1 a { font-weight: 600; text-decoration: none; }
+      h1 strong, h1 a { font-weight: 600; }
+      h1 a { text-decoration: none; }
       h1 a:hover { text-decoration: underline; }
-
-      .scope {
-        margin: -0.75rem 0 1.5rem;
-        text-align: center;
-      }
-
-      .scope-chip {
-        display: inline-block;
-        padding: 0.25rem 0.75rem;
-        border: 1px solid var(--border);
-        border-radius: var(--radius);
-        background: rgba(255, 255, 255, 0.05);
+      .client-host {
+        margin-top: 0.25rem;
         color: var(--text-muted);
-        font-size: 0.875rem;
+        font-family: var(--mono);
+        font-size: 0.8125rem;
+        text-align: center;
+        overflow-wrap: anywhere;
       }
-
-      .scope-chip strong { color: var(--text); font-weight: 500; }
-
-      fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
-
-      .skills {
+      .account {
+        display: flex;
+        align-items: center;
+        gap: 0.625rem;
+        margin-top: 1.25rem;
+        padding: 0.5rem 0.5rem 0.5rem 0.75rem;
         border: 1px solid var(--border);
-        border-radius: var(--radius);
-        overflow: hidden;
+        border-radius: 0.625rem;
       }
-
-      .skill + .skill { border-top: 1px solid var(--border); }
-
-      .skill summary {
-        display: flex;
-        align-items: center;
-        gap: 0.5rem;
-        padding: 0 0.75rem 0 1rem;
-        list-style: none;
-        cursor: pointer;
+      .account-avatar {
+        display: grid;
+        flex: none;
+        place-items: center;
+        width: 1.75rem;
+        height: 1.75rem;
+        border-radius: 999px;
+        background: rgba(196, 181, 253, 0.16);
+        color: var(--accent);
+        font-size: 0.8125rem;
+        font-weight: 600;
       }
-
-      .skill summary::-webkit-details-marker { display: none; }
-      .skill summary:hover { background: rgba(255, 255, 255, 0.03); }
-
-      .skill label {
-        display: flex;
+      .account-who {
         flex: 1;
-        align-items: center;
-        gap: 0.75rem;
-        min-height: 3rem;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .account-email { margin-left: 0.375rem; color: var(--text-subtle); }
+      .icon-button {
+        display: grid;
+        flex: none;
+        place-items: center;
+        width: 2rem;
+        height: 2rem;
+        border: 0;
+        border-radius: 0.375rem;
+        background: transparent;
+        color: var(--text-subtle);
         cursor: pointer;
       }
-
+      .icon-button svg { width: 1rem; height: 1rem; }
+      .icon-button:hover { background: rgba(255, 255, 255, 0.06); color: var(--text); }
+      fieldset { margin: 1.25rem 0 0; padding: 0; border: 0; min-width: 0; }
+      legend {
+        margin-bottom: 0.375rem;
+        padding: 0;
+        color: var(--text-subtle);
+        font-size: 0.75rem;
+      }
+      legend code { color: var(--text-muted); font-family: var(--mono); font-size: 0.6875rem; }
+      .permissions {
+        border: 1px solid var(--border);
+        border-radius: 0.625rem;
+      }
+      .permission {
+        display: flex;
+        align-items: center;
+        gap: 0.625rem;
+        min-height: 2.5rem;
+        padding: 0 0.875rem;
+        cursor: pointer;
+      }
+      .permission + .permission { border-top: 1px solid var(--border); }
+      .permission:hover { background: rgba(255, 255, 255, 0.03); }
       /* Drawn by hand: native dark-mode checkboxes render unchecked as a filled gray box. */
-      .skill input {
+      .permission input {
         flex-shrink: 0;
         display: grid;
         place-items: center;
-        width: 1.125rem;
-        height: 1.125rem;
+        width: 1rem;
+        height: 1rem;
         margin: 0;
         border: 1.5px solid var(--text-subtle);
         border-radius: 0.25rem;
@@ -722,99 +686,50 @@ export async function renderApprovalDialog(
         appearance: none;
         cursor: pointer;
       }
-
-      .skill input:checked {
+      .permission input:checked {
         border-color: var(--accent);
         background: var(--accent);
       }
-
-      .skill input:checked::after {
+      .permission input:checked::after {
         content: "";
-        width: 0.3rem;
-        height: 0.6rem;
+        width: 0.25rem;
+        height: 0.5rem;
         margin-top: -0.125rem;
         border: solid #000;
         border-width: 0 2px 2px 0;
         transform: rotate(45deg);
       }
-
-      .skill-name { font-weight: 500; }
-
-      .chevron {
-        flex-shrink: 0;
-        width: 1rem;
-        height: 1rem;
-        color: var(--text-subtle);
-        transition: transform 150ms;
-      }
-
-      .skill[open] .chevron { transform: rotate(180deg); }
-
-      .skill-description {
-        padding: 0 1rem 0.875rem 2.75rem;
-        color: var(--text-muted);
-        font-size: 0.875rem;
-      }
-
       .actions {
         display: flex;
         flex-direction: row-reverse;
-        gap: 0.75rem;
-        margin-top: 1.5rem;
+        gap: 0.5rem;
+        margin-top: 1.25rem;
       }
-
       .button {
         flex: 1;
-        min-height: 2.75rem;
-        padding: 0.625rem 1rem;
+        min-height: 2.5rem;
+        padding: 0.5rem 1rem;
         border: 1px solid transparent;
-        border-radius: var(--radius);
+        border-radius: 0.5rem;
         font: inherit;
         font-weight: 500;
         cursor: pointer;
         transition: background-color 150ms;
       }
-
       .button-primary { background: var(--accent); color: #000; }
       .button-primary:hover { background: var(--accent-hover); }
-
       .button-secondary {
-        background: rgba(255, 255, 255, 0.05);
-        border-color: rgba(255, 255, 255, 0.15);
+        background: transparent;
+        border-color: var(--border-strong);
         color: var(--text);
       }
-
-      .button-secondary:hover { background: rgba(255, 255, 255, 0.1); }
-
-      .redirect {
-        margin-top: 1.25rem;
-        color: var(--text-muted);
-        font-size: 0.875rem;
-        text-align: center;
-        text-wrap: balance;
-      }
-
-      .redirect strong { color: var(--warning); font-weight: 500; }
-
-      .uri {
-        display: block;
-        margin-top: 0.375rem;
-        color: var(--text-muted);
-        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-        font-size: 0.8125rem;
-        word-break: break-all;
-      }
-
+      .button-secondary:hover { background: rgba(255, 255, 255, 0.06); }
       .fine-print {
-        margin-top: 1.25rem;
-        padding-top: 1.25rem;
-        border-top: 1px solid var(--border);
+        margin-top: 1rem;
         color: var(--text-subtle);
-        font-size: 0.8125rem;
+        font-size: 0.75rem;
         text-align: center;
-        text-wrap: balance;
       }
-
       @media (max-width: 480px) {
         body { padding: 1.5rem 0.75rem; }
         main { padding: 1.5rem 1.25rem; }
@@ -824,32 +739,31 @@ export async function renderApprovalDialog(
   <body>
     <main>
       <div class="parties" aria-hidden="true">
-        <span class="avatar">${clientInitial}</span>
+        <span class="mark">${clientInitial}</span>
         <span class="connector"></span>
-        <span class="avatar">${sentryLogo}</span>
+        <span class="mark">${sentryLogo}</span>
       </div>
-
-      <h1>${clientUri ? `<a href="${clientUri}" ${linkAttrs}>${clientName}</a>` : `<strong>${clientName}</strong>`} wants to access your Sentry account</h1>
-      ${scopeHtml}
-      <form method="post" action="${new URL(request.url).pathname}" aria-label="Authorization form">
+      <h1>Connect ${clientUri ? `<a href="${clientUri}" ${linkAttrs}>${clientName}</a>` : `<strong>${clientName}</strong>`} to Sentry</h1>${redirectTargetHtml}
+      ${accountHtml}
+      <form method="post" action="/oauth/authorize" aria-label="Authorization form">
         <input type="hidden" name="state" value="${encodedState}">
-
-        <fieldset aria-label="Permissions">
-          <div class="skills">${skillsHtml}
+        <fieldset>
+          <legend>${accessLabel}</legend>
+          <div class="permissions">${skillsHtml}
           </div>
         </fieldset>
-
         <div class="actions">
-          <button type="submit" name="decision" value="approve" class="button button-primary">Approve</button>
+          <button type="submit" name="decision" value="approve" class="button button-primary">Connect</button>
           <button type="submit" name="decision" value="deny" class="button button-secondary">Cancel</button>
-        </div>
-        ${redirectWarningsHtml}${policyHtml}
+        </div>${policyHtml}
+      </form>
+      <form id="switch-account" method="post" action="/oauth/authorize" hidden>
+        <input type="hidden" name="state" value="${encodedState}">
       </form>
     </main>
   </body>
 </html>
 `;
-
   return new Response(htmlContent, {
     headers: {
       "Content-Type": "text/html; charset=utf-8",
@@ -870,12 +784,14 @@ const ApprovedAuthRequestSchema = z.looseObject({
 
 const ApprovalStateSchema = z.looseObject({
   oauthReqInfo: ApprovedAuthRequestSchema,
-  forcePrompt: z.boolean().optional(),
-  idpHint: z.string().optional(),
+  // The token Sentry issued in the callback, held until the user decides.
+  upstream: TokenResponseSchema,
 });
 
-/** The signed state the consent form passes back on submission. */
+/** The sealed state the consent form passes back on submission. */
 export type ApprovalState = z.infer<typeof ApprovalStateSchema>;
+
+export type ApprovalDecision = "approve" | "deny" | "switch_account";
 
 /**
  * Result of parsing an approval or denial from the consent form.
@@ -883,19 +799,20 @@ export type ApprovalState = z.infer<typeof ApprovalStateSchema>;
 export interface ParsedApprovalResult {
   /** The original state object passed through the form. */
   state: ApprovalState;
-  /** Headers to set on approval. Empty when authorization is denied. */
+  /** Headers to set on approval. Empty unless approved. */
   headers: Headers;
-  /** Selected skills. Empty when authorization is denied. */
+  /** Selected skills. Empty unless approved. */
   skills: string[];
-  /** Whether the user approved or denied authorization. */
-  decision: "approve" | "deny";
+  /** Approve, deny, or sign in on Sentry again with another account. */
+  decision: ApprovalDecision;
 }
 
 /**
- * Parses the consent form and signs approval cookies only when approved.
+ * Parses the consent form and signs the skill preferences cookie only when
+ * approved.
  *
  * @param request - The incoming POST Request object containing the form data.
- * @param cookieSecret - The secret key used to sign the approval cookie.
+ * @param cookieSecret - The secret key for the sealed state and the cookie.
  * @returns The parsed consent decision, state, skills, and response headers.
  * @throws If the request method is not POST, form data is invalid, or state is missing.
  */
@@ -910,7 +827,7 @@ export async function parseRedirectApproval(
   let state: ApprovalState;
   let clientId: string;
   let skills: string[];
-  let decision: "approve" | "deny";
+  let decision: ApprovalDecision;
 
   try {
     const formData = await request.formData();
@@ -921,9 +838,9 @@ export async function parseRedirectApproval(
       throw new Error("Missing or invalid 'state' in form data.");
     }
     if (
-      formDecision !== null &&
       formDecision !== "approve" &&
-      formDecision !== "deny"
+      formDecision !== "deny" &&
+      formDecision !== "switch_account"
     ) {
       throw new Error("Invalid approval decision.");
     }
@@ -940,9 +857,7 @@ export async function parseRedirectApproval(
 
     // Extract skill selections from checkboxes - collect all 'skill' field values
     skills = filterApprovableSkillIds(formData.getAll("skill"));
-    // Forms opened before this field existed submit no decision; those were
-    // approval-only forms, so preserve their original behavior.
-    decision = formDecision === "deny" ? "deny" : "approve";
+    decision = formDecision;
   } catch (error) {
     logError(error, {
       loggerScope: ["cloudflare", "approval-dialog"],
@@ -955,29 +870,11 @@ export async function parseRedirectApproval(
     );
   }
 
-  if (decision === "deny") {
+  if (decision !== "approve") {
     return { decision, state, headers: new Headers(), skills: [] };
   }
 
-  // Get existing approved clients
-  const cookieHeader = request.headers.get("Cookie");
-  const existingApprovedClients =
-    (await getApprovedClientsFromCookie(cookieHeader, cookieSecret)) || [];
-
-  // Add the newly approved client ID (avoid duplicates)
-  const updatedApprovedClients = [
-    ...new Set([...existingApprovedClients, clientId]),
-  ];
-
-  // Sign the updated approval list
-  const payload = JSON.stringify(updatedApprovedClients);
-  const newCookieValue = await createSignedCookieValue(payload, cookieSecret);
-
   const headers = new Headers();
-  headers.append(
-    "Set-Cookie",
-    `${COOKIE_NAME}=${newCookieValue}; HttpOnly; Secure; Path=/; SameSite=Lax; Max-Age=${ONE_YEAR_IN_SECONDS}`,
-  );
   headers.append(
     "Set-Cookie",
     await createSkillPreferencesSetCookie(

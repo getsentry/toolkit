@@ -34,13 +34,20 @@ export function redirectUriHasUserInfo(uri: string): boolean {
 }
 
 /**
- * Returns the host of a URL, or an empty string if it can't be parsed.
+ * Names where the grant goes after approval: the hostname for web and
+ * loopback redirects, or the scheme and host for an app's custom scheme.
  */
-export function getUrlHost(url: string): string {
+export function describeRedirectTarget(redirectUri: string): string | null {
   try {
-    return new URL(url.trim()).host;
+    const url = new URL(redirectUri.trim());
+    if (url.protocol === "http:" || url.protocol === "https:") {
+      return url.hostname || null;
+    }
+    return url.host
+      ? `${url.protocol}//${url.host}`
+      : url.protocol.slice(0, -1);
   } catch {
-    return "";
+    return null;
   }
 }
 

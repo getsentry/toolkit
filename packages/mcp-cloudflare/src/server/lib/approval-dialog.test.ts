@@ -1,7 +1,6 @@
 import { assert, beforeEach, describe, expect, it, vi } from "vitest";
-import { signState } from "../oauth/state";
+import { sealState } from "../oauth/state";
 import {
-  clientIdAlreadyApproved,
   getRememberedSkillsForClient,
   parseRedirectApproval,
   renderApprovalDialog,
@@ -52,6 +51,18 @@ function extractSignedState(html: string): string {
   return state;
 }
 
+const TEST_ACCOUNT = { id: "123", name: "Jane Doe", email: "jane@example.com" };
+
+const TEST_UPSTREAM = {
+  access_token: "upstream-access-token",
+  refresh_token: "upstream-refresh-token",
+  token_type: "bearer",
+  expires_in: 3600,
+  expires_at: "2030-01-01T00:00:00.000Z",
+  user: TEST_ACCOUNT,
+  scope: "org:read",
+};
+
 describe("approval-dialog", () => {
   const TEST_SECRET = "test-cookie-secret-32-chars-long";
 
@@ -68,11 +79,8 @@ describe("approval-dialog", () => {
 
   describe("renderApprovalDialog", () => {
     it("renders the consent form with signed state and a cancel decision", async () => {
-      const mockRequest = new Request("https://example.com/oauth/authorize", {
-        method: "GET",
-      });
-
-      const response = await renderApprovalDialog(mockRequest, {
+      const response = await renderApprovalDialog({
+        account: TEST_ACCOUNT,
         client: mockClient,
         server: { name: "Test Server" },
         state: { oauthReqInfo: { clientId: "test-client" } },
@@ -91,15 +99,13 @@ describe("approval-dialog", () => {
     });
 
     it("selects all approvable skills when no remembered defaults are provided", async () => {
-      const response = await renderApprovalDialog(
-        new Request("https://example.com/oauth/authorize"),
-        {
-          client: mockClient,
-          server: { name: "Test Server" },
-          state: { oauthReqInfo: { clientId: "test-client" } },
-          cookieSecret: TEST_SECRET,
-        },
-      );
+      const response = await renderApprovalDialog({
+        account: TEST_ACCOUNT,
+        client: mockClient,
+        server: { name: "Test Server" },
+        state: { oauthReqInfo: { clientId: "test-client" } },
+        cookieSecret: TEST_SECRET,
+      });
       const html = await response.text();
 
       expectSkillChecked(html, "inspect");
@@ -109,31 +115,27 @@ describe("approval-dialog", () => {
     });
 
     it("does not show per-skill tool counts", async () => {
-      const response = await renderApprovalDialog(
-        new Request("https://example.com/oauth/authorize"),
-        {
-          client: mockClient,
-          server: { name: "Test Server" },
-          state: { oauthReqInfo: { clientId: "test-client" } },
-          cookieSecret: TEST_SECRET,
-        },
-      );
+      const response = await renderApprovalDialog({
+        account: TEST_ACCOUNT,
+        client: mockClient,
+        server: { name: "Test Server" },
+        state: { oauthReqInfo: { clientId: "test-client" } },
+        cookieSecret: TEST_SECRET,
+      });
       const html = await response.text();
 
       expect(html).not.toMatch(/\d+ tools?\b/);
     });
 
     it("uses remembered skill defaults when provided", async () => {
-      const response = await renderApprovalDialog(
-        new Request("https://example.com/oauth/authorize"),
-        {
-          client: mockClient,
-          server: { name: "Test Server" },
-          state: { oauthReqInfo: { clientId: "test-client" } },
-          cookieSecret: TEST_SECRET,
-          defaultSkills: ["triage", "project-management"],
-        },
-      );
+      const response = await renderApprovalDialog({
+        account: TEST_ACCOUNT,
+        client: mockClient,
+        server: { name: "Test Server" },
+        state: { oauthReqInfo: { clientId: "test-client" } },
+        cookieSecret: TEST_SECRET,
+        defaultSkills: ["triage", "project-management"],
+      });
       const html = await response.text();
 
       expectSkillUnchecked(html, "inspect");
@@ -143,16 +145,14 @@ describe("approval-dialog", () => {
     });
 
     it("ignores unknown and deprecated remembered skill defaults", async () => {
-      const response = await renderApprovalDialog(
-        new Request("https://example.com/oauth/authorize"),
-        {
-          client: mockClient,
-          server: { name: "Test Server" },
-          state: { oauthReqInfo: { clientId: "test-client" } },
-          cookieSecret: TEST_SECRET,
-          defaultSkills: ["docs", "unknown", "triage"],
-        },
-      );
+      const response = await renderApprovalDialog({
+        account: TEST_ACCOUNT,
+        client: mockClient,
+        server: { name: "Test Server" },
+        state: { oauthReqInfo: { clientId: "test-client" } },
+        cookieSecret: TEST_SECRET,
+        defaultSkills: ["docs", "unknown", "triage"],
+      });
       const html = await response.text();
 
       expectSkillChecked(html, "triage");
@@ -161,15 +161,13 @@ describe("approval-dialog", () => {
     });
 
     it("does not render deprecated skill checkboxes", async () => {
-      const response = await renderApprovalDialog(
-        new Request("https://example.com/oauth/authorize"),
-        {
-          client: mockClient,
-          server: { name: "Test Server" },
-          state: { oauthReqInfo: { clientId: "test-client" } },
-          cookieSecret: TEST_SECRET,
-        },
-      );
+      const response = await renderApprovalDialog({
+        account: TEST_ACCOUNT,
+        client: mockClient,
+        server: { name: "Test Server" },
+        state: { oauthReqInfo: { clientId: "test-client" } },
+        cookieSecret: TEST_SECRET,
+      });
       const html = await response.text();
 
       expect(html).not.toContain('value="docs"');
@@ -177,11 +175,8 @@ describe("approval-dialog", () => {
     });
 
     it("should sanitize HTML content", async () => {
-      const mockRequest = new Request("https://example.com/oauth/authorize", {
-        method: "GET",
-      });
-
-      const response = await renderApprovalDialog(mockRequest, {
+      const response = await renderApprovalDialog({
+        account: TEST_ACCOUNT,
         client: {
           clientId: "test-client-id",
           clientName: "<script>alert('xss')</script>",
@@ -204,65 +199,228 @@ describe("approval-dialog", () => {
     });
 
     it("should render organization scope summary when provided", async () => {
-      const response = await renderApprovalDialog(
-        new Request("https://example.com/oauth/authorize"),
-        {
-          client: mockClient,
-          server: { name: "Sentry MCP" },
-          scope: { organizationSlug: "sentry", projectSlug: null },
-          state: { oauthReqInfo: { clientId: "test-client" } },
-          cookieSecret: TEST_SECRET,
-        },
-      );
+      const response = await renderApprovalDialog({
+        account: TEST_ACCOUNT,
+        client: mockClient,
+        server: { name: "Sentry MCP" },
+        scope: { organizationSlug: "sentry", projectSlug: null },
+        state: { oauthReqInfo: { clientId: "test-client" } },
+        cookieSecret: TEST_SECRET,
+      });
 
       const html = await response.text();
 
-      expect(html).toContain('aria-label="Session scope"');
-      expect(html).toContain("Scoped to <strong>sentry</strong></p>");
+      expect(html).toContain("<legend>Access to <code>sentry</code></legend>");
     });
 
     it("should render project scope summary when provided", async () => {
-      const response = await renderApprovalDialog(
-        new Request("https://example.com/oauth/authorize"),
-        {
-          client: mockClient,
-          server: { name: "Sentry MCP" },
-          scope: {
-            organizationSlug: "sentry",
-            projectSlug: "javascript",
-          },
-          state: { oauthReqInfo: { clientId: "test-client" } },
-          cookieSecret: TEST_SECRET,
+      const response = await renderApprovalDialog({
+        account: TEST_ACCOUNT,
+        client: mockClient,
+        server: { name: "Sentry MCP" },
+        scope: {
+          organizationSlug: "sentry",
+          projectSlug: "javascript",
         },
-      );
+        state: { oauthReqInfo: { clientId: "test-client" } },
+        cookieSecret: TEST_SECRET,
+      });
 
       const html = await response.text();
 
       expect(html).toContain(
-        "Scoped to <strong>sentry</strong> / <strong>javascript</strong>",
+        "<legend>Access to <code>sentry/javascript</code></legend>",
       );
     });
-  });
 
-  describe("clientIdAlreadyApproved", () => {
-    it("treats an approval cookie with an empty signature as unsigned, without reporting an error", async () => {
-      const payload = btoa(JSON.stringify(["test-client"]));
-      const request = new Request("https://example.com/oauth/authorize", {
-        headers: { Cookie: `mcp-approved-clients=.${payload}` },
+    it("shows the redirect host under the client name", async () => {
+      const response = await renderApprovalDialog({
+        account: TEST_ACCOUNT,
+        client: mockClient,
+        server: { name: "Sentry MCP" },
+        redirectUri: "http://localhost:33418/callback?x=<b>",
+        state: { oauthReqInfo: { clientId: "test-client" } },
+        cookieSecret: TEST_SECRET,
+      });
+      const html = await response.text();
+
+      expect(html).toContain('<p class="client-host">localhost</p>');
+      expect(html).not.toContain("33418");
+    });
+
+    it("says an unscoped session reaches all organizations", async () => {
+      const response = await renderApprovalDialog({
+        account: TEST_ACCOUNT,
+        client: mockClient,
+        server: { name: "Sentry MCP" },
+        state: { oauthReqInfo: { clientId: "test-client" } },
+        cookieSecret: TEST_SECRET,
       });
 
-      await expect(
-        clientIdAlreadyApproved(request, "test-client", TEST_SECRET),
-      ).resolves.toBe(false);
-      expect(logWarn).toHaveBeenCalledWith(
-        "Signed cookie signature verification failed",
-        expect.anything(),
+      expect(await response.text()).toContain(
+        "<legend>Access to all your organizations</legend>",
       );
-      expect(logError).not.toHaveBeenCalled();
     });
   });
 
-  describe("CSRF protection with HMAC-signed state", () => {
+  describe("account and switch account", () => {
+    it("shows the signed-in Sentry account", async () => {
+      const response = await renderApprovalDialog({
+        account: TEST_ACCOUNT,
+        client: mockClient,
+        server: { name: "Sentry MCP" },
+        state: { oauthReqInfo: { clientId: "test-client" } },
+        cookieSecret: TEST_SECRET,
+      });
+      const html = await response.text();
+
+      expect(html).toContain('aria-label="Sentry account"');
+      expect(html).toContain('<span class="account-name">Jane Doe</span>');
+      expect(html).toContain(
+        '<span class="account-email">jane@example.com</span>',
+      );
+    });
+
+    it("falls back to the email when Sentry has no name for the user", async () => {
+      const response = await renderApprovalDialog({
+        account: { id: "123", name: null, email: "jane@example.com" },
+        client: mockClient,
+        server: { name: "Sentry MCP" },
+        state: { oauthReqInfo: { clientId: "test-client" } },
+        cookieSecret: TEST_SECRET,
+      });
+      const html = await response.text();
+
+      expect(html).toContain(
+        '<span class="account-name">jane@example.com</span>',
+      );
+      expect(html).not.toContain('class="account-email"');
+    });
+
+    it("escapes the account name", async () => {
+      const response = await renderApprovalDialog({
+        account: { id: "123", name: "<img src=x onerror=alert(1)>" },
+        client: mockClient,
+        server: { name: "Sentry MCP" },
+        state: { oauthReqInfo: { clientId: "test-client" } },
+        cookieSecret: TEST_SECRET,
+      });
+      const html = await response.text();
+
+      expect(html).not.toContain("<img src=x");
+      expect(html).toContain("&lt;img src=x onerror=alert(1)&gt;");
+    });
+
+    it("keeps Approve as the consent form's default button", async () => {
+      const response = await renderApprovalDialog({
+        account: TEST_ACCOUNT,
+        client: mockClient,
+        server: { name: "Sentry MCP" },
+        state: { oauthReqInfo: { clientId: "test-client" } },
+        cookieSecret: TEST_SECRET,
+      });
+      const html = await response.text();
+
+      // Enter submits the first submit button of a form. The switch button
+      // sits outside the consent form and submits its own, so the consent
+      // form's first one is Approve.
+      const consentForm = html.slice(
+        html.indexOf('aria-label="Authorization form"'),
+        html.indexOf("</form>"),
+      );
+      const firstSubmit = consentForm.match(
+        /<button type="submit"(?! form=)[^>]*>/,
+      )?.[0];
+      expect(firstSubmit).toContain('value="approve"');
+      expect(consentForm).not.toContain('value="switch_account"');
+      expect(html).toContain(
+        'form="switch-account" name="decision" value="switch_account"',
+      );
+      expect(html).toContain('<form id="switch-account" method="post"');
+    });
+
+    it("parses a switch account decision without setting cookies", async () => {
+      const oauthReqInfo = {
+        clientId: "test-client",
+        redirectUri: "https://example.com/callback",
+        scope: ["read"],
+      };
+      const response = await renderApprovalDialog({
+        account: TEST_ACCOUNT,
+        client: mockClient,
+        server: { name: "Sentry MCP" },
+        state: { oauthReqInfo, upstream: TEST_UPSTREAM },
+        cookieSecret: TEST_SECRET,
+      });
+      const formData = new FormData();
+      formData.append("state", extractSignedState(await response.text()));
+      formData.append("decision", "switch_account");
+
+      const result = await parseRedirectApproval(
+        new Request("https://example.com/oauth/authorize", {
+          method: "POST",
+          body: formData,
+        }),
+        TEST_SECRET,
+      );
+
+      expect(result.decision).toBe("switch_account");
+      expect(result.skills).toEqual([]);
+      expect(result.headers.get("Set-Cookie")).toBeNull();
+    });
+
+    it("rejects a form submitted without a decision", async () => {
+      const now = Date.now();
+      const formData = new FormData();
+      formData.append(
+        "state",
+        await sealState(
+          {
+            req: {
+              oauthReqInfo: {
+                clientId: "test-client",
+                redirectUri: "https://example.com/callback",
+              },
+              upstream: TEST_UPSTREAM,
+            },
+            iat: now,
+            exp: now + 10 * 60 * 1000,
+          },
+          TEST_SECRET,
+        ),
+      );
+      formData.append("skill", "inspect");
+
+      await expect(
+        parseRedirectApproval(
+          new Request("https://example.com/oauth/authorize", {
+            method: "POST",
+            body: formData,
+          }),
+          TEST_SECRET,
+        ),
+      ).rejects.toThrow(/invalid approval decision/i);
+    });
+
+    it("does not put the upstream token in the page in readable form", async () => {
+      const response = await renderApprovalDialog({
+        account: TEST_ACCOUNT,
+        client: mockClient,
+        server: { name: "Sentry MCP" },
+        state: {
+          oauthReqInfo: { clientId: "test-client" },
+          upstream: TEST_UPSTREAM,
+        },
+        cookieSecret: TEST_SECRET,
+      });
+      const html = await response.text();
+
+      expect(html).not.toContain(TEST_UPSTREAM.access_token);
+      expect(html).not.toContain(btoa(TEST_UPSTREAM.access_token));
+    });
+  });
+
+  describe("CSRF protection with sealed state", () => {
     it("should reject tampered state in form submission", async () => {
       const originalOauthReqInfo = {
         clientId: "legitimate-client",
@@ -271,35 +429,32 @@ describe("approval-dialog", () => {
       };
 
       // Step 1: Render the approval dialog
-      const response = await renderApprovalDialog(
-        new Request("https://example.com/oauth/authorize"),
-        {
-          client: mockClient,
-          server: { name: "Sentry MCP" },
-          state: { oauthReqInfo: originalOauthReqInfo },
-          cookieSecret: TEST_SECRET,
-        },
-      );
+      const response = await renderApprovalDialog({
+        account: TEST_ACCOUNT,
+        client: mockClient,
+        server: { name: "Sentry MCP" },
+        state: { oauthReqInfo: originalOauthReqInfo },
+        cookieSecret: TEST_SECRET,
+      });
 
       const html = await response.text();
 
       // Extract the signed state from the HTML form
       const signedState = extractSignedState(html);
 
-      // Step 2: Tamper with the state (try to change clientId)
-      const [sig, b64] = signedState.split(".");
-      assert(sig && b64, "signed state should be <signature>.<payload>");
-      const payload = JSON.parse(atob(b64));
-
-      // Modify the clientId to a malicious one
-      payload.req.oauthReqInfo.clientId = "evil-client";
-
-      // Create tampered state with original signature (signature won't match)
-      const tamperedState = `${sig}.${btoa(JSON.stringify(payload))}`;
+      // Step 2: Tamper with the sealed state by flipping one ciphertext byte
+      const [iv, ciphertext] = signedState.split(".");
+      assert(iv && ciphertext, "sealed state should be <iv>.<ciphertext>");
+      const bytes = Uint8Array.from(atob(ciphertext), (char) =>
+        char.charCodeAt(0),
+      );
+      bytes[0] = (bytes[0] ?? 0) ^ 0xff;
+      const tamperedState = `${iv}.${btoa(String.fromCharCode(...bytes))}`;
 
       // Step 3: Try to submit the tampered form
       const formData = new FormData();
       formData.append("state", tamperedState);
+      formData.append("decision", "approve");
       formData.append("skill", "inspect");
 
       const tamperedRequest = new Request(
@@ -310,10 +465,10 @@ describe("approval-dialog", () => {
         },
       );
 
-      // Should throw because signature verification fails
+      // Should throw because authenticated decryption fails
       await expect(
         parseRedirectApproval(tamperedRequest, TEST_SECRET),
-      ).rejects.toThrow(/invalid signature|expired/i);
+      ).rejects.toThrow(/invalid or expired/i);
     });
 
     it("should reject expired state", async () => {
@@ -326,16 +481,17 @@ describe("approval-dialog", () => {
       // Create a state that's already expired (exp in the past)
       const now = Date.now();
       const expiredPayload = {
-        req: { oauthReqInfo },
+        req: { oauthReqInfo, upstream: TEST_UPSTREAM },
         iat: now - 15 * 60 * 1000, // 15 minutes ago
         exp: now - 5 * 60 * 1000, // Expired 5 minutes ago
       };
 
-      const expiredState = await signState(expiredPayload, TEST_SECRET);
+      const expiredState = await sealState(expiredPayload, TEST_SECRET);
 
       // Try to submit with expired state
       const formData = new FormData();
       formData.append("state", expiredState);
+      formData.append("decision", "approve");
       formData.append("skill", "inspect");
 
       const request = new Request("https://example.com/oauth/authorize", {
@@ -356,15 +512,13 @@ describe("approval-dialog", () => {
       };
 
       // Step 1: Render approval dialog to get valid signed state
-      const response = await renderApprovalDialog(
-        new Request("https://example.com/oauth/authorize"),
-        {
-          client: mockClient,
-          server: { name: "Sentry MCP" },
-          state: { oauthReqInfo },
-          cookieSecret: TEST_SECRET,
-        },
-      );
+      const response = await renderApprovalDialog({
+        account: TEST_ACCOUNT,
+        client: mockClient,
+        server: { name: "Sentry MCP" },
+        state: { oauthReqInfo, upstream: TEST_UPSTREAM },
+        cookieSecret: TEST_SECRET,
+      });
 
       const html = await response.text();
       const encodedState = extractSignedState(html);
@@ -372,14 +526,12 @@ describe("approval-dialog", () => {
       // Step 2: Submit valid form
       const formData = new FormData();
       formData.append("state", encodedState);
+      formData.append("decision", "approve");
       formData.append("skill", "inspect");
       formData.append("skill", "docs");
 
       const request = new Request("https://example.com/oauth/authorize", {
         method: "POST",
-        headers: {
-          Cookie: "mcp-approved-clients=test",
-        },
         body: formData,
       });
 
@@ -391,26 +543,25 @@ describe("approval-dialog", () => {
       expect(result.skills).toEqual(["inspect"]);
     });
 
-    it("should write approval and skill preference cookies", async () => {
+    it("should write only the skill preference cookie", async () => {
       const oauthReqInfo = {
         clientId: "test-client",
         redirectUri: "https://example.com/callback",
         scope: ["read"],
       };
-      const response = await renderApprovalDialog(
-        new Request("https://example.com/oauth/authorize"),
-        {
-          client: mockClient,
-          server: { name: "Sentry MCP" },
-          state: { oauthReqInfo },
-          cookieSecret: TEST_SECRET,
-        },
-      );
+      const response = await renderApprovalDialog({
+        account: TEST_ACCOUNT,
+        client: mockClient,
+        server: { name: "Sentry MCP" },
+        state: { oauthReqInfo, upstream: TEST_UPSTREAM },
+        cookieSecret: TEST_SECRET,
+      });
       const html = await response.text();
       const encodedState = extractSignedState(html);
 
       const formData = new FormData();
       formData.append("state", encodedState);
+      formData.append("decision", "approve");
       formData.append("skill", "triage");
       formData.append("skill", "project-management");
 
@@ -423,7 +574,7 @@ describe("approval-dialog", () => {
       );
 
       const setCookie = result.headers.get("Set-Cookie") ?? "";
-      expect(setCookie).toContain("mcp-approved-clients=");
+      expect(setCookie).not.toContain("mcp-approved-clients=");
       expect(setCookie).toContain(`${SKILL_PREFERENCES_COOKIE_NAME}=`);
 
       const preferenceCookie = extractCookiePair(
@@ -448,9 +599,9 @@ describe("approval-dialog", () => {
           scope: ["read"],
         };
         // oxlint-disable-next-line no-await-in-loop -- each approval adds to the cookie the next one reads
-        const encodedState = await signState(
+        const encodedState = await sealState(
           {
-            req: { oauthReqInfo },
+            req: { oauthReqInfo, upstream: TEST_UPSTREAM },
             iat: Date.now(),
             exp: Date.now() + 10 * 60 * 1000,
           },
@@ -458,6 +609,7 @@ describe("approval-dialog", () => {
         );
         const formData = new FormData();
         formData.append("state", encodedState);
+        formData.append("decision", "approve");
         formData.append("skill", "triage");
 
         // oxlint-disable-next-line no-await-in-loop -- each approval adds to the cookie the next one reads
@@ -523,7 +675,7 @@ describe("approval-dialog", () => {
         "client-10",
       ]) {
         // oxlint-disable-next-line no-await-in-loop -- each approval adds to the cookie the next one reads
-        const encodedState = await signState(
+        const encodedState = await sealState(
           {
             req: {
               oauthReqInfo: {
@@ -531,6 +683,7 @@ describe("approval-dialog", () => {
                 redirectUri: "https://example.com/callback",
                 scope: ["read"],
               },
+              upstream: TEST_UPSTREAM,
             },
             iat: Date.now(),
             exp: Date.now() + 10 * 60 * 1000,
@@ -539,6 +692,7 @@ describe("approval-dialog", () => {
         );
         const formData = new FormData();
         formData.append("state", encodedState);
+        formData.append("decision", "approve");
         formData.append("skill", "triage");
 
         // oxlint-disable-next-line no-await-in-loop -- each approval adds to the cookie the next one reads
@@ -580,15 +734,13 @@ describe("approval-dialog", () => {
       };
 
       // Sign with one secret
-      const response = await renderApprovalDialog(
-        new Request("https://example.com/oauth/authorize"),
-        {
-          client: mockClient,
-          server: { name: "Sentry MCP" },
-          state: { oauthReqInfo },
-          cookieSecret: "secret-1",
-        },
-      );
+      const response = await renderApprovalDialog({
+        account: TEST_ACCOUNT,
+        client: mockClient,
+        server: { name: "Sentry MCP" },
+        state: { oauthReqInfo, upstream: TEST_UPSTREAM },
+        cookieSecret: "secret-1",
+      });
 
       const html = await response.text();
       const signedState = extractSignedState(html);
@@ -596,6 +748,7 @@ describe("approval-dialog", () => {
       // Try to verify with different secret
       const formData = new FormData();
       formData.append("state", signedState);
+      formData.append("decision", "approve");
       formData.append("skill", "inspect");
 
       const request = new Request("https://example.com/oauth/authorize", {
@@ -604,15 +757,18 @@ describe("approval-dialog", () => {
       });
 
       await expect(parseRedirectApproval(request, "secret-2")).rejects.toThrow(
-        /invalid signature/i,
+        /invalid or expired/i,
       );
     });
 
     it("rejects signed state whose request has no redirect URI", async () => {
       const now = Date.now();
-      const signedState = await signState(
+      const signedState = await sealState(
         {
-          req: { oauthReqInfo: { clientId: "test-client", scope: ["read"] } },
+          req: {
+            oauthReqInfo: { clientId: "test-client", scope: ["read"] },
+            upstream: TEST_UPSTREAM,
+          },
           iat: now,
           exp: now + 10 * 60 * 1000,
         },
@@ -621,6 +777,7 @@ describe("approval-dialog", () => {
 
       const formData = new FormData();
       formData.append("state", signedState);
+      formData.append("decision", "approve");
       formData.append("skill", "inspect");
 
       const request = new Request("https://example.com/oauth/authorize", {
@@ -636,15 +793,13 @@ describe("approval-dialog", () => {
 
   describe("XSS prevention for URI fields", () => {
     const renderDialog = async (clientOverrides: Record<string, unknown>) => {
-      const response = await renderApprovalDialog(
-        new Request("https://example.com/oauth/authorize"),
-        {
-          client: { ...mockClient, ...clientOverrides },
-          server: { name: "Sentry MCP" },
-          state: { oauthReqInfo: { clientId: "test-client" } },
-          cookieSecret: TEST_SECRET,
-        },
-      );
+      const response = await renderApprovalDialog({
+        account: TEST_ACCOUNT,
+        client: { ...mockClient, ...clientOverrides },
+        server: { name: "Sentry MCP" },
+        state: { oauthReqInfo: { clientId: "test-client" } },
+        cookieSecret: TEST_SECRET,
+      });
       return await response.text();
     };
 

@@ -46,15 +46,20 @@ sequenceDiagram
 
     Note over Client,SentryAPI: User Authorization Flow
     Client->>MCPOAuth: Request authorization
-    MCPOAuth->>User: Show MCP consent screen
-    User->>MCPOAuth: Approve MCP permissions
     MCPOAuth->>SentryOAuth: Redirect to Sentry OAuth
-    SentryOAuth->>User: Sentry login page
+    SentryOAuth->>User: Sentry login and consent (skipped if already approved)
     User->>SentryOAuth: Authenticate with Sentry
     SentryOAuth-->>MCPOAuth: Sentry auth code
     MCPOAuth->>SentryOAuth: Exchange code for tokens
-    SentryOAuth-->>MCPOAuth: Sentry access + refresh tokens
-    MCPOAuth-->>Client: MCP access token<br/>(contains encrypted Sentry tokens)
+    SentryOAuth-->>MCPOAuth: Sentry access + refresh tokens + user
+    MCPOAuth->>User: Show MCP consent screen with the Sentry account
+    alt Approve
+        User->>MCPOAuth: Approve MCP permissions
+        MCPOAuth-->>Client: MCP access token<br/>(contains encrypted Sentry tokens)
+    else Switch account
+        User->>MCPOAuth: Switch account
+        MCPOAuth->>SentryOAuth: Redirect to Sentry OAuth with force_prompt=1
+    end
 
     Note over Client,SentryAPI: Using MCP Protocol
     Client->>MCP: MCP request with MCP Bearer token
@@ -109,15 +114,15 @@ The MCP OAuth Provider is built with `@cloudflare/workers-oauth-provider` and pr
 1. **Dynamic client registration** - MCP clients can register on-demand
 2. **PKCE support** - Secure authorization code flow
 3. **Token management** - Issues and validates MCP tokens
-4. **Consent UI** - Custom approval screen for permissions. Cancel redirects the MCP client to its registered `redirect_uri` with `error=access_denied` (RFC 6749 §4.1.2.1). When the client sends OIDC `prompt=select_account`, `consent`, or `login`, the Sentry redirect carries `force_prompt=1`, so Sentry shows the signed-in user and **Switch account** instead of silently reusing the browser session. Metadata advertises `prompt_values_supported: ["consent", "select_account"]`. Without `prompt`, the flow is unchanged. A single well-formed `idp_hint` (an identity provider name) is kept in the signed consent state and forwarded to Sentry after approval, together with `force_prompt=1`; Sentry decides what the hint does. A missing, repeated (RFC 6749 §3.1), or malformed hint is dropped. `idp_hint` is not advertised in metadata.
+4. **Consent UI** - Custom approval screen for permissions, shown after Sentry sign-in so it can show the Sentry account being connected. The Sentry token from the callback is sealed (AES-GCM, key derived from `COOKIE_SECRET`) in the consent form until the user decides; the MCP grant is issued only on **Approve**. **Switch account** sends the browser back to Sentry with `force_prompt=1`, so Sentry shows the signed-in user and its own **Switch account**. Cancel redirects the MCP client to its registered `redirect_uri` with `error=access_denied` (RFC 6749 §4.1.2.1). When the client sends OIDC `prompt=select_account`, `consent`, or `login`, the first Sentry redirect also carries `force_prompt=1`. Metadata advertises `prompt_values_supported: ["consent", "select_account"]`. A single well-formed `idp_hint` (an identity provider name) is forwarded to Sentry on the first redirect, together with `force_prompt=1`; Sentry decides what the hint does. A missing, repeated (RFC 6749 §3.1), or malformed hint is dropped. `idp_hint` is not advertised in metadata.
 5. **Token encryption** - Stores Sentry tokens encrypted in MCP token props
 
 ### Sentry OAuth Integration
 
 The integration with Sentry OAuth happens through:
 
-1. **Authorization redirect** - After MCP consent, redirect to Sentry OAuth
-2. **Code exchange** - Exchange Sentry auth code for tokens. If the upstream authorization returns an `error` instead of a code, the callback first validates the signed state, the client approval cookie, and that the client's `redirect_uri` is registered, then redirects the MCP client there per RFC 6749 §4.1.2.1 with its original `state`, `iss`, and a fixed `error_description`. `access_denied` and `temporarily_unavailable` pass through; every other code becomes `server_error`. If any validation fails, the callback returns a local error and never redirects.
+1. **Authorization redirect** - `GET /oauth/authorize` validates the MCP request and redirects to Sentry OAuth
+2. **Code exchange** - Exchange Sentry auth code for tokens, then render the MCP consent screen. If the upstream authorization returns an `error` instead of a code, the callback first validates the signed state and that the client's `redirect_uri` is registered, then redirects the MCP client there per RFC 6749 §4.1.2.1 with its original `state`, `iss`, and a fixed `error_description`. `access_denied` and `temporarily_unavailable` pass through; every other code becomes `server_error`. If any validation fails, the callback returns a local error and never redirects.
 3. **Token storage** - Store Sentry tokens in MCP token props
 4. **Token reuse on refresh** - Re-issue MCP tokens while the cached Sentry access token is still usable
 
@@ -138,7 +143,7 @@ sequenceDiagram
     MCPOAuth-->>Agent: MCP Client ID & Secret
 
     Agent->>MCPOAuth: Request authorization
-    MCPOAuth->>User: Show MCP consent screen
+    MCPOAuth->>User: Sentry sign-in, then MCP consent screen
     User->>MCPOAuth: Approve
     MCPOAuth->>KV: Store grant
     MCPOAuth-->>Agent: Authorization code
@@ -449,8 +454,9 @@ When upgrading the provider, port it and run
 `pnpm --filter @sentry/mcp-cloudflare exec vitest run src/server/oauth/resource-indicator.integration.test.ts`.
 
 When a constrained OAuth request includes `resource=/mcp/{org}` or
-`resource=/mcp/{org}/{project}`, the approval page surfaces that scope to the
-user as a "Scoped to {org} / {project}" line before permissions are granted.
+`resource=/mcp/{org}/{project}`, the consent page labels the permission list "Access to {org}/{project}" before
+permissions are granted. An unconstrained request reads "Access to all your
+organizations".
 
 Note: These describe the MCP OAuth server, not Sentry's OAuth endpoints.
 

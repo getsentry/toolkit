@@ -44,11 +44,11 @@ For OAuth-backed remote sessions, there are two distinct tokens:
 ### End-to-End Flow
 
 1. The MCP client registers with our OAuth provider and starts authorization.
-2. Our approval UI collects the MCP-side permissions for the session.
-3. We redirect the user to Sentry OAuth.
-4. Sentry returns an authorization code to our `/oauth/callback`.
-5. We exchange that code for a Sentry access token and refresh token.
-6. We issue a downstream MCP token to the client and store the upstream Sentry credentials in its encrypted props.
+2. We redirect the user to Sentry OAuth.
+3. Sentry returns an authorization code to our `/oauth/callback`.
+4. We exchange that code for a Sentry access token and refresh token.
+5. Our consent screen shows the Sentry account and collects the MCP-side permissions for the session. The Sentry token stays sealed in the form until the user approves, cancels, or switches accounts, which restarts sign-in on Sentry with its account prompt.
+6. On approval, we issue a downstream MCP token to the client and store the upstream Sentry credentials in its encrypted props.
 7. On `/mcp` requests, the worker validates the downstream MCP token, reconstructs `ServerContext`, and uses the upstream Sentry token to call Sentry APIs.
 
 ## Permission Model
@@ -191,8 +191,9 @@ it, not to re-authorize.
    - Sets auth props in ExecutionContext
 
 2. **Client Approval**
-   - First-time clients require user approval
-   - Approved clients stored in signed cookies
+   - Every authorization shows the consent screen, after Sentry sign-in
+   - The consent form carries the upstream Sentry token sealed with AES-GCM
+   - Skill selections are remembered per client in a signed cookie
    - Can surface session scope for constrained `/mcp/...` URLs
 
 3. **Token Management**
@@ -208,9 +209,9 @@ See implementation: `packages/mcp-cloudflare/src/server/oauth/authorize.ts` and 
 
 Key endpoints:
 
-- `/authorize` - Client approval and redirect to Sentry
-- `/callback` - Handle Sentry callback, store tokens
-- `/approve` - Process user approval
+- `GET /authorize` - Validate the request and redirect to Sentry
+- `GET /callback` - Exchange the Sentry code and render the consent screen
+- `POST /authorize` - Approve (issue the MCP grant), cancel, or switch account
 
 ### Security Context
 
@@ -293,10 +294,7 @@ The OAuth `state` sent to Sentry is a compact HMAC-signed payload with a 30‑mi
 ```typescript
 // Payload contains only what's needed on callback
 type OAuthState = {
-  clientId: string;
-  redirectUri: string; // must be a valid URL
-  scope: string[]; // from OAuth provider parseAuthRequest
-  permissions?: string[]; // user selections from approval
+  req: AuthRequest; // from OAuth provider parseAuthRequest, plus `resource`
   iat: number; // issued at (ms)
   exp: number; // expires at (ms)
 };
@@ -306,6 +304,11 @@ const signed = `${signatureHex}.${btoa(JSON.stringify(state))}`;
 
 // On callback: split, verify signature, parse, check exp > Date.now()
 ```
+
+The consent form state holds the upstream Sentry token, so it is encrypted
+rather than only signed: `sealState` uses AES-GCM with a key derived from
+`COOKIE_SECRET` through HKDF, and expires after 10 minutes. The consent page is
+served with `Cache-Control: no-store`.
 
 Implementation: `packages/mcp-cloudflare/src/server/oauth/state.ts`
 
@@ -320,14 +323,14 @@ All user inputs sanitized:
 ### Cookie Security
 
 ```typescript
-// Signed cookie for approved clients
-const cookie = await signCookie(
-  `approved_clients=${JSON.stringify(approvedClients)}`,
+// Signed cookie for remembered skill selections, per client
+const cookie = `mcp-skill-preferences=${await createSignedCookieValue(
+  JSON.stringify({ clients }),
   COOKIE_SECRET,
-);
+)}`;
 
 // Cookie attributes
-("HttpOnly; Secure; SameSite=Lax; Max-Age=2592000"); // 30 days
+("HttpOnly; Secure; SameSite=Lax; Max-Age=31536000"); // 1 year
 ```
 
 ## Error Handling

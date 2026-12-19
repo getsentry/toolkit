@@ -175,7 +175,7 @@ pnpm -w run cli "who am I?"
 
 1. CLI opens browser to `http://localhost:5173/oauth/authorize`
 2. You're redirected to Sentry OAuth
-3. Approve access and grant permissions
+3. Back on the MCP consent screen, check the Sentry account and approve the permissions
 4. Redirected back with tokens
 5. CLI receives tokens and executes query
 
@@ -275,7 +275,7 @@ pnpm -w run cli --mcp-host=http://localhost:5173/mcp/sentry "find_projects(organ
 **Verify OAuth consent shows the constraint:**
 
 - Start a fresh OAuth flow against a constrained MCP URL such as `http://localhost:5173/mcp/sentry` or `http://localhost:5173/mcp/sentry/javascript`
-- On the approval page, confirm the "Scoped to" line under the heading matches the constrained organization or project before approving
+- On the approval page, confirm the "Access to" label above the permissions matches the constrained organization or project before approving
 
 **Note:** When testing with constraints, some tools are automatically filtered:
 

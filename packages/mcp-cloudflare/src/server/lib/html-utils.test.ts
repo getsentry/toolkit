@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
-  getUrlHost,
+  describeRedirectTarget,
   redirectUriHasUserInfo,
   sanitizeHrefUrl,
   sanitizeHtml,
@@ -94,14 +94,20 @@ describe("redirectUriHasUserInfo", () => {
   });
 });
 
-describe("getUrlHost", () => {
+describe("describeRedirectTarget", () => {
   it.each([
     ["https://example.com/callback", "example.com"],
-    ["http://localhost:5173/api/auth/callback", "localhost:5173"],
-    ["https://example.com:8443/cb", "example.com:8443"],
-    ["not a url", ""],
-  ])("returns host of %s", (input, expected) => {
-    expect(getUrlHost(input)).toBe(expected);
+    ["http://localhost:5173/api/auth/callback", "localhost"],
+    ["http://127.0.0.1:33418/callback", "127.0.0.1"],
+    ["https://example.com:8443/cb", "example.com"],
+    [
+      "cursor://anysphere.cursor-mcp/oauth/callback",
+      "cursor://anysphere.cursor-mcp",
+    ],
+    ["com.example.app:/oauth", "com.example.app"],
+    ["not a url", null],
+  ])("names the target of %s", (input, expected) => {
+    expect(describeRedirectTarget(input)).toBe(expected);
   });
 });
 
