@@ -4,7 +4,8 @@
  * The daemon owns all session metadata and telemetry buffers. CLI processes use
  * its bearer-protected API under `/_local/v1`. Each session has one URL,
  * `/stream/<id>`: SDKs POST envelopes to it and viewers GET its event stream.
- * Session URLs need no key: the daemon answers only loopback requests, and
+ * OpenTelemetry exporters take it as their OTLP endpoint and post to
+ * `/stream/<id>/v1/traces` and `/v1/logs` under it. Session URLs need no key: the daemon answers only loopback requests, and
  * browser origins are limited.
  */
 
@@ -93,6 +94,16 @@ const SESSION_INGEST_PATHS = [
   "/api/:projectId/envelope",
   "/api/:projectId/envelope/",
 ].map((suffix) => `${SESSION_PATH}${suffix}`);
+/**
+ * OTLP/HTTP paths under a session URL, which exporters build by appending
+ * `/v1/<signal>` to `OTEL_EXPORTER_OTLP_ENDPOINT`. Relay also takes them
+ * with a trailing slash.
+ */
+const SESSION_OTLP_PATHS = (["traces", "logs"] as const).flatMap((signal) =>
+  [`/v1/${signal}`, `/v1/${signal}/`].map(
+    (suffix) => [`${SESSION_PATH}${suffix}`, signal] as const,
+  ),
+);
 const SESSION_UI_ACTIONS = new Set(["reset", "close", "retention"]);
 
 /**
@@ -333,7 +344,10 @@ export function createLocalControlPlane({
     allowMethods: ["GET", "POST", "OPTIONS"],
     origin: (origin) => (LOOPBACK_ORIGIN_RE.test(origin) ? origin : null),
   });
-  for (const path of SESSION_INGEST_PATHS)
+  for (const path of [
+    ...SESSION_INGEST_PATHS,
+    ...SESSION_OTLP_PATHS.map(([otlpPath]) => otlpPath),
+  ])
     app.use(path, async (c, next) => {
       if (!isLoopbackBrowserRequest(c.req.raw)) {
         return c.body(null, 403);
@@ -581,6 +595,29 @@ export function createLocalControlPlane({
   };
   for (const path of [SESSION_PATH, ...SESSION_INGEST_PATHS])
     app.post(path, ingest);
+
+  for (const [path, signal] of SESSION_OTLP_PATHS)
+    app.post(path, async (c) => {
+      const id = routeSessionId(c);
+      if (!id) return c.body(null, 404);
+      const { ingestOtlp, otlpResponse } = await import("./otlp.js");
+      const isClosed = () => sessionStore.resolve(id).state === "retained";
+      const buffer = sessionStore.getBuffer(id);
+      const outcome = await trackReceiverRequest(
+        buffer,
+        async () =>
+          await ingestOtlp(buffer, signal, {
+            body: await readReceiverBody(c.req.raw, MAX_BODY_BYTES),
+            contentType: c.req.header("content-type"),
+            encoding: c.req.header("content-encoding"),
+            receiverUrl: c.req.url,
+            userAgent: c.req.header("user-agent"),
+            closed: isClosed(),
+          }),
+      );
+      if (outcome.status === 200) sessionStore.recordActivity(id);
+      return otlpResponse(c, outcome);
+    });
 
   app.get(SESSION_PATH, (c) => {
     const id = routeSessionId(c);

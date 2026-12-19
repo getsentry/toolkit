@@ -42,6 +42,7 @@ const DOCS_OUTPUTS = [
   "src/generated/init-guide.ts",
   "src/generated/wizard-questions.ts",
   "src/generated/platform-snapshot.json",
+  "src/generated/attribute-renames.json",
 ];
 
 const STUBS = new Map(ROUTE_TREE_STUBS);

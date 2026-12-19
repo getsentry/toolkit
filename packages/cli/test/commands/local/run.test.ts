@@ -338,6 +338,34 @@ describe("sentry local run", () => {
     );
   });
 
+  test("points OpenTelemetry exporters at the receiver unless the app has an endpoint", async () => {
+    const func = (await runCommand.loader()) as unknown as RunFunc;
+    const envOf = async () => {
+      const out = join(tmpDir, "otel-env.json");
+      await func.call(
+        makeContext(),
+        { port: 0, host: "127.0.0.1", verify: false, timeout: 0 },
+        process.execPath,
+        "-e",
+        `require("node:fs").writeFileSync(${JSON.stringify(out)}, JSON.stringify({ endpoint: process.env.OTEL_EXPORTER_OTLP_ENDPOINT, protocol: process.env.OTEL_EXPORTER_OTLP_PROTOCOL }))`,
+      );
+      return JSON.parse(await readFile(out, "utf8")) as Record<string, string>;
+    };
+
+    vi.stubEnv("OTEL_EXPORTER_OTLP_PROTOCOL", undefined);
+    vi.stubEnv("OTEL_EXPORTER_OTLP_ENDPOINT", undefined);
+    try {
+      expect(await envOf()).toEqual({
+        endpoint: expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+\/stream$/),
+        protocol: "http/protobuf",
+      });
+      vi.stubEnv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://collector:4317");
+      expect(await envOf()).toEqual({ endpoint: "http://collector:4317" });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   test("opens the development UI with the bound receiver stream", async () => {
     const openBrowserMock = vi.mocked(openBrowser);
     openBrowserMock.mockClear();
