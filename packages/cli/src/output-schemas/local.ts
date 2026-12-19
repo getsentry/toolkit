@@ -282,3 +282,40 @@ export const LocalTraceViewSchema = object({
     description("Logs whose span is not in the session"),
   ),
 });
+
+/** One process a `local run --session` started, as `local process` sees it. */
+export const LocalProcessSchema = object({
+  name: pipe(
+    string(),
+    description(
+      "Process name: the Procfile name ('api: npm run dev'), or its position",
+    ),
+  ),
+  command: pipe(string(), description("Command line it runs")),
+  state: pipe(
+    picklist(["starting", "running", "restarting", "exited"]),
+    description("starting, running, restarting, or exited"),
+  ),
+  pid: count("Process ID while it runs"),
+  startedAt: count("When it last started, epoch milliseconds"),
+  restarts: pipe(number(), description("How often it was restarted")),
+  exitCode: count("Exit code once it exited on its own"),
+  signal: text("Signal that ended it"),
+  lastTelemetryAt: count(
+    "When the session last took telemetry from it, epoch milliseconds",
+  ),
+});
+
+/** `local process list`. */
+export const LocalProcessListSchema = object({
+  processes: pipe(
+    array(LocalProcessSchema),
+    description("Processes of the session's runs, in start order"),
+  ),
+});
+
+/** One process of a `local run`, as the run reports it to the daemon. */
+export type LocalProcess = Omit<
+  InferOutput<typeof LocalProcessSchema>,
+  "lastTelemetryAt"
+>;

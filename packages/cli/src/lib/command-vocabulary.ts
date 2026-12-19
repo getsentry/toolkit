@@ -81,6 +81,8 @@ export const VERBS = [
   "upgrade",
   "upload",
   "view",
+  // Blocks until what the noun names is ready, as `aspire wait` does.
+  "wait",
 ] as const;
 
 /**

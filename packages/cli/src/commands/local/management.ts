@@ -118,7 +118,7 @@ function publicDaemonState({
 
 // These commands talk only to the loopback daemon, never to Sentry, so a
 // `.sentryclirc` URL is never used and refusing it protects nothing.
-const CONTROL_COMMAND_DEFAULTS = {
+export const CONTROL_COMMAND_DEFAULTS = {
   auth: false,
   skipRcUrlCheck: true,
   output: { human: formatLocalControlResult },
@@ -170,7 +170,7 @@ type ControlOptions = {
   notFound?: () => CliError | Promise<CliError>;
 };
 
-async function controlJson<T extends ControlResult = ControlResult>(
+export async function controlJson<T extends ControlResult = ControlResult>(
   path: string,
   init: RequestInit = {},
   { notFound, ...daemon }: ControlOptions = {},
@@ -406,7 +406,7 @@ function ambiguousTraceError(body: unknown): ResolutionError | undefined {
 }
 
 /** A session reference that matches no session, open or closed, on the daemon. */
-function sessionNotFoundError(reference: string): ResolutionError {
+export function sessionNotFoundError(reference: string): ResolutionError {
   return new ResolutionError(
     `Local session "${reference}"`,
     "not found",

@@ -854,6 +854,9 @@ Sentry for local development
 - `sentry local envelope view <session envelope...>` — View a raw Local envelope
 - `sentry local event list <session...>` — List decoded events for a Local session
 - `sentry local event view <session event...>` — View a decoded Local event
+- `sentry local process list <session...>` — List the processes of a Local session's runs
+- `sentry local process restart <session process...>` — Restart one process of a Local session's run
+- `sentry local process wait <session process...>` — Wait until a process of a Local session runs
 - `sentry local serve` — Start the local dev server and tail events
 - `sentry local session create <name...>` — Create a Local telemetry session
 - `sentry local session retention <session...>` — View or change session envelope retention

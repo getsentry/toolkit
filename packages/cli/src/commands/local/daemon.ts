@@ -44,6 +44,7 @@ import {
   writeLocalSessionSnapshot,
 } from "./session-snapshot.js";
 import { createLocalSessionStore, type LocalSession } from "./session-store.js";
+import type { LocalProcess } from "../../output-schemas/local.js";
 
 export const LOCAL_DAEMON_STATE_FILENAME = "local-control-plane.json";
 export const LOCAL_DAEMON_PROTOCOL_VERSION = 1;
@@ -914,4 +915,49 @@ export async function releaseLocalDaemonSession(
     },
   );
   await response.body?.cancel();
+}
+
+/**
+ * The ingest URL and DSN of one process of a run, under the session's own.
+ * The daemon takes the same envelopes there and also notes which process
+ * sent them.
+ */
+export function processSessionUrls(
+  session: Pick<LocalDaemonSession, "ingestUrl" | "dsn">,
+  name: string,
+): { ingestUrl: string; dsn: string | undefined } {
+  const suffix = `/process/${encodeURIComponent(name)}`;
+  return {
+    ingestUrl: `${session.ingestUrl}${suffix}`,
+    // A session DSN ends with its project ID, `/stream/<id>/0`.
+    dsn: session.dsn?.replace(/\/0$/, `${suffix}/0`),
+  };
+}
+
+/**
+ * Tell the daemon what the processes of this run are doing, so
+ * `local process` commands can find them. `unsupported` is a daemon from
+ * before `local process` (HTTP 404), and `unavailable` a run with no lease or
+ * a request that failed otherwise.
+ */
+export async function reportLocalDaemonProcesses(
+  session: Pick<LocalDaemonSession, "id" | "leaseId">,
+  processes: readonly LocalProcess[],
+): Promise<"reported" | "unsupported" | "unavailable"> {
+  const state = await getRunningLocalDaemon();
+  if (!(state && session.leaseId)) {
+    return "unavailable";
+  }
+  const response = await requestLocalDaemon(
+    state,
+    `/sessions/${encodeURIComponent(session.id)}/processes`,
+    {
+      body: JSON.stringify({ leaseId: session.leaseId, processes }),
+      headers: { "Content-Type": "application/json" },
+      method: "POST",
+    },
+  );
+  await response.body?.cancel();
+  if (response.ok) return "reported";
+  return response.status === 404 ? "unsupported" : "unavailable";
 }

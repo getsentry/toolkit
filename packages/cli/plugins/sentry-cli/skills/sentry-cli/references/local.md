@@ -161,6 +161,88 @@ View a decoded Local event
 | `receivedAt` | string | When the receiver accepted it, ISO 8601 |
 | `envelope` | unknown | The decoded envelope: [header, [[item header, payload], …]] |
 
+### `sentry local process list <session...>`
+
+List the processes of a Local session's runs
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `<session...>` | Session ID or name |
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `processes` | array | Processes of the session's runs, in start order |
+| `processes[].name` | string | Process name: the Procfile name ('api: npm run dev'), or its position |
+| `processes[].command` | string | Command line it runs |
+| `processes[].state` | string | starting, running, restarting, or exited |
+| `processes[].pid` | number | Process ID while it runs |
+| `processes[].startedAt` | number | When it last started, epoch milliseconds |
+| `processes[].restarts` | number | How often it was restarted |
+| `processes[].exitCode` | number | Exit code once it exited on its own |
+| `processes[].signal` | string | Signal that ended it |
+| `processes[].lastTelemetryAt` | number | When the session last took telemetry from it, epoch milliseconds |
+
+### `sentry local process restart <session process...>`
+
+Restart one process of a Local session's run
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `<session process...>` | Session ID or name, then the process name (optional when the session has one process) |
+
+**Flags:**
+- `--timeout <value> - Give up after N seconds and exit 124 (0 = wait as long as it takes; defaults to 30 s)`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `name` | string | Process name: the Procfile name ('api: npm run dev'), or its position |
+| `command` | string | Command line it runs |
+| `state` | string | starting, running, restarting, or exited |
+| `pid` | number | Process ID while it runs |
+| `startedAt` | number | When it last started, epoch milliseconds |
+| `restarts` | number | How often it was restarted |
+| `exitCode` | number | Exit code once it exited on its own |
+| `signal` | string | Signal that ended it |
+| `lastTelemetryAt` | number | When the session last took telemetry from it, epoch milliseconds |
+
+### `sentry local process wait <session process...>`
+
+Wait until a process of a Local session runs
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `<session process...>` | Session ID or name, then the process name (optional when the session has one process) |
+
+**Flags:**
+- `--event - Also wait for its first telemetry since it last started`
+- `--timeout <value> - Give up after N seconds and exit 124 (0 = wait as long as it takes; defaults to 30 s)`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `name` | string | Process name: the Procfile name ('api: npm run dev'), or its position |
+| `command` | string | Command line it runs |
+| `state` | string | starting, running, restarting, or exited |
+| `pid` | number | Process ID while it runs |
+| `startedAt` | number | When it last started, epoch milliseconds |
+| `restarts` | number | How often it was restarted |
+| `exitCode` | number | Exit code once it exited on its own |
+| `signal` | string | Signal that ended it |
+| `lastTelemetryAt` | number | When the session last took telemetry from it, epoch milliseconds |
+
 ### `sentry local serve`
 
 Start the local dev server and tail events
@@ -521,6 +603,13 @@ sentry local daemon stop
 
 # Start two services and check that a trace crosses them (send a request that does while it waits)
 sentry local run --verify --timeout 120 -- 'npm run dev' 'python manage.py runserver'
+
+# Name two services in a session, then restart one after a fix and wait for its telemetry
+sentry local run --session app -- 'api: python manage.py runserver' 'web: npm run dev'
+sentry local process wait app api --event
+sentry local process restart app api
+sentry local process wait app api --event --timeout 60
+sentry local process list app
 
 # Run your app and open the Sentry Local UI
 sentry local run --open -- npm run dev

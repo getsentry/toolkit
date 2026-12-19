@@ -8,6 +8,7 @@ import {
   readEnvelopeHeader,
   receiverDuplicateKey,
   type ReceiverBuffer,
+  type ReceiverEnvelope,
   withoutDsnHeader,
   withoutOwnDeliveries,
 } from "./envelope.js";
@@ -191,6 +192,8 @@ export function ingestReceiverEnvelope(
      * limits still apply first, so a late oversized delivery reports 413.
      */
     closed?: boolean;
+    /** Called with the envelope once the buffer holds it. */
+    onRetained?: ((container: ReceiverEnvelope) => void) | undefined;
   },
 ): Promise<Exclude<IngestResult, 400>> {
   const contentType = input.contentType?.split(";")[0]?.trim().toLowerCase();
@@ -250,14 +253,14 @@ export function ingestReceiverEnvelope(
         : body;
       // Envelopes with only Local's own delivery telemetry use no retention.
       if (!delivery) return accepted;
-      buffer.put(
-        createReceiverEnvelope({
-          body: delivery,
-          contentType: CONTENT_TYPE,
-          userAgent: input.userAgent,
-          duplicateKey,
-        }),
-      );
+      const container = createReceiverEnvelope({
+        body: delivery,
+        contentType: CONTENT_TYPE,
+        userAgent: input.userAgent,
+        duplicateKey,
+      });
+      buffer.put(container);
+      input.onRetained?.(container);
       return accepted;
     },
   );

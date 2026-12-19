@@ -13,8 +13,10 @@ import {
   MAX_BATCH_LINES,
   MAX_PENDING_LINES,
   outputCaptureEnv,
+  prefixLines,
   tailShowsEnvelope,
 } from "../../../src/commands/local/output-capture.js";
+import { PassThrough } from "node:stream";
 import { logger } from "../../../src/lib/logger.js";
 
 type LogItem = {
@@ -79,6 +81,7 @@ describe("createOutputCapture", () => {
     const capture = createOutputCapture({
       ingestUrl: "http://localhost:8969/stream",
       commandLine: "npm run dev",
+      name: "web",
       send: async (body) => {
         sent.push(body);
       },
@@ -108,6 +111,7 @@ describe("createOutputCapture", () => {
         attributes: {
           "log.iostream": { value: "stdout", type: "string" },
           "process.command_line": { value: "npm run dev", type: "string" },
+          "service.name": { value: "web", type: "string" },
         },
       },
       expect.objectContaining({
@@ -127,6 +131,7 @@ describe("createOutputCapture", () => {
     const capture = createOutputCapture({
       ingestUrl: "http://localhost:8969/stream",
       commandLine: "app",
+      name: "1",
       send,
     });
     capture.record("stdout", "one");
@@ -144,6 +149,7 @@ describe("createOutputCapture", () => {
     const capture = createOutputCapture({
       ingestUrl: "http://localhost:8969/stream",
       commandLine: "app",
+      name: "1",
       send,
     });
     for (let i = 0; i < MAX_BATCH_LINES * 2; i++) {
@@ -165,6 +171,7 @@ describe("createOutputCapture", () => {
     const capture = createOutputCapture({
       ingestUrl: "http://localhost:8969/stream",
       commandLine: "app",
+      name: "1",
       send: async (body) => {
         sent.push(body);
         await blocked;
@@ -217,5 +224,18 @@ describe("tailShowsEnvelope", () => {
     expect(tailShowsEnvelope(captured, true)).toBe(true);
     process.env[CAPTURING_OUTPUT_ENV] = "1";
     expect(tailShowsEnvelope(captured, true)).toBe(false);
+  });
+});
+
+describe("prefixLines", () => {
+  test("puts the prefix before every line, also one split across chunks", async () => {
+    const destination = new PassThrough();
+    const lines: string[] = [];
+    destination.on("data", (chunk: Buffer) => lines.push(chunk.toString()));
+    const prefixed = prefixLines(destination, "api | ");
+    prefixed.write("ready on");
+    prefixed.write(" 3000\nGET /");
+    await new Promise<void>((resolve) => prefixed.end("health\n", resolve));
+    expect(lines.join("")).toBe("api | ready on 3000\napi | GET /health\n");
   });
 });
