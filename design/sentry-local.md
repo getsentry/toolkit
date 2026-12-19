@@ -125,5 +125,8 @@ account.
   `trace view` skips its replay lookup, and other commands on `local` fail.
 - A real Sentry organization with the slug `local` is not reachable from the
   CLI, because `local` is not a reserved slug in Sentry.
+- Only the daemon serves the Sentry API. A receiver that `local serve` or
+  `local run` starts without `--session` does not, and the viewer reads
+  only the SSE stream.
 - Hints that `trace list` and `trace view` print name hosted commands and
   URLs, without the `local/` prefix.

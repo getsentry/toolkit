@@ -4,6 +4,11 @@
  * directly, and once through HTTP for the mount and the Link header.
  */
 
+import {
+  vListOrganizationEventsResponse,
+  vRetrieveProjectTraceItemResponse,
+} from "@sentry/api/valibot";
+import { safeParse } from "valibot";
 import { describe, expect, test } from "vitest";
 import { createLocalControlPlane } from "../../../src/commands/local/control-plane.js";
 import {
@@ -11,6 +16,7 @@ import {
   getTrace,
   getTraceItem,
   listEvents,
+  sessionStoreSource,
 } from "../../../src/commands/local/sentry-api.js";
 
 const CONTROL_TOKEN = "control-token";
@@ -101,7 +107,7 @@ async function sessionWith(...bodies: string[]) {
     });
     expect(response.status).toBe(200);
   }
-  return plane;
+  return { plane, source: sessionStoreSource(plane.sessionStore) };
 }
 
 const TRACE_LIST = {
@@ -120,8 +126,8 @@ const TRACE_LIST = {
 
 describe("listEvents", () => {
   test("lists transactions of the named session, newest first", async () => {
-    const { sessionStore } = await sessionWith(checkout, worker, users);
-    const result = listEvents(sessionStore, {
+    const { source } = await sessionWith(checkout, worker, users);
+    const result = listEvents(source, {
       org: "local",
       url: "http://localhost:8969/api/0/organizations/local/events/",
       now: NOW,
@@ -145,9 +151,9 @@ describe("listEvents", () => {
   });
 
   test("evaluates the query, sort, and page", async () => {
-    const { sessionStore } = await sessionWith(checkout, worker, users);
+    const { source } = await sessionWith(checkout, worker, users);
     const run = (query: string, extra: Record<string, unknown> = {}) =>
-      listEvents(sessionStore, {
+      listEvents(source, {
         org: "local",
         url: "http://localhost:8969/api/0/organizations/local/events/",
         now: NOW,
@@ -189,39 +195,39 @@ describe("listEvents", () => {
   });
 
   test("refuses what it can't serve", async () => {
-    const { sessionStore } = await sessionWith(checkout);
+    const { source } = await sessionWith(checkout);
     const base = { url: "http://localhost/", now: NOW };
     expect(
-      listEvents(sessionStore, {
+      listEvents(source, {
         ...base,
         org: "local",
         query: { ...TRACE_LIST, query: "project:nope" },
       }),
     ).toMatchObject({ status: 404 });
     expect(
-      listEvents(sessionStore, {
+      listEvents(source, {
         ...base,
         org: "local",
         query: { ...TRACE_LIST, query: "count():>1" },
       }),
     ).toMatchObject({ status: 400 });
     expect(
-      listEvents(sessionStore, {
+      listEvents(source, {
         ...base,
         org: "local",
         query: { ...TRACE_LIST, dataset: "logs" },
       }),
     ).toMatchObject({ status: 400 });
     expect(
-      listEvents(sessionStore, { ...base, org: "acme", query: TRACE_LIST }),
+      listEvents(source, { ...base, org: "acme", query: TRACE_LIST }),
     ).toMatchObject({ status: 404 });
   });
 });
 
 describe("getTrace", () => {
   test("joins the spans of every process into one tree", async () => {
-    const { sessionStore } = await sessionWith(checkout, worker, users);
-    const result = getTrace(sessionStore, {
+    const { source } = await sessionWith(checkout, worker, users);
+    const result = getTrace(source, {
       org: "local",
       traceId: TRACE_ID,
       query: { additional_attributes: ["db.system"] },
@@ -256,9 +262,9 @@ describe("getTrace", () => {
   });
 
   test("answers an empty list for an unknown trace", async () => {
-    const { sessionStore } = await sessionWith(checkout);
+    const { source } = await sessionWith(checkout);
     expect(
-      getTrace(sessionStore, {
+      getTrace(source, {
         org: "local",
         traceId: "dddddddd000000000000000000000000",
         query: {},
@@ -269,9 +275,9 @@ describe("getTrace", () => {
 
 describe("getTraceItem and getProject", () => {
   test("returns a span's attributes and a session as a project", async () => {
-    const { sessionStore } = await sessionWith(checkout);
+    const { source } = await sessionWith(checkout);
     expect(
-      getTraceItem(sessionStore, {
+      getTraceItem(source, {
         org: "local",
         itemId: "a000000000000002",
         traceId: TRACE_ID,
@@ -288,20 +294,51 @@ describe("getTraceItem and getProject", () => {
         ]),
       },
     });
-    const project = getProject(sessionStore, { org: "local", project: "web" });
+    const project = getProject(source, { org: "local", project: "web" });
     expect(project).toMatchObject({
       status: 200,
       body: { slug: "web", name: "web" },
     });
+    expect(getProject(source, { org: "local", project: "nope" })).toMatchObject(
+      { status: 404 },
+    );
+  });
+});
+
+describe("response shapes", () => {
+  // vGetOrganizationTraceResponse is `array(unknown)`, so the trace route
+  // relies on its GetOrganizationTraceResponse return type instead.
+  test("match the @sentry/api response schemas", async () => {
+    const { source } = await sessionWith(checkout, worker, users);
+    const issues = (schema: Parameters<typeof safeParse>[0], body: unknown) =>
+      safeParse(schema, body).issues?.map(
+        (issue) =>
+          `${issue.path?.map((p) => p.key).join(".")}: ${issue.message}`,
+      );
+    const events = listEvents(source, {
+      org: "local",
+      url: "http://localhost/",
+      now: NOW,
+      query: TRACE_LIST,
+    });
     expect(
-      getProject(sessionStore, { org: "local", project: "nope" }),
-    ).toMatchObject({ status: 404 });
+      issues(vListOrganizationEventsResponse, events.body),
+    ).toBeUndefined();
+    const item = getTraceItem(source, {
+      org: "local",
+      itemId: "a000000000000002",
+      traceId: TRACE_ID,
+      itemType: "spans",
+    });
+    expect(
+      issues(vRetrieveProjectTraceItemResponse, item.body),
+    ).toBeUndefined();
   });
 });
 
 describe("HTTP", () => {
   test("serves the routes under /api/0 and refuses the rest", async () => {
-    const plane = await sessionWith(checkout);
+    const { plane } = await sessionWith(checkout);
     const project = await plane.app.request(
       "http://localhost:8969/api/0/projects/local/web/",
     );

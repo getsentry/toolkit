@@ -3,7 +3,7 @@
  * `sentry trace view` read a session through organization `local`
  * (`lib/local-server.ts`).
  *
- * Each handler is a plain function over the session store: request
+ * Each handler is a plain function over a {@link LocalApiSource}: request
  * parameters in, status and body out. {@link mountLocalSentryApi} puts them on
  * the daemon's HTTP app under `/api/0`. Bodies use the `@sentry/api` types of
  * the routes, and only the fields, sorts, and parameters those commands send
@@ -124,37 +124,59 @@ function wrongOrg(org: string): LocalApiResponse<never> | undefined {
     : detail(404, `Sentry Local only serves organization '${LOCAL_ORG}'.`);
 }
 
-/** Decoded envelopes of a session, oldest first. */
-function sessionEnvelopes(
-  store: LocalSessionStore,
-  id: string,
-): ParsedReceiverEnvelope[] {
-  return store
-    .getBuffer(id)
-    .read({ all: true })
-    .flatMap((container) => {
-      const parsed = container.getParsedEnvelope();
-      return parsed ? [parsed] : [];
-    })
-    .reverse();
-}
+/** What the routes read of a session: a project of organization `local`. */
+export type LocalApiSession = Pick<
+  LocalSession,
+  "id" | "label" | "createdAt" | "state"
+>;
 
-/** A session by ID or name, or undefined. */
-function findSession(
-  store: LocalSessionStore,
-  reference: string,
-): LocalSession | undefined {
-  try {
-    return store.choose(reference).session;
-  } catch (error) {
-    logger.debug(`Local session "${reference}" was not found`, error);
-    return;
-  }
+/**
+ * Telemetry the routes read. The daemon passes its session store
+ * ({@link sessionStoreSource}); a plain receiver could pass its one buffer as
+ * a single session.
+ */
+export type LocalApiSource = {
+  /** Every session, after expired ones are dropped. */
+  sessions(): readonly LocalApiSession[];
+  /** A session by ID or name (a name means its newest open session). */
+  find(reference: string): LocalApiSession | undefined;
+  /** Decoded envelopes of a session, oldest first. */
+  envelopes(sessionId: string): ParsedReceiverEnvelope[];
+};
+
+/** The daemon's session store as a {@link LocalApiSource}. */
+export function sessionStoreSource(store: LocalSessionStore): LocalApiSource {
+  return {
+    sessions: () => {
+      store.pruneExpired();
+      return store.list();
+    },
+    find: (reference) => {
+      store.pruneExpired();
+      try {
+        return store.choose(reference).session;
+      } catch (error) {
+        logger.debug(`Local session "${reference}" was not found`, error);
+        return;
+      }
+    },
+    envelopes: (sessionId) =>
+      store
+        .getBuffer(sessionId)
+        .read({ all: true })
+        .flatMap((container) => {
+          const parsed = container.getParsedEnvelope();
+          return parsed ? [parsed] : [];
+        })
+        .reverse(),
+  };
 }
 
 /** The newest open session, or the newest session when none is open. */
-function newestSession(store: LocalSessionStore): LocalSession | undefined {
-  const sessions = [...store.list()].sort((a, b) => b.createdAt - a.createdAt);
+function newestSession(source: LocalApiSource): LocalApiSession | undefined {
+  const sessions = [...source.sessions()].sort(
+    (a, b) => b.createdAt - a.createdAt,
+  );
   return sessions.find((s) => s.state === "open") ?? sessions[0];
 }
 
@@ -171,13 +193,12 @@ function sessionNotFound(reference: string): LocalApiResponse<never> {
  * the CLI scopes searches with `project:<slug>` instead of `project=<id>`.
  */
 export function getProject(
-  store: LocalSessionStore,
+  source: LocalApiSource,
   params: { org: string; project: string },
 ): LocalApiResponse<LocalProject> {
   const refused = wrongOrg(params.org);
   if (refused) return refused;
-  store.pruneExpired();
-  const session = findSession(store, params.project);
+  const session = source.find(params.project);
   if (!session) return sessionNotFound(params.project);
   return {
     status: 200,
@@ -197,7 +218,7 @@ export function getProject(
 /** Search value of a span record's field: dates and durations in milliseconds. */
 function searchField(
   span: LocalSpanRecord,
-  session: LocalSession,
+  session: LocalApiSession,
   key: string,
 ): SearchFieldValue {
   switch (key) {
@@ -244,7 +265,7 @@ function searchField(
 /** Response value of a field: like {@link searchField}, with ISO dates. */
 function rowField(
   span: LocalSpanRecord,
-  session: LocalSession,
+  session: LocalApiSession,
   key: string,
 ): LocalAttributeValue | null {
   if (key === "timestamp") {
@@ -283,7 +304,7 @@ function timeWindow(
 
 /** `-field` sorts descending; ties sort by span ID for stable pages. */
 function sortSpans(
-  rows: { span: LocalSpanRecord; session: LocalSession }[],
+  rows: { span: LocalSpanRecord; session: LocalApiSession }[],
   sort: string | undefined,
 ): void {
   const descending = sort?.startsWith("-") ?? true;
@@ -327,29 +348,29 @@ function linkHeader(
 }
 
 type SessionSelection =
-  | { sessions: LocalSession[]; rest: MatchQuery }
+  | { sessions: readonly LocalApiSession[]; rest: MatchQuery }
   | { error: LocalApiResponse<never> };
 
 /** Sessions a search reads: its `project:` filters, or all, or the newest. */
 function selectSessions(
-  store: LocalSessionStore,
+  source: LocalApiSource,
   query: SpanQuery,
   parsed: MatchQuery,
 ): SessionSelection {
   const { values, rest } = takeFilterValues(parsed, "project");
   if (values.length > 0) {
-    const sessions: LocalSession[] = [];
+    const sessions: LocalApiSession[] = [];
     for (const reference of values) {
-      const session = findSession(store, reference);
+      const session = source.find(reference);
       if (!session) return { error: sessionNotFound(reference) };
       sessions.push(session);
     }
     return { sessions, rest };
   }
   if (query.project?.map(String).includes("-1")) {
-    return { sessions: store.list(), rest };
+    return { sessions: source.sessions(), rest };
   }
-  const newest = newestSession(store);
+  const newest = newestSession(source);
   return { sessions: newest ? [newest] : [], rest };
 }
 
@@ -359,7 +380,7 @@ function selectSessions(
  * `statsPeriod` or `start`/`end`. Other datasets are not served.
  */
 export function listEvents(
-  store: LocalSessionStore,
+  source: LocalApiSource,
   params: { org: string; url: string; query: SpanQuery; now?: number },
 ): LocalApiResponse<ListOrganizationEventsResponse> {
   const refused = wrongOrg(params.org);
@@ -375,18 +396,17 @@ export function listEvents(
   const window = timeWindow(query, now);
   if (!window) return detail(400, "Invalid time range.");
 
-  store.pruneExpired();
   let parsed: MatchQuery;
   try {
     parsed = parseMatchQuery(query.query ?? "", SPAN_SEARCH_TYPES);
   } catch (error) {
     return detail(400, error instanceof Error ? error.message : String(error));
   }
-  const selection = selectSessions(store, query, parsed);
+  const selection = selectSessions(source, query, parsed);
   if ("error" in selection) return selection.error;
 
   const candidates = selection.sessions.flatMap((session) =>
-    collectSpanRecords(sessionEnvelopes(store, session.id)).map((span) => ({
+    collectSpanRecords(source.envelopes(session.id)).map((span) => ({
       span,
       session,
     })),
@@ -447,17 +467,17 @@ export function listEvents(
 
 /** The session holding a trace and its spans, newest activity first. */
 function findTraceSession(
-  store: LocalSessionStore,
+  source: LocalApiSource,
   traceId: string,
 ):
   | {
-      session: LocalSession;
+      session: LocalApiSession;
       view: LocalTraceView;
       spans: LocalSpanRecord[];
     }
   | undefined {
-  for (const session of store.list()) {
-    const envelopes = sessionEnvelopes(store, session.id);
+  for (const session of source.sessions()) {
+    const envelopes = source.envelopes(session.id);
     const found = findTrace(envelopes, traceId);
     if (found && "view" in found && found.view.traceId === traceId) {
       return {
@@ -474,7 +494,7 @@ function findTraceSession(
 
 /** Context every span and error of a trace response shares. */
 type TraceContext = {
-  session: LocalSession;
+  session: LocalApiSession;
   records: ReadonlyMap<string, LocalSpanRecord>;
   attributes: readonly string[];
 };
@@ -561,13 +581,12 @@ function toSpanItem(
  * Time parameters are ignored: a session is small.
  */
 export function getTrace(
-  store: LocalSessionStore,
+  source: LocalApiSource,
   params: { org: string; traceId: string; query: TraceQuery },
 ): LocalApiResponse<GetOrganizationTraceResponse> {
   const refused = wrongOrg(params.org);
   if (refused) return refused;
-  store.pruneExpired();
-  const found = findTraceSession(store, params.traceId.toLowerCase());
+  const found = findTraceSession(source, params.traceId.toLowerCase());
   if (!found) return { status: 200, body: [] };
   const raw = params.query.additional_attributes;
   const context: TraceContext = {
@@ -606,7 +625,7 @@ function typedAttribute(
  * name that newer sessions may reuse. Only `item_type=spans` is served.
  */
 export function getTraceItem(
-  store: LocalSessionStore,
+  source: LocalApiSource,
   params: {
     org: string;
     itemId: string;
@@ -619,9 +638,8 @@ export function getTraceItem(
   if (params.itemType !== "spans") {
     return detail(400, `Sentry Local only serves item_type 'spans'.`);
   }
-  store.pruneExpired();
-  for (const session of store.list()) {
-    const span = collectSpanRecords(sessionEnvelopes(store, session.id)).find(
+  for (const session of source.sessions()) {
+    const span = collectSpanRecords(source.envelopes(session.id)).find(
       (record) =>
         record.spanId === params.itemId &&
         record.traceId === params.traceId.toLowerCase(),
@@ -674,10 +692,10 @@ function respond(response: LocalApiResponse): Response {
  * Mount the routes on the daemon's app. The daemon's loopback checks run
  * first; no CORS headers are added, so browser pages can't read them.
  */
-export function mountLocalSentryApi(app: Hono, store: LocalSessionStore): void {
+export function mountLocalSentryApi(app: Hono, source: LocalApiSource): void {
   app.get(`${API_PREFIX}/projects/:org/:project/`, (c) =>
     respond(
-      getProject(store, {
+      getProject(source, {
         org: c.req.param("org"),
         project: c.req.param("project"),
       }),
@@ -686,7 +704,7 @@ export function mountLocalSentryApi(app: Hono, store: LocalSessionStore): void {
   app.get(`${API_PREFIX}/organizations/:org/events/`, (c) => {
     const perPage = c.req.query("per_page");
     return respond(
-      listEvents(store, {
+      listEvents(source, {
         org: c.req.param("org"),
         url: c.req.url,
         query: {
@@ -708,7 +726,7 @@ export function mountLocalSentryApi(app: Hono, store: LocalSessionStore): void {
   });
   app.get(`${API_PREFIX}/organizations/:org/trace/:traceId/`, (c) =>
     respond(
-      getTrace(store, {
+      getTrace(source, {
         org: c.req.param("org"),
         traceId: c.req.param("traceId"),
         query: omitUndefined({
@@ -719,7 +737,7 @@ export function mountLocalSentryApi(app: Hono, store: LocalSessionStore): void {
   );
   app.get(`${API_PREFIX}/projects/:org/:project/trace-items/:itemId/`, (c) =>
     respond(
-      getTraceItem(store, {
+      getTraceItem(source, {
         org: c.req.param("org"),
         itemId: c.req.param("itemId"),
         traceId: c.req.query("trace_id") ?? "",
