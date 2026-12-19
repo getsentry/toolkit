@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { ApiNotFoundError } from "../../api-client";
 import { apiServiceFromContext } from "../../internal/tool-helpers/api";
 import {
@@ -27,13 +28,21 @@ export default defineTool({
   skills: ["inspect", "triage"],
   requiredScopes: ["event:read"],
   description:
-    "Get the breadcrumb trail of a Sentry issue event: the navigation, console, HTTP, and user actions leading up to the error.",
+    "Get the breadcrumb trail of a Sentry issue event: the navigation, console, HTTP, and user actions leading up to the error. Pass breadcrumbIndex to return a single breadcrumb with its full untruncated message and pretty-printed data.",
   inputSchema: {
     organizationSlug: ParamOrganizationSlug.optional(),
     regionUrl: ParamRegionUrl.nullable().default(null),
     issueId: ParamIssueShortId.optional(),
     issueUrl: ParamIssueUrl.optional(),
     eventId: ParamEventIdOrLatest,
+    breadcrumbIndex: z
+      .number()
+      .int()
+      .min(0)
+      .optional()
+      .describe(
+        "Zero-based index into the event's breadcrumbs array to return only that single breadcrumb with its full untruncated message and pretty-printed data.",
+      ),
   },
   annotations: {
     readOnlyHint: true,
@@ -70,6 +79,7 @@ export default defineTool({
           parsed.organizationSlug,
           parsed.issueId,
           params.eventId,
+          params.breadcrumbIndex,
         ),
       );
     } catch (error) {
