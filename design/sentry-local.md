@@ -88,8 +88,8 @@ account.
   `trace list` and `trace view` send, with the shapes Sentry returns. Any other
   route under `/api/0/` is a 404 that names the route.
 - A receiver that `local serve` or `local run` starts without `--session`
-  serves the same routes for its buffer, as the one project `default`, only
-  when it listens on loopback.
+  serves the same routes for its buffer, as the one project `default`, on
+  whatever interface it listens on, like its stream.
 - `local run` leaves the app the terminal by default. With
   `--capture-output`, it records each line the app writes to stdout or
   stderr as a log in its session or receiver, and still passes the output to

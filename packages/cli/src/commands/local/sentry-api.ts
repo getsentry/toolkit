@@ -5,9 +5,9 @@
  *
  * Each handler is a plain function over a {@link LocalApiSource}: request
  * parameters in, status and body out. {@link mountLocalSentryApi} puts them on
- * the daemon's or a loopback receiver's HTTP app under `/api/0`. Bodies use the `@sentry/api` types of
- * the routes, and only the fields, sorts, and parameters those commands send
- * are served. Any other route answers {@link notServed}.
+ * the daemon's or a receiver's HTTP app under `/api/0`. Bodies use the
+ * `@sentry/api` types of the routes, and only the fields, sorts, and
+ * parameters those commands send are served. Any other route answers {@link notServed}.
  *
  * A project is a session, by name or ID; a name reads from its newest open
  * session. Without a project, searches read the newest open session.

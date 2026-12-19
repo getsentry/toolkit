@@ -414,7 +414,7 @@ describe("HTTP", () => {
 });
 
 describe("plain receiver", () => {
-  test("serves its buffer as project 'default', only on loopback", async () => {
+  test("serves its buffer as project 'default' on any interface", async () => {
     const { buffer } = createLocalRetentionBuffer(50);
     const app = buildApp(buffer, { uiActions: true });
     const ingest = await app.request("http://localhost:8969/api/0/envelope/", {
@@ -441,13 +441,21 @@ describe("plain receiver", () => {
     );
     expect(hosted.status).toBe(403);
 
+    // Bound beyond loopback (`--host 0.0.0.0`), it still serves them.
     const exposed = buildApp(buffer, { uiActions: false });
-    expect(
-      (
-        await exposed.request(
-          "http://localhost:8969/api/0/projects/local/default/",
-        )
-      ).status,
-    ).toBe(404);
+    const remote = await exposed.request(
+      "http://192.168.1.5:8969/api/0/projects/local/default/",
+    );
+    expect(remote.status).toBe(200);
+    expect(await remote.json()).toMatchObject({ slug: "default" });
+    const remoteIngest = await exposed.request(
+      "http://192.168.1.5:8969/api/0/envelope/",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/x-sentry-envelope" },
+        body: users,
+      },
+    );
+    expect(remoteIngest.status).toBe(200);
   });
 });
