@@ -58,7 +58,7 @@ toolkit/
 │       │   │   ├── agent-conversation/# list, view
 │       │   │   ├── alert/       # create, delete, edit, list, view
 │       │   │   ├── attribute/   # list, view
-│       │   │   ├── auth/        # bootstrap, list, login, logout, refresh, signup, status, switch, token, whoami
+│       │   │   ├── auth/        # bootstrap, list, login, logout, refresh, start, status, switch, token, verify, whoami
 │       │   │   ├── build/       # download, upload
 │       │   │   ├── cli/         # completion, defaults, feedback, fix, import, setup, uninstall, upgrade
 │       │   │   ├── code-mapping/# upload

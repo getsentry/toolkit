@@ -431,7 +431,8 @@ Authenticate with Sentry
 - `sentry auth bootstrap` — Authenticate using a one-time setup code
 - `sentry auth logout <account...>` — Log out of Sentry
 - `sentry auth refresh` — Refresh your OAuth access token
-- `sentry auth signup [<email>]` — Create a Sentry account and log in to it
+- `sentry auth signup start [<email>]` — Start a signup
+- `sentry auth signup verify <code>` — Finish a signup with the emailed code
 - `sentry auth status` — View authentication status
 - `sentry auth switch [<account>]` — Switch the active account
 - `sentry auth token` — Print the stored authentication token

@@ -1053,7 +1053,10 @@ function flagValueToTag(value: unknown): string {
  * }
  * ```
  */
-export function setFlagContext(flags: Record<string, unknown>): void {
+export function setFlagContext(
+  flags: Record<string, unknown>,
+  redactedFlags: ReadonlySet<string> = new Set(),
+): void {
   for (const [key, value] of Object.entries(flags)) {
     // Skip undefined/null values
     if (value === undefined || value === null) {
@@ -1079,7 +1082,7 @@ export function setFlagContext(flags: Record<string, unknown>): void {
     const kebabKey = key.replace(/([A-Z])/g, "-$1").toLowerCase();
 
     // Redact sensitive flag values (e.g., API tokens) — never send secrets to telemetry
-    if (SENSITIVE_FLAGS.has(kebabKey)) {
+    if (SENSITIVE_FLAGS.has(kebabKey) || redactedFlags.has(kebabKey)) {
       Sentry.setTag(`flag.${kebabKey}`, "[REDACTED]");
       continue;
     }

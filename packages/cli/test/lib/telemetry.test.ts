@@ -877,6 +877,13 @@ describe("setFlagContext", () => {
     expect(setTagSpy).toHaveBeenCalledWith("flag.token", "[REDACTED]");
   });
 
+  test("redacts the flags a command names", () => {
+    setFlagContext({ name: "Jane Doe", format: "json" }, new Set(["name"]));
+    expect(setTagSpy).toHaveBeenCalledWith("flag.name", "[REDACTED]");
+    expect(setTagSpy).toHaveBeenCalledWith("flag.format", "json");
+    expect(JSON.stringify(setTagSpy.mock.calls)).not.toContain("Jane Doe");
+  });
+
   test("does not redact non-sensitive flags alongside token", () => {
     setFlagContext({ token: "secret", format: "json" });
     expect(setTagSpy).toHaveBeenCalledTimes(2);
