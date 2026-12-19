@@ -5,7 +5,7 @@
  *
  * Each handler is a plain function over a {@link LocalApiSource}: request
  * parameters in, status and body out. {@link mountLocalSentryApi} puts them on
- * the daemon's HTTP app under `/api/0`. Bodies use the `@sentry/api` types of
+ * the daemon's or a loopback receiver's HTTP app under `/api/0`. Bodies use the `@sentry/api` types of
  * the routes, and only the fields, sorts, and parameters those commands send
  * are served. Any other route answers {@link notServed}.
  *
@@ -36,6 +36,7 @@ import { tryParseTimestamp } from "../../lib/time-range.js";
 import { LOCAL_ORG } from "../../lib/local-server.js";
 import { logger } from "../../lib/logger.js";
 import type { ParsedReceiverEnvelope } from "./envelope.js";
+import type { ReceiverBuffer } from "./receiver-ingest.js";
 import type { LocalSession, LocalSessionStore } from "./session-store.js";
 import {
   collectSpanRecords,
@@ -160,16 +161,40 @@ export function sessionStoreSource(store: LocalSessionStore): LocalApiSource {
         return;
       }
     },
-    envelopes: (sessionId) =>
-      store
-        .getBuffer(sessionId)
-        .read({ all: true })
-        .flatMap((container) => {
-          const parsed = container.getParsedEnvelope();
-          return parsed ? [parsed] : [];
-        })
-        .reverse(),
+    envelopes: (sessionId) => bufferEnvelopes(store.getBuffer(sessionId)),
   };
+}
+
+/** Project slug of a plain receiver's one session. */
+const RECEIVER_PROJECT = "default";
+
+/**
+ * A plain receiver (`local serve`, or `local run` without `--session`) as a
+ * {@link LocalApiSource}: its buffer is one open session, `default`.
+ */
+export function receiverSource(buffer: ReceiverBuffer): LocalApiSource {
+  const session: LocalApiSession = {
+    id: RECEIVER_PROJECT,
+    label: RECEIVER_PROJECT,
+    createdAt: Date.now(),
+    state: "open",
+  };
+  return {
+    sessions: () => [session],
+    find: (reference) => (reference === RECEIVER_PROJECT ? session : undefined),
+    envelopes: () => bufferEnvelopes(buffer),
+  };
+}
+
+/** Decoded envelopes of a buffer, oldest first. */
+function bufferEnvelopes(buffer: ReceiverBuffer): ParsedReceiverEnvelope[] {
+  return buffer
+    .read({ all: true })
+    .flatMap((container) => {
+      const parsed = container.getParsedEnvelope();
+      return parsed ? [parsed] : [];
+    })
+    .reverse();
 }
 
 /** The newest open session, or the newest session when none is open. */
@@ -689,8 +714,10 @@ function respond(response: LocalApiResponse): Response {
 }
 
 /**
- * Mount the routes on the daemon's app. The daemon's loopback checks run
- * first; no CORS headers are added, so browser pages can't read them.
+ * Mount the routes on the daemon's or a receiver's app, after its own origin
+ * checks. The routes add no CORS headers: browser pages can't read the
+ * daemon's, a receiver's follow its loopback and `--allowed-origin` rules,
+ * and the hosted viewer can read neither.
  */
 export function mountLocalSentryApi(app: Hono, source: LocalApiSource): void {
   app.get(`${API_PREFIX}/projects/:org/:project/`, (c) =>
@@ -745,7 +772,8 @@ export function mountLocalSentryApi(app: Hono, source: LocalApiSource): void {
       }),
     ),
   );
-  app.all(`${API_PREFIX}/*`, (c) =>
+  // GET only: a receiver ingests envelopes at POST /api/<project>/envelope/.
+  app.get(`${API_PREFIX}/*`, (c) =>
     respond(notServed(c.req.method, new URL(c.req.url).pathname)),
   );
 }

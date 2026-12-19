@@ -11,6 +11,8 @@ import {
 import { safeParse } from "valibot";
 import { describe, expect, test } from "vitest";
 import { createLocalControlPlane } from "../../../src/commands/local/control-plane.js";
+import { createLocalRetentionBuffer } from "../../../src/commands/local/retention-buffer.js";
+import { buildApp } from "../../../src/commands/local/server.js";
 import {
   getProject,
   getTrace,
@@ -354,5 +356,44 @@ describe("HTTP", () => {
       "http://attacker.example:8969/api/0/projects/local/web/",
     );
     expect(foreign.status).toBe(403);
+  });
+});
+
+describe("plain receiver", () => {
+  test("serves its buffer as project 'default', only on loopback", async () => {
+    const { buffer } = createLocalRetentionBuffer(50);
+    const app = buildApp(buffer, { uiActions: true });
+    const ingest = await app.request("http://localhost:8969/api/0/envelope/", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-sentry-envelope" },
+      body: checkout,
+    });
+    expect(ingest.status).toBe(200);
+
+    const project = await app.request(
+      "http://localhost:8969/api/0/projects/local/default/",
+    );
+    expect(await project.json()).toMatchObject({ slug: "default" });
+    const trace = await app.request(
+      `http://localhost:8969/api/0/organizations/local/trace/${TRACE_ID}/`,
+    );
+    expect(await trace.json()).toMatchObject([
+      { event_id: "a000000000000001", project_slug: "default" },
+    ]);
+
+    const hosted = await app.request(
+      "http://localhost:8969/api/0/projects/local/default/",
+      { headers: { Origin: "https://local.sentry.dev" } },
+    );
+    expect(hosted.status).toBe(403);
+
+    const exposed = buildApp(buffer, { uiActions: false });
+    expect(
+      (
+        await exposed.request(
+          "http://localhost:8969/api/0/projects/local/default/",
+        )
+      ).status,
+    ).toBe(404);
   });
 });

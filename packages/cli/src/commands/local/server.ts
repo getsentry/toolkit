@@ -12,6 +12,7 @@ import {
 } from "./viewer-protocol.js";
 export { isHostedUiOrigin } from "./viewer-protocol.js";
 import { isLoopbackHost } from "./loopback.js";
+import { mountLocalSentryApi, receiverSource } from "./sentry-api.js";
 import {
   ALLOWED_ORIGIN_FLAG,
   createAllowedOrigins,
@@ -627,6 +628,10 @@ export function buildApp(
       });
     });
   });
+
+  // The Sentry API of organization `local`, gated like `/envelope/:id`: a
+  // receiver bound beyond loopback serves no reads past the stream.
+  if (uiActions) mountLocalSentryApi(app, receiverSource(buffer));
 
   return app;
 }

@@ -87,6 +87,9 @@ account.
 - The daemon's Sentry API answers only the routes and fields that
   `trace list` and `trace view` send, with the shapes Sentry returns. Any other
   route under `/api/0/` is a 404 that names the route.
+- A receiver that `local serve` or `local run` starts without `--session`
+  serves the same routes for its buffer, as the one project `default`, only
+  when it listens on loopback.
 - `local run` leaves the app the terminal by default. With
   `--capture-output`, it records each line the app writes to stdout or
   stderr as a log in its session or receiver, and still passes the output to
@@ -125,8 +128,8 @@ account.
   `trace view` skips its replay lookup, and other commands on `local` fail.
 - A real Sentry organization with the slug `local` is not reachable from the
   CLI, because `local` is not a reserved slug in Sentry.
-- Only the daemon serves the Sentry API. A receiver that `local serve` or
-  `local run` starts without `--session` does not, and the viewer reads
-  only the SSE stream.
+- The viewer reads only the SSE stream: the hosted viewer may not read
+  `/api/0` on the daemon or a receiver, and the CLI reaches only the
+  daemon's, never a receiver's.
 - Hints that `trace list` and `trace view` print name hosted commands and
   URLs, without the `local/` prefix.
