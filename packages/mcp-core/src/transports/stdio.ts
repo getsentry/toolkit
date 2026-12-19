@@ -19,8 +19,12 @@
  * client closes stdin, which is what resolves `closed`.
  */
 import type { McpServer } from "@modelcontextprotocol/server";
-import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
+import {
+  StdioServerTransport,
+  serveStdio,
+} from "@modelcontextprotocol/server/stdio";
 import { startNewTrace, startSpan } from "@sentry/core";
+import { logWarn } from "../telem/logging";
 import { getServerVersion } from "../version";
 
 export type StdioServerContext = {
@@ -60,11 +64,17 @@ export type StdioConnection = {
 /**
  * Connect the server to stdio inside a `mcp.server/stdio` span.
  *
+ * Given a server, the connection speaks the 2025 handshake (`initialize`).
+ * Given a factory, the SDK's `serveStdio` picks the protocol era from the
+ * client's opening message, so clients that negotiate revision 2026-07-28
+ * get it, and extensions such as Events that need it. The factory builds
+ * one server for the era the connection settles on.
+ *
  * Context is already captured in tool handler closures by `buildServer()`;
  * it is only read here for telemetry attributes.
  */
 export async function startStdio(
-  server: McpServer,
+  server: McpServer | (() => McpServer),
   context: StdioServerContext,
 ): Promise<StdioConnection> {
   const transport = new StdioServerTransport();
@@ -75,11 +85,22 @@ export async function startStdio(
         attributes: getStdioSpanAttributes(context),
       },
       async () => {
+        if (typeof server === "function") {
+          serveStdio(server, {
+            transport,
+            onerror: (error) =>
+              logWarn(error, {
+                loggerScope: ["server", "transport"],
+                extra: { phase: "stdio.serve" },
+              }),
+          });
+          return;
+        }
         await server.connect(transport);
       },
     );
   });
-  // `connect()` installs the server's own close handler; chain onto it.
+  // `connect()` and `serveStdio()` install their own close handler; chain onto it.
   const closed = new Promise<void>((resolve) => {
     const onServerClose = transport.onclose;
     transport.onclose = () => {

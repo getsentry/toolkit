@@ -461,7 +461,7 @@ export async function serveMcpStdio(
 
   if (config.experimental) {
     logger.info(
-      "Experimental mode enabled: Forward-looking tool variants and experimental features are available.",
+      "Experimental mode enabled: Forward-looking tool variants and experimental features, including MCP Events, are available.",
     );
   }
 
@@ -494,10 +494,11 @@ export async function serveMcpStdio(
     ...(options.storedLogin && { loginWithScopesCommand }),
   };
 
-  const server = buildServer({
-    context,
-    experimentalMode: config.experimental,
-  });
+  // Experimental mode also negotiates protocol revision 2026-07-28 and serves
+  // MCP Events, which need it. The SDK builds one server per connection era.
+  const server = config.experimental
+    ? () => buildServer({ context, experimentalMode: true, events: true })
+    : buildServer({ context, experimentalMode: false });
   const connection = await startStdio(server, context).catch(
     (error: unknown) => {
       exitAfterError(error, "Server error:");
