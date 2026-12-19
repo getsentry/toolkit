@@ -1,6 +1,6 @@
-import { utimesSync, writeFileSync } from "node:fs";
+import { readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   clearAuth,
   getAuthConfig,
@@ -258,5 +258,62 @@ describe("OAuth refresh across processes", () => {
       token: "own-access",
     });
     expect(requests.count).toBe(1);
+  });
+
+  /** Hold the refresh lock until the returned release runs. */
+  function holdRefresh(): { done: Promise<unknown>; release: () => void } {
+    const response = deferred<Response>();
+    const started = deferred<undefined>();
+    globalThis.fetch = async () => {
+      requests.count += 1;
+      started.resolve(undefined);
+      return await response.promise;
+    };
+    const done = refreshToken({ force: true });
+    return {
+      done: started.promise.then(() => done),
+      release: () =>
+        response.resolve(
+          Response.json({
+            access_token: "own-access",
+            refresh_token: "own-refresh",
+            expires_in: 3600,
+            token_type: "bearer",
+          }),
+        ),
+    };
+  }
+
+  test("a slow refresh keeps its lock fresh", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const lockPath = join(getConfigDir(), AUTH_REFRESH_LOCK_FILENAME);
+      const { done, release } = holdRefresh();
+      await vi.waitUntil(() => requests.count === 1);
+      const past = (Date.now() - STALE_LOCK_MS - 1000) / 1000;
+      utimesSync(lockPath, past, past);
+
+      vi.advanceTimersByTime(STALE_LOCK_MS);
+
+      expect(Date.now() - statSync(lockPath).mtimeMs).toBeLessThan(
+        STALE_LOCK_MS,
+      );
+      release();
+      await done;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("leaves a lock that another process took over", async () => {
+    const lockPath = join(getConfigDir(), AUTH_REFRESH_LOCK_FILENAME);
+    const { done, release } = holdRefresh();
+    await vi.waitUntil(() => requests.count === 1);
+    writeFileSync(lockPath, `${process.ppid}:other`);
+
+    release();
+    await done;
+
+    expect(readFileSync(lockPath, "utf-8")).toBe(`${process.ppid}:other`);
   });
 });

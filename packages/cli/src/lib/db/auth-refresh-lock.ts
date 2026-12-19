@@ -9,7 +9,14 @@
  * tokens instead.
  */
 
-import { readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import {
+  readFileSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { logger } from "../logger.js";
@@ -20,8 +27,14 @@ const log = logger.withTag("auth");
 
 export const AUTH_REFRESH_LOCK_FILENAME = "auth-refresh.lock";
 
-/** A lock older than this is stale even when its PID now belongs to another process. */
+/**
+ * A lock that its holder has not touched for this long is stale, also when
+ * its PID now belongs to another process.
+ */
 export const STALE_LOCK_MS = 60_000;
+
+/** How often the holder touches the lock, so a slow refresh never looks stale. */
+const HEARTBEAT_MS = 10_000;
 
 /** After this long, refresh without the lock rather than block the command. */
 const MAX_WAIT_MS = 30_000;
@@ -36,10 +49,21 @@ function isStaleLock(lockPath: string): boolean {
   return Number.isInteger(pid) && pid > 0 && !isProcessRunning(pid);
 }
 
-/** Returns true when this call created the lock. */
-function tryAcquire(lockPath: string): boolean {
+function ownsLock(lockPath: string, owner: string): boolean {
   try {
-    writeFileSync(lockPath, String(process.pid), { flag: "wx", mode: 0o600 });
+    return readFileSync(lockPath, "utf-8") === owner;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+      log.debug("Could not read the auth refresh lock", error);
+    }
+    return false;
+  }
+}
+
+/** Returns true when this call created the lock. */
+function tryAcquire(lockPath: string, owner: string): boolean {
+  try {
+    writeFileSync(lockPath, owner, { flag: "wx", mode: 0o600 });
     return true;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
@@ -71,11 +95,12 @@ function tryAcquire(lockPath: string): boolean {
  */
 export async function withAuthRefreshLock<T>(fn: () => Promise<T>): Promise<T> {
   const lockPath = join(getConfigDir(), AUTH_REFRESH_LOCK_FILENAME);
+  const owner = `${process.pid}:${randomUUID()}`;
   const deadline = Date.now() + MAX_WAIT_MS;
   let acquired = false;
   try {
     for (;;) {
-      acquired = tryAcquire(lockPath);
+      acquired = tryAcquire(lockPath, owner);
       if (acquired || Date.now() >= deadline) {
         break;
       }
@@ -88,10 +113,20 @@ export async function withAuthRefreshLock<T>(fn: () => Promise<T>): Promise<T> {
   if (!acquired) {
     log.debug("Refreshing the auth token without the refresh lock");
   }
+  const heartbeat = acquired
+    ? setInterval(() => {
+        if (ownsLock(lockPath, owner)) {
+          const now = new Date();
+          utimesSync(lockPath, now, now);
+        }
+      }, HEARTBEAT_MS).unref()
+    : undefined;
   try {
     return await fn();
   } finally {
-    if (acquired) {
+    clearInterval(heartbeat);
+    // Another process may have taken the lock over; leave its lock alone.
+    if (acquired && ownsLock(lockPath, owner)) {
       rmSync(lockPath, { force: true });
     }
   }

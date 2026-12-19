@@ -62,7 +62,6 @@ import {
   listUsableAccountRowsForOrg,
 } from "./accounts.js";
 import { getAccountScope, resetAccountScopes } from "./account-scope.js";
-import { withAuthRefreshLock } from "./auth-refresh-lock.js";
 import { hashIdentity } from "./identity-hash.js";
 import { getDatabase, withDbSpan } from "./index.js";
 import { clearCompletionCache } from "./completion-cache.js";
@@ -1745,7 +1744,10 @@ async function refreshStoredCredential(
   if (existing) {
     return await existing;
   }
-  const pending = withAuthRefreshLock(() => refreshUnlessRotated(credential));
+  const pending = (async () => {
+    const { withAuthRefreshLock } = await import("./auth-refresh-lock.js");
+    return await withAuthRefreshLock(() => refreshUnlessRotated(credential));
+  })();
   refreshPromises.set(key, pending);
   try {
     return await pending;
