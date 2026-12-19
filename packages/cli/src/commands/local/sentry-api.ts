@@ -394,13 +394,14 @@ function findSessions(
   references: readonly string[],
   rest: MatchQuery,
 ): SessionSelection {
-  const sessions: LocalApiSession[] = [];
+  // Keyed by ID: `trace list local/web -q project:web` names `web` twice.
+  const sessions = new Map<string, LocalApiSession>();
   for (const reference of references) {
     const session = source.find(reference);
     if (!session) return { error: sessionNotFound(reference) };
-    sessions.push(session);
+    sessions.set(session.id, session);
   }
-  return { sessions, rest };
+  return { sessions: [...sessions.values()], rest };
 }
 
 /**

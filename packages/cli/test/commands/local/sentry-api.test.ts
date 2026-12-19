@@ -205,6 +205,25 @@ describe("listEvents", () => {
     expect(run(["999"]).status).toBe(404);
   });
 
+  test("reads a session named twice once", async () => {
+    const { source } = await sessionWith(checkout, users);
+    const result = listEvents(source, {
+      org: "local",
+      url: "http://localhost:8969/api/0/organizations/local/events/",
+      now: NOW,
+      // `trace list local/web -q project:web` sends the project twice.
+      query: {
+        ...TRACE_LIST,
+        query: "is_transaction:true project:web project:web",
+      },
+    });
+    expect(
+      (result.body as unknown as { data: { transaction: string }[] }).data.map(
+        (row) => row.transaction,
+      ),
+    ).toEqual(["GET /users", "POST /checkout"]);
+  });
+
   test("evaluates the query, sort, and page", async () => {
     const { source } = await sessionWith(checkout, worker, users);
     const run = (query: string, extra: Record<string, unknown> = {}) =>
