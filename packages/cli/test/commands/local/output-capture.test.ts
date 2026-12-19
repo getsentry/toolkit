@@ -430,6 +430,34 @@ describe("createOutputCapture", () => {
       await Promise.all([web.close(), worker.close()]);
     });
 
+    test.each([
+      ["an ISO 8601 string", "1970-01-01T00:02:40.010000Z"],
+      ["a decimal string", "160.01"],
+    ])("reads a log time sent as %s", async (_name, timestamp) => {
+      const { web, worker, at } = twoApps();
+      at(100);
+      web.record("stdout", "listening on port 3000");
+      at(160);
+      worker.record("stdout", "INFO listening on port 3000");
+      observeLogs(
+        [web, worker],
+        [
+          { sdk: { name: "sentry.python" } },
+          [
+            [
+              { type: "log" },
+              { items: [{ body: "listening on port 3000", timestamp }] },
+            ],
+          ],
+        ],
+        0,
+      );
+      const log = { body: "listening on port 3000", timestamp: 160 };
+      expect(worker.repeatDistance(log)).toBeUndefined();
+      expect(web.repeatDistance(log)).toBe(60);
+      await Promise.all([web.close(), worker.close()]);
+    });
+
     test("ignores logs the receiver took before the run started", async () => {
       const bodies = await sentBodies([
         (c) => c.record("stdout", "server started on 8000"),

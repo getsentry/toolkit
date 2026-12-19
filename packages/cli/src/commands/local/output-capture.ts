@@ -25,6 +25,7 @@ import { SENTRY_CONTENT_TYPE } from "../../lib/formatters/local.js";
 import { stripAnsi } from "../../lib/formatters/strip-ansi.js";
 import { logger } from "../../lib/logger.js";
 import type { TraceLinkEnvelope } from "./trace-links.js";
+import { parseEventTimestamp } from "./timestamp.js";
 import { envelopeReceivedAt } from "./viewer-protocol.js";
 
 /** SDK name in the header of every envelope of captured output. */
@@ -142,7 +143,8 @@ function* sentLogs(envelope: TraceLinkEnvelope): Generator<SentLog> {
       if (typeof body === "string") {
         yield {
           body: normalizeForMatch(body),
-          timestamp: typeof timestamp === "number" ? timestamp : undefined,
+          // Epoch seconds, or an ISO 8601 or decimal string, as sentry-python sends.
+          timestamp: parseEventTimestamp(timestamp),
         };
       }
     }
