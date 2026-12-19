@@ -476,7 +476,7 @@ holds: the access token record is found by the hash of the token, and a refresh
 token must match the grant's current or previous refresh token. Values that name
 another origin or path stay refused. Each move counts
 `app.oauth.legacy_resource_rebound`, by `app.access.rebind.record`
-(`grant` or `token`).
+(`grant` or `access`).
 
 When a constrained OAuth request includes `resource=/mcp/{org}` or
 `resource=/mcp/{org}/{project}`, the approval page surfaces that scope to the

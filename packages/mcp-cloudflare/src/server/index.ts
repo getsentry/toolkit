@@ -406,10 +406,11 @@ const wrappedOAuthProvider = {
     const providerRequest = isTokenRequest
       ? await withProviderResource(request)
       : request;
-    // Set when the provider refuses a grant or access token that 0.x stored
-    // for another form of the MCP URL; the request is replayed once after
-    // the stored resource is moved (see `rebindLegacyResource`).
-    const legacyResource = { refused: false };
+    // Set, to the provider's deferred error log, when it refuses a grant or
+    // access token that 0.x stored for another form of the MCP URL; the
+    // request is replayed once after the stored resource is moved (see
+    // `rebindLegacyResource`).
+    const legacyResource: { refused?: () => void } = {};
     const oAuthProvider = new OAuthProvider({
       apiRoute: "/mcp",
       apiHandler: sentryMcpHandler,
@@ -452,27 +453,32 @@ const wrappedOAuthProvider = {
       // required after this window regardless.
       refreshTokenTTL: 30 * 24 * 60 * 60,
       onError: ({ status, code, description, internal }) => {
+        const log = () =>
+          logWarn(`OAuth error response: ${status} ${code} - ${description}`, {
+            loggerScope: ["cloudflare", "oauth", "provider"],
+            extra: {
+              "http.response.status_code": status,
+              [OAUTH_ERROR_ATTRIBUTE]: bucketOAuthErrorCode(code),
+              [OAUTH_ERROR_REASON_ATTRIBUTE]:
+                bucketOAuthErrorDescription(description),
+              // 1.x's stable slug for the failed check, such as
+              // `grant_audience_unbound` for a grant stored for another
+              // resource.
+              [OAUTH_ERROR_INTERNAL_CATEGORY_ATTRIBUTE]: toScrubberSafeSlug(
+                internal.category,
+              ),
+              [OAUTH_ERROR_INTERNAL_REASON_ATTRIBUTE]: toScrubberSafeSlug(
+                internal.reason,
+              ),
+              "app.client.family": clientFamily,
+            },
+          });
         if (LEGACY_RESOURCE_REASONS.has(internal.reason)) {
-          legacyResource.refused = true;
+          // Logged only if the replay below doesn't recover the request.
+          legacyResource.refused = log;
+          return;
         }
-        logWarn(`OAuth error response: ${status} ${code} - ${description}`, {
-          loggerScope: ["cloudflare", "oauth", "provider"],
-          extra: {
-            "http.response.status_code": status,
-            [OAUTH_ERROR_ATTRIBUTE]: bucketOAuthErrorCode(code),
-            [OAUTH_ERROR_REASON_ATTRIBUTE]:
-              bucketOAuthErrorDescription(description),
-            // 1.x's stable slug for the failed check, such as
-            // `grant_audience_unbound` for a grant stored for another resource.
-            [OAUTH_ERROR_INTERNAL_CATEGORY_ATTRIBUTE]: toScrubberSafeSlug(
-              internal.category,
-            ),
-            [OAUTH_ERROR_INTERNAL_REASON_ATTRIBUTE]: toScrubberSafeSlug(
-              internal.reason,
-            ),
-            "app.client.family": clientFamily,
-          },
-        });
+        log();
       },
     });
 
@@ -482,15 +488,25 @@ const wrappedOAuthProvider = {
         ? providerRequest.clone()
         : undefined;
     let response = await oAuthProvider.fetch(providerRequest, env, ctx);
-    if (legacyResource.refused && replayable) {
-      response = await replayAfterLegacyRebind(
-        replayable,
-        response,
-        oAuthProvider,
-        env,
-        ctx,
-        clientFamily,
-      );
+    const logLegacyRefusal = legacyResource.refused;
+    if (logLegacyRefusal) {
+      const refused = response;
+      if (replayable) {
+        response = await replayAfterLegacyRebind(
+          replayable,
+          response,
+          oAuthProvider,
+          env,
+          ctx,
+          clientFamily,
+        );
+      }
+      if (response === refused) {
+        logLegacyRefusal();
+      } else if (legacyResource.refused !== logLegacyRefusal) {
+        // The replay was refused for a legacy reason too.
+        legacyResource.refused?.();
+      }
     }
 
     if (
