@@ -41,11 +41,13 @@ export interface SideQuestCandidate extends SideQuest {
   rank: number;
   /** Show the quest to a user at most once per period. Unset shows it every time. */
   repeat?: SideQuestRepeat;
+  /** The org is in an experiment's control group, so the quest is only counted. */
+  heldOut?: boolean;
 }
 
 export interface SideQuestRepeat {
   every: RepeatPeriod;
-  /** Counts the period separately for each value, such as a project slug. */
+  /** Counts the period separately for each value, such as a project ID. */
   scope?: string;
 }
 
@@ -64,7 +66,7 @@ export interface SideQuestSession extends ToolSession {
 }
 
 /** Why a detected quest isn't in the response. */
-type HiddenState = "suppressed" | "no_history" | "history_error";
+type HiddenState = "held_out" | "suppressed" | "no_history" | "history_error";
 
 export type SideQuestDetector<Input> = (
   input: Input,
@@ -116,7 +118,15 @@ export async function buildSideQuests<Input>(
     })
     // Array.prototype.sort is stable, so ties keep detector order
     .sort((a, b) => a.rank - b.rank);
-  const hidden = await getHiddenQuests(ranked, session.tipHistory);
+  const hidden = new Map<string, HiddenState>([
+    ...ranked.flatMap(({ id, heldOut }) =>
+      heldOut ? [[id, "held_out"] as const] : [],
+    ),
+    ...(await getHiddenQuests(
+      ranked.filter(({ heldOut }) => !heldOut),
+      session.tipHistory,
+    )),
+  ]);
   const visible = ranked.filter(({ id }) => !hidden.has(id));
   recordSideQuests(
     visible.map(({ id }) => id),
