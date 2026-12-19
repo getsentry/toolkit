@@ -39,6 +39,7 @@ allowedTools:
   - find_projects
   - find_related_issues
   - find_releases
+  - find_team_members
   - find_teams
   - find_uptime_monitors
   - get_agent_conversation_details

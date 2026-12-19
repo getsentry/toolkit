@@ -118,6 +118,22 @@ export const ProjectMemberSchema = z.object({
 
 export const ProjectMemberListSchema = serializedList(ProjectMemberSchema);
 
+// GET /teams/{org}/{team}/members/ — approved members of one team. Pending
+// invites are omitted. Cursor-paginated; Sentry's default page size is 100.
+export const TeamMemberSchema = z.object({
+  id: z.string(),
+  email: z.string(),
+  name: z.string(),
+  user: z
+    .object({
+      id: z.union([z.string(), z.number()]),
+    })
+    .nullable(),
+  teamRole: z.string().nullable().optional(),
+});
+
+export const TeamMemberListSchema = serializedList(TeamMemberSchema);
+
 export const ProjectSchema = z
   .object({
     id: z.union([z.string(), z.number()]),

@@ -2,6 +2,7 @@ import whoami from "./whoami";
 import getSentryMcpInfo from "./get-sentry-mcp-info";
 import findOrganizations from "./find-organizations";
 import findTeams from "./find-teams";
+import findTeamMembers from "./find-team-members";
 import findProjectMembers from "./find-project-members";
 import findProjects from "./find-projects";
 import findReleases from "./find-releases";
@@ -143,6 +144,7 @@ const catalogTools = withFreshReadInputs({
   whoami,
   find_organizations: findOrganizations,
   find_teams: findTeams,
+  find_team_members: findTeamMembers,
   find_project_members: findProjectMembers,
   find_projects: findProjects,
   find_releases: findReleases,
