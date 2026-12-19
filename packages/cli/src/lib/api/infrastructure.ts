@@ -913,7 +913,20 @@ export async function paginate<T>(
       maxPages: MAX_PAGINATION_PAGES,
       warn: (message: string) => logger.warn(message),
     }),
-    fetchPage,
+    async (perPage, cursor) => {
+      const page = await fetchPage(perPage, cursor);
+      // A proxy or a non-Sentry server can answer 200 with an object; without
+      // this check `@sentry/api` crashes on `data.slice`.
+      if (!Array.isArray(page.data)) {
+        throw new ApiError(
+          "Unexpected response format: expected a list",
+          page.response?.status ?? 0,
+          undefined,
+          page.response?.url || undefined,
+        );
+      }
+      return page;
+    },
   );
   if (stoppedAtPageCap) {
     logger.warn(
