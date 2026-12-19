@@ -35,10 +35,7 @@ import {
   decodeTracesProtobuf,
   fromOtlpJson,
 } from "../../../src/commands/local/otlp-wire.js";
-import {
-  type AnyValue,
-  InstrumentationScopeSchema,
-} from "../../../src/generated/otlp/opentelemetry/proto/common/v1/common_pb.js";
+import { InstrumentationScopeSchema } from "../../../src/generated/otlp/opentelemetry/proto/common/v1/common_pb.js";
 import { ExportTraceServiceRequestSchema } from "../../../src/generated/otlp/opentelemetry/proto/collector/trace/v1/trace_service_pb.js";
 import { LogRecordSchema } from "../../../src/generated/otlp/opentelemetry/proto/logs/v1/logs_pb.js";
 import { ResourceSchema } from "../../../src/generated/otlp/opentelemetry/proto/resource/v1/resource_pb.js";
@@ -148,8 +145,7 @@ describe("Relay's log conversion tests", () => {
 });
 
 describe("Relay's value tests", () => {
-  const value = (raw: unknown): AnyValue | undefined =>
-    jsonLogRecord({ body: raw }).body;
+  const value = (raw: unknown) => jsonLogRecord({ body: raw }).body;
 
   test("client sample rates from tracestate (client_sample_rate_from_trace_state_*)", () => {
     expect(clientSampleRateFromTraceState("ot=th:0")).toBe(1);
