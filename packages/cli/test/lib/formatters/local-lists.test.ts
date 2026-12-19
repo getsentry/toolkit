@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
   formatLocalEventList,
+  formatLocalLogList,
   formatLocalSessionList,
   formatLocalTraceList,
 } from "../../../src/lib/formatters/local-lists.js";
@@ -75,5 +76,25 @@ describe("formatLocalSessionList", () => {
     expect(table).toMatch(/\u2026[^\u2502]*\/cli /);
     expect(table).toMatch(/\u2026[^\u2502]*acme\\cli /);
     expect(table).not.toContain("/home/me");
+  });
+});
+
+describe("formatLocalLogList", () => {
+  test("shows trace prefixes that stay unique among the session's traces", () => {
+    const output = stripAnsi(
+      formatLocalLogList({
+        logs: [{ body: "started", level: "info", traceId: "abcdef0123aa" }],
+        hasMore: false,
+        sessionIds: ["abcdef0123aa", "abcdef0123bb"],
+      }),
+    );
+    expect(output).toContain("abcdef0123a");
+    expect(output).toContain("started");
+  });
+
+  test("says when there are no logs", () => {
+    expect(formatLocalLogList({ logs: [], hasMore: false })).toBe(
+      "No logs found.",
+    );
   });
 });

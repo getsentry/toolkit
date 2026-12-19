@@ -147,6 +147,15 @@ in any case. A prefix that matches several traces gets HTTP 409 with code
 answers 404 to these routes; the CLI then asks you to run `local daemon
 restart`.
 
+`log list` reads `/sessions/<id>/logs`: every log of every retained log batch,
+with or without a trace, oldest first by the log's own time. Each has `body`
+(without ANSI codes) and, when the SDK sent them, `level`, `timestamp` (epoch
+seconds), `traceId`, and `spanId`. The CLI applies `--level` (that level or
+more severe) and `--limit` (the newest N, 100 by default) itself. `event list
+--type` and `--limit`, and `trace list --limit`, also filter in the CLI, so
+they work with an older daemon; a daemon from before `log list` answers 404 to
+its route, and the CLI asks you to run `local daemon restart`.
+
 A session, event, trace, or envelope that does not exist, or that retention has
 evicted, fails with a not-found error (exit code 23) that names what is missing
 and the list command to run, including with `--json`.

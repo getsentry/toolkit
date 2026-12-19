@@ -67,7 +67,7 @@ export function insideOutputCapture(): boolean {
 }
 
 /** Whether an envelope header marks an envelope of captured output. */
-function isCapturedOutput(header: Record<string, unknown>): boolean {
+export function isCapturedOutput(header: Record<string, unknown>): boolean {
   const sdk = header["sdk"];
   return (
     typeof sdk === "object" &&
