@@ -25,6 +25,7 @@ import {
 } from "../helpers";
 import { toProviderResource } from "../resource";
 import { parseResourceMcpConstraints } from "../resource-scope";
+import { grantIdFromRedirect, recordSessionStart } from "../session-history";
 import { type OAuthState, verifyAndParseState } from "../state";
 
 /**
@@ -380,6 +381,20 @@ export default new Hono<{ Bindings: Env }>().get("/", async (c) => {
       ...registrationMethodTelemetry,
     },
   });
+  const grantId = grantIdFromRedirect(redirectTo);
+  if (grantId) {
+    // Never throws, so a telemetry failure can't block the login.
+    await recordSessionStart({
+      kv: c.env.OAUTH_KV,
+      userId: payload.user.id,
+      grantId,
+      clientFamily,
+      attributes: {
+        "app.client.family": clientFamily,
+        ...registrationMethodTelemetry,
+      },
+    });
+  }
   for (const skill of grantedSkills) {
     Sentry.metrics.count("app.consent.skill_granted", 1, {
       attributes: {

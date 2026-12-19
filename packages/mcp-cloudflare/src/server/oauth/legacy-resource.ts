@@ -44,7 +44,9 @@ interface StoredGrant {
   [field: string]: unknown;
 }
 
-export type LegacyResourceRebind = "grant" | "token";
+// "access" rather than "token": the default scrubber filters values that
+// contain "token".
+export type LegacyResourceRebind = "grant" | "access";
 
 /**
  * The provider resource to store in place of `stored`, when `stored` is a
@@ -171,7 +173,7 @@ export async function rebindLegacyResource(
         JSON.stringify({ ...token, audience: target }),
         expiry,
       );
-      rebound = "token";
+      rebound = "access";
     }
   }
 

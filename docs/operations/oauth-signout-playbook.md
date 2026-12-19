@@ -84,6 +84,20 @@ to reauthorize. This log carries the same `app.access.grant.revoked_reason`,
 Use the hash to correlate one grant/session without logging raw bearer-token
 components.
 
+### `app.oauth.session_started` (counter) and `app.oauth.relogin_session_age` (distribution, seconds)
+
+Fired on a successful `/oauth/callback`. The worker keeps, per user and client family, when the last sign-in started and its grant (`session-history:*` in `OAUTH_KV`, 90 days). On the next sign-in in the same family it reports the previous session's age as `app.oauth.relogin_session_age`, and `app.access.previous_grant` on both metrics:
+
+- `none` — no sign-in in this family in the last 90 days
+- `ended` — the previous grant is gone: it expired, or something revoked it
+- `live` — the previous grant still exists: the client dropped working credentials (for example after an `invalid_grant` on refresh), or a second install signed in
+
+A grant lasts 30 days, so a session should end at about 30 days. `ended` or `live` ages well under that are sessions ending early; cross-check `app.oauth.grant_revoked` and the `/oauth/token` `invalid_grant` reasons for the cause.
+
+```
+metric app.oauth.relogin_session_age p50, p90 grouped by app.access.previous_grant, app.client.family over 7 days
+```
+
 ### `app.oauth.callback_completed` (counter)
 
 Fired on a successful `/oauth/callback`. Pairs with `grant_revoked` to derive per-user session lifetime.
