@@ -979,7 +979,7 @@ export const runCommand = buildCommand({
             cwd: this.cwd,
             host: flags.host,
             label: flags.session || basename(this.cwd),
-            port,
+            port: flags.port,
             reuse: true,
           });
           if (session.reused) {
