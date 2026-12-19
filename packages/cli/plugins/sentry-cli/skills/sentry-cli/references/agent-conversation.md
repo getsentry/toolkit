@@ -107,12 +107,32 @@ View an agent conversation transcript
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `conversationId` | string | Conversation ID |
 | `org` | string | Organization slug |
 | `title` | string \| null | Conversation title, or null before one is set |
 | `turns` | array | Each turn: its span and trace, start and end (Unix seconds), user and assistant content, tool calls, model, agent and tokens |
+| `turns[].turn` | number |  |
+| `turns[].spanId` | string |  |
+| `turns[].traceId` | string |  |
+| `turns[].started` | number |  |
+| `turns[].ended` | number |  |
+| `turns[].durationMs` | number |  |
+| `turns[].userContent` | string \| null |  |
+| `turns[].assistantContent` | string \| null |  |
+| `turns[].toolCalls` | array |  |
+| `turns[].toolCalls[].name` | string |  |
+| `turns[].toolCalls[].spanId` | string |  |
+| `turns[].toolCalls[].timestamp` | number |  |
+| `turns[].toolCalls[].durationMs` | number |  |
+| `turns[].toolCalls[].status` | string \| null |  |
+| `turns[].model` | string \| null |  |
+| `turns[].agentName` | string \| null |  |
+| `turns[].totalTokens` | number |  |
+| `turns[].status` | string \| null |  |
 | `errors` | number | Errors in the conversation |
 | `llmCalls` | number | LLM calls |
 | `toolCalls` | number | Tool calls |

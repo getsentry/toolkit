@@ -31,6 +31,8 @@ Compare two directories of snapshot images
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `baseDir` | string | Directory of the baseline images |
@@ -39,6 +41,12 @@ Compare two directories of snapshot images
 | `threshold` | number | Pixel color difference threshold, 0.0 to 1.0 |
 | `summary` | object | Image counts: total and by status |
 | `images` | array | Each image: its name and status, and for a changed one the share and count of pixels that differ and its diff mask |
+| `images[].name` | string |  |
+| `images[].status` | string |  |
+| `images[].diffPercentage` | number |  |
+| `images[].diffPixelCount` | number |  |
+| `images[].diffMaskPath` | string |  |
+| `images[].error` | string |  |
 
 **Examples:**
 

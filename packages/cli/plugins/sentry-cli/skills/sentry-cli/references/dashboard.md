@@ -88,6 +88,8 @@ View a dashboard
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `id` | string | Dashboard ID |
@@ -98,7 +100,29 @@ View a dashboard
 | `dateCreated` | string | Creation date (ISO 8601) |
 | `environment` | array | Environment filter |
 | `widgets` | array | Widgets with their query results |
+| `widgets[].title` | string | Widget title |
+| `widgets[].displayType` | string \| null | Display type |
+| `widgets[].widgetType` | string | Dataset |
+| `widgets[].description` | string | Markdown content of a text widget |
+| `widgets[].layout` | object |  |
+| `widgets[].queries` | array |  |
+| `widgets[].queries[].id` | string |  |
+| `widgets[].queries[].name` | string |  |
+| `widgets[].queries[].conditions` | string |  |
+| `widgets[].queries[].columns` | array |  |
+| `widgets[].queries[].aggregates` | array |  |
+| `widgets[].queries[].transformations` | object | Saved transformations in application order, keyed by zero-based aggregate position |
+| `widgets[].queries[].fieldAliases` | array |  |
+| `widgets[].queries[].orderby` | string |  |
+| `widgets[].queries[].fields` | array |  |
+| `widgets[].queries[].widgetId` | string |  |
+| `widgets[].queries[].dateCreated` | string |  |
+| `widgets[].data` | object | Widget query result |
 | `droppedData` | array | Datasets of the time-series widgets where Sentry dropped at least 5% of events unintentionally (quota, rate limits, abuse) over the dashboard's projects, environments, and period; omitted when none |
+| `droppedData[].dataset` | string | Dataset, as `event analytics --dataset` names it |
+| `droppedData[].totalDropped` | number | Events Sentry dropped unintentionally |
+| `droppedData[].share` | number | Dropped share of accepted plus dropped, from 0 to 1 |
+| `droppedData[].dominantReasons` | array | Up to three drop reasons, highest volume first |
 
 **Examples:**
 
@@ -146,11 +170,35 @@ Create a dashboard
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `id` | string |  |
 | `title` | string |  |
 | `widgets` | array |  |
+| `widgets[].id` | string |  |
+| `widgets[].title` | string |  |
+| `widgets[].displayType` | string \| null |  |
+| `widgets[].widgetType` | string |  |
+| `widgets[].interval` | string |  |
+| `widgets[].queries` | array |  |
+| `widgets[].queries[].id` | string |  |
+| `widgets[].queries[].name` | string |  |
+| `widgets[].queries[].conditions` | string |  |
+| `widgets[].queries[].columns` | array |  |
+| `widgets[].queries[].aggregates` | array |  |
+| `widgets[].queries[].transformations` | object | Saved transformations in application order, keyed by zero-based aggregate position |
+| `widgets[].queries[].fieldAliases` | array |  |
+| `widgets[].queries[].orderby` | string |  |
+| `widgets[].queries[].fields` | array |  |
+| `widgets[].queries[].widgetId` | string |  |
+| `widgets[].queries[].dateCreated` | string |  |
+| `widgets[].layout` | object |  |
+| `widgets[].thresholds` | unknown |  |
+| `widgets[].limit` | number \| null |  |
+| `widgets[].dashboardId` | string |  |
+| `widgets[].dateCreated` | string |  |
 | `dateCreated` | string |  |
 | `createdBy` | object |  |
 | `projects` | array |  |

@@ -33,6 +33,8 @@ Wrap a command with cron monitor check-ins
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `monitorSlug` | string | Monitor slug |
@@ -42,6 +44,8 @@ Wrap a command with cron monitor check-ins
 | `exitCode` | number | Exit code of the command (128+N when killed by signal N) |
 | `duration` | number | Run time in seconds |
 | `output` | array | The lines the command wrote, in order: stream (stdout or stderr) and text |
+| `output[].stream` | string | Stream of an output record: stdout or stderr |
+| `output[].text` | string | A line the wrapped command wrote (output records) |
 
 **Examples:**
 
