@@ -599,9 +599,11 @@ describe("get_issue_details structuredContent for a realistic error", () => {
         "issue": {
           "assignedTo": "Jane Developer",
           "culprit": "shop.services in OrderService.place",
+          "firstRelease": "frontend@1.2.3",
           "firstSeen": "2026-11-01T08:02:11.000000Z",
           "issueCategory": "error",
           "issueType": "error",
+          "lastRelease": "frontend@1.4.0",
           "lastSeen": "2026-11-05T21:14:03.118000Z",
           "location": null,
           "occurrences": 312,
