@@ -253,7 +253,7 @@ describe("analyze_issue_with_seer", () => {
     // The functionality is covered by the error recovery logic in the retry tests
   });
 
-  it("handles polling timeout", async () => {
+  it("returns a still-running run before the 60s client request timeout", async () => {
     const inProgressState = {
       ...autofixStateFixture,
       autofix: {
@@ -268,6 +268,7 @@ describe("analyze_issue_with_seer", () => {
         ],
       },
     };
+    let startRequests = 0;
 
     mswServer.use(
       http.get(
@@ -277,32 +278,48 @@ describe("analyze_issue_with_seer", () => {
           return HttpResponse.json(inProgressState);
         },
       ),
+      http.post(
+        "https://sentry.io/api/0/organizations/sentry-mcp-evals/issues/CLOUDFLARE-MCP-TIMEOUT/autofix/",
+        () => {
+          startRequests++;
+          return HttpResponse.json({ run_id: 99 });
+        },
+      ),
     );
 
-    const promise = analyzeIssueWithSeer.handler(
-      {
-        organizationSlug: "sentry-mcp-evals",
-        regionUrl: null,
-        instruction: undefined,
-        issueId: "CLOUDFLARE-MCP-TIMEOUT",
-      },
-      {
-        constraints: {},
-        accessToken: "access-token",
-        userId: "1",
-      },
-    );
+    let settled = false;
+    const promise = analyzeIssueWithSeer
+      .handler(
+        {
+          organizationSlug: "sentry-mcp-evals",
+          regionUrl: null,
+          instruction: undefined,
+          issueId: "CLOUDFLARE-MCP-TIMEOUT",
+        },
+        {
+          constraints: {},
+          accessToken: "access-token",
+          userId: "1",
+        },
+      )
+      .finally(() => {
+        settled = true;
+      });
 
-    // Fast-forward past timeout
-    await vi.advanceTimersByTimeAsync(6 * 60 * 1000); // 6 minutes
+    // MCP TypeScript SDK clients give up after 60s by default (-32001).
+    await vi.advanceTimersByTimeAsync(59 * 1000);
+    expect(settled).toBe(true);
 
     const result = await promise;
 
-    expect(result).toContain("## Analysis Timed Out");
+    expect(result).toContain("Found existing analysis");
+    expect(result).toContain("## Analysis Still Running");
+    expect(result).toContain("does not start a new one");
     expect(result).toContain(
-      "The analysis is taking longer than expected (>300s)",
+      'analyze_issue_with_seer(organizationSlug="sentry-mcp-evals", issueId="CLOUDFLARE-MCP-TIMEOUT")',
     );
     expect(result).toContain("Processing: Analyzing the issue...");
+    expect(startRequests).toBe(0);
   });
 
   it("handles consecutive polling errors", async () => {
