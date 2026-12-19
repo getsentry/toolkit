@@ -172,7 +172,7 @@ function int64(value: bigint): number | string {
  * stay `bigint`, doubles are numbers.
  */
 function scalar(
-  value?: AnyValue,
+  value: AnyValue | undefined,
 ): string | boolean | number | bigint | undefined {
   const inner = value?.value;
   switch (inner?.case) {
@@ -232,7 +232,7 @@ function kvlistToString(values: readonly KeyValue[]): string {
 
 /** An OTLP value as a Sentry attribute: `otel_value_to_attribute`. */
 export function otelValueToAttribute(
-  value?: AnyValue,
+  value: AnyValue | undefined,
 ): SentryAttribute | undefined {
   const inner = value?.value;
   switch (inner?.case) {
@@ -483,7 +483,7 @@ export function severityToLevel(
 }
 
 /** A log body as text: `otel_body_to_sentry_body`. */
-export function bodyToString(body?: AnyValue): string | undefined {
+export function bodyToString(body: AnyValue | undefined): string | undefined {
   const inner = body?.value;
   switch (inner?.case) {
     case "stringValue":
