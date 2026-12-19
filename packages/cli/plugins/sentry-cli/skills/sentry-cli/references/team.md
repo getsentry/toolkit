@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-team
-version: 4.9.0-dev.0
+version: 4.10.0-dev.0
 description: Work with Sentry teams
 requires:
   bins: ["sentry"]
@@ -64,6 +64,8 @@ Give a team access to a project
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `org` | string | Organization slug |
@@ -71,6 +73,9 @@ Give a team access to a project
 | `team` | string | Slug of the team linked or unlinked |
 | `dryRun` | boolean | True when --dry-run made no change |
 | `teams` | array | Teams with access to the project (current ones with --dry-run) |
+| `teams[].id` | string | Team ID |
+| `teams[].slug` | string | Team slug |
+| `teams[].name` | string | Team name |
 
 **Examples:**
 
@@ -149,6 +154,8 @@ Remove a team's access to a project
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `org` | string | Organization slug |
@@ -156,6 +163,9 @@ Remove a team's access to a project
 | `team` | string | Slug of the team linked or unlinked |
 | `dryRun` | boolean | True when --dry-run made no change |
 | `teams` | array | Teams with access to the project (current ones with --dry-run) |
+| `teams[].id` | string | Team ID |
+| `teams[].slug` | string | Team slug |
+| `teams[].name` | string | Team name |
 
 **Examples:**
 

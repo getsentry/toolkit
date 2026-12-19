@@ -35,14 +35,21 @@ import {
   formatCommandArguments,
   formatCommandExamples,
   formatDestructiveNotice,
+  formatJsonFields,
 } from "./generate-skill-markdown.js";
 import {
   demoteHeadings,
   markdownCodeBlocks,
   markdownSection,
 } from "./markdown.js";
+import { loadDocFields } from "./generate-output-schemas.js";
+import type { DocFieldInfo } from "./lib/output-schema-fields.js";
 import { DOCS_CONTENT, DOCS_PUBLIC } from "./paths.js";
 import { logger } from "../src/lib/logger.js";
+import type { SchemaFieldInfo } from "../src/lib/formatters/output.js";
+
+/** Each JSON field of a command, with its array item fields. */
+type DocFieldLookup = ReadonlyMap<SchemaFieldInfo, DocFieldInfo>;
 
 const SKILL_CONTENT_PATH = "src/generated/skill-content.ts";
 const SKILL_DIR = "plugins/sentry-cli/skills/sentry-cli";
@@ -334,7 +341,10 @@ function getVisibleFlags(cmd: CommandInfo): FlagInfo[] {
 // ---------------------------------------------------------------------------
 
 /** Generate full documentation for a single command (used in reference files) */
-function generateFullCommandDoc(cmd: CommandInfo): string {
+function generateFullCommandDoc(
+  cmd: CommandInfo,
+  docFields: DocFieldLookup,
+): string {
   const lines: string[] = [];
   const signature = cmd.positional ? `${cmd.path} ${cmd.positional}` : cmd.path;
   lines.push(`### \`${signature}\``);
@@ -363,19 +373,12 @@ function generateFullCommandDoc(cmd: CommandInfo): string {
   }
 
   if (cmd.jsonFields && cmd.jsonFields.length > 0) {
-    lines.push("");
     lines.push(
-      "**JSON Fields** (use `--json --fields` to select specific fields):",
+      "",
+      formatJsonFields(
+        cmd.jsonFields.map((field) => docFields.get(field) ?? field),
+      ),
     );
-    lines.push("");
-    lines.push("| Field | Type | Description |");
-    lines.push("|-------|------|-------------|");
-    for (const field of cmd.jsonFields) {
-      // Escape pipe characters to avoid breaking the markdown table structure
-      const safeType = field.type.replaceAll("|", "\\|");
-      const safeDesc = (field.description ?? "").replaceAll("|", "\\|");
-      lines.push(`| \`${field.name}\` | ${safeType} | ${safeDesc} |`);
-    }
   }
 
   const examples = formatCommandExamples(cmd.examples);
@@ -411,6 +414,7 @@ function generateReferenceFile(
   refName: string,
   groupRoutes: RouteInfo[],
   version: string,
+  docFields: DocFieldLookup,
 ): string {
   const [route] = groupRoutes;
   if (!route) {
@@ -440,7 +444,7 @@ function generateReferenceFile(
 
   // Full command docs
   for (const cmd of route.commands) {
-    lines.push(generateFullCommandDoc(cmd));
+    lines.push(generateFullCommandDoc(cmd, docFields));
     lines.push("");
   }
 
@@ -588,6 +592,7 @@ async function generateAllSkillFiles(
   const prerequisites = await loadPrerequisites();
   const supplementary = await generateSupplementarySections();
   const agentGuidance = await loadAgentGuidance();
+  const docFields = await loadDocFields();
 
   // Map each route to its own reference file (1:1)
   const routeGroups = groupRoutesByReference(routeInfos);
@@ -597,7 +602,12 @@ async function generateAllSkillFiles(
   for (const [refName, groupRoutes] of routeGroups) {
     const fileName = `${refName}.md`;
     referenceFileNames.set(refName, fileName);
-    const content = generateReferenceFile(refName, groupRoutes, version);
+    const content = generateReferenceFile(
+      refName,
+      groupRoutes,
+      version,
+      docFields,
+    );
     files.set(`references/${fileName}`, content);
   }
 

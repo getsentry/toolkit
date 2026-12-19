@@ -10,6 +10,7 @@ import {
   createUnknownEvent,
   createUnsupportedIssue,
   eventFixture,
+  issueFixture,
   issueNullCulpritFixture,
   mswServer,
   relatedIssuesFixture,
@@ -20,6 +21,7 @@ import { z } from "zod";
 import type { Skill } from "../../skills";
 import * as logging from "../../telem/logging";
 import { getStructuredContent } from "../../test-utils/structured-content";
+import { createMemoryTipHistory } from "../../test-utils/tip-history";
 import getIssueDetails, {
   getIssueDetailsOutputSchema,
 } from "./get-issue-details.js";
@@ -2552,7 +2554,7 @@ describe("structuredContent", () => {
     // an issue whose only replay is attached would otherwise report no replays at all
     mswServer.use(
       http.get(
-        "https://sentry.io/api/0/organizations/sentry-mcp-evals/issues/6507376925/events/latest/",
+        "https://sentry.io/api/0/organizations/sentry-mcp-evals/issues/:issueId/events/:eventId/",
         () =>
           HttpResponse.json({
             ...createDefaultEvent(),
@@ -2597,7 +2599,7 @@ describe("structuredContent", () => {
     // upstream schemas are passthrough, so anything not mapped must not appear
     mswServer.use(
       http.get(
-        "https://sentry.io/api/0/organizations/sentry-mcp-evals/issues/6507376925/events/latest/",
+        "https://sentry.io/api/0/organizations/sentry-mcp-evals/issues/:issueId/events/:eventId/",
         () =>
           HttpResponse.json({
             ...createDefaultEvent(),
@@ -2632,7 +2634,7 @@ describe("structuredContent", () => {
     // renders and the payload drops is a regression for every MCP user
     mswServer.use(
       http.get(
-        "https://sentry.io/api/0/organizations/sentry-mcp-evals/issues/6507376925/events/latest/",
+        "https://sentry.io/api/0/organizations/sentry-mcp-evals/issues/:issueId/events/:eventId/",
         () =>
           HttpResponse.json({
             ...createDefaultEvent(),
@@ -2752,7 +2754,7 @@ describe("structuredContent", () => {
     );
     mswServer.use(
       http.get(
-        "https://sentry.io/api/0/organizations/sentry-mcp-evals/issues/6507376925/events/latest/",
+        "https://sentry.io/api/0/organizations/sentry-mcp-evals/issues/:issueId/events/:eventId/",
         () =>
           HttpResponse.json({
             ...createDefaultEvent(),
@@ -3836,5 +3838,188 @@ describe("side quests", () => {
 
       expect(await getStackQuest()).toBeNull();
     });
+  });
+});
+
+describe("get_issue_details network error tracing tip", () => {
+  const ISSUE_URL =
+    "https://sentry.io/api/0/organizations/sentry-mcp-evals/issues/CLOUDFLARE-MCP-41/";
+
+  function mockNetworkError({
+    platform = "javascript-react",
+    projectResponse = () =>
+      HttpResponse.json({
+        id: "4509062593708032",
+        slug: "web",
+        name: "web",
+        platform: "javascript-react",
+        firstTransactionEvent: false,
+      }),
+  }: {
+    platform?: string;
+    projectResponse?: () => Response;
+  } = {}) {
+    const projectRequests: string[] = [];
+    mswServer.use(
+      http.get(ISSUE_URL, () =>
+        HttpResponse.json({
+          ...issueFixture,
+          project: { ...issueFixture.project, platform },
+        }),
+      ),
+      http.get(
+        "https://sentry.io/api/0/organizations/sentry-mcp-evals/issues/:issueId/events/:eventId/",
+        () =>
+          HttpResponse.json({
+            ...eventFixture,
+            title: "TypeError: Failed to fetch",
+            type: "error",
+            contexts: { browser: { name: "Chrome", type: "browser" } },
+            platform: platform.startsWith("javascript") ? "javascript" : "node",
+            sdk: { name: "sentry.javascript.react", version: "10.0.0" },
+            entries: [
+              {
+                type: "exception",
+                data: {
+                  values: [{ type: "TypeError", value: "Failed to fetch" }],
+                },
+              },
+            ],
+          }),
+      ),
+      http.get(
+        "https://sentry.io/api/0/projects/sentry-mcp-evals/:project/",
+        ({ params }) => {
+          projectRequests.push(String(params["project"]));
+          return projectResponse();
+        },
+      ),
+    );
+    return projectRequests;
+  }
+
+  async function run({
+    heldOut = false,
+    tipHistory,
+    eventId,
+  }: {
+    heldOut?: boolean;
+    tipHistory?: ReturnType<typeof createMemoryTipHistory>["history"];
+    eventId?: string;
+  } = {}) {
+    vi.spyOn(crypto.subtle, "digest").mockResolvedValue(
+      new Uint8Array([heldOut ? 1 : 0]).buffer,
+    );
+    return parsePayload(
+      await getIssueDetails.handler(
+        {
+          organizationSlug: "sentry-mcp-evals",
+          issueId: eventId ? undefined : "CLOUDFLARE-MCP-41",
+          eventId,
+          issueUrl: undefined,
+          regionUrl: null,
+        },
+        { ...baseContext, ...(tipHistory && { tipHistory }) },
+      ),
+    );
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("offers tracing once for a browser network error", async () => {
+    const requests = mockNetworkError();
+    const { history } = createMemoryTipHistory();
+
+    const first = await run({ tipHistory: history });
+    expect(requests).toEqual(["4509062593708032"]);
+    expect(first.sideQuests?.map(({ id }) => id)).toContain(
+      "network_error_spans_never_sent",
+    );
+
+    const second = await run({ tipHistory: history });
+    expect(second.sideQuests?.map(({ id }) => id) ?? []).not.toContain(
+      "network_error_spans_never_sent",
+    );
+  });
+
+  it("offers tracing when the issue is found by event ID", async () => {
+    mockNetworkError();
+    mswServer.use(
+      http.get(
+        "https://sentry.io/api/0/organizations/sentry-mcp-evals/issues/",
+        () =>
+          HttpResponse.json([
+            {
+              ...issueFixture,
+              project: {
+                ...issueFixture.project,
+                platform: "javascript-react",
+              },
+            },
+          ]),
+      ),
+    );
+    const { history } = createMemoryTipHistory();
+    const payload = await run({
+      tipHistory: history,
+      eventId: "7ca573c0f4814912aaa9bdc77d1a7d51",
+    });
+    expect(payload.sideQuests?.map(({ id }) => id)).toContain(
+      "network_error_spans_never_sent",
+    );
+  });
+
+  it("doesn't look up the project when no history can be kept", async () => {
+    const requests = mockNetworkError();
+    const payload = await run();
+    expect(requests).toEqual([]);
+    expect(payload.sideQuests?.map(({ id }) => id) ?? []).not.toContain(
+      "network_error_spans_never_sent",
+    );
+  });
+
+  it("doesn't count a held-out organization when no history can be kept", async () => {
+    const requests = mockNetworkError();
+    await run({ heldOut: true });
+    expect(requests).toEqual([]);
+  });
+
+  it("doesn't look up the project for a server error", async () => {
+    const requests = mockNetworkError({ platform: "node-express" });
+    const { history } = createMemoryTipHistory();
+    const payload = await run({ tipHistory: history });
+    expect(requests).toEqual([]);
+    expect(payload.sideQuests?.map(({ id }) => id) ?? []).not.toContain(
+      "network_error_spans_never_sent",
+    );
+  });
+
+  it("returns the issue without the tip when the lookup fails", async () => {
+    mockNetworkError({
+      projectResponse: () => HttpResponse.json({}, { status: 500 }),
+    });
+    const { history } = createMemoryTipHistory();
+    const payload = await run({ tipHistory: history });
+    expect(payload.issue.shortId).toBe("CLOUDFLARE-MCP-41");
+    expect(payload.sideQuests?.map(({ id }) => id) ?? []).not.toContain(
+      "network_error_spans_never_sent",
+    );
+  });
+
+  it("leaves the history alone for a held-out organization", async () => {
+    const requests = mockNetworkError();
+    const tipHistory = {
+      seen: vi.fn(async () => new Set<string>()),
+      record: vi.fn(async () => {}),
+    };
+    const payload = await run({ heldOut: true, tipHistory });
+    expect(payload.sideQuests?.map(({ id }) => id) ?? []).not.toContain(
+      "network_error_spans_never_sent",
+    );
+    expect(requests).toEqual(["4509062593708032"]);
+    expect(tipHistory.seen).not.toHaveBeenCalled();
+    expect(tipHistory.record).not.toHaveBeenCalled();
   });
 });

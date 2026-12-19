@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-platform
-version: 4.9.0-dev.0
+version: 4.10.0-dev.0
 description: List, view, and set Sentry platforms
 requires:
   bins: ["sentry"]
@@ -56,6 +56,8 @@ Change a project's platform
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `id` | string | Project ID |
@@ -72,6 +74,9 @@ Change a project's platform
 | `features` | array | Features enabled for the project |
 | `team` | object \| null | First team with access to the project; use teams instead |
 | `teams` | array | Teams with access to the project |
+| `teams[].id` | string | ID of the team |
+| `teams[].name` | string | Name of the team |
+| `teams[].slug` | string | Slug of the team |
 | `environments` | array | Environments seen in the project's events |
 | `latestRelease` | object \| null | Latest release of the project |
 | `organization` | object | Organization (detail responses only) |

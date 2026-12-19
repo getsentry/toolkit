@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-local
-version: 4.9.0-dev.0
+version: 4.10.0-dev.0
 description: Sentry for local development
 requires:
   bins: ["sentry"]
@@ -45,11 +45,15 @@ Stop the Local control-plane daemon
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `stopped` | boolean | Whether a running daemon was stopped |
 | `reason` | string | Why nothing was stopped (not running) |
 | `capturingSessions` | array | Open sessions the stop ended; their apps still send to it |
+| `capturingSessions[].id` | string | Session ID |
+| `capturingSessions[].label` | string | Session label |
 
 ### `sentry local daemon restart`
 
@@ -76,9 +80,14 @@ List retained envelopes for a Local session
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `envelopes` | array | Retained envelopes, oldest first |
+| `envelopes[].id` | string | Envelope ID |
+| `envelopes[].contentType` | string | Content type it was sent with |
+| `envelopes[].itemTypes` | array | Type of each item, such as event, transaction, or log |
 
 ### `sentry local envelope view <session envelope...>`
 
@@ -110,9 +119,21 @@ List decoded events for a Local session
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `events` | array | Decoded envelopes, oldest first |
+| `events[].eventId` | string | Event ID, <replay_id>:<segment_id> for a replay segment, or the envelope ID |
+| `events[].envelopeId` | string | Envelope ID |
+| `events[].itemTypes` | array | Type of each item |
+| `events[].type` | string | error, message, or the item type, such as transaction, log, or span |
+| `events[].level` | string | Event or log level |
+| `events[].title` | string | Error, message, log text, or transaction or span name |
+| `events[].timestamp` | string | When the SDK recorded it, ISO 8601 |
+| `events[].traceId` | string | Trace ID, when the item or envelope header has one |
+| `events[].count` | number | Logs in a log batch, or spans in a span batch |
+| `events[].receivedAt` | string | When the receiver accepted it, ISO 8601 |
 
 ### `sentry local event view <session event...>`
 
@@ -276,9 +297,20 @@ List Local telemetry sessions
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `sessions` | array | Sessions, most recently active first |
+| `sessions[].id` | string | Session ID |
+| `sessions[].label` | string | Session label |
+| `sessions[].cwd` | string | Working directory it was created in |
+| `sessions[].clientId` | string | Idempotency key it was created with |
+| `sessions[].createdAt` | number | Creation time, epoch milliseconds |
+| `sessions[].lastActivityAt` | number | Time of its last envelope or change, epoch milliseconds |
+| `sessions[].state` | string | open takes envelopes; retained keeps them after close |
+| `sessions[].expiresAt` | number | When a retained session is deleted, epoch milliseconds |
+| `sessions[].maxEnvelopes` | number | Envelopes it retains at most |
 
 ### `sentry local session view <session...>`
 
@@ -359,9 +391,20 @@ List traces in a Local session
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `traces` | array | Traces of the session, latest start first |
+| `traces[].traceId` | string | Trace ID |
+| `traces[].root` | string | Name of the earliest root span, or of the first error when there are no spans |
+| `traces[].rootOp` | string | Operation of the earliest root span |
+| `traces[].startTimestamp` | number | Earliest start, epoch seconds |
+| `traces[].durationMs` | number | From the earliest start to the latest end, milliseconds |
+| `traces[].spanCount` | number | Spans in the trace |
+| `traces[].failedSpanCount` | number | Spans with a failed status |
+| `traces[].errorCount` | number | Error and message events |
+| `traces[].logCount` | number | Logs |
 
 ### `sentry local trace view <session trace-id...>`
 
@@ -374,6 +417,8 @@ View a Local trace as a span tree
 | `<session trace-id...>` | Session and trace ID, or its first 8+ characters |
 
 **JSON Fields** (use `--json --fields` to select specific fields):
+
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
 
 | Field | Type | Description |
 |-------|------|-------------|
@@ -388,7 +433,14 @@ View a Local trace as a span tree
 | `logCount` | number | Logs |
 | `spans` | array | Root spans in the shape of the trace API's spans (span_id, op, description, start_timestamp, duration, status), each with its children, errors and logs nested |
 | `errors` | array | Errors whose span is not in the session |
+| `errors[].eventId` | string | Event ID |
+| `errors[].level` | string | Event level |
+| `errors[].title` | string | Error or message |
+| `errors[].timestamp` | number | When the SDK recorded it, epoch seconds |
 | `logs` | array | Logs whose span is not in the session |
+| `logs[].level` | string | Log level |
+| `logs[].body` | string | Log text |
+| `logs[].timestamp` | number | When the SDK recorded it, epoch seconds |
 
 ### `sentry local run <command...>`
 

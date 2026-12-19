@@ -28,6 +28,7 @@ import {
 } from "@modelcontextprotocol/server";
 import {
   getActiveSpan,
+  metrics,
   type Span,
   type SpanAttributeValue,
   setUser,
@@ -35,7 +36,7 @@ import {
   setTags,
 } from "@sentry/core";
 import { wrapMcpServerWithSentry } from "@sentry/core/server";
-import { isUpstreamTokenRejected } from "./api-client";
+import { getUpstreamAccessDenial, isUpstreamTokenRejected } from "./api-client";
 import { withCallSignal } from "./internal/tool-helpers/call-signal";
 import { openOutputSchema } from "./internal/tool-helpers/output-schema";
 import { isUnauthorizedHandled } from "./internal/tool-helpers/credential-routing";
@@ -586,7 +587,14 @@ function configureServer({
         // errors since the formatted tool response still needs to land.
         // A routed call already refreshed its own credential. A 401 that
         // Sentry sent for a valid token (2FA required, member disabled) is
-        // not routed: revoking would sign the user out on every call.
+        // not routed: revoking or refreshing can't help, and revoking would
+        // sign the user out of every organization.
+        const denial = getUpstreamAccessDenial(error);
+        if (denial) {
+          metrics.count("app.upstream.challenge", 1, {
+            attributes: { "app.upstream.challenge_code": denial.code },
+          });
+        }
         if (
           isUpstreamTokenRejected(error) &&
           !isUnauthorizedHandled(error) &&
