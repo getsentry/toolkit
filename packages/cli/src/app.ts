@@ -72,8 +72,6 @@ import { wasmSplitCommand } from "./commands/debug-file/wasm/split.js";
 import { wizardCommand } from "./commands/wizard.js";
 import { buildSentryApp, buildSentryRoutes } from "./app-root.js";
 import { registerGraphicsBanner } from "./graphics-banner.js";
-import { runningDaemonUrl } from "./commands/local/server-url.js";
-import { setLocalServerLocator } from "./lib/local-server.js";
 
 /**
  * Top-level route map containing all CLI commands. Keep it in the order and
@@ -164,4 +162,3 @@ export const routes = buildSentryRoutes({
 export const app = buildSentryApp(routes);
 
 registerGraphicsBanner();
-setLocalServerLocator(runningDaemonUrl);

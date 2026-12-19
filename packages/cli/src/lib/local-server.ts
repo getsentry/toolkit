@@ -43,13 +43,13 @@ const state = invocationState<{ origin: string | undefined }>(() => ({
   origin: undefined,
 }));
 
-/** Finds the running daemon's base URL; the CLI registers it at startup. */
+/** Finds the running daemon's base URL; the CLI registers it (`sentry-cli.ts`). */
 type LocalServerLocator = () => Promise<string | undefined>;
 
 let locator: LocalServerLocator | undefined;
 
 /**
- * Register how to find the running daemon. Only the CLI app does, so the
+ * Register how to find the running daemon. Only the `sentry` CLI does, so the
  * daemon's modules stay out of the MCP server bundle, where organization
  * `local` is not available.
  */

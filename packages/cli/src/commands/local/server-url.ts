@@ -1,6 +1,6 @@
 /**
  * Base URL of the running Local daemon, for organization `local`
- * (`lib/local-server.ts`). The CLI app registers it at startup; the daemon's
+ * (`lib/local-server.ts`). The `sentry` CLI registers it (`sentry-cli.ts`); the daemon's
  * modules load only when a command reads organization `local`.
  */
 export async function runningDaemonUrl(): Promise<string | undefined> {
