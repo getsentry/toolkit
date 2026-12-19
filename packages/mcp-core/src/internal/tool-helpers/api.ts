@@ -38,6 +38,7 @@ export function apiServiceFromContext(
     clientFamily: context.clientFamily,
     utmSource: context.utmSource,
     signal: context.signal,
+    stdio: context.transport === "stdio",
   });
 }
 

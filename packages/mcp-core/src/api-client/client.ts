@@ -38,9 +38,11 @@ import { operations } from "@sentry/api/operations";
 import {
   API_BASE_PATH,
   ApiNotFoundError,
+  ApiTimeoutError,
   apiPath,
   type ApiClientCore,
   type ApiTarget,
+  type ApiTransport,
   ApiValidationError,
   applyTimeParams,
   createApiClientCore,
@@ -449,15 +451,35 @@ const isIdempotentOperation = createIdempotentOperationMatcher(() =>
 /**
  * Every request goes through the shared transport, which retries each
  * attempt through `sentryRetry`. `SentryApiService` sets its own
- * headers, including Authorization, and as before there is no timeout.
+ * headers, including Authorization.
  * `fresh` passes on a tool call's `fresh: true`, for when the transport gets
  * a cache.
  */
-const transport = createApiTransport({
-  retry: sentryRetry({ policy: REQUEST_RETRY_POLICY }),
+const transportOptions = {
   fresh: isFreshRead,
   isIdempotent: isIdempotentOperation,
+};
+const transport = createApiTransport({
+  ...transportOptions,
+  retry: sentryRetry({ policy: REQUEST_RETRY_POLICY }),
 });
+
+const timedTransport = createApiTransport({
+  ...transportOptions,
+  // Match the CLI's budget for Sentry requests and Seer's slow autofix route.
+  timeoutMs: (url) =>
+    /\/autofix\/?$/.test(new URL(url).pathname) ? 120_000 : 30_000,
+  retry: sentryRetry({
+    policy: REQUEST_RETRY_POLICY,
+    isRetryableError: (error) => !(error instanceof ApiTimeoutError),
+  }),
+});
+
+const stdioTransport: ApiTransport = {
+  request: (input, init, options) =>
+    // Keep the deadline armed until the complete successful response arrives.
+    timedTransport.request(input, init, { ...options, responseBody: "buffer" }),
+};
 
 /**
  * Default cap for returning attachment bytes inline over the MCP transport.
@@ -801,16 +823,7 @@ export class SentryApiService {
   protected apiPrefix: string;
   /** Cancels every request this service sends, such as a tool call's signal. */
   readonly signal?: AbortSignal | undefined;
-  private readonly core = this.withSignal(
-    createApiClientCore({
-      transport,
-      headers: () => this.requestHeaders(),
-      logger: {
-        warn: (message, extra) =>
-          logWarn(message, { loggerScope: ["api", "client"], extra }),
-      },
-    }),
-  );
+  private readonly core: ApiClientCore;
 
   /**
    * Creates a new Sentry API service instance.
@@ -825,6 +838,7 @@ export class SentryApiService {
    * @param config.clientFamily Bucketed client family (e.g. "claude-code", "cursor")
    * @param config.utmSource Sanitized MCP request attribution source
    * @param config.signal Aborts every request, retry wait, and pagination walk of this service
+   * @param config.stdio Applies the stdio upstream request deadlines
    */
   constructor({
     accessToken = null,
@@ -835,6 +849,7 @@ export class SentryApiService {
     clientFamily = null,
     utmSource = null,
     signal,
+    stdio = false,
   }: {
     accessToken?: string | null;
     host?: string | undefined;
@@ -844,6 +859,7 @@ export class SentryApiService {
     clientFamily?: string | null | undefined;
     utmSource?: string | null | undefined;
     signal?: AbortSignal | undefined;
+    stdio?: boolean;
   }) {
     this.accessToken = accessToken;
     this.clientId = clientId;
@@ -854,6 +870,16 @@ export class SentryApiService {
     this.protocol = protocol;
     this.apiPrefix = `${protocol}://${host}${API_BASE_PATH}`;
     this.signal = signal;
+    this.core = this.withSignal(
+      createApiClientCore({
+        transport: stdio ? stdioTransport : transport,
+        headers: () => this.requestHeaders(),
+        logger: {
+          warn: (message, extra) =>
+            logWarn(message, { loggerScope: ["api", "client"], extra }),
+        },
+      }),
+    );
   }
 
   /**
