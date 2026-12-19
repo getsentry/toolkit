@@ -30,8 +30,8 @@ describe("buildCronsSideQuests", () => {
     ).toEqual([
       {
         id: "crons_never_set_up",
-        tip: "This project has no cron monitors, so this search can't find any. A cron monitor alerts when a scheduled job fails, runs too long, or doesn't run. Set `SENTRY_CRONS_MONITOR_SCHEDULED_TASKS=true` to monitor every scheduled task (`sentry/sentry-laravel` 4.30 and later). This creates a cron monitor for each task, and each one counts against the cron quota.",
-        docs: "https://docs.sentry.io/platforms/php/guides/laravel/crons/",
+        tip: "This project has no cron monitors, so this search can't find any. A cron monitor alerts when a scheduled job fails, runs too long, or doesn't run. Turn on `crons.monitor_scheduled_tasks` in `config/sentry.php`, or set `SENTRY_CRONS_MONITOR_SCHEDULED_TASKS=true`, to monitor every scheduled task (`sentry/sentry-laravel` 4.30 and later). This creates a cron monitor for each task, and each one counts against the cron quota.",
+        docs: "https://docs.sentry.io/platforms/php/guides/laravel/crons/#monitor-all-scheduled-tasks",
       },
     ]);
   });
@@ -47,8 +47,12 @@ describe("buildCronsSideQuests", () => {
         SHOWN_ORG,
         session,
       )) ?? [];
-    expect(django?.tip).toContain("CeleryIntegration(monitor_beat_tasks=True)");
-    expect(django?.docs).toBe("https://docs.sentry.io/platforms/python/crons/");
+    expect(django?.tip).toContain(
+      "set `monitor_beat_tasks=True` on `CeleryIntegration`",
+    );
+    expect(django?.docs).toBe(
+      "https://docs.sentry.io/platforms/python/crons/#automatic-crons-instrumentation",
+    );
 
     const [org] =
       (await buildCronsSideQuests(
@@ -67,6 +71,50 @@ describe("buildCronsSideQuests", () => {
     );
   });
 
+  it.each([
+    ["php", "\\Sentry\\withMonitor(", "php/crons/#check-ins-recommended"],
+    [
+      "php-symfony",
+      "`scheduler.enabled: true`",
+      "github.com/getsentry/sentry-symfony/releases/tag/5.18.0",
+    ],
+    ["java", "`SentryJobListener`", "java/integrations/quartz/"],
+    [
+      "java-spring-boot",
+      "`sentry.monitor-scheduled-tasks=true`",
+      "java/guides/spring-boot/crons/#monitor-all-scheduled-methods",
+    ],
+    [
+      "dotnet-aspnetcore",
+      "`UseSentry(o => o.MonitorAllRecurringJobs = true)`",
+      "dotnet/crons/",
+    ],
+    ["go-gin", "`sentrycron.AddFunc`", "go/crons/#robfigcron"],
+    [
+      "javascript-nestjs",
+      "`monitorCronJobs: true`",
+      "javascript/guides/nestjs/crons/#monitor-all-cron-methods",
+    ],
+    [
+      "javascript-nextjs",
+      "`_experimental.vercelCronsMonitoring`",
+      "javascript/guides/nextjs/crons/#automatic-check-ins-vercel-only",
+    ],
+  ])("gives %s its own setup and docs", async (platform, setup, docs) => {
+    const [quest] =
+      (await buildCronsSideQuests(
+        {
+          projects: [makeProject(platform, false)],
+          hasMore: false,
+          scope: "project",
+        },
+        SHOWN_ORG,
+        session,
+      )) ?? [];
+    expect(quest?.tip).toContain(setup);
+    expect(quest?.docs).toContain(docs);
+  });
+
   it("gives the Sidekiq patches for a Ruby project", async () => {
     const [ruby] =
       (await buildCronsSideQuests(
@@ -79,9 +127,11 @@ describe("buildCronsSideQuests", () => {
         session,
       )) ?? [];
     expect(ruby?.tip).toContain(
-      "add `:sidekiq_cron` or `:sidekiq_scheduler` to `config.enabled_patches`",
+      "`:sidekiq_cron`, `:sidekiq_scheduler`, `:rufus_scheduler`, `:good_job_cron` or `:solid_queue_recurring` to `config.enabled_patches`",
     );
-    expect(ruby?.docs).toBe("https://docs.sentry.io/platforms/ruby/crons/");
+    expect(ruby?.docs).toBe(
+      "https://docs.sentry.io/platforms/ruby/crons/#job-monitoring",
+    );
   });
 
   it.each(["javascript-react", "apple-ios", "android", "react-native"])(
@@ -113,7 +163,7 @@ describe("buildCronsSideQuests", () => {
         session,
       )) ?? [];
     expect(node?.docs).toBe(
-      "https://docs.sentry.io/platforms/javascript/guides/node/crons/",
+      "https://docs.sentry.io/platforms/javascript/guides/node/crons/#automatic-crons-instrumentation",
     );
   });
 
