@@ -657,9 +657,9 @@ const mcpHandler = {
         if (upstreamUnauthorizedHandled) return;
         upstreamUnauthorizedHandled = true;
         // Sentry still accepts the token and wants the user to act in
-        // Sentry, such as signing in with SSO. Revoking the grant would sign
-        // them out of this server without fixing it; the tool result tells
-        // them what to do instead.
+        // Sentry, such as enabling 2FA for an org that requires it. Revoking
+        // the grant would sign them out of this server without fixing it;
+        // the tool result tells them what to do instead.
         const challenge = getSentryAuthChallenge(error);
         if (challenge) {
           Sentry.metrics.count("app.oauth.upstream_challenge", 1, {

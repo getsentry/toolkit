@@ -557,12 +557,13 @@ describe("/mcp", () => {
     });
   });
 
-  it("keeps the grant when Sentry wants the user to act, such as sign in with SSO", async () => {
+  it("keeps the grant when Sentry wants the user to act, such as enable 2FA", async () => {
     const { toolText, refreshResponse } = await refreshAfterSentry401({
       detail: {
-        code: "sso-required",
-        message: "Must login via SSO",
-        extra: { loginUrl: "https://acme.sentry.io/auth/login/acme/" },
+        code: "2fa-required",
+        message:
+          "Organization requires two-factor authentication to be enabled",
+        extra: {},
       },
     });
 

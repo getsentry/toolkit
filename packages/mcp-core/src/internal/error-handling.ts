@@ -361,7 +361,8 @@ export async function formatErrorForUser(
   // handles tools that rewrap the original with `{ cause: apiError }`.
   if (isApiAuthenticationErrorDeep(error)) {
     // Sentry still accepts the token but wants the user to act first, such
-    // as signing in with SSO; signing in to this server again can't help.
+    // as enabling 2FA for an org that requires it; signing in to this server
+    // again can't help.
     const challenge = getSentryAuthChallenge(error);
     if (challenge) {
       return [
@@ -369,7 +370,7 @@ export async function formatErrorForUser(
         `Sentry refused this request until you act in Sentry: ${challenge.message ?? "see Sentry"} (\`${challenge.code}\`).`,
         challenge.url
           ? `Resolve it at ${challenge.url}, then retry. This session stays signed in.`
-          : "Resolve it in Sentry (for example, sign in to the organization there), then retry. This session stays signed in.",
+          : "Resolve it in Sentry (for example, enable two-factor authentication on your account), then retry. This session stays signed in.",
       ].join("\n\n");
     }
     // With no hook to revoke a grant or refresh the token, the client sent

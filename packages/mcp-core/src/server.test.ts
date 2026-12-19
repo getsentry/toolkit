@@ -300,13 +300,12 @@ describe("buildServer", () => {
         tools: {
           token_tool: createMockTool("token_tool", {
             handler: async () => {
-              throw new ApiAuthenticationError("Must login via SSO", "", {
+              throw new ApiAuthenticationError("2FA required", "", {
                 detail: {
-                  code: "sso-required",
-                  message: "Must login via SSO",
-                  extra: {
-                    loginUrl: "https://acme.sentry.io/auth/login/acme/",
-                  },
+                  code: "2fa-required",
+                  message:
+                    "Organization requires two-factor authentication to be enabled",
+                  extra: {},
                 },
               });
             },
@@ -329,10 +328,10 @@ describe("buildServer", () => {
         const [content] = result.content as Array<{ text: string }>;
 
         expect(content?.text).toContain("**Sentry Requires Action**");
-        expect(content?.text).toContain("Must login via SSO (`sso-required`)");
         expect(content?.text).toContain(
-          "https://acme.sentry.io/auth/login/acme/",
+          "Organization requires two-factor authentication to be enabled (`2fa-required`)",
         );
+        expect(content?.text).toContain("enable two-factor authentication");
         expect(content?.text).not.toContain("re-authorize");
       } finally {
         await client.close();

@@ -4,7 +4,7 @@ import { z } from "zod";
 /**
  * A 401 that Sentry sends with a structured `{ code, message, extra }`
  * detail. Sentry uses these for conditions the user clears by acting in
- * Sentry, such as `sso-required` or `2fa-required` (`auth_challenge` on
+ * Sentry, such as `2fa-required` or `member-disabled-over-limit` (`auth_challenge` on
  * `SentryAPIException` in getsentry/sentry); the token is still valid. A
  * token Sentry no longer accepts gets DRF's plain string detail instead,
  * such as "Invalid token".
@@ -12,7 +12,7 @@ import { z } from "zod";
 export interface SentryAuthChallenge {
   code: string;
   message?: string;
-  /** Where the user clears it, such as the SSO login page. */
+  /** Where the user clears it, when Sentry sends an absolute URL. */
   url?: string;
 }
 

@@ -126,7 +126,7 @@ export type ServerContext = {
    * Transports wire this to revoke the MCP grant so the session doesn't keep
    * getting wrapper tokens backed by an upstream token Sentry has already
    * rejected; `getSentryAuthChallenge(error)` tells those apart from 401s
-   * the user clears in Sentry, such as `sso-required`. Hosts that can
+   * the user clears in Sentry, such as `2fa-required`. Hosts that can
    * refresh their credential return the new token, which later tool calls
    * use. Callback errors are swallowed.
    */
