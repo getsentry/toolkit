@@ -9,6 +9,7 @@ import {
 } from "./lib/attribution";
 import { resolveClientFamily } from "./lib/client-family";
 import { redirectUriHasUserInfo } from "./lib/html-utils";
+import { isLoopbackUri } from "./lib/redirect-uri";
 import sentryMcpHandler, {
   handleSentryBearerMcpRequest,
 } from "./lib/mcp-handler";
@@ -21,6 +22,10 @@ import {
 } from "./metrics";
 import { tokenExchangeCallback } from "./oauth";
 import { CLIENT_ID_METADATA_DOCUMENTS } from "./oauth/client-metadata";
+import {
+  LEGACY_RESOURCE_REASONS,
+  rebindLegacyResource,
+} from "./oauth/legacy-resource";
 import {
   canonicalMcpResource,
   getProviderResource,
@@ -174,6 +179,44 @@ async function finalizeResponse(
   return finalized;
 }
 
+/**
+ * Moves the 0.x resource of the presented grant or token onto the provider
+ * resource and replays the request once. Returns the original response when
+ * there is nothing to move or the move fails.
+ */
+async function replayAfterLegacyRebind(
+  request: Request,
+  response: Response,
+  oAuthProvider: OAuthProvider,
+  env: Env,
+  ctx: ExecutionContext,
+  clientFamily: string,
+): Promise<Response> {
+  let rebound: Awaited<ReturnType<typeof rebindLegacyResource>>;
+  try {
+    rebound = await rebindLegacyResource(request, env.OAUTH_KV);
+  } catch (error) {
+    logWarn("Failed to move a 0.x grant onto the provider resource", {
+      loggerScope: ["cloudflare", "oauth", "provider"],
+      extra: {
+        "app.client.family": clientFamily,
+        "error.type": error instanceof Error ? error.name : typeof error,
+      },
+    });
+    return response;
+  }
+  if (!rebound) {
+    return response;
+  }
+  Sentry.metrics.count("app.oauth.legacy_resource_rebound", 1, {
+    attributes: {
+      "app.client.family": clientFamily,
+      "app.access.rebind.record": rebound,
+    },
+  });
+  return await oAuthProvider.fetch(request, env, ctx);
+}
+
 // Wrap OAuth Provider to take control of CORS.
 //
 // The OAuth provider manages several routes directly and may attach its own
@@ -188,6 +231,14 @@ const wrappedOAuthProvider = {
   fetch: async (request: Request, env: Env, ctx: ExecutionContext) => {
     const url = new URL(request.url);
     setSentryUserFromRequest(request);
+
+    // The OAuth provider is built for `${origin}/mcp` and refuses a plain
+    // http resource outside loopback, so send plain http to https first.
+    if (url.protocol === "http:" && !isLoopbackUri(url.href)) {
+      const target = new URL(url);
+      target.protocol = "https:";
+      return Response.redirect(target.toString(), 308);
+    }
 
     // --- Phase 1: Intercept preflight before the library can respond ---
     // Public metadata gets restrictive CORS; everything else gets a bare 204
@@ -355,6 +406,10 @@ const wrappedOAuthProvider = {
     const providerRequest = isTokenRequest
       ? await withProviderResource(request)
       : request;
+    // Set when the provider refuses a grant or access token that 0.x stored
+    // for another form of the MCP URL; the request is replayed once after
+    // the stored resource is moved (see `rebindLegacyResource`).
+    const legacyResource = { refused: false };
     const oAuthProvider = new OAuthProvider({
       apiRoute: "/mcp",
       apiHandler: sentryMcpHandler,
@@ -397,6 +452,9 @@ const wrappedOAuthProvider = {
       // required after this window regardless.
       refreshTokenTTL: 30 * 24 * 60 * 60,
       onError: ({ status, code, description, internal }) => {
+        if (LEGACY_RESOURCE_REASONS.has(internal.reason)) {
+          legacyResource.refused = true;
+        }
         logWarn(`OAuth error response: ${status} ${code} - ${description}`, {
           loggerScope: ["cloudflare", "oauth", "provider"],
           extra: {
@@ -418,7 +476,22 @@ const wrappedOAuthProvider = {
       },
     });
 
-    const response = await oAuthProvider.fetch(providerRequest, env, ctx);
+    const replayable =
+      isTokenRequest ||
+      (url.pathname.startsWith("/mcp") && request.headers.has("Authorization"))
+        ? providerRequest.clone()
+        : undefined;
+    let response = await oAuthProvider.fetch(providerRequest, env, ctx);
+    if (legacyResource.refused && replayable) {
+      response = await replayAfterLegacyRebind(
+        replayable,
+        response,
+        oAuthProvider,
+        env,
+        ctx,
+        clientFamily,
+      );
+    }
 
     if (
       request.method === "POST" &&

@@ -116,6 +116,22 @@ describe("worker entrypoint", () => {
     expect(MockOAuthProvider).not.toHaveBeenCalled();
   });
 
+  it("redirects plain http to https before building the oauth provider", async () => {
+    const response = await handler.fetch(
+      new Request("http://mcp.sentry.dev/mcp?utm_source=plugin", {
+        method: "POST",
+      }),
+      env,
+      ctx,
+    );
+
+    expect(response.status).toBe(308);
+    expect(response.headers.get("Location")).toBe(
+      "https://mcp.sentry.dev/mcp?utm_source=plugin",
+    );
+    expect(MockOAuthProvider).not.toHaveBeenCalled();
+  });
+
   it("does not expose root protected resource metadata", async () => {
     const response = await handler.fetch(
       new Request(
