@@ -57,13 +57,14 @@ describe("nothingArrivedNotice", () => {
     url: "http://127.0.0.1:41234",
     pinPort: 8970,
     workerHint: "A Worker sends nothing until it handles a request.",
+    agent: false,
   };
 
   test("says the SDK connected when only housekeeping arrived", () => {
     expect(
       nothingArrivedNotice({ ...base, housekeeping: new Set(["session"]) }),
     ).toBe(
-      "The SDK connected but sent only session: no errors, traces, or logs reached Sentry Local.",
+      "The SDK connected but sent only session: no errors, traces, or logs reached Sentry Local.\nDocs: https://cli.sentry.dev/commands/local/",
     );
   });
 
@@ -87,8 +88,26 @@ describe("nothingArrivedNotice", () => {
 
   test("asks an app with Spotlight support to check its SDK", () => {
     expect(nothingArrivedNotice({ ...base, needsDsn: false })).toBe(
-      "Nothing reached Sentry Local from this run. Check that the app starts the Sentry SDK; a server sends nothing until it handles a request.",
+      "Nothing reached Sentry Local from this run. Check that the app starts the Sentry SDK; a server sends nothing until it handles a request.\nDocs: https://cli.sentry.dev/commands/local/",
     );
+  });
+
+  test("gives a coding agent commands to run next", () => {
+    const lines = nothingArrivedNotice({
+      ...base,
+      agent: true,
+      session: "my app",
+    }).split("\n");
+    expect(lines).toHaveLength(4);
+    expect(lines[1]).toContain("help local run");
+    expect(lines[2]).toContain("local event list 'my app' --json");
+    expect(lines[3]).toBe("Docs: https://cli.sentry.dev/commands/local/");
+  });
+
+  test("leaves out the session command when the run has no session", () => {
+    const notice = nothingArrivedNotice({ ...base, agent: true });
+    expect(notice).toContain("help local run");
+    expect(notice).not.toContain("local event list");
   });
 
   test("tells a Worker to handle a request", () => {

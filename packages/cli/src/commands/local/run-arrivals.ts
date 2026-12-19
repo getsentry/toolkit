@@ -79,15 +79,40 @@ export type NothingArrivedContext = {
   pinPort: number;
   /** Text for a Worker, which the verify path also shows. */
   workerHint: string;
+  /** Whether a coding agent runs the CLI; it gets commands to run next. */
+  agent: boolean;
 };
+
+/** Sentry Local docs, which the notice links for everyone. */
+const LOCAL_DOCS_URL = "https://cli.sentry.dev/commands/local/";
 
 /** A word for a command hint: quoted unless it is a plain word. */
 function commandArg(value: string): string {
   return /^[\w.:-]+$/.test(value) ? value : shellQuote(sanitize(value));
 }
 
-/** Why a run captured nothing, and what to do about it. */
-export function nothingArrivedNotice({
+/**
+ * Why a run captured nothing and what to do about it, then the docs link.
+ * A coding agent also gets commands it can run next: it acts on those more
+ * readily than on prose, and the extra lines would only crowd a terminal.
+ */
+export function nothingArrivedNotice(context: NothingArrivedContext): string {
+  const lines = [nothingArrivedReason(context)];
+  if (context.agent) {
+    lines.push(`How each SDK finds Sentry Local: ${sentry`help local run`}`);
+    if (context.session !== undefined) {
+      const label = commandArg(context.session);
+      lines.push(
+        `What the session holds: ${sentry`local event list ${label} --json`}`,
+      );
+    }
+  }
+  lines.push(`Docs: ${LOCAL_DOCS_URL}`);
+  return lines.join("\n");
+}
+
+/** The first line of {@link nothingArrivedNotice}. */
+function nothingArrivedReason({
   housekeeping,
   needsDsn,
   worker,

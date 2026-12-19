@@ -227,8 +227,8 @@ describe("sentry local run", () => {
       "-e",
       "process.exit(0)",
     );
-    expect(warnings).toContain(
-      "Nothing reached Sentry Local from this run. Check that the app starts the Sentry SDK; a server sends nothing until it handles a request.",
+    expect(warnings.join("\n")).toContain(
+      "Nothing reached Sentry Local from this run. Check that the app starts the Sentry SDK; a server sends nothing until it handles a request.\n",
     );
   });
 
