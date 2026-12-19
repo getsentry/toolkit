@@ -166,7 +166,7 @@ describe("finishSignup", () => {
     expect(outcomes()).toEqual(["verify:success", "token_exchange:success"]);
   });
 
-  test("says when a rejected code expires", async () => {
+  test("says a rejected code may have expired", async () => {
     stubFetch(
       Response.json(
         { detail: "That code is invalid or has expired." },
@@ -177,7 +177,7 @@ describe("finishSignup", () => {
     const error = await finishSignup(host, "vid", "nope").catch((e) => e);
 
     expect(error).toBeInstanceOf(SignupCodeError);
-    expect(error.message).toContain("Codes expire 2 hours");
+    expect(error.message).toContain("may have expired");
     expect(outcomes()).toEqual(["verify:failed"]);
   });
 
