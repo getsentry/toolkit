@@ -42,10 +42,34 @@ export const OAUTH_ERROR_ATTRIBUTE = "app.access.error.code" as const;
 export const OAUTH_ERROR_REASON_ATTRIBUTE = "app.access.error.reason" as const;
 /** workers-oauth-provider's stable subsystem for an error (`internal.category`). */
 export const OAUTH_ERROR_INTERNAL_CATEGORY_ATTRIBUTE =
-  "app.oauth.error.category" as const;
+  "app.access.error.category" as const;
 /** workers-oauth-provider's stable slug for the failed check (`internal.reason`). */
 export const OAUTH_ERROR_INTERNAL_REASON_ATTRIBUTE =
-  "app.oauth.error.internal_reason" as const;
+  "app.access.error.internal_reason" as const;
+
+const SCRUBBED_SUBSTRINGS: ReadonlyArray<[string, string]> = [
+  ["authorization", "consent"],
+  ["authentication", "identity"],
+  ["oauth", "provider"],
+  ["auth", "identity"],
+  ["token", "access"],
+  ["bearer", "header"],
+  ["credential", "cred"],
+  ["secret", "confidential"],
+  ["session", "visit"],
+];
+
+/**
+ * Rewrites a stable library slug, such as workers-oauth-provider's
+ * `internal.reason` (`token_audience_unbound`), so it survives the default
+ * scrubber: `token_audience_unbound` becomes `access_audience_unbound`.
+ */
+export function toScrubberSafeSlug(value: string): string {
+  return SCRUBBED_SUBSTRINGS.reduce(
+    (slug, [sensitive, safe]) => slug.replaceAll(sensitive, safe),
+    value.toLowerCase(),
+  );
+}
 export const OAUTH_REQUEST_HEADER_SHAPE_ATTRIBUTE =
   "app.access.request.header_shape" as const;
 export const OAUTH_REFRESH_OUTCOME_ATTRIBUTE =

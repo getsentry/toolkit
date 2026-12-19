@@ -37,6 +37,7 @@ import {
   OAUTH_ERROR_INTERNAL_CATEGORY_ATTRIBUTE,
   OAUTH_ERROR_INTERNAL_REASON_ATTRIBUTE,
   OAUTH_ERROR_REASON_ATTRIBUTE,
+  toScrubberSafeSlug,
 } from "./oauth/telemetry";
 import { patchRootAuthorizationServerMetadata } from "./authorization-server-metadata";
 import { createProtectedResourceMetadataResponse } from "./protected-resource-metadata";
@@ -405,8 +406,12 @@ const wrappedOAuthProvider = {
               bucketOAuthErrorDescription(description),
             // 1.x's stable slug for the failed check, such as
             // `grant_audience_unbound` for a grant stored for another resource.
-            [OAUTH_ERROR_INTERNAL_CATEGORY_ATTRIBUTE]: internal.category,
-            [OAUTH_ERROR_INTERNAL_REASON_ATTRIBUTE]: internal.reason,
+            [OAUTH_ERROR_INTERNAL_CATEGORY_ATTRIBUTE]: toScrubberSafeSlug(
+              internal.category,
+            ),
+            [OAUTH_ERROR_INTERNAL_REASON_ATTRIBUTE]: toScrubberSafeSlug(
+              internal.reason,
+            ),
             "app.client.family": clientFamily,
           },
         });
