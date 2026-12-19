@@ -954,8 +954,21 @@ export const runCommand = buildCommand({
     );
 
     const shellCommands = splitAppCommands(args);
-    if (flags.verify && flags.session === undefined && !shellCommands) {
-      yield* runWithVerify(args, flags, this.cwd, commandSource);
+    // One app, such as one Procfile line, verifies by its first telemetry;
+    // only several apps can link a trace across services.
+    const single = shellCommands?.length === 1 ? shellCommands[0] : undefined;
+    if (
+      flags.verify &&
+      flags.session === undefined &&
+      (!shellCommands || single)
+    ) {
+      yield* runWithVerify(
+        single ? [single.command] : args,
+        flags,
+        this.cwd,
+        commandSource,
+        single !== undefined,
+      );
       return;
     }
 
@@ -1916,6 +1929,8 @@ async function* runWithVerify(
   flags: RunFlags,
   cwd: string,
   commandSource: string,
+  /** Whether `args` is one command line for the platform shell. */
+  shell = false,
 ): AsyncGenerator<never, void, unknown> {
   const retention = createLocalRetentionBuffer(flags["max-envelopes"]);
   const buffer = retention.buffer;
@@ -1966,27 +1981,31 @@ async function* runWithVerify(
   };
 
   const childEnv = buildChildEnv(spotlightUrl, commandSource, cwd);
-  const wrangler = await injectWranglerSpotlightBinding(
-    args,
-    spotlightUrl,
-    cwd,
-  );
+  // A shell command line runs as is, as each app of a multi-command run does.
+  const wrangler = shell
+    ? { args, injected: false }
+    : await injectWranglerSpotlightBinding(args, spotlightUrl, cwd);
   if (wrangler.injected) {
     logger.info(wranglerInjectedMessage());
   }
 
   let child: ChildProcess;
   const useJson = flags.json;
-  const ownGroup = startsOwnProcessGroup();
+  // The shell passes no signal on, so its app gets its own group to stop.
+  const ownGroup = shell
+    ? process.platform !== "win32"
+    : startsOwnProcessGroup();
   try {
     const [cmd = "", ...cmdArgs] = wrangler.args;
-    child = spawnUserCommand(cmd, cmdArgs, {
+    const options = {
       cwd,
-      resolveCwd: cwd,
       env: childEnv,
       stdio: childStdio(useJson),
       detached: ownGroup,
-    });
+    };
+    child = shell
+      ? spawn(cmd, [], { ...options, shell: true })
+      : spawnUserCommand(cmd, cmdArgs, { ...options, resolveCwd: cwd });
     forwardChildOutput(child, useJson);
   } catch (err) {
     await shutdownServer(server);

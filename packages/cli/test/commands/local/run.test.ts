@@ -2288,6 +2288,22 @@ setInterval(() => {}, 1000);
     }
   }, 30_000);
 
+  test("--verify with one Procfile line passes on its first telemetry", async () => {
+    vi.spyOn(logger, "info").mockImplementation(() => {});
+    try {
+      const func = (await runCommand.loader()) as unknown as RunFunc;
+      // One app can't link a trace across services, so its first
+      // transaction is enough, as for any single command.
+      await func.call(
+        makeContext(),
+        { port: 0, host: "127.0.0.1", verify: true, timeout: 5 },
+        `api: ${await api()}`,
+      );
+    } finally {
+      vi.restoreAllMocks();
+    }
+  }, 30_000);
+
   test("--verify fails when the apps send traces that never cross", async () => {
     vi.spyOn(logger, "info").mockImplementation(() => {});
     try {
