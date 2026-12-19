@@ -12,6 +12,7 @@ Not every tool is exposed to every consumer. We rely on several mechanisms to ke
 - **Catalog registry** — `packages/mcp-core/src/tools/catalog/index.ts` lists ordinary Sentry operation tools. The catalog directory is intentionally flat: one tool entry per file.
 - **Central direct exposure policy (flag off)** — `packages/mcp-core/src/tools/surfaces.ts` lists the catalog tools that are also exposed directly through MCP `tools/list`. The direct surface intentionally keeps long-tail tools catalog-only because `search_sentry_tools` + `execute_sentry_tool` are available as primary primitives.
 - **`requiredCapabilities`** — Tools declare which project capabilities they need (e.g. `profiles`, `replays`, `traces`). If the upstream project doesn't have a capability enabled, the tool is automatically hidden.
+- **`requiredFeatures`** — Tools declare the organization feature flags they need, without the `organizations:` prefix (e.g. `investigations`). Sentry lists only flags registered with `api_expose=True`. The hosted server reads the flags when the URL names an organization and hides the tool when one is off. A session without an organization scope still lists the tool, so the Sentry API must also reject the call.
 - **`experimental` / `hideInExperimentalMode`** — Feature flags for tools that are being tested or replaced.
 - **`distributions`** — The programs that serve the tool: `cli` (`sentry mcp`), `stdio` (`@sentry/mcp-server`), and `cloud` (mcp.sentry.dev). Omit it to serve the tool everywhere; set `distributions: ["cli"]` for a tool that needs the CLI, such as one that reads `sentry local`. Each entry point sets `ServerContext.distribution`, so code can also check `context.distribution === "cli"`. A session with no distribution lists only tools without the field. `toolDefinitions.json` carries the same field.
 - **Skills & constraints** — The server filters tools based on granted skills and org/project constraints.
@@ -30,6 +31,7 @@ Before adding a new tool, consider if it could be:
 2. Implemented as a parameter variant
 3. Added to the searchable catalog instead of the top-level MCP surface
 4. Gated behind `requiredCapabilities` if only relevant to some projects
+5. Gated behind `requiredFeatures` if only some organizations have the feature
 
 When a new or changed tool calls a Sentry API endpoint, verify the endpoint
 contract against the Sentry source tree in `~/src/sentry` before implementing

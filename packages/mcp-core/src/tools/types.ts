@@ -176,6 +176,14 @@ export interface ToolConfig<
   deprecated?: { replacedBy: readonly string[] };
   requiredCapabilities?: (keyof ProjectCapabilities)[]; // Project capabilities required for this tool
   /**
+   * Organization feature flags the tool needs, without the `organizations:`
+   * prefix, such as `investigations`. Each must be registered with
+   * `api_expose=True` in Sentry, or Sentry never lists it. The tool is hidden
+   * only when the session knows the organization's flags and one is off; an
+   * unscoped session still lists it, and the API decides.
+   */
+  requiredFeatures?: readonly string[];
+  /**
    * Structured result contract. When set, the handler must return
    * `structuredResult(...)` typed as this schema's output; see
    * `ToolOutputFor`.

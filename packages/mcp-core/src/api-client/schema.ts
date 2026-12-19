@@ -2814,3 +2814,38 @@ export const InboxItemSchema = z
 export const InboxItemListSchema = serializedList(InboxItemSchema);
 
 export const InboxCountSchema = z.object({ count: z.number() }).passthrough();
+
+/**
+ * A block of a Seer investigation, from `NotebookBlockSerializer`. `output` is
+ * the latest successful result; text blocks carry `{ schemaVersion, markdown }`.
+ */
+const InvestigationBlockSchema = z
+  .object({
+    id: z.string(),
+    position: z.number(),
+    kind: z.string(),
+    title: z.string(),
+    content: z.string(),
+    output: z.unknown(),
+    outputStatus: z.string(),
+    embedSummary: z.string().nullable().optional(),
+  })
+  .passthrough();
+
+/**
+ * A Seer investigation (a notebook in the API), from
+ * `GET /organizations/{org}/notebooks/{id}/` (`NotebookDetailsSerializer`).
+ */
+export const InvestigationSchema = z
+  .object({
+    id: z.string(),
+    title: z.string(),
+    summary: z.string().nullable(),
+    summaryDescription: z.string().nullable(),
+    status: z.string(),
+    dateCreated: z.string(),
+    dateUpdated: z.string(),
+    workflowStatus: z.string().optional(),
+    blocks: z.array(InvestigationBlockSchema),
+  })
+  .passthrough();

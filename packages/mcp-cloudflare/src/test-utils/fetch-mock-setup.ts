@@ -176,14 +176,19 @@ export function registerFetchMockInterceptors(fetchMock: MockAgent) {
       .reply(200, [organizationFixture], { headers: JSON_HEADERS })
       .persist();
 
-    // Hosted constraint verification skips projects and teams.
+    // Hosted constraint verification asks for feature flags and skips
+    // projects and teams.
     pool
-      .intercept({ path: "/api/0/organizations/sentry-mcp-evals/?detailed=0" })
+      .intercept({
+        path: "/api/0/organizations/sentry-mcp-evals/?include_feature_flags=1&detailed=0",
+      })
       .reply(200, organizationFixture, { headers: JSON_HEADERS })
       .persist();
 
     pool
-      .intercept({ path: "/api/0/organizations/nonexistent-org/?detailed=0" })
+      .intercept({
+        path: "/api/0/organizations/nonexistent-org/?include_feature_flags=1&detailed=0",
+      })
       .reply(
         404,
         { detail: "The requested resource does not exist" },

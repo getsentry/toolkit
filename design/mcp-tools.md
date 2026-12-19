@@ -13,7 +13,7 @@ harness the user already works in, such as Claude Code, Codex, or Cursor.
   harnesses (OpenCode, Pi, VS Code with Copilot) do not break, and a known
   tier 2 gap is written down in the supported harnesses guide before it ships.
 - A session lists only the tools it can call. Skills, the org or project
-  scope, the server mode, and the distribution (`sentry mcp`,
+  scope and the org's feature flags, the server mode, and the distribution (`sentry mcp`,
   `@sentry/mcp-server`, or mcp.sentry.dev) decide that before a tool is
   listed or run, so the agent never picks a tool that fails for access
   reasons or needs a program the session does not run in.
@@ -59,3 +59,8 @@ harness the user already works in, such as Claude Code, Codex, or Cursor.
   than Claude newer than 4.5 and GPT-5.4 or later, so a full listing costs
   those sessions context. This breaks "the agent finds the right Sentry tool
   through its harness's own tool search" for a tier 2 harness.
+- A session with no organization scope, such as plain `/mcp`, does not know
+  any organization's feature flags, so it lists tools with
+  `requiredFeatures` and relies on the Sentry API to reject the call. This
+  breaks "a session lists only the tools it can call". stdio sessions do not
+  read feature flags yet either.

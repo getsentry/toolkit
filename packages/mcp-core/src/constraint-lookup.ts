@@ -125,6 +125,7 @@ export async function lookupConstraints(
     organizationTimeoutMs,
     projectTimeoutMs,
     detailed,
+    includeFeatureFlags,
   }: {
     /**
      * The project request's host for the org's `links.regionUrl`; undefined
@@ -136,14 +137,16 @@ export async function lookupConstraints(
     projectTimeoutMs?: number;
     /** Passed to the organization request; `false` skips projects and teams. */
     detailed?: boolean;
+    /** Ask the organization request for the org's `features`. */
+    includeFeatureFlags?: boolean;
   },
 ): Promise<ConstraintLookupResult> {
   const organization = await classify(
     () =>
-      api.getOrganization(
-        organizationSlug,
-        detailed === undefined ? undefined : { detailed },
-      ),
+      api.getOrganization(organizationSlug, {
+        ...(detailed === undefined ? {} : { detailed }),
+        ...(includeFeatureFlags ? { includeFeatureFlags } : {}),
+      }),
     "organization",
     organizationTimeoutMs,
   );

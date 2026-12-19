@@ -50,6 +50,7 @@ allowedTools:
   - get_event_attachment
   - get_event_stacktrace
   - get_explore_saved_query
+  - get_investigation
   - get_issue_activity
   - get_issue_breadcrumbs
   - get_issue_details
