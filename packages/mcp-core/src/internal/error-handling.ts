@@ -10,6 +10,7 @@ import {
   ApiPermissionError,
   ApiRateLimitError,
   ApiServerError,
+  getSentryAuthChallenge,
   isApiAuthenticationErrorDeep,
 } from "../api-client";
 import { logIssue, logWarn, type LogIssueOptions } from "../telem/logging";
@@ -359,6 +360,18 @@ export async function formatErrorForUser(
   // of routing through the generic Input Error template below. Deep check
   // handles tools that rewrap the original with `{ cause: apiError }`.
   if (isApiAuthenticationErrorDeep(error)) {
+    // Sentry still accepts the token but wants the user to act first, such
+    // as signing in with SSO; signing in to this server again can't help.
+    const challenge = getSentryAuthChallenge(error);
+    if (challenge) {
+      return [
+        "**Sentry Requires Action**",
+        `Sentry refused this request until you act in Sentry: ${challenge.message ?? "see Sentry"} (\`${challenge.code}\`).`,
+        challenge.url
+          ? `Resolve it at ${challenge.url}, then retry. This session stays signed in.`
+          : "Resolve it in Sentry (for example, sign in to the organization there), then retry. This session stays signed in.",
+      ].join("\n\n");
+    }
     // With no hook to revoke a grant or refresh the token, the client sent
     // its own token (e.g. Sentry-Bearer), so re-authorizing here can't help.
     const session = options?.session;

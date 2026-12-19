@@ -81,6 +81,10 @@ export const OAUTH_GRANT_AGE_BUCKET_ATTRIBUTE =
   "app.access.grant.age_bucket" as const;
 export const OAUTH_GRANT_REVOKED_REASON_ATTRIBUTE =
   "app.access.grant.revoked_reason" as const;
+// Code of a structured Sentry 401 (`sso-required`, `2fa-required`, ...), or
+// `none` when Sentry rejected the token itself.
+export const OAUTH_UPSTREAM_ERROR_CODE_ATTRIBUTE =
+  "app.access.upstream.error_code" as const;
 export const OAUTH_UPSTREAM_EXPIRES_IN_BUCKET_ATTRIBUTE =
   "app.access.upstream.expires_in_bucket" as const;
 export const OAUTH_PROBE_STATUS_CODE_ATTRIBUTE =

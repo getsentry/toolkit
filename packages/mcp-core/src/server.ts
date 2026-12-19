@@ -591,7 +591,7 @@ function configureServer({
           context.onUpstreamUnauthorized
         ) {
           try {
-            const refreshedToken = await context.onUpstreamUnauthorized();
+            const refreshedToken = await context.onUpstreamUnauthorized(error);
             // Handlers read this shared copy, not the caller's context.
             if (refreshedToken) {
               contextWithToolAvailability.accessToken = refreshedToken;

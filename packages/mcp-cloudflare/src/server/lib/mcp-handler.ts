@@ -14,6 +14,7 @@
 
 import type { ExportedHandler } from "@cloudflare/workers-types";
 import * as Sentry from "@sentry/cloudflare";
+import { getSentryAuthChallenge } from "@sentry/mcp-core/api-client";
 import { buildServer } from "@sentry/mcp-core/server";
 import {
   ACTIVE_SKILLS,
@@ -37,6 +38,7 @@ import {
   getOAuthGrantLifecycleTelemetry,
   getOAuthGrantTelemetry,
   OAUTH_GRANT_REVOKED_REASON_ATTRIBUTE,
+  OAUTH_UPSTREAM_ERROR_CODE_ATTRIBUTE,
 } from "../oauth/telemetry";
 import type { WorkerProps } from "../types";
 import type { Env } from "../types";
@@ -71,7 +73,7 @@ type OAuthMcpContext = {
   clientName?: string | undefined;
   tokenConstraintOrganizationSlug?: string | null | undefined;
   tokenConstraintProjectSlug?: string | null | undefined;
-  onUpstreamUnauthorized: () => void | Promise<void>;
+  onUpstreamUnauthorized: (error: unknown) => void | Promise<void>;
 };
 
 type SentryBearerMcpContext = {
@@ -651,9 +653,24 @@ const mcpHandler = {
       grantedSkills: validSkills,
       tokenConstraintOrganizationSlug: rawProps.constraintOrganizationSlug,
       tokenConstraintProjectSlug: rawProps.constraintProjectSlug,
-      onUpstreamUnauthorized: () => {
+      onUpstreamUnauthorized: (error) => {
         if (upstreamUnauthorizedHandled) return;
         upstreamUnauthorizedHandled = true;
+        // Sentry still accepts the token and wants the user to act in
+        // Sentry, such as signing in with SSO. Revoking the grant would sign
+        // them out of this server without fixing it; the tool result tells
+        // them what to do instead.
+        const challenge = getSentryAuthChallenge(error);
+        if (challenge) {
+          Sentry.metrics.count("app.oauth.upstream_challenge", 1, {
+            attributes: {
+              [OAUTH_UPSTREAM_ERROR_CODE_ATTRIBUTE]: challenge.code,
+              "app.client.family": clientFamily,
+              ...lifecycleTelemetry,
+            },
+          });
+          return;
+        }
         if (!requestGrantId) {
           logWarn("Cannot revoke grant after upstream 401 without grantId", {
             loggerScope: ["cloudflare", "mcp-handler"],
@@ -664,6 +681,7 @@ const mcpHandler = {
         Sentry.metrics.count("app.oauth.grant_revoked", 1, {
           attributes: {
             [OAUTH_GRANT_REVOKED_REASON_ATTRIBUTE]: "upstream_rejected_in_use",
+            [OAUTH_UPSTREAM_ERROR_CODE_ATTRIBUTE]: "none",
             "app.client.family": clientFamily,
             ...lifecycleTelemetry,
           },

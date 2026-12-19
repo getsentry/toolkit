@@ -285,6 +285,61 @@ describe("buildServer", () => {
       expect(text).not.toContain("re-authorize");
     });
 
+    it("passes the error to onUpstreamUnauthorized", async () => {
+      const onUpstreamUnauthorized = vi.fn();
+      await callRejectedTool({ ...baseContext, onUpstreamUnauthorized });
+
+      expect(onUpstreamUnauthorized).toHaveBeenCalledWith(
+        expect.any(ApiAuthenticationError),
+      );
+    });
+
+    it("tells the user what Sentry wants instead of asking to re-authorize", async () => {
+      const server = buildServer({
+        context: { ...baseContext, onUpstreamUnauthorized: () => {} },
+        tools: {
+          token_tool: createMockTool("token_tool", {
+            handler: async () => {
+              throw new ApiAuthenticationError("Must login via SSO", "", {
+                detail: {
+                  code: "sso-required",
+                  message: "Must login via SSO",
+                  extra: {
+                    loginUrl: "https://acme.sentry.io/auth/login/acme/",
+                  },
+                },
+              });
+            },
+          }),
+        },
+      });
+      const [clientTransport, serverTransport] =
+        InMemoryTransport.createLinkedPair();
+      const client = new Client({
+        name: "server-test-client",
+        version: "1.0.0",
+      });
+      await server.connect(serverTransport);
+      await client.connect(clientTransport);
+      try {
+        const result = await client.callTool({
+          name: "token_tool",
+          arguments: {},
+        });
+        const [content] = result.content as Array<{ text: string }>;
+
+        expect(content?.text).toContain("**Sentry Requires Action**");
+        expect(content?.text).toContain("Must login via SSO (`sso-required`)");
+        expect(content?.text).toContain(
+          "https://acme.sentry.io/auth/login/acme/",
+        );
+        expect(content?.text).not.toContain("re-authorize");
+      } finally {
+        await client.close();
+        await server.close();
+      }
+    });
+
     it("asks an OAuth session to re-authorize", async () => {
       const text = await callRejectedTool({
         ...baseContext,
