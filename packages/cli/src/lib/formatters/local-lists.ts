@@ -230,3 +230,45 @@ export function formatLocalEnvelopeList(data: Record<string, unknown>): string {
   }
   return formatTable(envelopes, ENVELOPE_COLUMNS, { truncate: true });
 }
+
+/** One `local process list` entry. */
+type LocalProcessListEntry = {
+  readonly name: string;
+  readonly command: string;
+  readonly state: string;
+  readonly pid?: number;
+  readonly restarts: number;
+  readonly exitCode?: number;
+  readonly lastTelemetryAt?: number;
+};
+
+const PROCESS_COLUMNS: Column<LocalProcessListEntry>[] = [
+  { header: "NAME", value: ({ name }) => cell(name), shrinkable: false },
+  {
+    header: "STATE",
+    value: ({ state, exitCode }) =>
+      exitCode === undefined ? state : `${state} (${exitCode})`,
+  },
+  {
+    header: "PID",
+    value: ({ pid }) => (pid === undefined ? MISSING : String(pid)),
+  },
+  { header: "RESTARTS", value: ({ restarts }) => String(restarts) },
+  {
+    header: "LAST TELEMETRY",
+    value: ({ lastTelemetryAt }) =>
+      lastTelemetryAt === undefined
+        ? MISSING
+        : formatRelativeTime(new Date(lastTelemetryAt).toISOString()),
+  },
+  { header: "COMMAND", value: ({ command }) => cell(command) },
+];
+
+/** Format `local process list` output as a table of processes. */
+export function formatLocalProcessList(data: Record<string, unknown>): string {
+  const processes = listOf<LocalProcessListEntry>(data, "processes");
+  if (processes.length === 0) {
+    return "No processes found.";
+  }
+  return formatTable(processes, PROCESS_COLUMNS, { truncate: true });
+}

@@ -6,7 +6,11 @@
 
 import { randomBytes } from "node:crypto";
 import type { InferOutput } from "valibot";
-import type { LocalSessionSchema } from "../../output-schemas/local.js";
+import type {
+  LocalProcess,
+  LocalProcessSchema,
+  LocalSessionSchema,
+} from "../../output-schemas/local.js";
 import type { ReceiverBuffer } from "./receiver-ingest.js";
 import {
   createLocalRetentionBuffer,
@@ -15,7 +19,10 @@ import {
 } from "./retention-buffer.js";
 import { DEFAULT_MAX_ENVELOPES } from "./retention-limits.js";
 import { uuidv7 } from "uuidv7";
-import type { LocalSessionEvent } from "./viewer-protocol.js";
+import type {
+  LocalProcessCommand,
+  LocalSessionEvent,
+} from "./viewer-protocol.js";
 
 /** Retained sessions remain queryable for three hours after closing. */
 export const SESSION_RETENTION_MS = 3 * 60 * 60 * 1000;
@@ -34,6 +41,27 @@ export type LocalSessionState = LocalSession["state"];
 /** Public session metadata, excluding telemetry buffers and leases. */
 export type LocalSession = Readonly<InferOutput<typeof LocalSessionSchema>>;
 
+/** A process of a run in the session, with when it last sent telemetry. */
+export type LocalSessionProcess = InferOutput<typeof LocalProcessSchema>;
+
+/** What {@link LocalSessionStore.restartProcess} did. */
+export type LocalProcessRestart =
+  | { status: "sent"; process: LocalSessionProcess }
+  | { status: "not-found" }
+  | { status: "ambiguous" }
+  | { status: "unreachable" };
+
+/**
+ * A run's hold on a session, with its open stream connections, the processes
+ * it reported, and the listeners that pass commands on to it.
+ */
+type Lease = {
+  connections: number;
+  idleSince: number;
+  processes: LocalProcess[];
+  commands: Set<(command: LocalProcessCommand) => void>;
+};
+
 type StoredSession = LocalSession & {
   buffer: ReceiverBuffer;
   retention: LocalRetentionBuffer;
@@ -43,7 +71,9 @@ type StoredSession = LocalSession & {
    * {@link LEASE_GRACE_MS} is dropped, so a killed run cannot hold the
    * session open, while a run whose stream reconnects keeps it.
    */
-  leases: Map<string, { connections: number; idleSince: number }>;
+  leases: Map<string, Lease>;
+  /** When each process name last sent telemetry, epoch milliseconds. */
+  processTelemetry: Map<string, number>;
   /** Created by `acquire`, so its last lease closes it. */
   closesWithLeases: boolean;
 };
@@ -103,6 +133,33 @@ export type LocalSessionStore = {
    * {@link LEASE_GRACE_MS}.
    */
   detachLease: (id: string, leaseId: string) => void;
+  /**
+   * Replace the processes a lease's run reports. Returns false for a lease
+   * the session doesn't hold.
+   */
+  setProcesses: (
+    id: string,
+    leaseId: string,
+    processes: LocalProcess[],
+  ) => boolean;
+  /**
+   * The processes of every run in the session, in lease order; a name a
+   * connected run reports hides the same name of a run that lost its stream.
+   */
+  listProcesses: (reference: string) => LocalSessionProcess[];
+  /** Note that the process `name` just sent telemetry. */
+  recordProcessTelemetry: (id: string, name: string) => void;
+  /**
+   * Pass commands for the lease's run to `listener` while the run's stream
+   * is open. Returns the unsubscribe function.
+   */
+  onLeaseCommand: (
+    id: string,
+    leaseId: string,
+    listener: (command: LocalProcessCommand) => void,
+  ) => () => void;
+  /** Ask the run that started the process `name` to restart it. */
+  restartProcess: (reference: string, name: string) => LocalProcessRestart;
   /** Give back a lease, closing a session that runs created with its last. */
   release: (id: string, leaseId: string) => LocalSession;
   /**
@@ -144,10 +201,33 @@ function toPublicSession(session: StoredSession): LocalSession {
     buffer: _buffer,
     retention: _retention,
     leases: _leases,
+    processTelemetry: _processTelemetry,
     closesWithLeases: _closesWithLeases,
     ...publicSession
   } = session;
   return publicSession;
+}
+
+/**
+ * The processes of a session's runs, each with the lease that reported it.
+ * A run that lost its stream keeps its lease for {@link LEASE_GRACE_MS}, but
+ * a name that a connected run also reports is that run's, so a run that
+ * replaces a disconnected one takes over its process names at once.
+ */
+function currentProcesses(
+  session: StoredSession,
+): { lease: Lease; process: LocalProcess }[] {
+  const leases = [...session.leases.values()];
+  const connected = new Set(
+    leases
+      .filter(({ connections }) => connections > 0)
+      .flatMap(({ processes }) => processes.map(({ name }) => name)),
+  );
+  return leases.flatMap((lease) =>
+    lease.processes
+      .filter(({ name }) => lease.connections > 0 || !connected.has(name))
+      .map((process) => ({ lease, process })),
+  );
 }
 
 /**
@@ -240,6 +320,7 @@ export function createLocalSessionStore({
       retention,
       maxEnvelopes,
       leases: new Map(),
+      processTelemetry: new Map(),
       closesWithLeases: leased,
     };
     sessions.set(session.id, session);
@@ -279,7 +360,12 @@ export function createLocalSessionStore({
 
   const takeLease = (session: StoredSession): string => {
     const leaseId = randomBytes(16).toString("base64url");
-    session.leases.set(leaseId, { connections: 0, idleSince: now() });
+    session.leases.set(leaseId, {
+      connections: 0,
+      idleSince: now(),
+      processes: [],
+      commands: new Set(),
+    });
     scheduleLeaseCheck();
     return leaseId;
   };
@@ -349,6 +435,43 @@ export function createLocalSessionStore({
         lease.idleSince = now();
         scheduleLeaseCheck();
       }
+    },
+    setProcesses(id, leaseId, processes) {
+      const lease = sessions.get(id)?.leases.get(leaseId);
+      if (lease) lease.processes = processes;
+      return lease !== undefined;
+    },
+    listProcesses(reference) {
+      const session = resolveStored(reference);
+      return currentProcesses(session).map(({ process }) => {
+        const lastTelemetryAt = session.processTelemetry.get(process.name);
+        return lastTelemetryAt === undefined
+          ? process
+          : { ...process, lastTelemetryAt };
+      });
+    },
+    recordProcessTelemetry(id, name) {
+      sessions.get(id)?.processTelemetry.set(name, now());
+    },
+    onLeaseCommand(id, leaseId, listener) {
+      const commands = sessions.get(id)?.leases.get(leaseId)?.commands;
+      commands?.add(listener);
+      return () => commands?.delete(listener);
+    },
+    restartProcess(reference, name) {
+      const session = resolveStored(reference);
+      const holders = currentProcesses(session).filter(
+        ({ process }) => process.name === name,
+      );
+      const [holder] = holders;
+      if (!holder) return { status: "not-found" };
+      if (holders.length > 1) return { status: "ambiguous" };
+      // A run that reconnects can hold a second stream for a moment; only
+      // the newest one passes the command on, so it restarts once.
+      const listener = [...holder.lease.commands].at(-1);
+      if (!listener) return { status: "unreachable" };
+      listener({ action: "restart", name });
+      return { status: "sent", process: holder.process };
     },
     release(id, leaseId) {
       const session = resolveStored(id);

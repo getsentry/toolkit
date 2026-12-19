@@ -73,7 +73,11 @@ A Cloudflare Worker sends nothing until it handles a request, so send one to it 
 
 ### Start several apps
 
-Pass two or more quoted commands to start them together, as in `sentry local run -- 'npm run dev' 'python manage.py runserver'`. Each runs through the shell (`sh -c`, or `cmd.exe /c` on Windows), so `cd web && npm run dev` works, and each gets the same variables and sends to the same local server. The run ends when the first command exits and stops the others, with that command's exit code. A run is read this way only when every argument after `--` contains a space; anything else is one command and its arguments, as before. Wrangler's `--var` is added only to a single command.
+Pass two or more quoted commands to start them together, as in `sentry local run -- 'web: npm run dev' 'api: python manage.py runserver'`. Each runs through the shell (`sh -c`, or `cmd.exe /c` on Windows), so `cd web && npm run dev` works, and each gets the same variables and sends to the same local server. A run is read this way only when every argument after `--` contains a space; anything else is one command and its arguments, as before. Wrangler's `--var` is added only to a single command.
+
+Each command is a process with a name. Write it as a Procfile line, `name: command`, with a space after the colon; a name has letters, digits, `_`, and `-`. A command without a name is named by its position, `1`, `2`, and so on, and a single command is `1`. One quoted Procfile line, `sentry local run -- 'web: npm run dev'`, is a named shell command too. With `--capture-output` or `--json`, which read the apps' output anyway, each line starts with its process's name, and captured lines carry it as the `service.name` attribute. Otherwise each app keeps the terminal and its lines show as they are.
+
+The run ends when a process exits on its own and stops the others, with that process's exit code. A process that `sentry local process restart` started is the exception: when it exits, the run keeps going so you can fix it and restart it again, and it ends only when no process is left running.
 
 ### Check that a trace crosses services
 
@@ -385,6 +389,28 @@ How an SDK reaches a session depends on its Spotlight support:
 
 The daemon removes the `dsn` from each envelope header it captures into a
 session, because that DSN only points back at the session.
+
+### Restart and wait for one process
+
+In a session, `sentry local process restart <session> <name>` stops one
+process of a running `sentry local run --session`, with every process its
+command started, and starts the command again with the same environment. The
+run and its other processes keep going. `sentry local process wait <session>
+<name>` returns once the process runs, and with `--event`, once it has sent
+telemetry since it last started; SDK housekeeping, such as sessions and client
+reports, doesn't count. The session and the process may not exist yet, so a
+`wait` started right after the run finds them once it starts. A process that
+exits while `wait` or `restart` waits fails it, and `--timeout` gives up with
+exit code 124. The name is optional when the session has one process.
+`sentry local process list <session>` shows each process's state, restarts, and
+when it last sent telemetry.
+
+The restart goes from the command to the daemon, which passes it to the run
+over the run's own session stream, so nothing else listens for it. Each process
+sends to its own URL under the session, `http://localhost:8969/stream/<id>/process/<name>`,
+and gets a DSN under it, so the daemon knows which process sent what. A daemon
+started by an older CLI takes only the session URL: the run warns that
+`local process` can't reach it until you restart the daemon.
 
 ### Traces
 

@@ -26,7 +26,10 @@ import { cors } from "hono/cors";
 import { HTTPException } from "hono/http-exception";
 import { streamSSE } from "hono/streaming";
 import { stringifyUnknown } from "../../lib/errors.js";
-import { SENTRY_CONTENT_TYPE } from "../../lib/formatters/local.js";
+import {
+  envelopeHasTelemetry,
+  SENTRY_CONTENT_TYPE,
+} from "../../lib/formatters/local.js";
 import { formatLocalServerUrl, getLocalUiConnectionUrl } from "./ui.js";
 import {
   AMBIGUOUS_EVENT_CODE,
@@ -46,6 +49,7 @@ import {
 } from "./server.js";
 import { logger } from "../../lib/logger.js";
 import type {
+  LocalProcess,
   LocalEnvelopeListSchema,
   LocalEnvelopeSchema,
   LocalEventSchema,
@@ -67,6 +71,7 @@ import {
 import {
   isHostedUiOrigin,
   LOCAL_OVERSIZED_EVENT,
+  LOCAL_PROCESS_COMMAND_EVENT,
   LOCAL_SESSION_EVENT,
   LOCAL_SESSIONS_EVENT,
   type LocalSessionEvent,
@@ -78,6 +83,7 @@ import {
 } from "./retention-buffer.js";
 
 export const CONTROL_PLANE_PREFIX = "/_local/v1";
+const NO_FILTERS: ReadonlySet<never> = new Set();
 const LOOPBACK_ORIGIN_RE =
   /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 /** A session's URL: SDKs POST envelopes to it, viewers GET its stream. */
@@ -88,11 +94,21 @@ const sessionPath = (id: string) => `/stream/${id}`;
  * to the session URL, and Go, Rust, PHP, and Ruby build
  * `<path>/api/<project>/envelope/` from a DSN under it.
  */
-const SESSION_INGEST_PATHS = [
+const INGEST_SUFFIXES = [
   "/stream",
   "/api/:projectId/envelope",
   "/api/:projectId/envelope/",
-].map((suffix) => `${SESSION_PATH}${suffix}`);
+];
+/**
+ * A process of a run sends to its own path under the session, so the daemon
+ * knows which process sent what (`local process wait --event`).
+ */
+const PROCESS_PATH = `${SESSION_PATH}/process/:process`;
+const SESSION_INGEST_PATHS = [
+  ...INGEST_SUFFIXES.map((suffix) => `${SESSION_PATH}${suffix}`),
+  PROCESS_PATH,
+  ...INGEST_SUFFIXES.map((suffix) => `${PROCESS_PATH}${suffix}`),
+];
 const SESSION_UI_ACTIONS = new Set(["reset", "close", "retention"]);
 
 /**
@@ -547,6 +563,7 @@ export function createLocalControlPlane({
       );
     if (isClosed()) return closed();
     const buffer = sessionStore.getBuffer(id);
+    const processName = c.req.param("process");
     const browserBeacon =
       c.req.query("sentry_client")?.startsWith("sentry.javascript.browser") &&
       c.req.header("origin");
@@ -570,6 +587,15 @@ export function createLocalControlPlane({
               // Bodies that arrived before close are kept, even if close
               // lands while they wait in the queue or decode.
               closed: isClosed(),
+              // The same test as `local run --verify`: SDK housekeeping
+              // such as sessions and client reports does not count.
+              onRetained:
+                processName === undefined
+                  ? undefined
+                  : (container) => {
+                      if (envelopeHasTelemetry(container, NO_FILTERS))
+                        sessionStore.recordProcessTelemetry(id, processName);
+                    },
             });
       reportIngestStatus(buffer, result);
       return result;
@@ -637,6 +663,15 @@ export function createLocalControlPlane({
       const unsubscribeOversized = onOversizedEnvelope(buffer, () => {
         void writer.writeSSE({ event: LOCAL_OVERSIZED_EVENT, data: "{}" });
       });
+      const unsubscribeCommands =
+        leaseId === undefined
+          ? () => {}
+          : sessionStore.onLeaseCommand(id, leaseId, (command) => {
+              void writer.writeSSE({
+                event: LOCAL_PROCESS_COMMAND_EVENT,
+                data: JSON.stringify(command),
+              });
+            });
       let finish: () => void = () => {};
       const finished = new Promise<void>((resolve) => {
         finish = resolve;
@@ -673,6 +708,7 @@ export function createLocalControlPlane({
         buffer.unsubscribe(readerId);
         unsubscribeSettings();
         unsubscribeOversized();
+        unsubscribeCommands();
         unsubscribeSession();
         if (leaseId !== undefined) {
           sessionStore.detachLease(id, leaseId);
@@ -752,6 +788,70 @@ export function createLocalControlPlane({
       return c.body(null, 204);
     }
   });
+
+  // A run reports its processes after each start, exit, and restart. They
+  // belong to its lease, so they go when the run does.
+  app.post(`${CONTROL_PLANE_PREFIX}/sessions/:id/processes`, async (c) => {
+    const id = routeSessionId(c);
+    if (!id) {
+      return c.body(null, 404);
+    }
+    const input: unknown = await c.req.json().catch(() => undefined);
+    const { leaseId, processes } =
+      typeof input === "object" && input !== null
+        ? (input as { leaseId?: unknown; processes?: unknown })
+        : {};
+    if (typeof leaseId !== "string" || !Array.isArray(processes)) {
+      return c.json({ error: "leaseId and processes are required." }, 400);
+    }
+    if (!sessionStore.setProcesses(id, leaseId, processes as LocalProcess[])) {
+      return c.json({ error: "The session holds no such lease." }, 409);
+    }
+    return c.body(null, 204);
+  });
+
+  app.get(`${CONTROL_PLANE_PREFIX}/sessions/:id/processes`, (c) => {
+    const id = routeSessionId(c);
+    if (!id) {
+      return c.body(null, 404);
+    }
+    return c.json({ processes: sessionStore.listProcesses(id) });
+  });
+
+  app.post(
+    `${CONTROL_PLANE_PREFIX}/sessions/:id/processes/:name/restart`,
+    (c) => {
+      const id = routeSessionId(c, "write");
+      if (!id) {
+        return c.body(null, 404);
+      }
+      const name = c.req.param("name");
+      const result = sessionStore.restartProcess(id, name);
+      switch (result.status) {
+        case "sent":
+          return c.json(result.process, 202);
+        case "not-found":
+          return c.json(
+            { error: `No run in this session has a process named "${name}".` },
+            404,
+          );
+        case "ambiguous":
+          return c.json(
+            {
+              error: `Several runs in this session have a process named "${name}"; restart it from its run.`,
+            },
+            409,
+          );
+        default:
+          return c.json(
+            {
+              error: `The run with process "${name}" is not connected to the daemon right now; try again.`,
+            },
+            409,
+          );
+      }
+    },
+  );
 
   app.post(`${CONTROL_PLANE_PREFIX}/sessions/:id/close`, (c) => {
     const id = routeSessionId(c, "write");

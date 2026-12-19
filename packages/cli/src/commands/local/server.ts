@@ -8,7 +8,9 @@ import {
 import {
   isHostedUiOrigin,
   LOCAL_OVERSIZED_EVENT,
+  LOCAL_PROCESS_COMMAND_EVENT,
   LOCAL_SESSION_EVENT,
+  type LocalProcessCommand,
 } from "./viewer-protocol.js";
 export { isHostedUiOrigin } from "./viewer-protocol.js";
 import { isLoopbackHost } from "./loopback.js";
@@ -919,6 +921,8 @@ export type ConsumeSSEOptions = {
   showAttributes?: boolean;
   /** Called with each decoded envelope, even when {@link quiet}. */
   onEnvelope?: ((envelope: TraceLinkEnvelope) => void) | undefined;
+  /** Called with each command the daemon sends the run that holds a lease. */
+  onProcessCommand?: ((command: LocalProcessCommand) => void) | undefined;
 };
 
 /** Check whether an error is an abort signal. */
@@ -1024,6 +1028,7 @@ async function consumeSSEWithWarning(
     onRecord,
     showAttributes = false,
     onEnvelope,
+    onProcessCommand,
   } = opts;
   let lastEventId: string | undefined;
   let retries = 0;
@@ -1045,6 +1050,7 @@ async function consumeSSEWithWarning(
       showAttributes,
       replays,
       onEnvelope,
+      onProcessCommand,
       lastEventId,
       onId: (id) => {
         lastEventId = id;
@@ -1156,6 +1162,7 @@ type ConsumeSSEOnceOptions = {
   /** The replays this tail has printed, kept across reconnects. */
   replays: ReplayTracker;
   onEnvelope: ConsumeSSEOptions["onEnvelope"];
+  onProcessCommand: ConsumeSSEOptions["onProcessCommand"];
   lastEventId: string | undefined;
   onId: (id: string) => void;
   /** Called when the receiver rejects an envelope as too large. */
@@ -1184,6 +1191,7 @@ async function consumeSSEOnce(
     showAttributes,
     replays,
     onEnvelope,
+    onProcessCommand,
     lastEventId,
     onId,
     onOversized,
@@ -1236,6 +1244,8 @@ async function consumeSSEOnce(
       }
     } else if (type === LOCAL_OVERSIZED_EVENT) {
       onOversized();
+    } else if (type === LOCAL_PROCESS_COMMAND_EVENT) {
+      notifyProcessCommand(data, onProcessCommand);
     } else if (type === SENTRY_CONTENT_TYPE) {
       if (onEnvelope) {
         notifyEnvelope(data, onEnvelope);
@@ -1267,6 +1277,30 @@ async function consumeSSEOnce(
     feedSSELine(partial.replace(CR_RE, ""), state, onEvent);
   }
   return retained ? "retained" : true;
+}
+
+/** Hand a daemon command to `onProcessCommand`; skip one this CLI can't read. */
+function notifyProcessCommand(
+  data: string,
+  onProcessCommand: ConsumeSSEOptions["onProcessCommand"],
+): void {
+  let command: unknown;
+  try {
+    command = JSON.parse(data);
+  } catch {
+    logger.debug("Skipping a Local process command that is not JSON");
+    return;
+  }
+  if (
+    typeof command === "object" &&
+    command !== null &&
+    "action" in command &&
+    command.action === "restart" &&
+    "name" in command &&
+    typeof command.name === "string"
+  ) {
+    onProcessCommand?.({ action: "restart", name: command.name });
+  }
 }
 
 /** Hand a decoded SSE envelope to `onEnvelope`; skip one that isn't JSON. */

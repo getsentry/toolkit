@@ -673,6 +673,111 @@ describe("sentry local run", () => {
       await expect(result).rejects.toBeInstanceOf(CliError);
     });
 
+    describe("and named processes", () => {
+      /**
+       * Take the run's process reports and its session stream, as the
+       * daemon would; returns the reports and a way to send a restart.
+       */
+      function fakeDaemonProcesses() {
+        const reports: unknown[][] = [];
+        vi.spyOn(daemon, "reportLocalDaemonProcesses").mockImplementation(
+          (_session, processes) => {
+            reports.push([...processes]);
+            return Promise.resolve("reported");
+          },
+        );
+        const stream: { restart?: (name: string) => void } = {};
+        vi.spyOn(serverModule, "consumeSSE").mockImplementation(
+          async ({ onProcessCommand, signal }) => {
+            stream.restart = (name) =>
+              onProcessCommand?.({ action: "restart", name });
+            await new Promise((resolve) =>
+              signal.addEventListener("abort", resolve, { once: true }),
+            );
+          },
+        );
+        return { reports, stream };
+      }
+
+      test.skipIf(process.platform === "win32")(
+        "sends each process to its own URL, restarts one without ending the run, and keeps going when it exits",
+        async () => {
+          const { reports, stream } = fakeDaemonProcesses();
+          const starts = join(tmpDir, "api-starts");
+          const api = join(tmpDir, "api.cjs");
+          // The first start keeps running; the restarted one exits with 5.
+          await writeFile(
+            api,
+            `const fs = require("node:fs");
+fs.appendFileSync(${JSON.stringify(starts)}, process.env.SENTRY_SPOTLIGHT + "\\n");
+if (fs.readFileSync(${JSON.stringify(starts)}, "utf8").split("\\n").length > 2) setTimeout(() => process.exit(5), 100);
+else setInterval(() => {}, 1000);
+`,
+          );
+          const { result } = await runInSession([
+            `api: "${process.execPath}" "${api}"`,
+            `web: "${process.execPath}" -e "setTimeout(() => process.exit(7), 4000)"`,
+          ]);
+          const lines = (count: number) =>
+            vi.waitFor(
+              async () => {
+                const started = existsSync(starts)
+                  ? (await readFile(starts, "utf8")).split("\n").filter(Boolean)
+                  : [];
+                expect(started).toHaveLength(count);
+                return started;
+              },
+              { timeout: 5000 },
+            );
+          expect(await lines(1)).toEqual([`${base}/process/api`]);
+          stream.restart?.("api");
+          await lines(2);
+          // The restarted api exits with 5, but the run ends only with web.
+          await expect(result).rejects.toMatchObject({ exitCode: 7 });
+          const apiReports = reports.map((report) =>
+            report.find((p) => (p as { name: string }).name === "api"),
+          );
+          expect(apiReports).toContainEqual(
+            expect.objectContaining({
+              state: "exited",
+              restarts: 1,
+              exitCode: 5,
+            }),
+          );
+        },
+        20_000,
+      );
+
+      test.skipIf(process.platform === "win32")(
+        "does not start a process again when --timeout stops the run while it restarts",
+        async () => {
+          const { stream } = fakeDaemonProcesses();
+          const starts = join(tmpDir, "slow-starts");
+          const api = join(tmpDir, "slow.cjs");
+          // It takes 2 s to stop, so the 1 s --timeout lands mid-restart.
+          await writeFile(
+            api,
+            `require("node:fs").appendFileSync(${JSON.stringify(starts)}, "start\\n");
+process.on("SIGTERM", () => setTimeout(() => process.exit(0), 2000));
+setInterval(() => {}, 1000);
+`,
+          );
+          const { result } = await runInSession(
+            [`api: "${process.execPath}" "${api}"`],
+            false,
+            { timeout: 1 },
+          );
+          await vi.waitFor(() => expect(existsSync(starts)).toBe(true), {
+            timeout: 5000,
+          });
+          stream.restart?.("api");
+          await result.catch(() => undefined);
+          expect(await readFile(starts, "utf8")).toBe("start\n");
+        },
+        20_000,
+      );
+    });
+
     describe("and --verify", () => {
       const traceId = "4c79f60c11214eb38604f4ae0781bfb2";
 
@@ -1834,7 +1939,7 @@ setInterval(() => {}, 1000);
           type: "log",
           level: "info",
           message: "ready on 3000",
-          attributes: { "log.iostream": "stdout" },
+          attributes: { "log.iostream": "stdout", "service.name": "1" },
         }),
       ]);
       expect(stderr.join("")).toContain("ready on 3000\n");
@@ -2189,6 +2294,22 @@ setInterval(() => {}, 1000);
     }
   }, 30_000);
 
+  test("--verify with one Procfile line passes on its first telemetry", async () => {
+    vi.spyOn(logger, "info").mockImplementation(() => {});
+    try {
+      const func = (await runCommand.loader()) as unknown as RunFunc;
+      // One app can't link a trace across services, so its first
+      // transaction is enough, as for any single command.
+      await func.call(
+        makeContext(),
+        { port: 0, host: "127.0.0.1", verify: true, timeout: 5 },
+        `api: ${await api()}`,
+      );
+    } finally {
+      vi.restoreAllMocks();
+    }
+  }, 30_000);
+
   test("--verify fails when the apps send traces that never cross", async () => {
     vi.spyOn(logger, "info").mockImplementation(() => {});
     try {
@@ -2311,16 +2432,43 @@ setInterval(() => {}, 1000);
 });
 
 describe("splitAppCommands", () => {
-  test("reads two or more arguments with spaces as shell commands", () => {
+  test("reads two or more arguments with spaces as shell commands named by position", () => {
     expect(
       splitAppCommands(["npm run dev", "python manage.py runserver"]),
-    ).toEqual(["npm run dev", "python manage.py runserver"]);
+    ).toEqual([
+      { name: "1", command: "npm run dev" },
+      { name: "2", command: "python manage.py runserver" },
+    ]);
+  });
+
+  test("takes Procfile names, and keeps positions for unnamed commands", () => {
+    expect(
+      splitAppCommands(["api: python manage.py runserver", "npm run dev"]),
+    ).toEqual([
+      { name: "api", command: "python manage.py runserver" },
+      { name: "2", command: "npm run dev" },
+    ]);
+  });
+
+  test("reads one Procfile line as a named shell command", () => {
+    expect(splitAppCommands(["web: npm run dev"])).toEqual([
+      { name: "web", command: "npm run dev" },
+    ]);
+  });
+
+  test("refuses two commands with one name", () => {
+    expect(() =>
+      splitAppCommands(["web: npm run dev", "web: npm start"]),
+    ).toThrow('Two commands are named "web"');
   });
 
   test.each([
     [["npm", "run", "dev"]],
     [["node", "-e", "process.exit(0)"]],
     [["npm run dev"]],
+    // A colon needs whitespace after it to end a name.
+    [["C:\\tools\\app.exe --serve"]],
+    [["http://localhost:3000 is up"]],
   ])("keeps %j as one command's argv", (args) => {
     expect(splitAppCommands(args)).toBeUndefined();
   });

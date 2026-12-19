@@ -11,7 +11,7 @@
  */
 
 import type { ChildProcess } from "node:child_process";
-import type { Readable, Writable } from "node:stream";
+import { type Readable, Writable } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
 import { CLI_VERSION } from "../../lib/constants.js";
 import { SENTRY_CONTENT_TYPE } from "../../lib/formatters/local.js";
@@ -132,8 +132,8 @@ export function cleanLine(raw: string): string {
 }
 
 /**
- * Split a byte stream into lines. Multi-byte characters split across chunks
- * stay whole, a partial line waits for the rest, and a line longer than
+ * Split a byte stream into lines, blank ones included. Multi-byte characters
+ * split across chunks stay whole, a partial line waits for the rest, and a line longer than
  * `maxLength` is emitted in pieces so one endless line can't grow the buffer.
  */
 export function createLineSplitter(
@@ -162,8 +162,10 @@ export function createLineSplitter(
     let start = 0;
     let newline = partial.indexOf("\n", start);
     while (newline !== -1) {
-      const rest = emitLong(partial.slice(start, newline));
-      if (rest) {
+      const line = partial.slice(start, newline);
+      const rest = emitLong(line);
+      // A blank line is a line too; only the empty rest of a long line isn't.
+      if (rest || !line) {
         onLine(rest);
       }
       start = newline + 1;
@@ -186,12 +188,13 @@ export function createLineSplitter(
 
 /**
  * Serialize captured lines as one envelope with one `log` item. Attributes
- * follow OpenTelemetry names: `log.iostream` for the stream, and
- * `process.command_line` and `process.pid` for the app.
+ * follow OpenTelemetry names: `log.iostream` for the stream,
+ * `process.command_line` and `process.pid` for the app, and `service.name`
+ * for the name of the run's process that wrote it.
  */
 function buildOutputEnvelope(
   lines: readonly CapturedLine[],
-  app: { commandLine: string; pid?: number | undefined },
+  app: { commandLine: string; name: string; pid?: number | undefined },
 ): string {
   const items = lines.map(({ stream, body, timestamp }) => {
     const { level, severity } = LEVEL_BY_STREAM[stream];
@@ -199,6 +202,7 @@ function buildOutputEnvelope(
       {
         "log.iostream": { value: stream, type: "string" },
         "process.command_line": { value: app.commandLine, type: "string" },
+        "service.name": { value: app.name, type: "string" },
       };
     if (app.pid !== undefined) {
       attributes["process.pid"] = { value: app.pid, type: "integer" };
@@ -236,6 +240,8 @@ type OutputCaptureOptions = {
   ingestUrl: string;
   /** The command the user ran, for `process.command_line`. */
   commandLine: string;
+  /** The run's name for the process, for `service.name`. */
+  name: string;
   /** Sends one envelope; POSTs to `ingestUrl` by default. */
   send?: (body: string) => Promise<void>;
   /** Current time in milliseconds; `Date.now` by default. */
@@ -246,6 +252,7 @@ export type OutputCapture = {
   /**
    * Pass the child's stdout and stderr through to `destinations` and record
    * each line. The child must have been spawned with piped stdout and stderr.
+   * A restarted process attaches its new child to the same capture.
    */
   attach: (
     child: ChildProcess,
@@ -261,6 +268,7 @@ export type OutputCapture = {
 export function createOutputCapture({
   ingestUrl,
   commandLine,
+  name,
   send = (body) => postEnvelope(ingestUrl, body),
   now = Date.now,
 }: OutputCaptureOptions): OutputCapture {
@@ -287,7 +295,7 @@ export function createOutputCapture({
       return;
     }
     const batch = pending.splice(0, MAX_BATCH_LINES);
-    inFlight = send(buildOutputEnvelope(batch, { commandLine, pid }))
+    inFlight = send(buildOutputEnvelope(batch, { commandLine, name, pid }))
       .catch((error: unknown) => {
         // A receiver that went away fails every request; say so once.
         if (!sendFailed) {
@@ -374,4 +382,26 @@ export function createOutputCapture({
       }
     },
   };
+}
+
+/**
+ * A stream that writes each line to `destination` after `prefix`, as
+ * foreman and docker compose show the output of several processes. A line
+ * still open when its process restarts continues with the new process's
+ * output.
+ */
+export function prefixLines(destination: Writable, prefix: string): Writable {
+  const splitter = createLineSplitter((line) => {
+    destination.write(`${prefix}${line}\n`);
+  });
+  return new Writable({
+    write(chunk: Buffer, _encoding, done) {
+      splitter.push(chunk);
+      done();
+    },
+    final(done) {
+      splitter.end();
+      done();
+    },
+  });
 }
