@@ -213,7 +213,9 @@ export const LocalEventSummarySchema = object({
 export const LocalEventListSchema = object({
   events: pipe(
     array(LocalEventSummarySchema),
-    description("Decoded envelopes, oldest first"),
+    description(
+      "Decoded envelopes, oldest first; with --limit, the newest of them",
+    ),
   ),
 });
 
@@ -260,7 +262,9 @@ export const LocalTraceSummarySchema = object({
 export const LocalTraceListSchema = object({
   traces: pipe(
     array(LocalTraceSummarySchema),
-    description("Traces of the session, latest start first"),
+    description(
+      "Traces of the session, latest start first; with --limit, the newest of them",
+    ),
   ),
 });
 
@@ -319,3 +323,20 @@ export type LocalProcess = Omit<
   InferOutput<typeof LocalProcessSchema>,
   "lastTelemetryAt"
 >;
+
+/** `local log list`. */
+export const LocalLogListSchema = object({
+  logs: pipe(
+    array(
+      object({
+        body: pipe(string(), description("Log text, without ANSI codes")),
+        level: text("Level the SDK sent, such as info, warn, or error"),
+        timestamp: count("When the SDK wrote it, epoch seconds"),
+        traceId: text("Trace it was written in"),
+        spanId: text("Span it was written in"),
+      }),
+    ),
+    description("Logs, oldest first; with --limit, the newest of them"),
+  ),
+  hasMore: pipe(boolean(), description("Whether --limit left out older logs")),
+});

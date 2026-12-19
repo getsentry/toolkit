@@ -117,13 +117,17 @@ List decoded events for a Local session
 |----------|-------------|
 | `<session...>` | Session ID or name |
 
+**Flags:**
+- `--type <value>... - Only list events of this type (repeatable)`
+- `-n, --limit <value> - Show only the newest N`
+
 **JSON Fields** (use `--json --fields` to select specific fields):
 
 `name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `events` | array | Decoded envelopes, oldest first |
+| `events` | array | Decoded envelopes, oldest first; with --limit, the newest of them |
 | `events[].eventId` | string | Event ID, <replay_id>:<segment_id> for a replay segment, or the envelope ID |
 | `events[].envelopeId` | string | Envelope ID |
 | `events[].itemTypes` | array | Type of each item |
@@ -242,6 +246,34 @@ Wait until a process of a Local session runs
 | `exitCode` | number | Exit code once it exited on its own |
 | `signal` | string | Signal that ended it |
 | `lastTelemetryAt` | number | When the session last took telemetry from it, epoch milliseconds |
+
+### `sentry local log list <session...>`
+
+List logs in a Local session
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `<session...>` | Session ID or name |
+
+**Flags:**
+- `--level <value> - Only list logs at this level or more severe`
+- `-n, --limit <value> - Show only the newest N - (default: "100")`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `logs` | array | Logs, oldest first; with --limit, the newest of them |
+| `logs[].body` | string | Log text, without ANSI codes |
+| `logs[].level` | string | Level the SDK sent, such as info, warn, or error |
+| `logs[].timestamp` | number | When the SDK wrote it, epoch seconds |
+| `logs[].traceId` | string | Trace it was written in |
+| `logs[].spanId` | string | Span it was written in |
+| `hasMore` | boolean | Whether --limit left out older logs |
 
 ### `sentry local serve`
 
@@ -471,13 +503,16 @@ List traces in a Local session
 |----------|-------------|
 | `<session...>` | Session ID or name |
 
+**Flags:**
+- `-n, --limit <value> - Show only the newest N`
+
 **JSON Fields** (use `--json --fields` to select specific fields):
 
 `name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `traces` | array | Traces of the session, latest start first |
+| `traces` | array | Traces of the session, latest start first; with --limit, the newest of them |
 | `traces[].traceId` | string | Trace ID |
 | `traces[].root` | string | Name of the earliest root span, or of the first error when there are no spans |
 | `traces[].rootOp` | string | Operation of the earliest root span |

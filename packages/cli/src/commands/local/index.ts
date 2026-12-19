@@ -4,6 +4,7 @@ import {
   daemonRoute,
   envelopeRoute,
   eventRoute,
+  logRoute,
   sessionRoute,
   traceRoute,
 } from "./management.js";
@@ -17,6 +18,7 @@ export const localRoute = buildRouteMap({
     envelope: envelopeRoute,
     event: eventRoute,
     process: processRoute,
+    log: logRoute,
     serve: serverCommand,
     session: sessionRoute,
     trace: traceRoute,
@@ -36,6 +38,7 @@ export const localRoute = buildRouteMap({
       "  session    Create, inspect, configure, reset, and close sessions\n" +
       "  trace      List a session's traces and view one as a span tree\n" +
       "  event      Query decoded session events\n" +
+      "  log        List a session's logs\n" +
       "  envelope   Query raw session envelopes",
   },
 });
