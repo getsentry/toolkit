@@ -62,6 +62,7 @@ import {
   listUsableAccountRowsForOrg,
 } from "./accounts.js";
 import { getAccountScope, resetAccountScopes } from "./account-scope.js";
+import { withAuthRefreshLock } from "./auth-refresh-lock.js";
 import { hashIdentity } from "./identity-hash.js";
 import { getDatabase, withDbSpan } from "./index.js";
 import { clearCompletionCache } from "./completion-cache.js";
@@ -745,7 +746,7 @@ export function setAuthToken(
       return insertActiveAccountRow(values, now);
     }
     db.query(
-      "UPDATE accounts SET host = ?, token = ?, refresh_token = ?, client_id = ?, expires_at = ?, issued_at = ?, updated_at = ? WHERE account_id = ?",
+      "UPDATE accounts SET host = ?, token = ?, refresh_token = ?, client_id = ?, previous_refresh_identity = NULL, expires_at = ?, issued_at = ?, updated_at = ? WHERE account_id = ?",
     ).run(
       values.host,
       values.token,
@@ -968,7 +969,7 @@ async function invalidateAccountCredentials(accountId: string): Promise<void> {
     const db = getDatabase();
     deleteAccountOrgRegions(row);
     db.query(
-      "UPDATE accounts SET token = NULL, refresh_token = NULL, client_id = NULL, expires_at = NULL, issued_at = NULL, updated_at = ? WHERE account_id = ?",
+      "UPDATE accounts SET token = NULL, refresh_token = NULL, client_id = NULL, previous_refresh_identity = NULL, expires_at = NULL, issued_at = NULL, updated_at = ? WHERE account_id = ?",
     ).run(Date.now(), accountId);
     clearUnscopedIdentityCaches();
   });
@@ -1593,10 +1594,11 @@ function persistRefreshedCredential(
       }
       const now = Date.now();
       db.query(
-        "UPDATE accounts SET token = ?, refresh_token = ?, expires_at = ?, issued_at = ?, updated_at = ?, host = ? WHERE account_id = ?",
+        "UPDATE accounts SET token = ?, refresh_token = ?, previous_refresh_identity = ?, expires_at = ?, issued_at = ?, updated_at = ?, host = ? WHERE account_id = ?",
       ).run(
         token,
         nextRefreshToken,
+        credential.identity,
         now + expiresIn * 1000,
         now,
         now,
@@ -1685,6 +1687,56 @@ function getEnvRefreshResult(
   return { ...credential, refreshed: false };
 }
 
+/**
+ * Refresh `credential` unless another process refreshed it first.
+ *
+ * Runs under the refresh lock, so a process that refreshed first has already
+ * stored its tokens. Sentry rejects the refresh token that process rotated,
+ * so return its tokens instead of sending it.
+ */
+async function refreshUnlessRotated(
+  credential: StoredCredentialSnapshot,
+): Promise<RefreshTokenResult> {
+  const row = getAccountRow(credential.accountId);
+  if (rowMatchesCredential(row, credential)) {
+    return await performTokenRefresh(credential);
+  }
+  if (
+    !(
+      row?.token &&
+      row.refresh_token &&
+      row.host === credential.host &&
+      row.previous_refresh_identity === credential.identity
+    )
+  ) {
+    throw new ConfigError(
+      "Active credentials changed while the request was in flight. Retry the request.",
+    );
+  }
+  resetIdentityFingerprintCache();
+  resetAuthTokenCache();
+  resetAuthRowCache();
+  resetHasStoredCredsCache();
+  const identity = hashIdentity("oauth", row.refresh_token);
+  rememberRefreshIdentity(credential.host, credential.identity, identity);
+  const result: RefreshTokenResult = {
+    token: row.token,
+    refreshed: true,
+    host: credential.host,
+    identity,
+    source: "oauth",
+    refreshable: true,
+  };
+  if (row.expires_at) {
+    result.expiresAt = row.expires_at;
+    result.expiresIn = Math.max(
+      0,
+      Math.floor((row.expires_at - Date.now()) / 1000),
+    );
+  }
+  return result;
+}
+
 async function refreshStoredCredential(
   credential: StoredCredentialSnapshot,
 ): Promise<RefreshTokenResult> {
@@ -1693,7 +1745,7 @@ async function refreshStoredCredential(
   if (existing) {
     return await existing;
   }
-  const pending = performTokenRefresh(credential);
+  const pending = withAuthRefreshLock(() => refreshUnlessRotated(credential));
   refreshPromises.set(key, pending);
   try {
     return await pending;
@@ -1748,7 +1800,16 @@ export async function refreshToken(
     source: "oauth" as const,
     refreshable: Boolean(row.refresh_token),
   };
-  assertExpectedCredential(baseResult, options.expectedCredential);
+  // A refresh that rotated the pinned credential, in this process or another
+  // one, keeps the pinned request in its session.
+  const expected = options.expectedCredential;
+  const rotatedFromExpected =
+    expected?.host === origin &&
+    row.previous_refresh_identity === expected.identity;
+  if (rotatedFromExpected) {
+    rememberRefreshIdentity(origin, expected.identity, identity);
+  }
+  assertExpectedCredential(baseResult, expected);
 
   if (!expiresAt) {
     return { ...baseResult, token: row.token, refreshed: false };
@@ -1761,6 +1822,18 @@ export async function refreshToken(
     now,
   );
   const expiresIn = Math.max(0, Math.floor(remainingLifetime / 1000));
+
+  // The stored token already replaced the pinned one. Refreshing again would
+  // revoke it for every other request and process that uses it.
+  if (rotatedFromExpected && now < expiresAt) {
+    return {
+      ...baseResult,
+      token: row.token,
+      refreshed: true,
+      expiresAt,
+      expiresIn,
+    };
+  }
 
   if (!force && remainingRatio > REFRESH_THRESHOLD && now < expiresAt) {
     return {

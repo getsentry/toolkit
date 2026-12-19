@@ -9,6 +9,7 @@
  *   write-project - Write a unique project cache entry
  *   read-write    - Mixed read/write operations
  *   claim-envelopes - Claim stored telemetry envelopes until none are left
+ *   refresh-token - Force an OAuth refresh of the stored login
  */
 
 import { mkdirSync } from "node:fs";
@@ -48,6 +49,7 @@ const { setCachedProject, getCachedProject } =
 const { closeDatabase } = await import("../../../src/lib/db/index.js");
 const { createEnvelopeStore } =
   await import("../../../src/lib/telemetry/offline-store.js");
+const { refreshToken } = await import("../../../src/lib/db/auth.js");
 
 type WorkerResult = {
   workerId: string;
@@ -171,6 +173,11 @@ function claimEnvelopes(): WorkerResult {
   };
 }
 
+async function forceRefresh(): Promise<WorkerResult> {
+  const { token } = await refreshToken({ force: true });
+  return { workerId, operation: "refresh-token", success: true, data: token };
+}
+
 async function main(): Promise<void> {
   let result: WorkerResult;
 
@@ -187,6 +194,9 @@ async function main(): Promise<void> {
         break;
       case "claim-envelopes":
         result = claimEnvelopes();
+        break;
+      case "refresh-token":
+        result = await forceRefresh();
         break;
       default:
         result = {
