@@ -7,9 +7,8 @@
  * getsentry/relay@ddfba7e8bb1bda5ff9e410c062443227e426bc26.
  *
  * Out of scope, as Local shows telemetry and does not store or bill it: PII
- * scrubbing, grouping, user agent parsing, and AI costs. Span names and
- * descriptions from the conventions' templates plug in at
- * {@link templatedSpanName}.
+ * scrubbing, grouping, user agent parsing, and AI costs. Span names from
+ * the conventions' templates plug in at {@link getSpanName}.
  */
 
 import {
@@ -122,16 +121,16 @@ export function deriveSpanOp(attributes: SentryAttributes): string {
 }
 
 /**
- * A span name from the `sentry-conventions` name templates for `op`. The
- * templates are not in `@sentry/conventions` yet, so nothing matches and
- * the span keeps Relay's name; once they ship, read them here.
+ * The span name that the `sentry-conventions` name templates give `op` and
+ * `attributes`, for a span that has none, as Relay's `normalize_span_name`.
+ * It has the signature of `getSpanName` from `@sentry/conventions/name`
+ * (getsentry/sentry-conventions#862), so once that is released, importing
+ * it replaces this stub. Until then no template applies.
  */
-function templatedSpanName(
+const getSpanName = (
   _op: string,
-  _attributes: SentryAttributes,
-): string | undefined {
-  return;
-}
+  _attributes: Readonly<Record<string, unknown>>,
+): string | undefined => undefined;
 
 /** Normalize a converted OTLP span in place. */
 export function normalizeSpan(span: SentrySpanV2): void {
@@ -143,7 +142,11 @@ export function normalizeSpan(span: SentrySpanV2): void {
   };
   const op = stringValue(span.attributes, SENTRY_OP);
   if (span.name === undefined && op !== undefined) {
-    const name = templatedSpanName(op, span.attributes);
+    // The templates read plain attribute values, not typed attributes.
+    const values = Object.fromEntries(
+      Object.entries(span.attributes).map(([key, { value }]) => [key, value]),
+    );
+    const name = getSpanName(op, values);
     if (name !== undefined) span.name = name;
   }
 }
