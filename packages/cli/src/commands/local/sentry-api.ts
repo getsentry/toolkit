@@ -316,6 +316,9 @@ function numericKeys(spans: readonly LocalSpanRecord[]): Set<string> {
       if (typeof value === "number") keys.add(key);
     }
   }
+  for (const [alias, attribute] of Object.entries(ATTRIBUTE_ALIASES)) {
+    if (keys.has(attribute)) keys.add(alias);
+  }
   return keys;
 }
 

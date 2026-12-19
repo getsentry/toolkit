@@ -226,6 +226,12 @@ describe("listEvents", () => {
       names("is_transaction:true http.response.status_code:>=500"),
     ).toEqual(["POST /checkout"]);
     expect(names("is_transaction:true region:eu")).toEqual(["POST /checkout"]);
+    // An alias compares as a number when its attribute is one: "500" sorts
+    // before "99" as text.
+    expect(names("http.status_code:>99 http.status_code:<1000")).toEqual([
+      "GET /users",
+      "POST /checkout",
+    ]);
     expect(names("is_transaction:true !has:region")).toEqual([
       "GET /users",
       "charge card",
