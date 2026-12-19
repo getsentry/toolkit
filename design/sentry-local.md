@@ -41,6 +41,11 @@ account.
   unless the user passes another `--host`, such as `0.0.0.0` inside a
   container. It then accepts events from that interface, and `--open` is not
   available.
+- A loopback-bound receiver answers only requests addressed to loopback, as
+  the daemon does, except SDK ingest (`POST` to `/stream` or
+  `/api/<project>/envelope/`, and its preflight), which a container or a
+  tunnel may address by another hostname. A receiver bound to another
+  interface answers every request it receives.
 - Each session has one URL, `http://localhost:8969/stream/<id>`: SDKs post
   envelopes to it and viewers read its stream. The daemon's own `/stream`
   sends its session list and updates it as sessions start and close.
