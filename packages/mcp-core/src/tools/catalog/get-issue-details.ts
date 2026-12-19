@@ -26,6 +26,10 @@ import {
   type NetworkErrorSideQuestInput,
   isBrowserNetworkError,
 } from "../../internal/network-error-side-quests";
+import {
+  type ScheduledJobSideQuestInput,
+  findScheduledJob,
+} from "../../internal/scheduled-job-side-quests";
 import { isHeldOut } from "../../internal/search-side-quests";
 import { type TipHistory, sideQuestsSchema } from "../../internal/side-quests";
 import {
@@ -273,7 +277,7 @@ type IssueDetailsArgs = {
   availableToolNames?: ReadonlySet<string> | undefined;
   directToolNames?: ReadonlySet<string> | undefined;
   tipHistory?: TipHistory | undefined;
-  networkError?: NetworkErrorSideQuestInput | undefined;
+  projectTips?: ProjectTipInput | undefined;
 };
 
 /** null for a status this version doesn't know, so the output still matches its schema. */
@@ -365,7 +369,7 @@ async function buildIssueDetailsPayload({
   availableToolNames,
   directToolNames,
   tipHistory,
-  networkError,
+  projectTips,
 }: IssueDetailsArgs): Promise<GetIssueDetailsPayload> {
   const autofix = autofixState?.autofix;
   // the run's own artifacts, not the whole state: an AutofixRunState carries every step and
@@ -380,7 +384,7 @@ async function buildIssueDetailsPayload({
     tipHistory,
   };
   const sideQuests = await buildIssueSideQuests(
-    { event, sourceMapDebug, ...networkError },
+    { event, sourceMapDebug, ...projectTips },
     session,
   );
   const eventPayload = buildIssueEventPayload({
@@ -719,7 +723,7 @@ export default defineTool({
           codeLocation,
           committers,
           sourceMapDebug,
-          networkError,
+          projectTips,
         },
         { autofixState, externalIssues, relatedReplayIds, relatedIssues },
       ] = await Promise.all([
@@ -781,7 +785,7 @@ export default defineTool({
         availableToolNames: context.availableToolNames,
         directToolNames: context.directToolNames,
         tipHistory: context.tipHistory,
-        networkError,
+        projectTips,
       });
     }
 
@@ -836,7 +840,7 @@ export default defineTool({
         codeLocation,
         committers,
         sourceMapDebug,
-        networkError,
+        projectTips,
       },
       { autofixState, externalIssues, relatedReplayIds, relatedIssues },
     ] = await Promise.all([
@@ -883,7 +887,7 @@ export default defineTool({
       availableToolNames: context.availableToolNames,
       directToolNames: context.directToolNames,
       tipHistory: context.tipHistory,
-      networkError,
+      projectTips,
     });
   },
 });
@@ -908,7 +912,7 @@ async function fetchEventEnrichment({
   codeLocation: CodeLocation | undefined;
   committers: CommitterList | undefined;
   sourceMapDebug: SourceMapDebug | undefined;
-  networkError: NetworkErrorSideQuestInput | undefined;
+  projectTips: ProjectTipInput | undefined;
 }> {
   const [
     performanceTrace,
@@ -916,7 +920,7 @@ async function fetchEventEnrichment({
     codeLocation,
     committers,
     sourceMapDebug,
-    networkError,
+    projectTips,
   ] = await Promise.all([
     maybeFetchPerformanceTrace({
       apiService,
@@ -946,7 +950,7 @@ async function fetchEventEnrichment({
       projectSlug: issue.project.slug,
       event,
     }),
-    lookUpNetworkErrorProject({
+    lookUpTipProject({
       context,
       organizationSlug,
       regionUrl,
@@ -961,12 +965,14 @@ async function fetchEventEnrichment({
     codeLocation,
     committers,
     sourceMapDebug,
-    networkError,
+    projectTips,
   };
 }
 
-/** The project of a browser network error and its experiment half, for the tracing tip. */
-async function lookUpNetworkErrorProject({
+type ProjectTipInput = NetworkErrorSideQuestInput & ScheduledJobSideQuestInput;
+
+/** The project and experiment half for the tips that need the project's flags. */
+async function lookUpTipProject({
   context,
   organizationSlug,
   regionUrl,
@@ -978,12 +984,14 @@ async function lookUpNetworkErrorProject({
   regionUrl: string | null;
   event: Event;
   issue: Issue;
-}): Promise<NetworkErrorSideQuestInput | undefined> {
-  // Without history the tip can't show. Skip both halves, so they count the same users.
-  if (
-    !context.tipHistory ||
-    !isBrowserNetworkError(event, issue.project.platform)
-  ) {
+}): Promise<ProjectTipInput | undefined> {
+  // Without history the tips can't show. Skip both halves, so they count the same users.
+  if (!context.tipHistory) {
+    return undefined;
+  }
+  const networkError = isBrowserNetworkError(event, issue.project.platform);
+  const job = findScheduledJob(event);
+  if (!networkError && !job) {
     return undefined;
   }
   const heldOut = await isHeldOut(organizationSlug);
@@ -992,7 +1000,12 @@ async function lookUpNetworkErrorProject({
     regionUrl,
     projectSlugOrId: String(issue.project.id),
   });
-  return project && { tracingProject: project, tracingHeldOut: heldOut };
+  return (
+    project && {
+      ...(networkError && { tracingProject: project, tracingHeldOut: heldOut }),
+      ...(job && { scheduledJob: { project, job, heldOut } }),
+    }
+  );
 }
 
 /** Keeps issue details available when optional commit lookup fails, reporting unexpected failures. */

@@ -21,7 +21,7 @@ export interface CronsSideQuestInput {
   scope: "project" | "organization";
 }
 
-const CRONS_DOCS =
+export const CRONS_DOCS =
   "https://docs.sentry.io/product/monitors-and-alerts/monitors/crons/getting-started/";
 
 // Browser and mobile apps don't run scheduled jobs.
@@ -54,7 +54,7 @@ const CLIENT_PLATFORMS: ReadonlySet<string> = new Set([
 
 const DOCS = "https://docs.sentry.io/platforms";
 
-interface Setup {
+export interface Setup {
   line: string;
   docs: string;
 }
@@ -145,6 +145,11 @@ const SETUP_BY_PLATFORM: ReadonlyMap<string, Setup> = new Map([
     },
   ],
 ]);
+
+/** The setup line and docs for one of the keys above, such as `php-laravel`. */
+export function getCronsSetup(key: string): Setup | undefined {
+  return SETUP_BY_PLATFORM.get(key);
+}
 
 function lookUp<T>(map: ReadonlyMap<string, T>, platform: string) {
   const [family = ""] = platform.split("-");

@@ -12,6 +12,10 @@ import {
   NETWORK_ERROR_DETECTORS,
   type NetworkErrorSideQuestInput,
 } from "./network-error-side-quests";
+import {
+  SCHEDULED_JOB_DETECTORS,
+  type ScheduledJobSideQuestInput,
+} from "./scheduled-job-side-quests";
 import { diagnoseSourceMaps, formatFileList } from "./source-map-diagnosis";
 
 /**
@@ -23,7 +27,8 @@ import { diagnoseSourceMaps, formatFileList } from "./source-map-diagnosis";
  * To add one, write a detector that returns a quest or null and add it to
  * `DETECTORS`.
  */
-export interface IssueSideQuestInput extends NetworkErrorSideQuestInput {
+export interface IssueSideQuestInput
+  extends NetworkErrorSideQuestInput, ScheduledJobSideQuestInput {
   event: Event;
   /** Optional; a detector works without it. */
   sourceMapDebug?: SourceMapDebug | undefined;
@@ -613,6 +618,7 @@ const DETECTORS: readonly SideQuestDetector<IssueSideQuestInput>[] = [
   detectMissingStackTrace,
   detectMissingUserIdentity,
   ...NETWORK_ERROR_DETECTORS,
+  ...SCHEDULED_JOB_DETECTORS,
 ];
 
 /** The side quests an issue's event points to, most useful first. */

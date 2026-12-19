@@ -21,6 +21,7 @@ import { z } from "zod";
 import type { Skill } from "../../skills";
 import * as logging from "../../telem/logging";
 import { getStructuredContent } from "../../test-utils/structured-content";
+import type { TipHistory } from "../../internal/side-quests";
 import { createMemoryTipHistory } from "../../test-utils/tip-history";
 import getIssueDetails, {
   getIssueDetailsOutputSchema,
@@ -4017,6 +4018,175 @@ describe("get_issue_details network error tracing tip", () => {
     const payload = await run({ heldOut: true, tipHistory });
     expect(payload.sideQuests?.map(({ id }) => id) ?? []).not.toContain(
       "network_error_spans_never_sent",
+    );
+    expect(requests).toEqual(["4509062593708032"]);
+    expect(tipHistory.seen).not.toHaveBeenCalled();
+    expect(tipHistory.record).not.toHaveBeenCalled();
+  });
+});
+
+describe("get_issue_details scheduled job crons tip", () => {
+  const ISSUE_URL =
+    "https://sentry.io/api/0/organizations/sentry-mcp-evals/issues/CLOUDFLARE-MCP-41/";
+  const SCHEDULER_FRAME = {
+    filename:
+      "/vendor/laravel/framework/src/Illuminate/Console/Scheduling/Event.php",
+  };
+
+  function mockScheduledJob({
+    frames = [SCHEDULER_FRAME],
+    projectResponse = () =>
+      HttpResponse.json({
+        id: "4509062593708032",
+        slug: "jobs",
+        name: "jobs",
+        platform: "php-laravel",
+        hasMonitors: false,
+      }),
+  }: {
+    frames?: Record<string, string>[];
+    projectResponse?: () => Response;
+  } = {}) {
+    const projectRequests: string[] = [];
+    mswServer.use(
+      http.get(ISSUE_URL, () =>
+        HttpResponse.json({
+          ...issueFixture,
+          project: { ...issueFixture.project, platform: "php-laravel" },
+        }),
+      ),
+      http.get(
+        "https://sentry.io/api/0/organizations/sentry-mcp-evals/issues/:issueId/events/:eventId/",
+        () =>
+          HttpResponse.json({
+            ...eventFixture,
+            type: "error",
+            platform: "php",
+            entries: [
+              {
+                type: "exception",
+                data: {
+                  values: [
+                    {
+                      type: "Exception",
+                      value: "boom",
+                      stacktrace: { frames },
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+      ),
+      http.get(
+        "https://sentry.io/api/0/projects/sentry-mcp-evals/:project/",
+        ({ params }) => {
+          projectRequests.push(String(params["project"]));
+          return projectResponse();
+        },
+      ),
+    );
+    return projectRequests;
+  }
+
+  async function run({
+    heldOut = false,
+    tipHistory,
+  }: {
+    heldOut?: boolean;
+    tipHistory?: TipHistory;
+  } = {}) {
+    vi.spyOn(crypto.subtle, "digest").mockResolvedValue(
+      new Uint8Array([heldOut ? 1 : 0]).buffer,
+    );
+    const payload = parsePayload(
+      await getIssueDetails.handler(
+        {
+          organizationSlug: "sentry-mcp-evals",
+          issueId: "CLOUDFLARE-MCP-41",
+          eventId: undefined,
+          issueUrl: undefined,
+          regionUrl: null,
+        },
+        { ...baseContext, ...(tipHistory && { tipHistory }) },
+      ),
+    );
+    return payload.sideQuests?.map(({ id }) => id) ?? [];
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("offers a cron monitor once for an error from a scheduled job", async () => {
+    const requests = mockScheduledJob();
+    const { history } = createMemoryTipHistory();
+    expect(await run({ tipHistory: history })).toContain(
+      "scheduled_job_no_monitor",
+    );
+    expect(requests).toEqual(["4509062593708032"]);
+    expect(await run({ tipHistory: history })).not.toContain(
+      "scheduled_job_no_monitor",
+    );
+  });
+
+  it("doesn't look up the project for a job that may not be scheduled", async () => {
+    const requests = mockScheduledJob({
+      frames: [
+        {
+          filename: "/vendor/laravel/framework/src/Illuminate/Queue/Worker.php",
+        },
+      ],
+    });
+    const { history } = createMemoryTipHistory();
+    expect(await run({ tipHistory: history })).not.toContain(
+      "scheduled_job_no_monitor",
+    );
+    expect(requests).toEqual([]);
+  });
+
+  it("doesn't look up the project in either half when no history can be kept", async () => {
+    const requests = mockScheduledJob();
+    await run();
+    await run({ heldOut: true });
+    expect(requests).toEqual([]);
+  });
+
+  it("returns the issue without the tip when the lookup fails", async () => {
+    mockScheduledJob({
+      projectResponse: () => HttpResponse.json({}, { status: 500 }),
+    });
+    const { history } = createMemoryTipHistory();
+    expect(await run({ tipHistory: history })).not.toContain(
+      "scheduled_job_no_monitor",
+    );
+  });
+
+  it("stays quiet when the project has had a monitor", async () => {
+    mockScheduledJob({
+      projectResponse: () =>
+        HttpResponse.json({
+          id: "4509062593708032",
+          slug: "jobs",
+          name: "jobs",
+          platform: "php-laravel",
+          hasMonitors: true,
+        }),
+    });
+    const { history } = createMemoryTipHistory();
+    expect(await run({ tipHistory: history })).not.toContain(
+      "scheduled_job_no_monitor",
+    );
+  });
+
+  it("leaves the history alone for a held-out organization", async () => {
+    const requests = mockScheduledJob();
+    const tipHistory = {
+      seen: vi.fn(async () => new Set<string>()),
+      record: vi.fn(async () => {}),
+    };
+    expect(await run({ heldOut: true, tipHistory })).not.toContain(
+      "scheduled_job_no_monitor",
     );
     expect(requests).toEqual(["4509062593708032"]);
     expect(tipHistory.seen).not.toHaveBeenCalled();
