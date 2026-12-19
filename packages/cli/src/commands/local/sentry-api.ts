@@ -385,25 +385,38 @@ type SessionSelection =
   | { sessions: readonly LocalApiSession[]; rest: MatchQuery }
   | { error: LocalApiResponse<never> };
 
-/** Sessions a search reads: its `project:` filters, or all, or the newest. */
+/** The sessions named by `references`, or an error naming the first missing. */
+function findSessions(
+  source: LocalApiSource,
+  references: readonly string[],
+  rest: MatchQuery,
+): SessionSelection {
+  const sessions: LocalApiSession[] = [];
+  for (const reference of references) {
+    const session = source.find(reference);
+    if (!session) return { error: sessionNotFound(reference) };
+    sessions.push(session);
+  }
+  return { sessions, rest };
+}
+
+/**
+ * Sessions a search reads: its `project:` filters, or its `project` IDs
+ * (`-1` for all), or the newest.
+ */
 function selectSessions(
   source: LocalApiSource,
   query: SpanQuery,
   parsed: MatchQuery,
 ): SessionSelection {
   const { values, rest } = takeFilterValues(parsed, "project");
-  if (values.length > 0) {
-    const sessions: LocalApiSession[] = [];
-    for (const reference of values) {
-      const session = source.find(reference);
-      if (!session) return { error: sessionNotFound(reference) };
-      sessions.push(session);
-    }
-    return { sessions, rest };
-  }
-  if (query.project?.map(String).includes("-1")) {
+  if (values.length > 0) return findSessions(source, values, rest);
+  const ids = query.project?.map(String) ?? [];
+  if (ids.includes("-1")) {
     return { sessions: source.sessions(), rest };
   }
+  // The CLI sends an all-digit project as `project=<id>`, not `project:`.
+  if (ids.length > 0) return findSessions(source, ids, rest);
   const newest = newestSession(source);
   return { sessions: newest ? [newest] : [], rest };
 }
@@ -601,7 +614,7 @@ function toSpanItem(
     profile_id: "",
     profiler_id: "",
     sdk_name: record?.sdkName ?? "",
-    is_transaction: span.is_transaction === true,
+    is_transaction: record?.isTransaction ?? span.is_transaction === true,
     transaction_id: span.event_id ?? "",
     ...(context.attributes.length > 0 && {
       additional_attributes: additional,

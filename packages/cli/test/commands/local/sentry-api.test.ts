@@ -95,10 +95,20 @@ const users = envelope("transaction", {
 
 async function sessionWith(...bodies: string[]) {
   const plane = createLocalControlPlane({ controlToken: CONTROL_TOKEN });
+  await ingest(plane, "web", bodies);
+  return { plane, source: sessionStoreSource(plane.sessionStore) };
+}
+
+/** Start a session labeled `label` on `plane` and send it `bodies`. */
+async function ingest(
+  plane: ReturnType<typeof createLocalControlPlane>,
+  label: string,
+  bodies: readonly string[],
+) {
   const created = await plane.app.request("/_local/v1/sessions", {
     method: "POST",
     headers: { Authorization: `Bearer ${CONTROL_TOKEN}` },
-    body: JSON.stringify({ label: "web", cwd: "/web" }),
+    body: JSON.stringify({ label, cwd: `/${label}` }),
   });
   const { ingestUrl } = (await created.json()) as { ingestUrl: string };
   for (const body of bodies) {
@@ -110,7 +120,6 @@ async function sessionWith(...bodies: string[]) {
     });
     expect(response.status).toBe(200);
   }
-  return { plane, source: sessionStoreSource(plane.sessionStore) };
 }
 
 const TRACE_LIST = {
@@ -177,6 +186,23 @@ describe("listEvents", () => {
     expect(safeParse(TransactionsResponseSchema, result.body).success).toBe(
       true,
     );
+  });
+
+  test("scopes by project ID, which an all-digit session name is sent as", async () => {
+    const { plane, source } = await sessionWith(checkout);
+    await ingest(plane, "123", [users]);
+    await ingest(plane, "456", [worker]);
+    const run = (project: string[]) =>
+      listEvents(source, {
+        org: "local",
+        url: "http://localhost:8969/api/0/organizations/local/events/",
+        now: NOW,
+        query: { ...TRACE_LIST, query: "is_transaction:true", project },
+      });
+    expect(run(["123"]).body).toMatchObject({
+      data: [{ transaction: "GET /users", project: "123" }],
+    });
+    expect(run(["999"]).status).toBe(404);
   });
 
   test("evaluates the query, sort, and page", async () => {
@@ -285,8 +311,9 @@ describe("getTrace", () => {
         op: "db",
         transaction: "POST /checkout",
         additional_attributes: { "db.system": "postgresql" },
+        is_transaction: false,
       },
-      { event_id: "b000000000000001", op: "queue.task" },
+      { event_id: "b000000000000001", op: "queue.task", is_transaction: true },
     ]);
   });
 
