@@ -11,8 +11,11 @@ import {
   OAUTH_GRANT_AGE_BUCKET_ATTRIBUTE,
   OAUTH_GRANT_ID_HASH_ATTRIBUTE,
   OAUTH_UPSTREAM_EXPIRES_IN_BUCKET_ATTRIBUTE,
+  resolveAccessMethod,
   resolveClientRegistrationMethod,
+  resolveUpstreamKind,
   toScrubberSafeSlug,
+  UPSTREAM_KIND_ATTRIBUTE,
 } from "./telemetry";
 
 describe("OAuth telemetry", () => {
@@ -228,6 +231,48 @@ describe("toScrubberSafeSlug", () => {
       expect(toScrubberSafeSlug(value)).not.toMatch(
         /auth|token|bearer|credential|secret|session/,
       );
+    }
+  });
+});
+
+describe("resolveAccessMethod", () => {
+  it.each([
+    ["Bearer user-id:grant-id:secret", "mcp_grant"],
+    ["bearer anything", "mcp_grant"],
+    ["Sentry-Bearer sntryu_abc", "sentry_access"],
+    ["Sentry-Bearer", "sentry_access"],
+    ["Basic dXNlcjpwYXNz", "other"],
+    ["BearerXYZ", "other"],
+    ["  ", "none"],
+    [null, "none"],
+  ])("classifies %j as %s", (header, expected) => {
+    expect(resolveAccessMethod(header)).toBe(expected);
+  });
+});
+
+describe("resolveUpstreamKind", () => {
+  it.each([
+    ["sntryu_abc", "user"],
+    ["sntrys_abc", "org"],
+    ["sntrya_abc", "user_app"],
+    ["sntryi_abc", "integration"],
+    ["sntrym_abc", "service_account"],
+    ["0123456789abcdef", "unprefixed"],
+  ])("classifies %s as %s", (accessToken, expected) => {
+    expect(resolveUpstreamKind(accessToken)).toBe(expected);
+  });
+
+  it("uses an attribute key and values the default scrubber keeps", () => {
+    for (const value of [
+      UPSTREAM_KIND_ATTRIBUTE,
+      "user",
+      "org",
+      "user_app",
+      "integration",
+      "service_account",
+      "unprefixed",
+    ]) {
+      expect(value).not.toMatch(/auth|token|bearer|credential|secret|session/);
     }
   });
 });

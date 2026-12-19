@@ -37,6 +37,9 @@ import {
   getOAuthGrantLifecycleTelemetry,
   getOAuthGrantTelemetry,
   OAUTH_GRANT_REVOKED_REASON_ATTRIBUTE,
+  resolveUpstreamKind,
+  setRequestTelemetry,
+  UPSTREAM_KIND_ATTRIBUTE,
 } from "../oauth/telemetry";
 import type { WorkerProps } from "../types";
 import type { Env } from "../types";
@@ -354,11 +357,11 @@ async function handleAuthenticatedMcpRequest(
   const activeSpan = Sentry.getActiveSpan();
   activeSpan?.setAttribute("app.transport", "http");
   activeSpan?.setAttribute("app.server.distribution", "cloud");
-  activeSpan?.setAttribute(
-    ACCESS_METHOD_ATTRIBUTE,
-    auth.kind === "oauth" ? "mcp_grant" : "sentry_access",
-  );
-  activeSpan?.setAttribute("app.client.family", clientFamily);
+  setRequestTelemetry({
+    [ACCESS_METHOD_ATTRIBUTE]:
+      auth.kind === "oauth" ? "mcp_grant" : "sentry_access",
+    [UPSTREAM_KIND_ATTRIBUTE]: resolveUpstreamKind(auth.accessToken),
+  });
   activeSpan?.setAttribute("app.server.mode.experimental", isExperimentalMode);
   if (utmSource) {
     activeSpan?.setAttribute(UTM_SOURCE_ATTRIBUTE, utmSource);
