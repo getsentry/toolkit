@@ -8,7 +8,7 @@
         "--experimental"
       ],
       "env": {
-        "SENTRY_URL": "http://localhost:8000",
+        "SENTRY_URL": "http://dev.getsentry.net:8000",
         "SENTRY_AUTH_TOKEN": "sntryu_..."
       }
     }
