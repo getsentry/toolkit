@@ -2,7 +2,7 @@
   {
     "name": "add_issue_note",
     "title": "Add Issue Note",
-    "description": "Add a comment (note) to a Sentry issue's activity feed, visible to the whole team. Use it to record findings or decisions; never post secrets or credentials.",
+    "description": "Add a comment (note) to a Sentry issue's activity feed, visible to the whole team, optionally mentioning users or teams to notify them. Use it to record findings or decisions; never post secrets or credentials.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -36,6 +36,14 @@
           "minLength": 1,
           "maxLength": 4096,
           "description": "The comment text, posted as is."
+        },
+        "mentions": {
+          "description": "Users and teams to notify, as `user:<id>` or `team:<id>`; each must be on the issue's project. `find_project_members` returns their actors. Sentry notifies only these, not `@` names in `text`.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(user|team):\\d+$"
+          }
         }
       },
       "required": ["text"]
