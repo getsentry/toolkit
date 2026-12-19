@@ -181,6 +181,8 @@ These are Sentry MCP application attributes that are not part of the MCP semanti
 - `app.resource.type` - Resolved Sentry resource type for `get_sentry_resource`
 - `app.transport` - The product transport label (values: "http", "sse", "stdio")
 - `app.client.family` - Low-cardinality MCP client bucket derived from User-Agent or registered client name
+- `app.access.method` - How an `/mcp` request authenticates, read from its Authorization scheme: `mcp_grant` (OAuth bearer), `sentry_access` (`Sentry-Bearer`), `none`, or `other`
+- `app.access.upstream.kind` - Kind of the Sentry token behind an authenticated `/mcp` request, from its prefix: `user`, `org`, `user_app`, `integration`, `service_account`, or `unprefixed`
 - `app.constraint.organization_slug` - Session organization constraint
 - `app.constraint.project_slug` - Session project constraint
 - `app.server.mode.experimental` - Whether experimental tools are enabled for this MCP request or stdio session
@@ -307,6 +309,15 @@ Shared low-cardinality attributes:
 - `app.response.status_class` - Status family such as `2xx` or `4xx`
 - `app.route.group` - Coarse route family: `mcp`, `oauth`, `chat`, or `search`
 
+Request-wide attributes. The Cloudflare worker sets these on the isolation
+scope with `setRequestTelemetry()` (`src/server/oauth/telemetry.ts`), so every
+span, log, and metric of the request carries them, including requests that
+are rate-limited or fail authentication:
+
+- `app.client.family` - On every request
+- `app.access.method` - On `/mcp` requests
+- `app.access.upstream.kind` - On authenticated `/mcp` requests
+
 Additional attributes on MCP response metrics:
 
 - `app.client.family` - Bucketed MCP client User-Agent
@@ -324,7 +335,6 @@ Optional local rate-limit attributes:
 
 Optional OAuth error attributes:
 
-- `app.access.method` - Access path: `mcp_grant` or `sentry_access`
 - `app.access.error.code` - Bounded OAuth error code such as `invalid_access`,
   `invalid_grant`, or `other`
 - `app.access.error.reason` - Low-cardinality description bucket such as

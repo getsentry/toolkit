@@ -7,10 +7,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DIRECT_AUTH_ASSERTION_TOKEN } from "../../test-utils/fetch-mock-setup";
 import type { Env } from "../types";
 
-const { sentryMetricsCount, sentrySetUser } = vi.hoisted(() => ({
-  sentryMetricsCount: vi.fn(),
-  sentrySetUser: vi.fn(),
-}));
+const { sentryMetricsCount, sentrySetAttributes, sentrySetUser } = vi.hoisted(
+  () => ({
+    sentryMetricsCount: vi.fn(),
+    sentrySetAttributes: vi.fn(),
+    sentrySetUser: vi.fn(),
+  }),
+);
 
 vi.mock("@sentry/cloudflare", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@sentry/cloudflare")>()),
@@ -18,6 +21,7 @@ vi.mock("@sentry/cloudflare", async (importOriginal) => ({
   metrics: {
     count: sentryMetricsCount,
   },
+  setAttributes: sentrySetAttributes,
   setUser: sentrySetUser,
 }));
 
@@ -27,9 +31,11 @@ import {
 } from "@sentry/toolkit-core/mcp-limits";
 import mcpHandler, { handleSentryBearerMcpRequest } from "./mcp-handler";
 import {
+  ACCESS_METHOD_ATTRIBUTE,
   OAUTH_GRANT_AGE_BUCKET_ATTRIBUTE,
   OAUTH_GRANT_REVOKED_REASON_ATTRIBUTE,
   OAUTH_UPSTREAM_EXPIRES_IN_BUCKET_ATTRIBUTE,
+  UPSTREAM_KIND_ATTRIBUTE,
 } from "../oauth/telemetry";
 
 interface OAuthProps {
@@ -300,6 +306,21 @@ describe("MCP Handler", () => {
       expect(toolNames).not.toContain("update_issue");
     });
 
+    it("attributes OAuth requests to the MCP grant and its upstream kind", async () => {
+      const request = createMcpRequest("tools/list");
+      const ctx = createMcpContext({ accessToken: "sntrya_test-token" });
+
+      const response = await mcpHandler.fetch(request, createTestEnv(), ctx);
+
+      expect(response.status).toBe(200);
+      expect(sentrySetAttributes).toHaveBeenCalledWith(
+        expect.objectContaining({
+          [ACCESS_METHOD_ATTRIBUTE]: "mcp_grant",
+          [UPSTREAM_KIND_ATTRIBUTE]: "user_app",
+        }),
+      );
+    });
+
     it("applies the authenticated MCP rate limit per user", async () => {
       const mockUserRateLimiter = {
         limit: vi.fn().mockResolvedValue({ success: true }),
@@ -353,6 +374,12 @@ describe("MCP Handler", () => {
 
       expect(toolNames).toContain("search_traces");
       expect(toolNames).toContain("update_issue");
+      expect(sentrySetAttributes).toHaveBeenCalledWith(
+        expect.objectContaining({
+          [ACCESS_METHOD_ATTRIBUTE]: "sentry_access",
+          [UPSTREAM_KIND_ATTRIBUTE]: "user",
+        }),
+      );
     });
 
     it("passes direct tokens and sanitized UTM source to upstream Sentry API calls", async () => {
