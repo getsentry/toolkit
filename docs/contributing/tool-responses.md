@@ -100,9 +100,10 @@ for, such as an empty search of data the project never sent or dropped. The
 agent doesn't remember earlier calls, so hiding it would leave the result
 unexplained. When it's useful but the agent didn't ask, set
 `repeat: { every: "30d" }` so each user sees it at most once in that period, or
-add `scope` (such as the project slug) to count the period per project. Where
-the server can't store that history, such as a local install, a side quest
-with `repeat` never shows.
+add `scope` (such as the project ID; slugs repeat across organizations) to
+count the period per project. Where the server can't store that history, such
+as a local install, a side quest with `repeat` never shows. Reading and writing
+the history isn't atomic, so parallel calls can each show the same tip.
 
 ## Formatting Upstream Data
 
