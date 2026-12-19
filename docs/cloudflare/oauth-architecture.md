@@ -461,8 +461,22 @@ enforces that scope on every request and answers a token used outside it with
 different one. The provider cannot see that scope, so `tokenExchangeCallback`
 answers a refresh whose `resource` falls outside it with `invalid_grant`, which
 revokes the grant: MCP clients refresh after a 401 and authorize again only
-when the refresh fails. Grants stored by provider 0.x with any other resource fail
-refresh with `invalid_grant`, and the client signs in again once.
+when the refresh fails.
+
+Provider 0.x stored the `resource` each client sent, as sent, so its grants
+and access tokens can name any of those forms, and 1.x refuses them
+(`grant_audience_unbound`, `token_audience_unbound`). Those values only ever
+name this server's MCP endpoint, and the org/project scope already lives in the
+grant props, so the worker moves them instead: when the provider refuses a
+request for one of those reasons, `rebindLegacyResource`
+(`src/server/oauth/legacy-resource.ts`) rewrites the plain-text `resource` of
+the grant, and the `audience` of the presented access token, to `/mcp`, and
+replays the request once. It only touches records the request proves it
+holds: the access token record is found by the hash of the token, and a refresh
+token must match the grant's current or previous refresh token. Values that name
+another origin or path stay refused. Each move counts
+`app.oauth.legacy_resource_rebound`, by `app.access.rebind.record`
+(`grant` or `token`).
 
 When a constrained OAuth request includes `resource=/mcp/{org}` or
 `resource=/mcp/{org}/{project}`, the approval page surfaces that scope to the
