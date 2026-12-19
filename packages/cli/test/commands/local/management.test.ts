@@ -387,6 +387,26 @@ describe("local list commands", () => {
     );
   });
 
+  test("event view draws the event for people instead of its JSON", async () => {
+    const session = plane.sessionStore.create({
+      label: "readable",
+      cwd: "/work/readable",
+    });
+    const eventId = "fedcba9876543210fedcba9876543210";
+    await ingestEvent(session.id, eventId, "readable event");
+
+    const viewed = await runCommand(
+      eventRoute,
+      "view",
+      false,
+      "readable",
+      eventId,
+    );
+    expect(viewed.error).toBeUndefined();
+    expect(viewed.stdout).not.toContain('"envelope"');
+    expect(viewed.stdout).toContain(`readable event (${eventId})`);
+  });
+
   test("say when a session has nothing to list", async () => {
     plane.sessionStore.create({ label: "empty-list", cwd: "/work/empty" });
 

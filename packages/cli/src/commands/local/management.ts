@@ -36,6 +36,8 @@ import {
 } from "../../lib/errors.js";
 import { formatLocalControlResult } from "../../lib/formatters/local.js";
 import { formatRelativeTime } from "../../lib/formatters/time-utils.js";
+import { sanitize } from "../../lib/formatters/local.js";
+import { shellQuote } from "../../lib/utils.js";
 import {
   formatLocalEnvelopeList,
   formatLocalEventList,
@@ -43,6 +45,7 @@ import {
   formatLocalSessionList,
   formatLocalTraceList,
 } from "../../lib/formatters/local-lists.js";
+import { formatLocalEventView } from "../../lib/formatters/local-event.js";
 import { formatLocalTraceView } from "../../lib/formatters/local-trace.js";
 import {
   CommandOutput,
@@ -812,13 +815,18 @@ function buildTelemetryViewCommand<T extends ControlResult>(
       if (!(session && id)) {
         throw new ValidationError(`Provide a session and ${kind} ID.`, kind);
       }
-      yield new CommandOutput(
-        await controlJson<T>(
-          `/sessions/${encodeURIComponent(session)}/${kind}s/${encodeURIComponent(id)}`,
-          {},
-          { notFound: () => telemetryNotFoundError(kind, session, id) },
-        ),
+      const result = await controlJson<T>(
+        `/sessions/${encodeURIComponent(session)}/${kind}s/${encodeURIComponent(id)}`,
+        {},
+        { notFound: () => telemetryNotFoundError(kind, session, id) },
       );
+      yield new CommandOutput(result);
+      const traceId = kind === "event" ? result["traceId"] : undefined;
+      return typeof traceId === "string"
+        ? {
+            hint: `See its whole trace: ${sentry`local trace view ${commandArg(session)} ${commandArg(traceId)}`}`,
+          }
+        : undefined;
     },
   });
 }
@@ -1104,6 +1112,11 @@ const logListCommand = buildCommand({
   },
 });
 
+/** A session label or ID for a hint: quoted unless it is a plain word. */
+function commandArg(value: string): string {
+  return /^[\w.:-]+$/.test(value) ? value : shellQuote(sanitize(value));
+}
+
 const sessionRetentionCommand = buildCommand({
   ...CONTROL_COMMAND_DEFAULTS,
   docs: { brief: "View or change session envelope retention" },
@@ -1208,7 +1221,7 @@ export const eventRoute = buildRouteMap({
     list: eventListCommand,
     view: buildTelemetryViewCommand("event", "View a decoded Local event", {
       human: (data: InferOutput<typeof LocalEventSchemaSource>) =>
-        formatLocalControlResult(data),
+        formatLocalEventView(data),
       schema: LocalEventSchema,
     }),
   },
