@@ -4186,13 +4186,25 @@ export class SentryApiService {
       organizationSlug,
       issueId,
       eventId,
+      environment,
     }: {
       organizationSlug: string;
       issueId: string;
       eventId: string;
+      environment?: string | string[] | undefined;
     },
     opts?: RequestOptions,
   ): Promise<Event> {
+    const environments = (
+      Array.isArray(environment)
+        ? environment
+        : environment
+          ? [environment]
+          : []
+    )
+      .map((value) => value.trim())
+      .filter(Boolean);
+
     // @sentry/api sends `collapse=adjacentEvents` by default, so Sentry skips
     // the next/previous-event lookups; no tool reads `nextEventID` or
     // `previousEventID`.
@@ -4206,6 +4218,9 @@ export class SentryApiService {
         issue_id: issueId,
         event_id: eventId,
       },
+      ...(environments.length > 0
+        ? { query: { environment: environments } }
+        : {}),
       throwOnError: true,
     });
 
@@ -4287,9 +4302,11 @@ export class SentryApiService {
     {
       organizationSlug,
       issueId,
+      environment,
     }: {
       organizationSlug: string;
       issueId: string;
+      environment?: string | string[] | undefined;
     },
     opts?: RequestOptions,
   ): Promise<Event> {
@@ -4298,6 +4315,7 @@ export class SentryApiService {
         organizationSlug,
         issueId,
         eventId: "latest",
+        environment,
       },
       opts,
     );
