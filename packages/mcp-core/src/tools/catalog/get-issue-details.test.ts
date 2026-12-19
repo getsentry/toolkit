@@ -3980,6 +3980,12 @@ describe("get_issue_details network error tracing tip", () => {
     );
   });
 
+  it("doesn't count a held-out organization when no history can be kept", async () => {
+    const requests = mockNetworkError();
+    await run({ heldOut: true });
+    expect(requests).toEqual([]);
+  });
+
   it("doesn't look up the project for a server error", async () => {
     const requests = mockNetworkError({ platform: "node-express" });
     const { history } = createMemoryTipHistory();

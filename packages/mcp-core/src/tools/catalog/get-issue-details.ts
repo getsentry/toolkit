@@ -979,14 +979,14 @@ async function lookUpNetworkErrorProject({
   event: Event;
   issue: Issue;
 }): Promise<NetworkErrorSideQuestInput | undefined> {
-  if (!isBrowserNetworkError(event, issue.project.platform)) {
+  // Without history the tip can't show. Skip both halves, so they count the same users.
+  if (
+    !context.tipHistory ||
+    !isBrowserNetworkError(event, issue.project.platform)
+  ) {
     return undefined;
   }
   const heldOut = await isHeldOut(organizationSlug);
-  // Without history the tip can't show, so only the held-out count needs the project.
-  if (!heldOut && !context.tipHistory) {
-    return undefined;
-  }
   const project = await tryGetProject(context, {
     organizationSlug,
     regionUrl,
