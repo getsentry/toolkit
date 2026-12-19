@@ -9,8 +9,8 @@
  * 1. Steps the route tree depends on: the API schema, the grammar parsers,
  *    the output-schema field data that commands import, the banner, the
  *    `sentry init` guide, the wizard questions and integrations, the
- *    release registry's platforms, and the attribute renames of
- *    `sentry local`'s OTLP ingest.
+ *    release registry's platforms, and the attribute renames and protobuf
+ *    messages of `sentry local`'s OTLP ingest.
  *    They are independent of each other and run concurrently; the grammar
  *    compiles in a child process. Nothing in this phase may load the route
  *    tree. A step that lists its `files` is skipped when their content
@@ -41,6 +41,7 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { globSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { OTLP_PROTO_FILES } from "./generate-otlp-proto.js";
 import { commandApiAnalysis } from "./lib/command-api-analysis.js";
 import { writeRouteTreeStubs } from "./lib/route-tree-stubs.js";
 import {
@@ -206,6 +207,22 @@ function attributeRenameFiles(): StepFiles {
   };
 }
 
+/** The vendored `.proto` files and the plugin that turns them into modules. */
+function otlpProtoFiles(): StepFiles {
+  const script = "script/generate-otlp-proto.ts";
+  return {
+    inputs: [
+      ...OTLP_PROTO_FILES.map((file) => `vendor/opentelemetry-proto/${file}`),
+      script,
+      packageManifest("@bufbuild/buf", script),
+      packageManifest("@bufbuild/protoc-gen-es", script),
+    ],
+    outputs: OTLP_PROTO_FILES.map(
+      (file) => `src/generated/otlp/${file.replace(/\.proto$/, "_pb.ts")}`,
+    ),
+  };
+}
+
 /**
  * Phase 1: steps whose outputs the route tree imports. `output-schemas`
  * has no `files`: it loads `src/output-schemas/` and everything that
@@ -255,6 +272,11 @@ const PRE_TREE_STEPS: readonly Step[] = [
     name: "attribute-renames",
     load: () => import("./generate-attribute-renames.js"),
     files: attributeRenameFiles,
+  },
+  {
+    name: "otlp-proto",
+    load: () => import("./generate-otlp-proto.js"),
+    files: otlpProtoFiles,
   },
 ];
 

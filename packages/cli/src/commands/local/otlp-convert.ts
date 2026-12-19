@@ -14,20 +14,29 @@
 
 import { isUtf8 } from "node:buffer";
 import type {
-  OtlpKeyValue,
-  OtlpLink,
-  OtlpLogRecord,
-  OtlpResource,
-  OtlpScope,
-  OtlpSpan,
-  OtlpValue,
-} from "./otlp-wire.js";
+  AnyValue,
+  InstrumentationScope,
+  KeyValue,
+} from "../../generated/otlp/opentelemetry/proto/common/v1/common_pb.js";
+import type { LogRecord } from "../../generated/otlp/opentelemetry/proto/logs/v1/logs_pb.js";
+import type { Resource } from "../../generated/otlp/opentelemetry/proto/resource/v1/resource_pb.js";
+import type {
+  Span,
+  Span_Link,
+} from "../../generated/otlp/opentelemetry/proto/trace/v1/trace_pb.js";
+
+/** The parts of a `Resource` that the conversion reads. */
+type OtlpResource = Pick<Resource, "attributes">;
+
+/** The parts of an `InstrumentationScope` that the conversion reads. */
+type OtlpScope = Pick<InstrumentationScope, "name" | "version" | "attributes">;
 
 /** A typed Sentry attribute, as span v2 and log items carry them. */
 export type SentryAttribute =
   | { type: "string"; value: string }
   | { type: "boolean"; value: boolean }
-  | { type: "integer"; value: number }
+  // An `int64` beyond `Number.MAX_SAFE_INTEGER` keeps its digits as a string.
+  | { type: "integer"; value: number | string }
   | { type: "double"; value: number }
   | { type: "array"; value: (string | boolean | number)[] };
 
@@ -148,50 +157,59 @@ function nanosToSeconds(nanos: bigint): number {
   return Number(seconds) + Math.round(Number(subsecond) / 1000) / 1_000_000;
 }
 
-/** A scalar of an array or key-value list; nested lists are dropped. */
+/**
+ * An `int64` as a number when a double holds it exactly, else its digits,
+ * so values past 2^53 keep their precision.
+ */
+function int64(value: bigint): number | string {
+  return value >= Number.MIN_SAFE_INTEGER && value <= Number.MAX_SAFE_INTEGER
+    ? Number(value)
+    : value.toString();
+}
+
+/**
+ * A scalar of an array or key-value list; nested lists are dropped. Integers
+ * stay `bigint`, doubles are numbers.
+ */
 function scalar(
-  value: OtlpValue | undefined,
-): string | boolean | number | undefined {
-  switch (value?.type) {
-    case "string":
-    case "bool":
-    case "double":
-      return value.value;
-    case "int":
-      return Number(value.value);
-    case "bytes":
-      return utf8(value.value);
+  value: AnyValue | undefined,
+): string | boolean | number | bigint | undefined {
+  const inner = value?.value;
+  switch (inner?.case) {
+    case "stringValue":
+    case "boolValue":
+    case "doubleValue":
+    case "intValue":
+      return inner.value;
+    case "bytesValue":
+      return utf8(inner.value);
     default:
       return;
   }
 }
 
 /**
- * A JSON number as serde_json writes it: a whole double keeps `.0`, so
- * strings built from OTLP values match Relay's.
+ * A scalar as serde_json writes it: integers exactly, a whole double with
+ * `.0`, so strings built from OTLP values match Relay's. Undefined for the
+ * non-finite doubles that Relay leaves out.
  */
-function jsonNumber(value: number, isDouble: boolean): string {
-  if (isDouble && Number.isInteger(value) && Math.abs(value) < 1e16) {
-    return `${value}.0`;
-  }
-  return JSON.stringify(value).replace("e+", "e");
+function jsonScalar(
+  item: string | boolean | number | bigint,
+): string | undefined {
+  if (typeof item === "bigint") return item.toString();
+  if (typeof item !== "number") return JSON.stringify(item);
+  if (!Number.isFinite(item)) return;
+  if (Number.isInteger(item) && Math.abs(item) < 1e16) return `${item}.0`;
+  return JSON.stringify(item).replace("e+", "e");
 }
 
 /** Values as a JSON array, as Relay's `serde_json::to_string`. */
-function jsonList(values: (OtlpValue | undefined)[]): string {
+function jsonList(values: readonly AnyValue[]): string {
   const items: string[] = [];
   for (const value of values) {
     const item = scalar(value);
     if (item === undefined) continue;
-    if (typeof item === "number" && !Number.isFinite(item)) {
-      items.push("null");
-    } else {
-      items.push(
-        typeof item === "number"
-          ? jsonNumber(item, value?.type === "double")
-          : JSON.stringify(item),
-      );
-    }
+    items.push(jsonScalar(item) ?? "null");
   }
   return `[${items.join(",")}]`;
 }
@@ -200,23 +218,13 @@ function jsonList(values: (OtlpValue | undefined)[]): string {
  * A key-value list as a JSON object string: `otel_kvlist_to_string`. Nested
  * lists and non-finite doubles are left out, as in Relay.
  */
-function kvlistToString(values: OtlpKeyValue[]): string {
+function kvlistToString(values: readonly KeyValue[]): string {
   const entries = new Map<string, string>();
   for (const { key, value } of values) {
     const item = scalar(value);
-    if (
-      item === undefined ||
-      (typeof item === "number" && !Number.isFinite(item))
-    ) {
-      continue;
-    }
+    const json = item === undefined ? undefined : jsonScalar(item);
     // serde_json::Map keeps the last value of a repeated key, sorted by key.
-    entries.set(
-      key,
-      typeof item === "number"
-        ? jsonNumber(item, value?.type === "double")
-        : JSON.stringify(item),
-    );
+    if (json !== undefined) entries.set(key, json);
   }
   const sorted = [...entries].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   return `{${sorted.map(([key, item]) => `${JSON.stringify(key)}:${item}`).join(",")}}`;
@@ -224,31 +232,33 @@ function kvlistToString(values: OtlpKeyValue[]): string {
 
 /** An OTLP value as a Sentry attribute: `otel_value_to_attribute`. */
 export function otelValueToAttribute(
-  value: OtlpValue | undefined,
+  value: AnyValue | undefined,
 ): SentryAttribute | undefined {
-  switch (value?.type) {
-    case "string":
-      return { type: "string", value: value.value };
-    case "bool":
-      return { type: "boolean", value: value.value };
-    case "int":
-      return { type: "integer", value: Number(value.value) };
-    case "double":
-      return { type: "double", value: value.value };
-    case "bytes": {
-      const text = utf8(value.value);
+  const inner = value?.value;
+  switch (inner?.case) {
+    case "stringValue":
+      return { type: "string", value: inner.value };
+    case "boolValue":
+      return { type: "boolean", value: inner.value };
+    case "intValue":
+      return { type: "integer", value: int64(inner.value) };
+    case "doubleValue":
+      return { type: "double", value: inner.value };
+    case "bytesValue": {
+      const text = utf8(inner.value);
       return text === undefined ? undefined : { type: "string", value: text };
     }
-    case "array":
+    case "arrayValue":
       return {
         type: "array",
-        value: value.value.flatMap((item) => {
+        value: inner.value.values.flatMap((item) => {
           const element = scalar(item);
-          return element === undefined ? [] : [element];
+          if (element === undefined) return [];
+          return [typeof element === "bigint" ? int64(element) : element];
         }),
       };
-    case "kvlist":
-      return { type: "string", value: kvlistToString(value.value) };
+    case "kvlistValue":
+      return { type: "string", value: kvlistToString(inner.value.values) };
     default:
       return;
   }
@@ -257,7 +267,7 @@ export function otelValueToAttribute(
 /** Copy `attributes` into `into` under `prefix`, as `otel_scope_into_attributes` does. */
 function insertAttributes(
   into: SentryAttributes,
-  attributes: readonly OtlpKeyValue[],
+  attributes: readonly KeyValue[],
   prefix = "",
 ): void {
   for (const { key, value } of attributes) {
@@ -294,8 +304,8 @@ export function resourcePlatform(
 ): string | undefined {
   const language = resource?.attributes.find(
     ({ key }) => key === "telemetry.sdk.language",
-  )?.value;
-  if (language?.type !== "string") return;
+  )?.value?.value;
+  if (language?.case !== "stringValue") return;
   switch (language.value) {
     case "dotnet":
       return "csharp";
@@ -343,7 +353,7 @@ export function clientSampleRateFromTraceState(
   );
 }
 
-function convertLink(link: OtlpLink): SentrySpanLink | undefined {
+function convertLink(link: Span_Link): SentrySpanLink | undefined {
   const spanId = spanIdOf(link.spanId);
   // Relay keeps the link with an error in `_meta`; it has nothing to point at.
   if (!spanId) return;
@@ -362,7 +372,7 @@ function convertLink(link: OtlpLink): SentrySpanLink | undefined {
  * ID returns undefined; Relay's schema validation drops it later.
  */
 export function otelToSentrySpan(
-  span: OtlpSpan,
+  span: Span,
   resource: OtlpResource | undefined,
   scope: OtlpScope | undefined,
 ): SentrySpanV2 | undefined {
@@ -473,21 +483,21 @@ export function severityToLevel(
 }
 
 /** A log body as text: `otel_body_to_sentry_body`. */
-export function bodyToString(body: OtlpValue | undefined): string | undefined {
-  switch (body?.type) {
-    case "string":
-      return body.value;
-    case "bool":
-    case "double":
-      return String(body.value);
-    case "int":
-      return body.value.toString();
-    case "bytes":
-      return utf8(body.value);
-    case "kvlist":
-      return kvlistToString(body.value);
-    case "array":
-      return jsonList(body.value);
+export function bodyToString(body: AnyValue | undefined): string | undefined {
+  const inner = body?.value;
+  switch (inner?.case) {
+    case "stringValue":
+      return inner.value;
+    case "boolValue":
+    case "doubleValue":
+    case "intValue":
+      return String(inner.value);
+    case "bytesValue":
+      return utf8(inner.value);
+    case "kvlistValue":
+      return kvlistToString(inner.value.values);
+    case "arrayValue":
+      return jsonList(inner.value.values);
     default:
       return;
   }
@@ -500,7 +510,7 @@ function logNanos(nanos: bigint): bigint | undefined {
 
 /** Convert one OTLP log record: `otel_to_sentry_log`. */
 export function otelToSentryLog(
-  log: OtlpLogRecord,
+  log: LogRecord,
   resource: OtlpResource | undefined,
   scope: OtlpScope | undefined,
   now: () => number = Date.now,

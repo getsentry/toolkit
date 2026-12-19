@@ -13,6 +13,7 @@ packageExtensions:
 
 allowBuilds:
   "@ast-grep/cli": true
+  "@bufbuild/buf": false
   "@sentry/cli": false
   "@tailwindcss/oxide": false
   core-js: false

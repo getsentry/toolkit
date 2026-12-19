@@ -43,6 +43,8 @@ const DOCS_OUTPUTS = [
   "src/generated/wizard-questions.ts",
   "src/generated/platform-snapshot.json",
   "src/generated/attribute-renames.json",
+  "src/generated/otlp/opentelemetry/proto/collector/trace/v1/trace_service_pb.ts",
+  "src/generated/otlp/opentelemetry/proto/collector/logs/v1/logs_service_pb.ts",
 ];
 
 const STUBS = new Map(ROUTE_TREE_STUBS);

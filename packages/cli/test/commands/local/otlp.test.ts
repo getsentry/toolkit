@@ -11,6 +11,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { ATTRIBUTE_METADATA } from "@sentry/conventions/attributes";
+import { toBinary } from "@bufbuild/protobuf";
 import { describe, expect, test } from "vitest";
 import { attributeRenames } from "../../../script/generate-attribute-renames.js";
 import { createLocalControlPlane } from "../../../src/commands/local/control-plane.js";
@@ -32,17 +33,29 @@ import {
   decodeLogsProtobuf,
   decodeTracesJson,
   decodeTracesProtobuf,
-  jsonLogRecord,
-  jsonResource,
-  jsonScope,
-  jsonSpan,
-  type OtlpValue,
+  fromOtlpJson,
 } from "../../../src/commands/local/otlp-wire.js";
+import {
+  type AnyValue,
+  InstrumentationScopeSchema,
+} from "../../../src/generated/otlp/opentelemetry/proto/common/v1/common_pb.js";
+import { ExportTraceServiceRequestSchema } from "../../../src/generated/otlp/opentelemetry/proto/collector/trace/v1/trace_service_pb.js";
+import { LogRecordSchema } from "../../../src/generated/otlp/opentelemetry/proto/logs/v1/logs_pb.js";
+import { ResourceSchema } from "../../../src/generated/otlp/opentelemetry/proto/resource/v1/resource_pb.js";
+import { SpanSchema } from "../../../src/generated/otlp/opentelemetry/proto/trace/v1/trace_pb.js";
 import { createLocalRetentionBuffer } from "../../../src/commands/local/retention-buffer.js";
 import { buildApp } from "../../../src/commands/local/server.js";
 import renames from "../../../src/generated/attribute-renames.json" with { type: "json" };
 
 const FIXTURES = join(import.meta.dirname, "../../fixtures/local/otlp");
+
+/** Relay's fixtures hold one OTLP JSON message each. */
+const jsonSpan = (raw: unknown) => fromOtlpJson(SpanSchema, raw);
+const jsonLogRecord = (raw: unknown) => fromOtlpJson(LogRecordSchema, raw);
+const jsonResource = (raw: unknown) =>
+  raw === undefined ? undefined : fromOtlpJson(ResourceSchema, raw);
+const jsonScope = (raw: unknown) =>
+  fromOtlpJson(InstrumentationScopeSchema, raw);
 
 type RelayCase = {
   name: string;
@@ -135,7 +148,7 @@ describe("Relay's log conversion tests", () => {
 });
 
 describe("Relay's value tests", () => {
-  const value = (raw: unknown): OtlpValue | undefined =>
+  const value = (raw: unknown): AnyValue | undefined =>
     jsonLogRecord({ body: raw }).body;
 
   test("client sample rates from tracestate (client_sample_rate_from_trace_state_*)", () => {
@@ -457,9 +470,69 @@ describe("OTLP request decoding", () => {
   });
 
   test("an empty protobuf body is an empty request", () => {
-    expect(decodeTracesProtobuf(new Uint8Array(0))).toEqual({
-      resourceSpans: [],
+    expect(decodeTracesProtobuf(new Uint8Array(0)).resourceSpans).toEqual([]);
+  });
+
+  test("keeps 64-bit integers past 2^53 exact, in protobuf and JSON", () => {
+    const big = 2n ** 53n + 1n;
+    const min = -(2n ** 63n);
+    const attributes = [
+      { key: "big", value: { intValue: big.toString() } },
+      { key: "min", value: { intValue: min.toString() } },
+      { key: "safe", value: { intValue: "42" } },
+      {
+        key: "list",
+        value: { arrayValue: { values: [{ intValue: big.toString() }] } },
+      },
+      {
+        key: "map",
+        value: {
+          kvlistValue: {
+            values: [{ key: "big", value: { intValue: big.toString() } }],
+          },
+        },
+      },
+    ];
+    const json = {
+      resourceSpans: [
+        {
+          scopeSpans: [
+            {
+              spans: [
+                {
+                  traceId: "89143b0763095bd9c9955e8175d1fb24",
+                  spanId: "f0b809703e783d00",
+                  attributes,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    const fromJson = decodeTracesJson(jsonBody(json));
+    const fromProtobuf = decodeTracesProtobuf(
+      toBinary(ExportTraceServiceRequestSchema, fromJson),
+    );
+    expect(fromProtobuf).toEqual(fromJson);
+
+    const otlpSpan = fromProtobuf.resourceSpans[0]?.scopeSpans[0]?.spans[0];
+    if (!otlpSpan) throw new Error("no span decoded");
+    expect(
+      otelToSentrySpan(otlpSpan, undefined, undefined)?.attributes,
+    ).toMatchObject({
+      big: { type: "integer", value: "9007199254740993" },
+      min: { type: "integer", value: "-9223372036854775808" },
+      safe: { type: "integer", value: 42 },
+      list: { type: "array", value: ["9007199254740993"] },
+      map: { type: "string", value: '{"big":9007199254740993}' },
     });
+    expect(
+      bodyToString(
+        fromOtlpJson(LogRecordSchema, { body: { intValue: big.toString() } })
+          .body,
+      ),
+    ).toBe("9007199254740993");
   });
 
   test("rejects truncated protobuf and malformed JSON", () => {
