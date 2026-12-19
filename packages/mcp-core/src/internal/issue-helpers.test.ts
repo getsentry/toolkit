@@ -198,6 +198,23 @@ describe("parseIssueParams", () => {
     );
   });
 
+  it("should use organizationSlug for an issueUrl that names no organization", () => {
+    expect(
+      parseIssueParams({
+        organizationSlug: "my-org",
+        issueUrl: "https://sentry.io/issues/123",
+      }),
+    ).toEqual({ organizationSlug: "my-org", issueId: "123" });
+  });
+
+  it("should say how to recover when an issueUrl names no organization", () => {
+    expect(() =>
+      parseIssueParams({ issueUrl: "https://sentry.io/issues/123" }),
+    ).toThrowErrorMatchingInlineSnapshot(
+      `[UserInputError: Issue URL https://sentry.io/issues/123 does not name an organization. Pass \`organizationSlug\` with \`issueId\` ("123") instead, or use the organization's issue URL, such as https://<organization>.sentry.io/issues/123. Call find_organizations to list organization slugs.]`,
+    );
+  });
+
   it("should throw if issueUrl is invalid", () => {
     expect(() =>
       parseIssueParams({ issueUrl: "not-a-url" }),
