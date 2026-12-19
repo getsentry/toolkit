@@ -16,6 +16,7 @@ import sentryMcpHandler, {
 import {
   type RateLimitScope,
   annotateTrackedRequestSpan,
+  classifyTrackedRoute,
   extractResponseMetricOptions,
   recordResponseMetric,
   stripResponseMetricHeaders,
@@ -248,7 +249,7 @@ const wrappedOAuthProvider = {
     const clientFamily = resolveClientFamily(request.headers.get("user-agent"));
     setRequestTelemetry({
       "app.client.family": clientFamily,
-      ...(url.pathname.startsWith("/mcp") && {
+      ...(classifyTrackedRoute(url.pathname)?.group === "mcp" && {
         [ACCESS_METHOD_ATTRIBUTE]: resolveAccessMethod(
           request.headers.get("Authorization"),
         ),

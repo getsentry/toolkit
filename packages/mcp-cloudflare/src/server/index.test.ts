@@ -487,22 +487,25 @@ describe("worker entrypoint", () => {
     },
   );
 
-  it("sets no access method outside /mcp", async () => {
-    mockOAuthProviderFetch.mockResolvedValueOnce(new Response("{}"));
+  it.each(["/oauth/token", "/mcp.json"])(
+    "sets no access method on %s",
+    async (path) => {
+      mockOAuthProviderFetch.mockResolvedValueOnce(new Response("{}"));
 
-    await handler.fetch(
-      new Request("https://mcp.sentry.dev/oauth/token", {
-        method: "POST",
-        headers: { Authorization: "Basic dXNlcjpwYXNz" },
-      }),
-      env,
-      ctx,
-    );
+      await handler.fetch(
+        new Request(`https://mcp.sentry.dev${path}`, {
+          method: "POST",
+          headers: { Authorization: "Basic dXNlcjpwYXNz" },
+        }),
+        env,
+        ctx,
+      );
 
-    expect(mockSetAttributes).toHaveBeenCalledWith({
-      "app.client.family": expect.any(String),
-    });
-  });
+      expect(mockSetAttributes).toHaveBeenCalledWith({
+        "app.client.family": expect.any(String),
+      });
+    },
+  );
 
   it("patches scoped MCP 401 responses with path-specific protected resource metadata", async () => {
     mockOAuthProviderFetch.mockResolvedValueOnce(
