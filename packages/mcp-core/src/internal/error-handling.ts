@@ -10,7 +10,7 @@ import {
   ApiPermissionError,
   ApiRateLimitError,
   ApiServerError,
-  getSentryAuthChallenge,
+  getUpstreamAccessDenial,
   isApiAuthenticationErrorDeep,
 } from "../api-client";
 import { logIssue, logWarn, type LogIssueOptions } from "../telem/logging";
@@ -356,21 +356,20 @@ export async function formatErrorForUser(
     ).join("\n\n");
   }
 
+  // The token is still valid; re-authorizing gets the same denial.
+  const denial = getUpstreamAccessDenial(error);
+  if (denial) {
+    return [
+      "**Access Denied by Sentry**",
+      `Sentry denied this request (HTTP 401, \`${denial.code}\`): ${denial.detailMessage || denial.message}`,
+      "The session is still signed in, so re-authorizing will not help. Resolve this in Sentry, for example by enabling two-factor authentication or asking an organization owner for access, then retry.",
+    ].join("\n\n");
+  }
+
   // Upstream 401 isn't a user-input problem — prompt re-authorization instead
   // of routing through the generic Input Error template below. Deep check
   // handles tools that rewrap the original with `{ cause: apiError }`.
   if (isApiAuthenticationErrorDeep(error)) {
-    // Sentry still accepts the token but wants the user to act first, such
-    // as enabling 2FA for an org that requires it; signing in to this server
-    // again can't help.
-    const challenge = getSentryAuthChallenge(error);
-    if (challenge) {
-      return [
-        "**Sentry Requires Action**",
-        `Sentry refused this request until you act in Sentry: ${challenge.message ?? "see Sentry"} (\`${challenge.code}\`).`,
-        "Resolve it in Sentry (for example, enable two-factor authentication on your account), then retry. This session stays signed in.",
-      ].join("\n\n");
-    }
     // With no hook to revoke a grant or refresh the token, the client sent
     // its own token (e.g. Sentry-Bearer), so re-authorizing here can't help.
     const session = options?.session;

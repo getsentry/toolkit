@@ -567,7 +567,7 @@ describe("/mcp", () => {
       },
     });
 
-    expect(toolText).toContain("Sentry Requires Action");
+    expect(toolText).toContain("Access Denied by Sentry");
     expect(refreshResponse.status).toBe(200);
     await refreshResponse.text();
   });

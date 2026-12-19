@@ -5,7 +5,7 @@
  * organization it targets and runs every API request with it, so one call
  * never mixes identities. Without a router, calls run on the context as is.
  */
-import { ApiError, isApiAuthenticationErrorDeep } from "../../api-client";
+import { ApiError, isUpstreamTokenRejected } from "../../api-client";
 import type { RoutedCredential, ServerContext } from "../../types";
 import { parseSentryUrl } from "../url-helpers";
 import { getSessionContext, withCallSignal } from "./call-signal";
@@ -104,7 +104,7 @@ async function refreshAfterUnauthorized(
   error: unknown,
 ): Promise<void> {
   if (
-    !isApiAuthenticationErrorDeep(error) ||
+    !isUpstreamTokenRejected(error) ||
     typeof error !== "object" ||
     error === null ||
     handledUnauthorized.has(error)

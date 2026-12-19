@@ -199,6 +199,14 @@ function revokeStaleGrant(
       }
     })(),
   );
+  return invalidTokenResponse(errorDescription);
+}
+
+/**
+ * RFC 6750 §3.1 `invalid_token` challenge that sends the client back through
+ * authorization; `patchWwwAuthenticate` adds `resource_metadata`.
+ */
+function invalidTokenResponse(errorDescription: string): Response {
   return new Response(
     "Your authorization has expired. Please re-authorize to continue using Sentry MCP.",
     {
@@ -447,6 +455,14 @@ async function handleAuthenticatedMcpRequest(
           );
 
           if (!verification.ok) {
+            if (verification.upstreamTokenRejected) {
+              // Revoke the grant so a refresh can't hand out another wrapper
+              // token for the dead upstream one.
+              await auth.onUpstreamUnauthorized();
+              return invalidTokenResponse(
+                "Upstream authorization is no longer valid",
+              );
+            }
             return new Response(verification.message, {
               status: verification.status ?? 500,
             });

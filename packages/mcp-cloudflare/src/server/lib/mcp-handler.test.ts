@@ -3,7 +3,7 @@ import {
   createExecutionContext,
   waitOnExecutionContext,
 } from "cloudflare:test";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { DIRECT_AUTH_ASSERTION_TOKEN } from "../../test-utils/fetch-mock-setup";
 import type { Env } from "../types";
 
@@ -761,6 +761,64 @@ describe("MCP Handler", () => {
 
       expect(response.status).toBe(404);
       expect(await response.text()).toContain("not found");
+    });
+
+    it.each([
+      {
+        name: "revokes the grant when Sentry rejects the token on the organization check",
+        body: { detail: "Invalid token" },
+        status: 401,
+        revoked: true,
+      },
+      {
+        name: "keeps the grant when Sentry denies a valid token on the organization check",
+        body: {
+          detail: {
+            code: "2fa-required",
+            message:
+              "Organization requires two-factor authentication to be enabled",
+            extra: {},
+          },
+        },
+        status: 403,
+        revoked: false,
+      },
+    ])("$name", async ({ body, status, revoked }) => {
+      onTestFinished(() => {
+        vi.restoreAllMocks();
+      });
+      const originalFetch = globalThis.fetch;
+      vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+        const url = new URL(input instanceof Request ? input.url : input);
+        if (url.pathname === "/api/0/organizations/sentry-mcp-evals/") {
+          return Promise.resolve(Response.json(body, { status: 401 }));
+        }
+        return originalFetch(input, init);
+      });
+      const request = createMcpRequest(
+        "initialize",
+        {},
+        {
+          path: "/mcp/sentry-mcp-evals",
+          bearerToken: "test-user-123:specific-grant-id:secret",
+        },
+      );
+      const ctx = createMcpContext();
+      const env = createTestEnv();
+
+      const response = await mcpHandler.fetch(request, env, ctx);
+      await Promise.all(
+        vi.mocked(ctx.waitUntil).mock.calls.map(([promise]) => promise),
+      );
+
+      expect(response.status).toBe(status);
+      expect(
+        response.headers.get("WWW-Authenticate")?.includes("invalid_token") ??
+          false,
+      ).toBe(revoked);
+      expect(vi.mocked(env.OAUTH_PROVIDER.revokeGrant).mock.calls).toEqual(
+        revoked ? [["specific-grant-id", "test-user-123"]] : [],
+      );
     });
 
     it("does not pre-verify Sentry-Bearer URL constraints", async () => {

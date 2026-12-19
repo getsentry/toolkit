@@ -218,6 +218,17 @@ We now pass `revokeExistingGrants: false` to `completeAuthorization`. Multiple g
 
 Trade-off: KV storage holds extra grant entries (each up to 30d). Not a real concern at current scale. Library-side auto-revokes are no longer happening, so the cascade event is structurally eliminated rather than counted; if visibility into "user re-authed while another session was active" becomes useful, a metric pre-callback would need its own paginated `listUserGrants` call per callback (skipped here for cost).
 
+### Gap #5 — Sentry 401s for a valid token revoked the grant — **closed**
+
+Sentry answers some requests from a valid token with 401: organization checks in `getsentry/sentry` `src/sentry/api/permissions.py` raise `TwoFactorRequired` (`2fa-required`) and `MemberDisabledOverLimit` (`member-disabled-over-limit`) after the token authenticated. Their body is a coded `SentryAPIException` (`{"detail": {"code", "message", "extra"}}`); a missing, expired, or revoked token gets DRF's plain `{"detail": "<message>"}` instead.
+
+Before, any upstream 401 revoked the grant, so a user in such an organization was signed out on every call that touched it, re-authorized, and was signed out again. The `/mcp/<org>` constraint check also passed the 401 through without a `WWW-Authenticate` header, so clients could not tell it apart from a token failure.
+
+Now `isUpstreamTokenRejected` (`packages/mcp-core/src/api-client/auth-errors.ts`) only matches 401s without a code:
+
+- Tool calls revoke the grant (or refresh the CLI token) only for token rejections; a coded 401 returns "Access Denied by Sentry" with Sentry's message.
+- The constraint check answers a coded 401 with 403 and Sentry's message, and a token rejection with a 401 `invalid_token` challenge after revoking the grant (`upstream_rejected_in_use`).
+
 ## Runbook — "a user says they got signed out"
 
 1. **Check `grant_revoked` for the user** over the relevant window:

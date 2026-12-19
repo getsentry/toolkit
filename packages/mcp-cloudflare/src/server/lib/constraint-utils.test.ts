@@ -137,6 +137,59 @@ describe("verifyConstraintsAccess", () => {
     );
   });
 
+  describe("organization lookup 401", () => {
+    function mockOrganization401(body: unknown) {
+      const originalFetch = globalThis.fetch;
+      vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+        const url = new URL(input instanceof Request ? input.url : input);
+        if (url.pathname === "/api/0/organizations/sentry-mcp-evals/") {
+          return Promise.resolve(Response.json(body, { status: 401 }));
+        }
+        return originalFetch(input, init);
+      });
+    }
+
+    it("flags a rejected token so the grant is revoked", async () => {
+      // Sentry's token authentication fails with DRF's plain detail body.
+      mockOrganization401({ detail: "Token expired" });
+
+      const result = await verifyConstraintsAccess(
+        { organizationSlug: "sentry-mcp-evals", projectSlug: null },
+        { accessToken: token, sentryHost: host },
+      );
+
+      expect(result).toMatchObject({
+        ok: false,
+        status: 401,
+        upstreamTokenRejected: true,
+      });
+    });
+
+    it("answers a denial for a valid token with 403", async () => {
+      // Organization checks raise a coded SentryAPIException after the token
+      // authenticated; a new token gets the same answer.
+      mockOrganization401({
+        detail: {
+          code: "member-disabled-over-limit",
+          message: "Organization over member limit",
+          extra: { next: "https://sentry.io/" },
+        },
+      });
+
+      const result = await verifyConstraintsAccess(
+        { organizationSlug: "sentry-mcp-evals", projectSlug: null },
+        { accessToken: token, sentryHost: host },
+      );
+
+      expect(result).toEqual({
+        ok: false,
+        status: 403,
+        message:
+          "Sentry denied access (member-disabled-over-limit): Organization over member limit",
+      });
+    });
+  });
+
   it("successfully verifies org access and returns constraints with regionUrl", async () => {
     const result = await verifyConstraintsAccess(
       { organizationSlug: "sentry-mcp-evals", projectSlug: null },
