@@ -22,7 +22,7 @@ import type {
 import { ConfigurationError, UserInputError } from "../../errors";
 import type { CodeLocation } from "../../internal/code-location";
 import { buildIssueSideQuests } from "../../internal/issue-side-quests";
-import { sideQuestsSchema } from "../../internal/side-quests";
+import { type TipHistory, sideQuestsSchema } from "../../internal/side-quests";
 import {
   dedupeReplayIds,
   getMetricAlertContext,
@@ -266,6 +266,7 @@ type IssueDetailsArgs = {
   experimentalMode?: boolean | undefined;
   availableToolNames?: ReadonlySet<string> | undefined;
   directToolNames?: ReadonlySet<string> | undefined;
+  tipHistory?: TipHistory | undefined;
 };
 
 /** null for a status this version doesn't know, so the output still matches its schema. */
@@ -315,13 +316,13 @@ function buildRelatedIssues({
   };
 }
 
-function issueDetailsResult(
+async function issueDetailsResult(
   args: IssueDetailsArgs,
-): StructuredToolOutput<GetIssueDetailsPayload> {
+): Promise<StructuredToolOutput<GetIssueDetailsPayload>> {
   if (!isSupportedEventType(args.event)) {
     reportUnsupportedEventType(args);
   }
-  return structuredResult(buildIssueDetailsPayload(args));
+  return structuredResult(await buildIssueDetailsPayload(args));
 }
 
 /**
@@ -337,7 +338,7 @@ function getSeerFailureReason(
     : null;
 }
 
-function buildIssueDetailsPayload({
+async function buildIssueDetailsPayload({
   packageNames,
   organizationSlug,
   issue,
@@ -356,7 +357,8 @@ function buildIssueDetailsPayload({
   experimentalMode,
   availableToolNames,
   directToolNames,
-}: IssueDetailsArgs): GetIssueDetailsPayload {
+  tipHistory,
+}: IssueDetailsArgs): Promise<GetIssueDetailsPayload> {
   const autofix = autofixState?.autofix;
   // the run's own artifacts, not the whole state: an AutofixRunState carries every step and
   // would dwarf the rest of the payload
@@ -367,8 +369,12 @@ function buildIssueDetailsPayload({
     experimentalMode: experimentalMode ?? false,
     availableToolNames,
     directToolNames,
+    tipHistory,
   };
-  const sideQuests = buildIssueSideQuests({ event, sourceMapDebug }, session);
+  const sideQuests = await buildIssueSideQuests(
+    { event, sourceMapDebug },
+    session,
+  );
   const eventPayload = buildIssueEventPayload({
     event,
     performanceTrace,
@@ -744,7 +750,7 @@ export default defineTool({
         }),
       ]);
 
-      return issueDetailsResult({
+      return await issueDetailsResult({
         packageNames: params.packageNames,
         organizationSlug: orgSlug,
         issue,
@@ -763,6 +769,7 @@ export default defineTool({
         experimentalMode: context.experimentalMode,
         availableToolNames: context.availableToolNames,
         directToolNames: context.directToolNames,
+        tipHistory: context.tipHistory,
       });
     }
 
@@ -842,7 +849,7 @@ export default defineTool({
       }),
     ]);
 
-    return issueDetailsResult({
+    return await issueDetailsResult({
       organizationSlug: orgSlug,
       issue,
       event,
@@ -860,6 +867,7 @@ export default defineTool({
       experimentalMode: context.experimentalMode,
       availableToolNames: context.availableToolNames,
       directToolNames: context.directToolNames,
+      tipHistory: context.tipHistory,
     });
   },
 });

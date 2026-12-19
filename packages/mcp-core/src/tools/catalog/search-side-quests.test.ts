@@ -87,9 +87,12 @@ function mockUsage(
   return requests;
 }
 
-async function runLogs(overrides: Record<string, unknown> = {}) {
+async function runLogs(
+  overrides: Record<string, unknown> = {},
+  context = getServerContext(),
+) {
   const content = getStructuredContent<TraceItemSearchStructuredContent>(
-    await searchLogs.handler({ ...params, ...overrides }, getServerContext()),
+    await searchLogs.handler({ ...params, ...overrides }, context),
   );
   expect(searchLogsOutputSchema.parse(content)).toEqual(content);
   return content;
@@ -164,9 +167,15 @@ describe("searches of data the project has never sent", () => {
       new Uint8Array([1]).buffer,
     );
     mockSentry([]);
-    const { notes, sideQuests } = await runLogs();
+    const tipHistory = { seen: vi.fn(), record: vi.fn() };
+    const { notes, sideQuests } = await runLogs(
+      {},
+      { ...getServerContext(), tipHistory },
+    );
     expect(sideQuests).toBeUndefined();
     expect(notes.join(" ")).toContain("Try another query.");
+    expect(tipHistory.seen).not.toHaveBeenCalled();
+    expect(tipHistory.record).not.toHaveBeenCalled();
   });
 
   it("keeps the query suggestion when logs are arriving", async () => {
