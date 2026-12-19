@@ -50,9 +50,25 @@ describe("AuthError", () => {
   test("not_authenticated has default message", () => {
     const err = new AuthError("not_authenticated");
     expect(err.message).toBe(
-      "Not authenticated. Run 'sentry auth login' first.",
+      "Not authenticated. Run 'sentry auth login' first, or 'sentry auth signup' to create a sentry.io account.",
     );
     expect(err.reason).toBe("not_authenticated");
+  });
+
+  test("not_authenticated skips the signup hint for self-hosted", () => {
+    const saved = process.env["SENTRY_URL"];
+    process.env["SENTRY_URL"] = "https://sentry.example.com";
+    try {
+      expect(new AuthError("not_authenticated").message).toBe(
+        "Not authenticated. Run 'sentry auth login' first.",
+      );
+    } finally {
+      if (saved === undefined) {
+        delete process.env["SENTRY_URL"];
+      } else {
+        process.env["SENTRY_URL"] = saved;
+      }
+    }
   });
 
   test("expired has default message", () => {
