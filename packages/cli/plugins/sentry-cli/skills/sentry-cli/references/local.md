@@ -165,6 +165,32 @@ View a decoded Local event
 | `receivedAt` | string | When the receiver accepted it, ISO 8601 |
 | `envelope` | unknown | The decoded envelope: [header, [[item header, payload], …]] |
 
+### `sentry local process restart <session process...>`
+
+Restart one process of a Local session's run
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `<session process...>` | Session ID or name, then the process name (optional when the session has one process) |
+
+**Flags:**
+- `--timeout <value> - Give up after N seconds and exit 124 (0 = wait as long as it takes; defaults to 30 s)`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `name` | string | Process name: its --app name, or its position |
+| `command` | string | Command line it runs |
+| `state` | string | starting, running, restarting, or exited |
+| `pid` | number | Process ID while it runs |
+| `startedAt` | number | When it last started, epoch milliseconds |
+| `restarts` | number | How often it was restarted |
+| `exitCode` | number | Exit code once it exited on its own |
+| `signal` | string | Signal that ended it |
+
 ### `sentry local log list <session...>`
 
 List logs in a Local session
@@ -557,6 +583,10 @@ sentry local daemon stop
 
 # Start two services and check that a trace crosses them (send a request that does while it waits)
 sentry local run --verify --timeout 120 --app web='npm run dev' --app api='python manage.py runserver'
+
+# Name two services in a session, then restart one after a fix
+sentry local run --session app --app api='python manage.py runserver' --app web='npm run dev'
+sentry local process restart app api
 
 # Run your app and open the Sentry Local UI
 sentry local run --open -- npm run dev
