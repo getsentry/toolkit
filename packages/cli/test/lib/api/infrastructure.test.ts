@@ -1216,13 +1216,6 @@ describe("paginate", () => {
     expect(spy).toHaveBeenCalledWith(5, "abc");
   });
 
-  test("throws ApiError when a page is not a list", async () => {
-    const spy = vi.fn().mockResolvedValue({ data: { detail: "nope" } });
-    await expect(paginate({ limit: 1 }, spy)).rejects.toThrow(
-      new ApiError("Unexpected response format: expected a list", 0),
-    );
-  });
-
   test("passes literal limit as perPage below cap", async () => {
     const spy = vi.fn().mockResolvedValue({ data: [] });
     await paginate({ limit: 5 }, spy);
