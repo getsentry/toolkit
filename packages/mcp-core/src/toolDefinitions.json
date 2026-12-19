@@ -10016,6 +10016,9 @@
                     "lineNumber": {
                       "type": ["number", "null"]
                     },
+                    "columnNumber": {
+                      "type": ["number", "null"]
+                    },
                     "disposition": {
                       "type": ["string", "null"]
                     },
@@ -10030,6 +10033,7 @@
                     "documentUri",
                     "sourceFile",
                     "lineNumber",
+                    "columnNumber",
                     "disposition",
                     "originalPolicy"
                   ],

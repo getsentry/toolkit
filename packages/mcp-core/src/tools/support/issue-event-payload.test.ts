@@ -172,6 +172,26 @@ describe("buildIssueEventPayload", () => {
     });
   });
 
+  it("keeps the CSP report's line and column", () => {
+    const event = createCspEvent() as unknown as Event;
+    const entries = event.entries.map((entry) =>
+      entry.type === "csp"
+        ? {
+            ...entry,
+            data: {
+              ...(entry.data as Record<string, unknown>),
+              column_number: 305,
+            },
+          }
+        : entry,
+    );
+
+    expect(payload({ ...event, entries }).csp).toMatchObject({
+      lineNumber: 61,
+      columnNumber: 305,
+    });
+  });
+
   it("keeps only the evidence Sentry marks important", () => {
     const event = {
       id: "regression-event-1",
