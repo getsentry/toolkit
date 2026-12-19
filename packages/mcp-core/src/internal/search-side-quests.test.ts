@@ -276,9 +276,9 @@ describe("buildNotStoredSideQuests", () => {
     );
   }
 
-  it("says when the organization's quota is used up", () => {
+  it("says when the organization's quota is used up", async () => {
     expect(
-      buildNotStored(
+      await buildNotStored(
         "spans",
         ["filtered", "web-crawlers", 5],
         ["rate_limited", "span_usage_exceeded", 900],
@@ -312,16 +312,17 @@ describe("buildNotStoredSideQuests", () => {
     ["usage_exceeded", "the organization used up its logs"],
     ["key_quota", "for the reason `key_quota`"],
     ["none", "in the last 24 hours, so no search"],
-  ])("explains drops for %s", (reason, explanation) => {
-    const [quest] = buildNotStored("logs", ["rate_limited", reason, 1]) ?? [];
+  ])("explains drops for %s", async (reason, explanation) => {
+    const [quest] =
+      (await buildNotStored("logs", ["rate_limited", reason, 1])) ?? [];
     expect(quest?.tip).toContain(explanation);
   });
 
   it.each<[string, Row[]]>([
     ["nothing arrived", []],
     ["the SDK discarded everything", [["client_discard", "sample_rate", 9]]],
-  ])("says when %s", (_, rows) => {
-    expect(buildNotStored("logs", ...rows)).toMatchInlineSnapshot(`
+  ])("says when %s", async (_, rows) => {
+    expect(await buildNotStored("logs", ...rows)).toMatchInlineSnapshot(`
       [
         {
           "docs": "https://docs.sentry.io/platforms/python/logs/",
@@ -332,9 +333,9 @@ describe("buildNotStoredSideQuests", () => {
     `);
   });
 
-  it("returns nothing when any data was accepted", () => {
+  it("returns nothing when any data was accepted", async () => {
     expect(
-      buildNotStored(
+      await buildNotStored(
         "spans",
         ["accepted", null, 1],
         ["rate_limited", "span_usage_exceeded", 900],

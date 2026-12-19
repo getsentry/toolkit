@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-monitor
-version: 4.9.0-dev.0
+version: 4.10.0-dev.0
 description: Work with Sentry cron monitors
 requires:
   bins: ["sentry"]
@@ -33,6 +33,8 @@ Wrap a command with cron monitor check-ins
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `monitorSlug` | string | Monitor slug |
@@ -41,6 +43,9 @@ Wrap a command with cron monitor check-ins
 | `status` | string | Status of the closing check-in: ok when the command exited 0 |
 | `exitCode` | number | Exit code of the command (128+N when killed by signal N) |
 | `duration` | number | Run time in seconds |
+| `output` | array | The lines the command wrote, in order: stream (stdout or stderr) and text |
+| `output[].stream` | string | Stream of an output record: stdout or stderr |
+| `output[].text` | string | A line the wrapped command wrote (output records) |
 
 **Examples:**
 
@@ -57,8 +62,8 @@ sentry monitor run nightly-job -s "0 0 * * *" --max-runtime 30 --timezone UTC --
 # Change a monitor's settings and keep its schedule (needs a login)
 sentry monitor run nightly-job --max-runtime 60 -- ./backup.sh
 
-# Write a result record for a script to read
-sentry monitor run nightly-job --json -- ./backup.sh
+# Print the lines the command wrote, from the JSON object
+sentry monitor run nightly-job --json -- ./backup.sh | jq -r '.output[].text'
 ```
 
 ### `sentry monitor list [<org/project>]`

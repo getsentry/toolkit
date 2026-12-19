@@ -12,6 +12,7 @@
 
 import { tableCell } from "@sentry/toolkit-core/markdown";
 import type { SentryContext } from "../../../context.js";
+import { MetricAlertRuleSchema } from "../../../generated/output-schemas/alert.js";
 import type { MetricAlertRule } from "../../../lib/api/alerts.js";
 import { paginate } from "../../../lib/api/infrastructure.js";
 import { listMetricAlertsPaginated } from "../../../lib/api-client.js";
@@ -38,7 +39,10 @@ import {
   withAuthGuard,
 } from "../../../lib/errors.js";
 import { colorTag } from "../../../lib/formatters/markdown.js";
-import { CommandOutput } from "../../../lib/formatters/output.js";
+import {
+  CommandOutput,
+  listOrArrayOf,
+} from "../../../lib/formatters/output.js";
 import { type Column, writeTable } from "../../../lib/formatters/table.js";
 import {
   buildListCommand,
@@ -495,7 +499,12 @@ function formatMetricAlertListHuman(result: MetricAlertListResult): string {
   return parts.join("").trimEnd();
 }
 
-const jsonTransformMetricAlertList = jsonTransformListResult;
+function jsonTransformMetricAlertList(
+  result: MetricAlertListResult,
+  fields?: string[],
+) {
+  return jsonTransformListResult(result, fields);
+}
 
 // Command
 
@@ -526,6 +535,7 @@ export const listCommand = buildListCommand("alert metrics", {
   output: {
     human: formatMetricAlertListHuman,
     jsonTransform: jsonTransformMetricAlertList,
+    schema: listOrArrayOf(MetricAlertRuleSchema),
   },
   parameters: {
     positional: METRIC_ALERT_TARGET_POSITIONAL,

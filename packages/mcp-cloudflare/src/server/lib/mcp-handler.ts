@@ -1,5 +1,5 @@
 /**
- * MCP Handler using createMcpHandler from Cloudflare agents library.
+ * MCP Handler using createMcpHandler from the MCP TypeScript SDK.
  *
  * Stateless request handling approach:
  * - Uses createMcpHandler to wrap the MCP server
@@ -23,11 +23,15 @@ import {
 import { logWarn } from "@sentry/mcp-core/telem/logging";
 import type { ServerContext } from "@sentry/mcp-core/types";
 import {
+  createMcpHandler,
+  originValidationResponse,
+} from "@modelcontextprotocol/server";
+import {
   MAX_MCP_REQUEST_BODY_BYTES,
   boundMcpRequestBody,
 } from "@sentry/toolkit-core/mcp-limits";
-import { createMcpHandler } from "agents/mcp/server";
 import { annotateResponseMetric } from "../metrics";
+import { getGrantScopeViolation } from "../oauth/resource-scope";
 import {
   ACCESS_METHOD_ATTRIBUTE,
   getOAuthGrantLifecycleTelemetry,
@@ -46,6 +50,7 @@ import {
   resolveUtmSourceFromRequest,
 } from "./attribution";
 import { resolveClientFamily } from "./client-family";
+import { createKvTipHistory } from "./tip-history";
 import { verifyConstraintsAccess } from "./constraint-utils";
 
 /**
@@ -304,6 +309,15 @@ export async function handleSentryBearerMcpRequest(
  * Direct mode only parses URL constraints into context and leaves upstream
  * token validity, refresh, and revocation to the caller/provider.
  */
+function scopedTokenMismatchResponse(message: string): Response {
+  return new Response(message, {
+    status: 401,
+    headers: {
+      "WWW-Authenticate": `Bearer error="invalid_token", error_description="${message.replace(/"/g, "'")}"`,
+    },
+  });
+}
+
 async function handleAuthenticatedMcpRequest(
   request: Request,
   env: Env,
@@ -393,21 +407,26 @@ async function handleAuthenticatedMcpRequest(
   }
 
   if (auth.kind === "oauth") {
-    const tokenOrg = auth.tokenConstraintOrganizationSlug?.trim() || null;
-    const tokenProject = auth.tokenConstraintProjectSlug?.trim() || null;
-    if (tokenOrg && organizationSlug !== tokenOrg) {
-      return new Response(
+    // The token audience covers every /mcp path; the org/project scope the
+    // user authorized lives in the grant props. A token used outside that
+    // scope is invalid for this resource (RFC 6750 §3.1 `invalid_token`), so
+    // the client signs in again for the URL it is calling.
+    const violation = getGrantScopeViolation(
+      {
+        organizationSlug: auth.tokenConstraintOrganizationSlug,
+        projectSlug: auth.tokenConstraintProjectSlug,
+      },
+      { organizationSlug, projectSlug },
+    );
+    if (violation === "organization") {
+      return scopedTokenMismatchResponse(
         "This token is scoped to an organization. Use the MCP URL for the organization you authorized.",
-        { status: 403 },
       );
     }
-    if (tokenProject) {
-      if (!projectSlug || projectSlug !== tokenProject) {
-        return new Response(
-          "This token is scoped to a project. Use the MCP URL that includes that project (for example /mcp/<org>/<project>).",
-          { status: 403 },
-        );
-      }
+    if (violation === "project") {
+      return scopedTokenMismatchResponse(
+        "This token is scoped to a project. Use the MCP URL that includes that project (for example /mcp/<org>/<project>).",
+      );
     }
   }
 
@@ -452,6 +471,13 @@ async function handleAuthenticatedMcpRequest(
       clientId: auth.clientId,
       ...(auth.clientName !== undefined && { clientName: auth.clientName }),
       onUpstreamUnauthorized: auth.onUpstreamUnauthorized,
+      ...(auth.userId && {
+        tipHistory: createKvTipHistory({
+          kv: env.MCP_CACHE,
+          userId: auth.userId,
+          waitUntil: (promise) => ctx.waitUntil(promise),
+        }),
+      }),
     }),
     ...(userIpAddress !== undefined && { userIpAddress }),
     clientFamily,
@@ -466,30 +492,34 @@ async function handleAuthenticatedMcpRequest(
     distribution: "cloud",
   };
 
-  // `createMcpHandler` from agents only forwards `maxRequestBodySize` to the
-  // SDK v2 lane. Its legacy-request classification and legacy compatibility
-  // lane still read up to the SDK's 4 MiB default, so bound every lane here.
+  // Bound the body once for every lane the SDK handler may route to.
   const boundedRequest = await boundMcpRequestBody(request);
   if (boundedRequest instanceof Response) {
     return boundedRequest;
   }
 
-  // The modern handler requires a factory and creates a fresh SDK v2 server
-  // for every request. Context remains request-scoped through tool closures.
+  // MCP 2025-11-25 Streamable HTTP: servers MUST validate the Origin header
+  // to prevent DNS rebinding. Permit only the hostname serving this
+  // authenticated endpoint; requests without an Origin proceed.
+  const originRejection = originValidationResponse(boundedRequest, [
+    url.hostname,
+  ]);
+  if (originRejection) {
+    return originRejection;
+  }
+
+  // The handler requires a factory and creates a fresh server for every
+  // request. Context remains request-scoped through tool closures. 2025-era
+  // requests take the SDK's stateless legacy lane, which answers GET and
+  // DELETE with 405.
   return await createMcpHandler(
     () =>
       buildServer({
         context: serverContext,
         experimentalMode: isExperimentalMode,
       }),
-    {
-      route: url.pathname,
-      // The Agents handler rejects browser Origins by default except localhost.
-      // Permit only the hostname serving this authenticated endpoint.
-      allowedOriginHostnames: [url.hostname],
-      maxRequestBodySize: MAX_MCP_REQUEST_BODY_BYTES,
-    },
-  )(boundedRequest, env, ctx);
+    { maxRequestBodySize: MAX_MCP_REQUEST_BODY_BYTES },
+  ).fetch(boundedRequest);
 }
 
 /**

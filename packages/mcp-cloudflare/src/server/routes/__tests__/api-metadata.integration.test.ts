@@ -36,6 +36,10 @@ function createOAuthApi() {
       authorizeEndpoint: "/oauth/authorize",
       tokenEndpoint: "/oauth/token",
       clientRegistrationEndpoint: "/oauth/register",
+      resourceMetadata: {
+        resource: "http://localhost/mcp",
+        authorization_servers: ["http://localhost"],
+      },
       scopesSupported: Object.keys(SCOPES),
     },
     workerEnv,

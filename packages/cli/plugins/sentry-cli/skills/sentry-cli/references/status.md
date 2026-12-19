@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-status
-version: 4.9.0-dev.0
+version: 4.10.0-dev.0
 description: Check Sentry service status
 requires:
   bins: ["sentry"]
@@ -11,14 +11,16 @@ requires:
 
 Check Sentry service status
 
-### `sentry status show`
+### `sentry status view`
 
-Show Sentry service status
+View Sentry service status
 
 **Flags:**
 - `--url <value> - Status page base URL to query - (default: "https://status.sentry.io")`
 
 **JSON Fields** (use `--json --fields` to select specific fields):
+
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
 
 | Field | Type | Description |
 |-------|------|-------------|
@@ -26,7 +28,13 @@ Show Sentry service status
 | `description` | string | Overall status, in words |
 | `url` | string | Status page URL |
 | `components` | array | Each service and its status |
+| `components[].name` | string |  |
+| `components[].status` | string |  |
 | `incidents` | array | Unresolved incidents: name, status, impact and link |
+| `incidents[].name` | string |  |
+| `incidents[].status` | string |  |
+| `incidents[].impact` | string |  |
+| `incidents[].shortlink` | string |  |
 
 **Examples:**
 

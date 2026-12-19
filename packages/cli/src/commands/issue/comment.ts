@@ -18,8 +18,10 @@ import {
   parseIssueArgument,
 } from "../../lib/issue-arguments.js";
 import {
-  type BoundArguments,
   boundArguments,
+  type BoundArguments,
+  formatArgs,
+  type PositionalArg,
 } from "../../lib/positional-parse.js";
 import { joinTextWords } from "../../lib/text-positional.js";
 import { type ResolvedIssueResult, resolveIssue } from "./utils.js";
@@ -39,7 +41,11 @@ type CommentArguments = {
   readonly text: string;
 };
 
-const usageHint = () => sentry`issue ${COMMAND} <issue> <text>`;
+const ARGS: readonly PositionalArg[] = [
+  { name: "issue" },
+  { name: "text", variadic: true },
+];
+const usageHint = () => sentry`issue ${COMMAND} ${formatArgs(ARGS)}`;
 
 /**
  * Parse `<issue> <text>`: the first argument is the issue, and the words
@@ -109,7 +115,7 @@ export const commentCommand = buildCommand({
   },
   parameters: {
     positional: boundArguments({
-      placeholder: "issue text",
+      args: ARGS,
       brief:
         "An issue ID, or quoted search text, then the comment, posted as is",
       kind: ISSUE_TARGET,

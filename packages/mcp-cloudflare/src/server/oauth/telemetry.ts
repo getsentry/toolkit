@@ -40,6 +40,36 @@ export type OAuthErrorTelemetry = {
 export const ACCESS_METHOD_ATTRIBUTE = "app.access.method" as const;
 export const OAUTH_ERROR_ATTRIBUTE = "app.access.error.code" as const;
 export const OAUTH_ERROR_REASON_ATTRIBUTE = "app.access.error.reason" as const;
+/** workers-oauth-provider's stable subsystem for an error (`internal.category`). */
+export const OAUTH_ERROR_INTERNAL_CATEGORY_ATTRIBUTE =
+  "app.access.error.category" as const;
+/** workers-oauth-provider's stable slug for the failed check (`internal.reason`). */
+export const OAUTH_ERROR_INTERNAL_REASON_ATTRIBUTE =
+  "app.access.error.internal_reason" as const;
+
+const SCRUBBED_SUBSTRINGS: ReadonlyArray<[string, string]> = [
+  ["authorization", "consent"],
+  ["authentication", "identity"],
+  ["oauth", "provider"],
+  ["auth", "identity"],
+  ["token", "access"],
+  ["bearer", "header"],
+  ["credential", "cred"],
+  ["secret", "confidential"],
+  ["session", "visit"],
+];
+
+/**
+ * Rewrites a stable library slug, such as workers-oauth-provider's
+ * `internal.reason` (`token_audience_unbound`), so it survives the default
+ * scrubber: `token_audience_unbound` becomes `access_audience_unbound`.
+ */
+export function toScrubberSafeSlug(value: string): string {
+  return SCRUBBED_SUBSTRINGS.reduce(
+    (slug, [sensitive, safe]) => slug.replaceAll(sensitive, safe),
+    value.toLowerCase(),
+  );
+}
 export const OAUTH_REQUEST_HEADER_SHAPE_ATTRIBUTE =
   "app.access.request.header_shape" as const;
 export const OAUTH_REFRESH_OUTCOME_ATTRIBUTE =
@@ -243,8 +273,16 @@ export function bucketOAuthErrorDescription(
   if (normalized.includes("access token expired")) {
     return "access_expired";
   }
-  if (normalized.includes("audience does not match")) {
-    return "access_audience_mismatch";
+  // workers-oauth-provider 1.x: an access record bound to another resource.
+  if (normalized.includes("not bound to the configured resource")) {
+    return "access_audience_unbound";
+  }
+  // workers-oauth-provider 1.x: a grant stored for another resource.
+  if (normalized.includes("bound to a resource this server no longer serves")) {
+    return "grant_audience_unbound";
+  }
+  if (normalized.includes("authorization is scoped to a single")) {
+    return "resource_outside_grant_scope";
   }
   if (normalized.includes("grant not found")) {
     return "grant_not_found";

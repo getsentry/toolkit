@@ -283,7 +283,7 @@ describe("snapshots CLI preflight", () => {
     );
   });
 
-  it("prints xcodebuild export and sentry snapshots upload guidance", () => {
+  it("prints xcodebuild export and sentry snapshot upload guidance", () => {
     const projectDir = fs.mkdtempSync(path.join(os.tmpdir(), "snapshot-cli-"));
 
     printSnapshotsUploadSetup({
@@ -298,7 +298,7 @@ describe("snapshots CLI preflight", () => {
       expect.stringContaining("-only-testing:AppTests/AppTestsSnapshotTest"),
     );
     expect(mocks.info).toHaveBeenCalledWith(
-      expect.stringContaining("sentry snapshots upload"),
+      expect.stringContaining("sentry snapshot upload"),
     );
     expect(mocks.info).toHaveBeenCalledWith(
       expect.stringContaining("--app-id com.getsentry.App"),

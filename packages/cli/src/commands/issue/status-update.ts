@@ -1,16 +1,18 @@
 /**
  * Shared flow for the commands that change one or more issues:
  * `issue resolve`, `issue unresolve`, `issue archive`, `issue assign`,
- * `issue unassign`, and `issue priority`. Each can also post a `--reason`
+ * `issue unassign`, and `issue prioritize`. Each can also post a `--reason`
  * comment on the issues it changed.
  */
 
+import type { InferOutput } from "valibot";
 import { createIssueNote, isDuplicateNoteError } from "../../lib/api-client.js";
 import { parseText } from "../../lib/completion-target.js";
 import { stringifyUnknown } from "../../lib/errors.js";
 import { muted } from "../../lib/formatters/index.js";
 import type { IssueArgument } from "../../lib/issue-arguments.js";
 import { logger } from "../../lib/logger.js";
+import type { IssueReasonCommentFields } from "../../output-schemas/issue.js";
 import {
   mapIssueArgsConcurrently,
   type ResolvedIssueResult,
@@ -20,17 +22,9 @@ import {
 const log = logger.withTag("issue.status");
 
 /** What happened to the `--reason` comment on one issue. */
-export type ReasonComment = {
-  /**
-   * `posted`; `already_present` when Sentry refused it because the user
-   * already posted the same text on the issue; `not_posted` when it failed.
-   */
-  readonly status: "posted" | "already_present" | "not_posted";
-  /** The comment text */
-  readonly text: string;
-  /** Why the comment was not posted; null otherwise */
-  readonly error: string | null;
-};
+export type ReasonComment = NonNullable<
+  InferOutput<typeof IssueReasonCommentFields>["reasonComment"]
+>;
 
 /** An updated issue, with its `--reason` comment when one was given. */
 export type WithReasonComment<T> = T & {
@@ -123,10 +117,10 @@ export async function updateIssues<T extends object>(
  * JSON for a status command. One requested issue keeps the flat-object
  * shape; several always give an array, even after partial failures.
  */
-export function jsonTransformIssueUpdates<T>(
+export function jsonTransformIssueUpdates<T, J>(
   data: IssueStatusUpdates<T>,
-  transform: (entry: WithReasonComment<T>) => unknown,
-): unknown {
+  transform: (entry: WithReasonComment<T>) => J,
+): J | J[] {
   const [first] = data.updated;
   if (data.requestedCount <= 1 && first !== undefined) {
     return transform(first);

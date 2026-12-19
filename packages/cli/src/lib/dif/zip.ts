@@ -1,7 +1,7 @@
 /**
  * ZIP archive scanning for debug information files.
  *
- * The `debug-files upload` scanner can look inside `.zip` archives for debug
+ * The `debug-file upload` scanner can look inside `.zip` archives for debug
  * files, matching the legacy `sentry-cli` behavior (`try_open_zip` /
  * `walk_difs_zip`). A file is treated as a ZIP only when its extension is
  * `.zip` and its first two bytes are the `PK` local-file-header magic; anything

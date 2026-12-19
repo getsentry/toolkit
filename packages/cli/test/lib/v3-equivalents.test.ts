@@ -453,7 +453,7 @@ describe("findV4Equivalent", () => {
       ],
       [
         ["snapshots", "upload", "-o", "acme", "-p", "app", "./shots"],
-        "sentry snapshots upload acme/app ./shots",
+        "sentry snapshot upload acme/app ./shots",
       ],
       [
         ["code-mappings", "upload", "-o", "acme", "-p", "app", "map.json"],
@@ -653,24 +653,24 @@ describe("findV4Equivalent", () => {
       [["logout"], "sentry auth logout"],
       [["update"], "sentry cli upgrade"],
       [["uninstall"], "sentry cli uninstall"],
-      [["upload-dif", "./out"], "sentry debug-files upload ./out"],
-      [["upload-dsym", "./out"], "sentry debug-files upload ./out"],
+      [["upload-dif", "./out"], "sentry debug-file upload ./out"],
+      [["upload-dsym", "./out"], "sentry debug-file upload ./out"],
       [
         ["upload-proguard", "mapping.txt"],
-        "sentry debug-files proguard upload mapping.txt",
+        "sentry debug-file proguard upload mapping.txt",
       ],
-      [["difutil", "check", "a.dSYM"], "sentry debug-files check a.dSYM"],
+      [["difutil", "check", "a.dSYM"], "sentry debug-file check a.dSYM"],
       [
         ["--auth-token", "T", "upload-dif", "-o", "acme", "-p", "web", "./out"],
-        "SENTRY_AUTH_TOKEN=<token> sentry debug-files upload acme/web ./out",
+        "SENTRY_AUTH_TOKEN=<token> sentry debug-file upload acme/web ./out",
       ],
       [
         ["upload-dsym", "-o", "acme", "-p", "ios", "--wait-for", "60", "./out"],
-        "sentry debug-files upload acme/ios ./out --wait=60",
+        "sentry debug-file upload acme/ios ./out --wait=60",
       ],
       [
         ["upload-proguard", "-o", "acme", "-p", "app", "mapping.txt"],
-        "sentry debug-files proguard upload acme/app mapping.txt",
+        "sentry debug-file proguard upload acme/app mapping.txt",
       ],
     ])("%j runs %s", (args, command) => {
       expect(equivalent(args)?.commands).toEqual([command]);
@@ -997,6 +997,19 @@ describe("argument errors for v3 syntax", () => {
     expect(stderr).not.toContain("the plural alias only lists");
   });
 
+  test("`snapshots upload` runs `snapshot upload` now that `snapshots` lists", async () => {
+    const { ran, reruns } = await runAsCli([
+      "snapshots",
+      "upload",
+      "my-org/mobile",
+      "./snapshots",
+    ]);
+    expect(ran).toBe(true);
+    expect(reruns.map((r) => r.argv)).toEqual([
+      ["snapshot", "upload", "my-org/mobile", "./snapshots"],
+    ]);
+  });
+
   test("`releases new` without a version still names `release create`", async () => {
     const { ran, reruns, stderr, exitCode } = await runAsCli([
       "releases",
@@ -1046,10 +1059,10 @@ describe("argument errors for v3 syntax", () => {
     ]);
     expect(ran).toBe(true);
     expect(reruns.map((r) => r.argv)).toEqual([
-      ["debug-files", "upload", "--include-sources", "./out"],
+      ["debug-file", "upload", "--include-sources", "./out"],
     ]);
     expect(stderr).toContain("sentry-cli v3 syntax");
-    expect(stderr).toContain("debug-files upload --include-sources ./out");
+    expect(stderr).toContain("debug-file upload --include-sources ./out");
     expect(stderr).not.toContain("Command not found");
     expect(exitCode).toBe(1);
   });

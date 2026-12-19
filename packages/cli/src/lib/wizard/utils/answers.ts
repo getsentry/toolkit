@@ -216,6 +216,16 @@ export function setWizardAnswers(
   answeredOnce.clear();
 }
 
+/**
+ * The answers given for this run, from flags and the `--answers` file, as
+ * an `--answers` file would give them.
+ */
+export function givenAnswers(): Record<string, unknown> {
+  return Object.fromEntries(
+    [...answers].map(([id, { value }]) => [id, value] as const),
+  );
+}
+
 /** The question `flag` answers, as the prompt shows it. */
 export function answerFlagQuestion(flag: WizardAnswerFlag): string {
   const { label, question } = WIZARD_ANSWER_FLAGS[flag];
@@ -247,7 +257,7 @@ function isPrimitive(value: unknown): value is string | number | boolean {
 /** An option of a select or multiselect prompt. */
 type PromptOption = { value: unknown; label?: string };
 
-/** What `givenAnswer` reads of a prompt's options. */
+/** What `givenAnswer` and `describeQuestion` read of a prompt's options. */
 type AskedQuestion = {
   id: string;
   message: string;
@@ -255,6 +265,12 @@ type AskedQuestion = {
   options?: readonly PromptOption[];
   /** A text prompt's check of a typed answer */
   validate?: (text: string) => string | Error | undefined;
+  /** The answer a confirm, select or text prompt preselects */
+  initialValue?: unknown;
+  /** The answers a multiselect preselects */
+  initialValues?: readonly unknown[];
+  /** The answer of a text prompt left empty */
+  defaultValue?: string;
 };
 
 /**
@@ -295,6 +311,51 @@ function allowed(options: readonly PromptOption[]): string {
       ),
     )
     .join(", ");
+}
+
+/**
+ * How an answer gives `option`: its value, or, for a value that is not a
+ * string, number or boolean (such as a project), its label.
+ */
+function answerFor(option: PromptOption): string | number | boolean {
+  return isPrimitive(option.value)
+    ? option.value
+    : stripVTControlCharacters(option.label ?? "");
+}
+
+/**
+ * The question prompt `prompt` asks with `opts`, as `sentry wizard --json`
+ * writes it for a caller to answer with a flag or `--answers`: each option
+ * and the preselected answer as an answer would give them, without colors.
+ */
+export function describeQuestion(prompt: QuestionPrompt, opts: AskedQuestion) {
+  const options = opts.options;
+  const asAnswer = (value: unknown) => {
+    const option = options?.find((candidate) => candidate.value === value);
+    return option ? answerFor(option) : value;
+  };
+  const preselected =
+    prompt === "multiselect"
+      ? opts.initialValues?.map(asAnswer)
+      : prompt === "text"
+        ? (opts.defaultValue ?? opts.initialValue)
+        : opts.initialValue === undefined
+          ? undefined
+          : asAnswer(opts.initialValue);
+  return {
+    id: opts.id,
+    // Every prompt's id is in the generated list.
+    answer: (questionOf(opts.id) as WizardQuestion).answer,
+    message: stripVTControlCharacters(opts.message),
+    ...(options && {
+      options: options.map((option) => ({
+        value: answerFor(option),
+        label: stripVTControlCharacters(option.label ?? String(option.value)),
+      })),
+    }),
+    ...(preselected !== undefined && { default: preselected }),
+    hint: howToAnswer(opts.id),
+  };
 }
 
 function badAnswer(id: string, problem: string): ValidationError {

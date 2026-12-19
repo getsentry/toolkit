@@ -616,6 +616,7 @@ export async function runSearchEvents(
     experimentalMode: context.experimentalMode ?? false,
     availableToolNames: context.availableToolNames,
     directToolNames: context.directToolNames,
+    tipHistory: context.tipHistory,
   };
 
   setTargetTagsAndAttributes(params);
@@ -674,7 +675,7 @@ export async function runSearchEvents(
           });
     const sideQuests =
       usage &&
-      buildNotStoredSideQuests(
+      (await buildNotStoredSideQuests(
         {
           dataset: sideQuestDataset,
           organizationSlug,
@@ -682,7 +683,7 @@ export async function runSearchEvents(
           usage,
         },
         toolSession,
-      );
+      ));
     const searchedSeconds = statsPeriodToSeconds(statsPeriod ?? "") ?? Infinity;
     return {
       sideQuests,

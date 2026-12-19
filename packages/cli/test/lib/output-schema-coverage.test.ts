@@ -25,32 +25,9 @@ const EXCEPTIONS: ReadonlyMap<string, string> = new Map([
 /** Commands that take no `--json`, with the reason. */
 const NO_JSON: ReadonlyMap<string, string> = new Map([
   ["sentry mcp", "stdout carries the MCP server's JSON-RPC messages"],
-  ["sentry wizard", "gets --json with a result record in a follow-up"],
 ]);
 
-const FROZEN: readonly string[] = [
-  "sentry alert issues list",
-  "sentry alert issues view",
-  "sentry alert metrics list",
-  "sentry alert metrics view",
-  "sentry help",
-  "sentry issue archive",
-  "sentry issue assign",
-  "sentry issue explain",
-  "sentry issue link",
-  "sentry issue merge",
-  "sentry issue plan",
-  "sentry issue priority",
-  "sentry issue resolve",
-  "sentry issue unassign",
-  "sentry issue unlink",
-  "sentry issue unresolve",
-  "sentry snapshots diff",
-  "sentry snapshots download",
-  "sentry snapshots upload",
-  "sentry trace logs",
-  "sentry trace view",
-];
+const FROZEN: readonly string[] = ["sentry trace logs", "sentry trace view"];
 
 /** Every visible command. */
 const visibleCommands = extractAllRoutes(routes as unknown as RouteMap).flatMap(
