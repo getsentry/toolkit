@@ -11,6 +11,7 @@ import {
   LocalEnvelopeSchema,
   LocalEventListSchema,
   LocalEventSchema,
+  LocalLogListSchema,
   LocalOkSchema,
   LocalRetentionSchema,
   LocalSessionListSchema,
@@ -35,12 +36,16 @@ import {
 } from "../../lib/errors.js";
 import { formatLocalControlResult } from "../../lib/formatters/local.js";
 import { formatRelativeTime } from "../../lib/formatters/time-utils.js";
+import { sanitize } from "../../lib/formatters/local.js";
+import { shellQuote } from "../../lib/utils.js";
 import {
   formatLocalEnvelopeList,
   formatLocalEventList,
+  formatLocalLogList,
   formatLocalSessionList,
   formatLocalTraceList,
 } from "../../lib/formatters/local-lists.js";
+import { formatLocalEventView } from "../../lib/formatters/local-event.js";
 import { formatLocalTraceView } from "../../lib/formatters/local-trace.js";
 import {
   CommandOutput,
@@ -61,6 +66,7 @@ import {
   EVENT_ID_PREFIX_MIN_LENGTH,
 } from "./event-lookup.js";
 import { parsePort } from "./server.js";
+import { levelRank } from "./event-summary.js";
 import { AMBIGUOUS_TRACE_CODE } from "./trace-tree.js";
 import { logger } from "../../lib/logger.js";
 import type {
@@ -71,6 +77,7 @@ import type {
   LocalEnvelopeSchema as LocalEnvelopeSchemaSource,
   LocalEventListSchema as LocalEventListSchemaSource,
   LocalEventSchema as LocalEventSchemaSource,
+  LocalLogListSchema as LocalLogListSchemaSource,
   LocalOkSchema as LocalOkSchemaSource,
   LocalSessionListSchema as LocalSessionListSchemaSource,
   LocalSessionWithUrlsSchema as LocalSessionWithUrlsSchemaSource,
@@ -447,25 +454,31 @@ async function telemetryNotFoundError(
   );
 }
 
-/** A daemon started by a CLI from before `local trace` answers 404 to its routes. */
-function oldDaemonError(): CliError {
+/**
+ * A daemon started by a CLI from before `local trace` or `local log`
+ * answers 404 to their routes.
+ */
+function oldDaemonError(what: "traces" | "logs"): CliError {
   return new CliError(
-    `The running Local daemon is older than this CLI and cannot read traces. Restart it with ${sentry`local daemon restart`}; that ends its open sessions.`,
+    `The running Local daemon is older than this CLI and cannot read ${what}. Restart it with ${sentry`local daemon restart`}; that ends its open sessions.`,
     1,
   );
 }
 
 /**
- * Error for a `/traces` 404: the session is gone, or the daemon is too old
- * to have trace routes.
+ * Error for a `/traces` or `/logs` 404: the session is gone, or the daemon
+ * is too old to have the route.
  */
-async function traceListNotFoundError(session: string): Promise<CliError> {
+async function listNotFoundError(
+  session: string,
+  what: "traces" | "logs",
+): Promise<CliError> {
   await controlJson(
     `/sessions/${encodeURIComponent(session)}`,
     {},
     { notFound: () => sessionNotFoundError(session) },
   );
-  return oldDaemonError();
+  return oldDaemonError(what);
 }
 
 /**
@@ -479,7 +492,7 @@ async function traceNotFoundError(
   await controlJson(
     `/sessions/${encodeURIComponent(session)}/traces`,
     {},
-    { notFound: () => traceListNotFoundError(session) },
+    { notFound: () => listNotFoundError(session, "traces") },
   );
   return new ResolutionError(
     `Local trace "${id}"`,
@@ -802,13 +815,18 @@ function buildTelemetryViewCommand<T extends ControlResult>(
       if (!(session && id)) {
         throw new ValidationError(`Provide a session and ${kind} ID.`, kind);
       }
-      yield new CommandOutput(
-        await controlJson<T>(
-          `/sessions/${encodeURIComponent(session)}/${kind}s/${encodeURIComponent(id)}`,
-          {},
-          { notFound: () => telemetryNotFoundError(kind, session, id) },
-        ),
+      const result = await controlJson<T>(
+        `/sessions/${encodeURIComponent(session)}/${kind}s/${encodeURIComponent(id)}`,
+        {},
+        { notFound: () => telemetryNotFoundError(kind, session, id) },
       );
+      yield new CommandOutput(result);
+      const traceId = kind === "event" ? result["traceId"] : undefined;
+      return typeof traceId === "string"
+        ? {
+            hint: `See its whole trace: ${sentry`local trace view ${commandArg(session)} ${commandArg(traceId)}`}`,
+          }
+        : undefined;
     },
   });
 }
@@ -855,6 +873,249 @@ const traceViewCommand = buildCommand({
     );
   },
 });
+
+/** Read `--limit`: a whole number of 1 or more. */
+function parseLocalLimit(value: string): number {
+  const limit = Number(value);
+  if (!Number.isInteger(limit) || limit < 1) {
+    throw new ValidationError(
+      "--limit must be a whole number of 1 or more.",
+      "limit",
+    );
+  }
+  return limit;
+}
+
+/** `--limit` of the `local` list commands. */
+const LOCAL_LIMIT_FLAG = {
+  kind: "parsed",
+  parse: textParser(parseLocalLimit),
+  brief: "Show only the newest N",
+  optional: true,
+} as const;
+
+/** Event types `local event list --type` suggests; it takes any. */
+const EVENT_TYPES = [
+  "error",
+  "message",
+  "transaction",
+  "span",
+  "log",
+  "feedback",
+  "replay_event",
+] as const;
+
+/** Log levels `local log list --level` takes, least severe first. */
+const LOG_LEVELS = [
+  "trace",
+  "debug",
+  "info",
+  "warn",
+  "error",
+  "fatal",
+] as const;
+
+function parseLogLevel(value: string): string {
+  const level = value.toLowerCase();
+  if (levelRank(level) < 0) {
+    throw new ValidationError(
+      `Invalid level "${value}". Valid values: ${LOG_LEVELS.join(", ")} (or warning)`,
+      "level",
+    );
+  }
+  return level;
+}
+
+type EventListFlags = {
+  readonly limit?: number;
+  readonly type?: readonly string[];
+};
+
+const eventListCommand = buildCommand({
+  ...CONTROL_COMMAND_DEFAULTS,
+  output: {
+    human: (
+      data: InferOutput<typeof LocalEventListSchemaSource> & {
+        sessionIds: string[];
+      },
+    ) => formatLocalEventList(data),
+    schema: LocalEventListSchema,
+    jsonExclude: ["sessionIds"],
+  },
+  docs: {
+    brief: "List decoded events for a Local session",
+    fullDescription:
+      "List the events of a Local session, oldest first: one row per\n" +
+      "envelope, such as an error, a transaction, or a batch of logs.\n\n" +
+      "--type keeps the events of that type, such as error or transaction,\n" +
+      "and --limit keeps the newest N of them.",
+  },
+  parameters: {
+    flags: {
+      type: {
+        kind: "parsed",
+        parse: choiceParser(EVENT_TYPES),
+        brief: "Only list events of this type (repeatable)",
+        variadic: true,
+        optional: true,
+      },
+      limit: LOCAL_LIMIT_FLAG,
+    },
+    aliases: { n: "limit" },
+    positional: SESSION_REFERENCE_POSITIONAL,
+  },
+  async *func(flags: EventListFlags, ...parts: string[]) {
+    const reference = singleReference(parts);
+    const { events } = await controlJson<
+      InferOutput<typeof LocalEventListSchemaSource>
+    >(
+      `/sessions/${encodeURIComponent(reference)}/events`,
+      {},
+      { notFound: () => sessionNotFoundError(reference) },
+    );
+    const types = new Set(flags.type?.map((type) => type.toLowerCase()));
+    const matching =
+      types.size > 0
+        ? events.filter(({ type }) => type && types.has(type))
+        : events;
+    yield new CommandOutput({
+      events:
+        flags.limit === undefined ? matching : matching.slice(-flags.limit),
+      // Shown ID prefixes must stay unique among every event in the session.
+      sessionIds: events.map(({ eventId }) => eventId),
+    });
+  },
+});
+
+const traceListCommand = buildCommand({
+  ...CONTROL_COMMAND_DEFAULTS,
+  output: {
+    human: (
+      data: InferOutput<typeof LocalTraceListSchemaSource> & {
+        sessionIds: string[];
+      },
+    ) => formatLocalTraceList(data),
+    schema: LocalTraceListSchema,
+    jsonExclude: ["sessionIds"],
+  },
+  docs: {
+    brief: "List traces in a Local session",
+    fullDescription:
+      "List the traces of a Local session, latest first, with each trace's\n" +
+      "root, duration, span count, failed spans, and errors. --limit keeps\n" +
+      "the newest N.",
+  },
+  parameters: {
+    flags: { limit: LOCAL_LIMIT_FLAG },
+    aliases: { n: "limit" },
+    positional: SESSION_REFERENCE_POSITIONAL,
+  },
+  async *func(flags: { readonly limit?: number }, ...parts: string[]) {
+    const reference = singleReference(parts);
+    const { traces } = await controlJson<
+      InferOutput<typeof LocalTraceListSchemaSource>
+    >(
+      `/sessions/${encodeURIComponent(reference)}/traces`,
+      {},
+      { notFound: () => listNotFoundError(reference, "traces") },
+    );
+    yield new CommandOutput({
+      traces: flags.limit === undefined ? traces : traces.slice(0, flags.limit),
+      // Shown ID prefixes must stay unique among every trace in the session.
+      sessionIds: traces.map(({ traceId }) => traceId),
+    });
+  },
+});
+
+/** Logs `local log list` shows without `--limit`. */
+const DEFAULT_LOG_LIMIT = 100;
+
+type LogListFlags = {
+  readonly limit: number;
+  readonly level?: string;
+};
+
+const logListCommand = buildCommand({
+  ...CONTROL_COMMAND_DEFAULTS,
+  output: {
+    human: (
+      data: InferOutput<typeof LocalLogListSchemaSource> & {
+        sessionIds: string[];
+      },
+    ) => formatLocalLogList(data),
+    schema: LocalLogListSchema,
+    jsonExclude: ["sessionIds"],
+  },
+  docs: {
+    brief: "List logs in a Local session",
+    fullDescription:
+      "List every log of a Local session, oldest first, from every process\n" +
+      "that sent to it, with or without a trace. `local event list` shows a\n" +
+      "batch of logs as one row; this shows each log.\n\n" +
+      "--level keeps the logs at that level or more severe (warn or\n" +
+      "warning), and drops logs with a level it doesn't know. --limit keeps\n" +
+      "the newest N of them.",
+  },
+  parameters: {
+    flags: {
+      level: {
+        kind: "parsed",
+        parse: choiceParser(LOG_LEVELS, parseLogLevel),
+        brief: "Only list logs at this level or more severe",
+        optional: true,
+      },
+      limit: {
+        ...LOCAL_LIMIT_FLAG,
+        optional: false,
+        default: String(DEFAULT_LOG_LIMIT),
+      },
+    },
+    aliases: { n: "limit" },
+    positional: SESSION_REFERENCE_POSITIONAL,
+  },
+  async *func(flags: LogListFlags, ...parts: string[]) {
+    const reference = singleReference(parts);
+    const { logs } = await controlJson<
+      Pick<InferOutput<typeof LocalLogListSchemaSource>, "logs">
+    >(
+      `/sessions/${encodeURIComponent(reference)}/logs`,
+      {},
+      { notFound: () => listNotFoundError(reference, "logs") },
+    );
+    // `trace view` resolves a prefix against every trace in the session,
+    // including traces with no logs, so shown prefixes must be unique there.
+    const { traces } = await controlJson<
+      InferOutput<typeof LocalTraceListSchemaSource>
+    >(
+      `/sessions/${encodeURIComponent(reference)}/traces`,
+      {},
+      { notFound: () => listNotFoundError(reference, "traces") },
+    );
+    const minimum = flags.level === undefined ? -1 : levelRank(flags.level);
+    const matching = logs.filter(({ level }) => levelRank(level) >= minimum);
+    const shown = matching.slice(-flags.limit);
+    yield new CommandOutput({
+      logs: shown,
+      hasMore: shown.length < matching.length,
+      sessionIds: [
+        ...new Set([
+          ...traces.map(({ traceId }) => traceId),
+          ...logs.flatMap(({ traceId }) => (traceId ? [traceId] : [])),
+        ]),
+      ],
+    });
+    return shown.length < matching.length
+      ? {
+          hint: `Showing the newest ${shown.length} of ${matching.length} logs. Pass --limit to see more.`,
+        }
+      : undefined;
+  },
+});
+
+/** A session label or ID for a hint: quoted unless it is a plain word. */
+function commandArg(value: string): string {
+  return /^[\w.:-]+$/.test(value) ? value : shellQuote(sanitize(value));
+}
 
 const sessionRetentionCommand = buildCommand({
   ...CONTROL_COMMAND_DEFAULTS,
@@ -957,38 +1218,24 @@ export const envelopeRoute = buildRouteMap({
 });
 export const eventRoute = buildRouteMap({
   routes: {
-    list: buildSessionCommand(
-      "List decoded events for a Local session",
-      "/events",
-      "GET",
-      {
-        human: (data: InferOutput<typeof LocalEventListSchemaSource>) =>
-          formatLocalEventList(data),
-        schema: LocalEventListSchema,
-      },
-    ),
+    list: eventListCommand,
     view: buildTelemetryViewCommand("event", "View a decoded Local event", {
       human: (data: InferOutput<typeof LocalEventSchemaSource>) =>
-        formatLocalControlResult(data),
+        formatLocalEventView(data),
       schema: LocalEventSchema,
     }),
   },
   defaultCommand: "list",
   docs: { brief: "Query Local decoded events" },
 });
+export const logRoute = buildRouteMap({
+  routes: { list: logListCommand },
+  defaultCommand: "list",
+  docs: { brief: "Query Local logs" },
+});
 export const traceRoute = buildRouteMap({
   routes: {
-    list: buildSessionCommand(
-      "List traces in a Local session",
-      "/traces",
-      "GET",
-      {
-        human: (data: InferOutput<typeof LocalTraceListSchemaSource>) =>
-          formatLocalTraceList(data),
-        schema: LocalTraceListSchema,
-      },
-      traceListNotFoundError,
-    ),
+    list: traceListCommand,
     view: traceViewCommand,
   },
   defaultCommand: "list",

@@ -2,6 +2,7 @@
  * Markdown rendering helpers shared by the docs and skill generators.
  */
 import type { CommandInfo, PositionalInfo } from "../src/lib/introspect.js";
+import type { DocFieldInfo } from "./lib/output-schema-fields.js";
 
 /** Render structured command examples in the same form for docs and skills. */
 export function formatCommandExamples(examples: readonly string[]): string {
@@ -53,5 +54,42 @@ export function formatCommandArguments(
     const brief = positional.brief.replace(/</g, "&lt;").replace(/>/g, "&gt;");
     lines.push(`| \`${syntax}\` | ${brief} |`);
   }
+  return lines.join("\n");
+}
+
+/** Table rows for `fields`, with the item fields of arrays as `name[].field`. */
+function jsonFieldRows(fields: readonly DocFieldInfo[], prefix = ""): string[] {
+  return fields.flatMap((field) => {
+    const name = `${prefix}${field.name}`;
+    // Escape pipe characters to avoid breaking the markdown table structure
+    const type = field.type.replaceAll("|", "\\|");
+    const description = (field.description ?? "").replaceAll("|", "\\|");
+    return [
+      `| \`${name}\` | ${type} | ${description} |`,
+      ...jsonFieldRows(field.items ?? [], `${name}[].`),
+    ];
+  });
+}
+
+/**
+ * Format a command's JSON output fields as a Markdown table. Item fields of
+ * arrays get their own rows, such as `activity[].type`.
+ */
+export function formatJsonFields(fields: readonly DocFieldInfo[]): string {
+  const lines = [
+    "**JSON Fields** (use `--json --fields` to select specific fields):",
+    "",
+  ];
+  if (fields.some((field) => field.items)) {
+    lines.push(
+      "`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.",
+      "",
+    );
+  }
+  lines.push(
+    "| Field | Type | Description |",
+    "|-------|------|-------------|",
+    ...jsonFieldRows(fields),
+  );
   return lines.join("\n");
 }

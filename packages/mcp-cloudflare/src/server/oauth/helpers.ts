@@ -1,5 +1,6 @@
 import {
   GrantType,
+  OAuthError,
   type TokenExchangeCallbackOptions,
   type TokenExchangeCallbackResult,
 } from "@cloudflare/workers-oauth-provider";
@@ -15,6 +16,10 @@ import type { z } from "zod";
 import type { WorkerProps } from "../types";
 import { setSentryUserFromRequest } from "../utils/sentry-user";
 import { SUPPORTED_PROMPT_VALUES, TokenResponseSchema } from "./constants";
+import {
+  getGrantScopeViolation,
+  parseResourceMcpConstraints,
+} from "./resource-scope";
 import {
   getClientRegistrationMethodTelemetry,
   getOAuthGrantLifecycleTelemetry,
@@ -609,6 +614,44 @@ async function probeUpstreamAccessToken(
 }
 
 /**
+ * The provider sees every MCP URL as its one `/mcp` resource, so it cannot
+ * tell when a refresh names an org/project outside the grant's scope. Such a
+ * refresh would succeed and hand back a token that `/mcp` keeps rejecting, and
+ * MCP clients don't sign in again after a successful refresh. Answer
+ * `invalid_grant` instead (RFC 6749 §5.2), which makes the client discard its
+ * tokens and authorize the URL it is calling. The provider also revokes the
+ * grant, which this client was about to drop anyway.
+ */
+function assertRefreshWithinGrantScope(
+  resource: string | undefined,
+  props: StoredGrantProps,
+): void {
+  if (!resource) {
+    return;
+  }
+  const requested = parseResourceMcpConstraints(resource);
+  const violation = getGrantScopeViolation(
+    {
+      organizationSlug: props.constraintOrganizationSlug,
+      projectSlug: props.constraintProjectSlug,
+    },
+    {
+      organizationSlug: requested?.organizationSlug,
+      projectSlug: requested?.projectSlug,
+    },
+  );
+  if (violation) {
+    throw new OAuthError("invalid_grant", {
+      description: `This authorization is scoped to a single ${violation}. Authorize again for the MCP URL you are using.`,
+      internal: {
+        category: "token-exchange-callback",
+        reason: "resource_outside_grant_scope",
+      },
+    });
+  }
+}
+
+/**
  * Handles Sentry OAuth token refreshes without ever refreshing upstream
  * (Sentry rotates both tokens on refresh, and the 30-day access token
  * lifetime makes re-auth acceptable).
@@ -621,6 +664,7 @@ export async function tokenExchangeCallback(
   env: TokenExchangeEnv,
   request: Request,
   clientFamily: string,
+  { requestedResource }: { requestedResource?: string | undefined } = {},
 ): Promise<TokenExchangeCallbackResult | undefined> {
   if (options.grantType !== GrantType.REFRESH_TOKEN) {
     return undefined;
@@ -629,6 +673,8 @@ export async function tokenExchangeCallback(
   const rawProps = options.props as StoredGrantProps;
 
   setSentryUserFromRequest(request, rawProps.id);
+
+  assertRefreshWithinGrantScope(requestedResource, rawProps);
 
   if (!rawProps.refreshToken) {
     // Stale grant from before refreshToken was stored in props.

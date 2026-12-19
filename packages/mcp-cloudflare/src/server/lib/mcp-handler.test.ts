@@ -7,10 +7,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DIRECT_AUTH_ASSERTION_TOKEN } from "../../test-utils/fetch-mock-setup";
 import type { Env } from "../types";
 
-const { sentryMetricsCount, sentrySetUser } = vi.hoisted(() => ({
-  sentryMetricsCount: vi.fn(),
-  sentrySetUser: vi.fn(),
-}));
+const { sentryMetricsCount, sentrySetAttributes, sentrySetUser } = vi.hoisted(
+  () => ({
+    sentryMetricsCount: vi.fn(),
+    sentrySetAttributes: vi.fn(),
+    sentrySetUser: vi.fn(),
+  }),
+);
 
 vi.mock("@sentry/cloudflare", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@sentry/cloudflare")>()),
@@ -18,6 +21,7 @@ vi.mock("@sentry/cloudflare", async (importOriginal) => ({
   metrics: {
     count: sentryMetricsCount,
   },
+  setAttributes: sentrySetAttributes,
   setUser: sentrySetUser,
 }));
 
@@ -27,9 +31,11 @@ import {
 } from "@sentry/toolkit-core/mcp-limits";
 import mcpHandler, { handleSentryBearerMcpRequest } from "./mcp-handler";
 import {
+  ACCESS_METHOD_ATTRIBUTE,
   OAUTH_GRANT_AGE_BUCKET_ATTRIBUTE,
   OAUTH_GRANT_REVOKED_REASON_ATTRIBUTE,
   OAUTH_UPSTREAM_EXPIRES_IN_BUCKET_ATTRIBUTE,
+  UPSTREAM_KIND_ATTRIBUTE,
 } from "../oauth/telemetry";
 
 interface OAuthProps {
@@ -300,6 +306,21 @@ describe("MCP Handler", () => {
       expect(toolNames).not.toContain("update_issue");
     });
 
+    it("attributes OAuth requests to the MCP grant and its upstream kind", async () => {
+      const request = createMcpRequest("tools/list");
+      const ctx = createMcpContext({ accessToken: "sntrya_test-token" });
+
+      const response = await mcpHandler.fetch(request, createTestEnv(), ctx);
+
+      expect(response.status).toBe(200);
+      expect(sentrySetAttributes).toHaveBeenCalledWith(
+        expect.objectContaining({
+          [ACCESS_METHOD_ATTRIBUTE]: "mcp_grant",
+          [UPSTREAM_KIND_ATTRIBUTE]: "user_app",
+        }),
+      );
+    });
+
     it("applies the authenticated MCP rate limit per user", async () => {
       const mockUserRateLimiter = {
         limit: vi.fn().mockResolvedValue({ success: true }),
@@ -353,6 +374,12 @@ describe("MCP Handler", () => {
 
       expect(toolNames).toContain("search_traces");
       expect(toolNames).toContain("update_issue");
+      expect(sentrySetAttributes).toHaveBeenCalledWith(
+        expect.objectContaining({
+          [ACCESS_METHOD_ATTRIBUTE]: "sentry_access",
+          [UPSTREAM_KIND_ATTRIBUTE]: "user",
+        }),
+      );
     });
 
     it("passes direct tokens and sanitized UTM source to upstream Sentry API calls", async () => {
@@ -792,7 +819,7 @@ describe("MCP Handler", () => {
       expect(body.result?.protocolVersion).toBeDefined();
     });
 
-    it("returns 403 when the token is org-scoped but the MCP URL uses a different organization", async () => {
+    it("returns 401 invalid_token when the token is org-scoped but the MCP URL uses a different organization", async () => {
       const request = createMcpRequest(
         "initialize",
         {
@@ -808,11 +835,14 @@ describe("MCP Handler", () => {
 
       const response = await mcpHandler.fetch(request, createTestEnv(), ctx);
 
-      expect(response.status).toBe(403);
+      expect(response.status).toBe(401);
+      expect(response.headers.get("WWW-Authenticate")).toMatch(
+        /^Bearer error="invalid_token"/,
+      );
       expect(await response.text()).toContain("scoped to an organization");
     });
 
-    it("returns 403 when the token is project-scoped but the MCP URL uses a different project", async () => {
+    it("returns 401 invalid_token when the token is project-scoped but the MCP URL uses a different project", async () => {
       const request = createMcpRequest(
         "initialize",
         {
@@ -829,11 +859,14 @@ describe("MCP Handler", () => {
 
       const response = await mcpHandler.fetch(request, createTestEnv(), ctx);
 
-      expect(response.status).toBe(403);
+      expect(response.status).toBe(401);
+      expect(response.headers.get("WWW-Authenticate")).toMatch(
+        /^Bearer error="invalid_token"/,
+      );
       expect(await response.text()).toContain("scoped to a project");
     });
 
-    it("returns 403 when the token is project-scoped but the MCP URL omits the project segment", async () => {
+    it("returns 401 invalid_token when the token is project-scoped but the MCP URL omits the project segment", async () => {
       const request = createMcpRequest(
         "initialize",
         {
@@ -850,7 +883,10 @@ describe("MCP Handler", () => {
 
       const response = await mcpHandler.fetch(request, createTestEnv(), ctx);
 
-      expect(response.status).toBe(403);
+      expect(response.status).toBe(401);
+      expect(response.headers.get("WWW-Authenticate")).toMatch(
+        /^Bearer error="invalid_token"/,
+      );
       expect(await response.text()).toContain("scoped to a project");
     });
   });
@@ -887,6 +923,61 @@ describe("MCP Handler", () => {
       expect(toolNames).toContain("get_doc");
       expect(toolNames).not.toContain("get_issue_details");
       expect(toolNames).not.toContain("search_sentry_tools");
+    });
+
+    it("rejects a browser Origin from another host", async () => {
+      const request = createMcpRequest(
+        "tools/list",
+        {},
+        {
+          headers: { Origin: "https://attacker.example" },
+        },
+      );
+
+      const response = await mcpHandler.fetch(
+        request,
+        createTestEnv(),
+        createMcpContext(),
+      );
+
+      expect(response.status).toBe(403);
+    });
+
+    it("accepts a browser Origin from the serving host", async () => {
+      const request = createMcpRequest(
+        "tools/list",
+        {},
+        {
+          headers: { Origin: "http://localhost" },
+        },
+      );
+
+      const response = await mcpHandler.fetch(
+        request,
+        createTestEnv(),
+        createMcpContext(),
+      );
+
+      expect(response.status).toBe(200);
+    });
+
+    it("answers GET with 405 because the server keeps no event stream", async () => {
+      const request = new Request("http://localhost/mcp", {
+        method: "GET",
+        headers: {
+          Accept: "text/event-stream",
+          "CF-Connecting-IP": "192.0.2.1",
+          Host: "localhost",
+        },
+      });
+
+      const response = await mcpHandler.fetch(
+        request,
+        createTestEnv(),
+        createMcpContext(),
+      );
+
+      expect(response.status).toBe(405);
     });
   });
 

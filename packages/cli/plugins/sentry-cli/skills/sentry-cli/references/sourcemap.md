@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-sourcemap
-version: 4.9.0-dev.0
+version: 4.10.0-dev.0
 description: Manage sourcemaps
 requires:
   bins: ["sentry"]
@@ -30,12 +30,22 @@ Inject debug IDs into JavaScript files and sourcemaps
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `modified` | number | Files and WebAssembly modules changed (or that would be) |
 | `skipped` | number | Files and modules left as they were |
 | `files` | array | Each JavaScript file: its path, its source map's path, whether it got a debug ID, the debug ID (empty when none), and why it has none |
+| `files[].jsPath` | string |  |
+| `files[].mapPath` | string |  |
+| `files[].injected` | boolean |  |
+| `files[].debugId` | string |  |
+| `files[].skipReason` | string |  |
 | `wasm` | array | Each WebAssembly module with a source map: whether it got a build ID, or why it was left alone |
+| `wasm[].path` | string |  |
+| `wasm[].stamped` | boolean |  |
+| `wasm[].skipped` | string |  |
 
 **Examples:**
 
@@ -53,7 +63,7 @@ sentry sourcemap inject ./build --ext .js,.mjs
 sentry sourcemap inject ./maybe-empty --allow-empty
 ```
 
-### `sentry sourcemap upload <org/project/directory...>`
+### `sentry sourcemap upload [<org>/<project>] <directory>`
 
 Upload sourcemaps to Sentry
 
@@ -61,7 +71,7 @@ Upload sourcemaps to Sentry
 
 | Argument | Description |
 |----------|-------------|
-| `<org/project/directory...>` | [&lt;org&gt;/&lt;project&gt;] &lt;directory containing sourcemaps, or a glob like 'dist/**'&gt; |
+| `[<org>/<project>] <directory>` | [&lt;org&gt;/&lt;project&gt;] &lt;directory containing sourcemaps, or a glob like 'dist/**'&gt; |
 
 **Flags:**
 - `--release <value> - Release version to associate with the upload`
@@ -142,12 +152,20 @@ Resolve and report sourcemap linkage for JavaScript files
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `total` | number | JavaScript files scanned |
 | `resolved` | number | Files whose source map was found: a file, inline, or remote |
 | `withDebugId` | number | Files with a debug ID |
 | `files` | array | Each file, relative to the directory: its source map, sourceMappingURL, whether that is inline or remote, and its debug ID |
+| `files[].path` | string |  |
+| `files[].mapPath` | string |  |
+| `files[].sourceMappingUrl` | string |  |
+| `files[].inline` | boolean |  |
+| `files[].remote` | boolean |  |
+| `files[].debugId` | string |  |
 
 **Examples:**
 

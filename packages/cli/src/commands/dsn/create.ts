@@ -83,7 +83,6 @@ export const createCommand = buildCommand({
     positional: dsnKeyPositional({
       command: "dsn create",
       usageHint,
-      placeholder: "org/project/name",
       brief: "[<org>/<project>/]<name> - Name of the new key",
       newKey: true,
     }),

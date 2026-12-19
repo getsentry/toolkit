@@ -5,7 +5,10 @@
  * and server context. Uses advanced TypeScript patterns for type-safe parameter
  * extraction and handler registration.
  */
+import type { TipHistory } from "./internal/side-quests";
 import type { Skill } from "./skills";
+
+export type { TipHistory };
 
 /**
  * Project capabilities indicating what data types the project has
@@ -140,6 +143,8 @@ export type ServerContext = {
    * default credential's token.
    */
   credentialRouter?: CredentialRouter;
+  /** The user's side quest history. Unset where it can't be stored. */
+  tipHistory?: TipHistory;
   /**
    * Aborts when the MCP client cancels the tool call. Set only on a per-call
    * copy of the context (see `withCallSignal`), never on the session context.

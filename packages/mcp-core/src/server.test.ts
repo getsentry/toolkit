@@ -285,6 +285,53 @@ describe("buildServer", () => {
       expect(text).not.toContain("re-authorize");
     });
 
+    it("leaves the session alone and says what Sentry wants on a challenge", async () => {
+      const onUpstreamUnauthorized = vi.fn();
+      const server = buildServer({
+        context: { ...baseContext, onUpstreamUnauthorized },
+        tools: {
+          token_tool: createMockTool("token_tool", {
+            handler: async () => {
+              throw new ApiAuthenticationError("2FA required", "", {
+                detail: {
+                  code: "2fa-required",
+                  message:
+                    "Organization requires two-factor authentication to be enabled",
+                  extra: {},
+                },
+              });
+            },
+          }),
+        },
+      });
+      const [clientTransport, serverTransport] =
+        InMemoryTransport.createLinkedPair();
+      const client = new Client({
+        name: "server-test-client",
+        version: "1.0.0",
+      });
+      await server.connect(serverTransport);
+      await client.connect(clientTransport);
+      try {
+        const result = await client.callTool({
+          name: "token_tool",
+          arguments: {},
+        });
+        const [content] = result.content as Array<{ text: string }>;
+
+        expect(content?.text).toContain("**Sentry Requires Action**");
+        expect(content?.text).toContain(
+          "Organization requires two-factor authentication to be enabled (`2fa-required`)",
+        );
+        expect(content?.text).toContain("enable two-factor authentication");
+        expect(onUpstreamUnauthorized).not.toHaveBeenCalled();
+        expect(content?.text).not.toContain("re-authorize");
+      } finally {
+        await client.close();
+        await server.close();
+      }
+    });
+
     it("asks an OAuth session to re-authorize", async () => {
       const text = await callRejectedTool({
         ...baseContext,

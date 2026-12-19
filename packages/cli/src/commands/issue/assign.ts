@@ -6,6 +6,7 @@
  */
 
 import type { SentryContext } from "../../context.js";
+import { IssueUpdateOutputSchema } from "../../generated/output-schemas/issue.js";
 import { getCurrentUser, updateIssue } from "../../lib/api-client.js";
 import { sentry } from "../../lib/app-identity.js";
 import { buildCommand } from "../../lib/command.js";
@@ -83,7 +84,7 @@ async function resolveAssignee(assignee: string): Promise<string> {
 function jsonTransform(
   data: IssueStatusUpdates<SentryIssue>,
   fields?: string[],
-): unknown {
+) {
   return jsonTransformIssueUpdates(data, (issue) =>
     filterFieldsIfSet(issue, fields),
   );
@@ -137,13 +138,13 @@ export const assignCommand = buildCommand({
     human: (data: IssueStatusUpdates<SentryIssue>) =>
       formatIssueUpdates(data, formatAssigned),
     jsonTransform,
+    schema: IssueUpdateOutputSchema,
   },
   parameters: {
     positional: issuesWithValuePositional({
-      placeholder: "issue assignee",
       brief: `One or more issue IDs, or quoted search text, then the assignee: ${SELF_ASSIGNEE}, a username or email, user:<id>, team:<id>, or team:<name>`,
       usageHint: assignUsageHint,
-      value: { label: "Assignee", parse: parseAssignee },
+      value: { name: "assignee", label: "Assignee", parse: parseAssignee },
     }),
     flags: { reason: REASON_FLAG },
   },
@@ -190,6 +191,7 @@ export const unassignCommand = buildCommand({
     human: (data: IssueStatusUpdates<SentryIssue>) =>
       formatIssueUpdates(data, formatUnassigned),
     jsonTransform,
+    schema: IssueUpdateOutputSchema,
   },
   parameters: {
     positional: issuesPositional({

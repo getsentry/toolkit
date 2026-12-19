@@ -49,14 +49,15 @@ describe("buildIssueSideQuests", () => {
     }
   });
 
-  it("lists each file's cause when the causes differ", () => {
+  it("lists each file's cause when the causes differ", async () => {
     const event = eventWithFourFiles();
     const debug = SourceMapDebugSchema.parse(sourceMapDebugFixture);
     // `/b.js` has a debug ID, but nothing was uploaded for it
     setFrameDebugId(debug, 1, "41f4b626-efd6-5847-915c-69f5d33361fb");
 
-    expect(buildIssueSideQuests({ event, sourceMapDebug: debug }, session))
-      .toMatchInlineSnapshot(`
+    expect(
+      await buildIssueSideQuests({ event, sourceMapDebug: debug }, session),
+    ).toMatchInlineSnapshot(`
       [
         {
           "details": [
@@ -72,7 +73,7 @@ describe("buildIssueSideQuests", () => {
     `);
   });
 
-  it("keeps the remainder when three files have three causes", () => {
+  it("keeps the remainder when three files have three causes", async () => {
     const event = eventWithFourFiles();
     const debug = SourceMapDebugSchema.parse(sourceMapDebugFixture);
     // `/b.js` and `/c.js` each have their own debug ID, with nothing uploaded
@@ -80,7 +81,8 @@ describe("buildIssueSideQuests", () => {
     setFrameDebugId(debug, 2, "6f88580e-719d-56bb-81e1-afad5d3d78ac");
 
     const [quest] =
-      buildIssueSideQuests({ event, sourceMapDebug: debug }, session) ?? [];
+      (await buildIssueSideQuests({ event, sourceMapDebug: debug }, session)) ??
+      [];
 
     // the third cause joins the remainder, so `/d.js` is still explained
     expect(quest?.details).toMatchInlineSnapshot(`

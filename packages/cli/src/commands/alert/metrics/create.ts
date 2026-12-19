@@ -29,6 +29,8 @@ import { DRY_RUN_ALIASES, DRY_RUN_FLAG } from "../../../lib/mutate-command.js";
 import {
   type BoundArguments,
   boundArguments,
+  formatArgs,
+  type PositionalArg,
 } from "../../../lib/positional-parse.js";
 import { resolveEffectiveOrg } from "../../../lib/region.js";
 import { resolveOrgOptionalTarget } from "../../../lib/resolve-target.js";
@@ -82,8 +84,13 @@ function formatCreated(result: MetricAlertCreateOutput): string {
   return `Created metric alert rule ${result.id ?? "(unknown id)"} in ${result.org}: ${result.name} (${result.status ?? "active"}).`;
 }
 
-const USAGE = "<org>/<project>[,<project>...] <name> <query> <trigger...>";
-const usageHint = () => sentry`alert metrics create ${USAGE}`;
+const CREATE_ARGS = [
+  { name: "org/project" },
+  { name: "name" },
+  { name: "query" },
+  { name: "trigger", variadic: true },
+] as const satisfies readonly PositionalArg[];
+const usageHint = () => sentry`alert metrics create ${formatArgs(CREATE_ARGS)}`;
 
 /**
  * `alert metrics create` arguments, in the order they are passed. The old
@@ -221,7 +228,6 @@ export const createCommand = buildCommand({
       "  the rule resolves at the critical threshold. Native detector conditions\n" +
       '  ({"type":"gt","comparison":N,"conditionResult":75}) are passed through as-is.\n' +
       "  Notifications are not part of triggers: pass --workflow with an existing alert id.",
-    customUsage: [USAGE],
     examples: [
       {
         description: "Alert when more than 100 spans match in an hour",
@@ -245,7 +251,7 @@ export const createCommand = buildCommand({
   },
   parameters: {
     positional: boundArguments({
-      placeholder: "target/name/query/trigger",
+      args: CREATE_ARGS,
       brief:
         "<org>/<project>[,<project>...], the rule name, the query, then trigger JSON",
       kind: ORG_PROJECT_TARGET,
