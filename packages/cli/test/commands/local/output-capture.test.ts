@@ -60,6 +60,13 @@ describe("createLineSplitter", () => {
     expect(lines).toEqual(["héllo wörld", "second"]);
   });
 
+  test("keeps blank lines, but not the empty rest of a long line", () => {
+    const lines: string[] = [];
+    const splitter = createLineSplitter((line) => lines.push(line), 4);
+    splitter.push("one\n\nabcd\n\n");
+    expect(lines).toEqual(["one", "", "abcd", ""]);
+  });
+
   test("splits a line longer than the limit, with or without a newline", () => {
     const lines: string[] = [];
     const splitter = createLineSplitter((line) => lines.push(line), 4);

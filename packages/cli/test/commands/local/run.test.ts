@@ -743,6 +743,35 @@ else setInterval(() => {}, 1000);
         },
         20_000,
       );
+
+      test.skipIf(process.platform === "win32")(
+        "does not start a process again when --timeout stops the run while it restarts",
+        async () => {
+          const { stream } = fakeDaemonProcesses();
+          const starts = join(tmpDir, "slow-starts");
+          const api = join(tmpDir, "slow.cjs");
+          // It takes 2 s to stop, so the 1 s --timeout lands mid-restart.
+          await writeFile(
+            api,
+            `require("node:fs").appendFileSync(${JSON.stringify(starts)}, "start\\n");
+process.on("SIGTERM", () => setTimeout(() => process.exit(0), 2000));
+setInterval(() => {}, 1000);
+`,
+          );
+          const { result } = await runInSession(
+            [`api: "${process.execPath}" "${api}"`],
+            false,
+            { timeout: 1 },
+          );
+          await vi.waitFor(() => expect(existsSync(starts)).toBe(true), {
+            timeout: 5000,
+          });
+          stream.restart?.("api");
+          await result.catch(() => undefined);
+          expect(await readFile(starts, "utf8")).toBe("start\n");
+        },
+        20_000,
+      );
     });
 
     describe("and --verify", () => {

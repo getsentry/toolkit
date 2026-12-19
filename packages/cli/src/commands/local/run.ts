@@ -1384,6 +1384,24 @@ export const runCommand = buildCommand({
       if (ended) {
         return;
       }
+      // A Ctrl-C, --timeout, or --verify stop that came while this process
+      // stopped makes this stop one of the run's exits, not a restart.
+      if (
+        interruptState.interrupted ||
+        interruptState.timedOut ||
+        interruptState.verified
+      ) {
+        const exit = {
+          code: proc.child?.exitCode ?? null,
+          signal: proc.child?.signalCode ?? null,
+        };
+        proc.state = "exited";
+        proc.exit = exit;
+        if (procs.every((p) => p.state === "exited")) {
+          endRun(exit);
+        }
+        return;
+      }
       proc.restarts += 1;
       try {
         start(proc);

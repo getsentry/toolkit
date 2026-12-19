@@ -132,8 +132,8 @@ export function cleanLine(raw: string): string {
 }
 
 /**
- * Split a byte stream into lines. Multi-byte characters split across chunks
- * stay whole, a partial line waits for the rest, and a line longer than
+ * Split a byte stream into lines, blank ones included. Multi-byte characters
+ * split across chunks stay whole, a partial line waits for the rest, and a line longer than
  * `maxLength` is emitted in pieces so one endless line can't grow the buffer.
  */
 export function createLineSplitter(
@@ -162,8 +162,10 @@ export function createLineSplitter(
     let start = 0;
     let newline = partial.indexOf("\n", start);
     while (newline !== -1) {
-      const rest = emitLong(partial.slice(start, newline));
-      if (rest) {
+      const line = partial.slice(start, newline);
+      const rest = emitLong(line);
+      // A blank line is a line too; only the empty rest of a long line isn't.
+      if (rest || !line) {
         onLine(rest);
       }
       start = newline + 1;

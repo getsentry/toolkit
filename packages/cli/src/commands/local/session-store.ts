@@ -142,7 +142,10 @@ export type LocalSessionStore = {
     leaseId: string,
     processes: LocalProcess[],
   ) => boolean;
-  /** The processes of every run in the session, in lease order. */
+  /**
+   * The processes of every run in the session, in lease order; a name a
+   * connected run reports hides the same name of a run that lost its stream.
+   */
   listProcesses: (reference: string) => LocalSessionProcess[];
   /** Note that the process `name` just sent telemetry. */
   recordProcessTelemetry: (id: string, name: string) => void;
@@ -203,6 +206,28 @@ function toPublicSession(session: StoredSession): LocalSession {
     ...publicSession
   } = session;
   return publicSession;
+}
+
+/**
+ * The processes of a session's runs, each with the lease that reported it.
+ * A run that lost its stream keeps its lease for {@link LEASE_GRACE_MS}, but
+ * a name that a connected run also reports is that run's, so a run that
+ * replaces a disconnected one takes over its process names at once.
+ */
+function currentProcesses(
+  session: StoredSession,
+): { lease: Lease; process: LocalProcess }[] {
+  const leases = [...session.leases.values()];
+  const connected = new Set(
+    leases
+      .filter(({ connections }) => connections > 0)
+      .flatMap(({ processes }) => processes.map(({ name }) => name)),
+  );
+  return leases.flatMap((lease) =>
+    lease.processes
+      .filter(({ name }) => lease.connections > 0 || !connected.has(name))
+      .map((process) => ({ lease, process })),
+  );
 }
 
 /**
@@ -418,14 +443,12 @@ export function createLocalSessionStore({
     },
     listProcesses(reference) {
       const session = resolveStored(reference);
-      return [...session.leases.values()].flatMap(({ processes }) =>
-        processes.map((process) => {
-          const lastTelemetryAt = session.processTelemetry.get(process.name);
-          return lastTelemetryAt === undefined
-            ? process
-            : { ...process, lastTelemetryAt };
-        }),
-      );
+      return currentProcesses(session).map(({ process }) => {
+        const lastTelemetryAt = session.processTelemetry.get(process.name);
+        return lastTelemetryAt === undefined
+          ? process
+          : { ...process, lastTelemetryAt };
+      });
     },
     recordProcessTelemetry(id, name) {
       sessions.get(id)?.processTelemetry.set(name, now());
@@ -437,19 +460,18 @@ export function createLocalSessionStore({
     },
     restartProcess(reference, name) {
       const session = resolveStored(reference);
-      const holders = [...session.leases.values()].filter(({ processes }) =>
-        processes.some((process) => process.name === name),
+      const holders = currentProcesses(session).filter(
+        ({ process }) => process.name === name,
       );
-      const [lease] = holders;
-      const process = lease?.processes.find((p) => p.name === name);
-      if (!(lease && process)) return { status: "not-found" };
+      const [holder] = holders;
+      if (!holder) return { status: "not-found" };
       if (holders.length > 1) return { status: "ambiguous" };
       // A run that reconnects can hold a second stream for a moment; only
       // the newest one passes the command on, so it restarts once.
-      const listener = [...lease.commands].at(-1);
+      const listener = [...holder.lease.commands].at(-1);
       if (!listener) return { status: "unreachable" };
       listener({ action: "restart", name });
-      return { status: "sent", process };
+      return { status: "sent", process: holder.process };
     },
     release(id, leaseId) {
       const session = resolveStored(id);

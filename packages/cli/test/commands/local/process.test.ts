@@ -104,6 +104,7 @@ function fakeRun(label: string) {
     expect(response.status).toBe(204);
   };
   const abort = new AbortController();
+  let streamReader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   /** Open the run's session stream and pass each command to `onCommand`. */
   const listen = async (onCommand: (command: unknown) => void) => {
     const response = await plane.app.request(
@@ -111,6 +112,7 @@ function fakeRun(label: string) {
       { signal: abort.signal },
     );
     const reader = response.body?.getReader();
+    streamReader = reader;
     const decoder = new TextDecoder();
     let buffered = "";
     void (async () => {
@@ -147,6 +149,8 @@ function fakeRun(label: string) {
     report,
     listen,
     send,
+    /** Lose the session stream, as a killed run does, keeping the lease. */
+    disconnect: () => streamReader?.cancel(),
     stop: () => {
       abort.abort();
       plane.sessionStore.release(session.id, leaseId);
@@ -196,6 +200,52 @@ describe("local process", () => {
     expect(error).toBeUndefined();
     expect(commands).toEqual([{ action: "restart", name: "api" }]);
     expect(json).toMatchObject({ name: "api", state: "running", restarts: 1 });
+  });
+
+  test("restart of an exited process waits until the run takes the restart", async () => {
+    const fake = start("exited-app");
+    await fake.report([
+      proc("api", { state: "exited", exitCode: 1, restarts: 1 }),
+      proc("web"),
+    ]);
+    await fake.listen(() => {
+      // The run reports the new process only after the old one stopped,
+      // so `restart` first reads the old exit back.
+      setTimeout(() => {
+        void fake.report([proc("api", { restarts: 2 }), proc("web")]);
+      }, 600);
+    });
+
+    const { json, error } = await run("restart", {}, "exited-app", "api");
+    expect(error).toBeUndefined();
+    expect(json).toMatchObject({ name: "api", state: "running", restarts: 2 });
+  });
+
+  test("a run that replaces a disconnected one takes over its process names", async () => {
+    const old = start("replaced-app");
+    await old.report([proc("api", { pid: 100 })]);
+    await old.listen(() => {
+      throw new Error("the disconnected run got the restart");
+    });
+    await old.disconnect();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    const replacement = start("replaced-app");
+    expect(replacement.session.id).toBe(old.session.id);
+    await replacement.report([proc("api", { pid: 200 })]);
+    const commands: unknown[] = [];
+    await replacement.listen((command) => {
+      commands.push(command);
+      void replacement.report([proc("api", { pid: 201, restarts: 1 })]);
+    });
+
+    const listed = await run("list", {}, "replaced-app");
+    expect(listed.json).toMatchObject({
+      processes: [{ name: "api", pid: 200 }],
+    });
+    const restarted = await run("restart", {}, "replaced-app", "api");
+    expect(restarted.error).toBeUndefined();
+    expect(commands).toEqual([{ action: "restart", name: "api" }]);
   });
 
   test("restart says when the run can't take it right now", async () => {

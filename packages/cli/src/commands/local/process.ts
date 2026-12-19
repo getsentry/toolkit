@@ -144,15 +144,18 @@ function exitedError(process: LocalSessionProcess): CliError {
 }
 
 /**
- * Read the session's processes until `done` returns the process to report.
- * A session or process that is missing may still appear, so it counts as
- * not done until the timeout; then its error is thrown.
+ * Read the session's processes until `done` returns the process to report,
+ * or `failed` says it exited. A session or process that is missing may still
+ * appear, so it counts as not done until the timeout; then its error is
+ * thrown.
  */
 async function poll(
   session: string,
   name: string | undefined,
   timeoutS: number,
   done: (process: LocalSessionProcess) => boolean,
+  failed: (process: LocalSessionProcess) => boolean = (process) =>
+    process.state === "exited",
 ): Promise<LocalSessionProcess> {
   const deadline = timeoutS > 0 ? Date.now() + timeoutS * 1000 : Infinity;
   for (;;) {
@@ -164,7 +167,7 @@ async function poll(
       if (done(process)) {
         return process;
       }
-      if (process.state === "exited") {
+      if (failed(process)) {
         throw exitedError(process);
       }
     } catch (error) {
@@ -256,11 +259,11 @@ const processRestartCommand = buildCommand({
       before.name,
       flags.timeout ?? DEFAULT_WAIT_TIMEOUT_S,
       (current) =>
-        current.restarts > before.restarts && current.state !== "restarting",
+        current.restarts > before.restarts && current.state === "running",
+      // Until the run takes the restart, it still reports the old exit.
+      (current) =>
+        current.restarts > before.restarts && current.state === "exited",
     );
-    if (process.state === "exited") {
-      throw exitedError(process);
-    }
     yield new CommandOutput(process);
     return {
       hint: `Wait for its telemetry: ${sentry`local process wait ${session} ${process.name} --event`}`,
