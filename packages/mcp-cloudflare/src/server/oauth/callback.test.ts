@@ -54,6 +54,10 @@ function createOAuthApi(testEnv: Env) {
       authorizeEndpoint: "/oauth/authorize",
       tokenEndpoint: "/oauth/token",
       clientRegistrationEndpoint: "/oauth/register",
+      resourceMetadata: {
+        resource: "http://localhost/mcp",
+        authorization_servers: ["http://localhost"],
+      },
       scopesSupported: Object.keys(SCOPES),
     },
     testEnv,
@@ -186,7 +190,7 @@ async function callCallback(
 }
 
 function createTokenExchangeRequest(clientId: string, code: string) {
-  return new Request("https://mcp.sentry.dev/oauth/token", {
+  return new Request("http://localhost/oauth/token", {
     method: "POST",
     headers: {
       "Content-Type": "application/x-www-form-urlencoded",
@@ -884,7 +888,9 @@ describe("oauth callback routes", () => {
         resource?: string;
       }>();
 
-      expect(tokenPayload.resource).toBe(scopedResource);
+      // The token is bound to the provider's one resource; the scope of the
+      // URL is enforced through the grant props.
+      expect(tokenPayload.resource).toBe("http://localhost/mcp");
 
       const mcpCtx = createExecutionContext();
       const mcpResponse = await handler.fetch(

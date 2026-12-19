@@ -204,6 +204,49 @@ describe("worker entrypoint", () => {
     );
   });
 
+  it("binds the oauth provider to the one /mcp resource", async () => {
+    mockOAuthProviderFetch.mockResolvedValueOnce(new Response("ok"));
+
+    await handler.fetch(
+      new Request("https://mcp.sentry.dev/oauth/token"),
+      env,
+      ctx,
+    );
+
+    expect(MockOAuthProvider).toHaveBeenCalledWith(
+      expect.objectContaining({
+        apiRoute: "/mcp",
+        resourceMetadata: expect.objectContaining({
+          resource: "https://mcp.sentry.dev/mcp",
+        }),
+        allowPrivateUseRedirectUris: true,
+      }),
+    );
+  });
+
+  it("hands the oauth provider token requests with the provider resource", async () => {
+    mockOAuthProviderFetch.mockResolvedValueOnce(new Response("ok"));
+
+    await handler.fetch(
+      new Request("https://mcp.sentry.dev/oauth/token", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          grant_type: "refresh_token",
+          refresh_token: "user:grant:secret",
+          resource: "https://mcp.sentry.dev/mcp/sentry?utm_source=plugin",
+        }).toString(),
+      }),
+      env,
+      ctx,
+    );
+
+    const [providerRequest] = mockOAuthProviderFetch.mock.calls[0] ?? [];
+    expect(providerRequest).toBeInstanceOf(Request);
+    const body = new URLSearchParams(await (providerRequest as Request).text());
+    expect(body.get("resource")).toBe("https://mcp.sentry.dev/mcp");
+  });
+
   it("advertises prompt values but not RFC 9207 iss support on root authorization server metadata", async () => {
     mockOAuthProviderFetch.mockResolvedValueOnce(
       new Response(
