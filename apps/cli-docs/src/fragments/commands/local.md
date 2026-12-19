@@ -412,9 +412,21 @@ A trace ID can be the 8-character `[trace:…]` tag from the tail. A span is
 failed when its status is anything but `ok`, `unset`, `cancelled`, or `unknown`.
 Add `--json` for the tree as data.
 
+### Logs
+
+`sentry local event list` shows a batch of logs as one row, titled with its
+most severe log. `sentry local log list <session>` lists each log instead,
+oldest first, from every process that sent to the session, with or without a
+trace. It shows the newest 100; `--limit <n>` changes that. `--level warn`
+keeps the logs at that level or more severe.
+
+`sentry local event list` takes `--type error` (repeatable) to keep one kind
+of event, and it and `sentry local trace list` take `--limit <n>` to keep the
+newest N.
+
 `sentry local session list`, `sentry local event list`,
-`sentry local trace list`, and `sentry local envelope list` print tables; add
-`--json` for the full records.
+`sentry local trace list`, `sentry local log list`, and
+`sentry local envelope list` print tables; add `--json` for the full records.
 The event table shows each event ID cut to the shortest unique prefix of at
 least 8 characters, and `sentry local event view` accepts that prefix. Prefixes
 are unique in any case; IDs that differ only in case show in full. A prefix
