@@ -128,6 +128,7 @@ export const ProjectSchema = z
     hasReplays: z.boolean().optional(),
     hasLogs: z.boolean().optional(),
     firstTransactionEvent: z.boolean().optional(),
+    hasMonitors: z.boolean().optional(),
   })
   .passthrough() satisfies z.ZodType<SentryNamedResource>;
 
@@ -2710,6 +2711,28 @@ export const TimeseriesAnnotationSchema = z.object({
 export const TimeseriesAnnotationListSchema = z.array(
   TimeseriesAnnotationSchema,
 );
+
+export const UsageByOutcomeSchema = z
+  .object({
+    groups: z.array(
+      z.object({
+        by: z.object({
+          outcome: z.string(),
+          reason: z
+            .string()
+            .nullish()
+            .transform((reason) => (reason === "none" ? "" : (reason ?? ""))),
+        }),
+        totals: z.object({ "sum(quantity)": z.number() }),
+      }),
+    ),
+  })
+  .transform(({ groups }) =>
+    groups.map(({ by, totals }) => ({
+      ...by,
+      quantity: totals["sum(quantity)"],
+    })),
+  );
 
 export const DroppedEventsBucketSchema = z
   .object({

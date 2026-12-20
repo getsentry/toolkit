@@ -37,7 +37,7 @@ The `sentry` CLI follows conventions from well-known tools — if you're familia
 ## Safety Rules
 
 <!-- GENERATED:START destructive-commands -->
-- Always confirm with the user before running destructive commands: `alert issues delete`, `alert metrics delete`, `cli uninstall`, `dashboard widget delete`, `integration delete`, `issue merge`, `issue unlink`, `project delete`, `release delete`, `token delete`, `trial start`
+- Always confirm with the user before running destructive commands: `alert issues delete`, `alert metrics delete`, `cli uninstall`, `dashboard widget delete`, `integration delete`, `issue merge`, `issue unlink`, `project delete`, `release delete`, `team unlink`, `token delete`, `trial start`
 <!-- GENERATED:END destructive-commands -->
 - For mutations, verify the org/project context looks correct in the command output before proceeding with further changes
 - Never store or log authentication tokens — the CLI manages credentials automatically
@@ -95,6 +95,15 @@ sentry issue view PROJECT-123 --json --fields event.id,event.title,event.dateCre
 # Just the request URL and method (not the whole request entry). Event data
 # lives under event.entries[], each tagged with a `type` and `data` payload.
 sentry issue view PROJECT-123 --json | jq '.event.entries[] | select(.type == "request") | .data | {url, method}'
+```
+
+To chart an error issue's events and users over time, filter `event explore`
+by the issue. This works only for error issues: other issue types, such as
+performance issues, have no events there and chart as zeros.
+
+```bash
+sentry event explore my-org/my-project -q "issue:PROJECT-123" -F "count()" \
+  -F "count_unique(user)" --period 14d --time-series 4h
 ```
 
 ### Explore Traces and Performance
@@ -253,13 +262,13 @@ sentry agent-conversation view my-org/conv-123 --json
 
 ```bash
 # Add a build id to a wasm module (no auth required)
-sentry debug-files wasm split app.wasm
+sentry debug-file wasm split app.wasm
 
-# Capture the build id for a later debug-files upload
-BUILD_ID=$(sentry debug-files wasm split app.wasm)
+# Capture the build id for a later debug-file upload
+BUILD_ID=$(sentry debug-file wasm split app.wasm)
 
 # Split debug data into a companion and strip the shipped binary
-sentry debug-files wasm split app.wasm --debug-out app.debug.wasm --strip
+sentry debug-file wasm split app.wasm --debug-out app.debug.wasm --strip
 ```
 
 ### Arbitrary API Access

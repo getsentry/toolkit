@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-token
-version: 4.9.0-dev.0
+version: 4.10.0-dev.0
 description: Manage org auth tokens
 requires:
   bins: ["sentry"]
@@ -60,6 +60,21 @@ Create an org auth token
 **Flags:**
 - `-n, --dry-run - Show what would happen without making changes`
 
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `org` | string | Organization slug |
+| `name` | string | Token name |
+| `dryRun` | boolean | True when --dry-run made no change |
+| `id` | string | Token ID |
+| `scopes` | array | Scopes granted to the token |
+| `token` | string | Full token value, shown only now; absent with --dry-run |
+| `tokenLastCharacters` | string \| null | Last 4 characters of the token |
+| `dateCreated` | string | Creation timestamp |
+| `dateLastUsed` | string \| null | Last time the token was used, if ever |
+| `projectLastUsedId` | string \| null | ID of the project the token was last used for |
+
 **Examples:**
 
 ```bash
@@ -89,6 +104,16 @@ Revoke an org auth token
 - `-y, --yes - Skip confirmation prompt`
 - `-f, --force - Force the operation without confirmation`
 - `-n, --dry-run - Show what would happen without making changes`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `deleted` | boolean | Whether the token was deleted; false when cancelled or a dry run |
+| `org` | string | Organization slug |
+| `id` | string | Token ID |
+| `name` | string | Token name |
+| `dryRun` | boolean | True when --dry-run made no change |
 
 **Examples:**
 

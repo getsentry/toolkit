@@ -8,6 +8,7 @@
 import { isatty } from "node:tty";
 import { text } from "@sentry/toolkit-core/markdown";
 import type { SentryContext } from "../../context.js";
+import { IssuePlanOutputSchema } from "../../generated/output-schemas/issue.js";
 import { triggerSolutionPlanning } from "../../lib/api-client.js";
 import { sentry } from "../../lib/app-identity.js";
 import { buildCommand } from "../../lib/command.js";
@@ -364,6 +365,7 @@ export const planCommand = buildCommand({
   },
   output: {
     human: formatPlanOutput,
+    schema: IssuePlanOutputSchema,
   },
   parameters: {
     positional: issuePositional({ command: "plan" }),

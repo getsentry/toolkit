@@ -5,6 +5,7 @@
  */
 
 import type { SentryContext } from "../../context.js";
+import { AgentConversationViewOutputSchema } from "../../generated/output-schemas/agent-conversation.js";
 import { getConversationSpans } from "../../lib/api-client.js";
 import { buildCommand } from "../../lib/command.js";
 import { ORG_TARGET } from "../../lib/completion-target.js";
@@ -23,8 +24,10 @@ import {
 import { logger } from "../../lib/logger.js";
 import { withProgress } from "../../lib/polling.js";
 import {
-  type BoundArguments,
   boundArguments,
+  type BoundArguments,
+  formatArgs,
+  type PositionalArg,
 } from "../../lib/positional-parse.js";
 import {
   type OrgInput,
@@ -38,8 +41,10 @@ type ViewFlags = {
   readonly fresh: boolean;
 };
 
-const USAGE = "[<org>/]<conversation-id>";
-const usageHint = () => sentry`agent-conversation view ${USAGE}`;
+const ARGS: readonly PositionalArg[] = [
+  { name: "conversation-id", prefix: "org" },
+];
+const usageHint = () => sentry`agent-conversation view ${formatArgs(ARGS)}`;
 
 const log = logger.withTag("agent-conversation.view");
 
@@ -107,7 +112,6 @@ export function parseConversationArguments(
 export const viewCommand = buildCommand({
   docs: {
     brief: "View an agent conversation transcript",
-    customUsage: [USAGE],
     fullDescription:
       "View the full transcript of an agent conversation.\n\n" +
       "The org is optional and auto-detected from your project context when\n" +
@@ -129,10 +133,11 @@ export const viewCommand = buildCommand({
   },
   output: {
     human: formatTranscriptResult,
+    schema: AgentConversationViewOutputSchema,
   },
   parameters: {
     positional: boundArguments({
-      placeholder: "org/conversation-id",
+      args: ARGS,
       brief: "Organization slug (optional) and conversation ID",
       kind: ORG_TARGET,
       parse: parseConversationArguments,

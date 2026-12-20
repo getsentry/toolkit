@@ -1,6 +1,6 @@
 {
   "name": "sentry",
-  "version": "4.9.0-dev.0",
+  "version": "4.10.0-dev.0",
   "description": "Sentry CLI - A command-line interface for using Sentry built by robots and humans for robots and humans",
   "repository": {
     "type": "git",
@@ -73,6 +73,7 @@
     "generate:sdk": "node --experimental-strip-types --import ./script/require-shim.mjs script/generate.ts sdk",
     "generate:skill": "node --experimental-strip-types --import ./script/require-shim.mjs script/generate.ts skill",
     "generate:banner": "node --experimental-strip-types --import ./script/require-shim.mjs script/generate.ts banner",
+    "generate:wizard-integrations": "node --experimental-strip-types --import ./script/require-shim.mjs script/generate.ts wizard-integrations",
     "generate:docs": "node --experimental-strip-types --import ./script/require-shim.mjs script/generate.ts docs",
     "generate:grammar": "node ../../scripts/generate-parsers.mjs .",
     "generate:output-schemas": "node --experimental-strip-types --import ./script/require-shim.mjs script/generate.ts output-schemas",
@@ -111,7 +112,7 @@
     "@sentry/node": "catalog:",
     "@sentry/search-syntax": "catalog:",
     "@sentry/sqlish": "^1.0.1",
-    "@sentry/symbolic": "14.0.0-alpha.8",
+    "@sentry/symbolic": "14.0.0-alpha.9",
     "@sentry/toolkit-core": "workspace:*",
     "@stricli/auto-complete": "^1.2.8",
     "@stricli/core": "1.2.8",

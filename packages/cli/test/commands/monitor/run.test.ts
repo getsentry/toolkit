@@ -28,6 +28,7 @@ import {
   type TestCommandFunction,
 } from "../../helpers.js";
 import type { SentryMonitor, Writer } from "../../../src/types/index.js";
+import type { MonitorRunOutput } from "../../../src/output-schemas/monitor.js";
 
 useTestConfigDir("monitor-run-");
 
@@ -98,6 +99,80 @@ describe("monitor runCommand.func()", () => {
     expect(sendSpy).toHaveBeenCalledTimes(2);
     const closeBody = sendSpy.mock.calls[1]?.[1] as string;
     expect(closeBody).toContain('"status":"error"');
+  });
+
+  /** The one JSON object `monitor run --json` wrote. */
+  function written(ctx: ReturnType<typeof makeContext>["ctx"]) {
+    return JSON.parse(
+      ctx.stdout.write.mock.calls.map((c) => c[0]).join(""),
+    ) as MonitorRunOutput;
+  }
+
+  test("--json writes one object with the result and the command's lines", async () => {
+    const { ctx } = makeContext();
+    await func.call(
+      ctx,
+      { dsn: SAAS_DSN, environment: "staging", json: true },
+      "my-job",
+      NODE,
+      "-e",
+      "console.log('one'); console.error('oops'); process.stdout.write('two')",
+    );
+
+    const result = written(ctx);
+    expect(result).toMatchObject({
+      monitorSlug: "my-job",
+      environment: "staging",
+      status: "ok",
+      exitCode: 0,
+    });
+    expect(result).not.toHaveProperty("type");
+    expect(result.checkInId).toMatch(/^[0-9a-f]{32}$/);
+    expect(result.duration).toBeTypeOf("number");
+    // Each stream keeps its order; how they interleave is up to the OS.
+    expect(result.output.filter((l) => l.stream === "stdout")).toEqual([
+      { stream: "stdout", text: "one" },
+      { stream: "stdout", text: "two" },
+    ]);
+    expect(result.output.filter((l) => l.stream === "stderr")).toEqual([
+      { stream: "stderr", text: "oops" },
+    ]);
+    expect(result.output).toHaveLength(3);
+    // Nothing reaches the terminal.
+    expect(ctx.stderr.write).not.toHaveBeenCalled();
+  });
+
+  test("--json writes the result and keeps the exit code of a failed command", async () => {
+    const { ctx } = makeContext();
+    await expect(
+      func.call(
+        ctx,
+        { dsn: SAAS_DSN, environment: "production", json: true },
+        "my-job",
+        NODE,
+        "-e",
+        "process.exit(3)",
+      ),
+    ).rejects.toMatchObject({ exitCode: 3 });
+
+    expect(written(ctx)).toMatchObject({
+      status: "error",
+      exitCode: 3,
+      output: [],
+    });
+  });
+
+  test("without --json the command writes nothing of its own", async () => {
+    const { ctx } = makeContext();
+    await func.call(
+      ctx,
+      { dsn: SAAS_DSN, environment: "production" },
+      "my-job",
+      NODE,
+      "-e",
+      "process.exit(0)",
+    );
+    expect(ctx.stdout.write).not.toHaveBeenCalled();
   });
 
   test("passes SENTRY_MONITOR_SLUG to the child environment", async () => {

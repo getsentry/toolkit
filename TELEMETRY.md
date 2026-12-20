@@ -55,8 +55,9 @@ Read it alongside `validationIssues`; another field may have failed.
 | `app.constraint.organization_slug`  | active organization constraint                                     | spans                 | constrained session behavior                         |
 | `app.constraint.project_slug`       | active project constraint                                          | spans                 | constrained session behavior                         |
 | `gen_ai.tool.call.arguments.<key>`  | effective tool arguments                                           | spans                 | called tool input                                    |
-| `app.client.family`                 | bucketed MCP client family                                         | metrics, spans        | client-specific OAuth behavior                       |
-| `app.access.method`                 | upstream access method                                             | spans                 | `mcp_grant` or `sentry_access`                       |
+| `app.client.family`                 | bucketed MCP client family                                         | metrics, spans, logs  | client-specific OAuth behavior                       |
+| `app.access.method`                 | how an `/mcp` request authenticates, rejected requests included    | metrics, spans, logs  | `mcp_grant`, `sentry_access`, `none`, or `other`     |
+| `app.access.upstream.kind`          | Sentry token kind behind an authenticated `/mcp` request           | metrics, spans, logs  | `user`, `org`, `user_app`, `service_account`, ...    |
 | `app.client.registration.method`    | CIMD vs DCR client registration method                             | metrics, auth spans   | `cimd`, `dcr`, or `unknown` on auth paths only       |
 | `app.access.refresh.outcome`        | OAuth refresh outcome                                              | metrics               | token refresh diagnosis                              |
 | `app.access.grant.revoked_reason`   | wrapper grant revoke reason                                        | metrics               | sign-out diagnosis                                   |

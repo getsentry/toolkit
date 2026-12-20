@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-wizard
-version: 4.9.0-dev.0
+version: 4.10.0-dev.0
 description: Set up the Sentry SDK in your project interactively
 requires:
   bins: ["sentry"]
@@ -54,6 +54,30 @@ Set up the Sentry SDK in your project interactively
 - `--uses-ci - Answer yes to "Are you using a CI/CD tool to build and deploy your application?" instead of asking; --no-uses-ci answers no`
 - `--wrangler-setup - Answer yes to "Do you want to proceed with the Wrangler setup?" instead of asking; --no-wrangler-setup answers no`
 
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `outcome` | string | How the run ended: success, cancelled, aborted, needs-answer (see question) or error |
+| `exitCode` | number | Exit code of the run |
+| `integration` | string | Integration set up, once known |
+| `org` | string | Organization slug, once known |
+| `project` | string | Project slug, once known |
+| `packages` | array | Packages installed or updated, with the package manager |
+| `packages[].name` | string |  |
+| `packages[].packageManager` | string |  |
+| `files` | array \| null | Files the run changed, from git status before and after, relative to the repository root; null outside a git repository |
+| `question` | object | The question the run stopped at, when outcome is needs-answer |
+| `rerun` | object | When outcome is needs-answer, how to run again: target, the <org>/<project> to pass so a project the run created isn't created again, and answers for --answers: the answers this run was given, plus force, update-packages and modify-config set to keep what it already did. Add the question's answer to them |
+| `messages` | array | What the wizard wrote while it ran, in order |
+| `messages[].type` | string | Message type: log, step or snippet |
+| `messages[].level` | string | Log level of a log message: info, success, warn, error or message |
+| `messages[].message` | string | Text of a log or step message, without colors |
+| `messages[].title` | string | Title of a note |
+| `messages[].text` | string | A snippet message's text, to copy as it is |
+
 **Examples:**
 
 ```bash
@@ -68,6 +92,13 @@ sentry wizard my-org/my-project nextjs
 
 # Set up Next.js without a terminal, with the answers in a file
 sentry wizard my-org/my-project nextjs --answers answers.json
+
+# Set up Next.js for a script or agent, writing a JSON object
+sentry wizard my-org/my-project nextjs --answers answers.json --json
+
+# Answer the question a --json run stopped at, and run it again
+sentry wizard my-org/my-project nextjs --answers answers.json --json > run.json
+jq '.rerun.answers + {"tunnel-route": true}' run.json | sentry wizard "$(jq -r .rerun.target run.json)" nextjs --answers - --json
 
 # Set up Next.js for Spotlight, without a Sentry account
 SENTRY_SPOTLIGHT=1 sentry wizard nextjs

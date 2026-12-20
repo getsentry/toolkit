@@ -41,6 +41,7 @@ import {
   parseText,
   textParser,
 } from "../../lib/completion-target.js";
+import { detectAgent } from "../../lib/detect-agent.js";
 import { detectDevCommand } from "../../lib/dev-script.js";
 import {
   CliError,
@@ -55,7 +56,6 @@ import { bold } from "../../lib/formatters/colors.js";
 import {
   FILTER_VALUES,
   type FilterValue,
-  FORMAT_VALUES,
   createReplayTracker,
   envelopeHasTelemetry,
   formatEnvelopeLines,
@@ -64,7 +64,7 @@ import {
   printLocalViewerHint,
   sanitize,
 } from "../../lib/formatters/local.js";
-import { logger, printJsonLine, printLine } from "../../lib/logger.js";
+import { logger } from "../../lib/logger.js";
 import { spawnFailureError } from "../../lib/spawn-failure.js";
 import { spawnUserCommand, windowsEnvKey } from "../../lib/windows-spawn.js";
 import {
@@ -86,9 +86,12 @@ import {
   isLoopbackHost,
   isServerRunning,
   configureExistingRetention,
+  type JsonOutput,
+  LOCAL_FORMAT_FLAG,
+  LOCAL_TAIL_OUTPUT,
   parseFilter,
-  parseFormat,
   parsePort,
+  writeTailLine,
   tryListen,
 } from "./server.js";
 import {
@@ -107,6 +110,14 @@ import {
   createLocalRetentionBuffer,
   OPTIONAL_MAX_ENVELOPES_FLAG,
 } from "./retention-buffer.js";
+import { createRecordStream } from "../../lib/record-stream.js";
+import type { LocalObservation } from "../../output-schemas/local.js";
+import {
+  createArrivalTracker,
+  likelyDsnOnly,
+  localDsn,
+  nothingArrivedNotice,
+} from "./run-arrivals.js";
 import {
   createTraceLinkTracker,
   type TraceLink,
@@ -129,6 +140,10 @@ type RunFlags = {
   readonly verify: boolean;
   readonly timeout: number;
   readonly filter?: readonly FilterValue[];
+  /** Set from `-F json` too, like `info --config-status-json` does */
+  json: boolean;
+  readonly fields?: string[];
+  /** Hidden: `-F json` is `--json`. */
   readonly format: FormatValue;
   readonly attributes: boolean;
   readonly open: boolean;
@@ -277,6 +292,11 @@ function isPackageJsonSource(source: string): boolean {
 type EventTail = {
   url: string;
   cleanup: () => Promise<void>;
+  /**
+   * Whether the tail stopped reading before the run ended, such as when it
+   * could not attach, so it may have missed what arrived.
+   */
+  stoppedEarly?: () => boolean;
 };
 
 type EventTailOptions = {
@@ -289,7 +309,7 @@ type EventTailOptions = {
   freePortIfHeld?: boolean;
   host: string;
   activeFilters: ReadonlySet<FilterValue>;
-  useJson: boolean;
+  output: JsonOutput;
   showAttributes: boolean;
   maxEnvelopes?: number | undefined;
   /** `--allowed-origin` values, for a receiver this run starts. */
@@ -330,31 +350,37 @@ function attachToExistingServer({
   showAttributes,
   streamUrl,
   url,
-  useJson,
+  output,
 }: {
   activeFilters: ReadonlySet<FilterValue>;
   onEnvelope?: ((envelope: TraceLinkEnvelope) => void) | undefined;
   showAttributes: boolean;
   streamUrl?: string;
   url: string;
-  useJson: boolean;
+  output: JsonOutput;
 }): EventTail {
   const ac = new AbortController();
+  let stoppedEarly = false;
   const tail = consumeSSE({
     url,
     streamUrl,
     activeFilters,
     signal: ac.signal,
-    useJson,
+    ...output,
     showAttributes,
     onEnvelope,
-  }).catch((err: unknown) => {
-    if (!ac.signal.aborted) {
-      logger.debug(
-        `Event tail stopped: ${err instanceof Error ? err.message : String(err)}`,
-      );
-    }
-  });
+  })
+    .catch((err: unknown) => {
+      if (!ac.signal.aborted) {
+        logger.debug(
+          `Event tail stopped: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    })
+    .finally(() => {
+      // The run aborts the tail when it ends; anything else stopped it early.
+      stoppedEarly = !ac.signal.aborted;
+    });
 
   return {
     url,
@@ -362,6 +388,7 @@ function attachToExistingServer({
       ac.abort();
       await tail;
     },
+    stoppedEarly: () => stoppedEarly,
   };
 }
 
@@ -373,12 +400,13 @@ async function startBackgroundServer({
   port,
   host,
   activeFilters,
-  useJson,
+  output,
   showAttributes,
   maxEnvelopes,
   allowedOrigins,
   onEnvelope,
 }: EventTailOptions): Promise<EventTail> {
+  const { useJson } = output;
   const retention = createLocalRetentionBuffer(maxEnvelopes);
   const buffer = retention.buffer;
   const app = buildApp(buffer, {
@@ -410,11 +438,7 @@ async function startBackgroundServer({
             replays,
           );
       for (const line of formatLines) {
-        if (useJson) {
-          printJsonLine(line);
-        } else {
-          printLine(line);
-        }
+        writeTailLine(line, output);
       }
     } catch (err) {
       logger.debug(
@@ -434,6 +458,18 @@ async function startBackgroundServer({
 }
 
 /**
+ * The port a run without `--port` suggests pinning for SDKs that take only a
+ * DSN: not the default, which the Local daemon may hold.
+ */
+const DEFAULT_LOCAL_DSN_PORT = 8970;
+
+/**
+ * How long a tail waits for the last envelopes to come back over its stream
+ * before it closes.
+ */
+const TAIL_SETTLE_MS = 300;
+
+/**
  * Say that this run listens on `boundPort` because `defaultPort` is taken.
  * An SDK that hard-codes the default port sends there instead, and the
  * daemon drops traffic that isn't for a session without a word, so the
@@ -441,9 +477,6 @@ async function startBackgroundServer({
  *
  * @param reason - Why the default port is taken, e.g. "is held by another process"
  */
-/** How long a JSON tail waits for the last captured lines to come back. */
-const JSON_TAIL_SETTLE_MS = 300;
-
 function freePortNotice(
   defaultPort: number,
   boundPort: number,
@@ -465,7 +498,7 @@ async function openEventTail({
   freePortIfHeld = false,
   host,
   activeFilters,
-  useJson,
+  output,
   showAttributes,
   maxEnvelopes,
   allowedOrigins,
@@ -523,7 +556,7 @@ async function openEventTail({
       onEnvelope,
       showAttributes,
       url,
-      useJson,
+      output,
     });
   };
 
@@ -535,7 +568,7 @@ async function openEventTail({
       port: heldNotice ? 0 : port,
       host,
       activeFilters,
-      useJson,
+      output,
       showAttributes,
       allowedOrigins,
       onEnvelope,
@@ -726,10 +759,10 @@ export const runCommand = buildCommand({
       "Pass several quoted commands, such as 'npm run dev' 'python\n" +
       "manage.py runserver', to start them together through the shell. The\n" +
       "run ends when the first one exits and stops the others.\n\n" +
-      "Use --format json to stream versioned NDJSON observations to stdout\n" +
-      "for agents. Use -A <origin> to let a browser app on a custom dev\n" +
-      "origin, such as https://myapp.local, send to the server. Use --open\n" +
-      "to launch the Sentry Local UI.",
+      "Use --json to stream versioned JSON records to stdout for agents,\n" +
+      "one per line when piped. Use -A <origin> to let a browser app on a\n" +
+      "custom dev origin, such as https://myapp.local, send to the server.\n" +
+      "Use --open to launch the Sentry Local UI.",
     examples: [
       {
         description: "Run a Node.js dev server with the local server enabled",
@@ -772,11 +805,12 @@ export const runCommand = buildCommand({
       },
       {
         description:
-          "Stream agent-relevant NDJSON without SDK housekeeping envelopes",
-        run: "local run --format json -f error -f transaction -f log -f ai -- npm run dev",
+          "Stream agent-relevant JSON records without SDK housekeeping envelopes",
+        run: "local run --json -f error -f transaction -f log -f ai -- npm run dev",
       },
     ],
   },
+  output: LOCAL_TAIL_OUTPUT,
   parameters: {
     positional: {
       kind: "array",
@@ -820,12 +854,7 @@ export const runCommand = buildCommand({
           "Stop the child after N seconds and exit 124 (0 = no timeout; defaults to 30 s in --verify mode, which exits 64)",
         default: "0",
       },
-      format: {
-        kind: "parsed",
-        parse: choiceParser(FORMAT_VALUES, parseFormat),
-        brief: "Output format: human (default) or json (NDJSON on stdout)",
-        default: "human",
-      },
+      format: LOCAL_FORMAT_FLAG,
       attributes: {
         kind: "boolean",
         brief:
@@ -865,7 +894,12 @@ export const runCommand = buildCommand({
     },
   },
   auth: false,
+  streams: true,
   async *func(this: SentryContext, flags: RunFlags, ...rawArgs: string[]) {
+    // `-F json` is the hidden spelling of `--json` from before it existed.
+    if (flags.format === "json") {
+      flags.json = true;
+    }
     if (flags.open && flags.verify) {
       throw new ValidationError("--open cannot be used with --verify.", "open");
     }
@@ -893,29 +927,34 @@ export const runCommand = buildCommand({
     let daemonStreamUrl: string | undefined;
     let daemonDsn: string | undefined;
 
-    const useJson = flags.format === "json";
+    const useJson = flags.json;
+    const records = createRecordStream<LocalObservation>();
+    const output: JsonOutput = { useJson, onRecord: records.push };
     const activeFilters = new Set(flags.filter);
     // With --verify, a run of several apps, or a session run, waits for a
     // trace that links two services, then stops the apps. Only what arrives
     // from now on counts, not what an existing receiver or session replays.
+    const runStart = Date.now();
     const traceLinks = flags.verify
-      ? createTraceLinkTracker({ since: Date.now() })
+      ? createTraceLinkTracker({ since: runStart })
       : undefined;
+    const arrivals = createArrivalTracker(runStart);
     const verifyState: {
       link?: TraceLink | undefined;
       stop?: () => void;
     } = {};
-    const onEnvelope = traceLinks
-      ? (envelope: TraceLinkEnvelope) => {
-          if (verifyState.link) {
-            return;
-          }
-          verifyState.link = traceLinks.add(envelope);
-          if (verifyState.link) {
-            verifyState.stop?.();
-          }
-        }
-      : undefined;
+    const onEnvelope = (envelope: TraceLinkEnvelope) => {
+      if (!arrivals.telemetry) {
+        arrivals.add(envelope);
+      }
+      if (!traceLinks || verifyState.link) {
+        return;
+      }
+      verifyState.link = traceLinks.add(envelope);
+      if (verifyState.link) {
+        verifyState.stop?.();
+      }
+    };
     const timeout =
       flags.verify && flags.timeout === 0
         ? DEFAULT_VERIFY_TIMEOUT_S
@@ -962,7 +1001,7 @@ export const runCommand = buildCommand({
               showAttributes: flags.attributes,
               streamUrl: leasedStreamUrl(session),
               url: new URL(session.streamUrl).origin,
-              useJson,
+              output,
             });
           } catch (err) {
             await releaseSession(true);
@@ -975,13 +1014,17 @@ export const runCommand = buildCommand({
           freePortIfHeld: flags.port === undefined,
           host: flags.host,
           activeFilters,
-          useJson,
+          output,
           showAttributes: flags.attributes,
           allowedOrigins: flags["allowed-origin"],
           onEnvelope,
         });
     let apps: AppCommand[];
     let spotlightUrl: string;
+    // For the notice when nothing arrives: whether an app likely reads only
+    // SENTRY_DSN and got none, and whether the app is a Worker.
+    let needsDsn = false;
+    let worker = false;
     // A run inside a capturing run leaves the output to the outer one.
     const captureOutput = flags["capture-output"] && !insideOutputCapture();
     try {
@@ -1026,6 +1069,7 @@ export const runCommand = buildCommand({
         );
         if (wrangler.injected) {
           logger.info(wranglerInjectedMessage());
+          worker = true;
         }
         const childDsn = sessionDsnFor(args);
         apps = [
@@ -1040,6 +1084,12 @@ export const runCommand = buildCommand({
       for (const app of apps) {
         logger.info(`Starting: ${bold(app.args.join(" "))}`);
       }
+      needsDsn = apps.some((app) => {
+        const argv = app.shell
+          ? (app.args[0] ?? "").trim().split(/\s+/)
+          : app.args;
+        return !app.childDsn && likelyDsnOnly(argv);
+      });
       const anyDsn = apps.some((app) => app.childDsn);
       const dotenv = anyDsn ? dotenvWithDsn(this.cwd) : undefined;
       if (dotenv) {
@@ -1180,7 +1230,7 @@ export const runCommand = buildCommand({
     let spawnFailed = false;
     try {
       // The run ends with the first app that exits; the others are stopped.
-      exit = await Promise.race(
+      const firstExit = Promise.race(
         children.map(
           (child, index) =>
             new Promise<ChildExit>((done, fail) => {
@@ -1208,6 +1258,7 @@ export const runCommand = buildCommand({
             }),
         ),
       );
+      exit = yield* records.until(firstExit);
     } finally {
       if (timeoutId !== undefined) {
         clearTimeout(timeoutId);
@@ -1234,20 +1285,45 @@ export const runCommand = buildCommand({
       process.removeListener("SIGHUP", onSighup);
       // The receiver must still be up to take the last lines.
       await Promise.all(captures.map((capture) => capture.close()));
-      if (captures.length > 0 && useJson) {
-        // An attached or session tail gets the last batch back over the
-        // network; give it a moment before the stream is closed.
-        await new Promise((resolve) =>
-          setTimeout(resolve, JSON_TAIL_SETTLE_MS),
-        );
+      // An attached or session tail gets the last batch back over the
+      // network; give it a moment before the stream is closed, also so a
+      // run doesn't say it got nothing while its last events are on the way.
+      if (
+        (captures.length > 0 && useJson) ||
+        !(traceLinks || arrivals.telemetry)
+      ) {
+        await new Promise((resolve) => setTimeout(resolve, TAIL_SETTLE_MS));
       }
       await tail.cleanup();
       await releaseSession(spawnFailed);
     }
+    // The records that came in while the run wound down
+    yield* records.until(Promise.resolve());
 
     const exitCode = exit.signal
       ? signalExitCode(exit.signal)
       : (exit.code ?? EXIT.GENERAL);
+    // An app that crashed says why itself, and a tail that stopped early
+    // can't tell whether anything arrived.
+    const crashed =
+      exitCode !== 0 && !interruptState.interrupted && !interruptState.timedOut;
+    if (
+      !(traceLinks || arrivals.telemetry || crashed || tail.stoppedEarly?.())
+    ) {
+      logger.warn(
+        nothingArrivedNotice({
+          housekeeping: arrivals.housekeeping,
+          needsDsn,
+          worker,
+          userDsn: Boolean(process.env["SENTRY_DSN"]),
+          session: daemonSession?.label,
+          url,
+          pinPort: flags.port || DEFAULT_LOCAL_DSN_PORT,
+          workerHint: `A Worker sends nothing until it handles a request. ${wranglerSetupHint()}`,
+          agent: detectAgent() !== undefined,
+        }),
+      );
+    }
     if (traceLinks && !interruptState.interrupted) {
       reportTraceVerification({
         link: verifyState.link,
@@ -1610,7 +1686,7 @@ async function* runWithVerify(
   }
 
   let child: ChildProcess;
-  const useJson = flags.format === "json";
+  const useJson = flags.json;
   const ownGroup = startsOwnProcessGroup();
   try {
     const [cmd = "", ...cmdArgs] = wrangler.args;
@@ -1740,11 +1816,8 @@ async function* runWithVerify(
           `A Worker sends nothing until it handles a request, so send one to it while --verify waits. ${wranglerSetupHint()}`,
         );
       } else {
-        const dsn = new URL(url);
-        dsn.username = "key";
-        dsn.pathname = "/0";
         logger.warn(
-          `SDKs without Spotlight support, such as Go and Rust, need SENTRY_DSN=${dsn.href} instead.`,
+          `SDKs without Spotlight support, such as Go and Rust, need SENTRY_DSN=${localDsn(url)} instead.`,
         );
       }
       if (fellBack) {

@@ -1,10 +1,10 @@
 /**
  * sentry platform list
  *
- * List all valid Sentry platform identifiers. Purely local/static data —
- * no API access required. Exists so `sentry project create`'s missing/invalid
- * platform error can point users somewhere to see the full list, rather than
- * just the curated "Common platforms" subset shown inline in that error.
+ * List every Sentry platform identifier with the SDK and wizard that set it
+ * up, from Sentry's release registry. `sentry project create`'s
+ * missing/invalid platform error points here for the full list, beyond the
+ * curated "Common platforms" subset it shows inline.
  *
  * Usage:
  *   sentry platform list                 → list all valid platforms
@@ -16,22 +16,14 @@ import type { SentryContext } from "../../context.js";
 import { buildCommand } from "../../lib/command.js";
 import { parsePlatform } from "../../lib/completion-target.js";
 import { OutputError } from "../../lib/errors.js";
-import { muted } from "../../lib/formatters/colors.js";
-import { CommandOutput } from "../../lib/formatters/output.js";
-import { renderPlatformGrid } from "../../lib/platform-grid.js";
-import { VALID_PLATFORMS } from "../../lib/platforms.js";
+import { formatPlatformList } from "../../lib/formatters/platform.js";
+import { arrayOf, CommandOutput } from "../../lib/formatters/output.js";
+import { getPlatforms } from "../../lib/release-registry.js";
+import { PlatformSchema } from "../../generated/output-schemas/platform.js";
 
 type PlatformsFlags = {
   readonly search?: string;
 };
-
-/** Human renderer: grid of matching platforms, or a "no matches" message. */
-function formatPlatformsHuman(list: readonly string[]): string {
-  if (list.length === 0) {
-    return muted("No platforms match that search.");
-  }
-  return `${renderPlatformGrid(list)}\n${list.length} platform${list.length === 1 ? "" : "s"}`;
-}
 
 export const listCommand = buildCommand({
   auth: false,
@@ -39,7 +31,10 @@ export const listCommand = buildCommand({
     brief: "List all valid Sentry platform identifiers",
     fullDescription:
       "List every valid Sentry platform identifier — the full set behind " +
-      "`sentry project create <name>:<platform>`. Use --search to filter.",
+      "`sentry project create <name>:<platform>` — with the SDK, package, " +
+      "and `sentry wizard` integration that set it up. The list comes from " +
+      "Sentry's release registry, or from the copy this CLI was built with " +
+      "when the registry can't be reached. Use --search to filter.",
     examples: [
       {
         description: "List all valid Sentry platform identifiers",
@@ -53,7 +48,8 @@ export const listCommand = buildCommand({
     ],
   },
   output: {
-    human: formatPlatformsHuman,
+    human: formatPlatformList,
+    schema: arrayOf(PlatformSchema),
   },
   parameters: {
     flags: {
@@ -66,15 +62,15 @@ export const listCommand = buildCommand({
     },
     aliases: { q: "search" },
   },
-  // Stricli requires AsyncGenerator but this is synchronous (in-memory data)
   async *func(this: SentryContext, flags: PlatformsFlags) {
+    const platforms = await getPlatforms();
     if (!flags.search) {
-      return yield new CommandOutput(VALID_PLATFORMS);
+      return yield new CommandOutput(platforms);
     }
 
     const term = flags.search.toLowerCase();
-    const matches = VALID_PLATFORMS.filter((p) =>
-      p.toLowerCase().includes(term),
+    const matches = platforms.filter((p) =>
+      p.platform.toLowerCase().includes(term),
     );
     if (matches.length === 0) {
       // No matches genuinely means nothing found for this search — exit non-zero,

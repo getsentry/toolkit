@@ -70,3 +70,11 @@ export const DsnCreateOutputSchema = object({
   project: DsnKeyOutputFields.entries.project,
   dryRun: DryRunOutputField,
 });
+
+/** One public DSN in `dsn list`. */
+export const DsnListItemSchema = object({
+  name: sdkKey.name,
+  isActive: sdkKey.isActive,
+  dateCreated: sdkKey.dateCreated,
+  ...DsnKeyOutputFields.entries,
+});

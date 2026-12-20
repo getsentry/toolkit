@@ -296,9 +296,7 @@ async function fetchDashboards(
   const allTitles: string[] = [];
   let cursorToStore: string | undefined;
 
-  // Filters titles client-side, so it cannot count rows with paginate(). It
-  // always uses one page size and resumes mid-page via afterId bookmarks.
-  // oxlint-disable-next-line sentry-cli/no-manual-pagination
+  // oxlint-disable-next-line toolkit/no-manual-pagination -- filters titles client-side, so paginate() can't count rows; resumes mid-page via afterId bookmarks
   for (let page = 0; page < MAX_PAGINATION_PAGES; page++) {
     // oxlint-disable-next-line no-await-in-loop -- each page needs the cursor from the page before
     const { data, nextCursor } = await listDashboardsPaginated(orgSlug, {

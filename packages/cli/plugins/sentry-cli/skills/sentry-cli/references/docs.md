@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-docs
-version: 4.9.0-dev.0
+version: 4.10.0-dev.0
 description: Search and query current Sentry documentation
 requires:
   bins: ["sentry"]
@@ -24,6 +24,17 @@ Find Sentry documentation pages by keyword
 **Flags:**
 - `-n, --limit <value> - Maximum matches to return (1-20) - (default: "8")`
 
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `results` | array | Matching pages: title, URL and description |
+| `results[].title` | string |  |
+| `results[].url` | string |  |
+| `results[].description` | string |  |
+
 **Examples:**
 
 ```bash
@@ -46,6 +57,14 @@ Ask a cited question about Sentry documentation
 | Argument | Description |
 |----------|-------------|
 | `<question...>` | Natural-language docs question |
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `answer` | string | The answer |
+| `sources` | array | URLs of the pages it used |
+| `detectedContext` | object | Project context found in the current directory and sent with the question: frameworks, languages, and whether Sentry is set up |
 
 **Examples:**
 

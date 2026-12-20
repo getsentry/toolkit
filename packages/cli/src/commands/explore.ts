@@ -1028,6 +1028,11 @@ const EXPLORE_NOUNS: Readonly<Record<ExploreDataset, ExploreNoun>> = {
       },
       {
         description:
+          "Events and users of one error issue over 14 days, as on its issue page (error issues only)",
+        run: 'event explore my-org/cli -q "issue:CLI-1A" -F "count()" -F "count_unique(user)" --period 14d --time-series 4h',
+      },
+      {
+        description:
           "Top errors, charted in 15-minute buckets over the last hour",
         run: "event explore my-org/cli --time-series 15m --period 1h",
       },

@@ -10,25 +10,22 @@ import {
   summarizeEvent,
 } from "../../lib/formatters/local.js";
 import { stripAnsi } from "../../lib/formatters/strip-ansi.js";
+import type {
+  LocalTraceErrorSchema,
+  LocalTraceLogSchema,
+  LocalTraceSummarySchema,
+} from "../../output-schemas/local.js";
 import type { TraceSpan } from "../../types/index.js";
+import type { InferOutput } from "valibot";
 import type { ParsedReceiverEnvelope } from "./envelope.js";
 import { matchEventIds } from "./event-lookup.js";
 import { parseEventTimestamp } from "./timestamp.js";
 
 /** An error or message event, shown under the span it happened in. */
-export type LocalTraceError = {
-  eventId?: string;
-  level?: string;
-  title: string;
-  timestamp?: number;
-};
+export type LocalTraceError = InferOutput<typeof LocalTraceErrorSchema>;
 
 /** A log, shown under the span it was written in. */
-export type LocalTraceLog = {
-  level?: string;
-  body: string;
-  timestamp?: number;
-};
+export type LocalTraceLog = InferOutput<typeof LocalTraceLogSchema>;
 
 /**
  * A span in the tree, in the shape of the hosted trace API's spans so the
@@ -44,20 +41,7 @@ export type LocalTraceSpan = Omit<TraceSpan, "children" | "errors"> & {
 };
 
 /** One `local trace list` entry. */
-export type LocalTraceSummary = {
-  traceId: string;
-  /** Name of the earliest root span, or of the first error when there are no spans. */
-  root?: string;
-  rootOp?: string;
-  /** Earliest start, epoch seconds. */
-  startTimestamp?: number;
-  /** From the earliest start to the latest end, in milliseconds. */
-  durationMs?: number;
-  spanCount: number;
-  failedSpanCount: number;
-  errorCount: number;
-  logCount: number;
-};
+export type LocalTraceSummary = InferOutput<typeof LocalTraceSummarySchema>;
 
 /** `local trace view` data: the summary, the span tree, and what has no span. */
 export type LocalTraceView = LocalTraceSummary & {
@@ -233,27 +217,42 @@ function attributeValue(log: Record<string, unknown>, key: string): unknown {
   return record(record(log["attributes"])[key])["value"];
 }
 
+/** The entries of a `log` item, one per log. */
+export function logEntries(
+  payload: Record<string, unknown>,
+): Record<string, unknown>[] {
+  return Array.isArray(payload["items"]) ? payload["items"].map(record) : [];
+}
+
+/** One log of a log batch, with the trace and span it was written in. */
+export function readLog(entry: Record<string, unknown>): {
+  traceId: string | undefined;
+  spanId: string | undefined;
+  log: LocalTraceLog;
+} {
+  const log: LocalTraceLog = { body: stripAnsi(text(entry["body"]) ?? "") };
+  const level = text(entry["level"]);
+  if (level) log.level = level;
+  const timestamp = parseEventTimestamp(entry["timestamp"]);
+  if (timestamp !== undefined) log.timestamp = timestamp;
+  return {
+    traceId:
+      traceIdOf(entry["trace_id"]) ??
+      traceIdOf(attributeValue(entry, "sentry.trace.trace_id")),
+    spanId:
+      text(entry["span_id"]) ??
+      text(attributeValue(entry, "sentry.trace.parent_span_id")),
+    log,
+  };
+}
+
 function addLogs(
   traces: Map<string, Collected>,
   payload: Record<string, unknown>,
 ): void {
-  const items = Array.isArray(payload["items"]) ? payload["items"] : [];
-  for (const entry of items.map(record)) {
-    const traceId =
-      traceIdOf(entry["trace_id"]) ??
-      traceIdOf(attributeValue(entry, "sentry.trace.trace_id"));
-    if (!traceId) continue;
-    const log: LocalTraceLog = { body: stripAnsi(text(entry["body"]) ?? "") };
-    const level = text(entry["level"]);
-    if (level) log.level = level;
-    const timestamp = parseEventTimestamp(entry["timestamp"]);
-    if (timestamp !== undefined) log.timestamp = timestamp;
-    collected(traces, traceId).logs.push({
-      spanId:
-        text(entry["span_id"]) ??
-        text(attributeValue(entry, "sentry.trace.parent_span_id")),
-      log,
-    });
+  for (const entry of logEntries(payload)) {
+    const { traceId, spanId, log } = readLog(entry);
+    if (traceId) collected(traces, traceId).logs.push({ spanId, log });
   }
 }
 

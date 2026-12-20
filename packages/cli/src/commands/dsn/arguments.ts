@@ -79,7 +79,6 @@ function parseDsnKeyInput(
     { usageHint, needsProject: true },
   );
 
-  let targetArg = target;
   let key: DsnKeyRef;
   if (name === undefined) {
     const [id] = ids;
@@ -87,27 +86,11 @@ function parseDsnKeyInput(
       throw new ContextError("Client key ID or name", usageHint);
     }
     key = { id };
-  } else if (target === undefined && name.includes("/")) {
-    // A name takes the whole path, so split `<org>/<project>/<name>` and
-    // `<project>/<name>` like an ID. A name with a slash goes after its
-    // target as a separate argument.
-    const parts = name.split("/");
-    const [first = "", second = ""] = parts;
-    targetArg = parts.length > 2 ? `${first}/${second}` : first;
-    key = {
-      name: (parts.length > 2 ? parts.slice(2).join("/") : second).trim(),
-    };
-    if (key.name === "") {
-      throw new ValidationError(
-        `Missing client key ID or name after '${targetArg}'.\nUse: ${usageHint}`,
-        "positional",
-      );
-    }
   } else {
     key = { name: name.trim() };
   }
 
-  const input = parseOrgProjectInput(targetArg);
+  const input = parseOrgProjectInput(target);
   return omitUndefined({
     target: input.parsed,
     key,
@@ -178,7 +161,6 @@ export function dsnKeyPositional(options: {
   /** Command path, such as "dsn rename" */
   readonly command: string;
   readonly usageHint: LazyCommand;
-  readonly placeholder: string;
   readonly brief: string;
   /**
    * Whether `<key>` is the name of a key to create, so a public DSN is not
@@ -187,13 +169,18 @@ export function dsnKeyPositional(options: {
   readonly newKey?: boolean;
   readonly value?: {
     readonly label: string;
+    /** Its placeholder in the usage line, such as `new-name` */
+    readonly name: string;
     readonly parse: (raw: string) => unknown;
   };
 }) {
   const { command, usageHint, value } = options;
   const parseOptions = { dsn: !options.newKey };
   return boundArguments({
-    placeholder: options.placeholder,
+    args: [
+      { name: options.newKey ? "name" : "key", prefix: "org/project" },
+      ...(value ? [{ name: value.name }] : []),
+    ],
     brief: options.brief,
     kind: ORG_PROJECT_TARGET,
     parse: (args): ParsedDsnKey<unknown> => {

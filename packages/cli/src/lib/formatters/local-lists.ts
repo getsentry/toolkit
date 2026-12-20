@@ -6,6 +6,7 @@
 
 import { tableCell } from "@sentry/toolkit-core/markdown";
 import { uniqueEventIdPrefixes } from "../../commands/local/event-lookup.js";
+import type { LocalLog } from "../../commands/local/log-list.js";
 import type { LocalSession } from "../../commands/local/session-store.js";
 import type { LocalTraceSummary } from "../../commands/local/trace-tree.js";
 import { sanitize } from "./local.js";
@@ -40,6 +41,23 @@ const MISSING = colorTag("muted", "—");
 /** Untrusted SDK or user text, made safe for one table cell. */
 function cell(value: string | undefined): string {
   return value ? tableCell(sanitize(value)) : MISSING;
+}
+
+/**
+ * The shortest unique prefix of each ID in `shown`. When a filter or
+ * `--limit` cut the list, `data.sessionIds` holds every ID in the session,
+ * so a prefix stays unique there and `view` still opens it.
+ */
+function idPrefixes(
+  data: Record<string, unknown>,
+  shown: readonly string[],
+): Map<string, string> {
+  const all = data["sessionIds"];
+  return uniqueEventIdPrefixes(
+    Array.isArray(all) && all.every((id) => typeof id === "string")
+      ? all
+      : shown,
+  );
 }
 
 /** The array at `data[key]`, or none when the daemon sent something else. */
@@ -89,7 +107,10 @@ export function formatLocalEventList(data: Record<string, unknown>): string {
   if (events.length === 0) {
     return "No events found.";
   }
-  const prefixes = uniqueEventIdPrefixes(events.map(({ eventId }) => eventId));
+  const prefixes = idPrefixes(
+    data,
+    events.map(({ eventId }) => eventId),
+  );
   const columns: Column<LocalEventListEntry>[] = [
     {
       header: "ID",
@@ -123,7 +144,10 @@ export function formatLocalTraceList(data: Record<string, unknown>): string {
   if (traces.length === 0) {
     return "No traces found.";
   }
-  const prefixes = uniqueEventIdPrefixes(traces.map(({ traceId }) => traceId));
+  const prefixes = idPrefixes(
+    data,
+    traces.map(({ traceId }) => traceId),
+  );
   const columns: Column<LocalTraceSummary>[] = [
     {
       header: "TRACE",
@@ -158,6 +182,36 @@ export function formatLocalTraceList(data: Record<string, unknown>): string {
     },
   ];
   return formatTable(traces, columns, { truncate: true });
+}
+
+/** The log table's columns; TRACE shows the prefix `trace view` opens. */
+const logColumns = (prefixes: Map<string, string>): Column<LocalLog>[] => [
+  {
+    header: "TIME",
+    value: ({ timestamp }) =>
+      timestamp === undefined ? MISSING : formatLocalTime(timestamp * 1000),
+    shrinkable: false,
+  },
+  { header: "LEVEL", value: ({ level }) => cell(level), shrinkable: false },
+  { header: "MESSAGE", value: ({ body }) => cell(body) },
+  {
+    header: "TRACE",
+    value: ({ traceId }) => cell(traceId && prefixes.get(traceId)),
+    shrinkable: false,
+  },
+];
+
+/** Format `local log list` output as a table, oldest log first. */
+export function formatLocalLogList(data: Record<string, unknown>): string {
+  const logs = listOf<LocalLog>(data, "logs");
+  if (logs.length === 0) {
+    return "No logs found.";
+  }
+  const prefixes = idPrefixes(
+    data,
+    logs.flatMap(({ traceId }) => (traceId ? [traceId] : [])),
+  );
+  return formatTable(logs, logColumns(prefixes), { truncate: true });
 }
 
 const ENVELOPE_COLUMNS: Column<LocalEnvelopeListEntry>[] = [

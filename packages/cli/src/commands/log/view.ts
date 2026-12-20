@@ -9,6 +9,7 @@ import { isatty } from "node:tty";
 import pLimit from "p-limit";
 
 import type { SentryContext } from "../../context.js";
+import { DetailedSentryLogSchema } from "../../generated/output-schemas/log.js";
 import { getLogItemDetail, getLogs } from "../../lib/api-client.js";
 import { sentry } from "../../lib/app-identity.js";
 import {
@@ -27,7 +28,7 @@ import {
 } from "../../lib/errors.js";
 import { formatLogDetails } from "../../lib/formatters/index.js";
 import { filterFields } from "../../lib/formatters/json.js";
-import { CommandOutput } from "../../lib/formatters/output.js";
+import { arrayOf, CommandOutput } from "../../lib/formatters/output.js";
 import { ageInDaysFromUuidV7 } from "../../lib/hex-id.js";
 import {
   handleRecoveryResult,
@@ -482,14 +483,18 @@ export const viewCommand = buildCommand({
     human: formatLogViewHuman,
     // Preserve original JSON contract: bare array of log entries.
     // orgSlug exists only for the human formatter (trace URLs).
-    jsonTransform: (data: LogViewData, fields) =>
+    jsonTransform: (data: LogViewData, fields?: string[]) =>
       fields && fields.length > 0
         ? data.logs.map((entry) => filterFields(entry, fields))
         : data.logs,
+    schema: arrayOf(DetailedSentryLogSchema),
   },
   parameters: {
     positional: boundArguments({
-      placeholder: "org/project/log-id",
+      args: [
+        { name: "org/project", optional: true },
+        { name: "log-id", variadic: true },
+      ],
       brief:
         "[<org>/<project>] <log-id> [<log-id>...] - Target (optional) and one or more log IDs",
       kind: ORG_PROJECT_TARGET,

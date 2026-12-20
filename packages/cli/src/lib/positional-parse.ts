@@ -57,6 +57,81 @@ const argumentParsers = new WeakMap<object, ArgumentsParser>();
 /** Leading arguments {@link skipLeadingArgument} left out, by bound value. */
 const skippedArguments = new WeakMap<object, string>();
 
+/** Usage lines of {@link boundArguments} positionals, from their `args`. */
+const argumentUsages = new WeakMap<object, string>();
+
+/**
+ * One argument word in the usage line of a {@link boundArguments}
+ * positional.
+ */
+export type PositionalArg = {
+  /**
+   * The word's placeholder. Each part between `/` or `:` is its own
+   * placeholder: `event-id` is `<event-id>`, `org/project` is
+   * `<org>/<project>`, and `name:platform` is `<name>:<platform>`.
+   */
+  readonly name: string;
+  /**
+   * An optional target written in front of the word, joined by a slash:
+   * `org` is `[<org>/]`, `org/project` is `[<org>/<project>/]`, and
+   * `org/[project]` is `[<org>/[<project>/]]`.
+   */
+  readonly prefix?: "org" | "org/project" | "org/[project]";
+  /** The word can be left out. */
+  readonly optional?: boolean;
+  /** The word can repeat. */
+  readonly variadic?: boolean;
+};
+
+const PREFIX_USAGE: Record<NonNullable<PositionalArg["prefix"]>, string> = {
+  org: "[<org>/]",
+  "org/project": "[<org>/<project>/]",
+  "org/[project]": "[<org>/[<project>/]]",
+};
+
+/** Separators between the placeholders of one argument word. */
+const NAME_SEPARATOR_RE = /([/:])/;
+
+/** One argument word of a usage line. */
+function formatArg({
+  name,
+  prefix,
+  optional,
+  variadic,
+}: PositionalArg): string {
+  const placeholders = name
+    .split(NAME_SEPARATOR_RE)
+    .map((part) => (NAME_SEPARATOR_RE.test(part) ? part : `<${part}>`))
+    .join("");
+  const word = `${prefix ? PREFIX_USAGE[prefix] : ""}${placeholders}`;
+  if (optional) {
+    return `[${word}${variadic ? "..." : ""}]`;
+  }
+  if (!variadic) {
+    return word;
+  }
+  // `<issue...>` for one placeholder, `<name>:<platform>...` for several
+  return NAME_SEPARATOR_RE.test(name)
+    ? `${word}...`
+    : word.replace(/>$/, "...>");
+}
+
+/**
+ * The usage line of `args`, such as `[<org>/<project>/]<event-id>`. Commands
+ * use it for usage in error hints, and `buildCommand` for `--help` and
+ * introspection.
+ */
+export function formatArgs(args: readonly PositionalArg[]): string {
+  return args.map(formatArg).join(" ");
+}
+
+/** The usage line of a {@link boundArguments} positional, if it is one. */
+export function argumentsUsage(positional: unknown): string | undefined {
+  return typeof positional === "object" && positional !== null
+    ? argumentUsages.get(positional)
+    : undefined;
+}
+
 /**
  * A parsed positional value bound to its resolver, which runs once, on the
  * first `resolved` read.
@@ -130,6 +205,8 @@ export type BoundArguments<T, R> = BoundPositional<T, R, readonly string[]>;
  * {@link ArgumentParseError}, which fails like any other argument (exit 252),
  * unless an argument is `help`: then it turns into the command's help.
  *
+ * @param options.args - The argument words, for the usage line (see
+ *   {@link formatArgs})
  * @param options.kind - What the arguments complete; omit for none
  * @param options.parse - Parses all the arguments, possibly none; may
  *   throw. Must have no side effects
@@ -137,7 +214,7 @@ export type BoundArguments<T, R> = BoundPositional<T, R, readonly string[]>;
  *   context and the raw arguments
  */
 export function boundArguments<T, R>(options: {
-  readonly placeholder: string;
+  readonly args: readonly PositionalArg[];
   readonly brief: string;
   readonly kind?: CompletionTarget;
   readonly parse: (raw: readonly string[]) => T;
@@ -155,16 +232,23 @@ export function boundArguments<T, R>(options: {
   };
 } {
   const identity = (input: string) => input;
+  // Stricli names the arguments by this, e.g. `org/project/event-id`
+  const placeholder = options.args
+    .map(({ name, prefix }) =>
+      [prefix?.replace(/[[\]]/g, ""), name].filter(Boolean).join("/"),
+    )
+    .join(" ");
   const positional = {
     kind: "array",
     parameter: {
-      placeholder: options.placeholder,
+      placeholder,
       brief: options.brief,
       parse: options.kind
         ? withCompletionTarget(options.kind, identity)
         : identity,
     },
   } as const;
+  const usage = formatArgs(options.args);
   argumentParsers.set(positional, function (this: unknown, values) {
     const raw = [...values];
     let parsed: T;
@@ -172,9 +256,7 @@ export function boundArguments<T, R>(options: {
       parsed = options.parse(raw);
     } catch (error) {
       throw new ArgumentParseError(
-        options.placeholder as ConstructorParameters<
-          typeof ArgumentParseError
-        >[0],
+        usage as ConstructorParameters<typeof ArgumentParseError>[0],
         raw.join(" "),
         error,
       );
@@ -183,6 +265,7 @@ export function boundArguments<T, R>(options: {
       options.resolve(value, this as SentryContext, raw),
     );
   });
+  argumentUsages.set(positional, usage);
   return positional;
 }
 
@@ -204,6 +287,10 @@ export function skipLeadingArgument<P>(
     return positional;
   }
   const skipping = { ...(positional as object) } as P & object;
+  const usage = argumentUsages.get(positional as object);
+  if (usage) {
+    argumentUsages.set(skipping, usage);
+  }
   argumentParsers.set(skipping, function (this: unknown, values) {
     const [first, ...rest] = values;
     if (first === undefined || !skip(first)) {

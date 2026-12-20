@@ -1,9 +1,12 @@
 import { getActiveSpan, metrics } from "@sentry/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createMemoryTipHistory } from "../test-utils/tip-history";
 import {
   type SideQuestCandidate,
+  type TipHistory,
   buildSideQuests,
   formatSideQuests,
+  periodToSeconds,
 } from "./side-quests";
 
 vi.mock("@sentry/core", async (importOriginal) => {
@@ -25,9 +28,17 @@ function detector(candidate: SideQuestCandidate | null) {
   return () => candidate;
 }
 
+const HOUR_MS = 3_600_000;
+const weekly: SideQuestCandidate = {
+  rank: 2,
+  id: "weekly",
+  tip: "Weekly.",
+  repeat: { every: "7d" },
+};
+
 describe("buildSideQuests", () => {
-  it("ranks the quests, keeps detector order for ties, and caps them", () => {
-    const quests = buildSideQuests(
+  it("ranks the quests, keeps detector order for ties, and caps them", async () => {
+    const quests = await buildSideQuests(
       null,
       [
         detector({ rank: 10, id: "late", tip: "Late." }),
@@ -42,13 +53,15 @@ describe("buildSideQuests", () => {
     expect(quests?.map(({ id }) => id)).toEqual(["first", "tie_a", "tie_b"]);
   });
 
-  it("returns undefined when no detector finds anything", () => {
-    expect(buildSideQuests(null, [detector(null)], session)).toBeUndefined();
+  it("returns undefined when no detector finds anything", async () => {
+    expect(
+      await buildSideQuests(null, [detector(null)], session),
+    ).toBeUndefined();
   });
 
-  it("keeps only the calls the session can make, up to two", () => {
+  it("keeps only the calls the session can make, up to two", async () => {
     const [quest] =
-      buildSideQuests(
+      (await buildSideQuests(
         null,
         [
           detector({
@@ -70,7 +83,7 @@ describe("buildSideQuests", () => {
           }),
         ],
         session,
-      ) ?? [];
+      )) ?? [];
 
     expect(quest?.next).toEqual([
       { tool: "search_events", args: { query: "a" } },
@@ -78,8 +91,8 @@ describe("buildSideQuests", () => {
     ]);
   });
 
-  it("names the target tool when the session reaches it through execute_sentry_tool", () => {
-    const quests = buildSideQuests(
+  it("names the target tool when the session reaches it through execute_sentry_tool", async () => {
+    const quests = await buildSideQuests(
       null,
       [
         detector({
@@ -99,8 +112,8 @@ describe("buildSideQuests", () => {
     expect(quests?.[0]?.next).toEqual([{ tool: "update_project", args: {} }]);
   });
 
-  it("omits empty fields", () => {
-    const quests = buildSideQuests(
+  it("omits empty fields", async () => {
+    const quests = await buildSideQuests(
       null,
       [
         detector({
@@ -118,8 +131,8 @@ describe("buildSideQuests", () => {
     expect(quests).toEqual([{ id: "bare", tip: "Tip." }]);
   });
 
-  it("caps details at three lines", () => {
-    const quests = buildSideQuests(
+  it("caps details at three lines", async () => {
+    const quests = await buildSideQuests(
       null,
       [
         detector({
@@ -147,8 +160,8 @@ describe("side quest telemetry", () => {
     } as unknown as ReturnType<typeof getActiveSpan>);
   });
 
-  it("marks each detected quest as shown or capped, with the counts", () => {
-    buildSideQuests(
+  it("marks each detected quest as shown or capped, with the counts", async () => {
+    await buildSideQuests(
       null,
       [
         detector({ rank: 10, id: "late", tip: "Late." }),
@@ -170,8 +183,8 @@ describe("side quest telemetry", () => {
     });
   });
 
-  it("counts each shown quest, not the capped ones", () => {
-    buildSideQuests(
+  it("counts each shown quest, not the capped ones", async () => {
+    await buildSideQuests(
       null,
       [
         detector({ rank: 0, id: "first", tip: "First." }),
@@ -186,14 +199,241 @@ describe("side quest telemetry", () => {
     ]);
   });
 
-  it("records zero counts when no detector finds anything", () => {
-    buildSideQuests(null, [detector(null)], session);
+  it("counts a held-out quest with the shown ones, without touching the history", async () => {
+    const seen = vi.fn(async () => new Set<string>());
+    const record = vi.fn(async () => {});
+    const quests = await buildSideQuests(
+      null,
+      [
+        detector({ rank: 0, id: "first", tip: "First." }),
+        detector({
+          rank: 1,
+          id: "control",
+          tip: "Control.",
+          repeat: { every: "30d" },
+          heldOut: true,
+        }),
+      ],
+      { ...session, tipHistory: { seen, record } },
+    );
+
+    expect(quests?.map(({ id }) => id)).toEqual(["first"]);
+    expect(setAttributes).toHaveBeenCalledWith({
+      "app.side_quests.detected": 2,
+      "app.side_quests.shown": 1,
+      "app.side_quest.first": "shown",
+      "app.side_quest.control": "held_out",
+    });
+    expect(vi.mocked(metrics.count).mock.calls).toContainEqual([
+      "app.side_quest.held_out",
+      1,
+      { attributes: { "side_quest.id": "control" } },
+    ]);
+    expect(seen).not.toHaveBeenCalled();
+    expect(record).not.toHaveBeenCalled();
+  });
+
+  it("doesn't record a repeat quest the cap cut", async () => {
+    const { history } = createMemoryTipHistory();
+    const record = vi.spyOn(history, "record");
+    await buildSideQuests(
+      null,
+      [
+        detector({ rank: 0, id: "a", tip: "A." }),
+        detector({ rank: 1, id: "b", tip: "B." }),
+        detector({ rank: 2, id: "c", tip: "C." }),
+        detector({
+          rank: 3,
+          id: "late",
+          tip: "Late.",
+          repeat: { every: "30d" },
+        }),
+      ],
+      { ...session, tipHistory: history },
+    );
+
+    expect(setAttributes).toHaveBeenCalledWith(
+      expect.objectContaining({ "app.side_quest.late": "capped" }),
+    );
+    expect(record).not.toHaveBeenCalled();
+  });
+
+  it("records zero counts when no detector finds anything", async () => {
+    await buildSideQuests(null, [detector(null)], session);
 
     expect(setAttributes).toHaveBeenCalledWith({
       "app.side_quests.detected": 0,
       "app.side_quests.shown": 0,
     });
     expect(metrics.count).not.toHaveBeenCalled();
+  });
+});
+
+describe("buildSideQuests repeat limits", () => {
+  const setAttributes = vi.fn();
+  const daily = detector({
+    rank: 0,
+    id: "daily",
+    tip: "Daily.",
+    repeat: { every: "1d" },
+  });
+  const always = detector({ rank: 1, id: "always", tip: "Always." });
+
+  beforeEach(() => {
+    setAttributes.mockClear();
+    vi.mocked(metrics.count).mockClear();
+    vi.mocked(getActiveSpan).mockReturnValue({
+      setAttributes,
+    } as unknown as ReturnType<typeof getActiveSpan>);
+  });
+
+  async function ids(tipHistory?: TipHistory) {
+    const quests = await buildSideQuests(null, [daily, always], {
+      ...session,
+      tipHistory,
+    });
+    return quests?.map(({ id }) => id);
+  }
+
+  it("shows a quest once per period, then suppresses it", async () => {
+    const { history, advance } = createMemoryTipHistory();
+
+    expect(await ids(history)).toEqual(["daily", "always"]);
+    advance(23 * HOUR_MS);
+    expect(await ids(history)).toEqual(["always"]);
+    expect(setAttributes).toHaveBeenLastCalledWith({
+      "app.side_quests.detected": 2,
+      "app.side_quests.shown": 1,
+      "app.side_quest.always": "shown",
+      "app.side_quest.daily": "suppressed",
+    });
+    expect(metrics.count).toHaveBeenCalledWith("app.side_quest.suppressed", 1, {
+      attributes: { "side_quest.id": "daily" },
+    });
+    advance(2 * HOUR_MS);
+    expect(await ids(history)).toEqual(["daily", "always"]);
+  });
+
+  it("keeps each user's history apart", async () => {
+    const first = createMemoryTipHistory();
+    const second = createMemoryTipHistory();
+
+    await ids(first.history);
+    expect(await ids(second.history)).toEqual(["daily", "always"]);
+  });
+
+  it("doesn't use a slot for a suppressed quest", async () => {
+    const { history } = createMemoryTipHistory();
+    await ids(history);
+
+    const quests = await buildSideQuests(
+      null,
+      [daily, always],
+      { ...session, tipHistory: history },
+      1,
+    );
+
+    expect(quests?.map(({ id }) => id)).toEqual(["always"]);
+  });
+
+  it("leaves out repeat-limited quests without a history", async () => {
+    expect(await ids()).toEqual(["always"]);
+    expect(setAttributes).toHaveBeenCalledWith(
+      expect.objectContaining({ "app.side_quest.daily": "no_history" }),
+    );
+  });
+
+  it("leaves them out when the history fails, and still returns the rest", async () => {
+    const failing: TipHistory = {
+      seen: () => Promise.reject(new Error("KV is down")),
+      record: vi.fn(),
+    };
+
+    expect(await ids(failing)).toEqual(["always"]);
+    expect(failing.record).not.toHaveBeenCalled();
+    expect(setAttributes).toHaveBeenCalledWith(
+      expect.objectContaining({ "app.side_quest.daily": "history_error" }),
+    );
+    expect(metrics.count).toHaveBeenCalledWith(
+      "app.side_quest.history_error",
+      1,
+      { attributes: { "side_quest.id": "daily" } },
+    );
+  });
+
+  it("leaves them out when the history read times out", async () => {
+    vi.useFakeTimers();
+    try {
+      const slow: TipHistory = {
+        seen: () => new Promise(() => {}),
+        record: vi.fn(),
+      };
+      const pending = ids(slow);
+      await vi.advanceTimersByTimeAsync(500);
+
+      expect(await pending).toEqual(["always"]);
+      expect(setAttributes).toHaveBeenCalledWith(
+        expect.objectContaining({ "app.side_quest.daily": "history_error" }),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("counts the period separately for each scope", async () => {
+    const { history } = createMemoryTipHistory();
+    const forProject = (scope: string) =>
+      detector({
+        rank: 0,
+        id: "daily",
+        tip: "Daily.",
+        repeat: { every: "1d", scope },
+      });
+    const show = async (scope: string) =>
+      (
+        await buildSideQuests(null, [forProject(scope)], {
+          ...session,
+          tipHistory: history,
+        })
+      )?.map(({ id }) => id);
+
+    expect(await show("web")).toEqual(["daily"]);
+    expect(await show("web")).toBeUndefined();
+    expect(await show("api")).toEqual(["daily"]);
+  });
+
+  it("still returns the quests when recording fails", async () => {
+    const failing: TipHistory = {
+      seen: async () => new Set(),
+      record: () => Promise.reject(new Error("KV is down")),
+    };
+
+    expect(await ids(failing)).toEqual(["daily", "always"]);
+  });
+
+  it("records only the repeat-limited quests that show", async () => {
+    const history: TipHistory = {
+      seen: async () => new Set(),
+      record: vi.fn(async () => {}),
+    };
+
+    await buildSideQuests(
+      null,
+      [always, daily, detector(weekly)],
+      { ...session, tipHistory: history },
+      2,
+    );
+
+    expect(vi.mocked(history.record).mock.calls).toEqual([["daily", 86_400]]);
+  });
+});
+
+describe("periodToSeconds", () => {
+  it.each([
+    ["1d", 86_400],
+    ["30d", 2_592_000],
+  ] as const)("converts %s", (period, seconds) => {
+    expect(periodToSeconds(period)).toBe(seconds);
   });
 });
 
