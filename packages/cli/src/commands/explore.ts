@@ -14,8 +14,10 @@ import {
 import { resolveEventsSort } from "@sentry/toolkit-core/events-sort";
 import type { SentryContext } from "../context.js";
 import {
+  EXPLORE_TOP_EVENTS,
   isReplaySortValue,
   listReplays,
+  MAX_TOP_EVENTS,
   REPLAY_SORT_FIELDS,
   queryEvents,
   queryEventsTimeSeries,
@@ -46,9 +48,11 @@ import {
 import { toSearchQueryError, ValidationError } from "../lib/errors.js";
 import { toExploreFieldError } from "../lib/explore-errors.js";
 import {
-  parseTimeSeriesInterval,
   resolveTimeSeriesInterval,
-} from "../lib/explore-timeseries.js";
+  TIME_SERIES_ALIASES,
+  TIME_SERIES_FLAG,
+  timeSeriesFlagInterval,
+} from "../lib/time-series.js";
 import {
   type ExploreTimeSeriesData,
   formatExploreTimeSeriesHuman,
@@ -69,7 +73,11 @@ import {
   targetPatternExplanation,
 } from "../lib/list-command.js";
 import { logger } from "../lib/logger.js";
-import { resolveMetricField, VALID_AGGS } from "../lib/metrics-transform.js";
+import {
+  parseMetricAggregate,
+  resolveMetricField,
+  VALID_AGGS,
+} from "../lib/metrics-transform.js";
 import { withProgress } from "../lib/polling.js";
 import {
   DEFAULT_REPLAY_EXPLORE_FIELDS,
@@ -158,7 +166,8 @@ const SORT_COMPLETION: DatasetCompletion = {
 type ExploreFlags = {
   readonly field?: string[];
   readonly metric?: string;
-  readonly agg: string;
+  /** Deprecated: the aggregation now goes in `--metric`, `p95(<metric>)`. */
+  readonly agg?: string;
   readonly dataset: string;
   readonly environment?: readonly string[];
   readonly query?: string;
@@ -345,17 +354,13 @@ function defaultFieldsForDataset(dataset: string): readonly string[] {
   return DEFAULT_FIELDS;
 }
 
-/** Append --metric / --agg flags to hint parts */
-function appendMetricHints(
-  parts: string[],
-  metric: string | undefined,
-  agg: string,
-): void {
+/** Aggregation for a bare `-m <metric>`. */
+const DEFAULT_METRIC_AGG = "sum";
+
+/** Append the --metric flag to hint parts */
+function appendMetricHint(parts: string[], metric: string | undefined): void {
   if (metric) {
-    parts.push(`-m "${metric}"`);
-    if (agg !== "sum") {
-      parts.push(`--agg ${agg}`);
-    }
+    parts.push(`-m ${shellQuote(metric)}`);
   }
 }
 
@@ -391,7 +396,6 @@ function appendFlagHints(
     | "field"
     | "limit"
     | "metric"
-    | "agg"
   >,
 ): string {
   const parts: string[] = [];
@@ -401,7 +405,7 @@ function appendFlagHints(
     // Emit user-facing name, not API-level name (e.g. "metrics" not "tracemetrics")
     parts.push(`--dataset ${datasetDisplayName(flags.dataset)}`);
   }
-  appendMetricHints(parts, flags.metric, flags.agg);
+  appendMetricHint(parts, flags.metric);
   appendSortHint(parts, flags.sort, defaultSort);
   appendQueryHint(parts, flags.query);
   appendFieldHints(parts, flags.field, flags.dataset, !!flags.metric);
@@ -535,18 +539,20 @@ function resolveEventsQuery(
   };
 }
 
-/** Reject table-only flags and dimensions before a temporal query is sent. */
+/**
+ * Reject table-only flags before a temporal query is sent. `--sort` and
+ * `--limit` rank and count the groups of a grouped time series, so they need
+ * a non-aggregate `--field` to group by.
+ */
 function validateTimeSeriesFlags(flags: ExploreFlags): void {
   if (flags["time-series"] === undefined) {
     return;
   }
-  for (const flag of ["cursor", "limit", "sort"] as const) {
-    if (flags[flag] !== undefined) {
-      throw new ValidationError(
-        `--${flag} is only available for tables. Time series return all buckets in chronological order; use --period and --time-series to control the range and granularity.`,
-        flag,
-      );
-    }
+  if (flags.cursor !== undefined) {
+    throw new ValidationError(
+      "--cursor is only available for tables. Time series return all buckets in chronological order; use --period and --time-series to control the range and granularity.",
+      "cursor",
+    );
   }
   if (flags.dataset === "replays" && !flags.metric) {
     throw new ValidationError(
@@ -554,13 +560,21 @@ function validateTimeSeriesFlags(flags: ExploreFlags): void {
       "dataset",
     );
   }
-  const dimensions = flags.field?.filter(
+  const grouped = flags.field?.some(
     (field) => !isAggregateFieldOrEquation(field),
   );
-  if (dimensions?.length) {
+  for (const flag of ["sort", "limit"] as const) {
+    if (flags[flag] !== undefined && !grouped) {
+      throw new ValidationError(
+        `--${flag} ranks the groups of a grouped time series. Add a field to group by, such as -F release, or omit --time-series for a table.`,
+        flag,
+      );
+    }
+  }
+  if (flags.limit !== undefined && flags.limit > MAX_TOP_EVENTS) {
     throw new ValidationError(
-      `Time series require aggregate fields, such as count() or p95(span.duration). Grouping is not supported: ${dimensions.join(", ")}. Use --query to filter these fields or omit --time-series for a grouped table.`,
-      "field",
+      `A grouped time series returns at most ${MAX_TOP_EVENTS} groups; got --limit ${flags.limit}.`,
+      "limit",
     );
   }
 }
@@ -700,9 +714,10 @@ export const exploreCommand = buildListCommand("explore", {
       "and equations. Results default to a table.\n\n" +
       "Use --time-series to calculate aggregates in time buckets with an automatic interval, " +
       "or pass a bucket duration such as --time-series 15m (-b 15m). " +
-      "Time series use one chart per aggregate on graphics-capable terminals, with table fallback. " +
+      "Time series use one chart per series on graphics-capable terminals, with table fallback. " +
       "This is a single historical query, not a live stream. " +
-      "Grouping, --sort, --limit, and --cursor are table-only.\n\n" +
+      `A non-aggregate --field splits each aggregate into its top groups (${EXPLORE_TOP_EVENTS} by default, as on the Explore page, up to ${MAX_TOP_EVENTS} with --limit, ranked by --sort or the first aggregate), ` +
+      'plus an "Other" series for the rest. --cursor is table-only.\n\n' +
       "Datasets:\n" +
       "  errors   Error events (default)\n" +
       "  spans    Span data\n" +
@@ -776,6 +791,14 @@ export const exploreCommand = buildListCommand("explore", {
         run: 'explore my-org/my-agent --dataset spans -F "count()" -q "gen_ai.operation.type:tool gen_ai.tool.name:search_issues" --time-series 1d --period 7d',
       },
       {
+        description: "Hourly errors for the 9 releases with the most errors",
+        run: 'explore my-org/cli -F release -F "count()" --time-series 1h --period 24h',
+      },
+      {
+        description: "p95 latency over time for the 3 slowest span operations",
+        run: 'explore my-org/cli --dataset spans -F span.op -F "p95(span.duration)" --sort "-p95(span.duration)" -n 3 --time-series',
+      },
+      {
         description: "Error counts in 15-minute buckets over the last hour",
         run: "explore my-org/cli --time-series 15m --period 1h",
       },
@@ -785,8 +808,12 @@ export const exploreCommand = buildListCommand("explore", {
         run: 'explore my-org/cli --dataset spans -F "p95(span.duration)" --time-series --period 24h --json',
       },
       {
+        description: "List the metrics to pick from",
+        run: "explore my-org/ --dataset metrics --period 7d",
+      },
+      {
         description: "A metric over time using its discovered type and unit",
-        run: "explore my-org/cli --dataset metrics -m cache.hit_rate --agg avg -b -t 1h",
+        run: "explore my-org/cli --dataset metrics -m 'avg(cache.hit_rate)' -b -t 1h",
       },
       {
         description:
@@ -799,7 +826,7 @@ export const exploreCommand = buildListCommand("explore", {
       },
       {
         description: "Use a different metric aggregation (default is sum)",
-        run: "explore my-org/ -m cache.hit_rate --agg avg --dataset metrics",
+        run: "explore my-org/ -m 'avg(cache.hit_rate)' --dataset metrics",
       },
       {
         description: "Use the raw tracemetrics format",
@@ -848,14 +875,16 @@ export const exploreCommand = buildListCommand("explore", {
         kind: "parsed",
         parse: parseText,
         brief:
-          "Metric name for --dataset metrics. Auto-resolves type/unit via API.",
+          "Metric to query: name or agg(name), e.g. p95(llm.token_usage); sums by default",
         optional: true,
       },
+      // Deprecated: kept for scripts written before --metric took agg(name).
       agg: {
         kind: "parsed",
         parse: choiceParser([...VALID_AGGS]),
-        brief: "Aggregation for --metric (sum, avg, count, p50, p95, etc.)",
-        default: "sum",
+        brief: "Aggregation for the metric (same as -m 'agg(name)')",
+        optional: true,
+        hidden: true as const,
       },
       dataset: {
         kind: "parsed",
@@ -886,22 +915,10 @@ export const exploreCommand = buildListCommand("explore", {
         kind: "parsed",
         parse: textParser(parseLimit),
         placeholder: "number",
-        brief: `Number of table rows (1-${LIST_MAX_LIMIT}, default: ${DEFAULT_LIMIT})`,
+        brief: `Number of table rows (1-${LIST_MAX_LIMIT}, default: ${DEFAULT_LIMIT}), or of groups in a grouped time series (1-${MAX_TOP_EVENTS}, default: ${EXPLORE_TOP_EVENTS})`,
         optional: true,
       },
-      "time-series": {
-        kind: "parsed",
-        parse: textParser((value: string) =>
-          value === "" || value === "auto"
-            ? "auto"
-            : parseTimeSeriesInterval(value),
-        ),
-        placeholder: "auto|interval",
-        brief:
-          "Query time series (default: auto; optional bucket duration, e.g., 15m)",
-        optional: true,
-        inferEmpty: true,
-      },
+      "time-series": TIME_SERIES_FLAG,
       period: {
         kind: "parsed" as const,
         parse: parsePeriod,
@@ -918,7 +935,7 @@ export const exploreCommand = buildListCommand("explore", {
       q: "query",
       s: "sort",
       n: "limit",
-      b: "time-series",
+      ...TIME_SERIES_ALIASES,
     },
   },
   async *func(
@@ -950,8 +967,25 @@ export const exploreCommand = buildListCommand("explore", {
         ? await resolveLogProjectId(org, project)
         : undefined;
 
+    // `-m agg(name)`, or the deprecated `-m name --agg agg`; sum by default.
+    const metric = flags.metric
+      ? parseMetricAggregate(flags.metric)
+      : undefined;
+    if (metric?.agg && flags.agg) {
+      throw new ValidationError(
+        `--agg cannot be used with an aggregation in --metric: write -m "${flags.agg}(${metric.name})" or -m "${flags.metric}".`,
+        "agg",
+      );
+    }
+    if (flags.agg && !metric) {
+      log.warn(
+        `--agg aggregates a metric, and no --metric was given. It is deprecated: write -m "${flags.agg}(<metric>)".`,
+      );
+    }
+    const metricAgg = metric?.agg ?? flags.agg ?? DEFAULT_METRIC_AGG;
+
     // --metric auto mode: resolve metric name → tracemetrics aggregate
-    if (flags.metric) {
+    if (metric) {
       if (dataset !== "tracemetrics") {
         log.warn("--metric implies --dataset metrics; switching dataset.");
         dataset = "tracemetrics";
@@ -961,7 +995,7 @@ export const exploreCommand = buildListCommand("explore", {
       const metaParams = timeRangeToApiParams(timeRange);
       const metrics = await withProgress(
         {
-          message: `Discovering metric '${flags.metric}'...`,
+          message: `Discovering metric '${metric.name}'...`,
           json: flags.json,
         },
         () =>
@@ -972,24 +1006,43 @@ export const exploreCommand = buildListCommand("explore", {
           }),
       );
 
-      const aggField = resolveMetricField(flags.metric, flags.agg, metrics);
+      const aggField = resolveMetricField(metric.name, metricAgg, metrics);
       // Prepend any user-supplied grouping fields, then the resolved aggregate
       const groupByFields = userSuppliedFields
         ? fieldList.filter((f) => !isAggregateFieldOrEquation(f))
         : [];
       fieldList = [...groupByFields, aggField];
+    } else if (dataset === "tracemetrics" && !userSuppliedFields) {
+      // Like the metric picker in Sentry's Explore, list the metrics to pick
+      // from, by name. The UI then charts the first one; a CLI asks instead.
+      const metrics = await withProgress(
+        { message: "Listing metrics...", json: flags.json },
+        () =>
+          queryMetricsMeta(org, {
+            ...timeRangeToApiParams(timeRange),
+            project,
+            projectId,
+          }),
+      );
+      yield new CommandOutput({
+        data: metrics
+          .map((m) => ({
+            "metric.name": m.name,
+            "metric.type": m.type,
+            "metric.unit": m.unit,
+          }))
+          .sort((a, b) => a["metric.name"].localeCompare(b["metric.name"])),
+        hasMore: false,
+        hasPrev: false,
+        dataset,
+        org,
+        project,
+        requestedFields: ["metric.name", "metric.type", "metric.unit"],
+      });
+      return {
+        hint: `Query a metric with ${sentry`explore ${project ? `${org}/${project}` : `${org}/`} -m <metric-name>`}`,
+      };
     } else if (dataset === "tracemetrics") {
-      if (!userSuppliedFields) {
-        throw new ValidationError(
-          "The metrics dataset requires --metric or explicit --field flags.\n\n" +
-            "Auto mode (recommended):\n" +
-            `  ${sentry`explore my-org/ -m llm.token_usage --dataset metrics`}\n` +
-            `  ${sentry`explore my-org/ -m llm.token_usage --agg avg --dataset metrics`}\n\n` +
-            "Manual mode (tracemetrics format):\n" +
-            `  ${sentry`explore my-org/ -F "sum(value,llm.token_usage,distribution,none)" --dataset metrics`}`,
-          "field",
-        );
-      }
       validateMetricsFields(fieldList);
     }
 
@@ -1004,8 +1057,18 @@ export const exploreCommand = buildListCommand("explore", {
       const timeParams = timeRangeToApiParams(timeRange);
       const interval = resolveTimeSeriesInterval(
         timeParams,
-        flags["time-series"] === "auto" ? undefined : flags["time-series"],
+        timeSeriesFlagInterval(flags["time-series"]),
       );
+      const aggregates = fieldList.filter(isAggregateFieldOrEquation);
+      const groupBy = fieldList.filter(
+        (field) => !isAggregateFieldOrEquation(field),
+      );
+      if (aggregates.length === 0) {
+        throw new ValidationError(
+          `Time series need an aggregate field to plot, such as -F "count()", next to the grouping fields: ${groupBy.join(", ")}.`,
+          "field",
+        );
+      }
       const response = await withProgress(
         {
           message: `Querying ${resolved.dataset} time series in ${project ? `${org}/${project}` : org}...`,
@@ -1013,12 +1076,17 @@ export const exploreCommand = buildListCommand("explore", {
         },
         () =>
           queryEventsTimeSeries(org, {
-            fields: fieldList,
+            fields: aggregates,
             dataset: resolved.dataset,
             query: resolved.query,
             projectId,
             interval,
             ...timeParams,
+            ...(groupBy.length > 0 && {
+              groupBy,
+              sort: flags.sort,
+              limit: flags.limit,
+            }),
           }).catch((error: unknown): never => {
             const fieldError = toExploreFieldError(error, {
               dataset: datasetDisplayName(resolved.dataset),
@@ -1026,8 +1094,8 @@ export const exploreCommand = buildListCommand("explore", {
               userFields: (flags.field ?? []).filter(
                 (field) => !flags.metric || !isAggregateFieldOrEquation(field),
               ),
-              sort: undefined,
-              userSort: undefined,
+              sort: flags.sort,
+              userSort: flags.sort,
             });
             throw toSearchQueryError(fieldError, flags.query);
           }),
@@ -1088,7 +1156,18 @@ export const exploreCommand = buildListCommand("explore", {
     const hasMore = !!nextCursor;
 
     const baseTarget = project ? `${org}/${project}` : `${org}/`;
-    const hintFlags = { ...flags, dataset, period: timeRange };
+    const hintFlags = {
+      ...flags,
+      dataset,
+      period: timeRange,
+      // Hints spell the aggregation the --metric way, even after --agg.
+      ...(metric && {
+        metric:
+          metricAgg === DEFAULT_METRIC_AGG
+            ? metric.name
+            : `${metricAgg}(${metric.name})`,
+      }),
+    };
     const nav = paginationHint({
       hasPrev,
       hasMore,

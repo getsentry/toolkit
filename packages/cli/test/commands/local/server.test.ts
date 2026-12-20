@@ -160,12 +160,6 @@ test.each([
       return response;
     };
     const output: string[] = [];
-    const stdout = vi
-      .spyOn(process.stdout, "write")
-      .mockImplementation((chunk) => {
-        output.push(chunk.toString());
-        return true;
-      });
     const info = vi.spyOn(logger, "info").mockImplementation(() => {});
     try {
       await consumeSSE({
@@ -174,6 +168,7 @@ test.each([
         activeFilters: new Set(),
         signal: AbortSignal.timeout(1200),
         useJson: true,
+        onRecord: (record) => output.push(JSON.stringify(record)),
         quiet,
       });
       expect(requests).toBe(1);
@@ -185,7 +180,6 @@ test.each([
       }
     } finally {
       globalThis.fetch = savedFetch;
-      stdout.mockRestore();
       info.mockRestore();
     }
   },
@@ -261,12 +255,6 @@ test("keeps reading after a retained reset notification until Close", async () =
       { headers: { "Content-Type": "text/event-stream" } },
     );
   const output: string[] = [];
-  const stdout = vi
-    .spyOn(process.stdout, "write")
-    .mockImplementation((chunk) => {
-      output.push(chunk.toString());
-      return true;
-    });
   const signal = AbortSignal.timeout(1000);
   try {
     await consumeSSE({
@@ -274,13 +262,13 @@ test("keeps reading after a retained reset notification until Close", async () =
       activeFilters: new Set(),
       signal,
       useJson: true,
+      onRecord: (record) => output.push(JSON.stringify(record)),
     });
     expect(signal.aborted).toBe(false);
     expect(output).toHaveLength(1);
     expect(output.join("")).toContain("after reset");
   } finally {
     globalThis.fetch = savedFetch;
-    stdout.mockRestore();
   }
 });
 
@@ -1336,6 +1324,41 @@ describe("buildApp", () => {
   });
 });
 
+describe("sentry local serve --session", () => {
+  test("rejects a non-loopback --host before starting the daemon (CLI-5CY)", async () => {
+    const daemon = await import("../../../src/commands/local/daemon.js");
+    const create = vi.spyOn(daemon, "createLocalDaemonSession");
+    const func = (await serverCommand.loader()) as unknown as ServeFunc;
+    try {
+      const error = await func
+        .call(
+          { cwd: "/web" },
+          {
+            port: 8969,
+            host: "0.0.0.0",
+            quiet: true,
+            filter: [],
+            format: "human",
+            attributes: false,
+            open: false,
+            session: "web",
+          },
+        )
+        .catch((err: unknown) => err);
+      expect(error).toBeInstanceOf(ValidationError);
+      expect(error).toMatchObject({
+        field: "host.not_loopback",
+        message: expect.stringContaining(
+          "--session requires a loopback --host",
+        ),
+      });
+      expect(create).not.toHaveBeenCalled();
+    } finally {
+      create.mockRestore();
+    }
+  });
+});
+
 describe("sentry local serve on a port held by another process", () => {
   test("fails instead of attaching", async () => {
     const foreign = new Hono();
@@ -1582,6 +1605,7 @@ describe("isServerRunning", () => {
             code: "ECONNREFUSED",
           }),
         ],
+        // oxlint-disable-next-line unicorn/error-message -- Node gives this AggregateError an empty message
         "",
       ),
       { code: "ECONNREFUSED" },

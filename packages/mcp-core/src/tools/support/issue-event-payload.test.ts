@@ -122,6 +122,48 @@ describe("buildIssueEventPayload", () => {
     ]);
   });
 
+  it("collapses library frames in every exception of a chain", () => {
+    const goStack = (appFunction: string) =>
+      createStackTrace([
+        ...Array.from({ length: 30 }, (_, index) =>
+          createFrame({
+            filename: "net/http/server.go",
+            function: `serve${index}`,
+            inApp: false,
+          }),
+        ),
+        createFrame({
+          filename: "api/orders.go",
+          function: appFunction,
+          inApp: true,
+        }),
+      ]);
+    const event = new EventBuilder("go")
+      .withChainedExceptions([
+        createExceptionValue({
+          type: "*fmt.wrapError",
+          value: "load order: context deadline exceeded",
+          stacktrace: goStack("loadOrder"),
+        }),
+        createExceptionValue({
+          type: "*errors.Error",
+          value: "handle order",
+          stacktrace: goStack("handleOrder"),
+        }),
+      ])
+      .build();
+
+    expect(
+      payload(event).exceptions?.map(({ stacktrace }) => ({
+        functions: stacktrace?.frames.map((frame) => frame.function),
+        libraryFramesOmitted: stacktrace?.libraryFramesOmitted,
+      })),
+    ).toEqual([
+      { functions: ["serve29", "handleOrder"], libraryFramesOmitted: 29 },
+      { functions: ["serve29", "loadOrder"], libraryFramesOmitted: 29 },
+    ]);
+  });
+
   it("maps a CSP report", () => {
     expect(payload(createCspEvent() as unknown as Event).csp).toMatchObject({
       blockedUri: "blob",

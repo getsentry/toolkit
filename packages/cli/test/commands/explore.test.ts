@@ -238,7 +238,6 @@ afterEach(() => {
 
 const DEFAULT_FLAGS = {
   limit: 25,
-  agg: "sum",
   dataset: "errors",
   period: parsePeriod("24h"),
   json: false,
@@ -956,6 +955,82 @@ describe("sentry explore", () => {
       expect(result.getStdout()).not.toContain("Next:");
     });
 
+    test("splits aggregates into their top groups by the non-aggregate fields", async () => {
+      const result = await runExploreArgs([
+        "test-org/",
+        "--json",
+        "--time-series",
+        "--dataset",
+        "spans",
+        "-F",
+        "span.op",
+        "-F",
+        "p95(span.duration)",
+        "--sort",
+        "-p95(span.duration)",
+        "-n",
+        "3",
+      ]);
+
+      expect(result.exitCode).toBe(0);
+      expect(queryEventsTimeSeriesSpy).toHaveBeenCalledWith(
+        "test-org",
+        expect.objectContaining({
+          fields: ["p95(span.duration)"],
+          dataset: "spans",
+          groupBy: ["span.op"],
+          sort: "-p95(span.duration)",
+          limit: 3,
+        }),
+      );
+    });
+
+    test("leaves the group count and ranking to the defaults", async () => {
+      const result = await runExploreArgs([
+        "test-org/",
+        "--json",
+        "--time-series",
+        "-F",
+        "release",
+        "-F",
+        "count()",
+      ]);
+
+      expect(result.exitCode).toBe(0);
+      const options = queryEventsTimeSeriesSpy.mock.calls[0]?.[1];
+      expect(options).toMatchObject({
+        fields: ["count()"],
+        groupBy: ["release"],
+      });
+      expect(options?.limit).toBeUndefined();
+      expect(options?.sort).toBeUndefined();
+    });
+
+    test("groups a resolved --metric by the other fields", async () => {
+      resolveTargetSpy.mockResolvedValue({ org: "test-org", project: "web" });
+      const { context } = createContext();
+
+      await func.call(
+        context,
+        {
+          ...TIME_SERIES_FLAGS,
+          metric: "cache.hit_rate",
+          agg: "avg",
+          field: ["cache.key"],
+        },
+        "test-org/web",
+      );
+
+      expect(queryEventsTimeSeriesSpy).toHaveBeenCalledWith(
+        "test-org",
+        expect.objectContaining({
+          fields: ["avg(value,cache.hit_rate,distribution,none)"],
+          dataset: "tracemetrics",
+          groupBy: ["cache.key"],
+        }),
+      );
+    });
+
     test.each([
       {
         name: "removed interval flag",
@@ -963,9 +1038,9 @@ describe("sentry explore", () => {
         error: "No flag registered for --interval",
       },
       {
-        name: "non-aggregate fields",
-        args: ["--time-series", "auto", "-F", "project", "-F", "count()"],
-        error: "Grouping is not supported: project",
+        name: "grouping fields without an aggregate",
+        args: ["--time-series", "auto", "-F", "project"],
+        error: "Time series need an aggregate field to plot",
       },
       {
         name: "replays",
@@ -978,37 +1053,24 @@ describe("sentry explore", () => {
         error: "--cursor is only available for tables",
       },
       {
-        name: "sort",
+        name: "sort without grouping",
         args: ["--time-series", "auto", "--sort", "-count()"],
-        error: "--sort is only available for tables",
+        error: "--sort ranks the groups of a grouped time series",
       },
       {
-        name: "explicit limit",
-        args: ["--time-series", "auto", "--limit", "25"],
-        error: "--limit is only available for tables",
+        name: "limit without grouping",
+        args: ["--time-series", "auto", "--limit", "5"],
+        error: "--limit ranks the groups of a grouped time series",
+      },
+      {
+        name: "more groups than Sentry returns",
+        args: ["--time-series", "auto", "-F", "release", "-n", "11"],
+        error: "A grouped time series returns at most 10 groups",
       },
       {
         name: "unsupported time-series interval",
         args: ["--time-series", "20s"],
         error: 'Invalid interval "20s"',
-      },
-      {
-        name: "metrics without an aggregate",
-        args: ["--time-series", "auto", "--dataset", "metrics"],
-        error:
-          "The metrics dataset requires --metric or explicit --field flags",
-      },
-      {
-        name: "metric grouping fields",
-        args: [
-          "--time-series",
-          "auto",
-          "--metric",
-          "llm.token_usage",
-          "-F",
-          "project",
-        ],
-        error: "Grouping is not supported: project",
       },
     ])("rejects $name before querying the API", async ({ args, error }) => {
       const result = await runExploreArgs(["test-org/", ...args]);
@@ -1683,20 +1745,47 @@ describe("sentry explore", () => {
       );
     });
 
-    test("requires --metric or --field for metrics dataset", async () => {
+    test("lists the metrics by name without --metric or --field", async () => {
       resolveTargetSpy.mockResolvedValue({ org: "test-org" });
-      const { context } = createContext();
+      const { context, getStdout } = createContext();
 
-      const promise = func.call(
+      await func.call(
         context,
-        { ...DEFAULT_FLAGS, dataset: "tracemetrics" },
+        { ...DEFAULT_FLAGS, dataset: "tracemetrics", json: true },
         "test-org/",
       );
 
-      await expect(promise).rejects.toThrow(ValidationError);
-      await expect(promise).rejects.toThrow(
-        /requires --metric or explicit --field/,
-      );
+      expect(queryMetricsMetaSpy).toHaveBeenCalledWith("test-org", {
+        statsPeriod: "24h",
+        project: undefined,
+      });
+      expect(queryEventsSpy).not.toHaveBeenCalled();
+      expect(JSON.parse(getStdout()).data).toEqual([
+        {
+          "metric.name": "cache.hit_rate",
+          "metric.type": "distribution",
+          "metric.unit": "none",
+        },
+        {
+          "metric.name": "llm.token_usage",
+          "metric.type": "distribution",
+          "metric.unit": "none",
+        },
+      ]);
+    });
+
+    test("lists the metrics instead of a time series without --metric", async () => {
+      const result = await runExploreArgs([
+        "test-org/",
+        "--time-series",
+        "auto",
+        "--dataset",
+        "metrics",
+      ]);
+
+      expect(result.exitCode).toBe(0);
+      expect(result.getStdout()).toContain("llm.token_usage");
+      expect(queryEventsTimeSeriesSpy).not.toHaveBeenCalled();
     });
 
     test("allows non-aggregate fields without tracemetrics format", async () => {
@@ -1769,7 +1858,59 @@ describe("sentry explore", () => {
       );
     });
 
-    test("--metric with --agg uses specified aggregation", async () => {
+    test("--metric takes the aggregation as agg(name)", async () => {
+      resolveTargetSpy.mockResolvedValue({ org: "test-org" });
+      const { context } = createContext();
+
+      await func.call(
+        context,
+        {
+          ...DEFAULT_FLAGS,
+          dataset: "tracemetrics",
+          metric: "p95(cache.hit_rate)",
+        },
+        "test-org/",
+      );
+
+      expect(queryEventsSpy).toHaveBeenCalledWith(
+        "test-org",
+        expect.objectContaining({
+          fields: ["p95(value,cache.hit_rate,distribution,none)"],
+        }),
+      );
+    });
+
+    test("rejects --agg with an aggregation in --metric", async () => {
+      resolveTargetSpy.mockResolvedValue({ org: "test-org" });
+      const { context } = createContext();
+
+      await expect(
+        func.call(
+          context,
+          { ...DEFAULT_FLAGS, metric: "p95(cache.hit_rate)", agg: "avg" },
+          "test-org/",
+        ),
+      ).rejects.toThrow(ValidationError);
+      expect(queryEventsSpy).not.toHaveBeenCalled();
+    });
+
+    test("warns that --agg without --metric has nothing to aggregate", async () => {
+      const stderrSpy = vi.spyOn(process.stderr, "write");
+      const result = await runExploreArgs([
+        "test-org/",
+        "--dataset",
+        "metrics",
+        "--agg",
+        "p95",
+      ]);
+
+      expect(result.exitCode).toBe(0);
+      expect(stderrSpy.mock.calls.join("")).toContain('-m "p95(<metric>)"');
+      expect(queryMetricsMetaSpy).toHaveBeenCalled();
+      stderrSpy.mockRestore();
+    });
+
+    test("the deprecated --metric with --agg uses specified aggregation", async () => {
       resolveTargetSpy.mockResolvedValue({ org: "test-org" });
       const { context } = createContext();
 

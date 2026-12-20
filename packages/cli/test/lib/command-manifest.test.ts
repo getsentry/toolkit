@@ -54,9 +54,12 @@ describe("moved commands", () => {
   // `sentry-cli react-native xcode` in its Xcode build phase.
   test.each([
     ["react-native", "sourcemap react-native"],
-    ["proguard", "debug-files proguard"],
-    ["dart-symbol-map", "debug-files dart-symbol-map"],
-    ["wasm-split", "debug-files wasm split"],
+    ["proguard", "debug-file proguard"],
+    ["dart-symbol-map", "debug-file dart-symbol-map"],
+    ["wasm-split", "debug-file wasm split"],
+    ["snapshots", "snapshot list"],
+    ["debug-files", "debug-file"],
+    ["code-mappings", "code-mapping"],
   ])("`%s` still routes to `%s`", (name, path) => {
     let moved: object | undefined = routes;
     for (const part of path.split(" ")) {

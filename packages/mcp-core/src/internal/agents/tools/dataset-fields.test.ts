@@ -300,6 +300,24 @@ describe("dataset-fields agent tool", () => {
       });
     });
 
+    it("lists error tags from the events dataset", async () => {
+      // Sentry's tags API rejects dataset=errors; error tags live in events.
+      const datasets: (string | null)[] = [];
+      mswServer.use(
+        http.get(
+          "https://sentry.io/api/0/organizations/sentry-mcp-evals/tags/",
+          ({ request }) => {
+            datasets.push(new URL(request.url).searchParams.get("dataset"));
+            return HttpResponse.json([]);
+          },
+        ),
+      );
+
+      await discoverDatasetFields(apiService, "sentry-mcp-evals", "errors");
+
+      expect(datasets).toEqual(["events"]);
+    });
+
     it("should handle API errors gracefully", async () => {
       // Mock API error
       mswServer.use(

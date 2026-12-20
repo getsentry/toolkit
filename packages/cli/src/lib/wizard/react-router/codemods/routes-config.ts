@@ -55,12 +55,7 @@ export async function addRoutesToConfig(
   const program = routesAst.$ast as t.Program;
 
   // Find the default export
-  for (let i = 0; i < program.body.length; i++) {
-    const node = program.body[i];
-    if (!node) {
-      continue;
-    }
-
+  for (const node of program.body) {
     if (node.type === "ExportDefaultDeclaration") {
       foundDefaultExport = true;
 

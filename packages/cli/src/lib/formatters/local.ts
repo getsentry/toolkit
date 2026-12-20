@@ -9,6 +9,7 @@ import {
   frameFile,
 } from "../../commands/local/exception-values.js";
 import {
+  countedSegmentSpans,
   countedSpans,
   groupSpansBySegment,
   type SpanSegment,
@@ -80,7 +81,7 @@ export function sanitize(text: string): string {
 /** Canonical content type for Sentry envelopes. */
 export const SENTRY_CONTENT_TYPE = "application/x-sentry-envelope";
 
-/** Output format options for `--format`. */
+/** Output format options for the hidden `--format`, kept for `-F json`. */
 export const FORMAT_VALUES = ["human", "json"] as const;
 export type FormatValue = (typeof FORMAT_VALUES)[number];
 
@@ -540,8 +541,8 @@ export function formatTransactionItem(
     msg += ` ${muted(`[${sanitize(status)}]`)}`;
   }
 
-  const spans = event["spans"] as unknown[] | undefined;
-  msg += formatSpanCount(spans?.length ?? 0);
+  const spans = Array.isArray(event["spans"]) ? event["spans"] : [];
+  msg += formatSpanCount(spans.length, "", countFailedSpans(spans));
 
   msg += formatTraceIdHint(event);
 
@@ -750,6 +751,8 @@ export function formatAttributeTable(event: Record<string, unknown>): string[] {
 
 /** Shape of a single log entry inside a log envelope item. */
 export type LogEntry = {
+  /** The log protocol's trace ID; older SDKs send `sentry.trace.trace_id` instead. */
+  trace_id?: unknown;
   level?: string;
   body?: string;
   timestamp?: number | string;
@@ -806,9 +809,13 @@ function splitLogAttributes(
  * malformed.
  */
 function extractLogTraceId(logEntry: LogEntry): string | undefined {
-  const traceId = logEntry.attributes?.["sentry.trace.trace_id"]?.value;
-  if (typeof traceId === "string" && TRACE_ID_RE.test(traceId)) {
-    return traceId.toLowerCase();
+  for (const traceId of [
+    logEntry.trace_id,
+    logEntry.attributes?.["sentry.trace.trace_id"]?.value,
+  ]) {
+    if (typeof traceId === "string" && TRACE_ID_RE.test(traceId)) {
+      return traceId.toLowerCase();
+    }
   }
   return;
 }
@@ -917,11 +924,46 @@ function formatSpanTraceHint(span: StreamedSpan): string {
     : "";
 }
 
-/** `[N spans]`, muted, or an empty string for zero. */
-function formatSpanCount(count: number, prefix = ""): string {
-  return count > 0
-    ? ` ${muted(`[${prefix}${count} span${count === 1 ? "" : "s"}]`)}`
-    : "";
+/**
+ * Span statuses that are not failures: `ok`, OTel's `unset`, and the two that
+ * Sentry's failure rate also leaves out, `cancelled` and `unknown`.
+ */
+const NON_FAILED_SPAN_STATUSES = new Set([
+  "ok",
+  "unset",
+  "cancelled",
+  "unknown",
+]);
+
+/** Whether a span status marks a failed span, such as `internal_error` or `error`. */
+export function isFailedSpanStatus(status: unknown): boolean {
+  return (
+    typeof status === "string" &&
+    status !== "" &&
+    !NON_FAILED_SPAN_STATUSES.has(status.toLowerCase())
+  );
+}
+
+/** How many of `spans` have a failed `status`. */
+function countFailedSpans(spans: readonly unknown[]): number {
+  return spans.filter(
+    (span) =>
+      typeof span === "object" &&
+      span !== null &&
+      isFailedSpanStatus((span as { status?: unknown }).status),
+  ).length;
+}
+
+/**
+ * `[N spans]`, or `[N spans, M failed]` when some failed, muted, or an empty
+ * string for zero.
+ */
+function formatSpanCount(count: number, prefix = "", failed = 0): string {
+  if (count <= 0) {
+    return "";
+  }
+  const failures = failed > 0 ? `, ${failed} failed` : "";
+  return ` ${muted(`[${prefix}${count} span${count === 1 ? "" : "s"}${failures}]`)}`;
 }
 
 /** A span's label and metadata, from its semantic attributes or its name. */
@@ -1000,7 +1042,11 @@ function formatLateSpansLine(
 ): string {
   const msg =
     sanitize(spanSegmentLabel(group)) +
-    formatSpanCount(countedSpans(group), "+") +
+    formatSpanCount(
+      countedSpans(group),
+      "+",
+      countFailedSpans(countedSegmentSpans(group)),
+    ) +
     formatSpanTraceHint(group.head);
   const ts = formatTime(group.head.end_timestamp);
   const source = inferSource(
@@ -1045,7 +1091,11 @@ export function formatSpanItem(
         ? formatSingleSpan(
             group.head,
             header,
-            formatSpanCount(countedSpans(group), group.isSegment ? "" : "+"),
+            formatSpanCount(
+              countedSpans(group),
+              group.isSegment ? "" : "+",
+              countFailedSpans(countedSegmentSpans(group)),
+            ),
           )
         : formatLateSpansLine(group, header),
     ];
@@ -1387,6 +1437,9 @@ function formatTransactionJson(
       duration_ms: durationMs(payload["start_timestamp"], payload["timestamp"]),
       status: trace?.["status"],
       span_count: (payload["spans"] as unknown[] | undefined)?.length,
+      failed_span_count: Array.isArray(payload["spans"])
+        ? countFailedSpans(payload["spans"]) || undefined
+        : undefined,
       attributes: includeAttributes ? buildJsonAttributes(payload) : undefined,
       source: inferSourceName(header, payload),
     },
@@ -1662,6 +1715,11 @@ const NOT_TELEMETRY_ITEM_TYPES = new Set([
   "client_report",
 ]);
 
+/** Whether an item type is telemetry, not housekeeping an SDK sends on its own. */
+export function isTelemetryItemType(type: string | undefined): boolean {
+  return type !== undefined && !NOT_TELEMETRY_ITEM_TYPES.has(type);
+}
+
 /**
  * Whether an envelope shows the app is set up: it holds an item the active
  * filters let through, or, with no filters, any item that is not
@@ -1684,7 +1742,7 @@ export function envelopeHasTelemetry(
     }
     return activeFilters.size > 0
       ? isItemIncluded(type, activeFilters, item)
-      : type !== undefined && !NOT_TELEMETRY_ITEM_TYPES.has(type);
+      : isTelemetryItemType(type);
   });
 }
 

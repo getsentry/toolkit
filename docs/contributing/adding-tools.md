@@ -218,21 +218,14 @@ async handler(params, context: ServerContext) {
     regionUrl: params.regionUrl,
   });
 
-  // 2. Validate inputs (see common-patterns.md#error-handling)
-  if (!params.organizationSlug) {
-    throw new UserInputError(
-      "Organization slug is required. Use find_organizations() to list."
-    );
-  }
-
-  // 3. Set telemetry context for streamed spans and error events
+  // 2. Set telemetry context for streamed spans and error events
   // Import from ../../telem/scope.
   setTargetTagsAndAttributes(params);
 
-  // 4. Call API
+  // 3. Call API
   const data = await api.yourMethod(params);
 
-  // 5. Format response
+  // 4. Format response
   let output = `# Results in **${params.organizationSlug}**\n\n`;
 
   if (data.length === 0) {
@@ -249,6 +242,16 @@ async handler(params, context: ServerContext) {
   return output;
 }
 ```
+
+### Input Checks
+
+Check input in `inputSchema`, or in `validateRawInput` for a rule across
+fields. Leave out a check Sentry already makes: its 400s reach the agent as
+`UserInputError`, so a copy saves no turn and can drift from Sentry.
+`toolkit/no-handler-input-checks` flags a `UserInputError` thrown before the
+handler's first `await`; suppress it with the reason when the check guards
+something Sentry can't see, such as a selection that would otherwise mean
+every item.
 
 ### Response Formatting
 

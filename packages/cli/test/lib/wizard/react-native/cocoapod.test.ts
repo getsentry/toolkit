@@ -391,6 +391,14 @@ describe("cocoapod", () => {
         // -- Assert --
         expect(reportCliError).toHaveBeenCalledWith(
           new Error("Sentry pod install failed."),
+          {
+            tags: {
+              "pod-command": "pod repo update",
+              "exit-code": "none",
+              "error-code": "none",
+              signal: "none",
+            },
+          },
         );
       });
 
@@ -404,6 +412,7 @@ describe("cocoapod", () => {
         );
         expect(clackSpinnerMock.stop).toHaveBeenCalledWith(
           "Failed to install pods.",
+          2,
         );
       });
     });

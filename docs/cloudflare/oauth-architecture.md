@@ -171,8 +171,15 @@ const oAuthProvider = new OAuthProvider({
   authorizeEndpoint: "/oauth/authorize",
   tokenEndpoint: "/oauth/token",
   clientRegistrationEndpoint: "/oauth/register",
+  resourceMetadata: {
+    resource: getProviderResource(url.origin), // `${origin}/mcp`
+    authorization_servers: [url.origin],
+    bearer_methods_supported: ["header"],
+  },
   clientIdMetadataDocumentEnabled: true,
+  clientIdMetadataDocumentFallback: true,
   clientIdMetadataDocuments: CLIENT_ID_METADATA_DOCUMENTS,
+  allowPrivateUseRedirectUris: true,
   scopesSupported: Object.keys(SCOPES),
 });
 ```
@@ -224,7 +231,7 @@ registrations from incoming requests or use a failed fetch to restore previously
 removed metadata.
 
 The `clientIdMetadataDocuments` option is provided by the version-specific pnpm
-patch in [`patches/`](../../patches/@cloudflare__workers-oauth-provider@0.10.3.patch), because provider 0.10.3 has no supported
+patch in [`patches/`](../../patches/@cloudflare__workers-oauth-provider@1.5.0.patch), because provider 1.5.0 has no supported
 registration override while CIMD is enabled. It resolves registrations in the
 provider's common client lookup, covering authorization helpers and the token
 endpoint. When upgrading the provider, port the patch or adopt an equivalent
@@ -425,28 +432,51 @@ The MCP worker exposes:
 - `/.well-known/oauth-authorization-server/mcp...` - Compatibility metadata for clients that probe path-scoped RFC 8414 discovery from the MCP resource URL
 
 The worker only serves path-specific protected-resource metadata for `/mcp...`
-resources. Each metadata document preserves the exact `/mcp` path and any query
-parameters so the advertised `resource` value matches the protected resource
-identifier used for discovery.
+resources. Each document names the canonical resource for its path, `/mcp`,
+`/mcp/{org}`, or `/mcp/{org}/{project}` with no trailing slash, plus the query
+of the URL the client dials. MCP 401 challenges point at the document for the
+same path and query. Some clients, such as VS Code, require the metadata
+`resource` to equal their configured URL exactly, query included (RFC 9728
+§3.3).
 
 The path-scoped RFC 8414 discovery endpoint is a compatibility shim. It is not
 the canonical MCP discovery flow. Instead, it exists for clients that infer the
 RFC 8414 URL directly from the `/mcp/...` endpoint path. The compatibility
-response keeps the exact protected-resource query string in the RFC 8707
-`resource` parameter, while emitting a query-free `issuer` so the document
-remains valid RFC 8414 metadata.
+response carries the protected resource in the RFC 8707 `resource` parameter,
+while emitting a query-free `issuer` so the document remains valid RFC 8414
+metadata.
 
-Because metadata echoes the query, clients disagree about whether a query such
-as `?utm_source=plugin` or `?codemode=false`, or a trailing slash, is part of
-the resource. A login can name `/mcp?utm_source=plugin` and a later code
-exchange or refresh name `/mcp`. The provider runs with
-`resourceMatchCanonical: true`, so the token endpoint compares the requested
-and granted resources, and `/mcp` compares a token's audience to the request
-URL, by scheme, host, port, and path only. The query and trailing slashes are
-ignored; the `/mcp/{org}/{project}` path binding is unchanged. The option is
-provided by the same version-specific pnpm patch as `clientIdMetadataDocuments`.
-When upgrading the provider, port it and run
-`pnpm --filter @sentry/mcp-cloudflare exec vitest run src/server/oauth/resource-indicator.integration.test.ts`.
+workers-oauth-provider 1.x binds every grant and token to one configured
+resource and requires each `resource` indicator to name it. The provider's
+resource is `/mcp`, which covers every `/mcp/...` path. Before a `resource`
+indicator reaches the provider, `toProviderResource` (`src/server/oauth/resource.ts`)
+maps any form of an MCP URL on this origin to it: with the query of the URL the
+client dials (`?utm_source=plugin`, `?codemode=false`), a trailing slash, an
+org/project path, or the bare origin. The authorize route and the callback do
+this for the provider only and read the org/project scope from the original
+`resource`, which the callback stores in the grant props
+(`constraintOrganizationSlug`, `constraintProjectSlug`). The MCP handler
+enforces that scope on every request and answers a token used outside it with
+`401 invalid_token`, so a token for a scoped URL never works on a broader or
+different one. The provider cannot see that scope, so `tokenExchangeCallback`
+answers a refresh whose `resource` falls outside it with `invalid_grant`, which
+revokes the grant: MCP clients refresh after a 401 and authorize again only
+when the refresh fails.
+
+Provider 0.x stored the `resource` each client sent, as sent, so its grants
+and access tokens can name any of those forms, and 1.x refuses them
+(`grant_audience_unbound`, `token_audience_unbound`). Those values only ever
+name this server's MCP endpoint, and the org/project scope already lives in the
+grant props, so the worker moves them instead: when the provider refuses a
+request for one of those reasons, `rebindLegacyResource`
+(`src/server/oauth/legacy-resource.ts`) rewrites the plain-text `resource` of
+the grant, and the `audience` of the presented access token, to `/mcp`, and
+replays the request once. It only touches records the request proves it
+holds: the access token record is found by the hash of the token, and a refresh
+token must match the grant's current or previous refresh token. Values that name
+another origin or path stay refused. Each move counts
+`app.oauth.legacy_resource_rebound`, by `app.access.rebind.record`
+(`grant` or `access`).
 
 When a constrained OAuth request includes `resource=/mcp/{org}` or
 `resource=/mcp/{org}/{project}`, the approval page surfaces that scope to the

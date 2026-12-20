@@ -6,7 +6,7 @@
  * compatible with Sentry's symbolicator.
  *
  * The bundle is purely local — no API calls. Upload is a separate step
- * via `debug-files upload --type jvm`.
+ * via `debug-file upload --type jvm`.
  */
 
 import { readdir, readFile, realpath, stat } from "node:fs/promises";

@@ -156,12 +156,13 @@ function interceptSigint() {
   };
 }
 
-function createMockContext() {
+/** A command context; stdout is piped unless `isTTY` is true. */
+function createMockContext(isTTY = false) {
   const stdoutWrite = vi.fn<Writer["write"]>(() => true);
   const stderrWrite = vi.fn<Writer["write"]>(() => true);
   return {
     context: {
-      stdout: { write: stdoutWrite },
+      stdout: { write: stdoutWrite, isTTY },
       stderr: { write: stderrWrite },
       cwd: "/tmp",
       process: {},
@@ -340,6 +341,7 @@ describe("tailCommand.func — project", () => {
     updateNotifSpy.mockRestore();
     stderrSpy.mockRestore();
     sigint.restore();
+    vi.useRealTimers();
   });
 
   /** Follow flags with 1-second interval (minimum real-world value) */
@@ -457,6 +459,7 @@ describe("tailCommand.func — project", () => {
   });
 
   test("writes new logs from poll iteration", async () => {
+    vi.useFakeTimers();
     // Initial: sampleLogs, first poll: newerLogs
     listLogsSpy
       .mockResolvedValueOnce(sampleLogs)
@@ -467,8 +470,8 @@ describe("tailCommand.func — project", () => {
     const func = await loadCommand(tailCommand);
 
     const promise = func.call(context, followFlags, `${ORG}/${PROJECT}`);
-    // Wait for initial fetch + poll timer (1s) + poll execution
-    await sleep(1200);
+    // Run the initial fetch and one poll (1s) on the fake clock
+    await vi.advanceTimersByTimeAsync(1000);
     sigint.trigger();
     await promise;
 
@@ -478,34 +481,34 @@ describe("tailCommand.func — project", () => {
     expect(output).toContain("New poll result");
   });
 
-  test("streams JSON objects per-line in follow mode", async () => {
-    listLogsSpy.mockResolvedValueOnce(sampleLogs);
-    resolveOrgProjectSpy.mockResolvedValue({ org: ORG, project: PROJECT });
+  test.each([false, true])(
+    "streams one JSON object per log (TTY: %s)",
+    async (isTTY) => {
+      listLogsSpy.mockResolvedValueOnce(sampleLogs);
+      resolveOrgProjectSpy.mockResolvedValue({ org: ORG, project: PROJECT });
 
-    const { context, stdoutWrite } = createMockContext();
-    const func = await loadCommand(tailCommand);
+      const { context, stdoutWrite } = createMockContext(isTTY);
+      const func = await loadCommand(tailCommand);
 
-    const promise = func.call(
-      context,
-      { ...followFlags, json: true },
-      `${ORG}/${PROJECT}`,
-    );
-    await sleep(50);
-    sigint.trigger();
-    await promise;
+      const promise = func.call(
+        context,
+        { ...followFlags, json: true },
+        `${ORG}/${PROJECT}`,
+      );
+      await sleep(50);
+      sigint.trigger();
+      await promise;
 
-    // Each log should be written as a separate JSON object (streaming NDJSON)
-    const calls = stdoutWrite.mock.calls.map((c) => String(c[0]));
-    const jsonObjects = calls.filter((s: string) => {
-      try {
-        JSON.parse(s);
-        return true;
-      } catch {
-        return false;
+      // One JSON object per write: a line (JSONL) when piped, pretty-printed
+      // on a terminal
+      const calls = stdoutWrite.mock.calls.map((c) => String(c[0]));
+      expect(calls).toHaveLength(3);
+      for (const call of calls) {
+        expect(() => JSON.parse(call)).not.toThrow();
+        expect(call.trimEnd().includes("\n")).toBe(isTTY);
       }
-    });
-    expect(jsonObjects.length).toBe(3);
-  });
+    },
+  );
 
   test("rejects with AuthError from initial fetch", async () => {
     listLogsSpy.mockRejectedValueOnce(new AuthError("expired"));
@@ -520,6 +523,9 @@ describe("tailCommand.func — project", () => {
   });
 
   test("rejects with AuthError from poll", async () => {
+    // Polls on the fake clock until the poll's AuthError ends it.
+    vi.useFakeTimers();
+    vi.setTimerTickMode("nextTimerAsync");
     listLogsSpy
       .mockResolvedValueOnce([])
       .mockRejectedValueOnce(new AuthError("expired"));
@@ -534,6 +540,7 @@ describe("tailCommand.func — project", () => {
   });
 
   test("continues polling after transient error (non-auth)", async () => {
+    vi.useFakeTimers();
     // Initial: empty, poll 1: transient error, then SIGINT
     listLogsSpy
       .mockResolvedValueOnce([])
@@ -544,8 +551,8 @@ describe("tailCommand.func — project", () => {
     const func = await loadCommand(tailCommand);
 
     const promise = func.call(context, followFlags, `${ORG}/${PROJECT}`);
-    // Wait for initial fetch + poll timer (1s) + poll execution
-    await sleep(1200);
+    // Run the initial fetch and one poll (1s) on the fake clock
+    await vi.advanceTimersByTimeAsync(1000);
     sigint.trigger();
     await promise;
 
@@ -576,6 +583,7 @@ describe("tailCommand.func — project", () => {
   });
 
   test("passes afterTimestamp to poll calls", async () => {
+    vi.useFakeTimers();
     // maxTimestamp scans the entire batch for the highest timestamp_precise
     const maxTs = Math.max(...sampleLogs.map((l) => l.timestamp_precise));
     listLogsSpy.mockResolvedValueOnce(sampleLogs).mockResolvedValueOnce([]);
@@ -585,8 +593,8 @@ describe("tailCommand.func — project", () => {
     const func = await loadCommand(tailCommand);
 
     const promise = func.call(context, followFlags, `${ORG}/${PROJECT}`);
-    // Wait for initial fetch + poll timer (1s) + poll execution
-    await sleep(1200);
+    // Run the initial fetch and one poll (1s) on the fake clock
+    await vi.advanceTimersByTimeAsync(1000);
     sigint.trigger();
     await promise;
 
@@ -657,6 +665,7 @@ describe("tailCommand.func — trace", () => {
     updateNotifSpy.mockRestore();
     stderrSpy.mockRestore();
     sigint.restore();
+    vi.useRealTimers();
   });
 
   const traceFollowFlags = {
@@ -701,6 +710,7 @@ describe("tailCommand.func — trace", () => {
   });
 
   test("filters new logs by timestamp_precise (dedup)", async () => {
+    vi.useFakeTimers();
     // Initial fetch returns logs, poll returns mix of old+new
     const mixedLogs: TraceLog[] = [
       ...sampleTraceLogs, // old — should be filtered out
@@ -715,8 +725,8 @@ describe("tailCommand.func — trace", () => {
     const func = await loadCommand(tailCommand);
 
     const promise = func.call(context, traceFollowFlags, TRACE_ID);
-    // Wait for initial fetch + poll timer (1s) + poll execution
-    await sleep(1200);
+    // Run the initial fetch and one poll (1s) on the fake clock
+    await vi.advanceTimersByTimeAsync(1000);
     sigint.trigger();
     await promise;
 
@@ -728,6 +738,7 @@ describe("tailCommand.func — trace", () => {
   });
 
   test("streams JSON in trace follow mode: first batch as array, then bare items", async () => {
+    vi.useFakeTimers();
     listTraceLogsSpy
       .mockResolvedValueOnce(sampleTraceLogs)
       .mockResolvedValueOnce(newerTraceLogs);
@@ -741,8 +752,8 @@ describe("tailCommand.func — trace", () => {
       { ...traceFollowFlags, json: true },
       TRACE_ID,
     );
-    // Wait for initial fetch + poll timer (1s) + poll execution
-    await sleep(1200);
+    // Run the initial fetch and one poll (1s) on the fake clock
+    await vi.advanceTimersByTimeAsync(1000);
     sigint.trigger();
     await promise;
 
@@ -769,6 +780,9 @@ describe("tailCommand.func — trace", () => {
   });
 
   test("rejects with AuthError from poll", async () => {
+    // Polls on the fake clock until the poll's AuthError ends it.
+    vi.useFakeTimers();
+    vi.setTimerTickMode("nextTimerAsync");
     listTraceLogsSpy
       .mockResolvedValueOnce([])
       .mockRejectedValueOnce(new AuthError("expired"));
@@ -783,6 +797,7 @@ describe("tailCommand.func — trace", () => {
   });
 
   test("continues polling after transient error (trace mode)", async () => {
+    vi.useFakeTimers();
     listTraceLogsSpy
       .mockResolvedValueOnce([])
       .mockRejectedValueOnce(new Error("server error"));
@@ -792,8 +807,8 @@ describe("tailCommand.func — trace", () => {
     const func = await loadCommand(tailCommand);
 
     const promise = func.call(context, traceFollowFlags, TRACE_ID);
-    // Wait for initial fetch + poll timer (1s) + poll execution
-    await sleep(1200);
+    // Run the initial fetch and one poll (1s) on the fake clock
+    await vi.advanceTimersByTimeAsync(1000);
     sigint.trigger();
     await promise;
 
@@ -823,6 +838,7 @@ describe("tailCommand.func — trace", () => {
   });
 
   test("does not pass afterTimestamp to trace poll calls (dedup via filter)", async () => {
+    vi.useFakeTimers();
     listTraceLogsSpy
       .mockResolvedValueOnce(sampleTraceLogs)
       .mockResolvedValueOnce([]);
@@ -832,8 +848,8 @@ describe("tailCommand.func — trace", () => {
     const func = await loadCommand(tailCommand);
 
     const promise = func.call(context, traceFollowFlags, TRACE_ID);
-    // Wait for initial fetch + poll timer (1s) + poll execution
-    await sleep(1200);
+    // Run the initial fetch and one poll (1s) on the fake clock
+    await vi.advanceTimersByTimeAsync(1000);
     sigint.trigger();
     await promise;
 
@@ -846,6 +862,7 @@ describe("tailCommand.func — trace", () => {
   });
 
   test("handles empty initial fetch then new logs in poll", async () => {
+    vi.useFakeTimers();
     // Initial: empty, poll: new logs
     listTraceLogsSpy
       .mockResolvedValueOnce([])
@@ -856,8 +873,8 @@ describe("tailCommand.func — trace", () => {
     const func = await loadCommand(tailCommand);
 
     const promise = func.call(context, traceFollowFlags, TRACE_ID);
-    // Wait for initial fetch + poll timer (1s) + poll execution
-    await sleep(1200);
+    // Run the initial fetch and one poll (1s) on the fake clock
+    await vi.advanceTimersByTimeAsync(1000);
     sigint.trigger();
     await promise;
 

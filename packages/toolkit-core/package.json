@@ -15,6 +15,10 @@
       "types": "./src/dropped-events.ts",
       "default": "./src/dropped-events.ts"
     },
+    "./event-threads": {
+      "types": "./src/event-threads.ts",
+      "default": "./src/event-threads.ts"
+    },
     "./events-fields": {
       "types": "./src/events-fields.ts",
       "default": "./src/events-fields.ts"
@@ -42,6 +46,10 @@
     "./oauth-poll": {
       "types": "./src/oauth-poll.ts",
       "default": "./src/oauth-poll.ts"
+    },
+    "./project-setup": {
+      "types": "./src/project-setup.ts",
+      "default": "./src/project-setup.ts"
     },
     "./region-cache": {
       "types": "./src/region-cache.ts",

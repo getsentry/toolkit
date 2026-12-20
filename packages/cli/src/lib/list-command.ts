@@ -26,8 +26,9 @@ import {
 } from "./command.js";
 import { ORG_PROJECT_TARGET, ORG_TARGET } from "./completion-target.js";
 import { disableOrgCache } from "./db/regions.js";
+import { disableRepoProjectCache } from "./db/repo-project-cache.js";
 import { disableDsnCache } from "./dsn/index.js";
-import { ValidationError } from "./errors.js";
+import { PluralSubcommandError } from "./errors.js";
 import { warning } from "./formatters/colors.js";
 import {
   CommandOutput,
@@ -233,6 +234,7 @@ export function applyFreshFlag(flags: { readonly fresh: boolean }): void {
     disableResponseCache();
     disableDsnCache();
     disableOrgCache();
+    disableRepoProjectCache();
   }
 }
 
@@ -482,13 +484,13 @@ function getSubcommandsForRoute(routeName: string): GroupSubcommands {
  * is treated as if no target was given (auto-detect), with a hint. Any other
  * subcommand of the singular route (`sentry releases propose-version`) is an
  * error: running the list instead would exit 0 with output the caller did
- * not ask for.
+ * not ask for. `runWithV4Equivalent` runs the singular command in its place.
  *
  * @param target - The raw positional argument
  * @param stderr - Writable stream for the hint message
  * @param routeName - Singular route name (e.g. "project", "issue")
  * @returns The original target, or `undefined` if it was `list`
- * @throws {ValidationError} When the target names another subcommand
+ * @throws {PluralSubcommandError} When the target names another subcommand
  */
 export function interceptSubcommand(
   target: string | undefined,
@@ -503,7 +505,7 @@ export function interceptSubcommand(
   if (!subcommands.list.has(name)) {
     // Name the subcommand, not its alias: `releases new` → `release create`
     const command = sentry`${routeName} ${subcommands.all.get(name) ?? name}`;
-    throw new ValidationError(
+    throw new PluralSubcommandError(
       `"${name}" is a subcommand of ${sentry`${routeName}`}; the plural alias only lists. Run: ${command}`,
     );
   }
@@ -667,7 +669,7 @@ export type OrgListCommandDocs = CommandDocumentation;
  * @param config - The OrgListConfig providing the `displayTable` renderer
  * @returns Formatted string for terminal output
  */
-function formatListHuman<TEntity, TWithOrg>(
+export function formatListHuman<TEntity, TWithOrg>(
   result: ListResult<TWithOrg>,
   config: OrgListConfig<TEntity, TWithOrg>,
 ): string {

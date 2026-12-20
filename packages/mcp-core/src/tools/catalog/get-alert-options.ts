@@ -117,11 +117,13 @@ export default defineTool({
   async handler(params, context: ServerContext) {
     const { section, organizationSlug } = params;
     if (params.actionTypes !== null && section !== "actions") {
+      // oxlint-disable-next-line toolkit/no-handler-input-checks -- only section='actions' reads actionTypes; elsewhere it would be ignored
       throw new UserInputError(
         "actionTypes can only be used with section='actions'.",
       );
     }
     if (params.conditionGroup !== null && section !== "conditions") {
+      // oxlint-disable-next-line toolkit/no-handler-input-checks -- only section='conditions' reads conditionGroup; elsewhere it would be ignored
       throw new UserInputError(
         "conditionGroup can only be used with section='conditions'.",
       );
@@ -130,6 +132,7 @@ export default defineTool({
       (params.sourceTypes !== null || params.query !== null) &&
       section !== "sources"
     ) {
+      // oxlint-disable-next-line toolkit/no-handler-input-checks -- only section='sources' reads sourceTypes and query; elsewhere they'd be ignored
       throw new UserInputError(
         "sourceTypes and query can only be used with section='sources'.",
       );

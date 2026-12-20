@@ -75,7 +75,7 @@ describe("resolveResourceQuery", () => {
   });
 
   test("a resource typo returns candidates rather than selecting an endpoint", () => {
-    const result = resolveResourceQuery("committers");
+    const result = resolveResourceQuery("commmits");
     expect(result.kind).toBe("endpoints");
     if (result.kind === "endpoints") {
       expect(

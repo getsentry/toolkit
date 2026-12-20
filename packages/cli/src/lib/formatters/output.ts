@@ -358,10 +358,15 @@ export class ClearScreen {
  *
  * `buildCommand` infers `T` from the command's {@link OutputConfig}, so a
  * yielded {@link CommandOutput} must match the type that `human`,
- * `jsonTransform`, and `jsonExclude` take. Commands without an output
- * config get `T = never` and may only yield {@link ClearScreen}.
+ * `jsonTransform`, and `jsonExclude` take. A command with an output config
+ * may also yield raw bytes, which {@link renderCommandOutput} writes to stdout
+ * unchanged, such as a download sent to `--output -`. Commands without an
+ * output config get `T = never` and may only yield {@link ClearScreen}.
  */
-export type CommandYield<T> = CommandOutput<T> | ClearScreen;
+export type CommandYield<T> =
+  | CommandOutput<T>
+  | ([T] extends [never] ? never : CommandOutput<Uint8Array>)
+  | ClearScreen;
 
 /**
  * Return type for command generators.
@@ -394,6 +399,8 @@ type RenderContext = {
   json: boolean;
   /** Pre-parsed `--fields` value */
   fields?: string[] | undefined;
+  /** Write each JSON value on one line (JSONL), for a stream to a pipe */
+  jsonLines?: boolean | undefined;
   /** ANSI prefix to prepend to the output (e.g., clear-screen escape) */
   clearPrefix?: string | undefined;
 };
@@ -437,14 +444,18 @@ function applyJsonExclude(
  *
  * When the writer supports zero-copy capture (library mode), the object
  * is handed off directly without serialization. Otherwise it is
- * JSON-stringified and written as a single line.
+ * pretty-printed, or written on one line when `jsonLines` is set.
  */
-function emitJsonObject(stdout: Writer, obj: unknown): void {
+function emitJsonObject(
+  stdout: Writer,
+  obj: unknown,
+  jsonLines: boolean | undefined,
+): void {
   if (stdout.captureObject) {
     stdout.captureObject(obj);
     return;
   }
-  stdout.write(`${formatJson(obj)}\n`);
+  stdout.write(`${jsonLines ? JSON.stringify(obj) : formatJson(obj)}\n`);
 }
 
 /**
@@ -487,7 +498,7 @@ export function renderCommandOutput(
       if (transformed === undefined) {
         return;
       }
-      emitJsonObject(stdout, transformed);
+      emitJsonObject(stdout, transformed, ctx.jsonLines);
       return;
     }
 
@@ -496,7 +507,7 @@ export function renderCommandOutput(
       ctx.fields && ctx.fields.length > 0
         ? filterFields(excluded, ctx.fields)
         : excluded;
-    emitJsonObject(stdout, final);
+    emitJsonObject(stdout, final, ctx.jsonLines);
     return;
   }
 

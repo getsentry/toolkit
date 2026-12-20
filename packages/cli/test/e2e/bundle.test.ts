@@ -13,7 +13,7 @@ import { basename, join } from "node:path";
 import { build } from "esbuild";
 import { beforeAll, describe, expect, test } from "vitest";
 import pkg from "../../package.json" with { type: "json" };
-import { hasWizardRunner, INTEGRATION_IDS } from "../../src/lib/wizard/run.js";
+import { INTEGRATION_IDS } from "../../src/lib/wizard/run.js";
 import { BUNDLE_BIN_PATH, ensureBundleBuilt } from "./bundle-setup.js";
 
 function noop(): void {
@@ -401,7 +401,7 @@ describe("npm bundle", () => {
   // runtime require() only fails once that chunk loads. `xcode` → `simple-plist`
   // left `require("bplist-creator")` unbundled, so `reactNative` and `ios`
   // crashed on start while `--version` and unit tests (run from source) passed.
-  test.each(INTEGRATION_IDS.filter(hasWizardRunner))(
+  test.each(INTEGRATION_IDS)(
     "wizard %s starts without missing modules",
     async (integration) => {
       // An empty directory, and no terminal: the wizard shows its intro,

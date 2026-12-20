@@ -15,6 +15,7 @@ import {
   tableCell,
   text,
 } from "@sentry/toolkit-core/markdown";
+import type { ProjectSetup } from "@sentry/toolkit-core/project-setup";
 import prettyMs from "pretty-ms";
 import type {
   DashboardWidget,
@@ -32,6 +33,9 @@ import type {
   SentryOrganization,
   SentryProject,
   StackFrame,
+  Stacktrace,
+  StacktraceEntry,
+  ThreadsEntry,
   TraceSpan,
   Writer,
 } from "../../types/index.js";
@@ -163,13 +167,15 @@ type EntryTypeMap = {
   exception: ExceptionEntry;
   breadcrumbs: BreadcrumbsEntry;
   request: RequestEntry;
+  threads: ThreadsEntry;
+  stacktrace: StacktraceEntry;
 };
 
 /**
  * Extract a typed entry from event entries by type
  * @returns The entry if found, null otherwise
  */
-function extractEntry<T extends keyof EntryTypeMap>(
+export function extractEntry<T extends keyof EntryTypeMap>(
   event: SentryEvent,
   type: T,
 ): EntryTypeMap[T] | null {
@@ -1113,13 +1119,31 @@ function formatExceptionValueMarkdown(
   }
   lines.push("");
 
-  const frames = exception.stacktrace?.frames ?? [];
+  const stacktrace = exception.stacktrace
+    ? formatStacktraceMarkdown(exception.stacktrace, eventPlatform)
+    : "";
+  if (stacktrace) {
+    lines.push(stacktrace);
+  }
+
+  return lines.join("\n");
+}
+
+/**
+ * Format a stack trace as markdown: frames innermost first, then registers.
+ */
+export function formatStacktraceMarkdown(
+  stacktrace: Stacktrace,
+  eventPlatform?: string,
+): string {
+  const lines: string[] = [];
+  const frames = stacktrace.frames ?? [];
   const reversedFrames = [...frames].reverse();
   for (const frame of reversedFrames) {
     lines.push(formatStackFrameMarkdown(frame, eventPlatform));
   }
 
-  const registers = exception.stacktrace?.registers;
+  const registers = stacktrace.registers;
   if (registers) {
     const registersSection = formatRegistersMarkdown(registers);
     if (registersSection) {
@@ -2161,7 +2185,31 @@ export type ProjectCreatedResult = {
   expectedSlug: string;
   /** When true, nothing was actually created — output uses tentative wording */
   dryRun?: boolean;
+  /** Repository from `--repo`, and whether its root code mapping was created */
+  repository?: { name: string; linked: boolean } | null;
+  /** Setup guide and supported signals of the project's platform */
+  setup?: ProjectSetup;
 };
+
+/**
+ * Render a platform's setup guide and the signals it supports, each with
+ * its docs link, as markdown lines.
+ */
+function formatProjectSetupLines(setup: NonNullable<ProjectSetup>): string[] {
+  const lines = [
+    `### Set up ${text(setup.platform)}`,
+    "",
+    `Guide: ${setup.docsUrl}`,
+    "",
+  ];
+  for (const signal of setup.signals) {
+    const recommended = signal.recommended ? " (recommended)" : "";
+    lines.push(
+      `- **${text(signal.name)}**${recommended}: ${text(signal.usefulFor)}. ${signal.docsUrl}`,
+    );
+  }
+  return lines;
+}
 
 /**
  * Format a successful project creation as rendered markdown.
@@ -2224,8 +2272,24 @@ export function formatProjectCreated(result: ProjectCreatedResult): string {
   if (result.url) {
     kvRows.push(["URL", result.url]);
   }
+  if (result.repository) {
+    let linkStatus = "not linked";
+    if (dry) {
+      linkStatus = "would link";
+    } else if (result.repository.linked) {
+      linkStatus = "linked";
+    }
+    kvRows.push([
+      "Repository",
+      `${inlineCode(result.repository.name)} (${linkStatus})`,
+    ]);
+  }
 
   lines.push(mdKvTable(kvRows));
+
+  if (result.setup) {
+    lines.push("", ...formatProjectSetupLines(result.setup));
+  }
 
   // Tip footer — only when a real project exists to view
   if (!dry && !tipsSuppressed()) {

@@ -857,6 +857,7 @@ async function tryPostReasonComment(
       issueId: string;
       text: string;
     }) => Promise<unknown>;
+    signal?: AbortSignal | undefined;
   },
   organizationSlug: string,
   issueId: string,
@@ -876,7 +877,7 @@ async function tryPostReasonComment(
     if (isDuplicateCommentError(error)) {
       return { posted: true, duplicate: true };
     }
-    if (!(error instanceof ApiClientError)) {
+    if (!apiService.signal?.aborted && !(error instanceof ApiClientError)) {
       logIssue(error);
     }
     return {
@@ -928,6 +929,7 @@ async function tryGetRelatedIssues(
     });
   } catch (error) {
     if (
+      !apiService.signal?.aborted &&
       !(error instanceof ApiClientError) &&
       !(error instanceof ConfigurationError)
     ) {
@@ -989,25 +991,13 @@ export default defineTool({
       regionUrl: params.regionUrl ?? undefined,
     });
 
-    // Validate that we have the minimum required parameters
-    if (!params.issueUrl && !params.issueId) {
-      throw new UserInputError(
-        "Either `issueId` or `issueUrl` must be provided",
-      );
-    }
-
-    if (!params.issueUrl && !params.organizationSlug) {
-      throw new UserInputError(
-        "`organizationSlug` is required when providing `issueId`",
-      );
-    }
-
     // Validate that at least one update parameter is provided
     if (
       params.status === undefined &&
       params.assignedTo === undefined &&
       params.priority === undefined
     ) {
+      // oxlint-disable-next-line toolkit/no-handler-input-checks -- without status, assignedTo or priority the tool never calls Sentry
       throw new UserInputError(
         "At least one of `status`, `assignedTo`, or `priority` must be provided to update the issue",
       );
@@ -1180,7 +1170,7 @@ export default defineTool({
     ]);
     const sideQuests =
       relatedIssues &&
-      buildUpdateIssueSideQuests(
+      (await buildUpdateIssueSideQuests(
         {
           organizationSlug: orgSlug,
           relatedIssues,
@@ -1190,8 +1180,9 @@ export default defineTool({
           experimentalMode: context.experimentalMode ?? false,
           availableToolNames: context.availableToolNames,
           directToolNames: context.directToolNames,
+          tipHistory: context.tipHistory,
         },
-      );
+      ));
 
     const updatedIgnoreState = getIgnoreState(updatedIssue, ignoreUpdate);
     const currentStatusDisplay = getIssueStatusDisplay(currentIssue);

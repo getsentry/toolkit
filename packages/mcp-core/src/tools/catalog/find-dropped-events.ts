@@ -1,7 +1,4 @@
-import {
-  ONE_DAY_SECONDS,
-  statsIntervalToSeconds,
-} from "@sentry/toolkit-core/stats-period";
+import { outcomesIntervalToSeconds } from "@sentry/toolkit-core/stats-period";
 import { z } from "zod";
 import { apiServiceFromContext } from "../../internal/tool-helpers/api";
 import { defineTool } from "../../internal/tool-helpers/define";
@@ -23,17 +20,6 @@ const DROP_OUTCOMES = [
   "client_discard",
   "cardinality_limited",
 ] as const;
-
-// Sentry's Outcomes query (`get_constrained_date_range` in
-// src/sentry/snuba/sessions_v2.py) rejects a bucket that is not a whole number
-// of minutes, is longer than one day, or does not divide one day evenly.
-function isSupportedInterval(value: string): boolean {
-  const seconds = statsIntervalToSeconds(value);
-  if (seconds === undefined) {
-    return false;
-  }
-  return seconds > 0 && seconds % 60 === 0 && ONE_DAY_SECONDS % seconds === 0;
-}
 
 const droppedBucketSchema = z.object({
   outcome: z.string(),
@@ -90,7 +76,7 @@ export default defineTool({
     interval: z
       .string()
       .trim()
-      .refine(isSupportedInterval, {
+      .refine((value) => outcomesIntervalToSeconds(value) !== undefined, {
         message:
           "Must be at most '1d' and divide one day evenly, e.g. '1h', '6h', or '1d', with the range split into at most 1000 buckets. For a total over a longer range, use '1d' and sum the buckets, or omit interval to let Sentry pick.",
       })

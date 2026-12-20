@@ -1,6 +1,6 @@
 /**
  * Find the Fastfile, its iOS platform block and lanes, and add the Sentry
- * debug-files upload action to the lane the user picks.
+ * debug-file upload action to the lane the user picks.
  */
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -148,6 +148,7 @@ export async function addSentryToFastlane(
     const selectedLane = await askForItemSelection(
       laneNames,
       "Select lane to add Sentry to:",
+      "fastlane-lane",
     );
     const lane = lanes[selectedLane.index];
     if (!lane) {

@@ -45,18 +45,11 @@ import {
 import { filterFields } from "../lib/formatters/json.js";
 import { CommandOutput } from "../lib/formatters/output.js";
 import { validateEndpoint } from "../lib/input-validation.js";
-import { imageBytesToKitty } from "../lib/kitty-image.js";
 import { LIST_CURSOR_FLAG } from "../lib/list-command.js";
 import { logger } from "../lib/logger.js";
 import { buildCacheKey } from "../lib/response-cache.js";
-import {
-  canRenderKitty,
-  canRenderSixel,
-  terminalPixelWidth,
-  tmuxKittyPlacement,
-} from "../lib/sixel.js";
-import { imageBytesToSixel } from "../lib/sixel-image.js";
 import { setOrgProjectContext } from "../lib/telemetry.js";
+import { terminalImage } from "../lib/terminal-image.js";
 import { topLevelBrief } from "../top-level-briefs.js";
 
 const log = logger.withTag("api");
@@ -991,6 +984,33 @@ export function extractJsonBody(fields: string[] | undefined): {
 }
 
 /**
+ * Handle an --input value that names no file. Agents often pass inline JSON
+ * to --input instead of --data (CLI-1JY), so send a JSON object or array as
+ * the body with a warning instead of failing.
+ */
+function parseInlineJsonInput(inputPath: string): Record<string, unknown> {
+  const firstChar = inputPath.trimStart()[0];
+  if (firstChar !== "{" && firstChar !== "[") {
+    throw new ValidationError(`File not found: ${inputPath}`, "input");
+  }
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = JSON.parse(inputPath) as Record<string, unknown>;
+  } catch {
+    throw new ValidationError(
+      `File not found: ${inputPath}\n\n` +
+        "--input expects a file path. Use --data/-d to send inline JSON.",
+      "input",
+    );
+  }
+  log.warn(
+    "--input expects a file path; sending its value as inline JSON. " +
+      "Use --data/-d for inline JSON.",
+  );
+  return parsed;
+}
+
+/**
  * Build request body from --input flag (file or stdin).
  * Tries to parse the content as JSON, otherwise returns as string.
  * @internal Exported for testing
@@ -1009,7 +1029,7 @@ export async function buildBodyFromInput(
       () => false,
     );
     if (!exists) {
-      throw new ValidationError(`File not found: ${inputPath}`, "input");
+      return parseInlineJsonInput(inputPath);
     }
     content = await readFile(inputPath, "utf-8");
   }
@@ -1584,27 +1604,9 @@ export function resolveBinaryTtyOutput(
   allowGraphics = true,
 ): string | undefined {
   if (allowGraphics) {
-    // Cap the rendered width to the terminal's pixel budget so a wide image
-    // doesn't overflow the columns and garble the session. Falls back to the
-    // encoder's default when the terminal didn't report a cell width.
-    const maxWidth = terminalPixelWidth();
-    const contentType = headers.get("content-type");
-    if (canRenderKitty()) {
-      const kitty = imageBytesToKitty(
-        body,
-        contentType,
-        maxWidth,
-        tmuxKittyPlacement(),
-      );
-      if (kitty) {
-        return kitty;
-      }
-    }
-    if (canRenderSixel()) {
-      const sixel = imageBytesToSixel(body, contentType, maxWidth);
-      if (sixel) {
-        return sixel;
-      }
+    const image = terminalImage(body, headers.get("content-type"));
+    if (image) {
+      return image;
     }
   }
 

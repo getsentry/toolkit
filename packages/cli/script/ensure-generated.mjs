@@ -40,6 +40,8 @@ const DOCS_OUTPUTS = [
   "src/generated/completion-targets.json",
   "src/generated/top-level-routes.json",
   "src/generated/init-guide.ts",
+  "src/generated/wizard-questions.ts",
+  "src/generated/platform-snapshot.json",
 ];
 
 const STUBS = new Map(ROUTE_TREE_STUBS);

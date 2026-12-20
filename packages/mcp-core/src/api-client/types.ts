@@ -38,7 +38,10 @@
  * }
  * ```
  */
-import type { UpdateOrganizationIssueData } from "@sentry/api";
+import type {
+  ListOrganizationInboxData,
+  UpdateOrganizationIssueData,
+} from "@sentry/api";
 import type { z } from "zod";
 import type {
   AgenticOnboardingRunSchema,
@@ -60,13 +63,14 @@ import type {
   CommitListSchema,
   CommitSchema,
   CommittersResponseSchema,
-  DashboardListItemSchema,
-  DashboardSchema,
-  DashboardWidgetSchema,
   DefaultEventSchema,
   DeployListSchema,
   DeploySchema,
   DetectorSchema,
+  InboxCountSchema,
+  InboxItemEventSchema,
+  InboxItemListSchema,
+  InboxItemSchema,
   ErrorEventSchema,
   EventAttachmentListSchema,
   EventAttachmentSchema,
@@ -109,6 +113,7 @@ import type {
   ProjectListSchema,
   ProjectRepositoryMappingSchema,
   ProjectSchema,
+  UsageByOutcomeSchema,
   RELATED_ISSUE_TYPES,
   RelatedIssuesResponseSchema,
   ReleaseDetailsSchema,
@@ -151,6 +156,7 @@ export type User = z.infer<typeof UserSchema>;
 export type Organization = z.infer<typeof OrganizationSchema>;
 export type Team = z.infer<typeof TeamSchema>;
 export type Project = z.infer<typeof ProjectSchema>;
+export type UsageByOutcome = z.output<typeof UsageByOutcomeSchema>;
 export type ProjectRepositoryMapping = z.infer<
   typeof ProjectRepositoryMappingSchema
 >;
@@ -291,11 +297,6 @@ export type OrganizationEnvironmentList = z.infer<
 export type TagList = z.infer<typeof TagListSchema>;
 export type ClientKeyList = z.infer<typeof ClientKeyListSchema>;
 
-// Dashboard types
-export type Dashboard = z.infer<typeof DashboardSchema>;
-export type DashboardListItem = z.infer<typeof DashboardListItemSchema>;
-export type DashboardWidget = z.infer<typeof DashboardWidgetSchema>;
-
 // Trace types
 export type TraceMeta = z.infer<typeof TraceMetaSchema>;
 export type TraceSpan = z.infer<typeof TraceSpanSchema>;
@@ -362,3 +363,27 @@ export type SentryAppExternalRequestOptions = z.infer<
 
 // User Report
 export type UserReportList = z.infer<typeof UserReportListSchema>;
+
+// Personal inbox
+export type InboxItem = z.infer<typeof InboxItemSchema>;
+export type InboxItemEvent = z.infer<typeof InboxItemEventSchema>;
+export type InboxItemList = z.infer<typeof InboxItemListSchema>;
+export type InboxCount = z.infer<typeof InboxCountSchema>;
+
+type InboxQuery = NonNullable<ListOrganizationInboxData["query"]>;
+
+/** An inbox subject type that `@sentry/api` knows. */
+export type InboxSubjectType = NonNullable<InboxQuery["subject_type"]>[number];
+
+/** An inbox event type that `@sentry/api` knows. */
+export type InboxEventType = NonNullable<InboxQuery["event_type"]>[number];
+
+/** Filters shared by the inbox list and count endpoints. */
+export interface InboxFilters {
+  subjectTypes?: InboxSubjectType[] | undefined;
+  eventTypes?: InboxEventType[] | undefined;
+  recipients?: InboxQuery["recipient"] | undefined;
+  isRead?: boolean | undefined;
+  /** Sentry leaves archived items out unless this is true. */
+  isArchived?: boolean | undefined;
+}

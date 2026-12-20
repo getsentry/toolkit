@@ -10,8 +10,10 @@ import {
 } from "@sentry/api/valibot";
 import {
   array,
+  boolean,
   description,
   type InferOutput,
+  literal,
   looseObject,
   nullable,
   number,
@@ -19,7 +21,9 @@ import {
   optional,
   partial,
   pipe,
+  record,
   string,
+  union,
   unknown,
   url,
 } from "valibot";
@@ -33,9 +37,102 @@ export const EventViewAttachmentFields = object({
   ),
 });
 
-const EventViewAttachmentSchema = looseObject({
+/** An event attachment in `event view` and `event attachment list`. */
+export const EventViewAttachmentSchema = looseObject({
   ...vEventAttachmentDetailsResponse.entries,
   ...EventViewAttachmentFields.entries,
+});
+
+/** A stack frame, in the shape the MCP stack trace tools also return. */
+const EventViewFrameSchema = object({
+  filename: optional(string()),
+  absPath: pipe(
+    optional(string()),
+    description("Present only when it differs from filename"),
+  ),
+  module: optional(string()),
+  package: optional(string()),
+  function: optional(string()),
+  lineNo: optional(number()),
+  colNo: optional(number()),
+  inApp: pipe(
+    optional(literal(true)),
+    description("Present on application frames"),
+  ),
+  contextLine: pipe(
+    optional(string()),
+    description("The source line at lineNo"),
+  ),
+  preContext: pipe(
+    optional(array(string())),
+    description(
+      "Up to 3 source lines before lineNo, on the most relevant frame only",
+    ),
+  ),
+  postContext: pipe(
+    optional(array(string())),
+    description(
+      "Up to 3 source lines after lineNo, on the most relevant frame only",
+    ),
+  ),
+  vars: pipe(
+    optional(record(string(), unknown())),
+    description(
+      "Local variables, on the most relevant frame only; values over 200 characters of JSON are cut to a string",
+    ),
+  ),
+});
+
+const EventViewStacktraceSchema = object({
+  frames: pipe(
+    array(EventViewFrameSchema),
+    description(
+      "Most recent call last; the most relevant frame is the last in-app frame",
+    ),
+  ),
+  framesOmitted: pipe(
+    nullable(number()),
+    description("Frames Sentry left out of the stack trace"),
+  ),
+});
+
+const EventViewThreadSchema = object({
+  id: pipe(nullable(union([number(), string()])), description("Thread ID")),
+  name: pipe(nullable(string()), description("Thread name")),
+  state: pipe(
+    nullable(string()),
+    description("Thread state, such as RUNNABLE"),
+  ),
+  crashed: pipe(boolean(), description("Whether the thread crashed")),
+  current: pipe(
+    boolean(),
+    description("Whether the thread was current when the event was captured"),
+  ),
+  frameCount: pipe(number(), description("Frames in the thread's stack trace")),
+  stacktrace: pipe(
+    nullable(EventViewStacktraceSchema),
+    description("The thread's stack trace, or null when it has none"),
+  ),
+});
+
+/** What `event attachment download` downloaded, and where it wrote it. */
+export const EventAttachmentDownloadSchema = looseObject({
+  ...EventViewAttachmentSchema.entries,
+  output: pipe(
+    string(),
+    description("Local path the attachment was written to"),
+  ),
+});
+
+/** An attachment `event attachment view` showed, with its text if it has some. */
+export const EventAttachmentViewSchema = looseObject({
+  ...EventViewAttachmentSchema.entries,
+  content: pipe(
+    nullable(string()),
+    description(
+      "The attachment's text, when it is UTF-8 text; null for images and other binary files",
+    ),
+  ),
 });
 
 /**
@@ -58,14 +155,72 @@ export const EventViewOutputFields = object({
       "Event attachments; each includes metadata and an absolute authenticated download URL",
     ),
   ),
+  threads: pipe(
+    array(EventViewThreadSchema),
+    description(
+      "Sentry's default thread (the crashed thread, else the first with a stack trace), the --thread match, or every thread with --thread @all; empty when the event has no threads",
+    ),
+  ),
+  stacktrace: pipe(
+    nullable(EventViewStacktraceSchema),
+    description(
+      "The event-level stack trace, when the event has no threads but has one, as on a captured message",
+    ),
+  ),
+  suspectCommit: optional(
+    pipe(
+      nullable(
+        object({
+          id: pipe(string(), description("Commit SHA")),
+          message: nullable(string()),
+          author: nullable(string()),
+          suspectCommitType: pipe(
+            nullable(string()),
+            description("How Sentry matched the commit"),
+          ),
+        }),
+      ),
+      description(
+        "Commit Sentry suspects caused the event. Fetched only when --fields names it",
+      ),
+    ),
+  ),
+  codeLocation: optional(
+    pipe(
+      nullable(
+        object({
+          repository: nullable(string()),
+          path: nullable(string()),
+          line: nullable(number()),
+          url: pipe(string(), description("Link to the source file")),
+        }),
+      ),
+      description(
+        "Repository file of the event's most relevant in-app frame, from the project's code mappings. Fetched only when --fields names it",
+      ),
+    ),
+  ),
+  agentConversations: optional(
+    pipe(
+      array(
+        object({
+          conversationId: string(),
+          spanId: nullable(string()),
+        }),
+      ),
+      description(
+        "AI agent conversations in the event's trace. Fetched only when --fields names it",
+      ),
+    ),
+  ),
 });
 
 /**
  * Documentation schema for the flattened `event view` JSON output.
  *
  * Event API fields remain optional because responses vary by event type. The
- * CLI always adds {@link EventViewOutputFields}; multi-event output is an
- * array of this shape.
+ * CLI adds {@link EventViewOutputFields}, its optional context fields only when
+ * --fields names them; multi-event output is an array of this shape.
  */
 export const EventViewOutputSchema = pipe(
   looseObject({
@@ -144,8 +299,31 @@ export const EventOutcomeRowSchema = pipe(
         "Drop classification: intentional or unintentional; empty for accepted",
       ),
     ),
+    series: optional(
+      pipe(
+        array(
+          object({
+            start: _DroppedEventsBucket.start,
+            end: _DroppedEventsBucket.end,
+            count: pipe(number(), description("Events in the bucket")),
+          }),
+        ),
+        description(
+          "With --time-series: the slice's events per bucket over the whole range, oldest first; 0 when none",
+        ),
+      ),
+    ),
   }),
   description("An event-outcome row: one outcome/reason slice"),
 );
 
 export type EventOutcomeRow = InferOutput<typeof EventOutcomeRowSchema>;
+
+/** `event send`: one record per event sent. */
+export const EventSendOutputSchema = object({
+  eventId: pipe(string(), description("ID of the event sent")),
+  file: pipe(
+    optional(string()),
+    description("File the event was read from, when it came from one"),
+  ),
+});

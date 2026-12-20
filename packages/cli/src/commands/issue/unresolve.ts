@@ -6,6 +6,7 @@
  */
 
 import type { SentryContext } from "../../context.js";
+import { IssueUpdateOutputSchema } from "../../generated/output-schemas/issue.js";
 import { updateIssueStatus } from "../../lib/api-client.js";
 import { sentry } from "../../lib/app-identity.js";
 import { buildCommand } from "../../lib/command.js";
@@ -19,6 +20,7 @@ import {
   formatIssueUpdates,
   type IssueStatusUpdates,
   jsonTransformIssueUpdates,
+  REASON_FLAG,
   updateIssues,
 } from "./status-update.js";
 
@@ -29,6 +31,7 @@ const COMMAND = "unresolve";
 type UnresolveFlags = {
   readonly json: boolean;
   readonly fields?: string[];
+  readonly reason?: string;
 };
 
 function formatUnresolved(issue: SentryIssue): string {
@@ -59,6 +62,10 @@ export const unresolveCommand = buildCommand({
         description: "Reopen an issue in an explicit organization",
         run: "issue unresolve my-org/CLI-G5",
       },
+      {
+        description: "Reopen and say why in a comment on the issue",
+        run: 'issue reopen CLI-G5 --reason "Still happening on 2.4.0"',
+      },
     ],
   },
   output: {
@@ -68,6 +75,7 @@ export const unresolveCommand = buildCommand({
       jsonTransformIssueUpdates(data, (issue) =>
         filterFieldsIfSet(issue, fields),
       ),
+    schema: IssueUpdateOutputSchema,
   },
   parameters: {
     positional: issuesPositional({
@@ -75,10 +83,11 @@ export const unresolveCommand = buildCommand({
       usageHint,
       distinct: true,
     }),
+    flags: { reason: REASON_FLAG },
   },
   async *func(
     this: SentryContext,
-    _flags: UnresolveFlags,
+    flags: UnresolveFlags,
     issues: IssuesArguments,
   ) {
     const result = await updateIssues(
@@ -92,6 +101,7 @@ export const unresolveCommand = buildCommand({
         log.debug(`Reopened ${updated.shortId}`);
         return updated;
       },
+      flags.reason,
     );
     yield new CommandOutput(result);
   },

@@ -41,6 +41,7 @@ export async function createOrMergeSvelteKitFiles(
   projectInfo: ProjectInfo,
   svelteConfig: PartialBackwardsForwardsCompatibleSvelteConfig,
   setupForSvelteKitTracing: boolean,
+  kitMajor?: number,
 ): Promise<void> {
   const selectedFeatures = await featureSelectionPrompt([
     {
@@ -74,6 +75,7 @@ export async function createOrMergeSvelteKitFiles(
     await enableTracingAndInstrumentation(
       svelteConfig,
       selectedFeatures.performance,
+      kitMajor,
     );
 
     try {

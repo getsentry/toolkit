@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-explore
-version: 4.8.0-dev.0
+version: 4.10.0-dev.0
 description: Query aggregate event data (Explore)
 requires:
   bins: ["sentry"]
@@ -23,13 +23,12 @@ Query aggregate event data (Explore)
 
 **Flags:**
 - `-F, --field <value>... - API field or aggregate (repeatable). E.g., title, "count()", "p50(span.duration)"`
-- `-m, --metric <value> - Metric name for --dataset metrics. Auto-resolves type/unit via API.`
-- `--agg <value> - Aggregation for --metric (sum, avg, count, p50, p95, etc.) - (default: "sum")`
+- `-m, --metric <value> - Metric to query: name or agg(name), e.g. p95(llm.token_usage); sums by default`
 - `-d, --dataset <value> - Dataset to query (errors, spans, metrics, logs, replays; transaction(s) routes to spans) - (default: "errors")`
 - `-q, --query <value> - Search query (Sentry search syntax)`
 - `-s, --sort <value> - Sort field (prefix with - for desc, e.g., "-count()")`
 - `-e, --environment <value>... - Environment filter (repeatable, comma-separated)`
-- `-n, --limit <value> - Number of table rows (1-1000, default: 25)`
+- `-n, --limit <value> - Number of table rows (1-1000, default: 25), or of groups in a grouped time series (1-10, default: 9)`
 - `-b, --time-series <value> - Query time series (default: auto; optional bucket duration, e.g., 15m)`
 - `-t, --period <value> - Time range: "7d", "2024-01-01..2024-02-01", ">=2024-01-01" - (default: "24h")`
 - `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
@@ -83,14 +82,23 @@ sentry explore my-org/my-agent --dataset spans -F gen_ai.agent.name -F "count()"
 # Daily calls to one agent tool
 sentry explore my-org/my-agent --dataset spans -F "count()" -q "gen_ai.operation.type:tool gen_ai.tool.name:search_issues" --time-series 1d --period 7d
 
+# Hourly errors for the 9 releases with the most errors
+sentry explore my-org/cli -F release -F "count()" --time-series 1h --period 24h
+
+# p95 latency over time for the 3 slowest span operations
+sentry explore my-org/cli --dataset spans -F span.op -F "p95(span.duration)" --sort "-p95(span.duration)" -n 3 --time-series
+
 # Error counts in 15-minute buckets over the last hour
 sentry explore my-org/cli --time-series 15m --period 1h
 
 # Latency over time with automatic bucket duration, as JSON
 sentry explore my-org/cli --dataset spans -F "p95(span.duration)" --time-series --period 24h --json
 
+# List the metrics to pick from
+sentry explore my-org/ --dataset metrics --period 7d
+
 # A metric over time using its discovered type and unit
-sentry explore my-org/cli --dataset metrics -m cache.hit_rate --agg avg -b -t 1h
+sentry explore my-org/cli --dataset metrics -m 'avg(cache.hit_rate)' -b -t 1h
 
 # Sum a custom metric (e.g., LLM token usage) across an organization
 sentry explore my-org/ -m llm.token_usage --dataset metrics --period 7d
@@ -99,7 +107,7 @@ sentry explore my-org/ -m llm.token_usage --dataset metrics --period 7d
 sentry explore my-org/seer -F gen_ai.request.model -m llm.token_usage --dataset metrics --period 7d
 
 # Use a different metric aggregation (default is sum)
-sentry explore my-org/ -m cache.hit_rate --agg avg --dataset metrics
+sentry explore my-org/ -m 'avg(cache.hit_rate)' --dataset metrics
 
 # Use the raw tracemetrics format
 sentry explore my-org/ -F "sum(value,llm.token_usage,distribution,none)" --dataset metrics --period 7d

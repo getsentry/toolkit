@@ -10,7 +10,6 @@ import chalk from "chalk";
 import { existsSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { isatty } from "node:tty";
 import { isRegularFile } from "../../fs-utils.js";
 
 import { Sentry } from "../telemetry.js";
@@ -67,6 +66,7 @@ import {
   addSentryInit,
   sessionReplayOnErrorSampleRate,
   sessionReplaySampleRate,
+  shouldSetUpReactNavigation,
   wrapRootComponent,
 } from "./javascript.js";
 import { patchMetroWithSentryConfig } from "./metro.js";
@@ -124,6 +124,12 @@ export function findAppBuildGradle(): Promise<string | undefined> {
 
 export const RN_SDK_PACKAGE = "@sentry/react-native";
 export const RN_SDK_SUPPORTED_RANGE = ">=6.12.0";
+/**
+ * First SDK version with `packages/core/Package.swift`
+ * (getsentry/sentry-react-native#6784), which an iOS project with SwiftPM
+ * autolinking needs to find Sentry.
+ */
+const RN_SDK_SWIFTPM_MIN_VERSION = "8.29.0";
 /**
  * First SDK version whose iOS build scripts and `sentry.gradle` point
  * sentry-cli at `.env.sentry-build-plugin` in the React Native root
@@ -206,6 +212,13 @@ Or setup using ${chalk.cyan(
     });
   }
 
+  // Before any file changes: the SDK range depends on how iOS links it.
+  const xcodeProjectPath = await traceStep("detect-swiftpm", () =>
+    findXcodeProject(),
+  );
+  const usesSwiftPM =
+    !!xcodeProjectPath && usesSwiftPMAutolinking(xcodeProjectPath);
+
   await installPackage({
     packageName: RN_SDK_PACKAGE,
     alreadyInstalled: hasPackageInstalled(RN_SDK_PACKAGE, packageJson),
@@ -220,12 +233,17 @@ Or setup using ${chalk.cyan(
       packageName: "Sentry React Native SDK",
       packageVersion: sdkVersion,
       packageId: RN_SDK_PACKAGE,
-      acceptableVersions: RN_SDK_SUPPORTED_RANGE,
-      note: `Please upgrade to ${RN_SDK_SUPPORTED_RANGE} to continue with the wizard in this project.`,
+      acceptableVersions: usesSwiftPM
+        ? `>=${RN_SDK_SWIFTPM_MIN_VERSION}`
+        : RN_SDK_SUPPORTED_RANGE,
+      note: usesSwiftPM
+        ? `The iOS project uses Swift Package Manager, which needs ${RN_SDK_PACKAGE} ${RN_SDK_SWIFTPM_MIN_VERSION} or later.\nOlder versions have no Package.swift, so the iOS build can't find Sentry.\nUpdate ${RN_SDK_PACKAGE} and run the wizard again.`
+        : `Please upgrade to ${RN_SDK_SUPPORTED_RANGE} to continue with the wizard in this project.`,
     });
   } else {
     const continueWithoutSdk = await abortIfCancelled(
       clack.confirm({
+        id: "continue-unsupported",
         message:
           "Could not detect Sentry React Native SDK version. Do you want to continue anyway?",
       }),
@@ -332,15 +350,24 @@ Or setup using ${chalk.cyan(
     );
   }
 
+  const setUpReactNavigation = shouldSetUpReactNavigation(
+    enableTracing,
+    packageJson,
+  );
+  Sentry.setTag("set-up-react-navigation", setUpReactNavigation);
+
   await traceStep("patch-app-js", () =>
-    addSentryInit({
-      dsn: selectedProject.keys[0].dsn.public,
-      enableSessionReplay,
-      enableFeedbackWidget,
-      enableLogs,
-      enableTracing,
-      enableProfiling,
-    }),
+    addSentryInit(
+      {
+        dsn: selectedProject.keys[0].dsn.public,
+        enableSessionReplay,
+        enableFeedbackWidget,
+        enableLogs,
+        enableTracing,
+        enableProfiling,
+      },
+      setUpReactNavigation ? { sdkVersion } : undefined,
+    ),
   );
 
   await traceStep("patch-app-js-wrap", () => wrapRootComponent());
@@ -435,15 +462,14 @@ ${chalk.cyan(issuesStreamUrl)}`);
 `),
   );
 
-  if (!isatty(0)) {
-    return "skipped";
-  }
-
-  return await abortIfCancelled(
-    clack.confirm({
+  const sent = await abortIfCancelled(
+    clack.atTerminal.confirm({
+      followUp:
+        "Send a test event with the button above, then check your project's issues.",
       message: `Have you successfully sent a test event?`,
     }),
   );
+  return sent ?? "skipped";
 }
 
 /**
@@ -684,7 +710,7 @@ async function patchXcodeFiles(
 export async function patchAndroidFiles(config: CliSetupConfigContent) {
   await addSentryCliConfig(config, {
     ...propertiesCliSetupConfig,
-    name: "source maps and iOS debug files",
+    name: "source maps",
     filename: ANDROID_SENTRY_PROPERTIES,
     gitignore: false,
   });

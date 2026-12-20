@@ -55,7 +55,7 @@ export async function patchBundlePhase(
 
   const bundlePhaseIncludesSentry = doesBundlePhaseIncludeSentry(bundlePhase);
   if (bundlePhaseIncludesSentry) {
-    clack.log.warn(
+    clack.log.info(
       `Build phase ${chalk.cyan(
         "Bundle React Native code and images",
       )} already includes Sentry.`,
@@ -79,9 +79,16 @@ export async function patchBundlePhase(
   );
 }
 
+/**
+ * The "Bundle React Native code and images" phase: the one that runs React
+ * Native's `react-native-xcode.sh`, or the SDK's `sentry-xcode.sh` that an
+ * earlier wizard run put in its place.
+ */
 export function findBundlePhase(buildPhases: BuildPhaseMap) {
   return Object.values(buildPhases).find((buildPhase) =>
-    buildPhase.shellScript.match(/\/scripts\/react-native-xcode\.sh/i),
+    buildPhase.shellScript.match(
+      /\/scripts\/(?:react-native|sentry)-xcode\.sh/i,
+    ),
   );
 }
 
@@ -231,7 +238,7 @@ export function findDebugFilesUploadPhase(
     const containsCliDebugUpload =
       typeof buildPhase !== "string" &&
       !!buildPhase.shellScript.match(
-        /\bsentry-cli\s+(?:upload-dsym|debug-files\s+upload)\b|\bsentry\s+debug-files\s+upload\b/,
+        /\bsentry-cli\s+(?:upload-dsym|debug-files\s+upload)\b|\bsentry\s+debug-files?\s+upload\b/,
       );
     const containsBundledDebugUpload =
       typeof buildPhase !== "string" &&
@@ -274,6 +281,13 @@ export function writeXcodeProject(
     clack.log.error(
       `Error while writing Xcode project ${chalk.cyan(xcodeProjectPath)}`,
     );
-    reportCliError(new Error("Error while writing Xcode project"));
+    debug(error);
+    reportCliError(new Error("Error while writing Xcode project"), {
+      tags: {
+        "error-code": String(
+          (error as NodeJS.ErrnoException).code ?? "unknown",
+        ),
+      },
+    });
   }
 }

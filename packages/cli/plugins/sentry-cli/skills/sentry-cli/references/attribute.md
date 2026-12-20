@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-attribute
-version: 4.8.0-dev.0
+version: 4.10.0-dev.0
 description: Explore span, log, and metric attributes
 requires:
   bins: ["sentry"]
@@ -29,6 +29,17 @@ List attribute keys for spans, logs, or metrics
 - `-n, --limit <value> - Maximum number of attributes to list - (default: "25")`
 - `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
 - `-c, --cursor <value> - Navigate pages: "next", "prev", "first" (or raw cursor string)`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `name` | string | Attribute display name |
+| `key` | string | Exact key for --query and --fields |
+| `type` | string | string, number, boolean, or array |
+| `source` | string | sentry (built in) or user (custom) |
+| `aliases` | array | Other names for the attribute |
+| `context` | object | Description, examples, unit, and deprecation |
 
 **Examples:**
 
@@ -76,7 +87,7 @@ sentry explore my-org/ --dataset metrics -m llm.token_usage -F gen_ai.request.mo
 sentry attribute list my-org/ --json --fields key,type,source
 ```
 
-### `sentry attribute view <attribute...>`
+### `sentry attribute view [<org>/<project>] <attribute>`
 
 View an attribute's details
 
@@ -84,7 +95,7 @@ View an attribute's details
 
 | Argument | Description |
 |----------|-------------|
-| `<attribute...>` | [&lt;org&gt;/&lt;project&gt;] &lt;attribute name or typed key&gt; |
+| `[<org>/<project>] <attribute>` | [&lt;org&gt;/&lt;project&gt;] &lt;attribute name or typed key&gt; |
 
 **Flags:**
 - `--type <value> - Attribute type: string, number, boolean, array (string when omitted)`

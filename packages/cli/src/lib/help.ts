@@ -84,6 +84,7 @@ const COMMON_FLAGS: readonly CommonFlagEntry[] = [
   },
   {
     long: "--version",
+    short: "-V",
     description: "Show version",
   },
 ];

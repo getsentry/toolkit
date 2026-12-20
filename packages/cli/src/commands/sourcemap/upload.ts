@@ -1,9 +1,10 @@
 /**
- * sentry sourcemap upload <dir>
+ * sentry sourcemap upload [<org>/<project>] <dir>
  *
  * Upload sourcemaps to Sentry using debug-ID-based matching.
- * Org/project are resolved via the standard cascade (DSN auto-detection,
- * env vars, config defaults) — no slash-separated arg parsing needed.
+ * The target is an optional first argument (`upload-target.ts`); without it,
+ * org/project are resolved via the standard cascade (env vars, config
+ * defaults, DSN auto-detection).
  */
 
 import { stat } from "node:fs/promises";
@@ -13,20 +14,20 @@ import {
   relative as posixRelative,
 } from "node:path/posix";
 import type { SentryContext } from "../../context.js";
+import { SourcemapUploadOutputSchema } from "../../generated/output-schemas/sourcemap.js";
+import type { SourcemapUploadOutputSchema as SourcemapUploadOutputSchemaSource } from "../../output-schemas/sourcemap.js";
+import type { InferOutput } from "valibot";
 import {
   type ArtifactFile,
   uploadSourcemaps,
 } from "../../lib/api/sourcemaps.js";
 import { buildCommand } from "../../lib/command.js";
-import {
-  parseDirectoryPath,
-  parseRelease,
-  parseText,
-} from "../../lib/completion-target.js";
-import { ContextError } from "../../lib/errors.js";
+import { parseRelease, parseText } from "../../lib/completion-target.js";
 import { mdKvTable, renderMarkdown } from "../../lib/formatters/markdown.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
-import { resolveOrgAndProject } from "../../lib/resolve-target.js";
+import { logger } from "../../lib/logger.js";
+import { releaseForDist } from "../../lib/release-version.js";
+import { missingDebugIdWarning } from "../../lib/sourcemap/hermes.js";
 import {
   assertDirectoryReadable,
   buildEmptyDiscoveryError,
@@ -40,6 +41,10 @@ import {
 } from "../../lib/sourcemap/inject.js";
 import { stripArtifactSources } from "../../lib/sourcemap/strip-sources.js";
 import {
+  discoverWasmModules,
+  uploadWasmModules,
+} from "../../lib/sourcemap/wasm.js";
+import {
   EXT_FLAG,
   IGNORE_FILE_FLAG,
   IGNORE_FLAG,
@@ -48,22 +53,20 @@ import {
   WAIT_FLAG,
   splitListFlag,
 } from "../../lib/upload-flags.js";
+import {
+  requireOnePath,
+  type UploadArguments,
+  uploadArguments,
+  uploadTargetDescription,
+} from "../../lib/upload-target.js";
 import { sentry } from "../../lib/app-identity.js";
 
+const log = logger.withTag("sourcemap.upload");
+
 /** Result type for the upload command. */
-type UploadCommandResult = {
-  /** Organization slug. Omitted when --allow-empty short-circuits before
-   * org/project resolution. */
-  org?: string;
-  /** Project slug. Omitted in the same short-circuit case. */
-  project?: string;
-  /** Release version, if provided. */
-  release?: string | undefined;
-  /** Distribution identifier, if provided. */
-  dist?: string | undefined;
-  /** Number of file pairs uploaded. */
-  filesUploaded: number;
-};
+type UploadCommandResult = InferOutput<
+  typeof SourcemapUploadOutputSchemaSource
+>;
 
 /** Format human-readable output for upload results. */
 function formatUploadResult(data: UploadCommandResult): string {
@@ -75,6 +78,9 @@ function formatUploadResult(data: UploadCommandResult): string {
     rows.push(["Project", data.project]);
   }
   rows.push(["Files uploaded", String(data.filesUploaded)]);
+  if (data.wasmModulesUploaded > 0) {
+    rows.push(["WebAssembly modules", String(data.wasmModulesUploaded)]);
+  }
   if (data.release) {
     rows.push(["Release", data.release]);
   }
@@ -84,7 +90,7 @@ function formatUploadResult(data: UploadCommandResult): string {
   return renderMarkdown(mdKvTable(rows));
 }
 
-const usageHint = () => sentry`sourcemap upload <directory>`;
+const usageHint = () => sentry`sourcemap upload [<org>/<project>] <directory>`;
 
 /** Whether `path` does not exist. Other stat failures (e.g. EACCES) are not "missing". */
 async function isMissingPath(path: string): Promise<boolean> {
@@ -244,11 +250,22 @@ export const uploadCommand = buildCommand({
       "Upload JavaScript sourcemaps and source files to Sentry using " +
       "debug-ID-based matching.\n\n" +
       "Automatically injects missing debug IDs and runtime registration snippets, preserving existing IDs.\n" +
-      "Org/project are auto-detected from DSN, env vars, or config defaults.\n\n" +
-      "Exits with an error if zero JS + sourcemap pairs are discovered " +
+      "Hermes bytecode bundles are never modified; one without a debug ID is " +
+      "uploaded without one, so events match it by release and dist (and " +
+      "nothing matches it without --release).\n" +
+      `${uploadTargetDescription(true)}\n\n` +
+      "WebAssembly modules with a source map next to them (app.wasm + " +
+      "app.wasm.map) are uploaded too, as debug files, so Sentry can " +
+      "symbolicate their frames. A module without a build id gets one, " +
+      "unless --no-rewrite is set.\n\n" +
+      "Exits with an error if zero JS + sourcemap pairs and no WebAssembly " +
+      "module with a source map are discovered " +
       "(typical cause: bundler not emitting .map files). Pass " +
       "--allow-empty to suppress this check for directories that may " +
       "legitimately be empty or missing.\n\n" +
+      "Sentry keeps a distribution only under a release, so --dist without " +
+      "--release uses the release `sentry release propose-version` " +
+      "detects.\n\n" +
       "In CI, the command waits up to five minutes for Sentry to finish " +
       "processing the upload and exits with an error if processing fails. " +
       "Elsewhere it exits once Sentry accepts the upload. Pass --wait or " +
@@ -258,6 +275,10 @@ export const uploadCommand = buildCommand({
       {
         description: "Upload sourcemaps from dist/",
         run: "sourcemap upload ./dist",
+      },
+      {
+        description: "Upload to a given org and project",
+        run: "sourcemap upload my-org/my-project ./dist",
       },
       {
         description: "Upload only the files a glob matches",
@@ -299,18 +320,19 @@ export const uploadCommand = buildCommand({
   },
   output: {
     human: formatUploadResult,
+    schema: SourcemapUploadOutputSchema,
   },
   parameters: {
-    positional: {
-      kind: "tuple",
-      parameters: [
-        {
-          brief: "Directory containing sourcemaps, or a glob like 'dist/**'",
-          parse: parseDirectoryPath,
-          placeholder: "directory",
-        },
-      ],
-    },
+    positional: uploadArguments({
+      brief:
+        "[<org>/<project>] <directory containing sourcemaps, or a glob like 'dist/**'>",
+      usageHint,
+      single: {
+        name: "directory",
+        brief: "Directory containing sourcemaps, or a glob like 'dist/**'",
+      },
+      directory: true,
+    }),
     flags: {
       release: {
         kind: "parsed",
@@ -387,8 +409,9 @@ export const uploadCommand = buildCommand({
       wait?: number | string;
       "no-wait"?: boolean;
     },
-    dir: string,
+    args: UploadArguments,
   ) {
+    const dir = requireOnePath(args.parsed, "Sourcemap directory", usageHint());
     const { wait, maxWaitMs } = resolveUploadWait(flags, this.env);
 
     // Validate the directory and discover pairs read-only first so we
@@ -423,7 +446,14 @@ export const uploadCommand = buildCommand({
           target.include,
         );
 
-    if (pairs.length === 0) {
+    const wasmModules = missing
+      ? []
+      : await discoverWasmModules(target.dir, {
+          ignoreMatcher,
+          include: target.include,
+        });
+
+    if (pairs.length === 0 && wasmModules.length === 0) {
       if (!flags["allow-empty"]) {
         const diag = await diagnoseEmptyDiscovery(target.dir, {
           extensions,
@@ -438,6 +468,7 @@ export const uploadCommand = buildCommand({
         release: flags.release,
         dist: flags.dist,
         filesUploaded: 0,
+        wasmModulesUploaded: 0,
       });
       return {
         hint: missing
@@ -447,14 +478,13 @@ export const uploadCommand = buildCommand({
       };
     }
 
-    const resolved = await resolveOrgAndProject({
-      cwd: this.cwd,
-      usageHint: usageHint(),
-    });
-    if (!resolved) {
-      throw new ContextError("Organization and project", usageHint());
-    }
-    const { org, project } = resolved;
+    const { org, project } = await args.resolved;
+    const release = releaseForDist(
+      flags.release,
+      Boolean(flags.dist),
+      this.env,
+      this.cwd,
+    );
 
     const results: InjectResult[] = flags["no-rewrite"]
       ? await readExistingDebugIds(pairs)
@@ -463,6 +493,12 @@ export const uploadCommand = buildCommand({
           ignoreMatcher,
           include: target.include,
         });
+
+    for (const r of results) {
+      if (r.skipReason === "hermes_bytecode") {
+        log.warn(missingDebugIdWarning({ bundle: r.jsPath, release }));
+      }
+    }
 
     const urlPrefix = flags["url-prefix"] ?? "~/";
 
@@ -509,12 +545,24 @@ export const uploadCommand = buildCommand({
       });
     }
 
-    await uploadSourcemaps({
+    // A build output with only wasm modules has no artifact bundle to send.
+    if (artifactFiles.length > 0) {
+      await uploadSourcemaps({
+        org,
+        project,
+        release,
+        dist: flags.dist,
+        files: artifactFiles,
+        wait,
+        maxWaitMs,
+      });
+    }
+
+    const wasm = await uploadWasmModules({
+      modules: wasmModules,
       org,
       project,
-      release: flags.release,
-      dist: flags.dist,
-      files: artifactFiles,
+      rewrite: !flags["no-rewrite"],
       wait,
       maxWaitMs,
     });
@@ -529,10 +577,25 @@ export const uploadCommand = buildCommand({
     yield new CommandOutput({
       org,
       project,
-      release: flags.release,
+      release,
       dist: flags.dist,
       filesUploaded,
+      wasmModulesUploaded: wasm.modulesUploaded,
     });
+
+    const problems = [
+      ...wasm.skipped.map((m) => `${m.path} was not uploaded: ${m.reason}`),
+      ...wasm.failures.map(
+        (r) => `${r.name}: ${r.state}${r.detail ? ` (${r.detail})` : ""}`,
+      ),
+    ];
+    if (problems.length > 0) {
+      // A module that isn't uploaded can't be symbolicated, so CI must notice.
+      this.process.exitCode = 1;
+      return {
+        hint: `WebAssembly upload incomplete: ${problems.join("; ")}`,
+      };
+    }
     return;
   },
 });

@@ -50,7 +50,7 @@ When `local run` sees `wrangler dev` and a `wrangler.json`, `wrangler.jsonc`, or
 
 ### App output as logs
 
-With `--capture-output`, `local run` records each line your app writes to standard output or standard error as a Sentry log, so the viewer shows the app's output next to its errors and traces, and `--format json` adds a `log` record for each line. Your terminal still shows the output, and the terminal tail doesn't print these logs again. It's off by default, because the app loses its terminal (see below).
+With `--capture-output`, `local run` records each line your app writes to standard output or standard error as a Sentry log, so the viewer shows the app's output next to its errors and traces, and `--json` adds a `log` record for each line. Your terminal still shows the output, and the terminal tail doesn't print these logs again. It's off by default, because the app loses its terminal (see below).
 
 - A line from standard output is an `info` log and a line from standard error an `error` log, as in `spotlight run`, so the viewer's Errors view lists standard error lines too. Each log has the attributes `log.iostream` (`stdout` or `stderr`), `process.command_line`, and `process.pid`.
 - The log keeps the text a terminal shows: ANSI color codes are removed, and a line redrawn with a carriage return, like a progress bar, keeps its last state. Blank lines are skipped, and lines longer than 8,192 characters are split.
@@ -70,6 +70,18 @@ With `--capture-output`, `local run` records each line your app writes to standa
 `sentry local run --verify -- <command>` starts your app, waits for its first event, then stops it. It exits 0 once the SDK sends telemetry: any item other than a session or client report or, with `--filter`, an item that `--filter` would show in the tail. It fails if the app exits, crashes, or sends nothing within the timeout (30 seconds, or `--timeout <seconds>`). When port 8969 is busy, it verifies on a free port.
 
 A Cloudflare Worker sends nothing until it handles a request, so send one to it while `--verify` waits.
+
+### Start several apps
+
+Pass two or more quoted commands to start them together, as in `sentry local run -- 'npm run dev' 'python manage.py runserver'`. Each runs through the shell (`sh -c`, or `cmd.exe /c` on Windows), so `cd web && npm run dev` works, and each gets the same variables and sends to the same local server. The run ends when the first command exits and stops the others, with that command's exit code. A run is read this way only when every argument after `--` contains a space; anything else is one command and its arguments, as before. Wrangler's `--var` is added only to a single command.
+
+### Check that a trace crosses services
+
+With several commands, or with `--session <name>`, `--verify` checks that your services are connected instead of waiting for the first event: it exits 0 once a trace arrives in which one service continued another's, such as an API request whose parent span is the browser's `fetch`, and stops the apps. A transaction or segment span counts when its parent span arrived from another segment. Start the services together, as in the examples above, and send a request that crosses them.
+
+For services that start separately, such as in another terminal or a container, run each one with `--verify` and the same `--session` name. Each run checks every service in the session, and stops its own app once the trace arrives.
+
+Events and traces inside one service don't count. If the timeout passes first (30 seconds, or `--timeout <seconds>`), the error says what arrived: no spans, a segment whose parent span never arrived (the calling service doesn't send here), or traces that never cross. To connect a browser to an API, see **Features that need a DSN** under [SDK setup](#sdk-setup).
 
 ## SDK setup
 
@@ -93,6 +105,8 @@ On Laravel, uncomment this line in `config/sentry.php`:
 ```
 
 **Go and Rust.** Their SDKs have no Spotlight support. With `--session`, `local run` hands them the session's DSN; see [Daemon-owned sessions](#daemon-owned-sessions). Without it, point the DSN at the local server's regular Sentry ingest path, and pin the port so the two match: set `SENTRY_DSN=http://key@localhost:8970/0` and run `sentry local run --port 8970`. Without `--port`, a run moves to a free port when the Local daemon holds 8969, and the daemon drops DSN-style posts, so events would vanish without an error. Everything the SDK sends then goes to the local server, so leave your real DSN out while you do this.
+
+When a run ends and nothing reached Sentry Local, `local run` says so and names the likely cause, such as an SDK that ignores `SENTRY_SPOTLIGHT`, with a link to these docs. When a coding agent runs it, it also prints numbered steps to debug the setup until events arrive, such as rerunning with `--verify`. Housekeeping such as SDK sessions and client reports, and the run's own `--capture-output` lines, don't count.
 
 **Browser apps** (Next.js, Vite, and other bundlers). Pass the prefixed variable to the Spotlight integration in your client config:
 
@@ -158,7 +172,7 @@ A full origin such as `https://myapp.local:3000` matches only that scheme, host,
 
 Use `--open` (`-o`) with `sentry local` or `sentry local run` to launch the Sentry Local UI ([local.sentry.dev](https://local.sentry.dev)) in your browser. The UI connects to the local receiver via the loopback stream endpoint and provides a visual workspace for browsing errors, traces, logs, and AI spans captured during the session.
 
-The viewer connects on load only from a link: the **View events at** link that `local run` and `local serve` print, or the one `--open` opens. Opening the receiver itself, such as `http://localhost:8969/`, redirects to that link. A plain visit to local.sentry.dev shows a connect screen with `http://localhost:8969/stream` filled in and waits for you to click **Connect**. The viewer saves no receivers or sessions in the browser, so after a reload you paste a custom or remote address again.
+The viewer connects on load only from a link: the **View events at** link that `local run` and `local serve` print, or the one `--open` opens. Opening the receiver itself, such as `http://localhost:8969/`, redirects to that link. A plain visit to local.sentry.dev shows a connect screen with `http://localhost:8969/stream` filled in and waits for you to click **Connect**. The connect screen lists the last five receivers you connected to under **Recent receivers**, so after a reload you can pick a custom or remote address instead of pasting it again. It never connects to one on its own.
 
 The `--open` flag requires a loopback `--host` (localhost, 127.0.0.1, or ::1). The hosted UI reads the SSE stream without changing retained receiver data. A loopback-served viewer can clear a receiver and reset or close a scoped daemon session. Session data stays in memory for the duration of the server; nothing is sent to sentry.io unless a DSN is configured.
 
@@ -185,19 +199,19 @@ By default, incoming envelopes are pretty-printed to the terminal:
 14:32:04 [WARNING] [BROWSER] Cart is empty [page.tsx:24:19] [onClick]
 ```
 
-Errors show their level, the exception type, message, and the newest stack frame from your app. Messages, such as `captureMessage` calls and Python `logging` records, show their level and text, plus the logger name when there is one. Transactions show the operation, duration, and span count. Logs show the severity level, message, and custom attributes. Attributes the SDK adds itself are hidden: `sentry.`, `http.`, `url.`, `db.`, `server.`, `code.`, `thread.`, `logger.`, and similar prefixes, the scope user (`user.id`, `user.email`, `user.name`, `user.username`, `user.ip_address`), Python's `asctime`, `request` and `server_time`, Rust's `os.name`, `os.version` and `parent_span_id`, and Ruby's `parameters`. Your own attributes, such as `user.plan`, still show. Add `--attributes` (`-a`) to list the hidden ones under each log line.
+Errors show their level, the exception type, message, and the newest stack frame from your app. Messages, such as `captureMessage` calls and Python `logging` records, show their level and text, plus the logger name when there is one. Transactions show the operation, duration, and span count, plus how many of those spans failed, such as `[3 spans, 1 failed]`. Logs show the severity level, message, and custom attributes. Attributes the SDK adds itself are hidden: `sentry.`, `http.`, `url.`, `db.`, `server.`, `code.`, `thread.`, `logger.`, and similar prefixes, the scope user (`user.id`, `user.email`, `user.name`, `user.username`, `user.ip_address`), Python's `asctime`, `request` and `server_time`, Rust's `os.name`, `os.version` and `parent_span_id`, and Ruby's `parameters`. Your own attributes, such as `user.plan`, still show. Add `--attributes` (`-a`) to list the hidden ones under each log line.
 
 Events and logs use the same labels: a warning is `[WARNING]` whether the SDK sent `warning` or `warn`, and an event's logger shows as `[logger:name]`. A log's logger name is an SDK attribute, so it shows only with `-a`.
 
 The source tag comes from the event's platform and runtime, so a Next.js or SvelteKit app shows `[BROWSER]` for client events and `[SERVER]` for server events. Logs and spans don't carry that, so they're tagged from the SDK name. Server-only SDKs such as Node, Bun, or Cloudflare always show `[SERVER]`. SDKs that run on both sides, such as Next.js, SvelteKit, Nuxt, Remix, or Astro, show `[BROWSER]` when the item has signs of the browser SDK (a `pageload`, `navigation`, `ui.*` or `resource.*` span, a browser instrumentation origin, `browser.*` attributes, or a session replay ID) and `[SERVER]` otherwise. A browser log sent while no replay is recording, or a custom browser span outside a pageload or navigation, has none of these, so it shows `[SERVER]`.
 
-A session replay prints one line the first time the tail sees it, with its short ID, page, and the segment the tail first saw, such as `[REPLAY]  [BROWSER] replay 4d1c5b0e http://localhost:3000/ [from segment 0]`. The segments it sends every few seconds after that don't print anything, so they don't bury errors and logs; `local event list` lists every segment, and `--format json` has a record for each one. A replay the tail first sees partway through prints without a page, since later segments only list the pages visited during them, which is often none.
+A session replay prints one line the first time the tail sees it, with its short ID, page, and the segment the tail first saw, such as `[REPLAY]  [BROWSER] replay 4d1c5b0e http://localhost:3000/ [from segment 0]`. The segments it sends every few seconds after that don't print anything, so they don't bury errors and logs; `local event list` lists every segment, and `--json` has a record for each one. A replay the tail first sees partway through prints without a page, since later segments only list the pages visited during them, which is often none.
 
 Use `--filter` / `-f` to narrow the output to specific event types. The flag is
 repeatable, so `-f error -f log` shows only errors and logs. The `error` filter
 covers every event item, so it includes messages too.
 
-SDKs that stream spans (JavaScript SDK 11 and later) send each span on its own. The tail groups them back into one line per segment, such as a request or a pageload, with the segment's duration and the number of other spans sent with it. Spans whose segment wasn't in the same batch, like web vitals sent after a pageload or children sent before their segment, print as one line named after the segment, such as `Pageload [+3 spans]`. A single such span prints in full with `[+1 span]`, so the counts still add up. Add `--attributes` (`-a`) to list every span with its attributes under the segment line; `--format json` always gives one record per span.
+SDKs that stream spans (JavaScript SDK 11 and later) send each span on its own. The tail groups them back into one line per segment, such as a request or a pageload, with the segment's duration and the number of other spans sent with it. Spans whose segment wasn't in the same batch, like web vitals sent after a pageload or children sent before their segment, print as one line named after the segment, such as `Pageload [+3 spans]`. A single such span prints in full with `[+1 span]`, so the counts still add up. Add `--attributes` (`-a`) to list every span with its attributes under the segment line; `--json` always gives one record per span.
 
 Use `--quiet` to suppress tail output entirely if you only need the SSE stream.
 
@@ -219,7 +233,7 @@ To watch only agent activity, filter to the `ai` item type with `-f ai`, and add
 
 ## JSON output
 
-Use `--format json` (or `-F json`) for machine-readable NDJSON output, one JSON object per envelope item.
+Use `--json` for machine-readable output, one JSON object per envelope item. When standard output is piped or redirected, each record is one line (NDJSON); on a terminal, records are pretty-printed. `--fields` keeps only the fields you list in each record, such as `--fields type,message,trace_id`. The older `-F json` (`--format json`) still works.
 
 `local run` supports the same JSON, attribute, and filter options while it
 starts your app and injects the receiver URL. For an agent-friendly stream
@@ -243,7 +257,7 @@ An event whose payload is not JSON is a `"type":"invalid"` record with
 `"level":"invalid"`, in this stream and in `event list`. `-f error` still shows
 it, but `--verify` does not count it as an event from your app.
 
-In JSON mode, event records are versioned NDJSON on standard output. Startup,
+In JSON mode, event records are versioned JSON on standard output. Startup,
 connection, and shutdown messages stay on standard error, so an agent can pipe
 the evidence stream without parsing terminal status text. Records include
 `schema_version`, `trace_id`, and, when supplied by the SDK, `event_id` and
@@ -252,11 +266,10 @@ the evidence stream without parsing terminal status text. Records include
 segment of a replay has the replay ID as its `event_id`. `timestamp` is always
 epoch seconds, even when the SDK sends ISO 8601 strings. Strings never contain
 ANSI color codes, so colored log output from tools like werkzeug or uvicorn
-comes through as plain text. Log records list only custom attributes, like the tail; add `-a` to also
+comes through as plain text. Transaction records add `failed_span_count` when any of their spans failed. Log records list only custom attributes, like the tail; add `-a` to also
 get the attributes the SDK adds (except `sentry.*`). `level` is the value the
-SDK sent, so logs use `warn` and events use `warning`. In `local run --format
-json`, the wrapped app's standard output is also forwarded to standard error,
-leaving standard output exclusively for NDJSON observations. Each line of the
+SDK sent, so logs use `warn` and events use `warning`. In `local run --json`, the wrapped app's standard output is also forwarded to standard error,
+leaving standard output exclusively for JSON records. Each line of the
 app's output is also a `log` record there, with `log.iostream` in its
 `attributes` (see [App output as logs](#app-output-as-logs)).
 
@@ -270,7 +283,7 @@ In one terminal, start the local receiver:
 
 <!-- allow-commands: step of a multi-terminal fixture walkthrough -->
 ```bash
-sentry local serve --format json --attributes
+sentry local serve --json --attributes
 ```
 
 In another, run the fixture with Spotlight pointed at that receiver:
@@ -373,10 +386,57 @@ How an SDK reaches a session depends on its Spotlight support:
 The daemon removes the `dsn` from each envelope header it captures into a
 session, because that DSN only points back at the session.
 
-`sentry local session list`, `sentry local event list`, and
+### Traces
+
+The tail shows one line per transaction or segment, so it can't show which span
+in a request was slow or failed. `sentry local trace list <session>` lists the
+session's traces with their root, duration, span count, failed spans, and
+errors. `sentry local trace view <session> <trace-id>` draws one trace as a span
+tree across every process that sent to the session, with durations, failed spans
+marked, and the trace's errors and logs under the span they happened in:
+
+```
+─── Span Tree ───
+
+└─ http.server — POST /v1/threads  (6.20s)  8002758da5ed40ea
+   └─ http.client — POST daemon/start  (6.06s)  36b5c2b3887541ca
+      └─ function — daemon: start  (6.06s)  e8e19b566e8b4fbe
+         ├─ subprocess — git fetch  (6.02s)  ✗ internal_error  2745346cfaf64554
+         │  └─ ! error — GitError: git fetch exited with 128  2269c34a19bb4855939ee38d8124d1d1
+         ├─ log warn — fetch failed, continuing with stale refs
+         ├─ subprocess — git worktree  (13ms)  5355ee5cde9945ff
+         └─ gen_ai.invoke_agent — invoke_agent  (583ms)  31e1c0b858434bc2
+```
+
+A trace ID can be the 8-character `[trace:…]` tag from the tail. A span is
+failed when its status is anything but `ok`, `unset`, `cancelled`, or `unknown`.
+Add `--json` for the tree as data.
+
+### Logs
+
+`sentry local event list` shows a batch of logs as one row, titled with its
+most severe log. `sentry local log list <session>` lists each log instead,
+oldest first, from every process that sent to the session, with or without a
+trace. It shows the newest 100; `--limit <n>` changes that. `--level warn`
+keeps the logs at that level or more severe.
+
+`sentry local event list` takes `--type error` (repeatable) to keep one kind
+of event, and it and `sentry local trace list` take `--limit <n>` to keep the
+newest N.
+
+`sentry local session list`, `sentry local event list`,
+`sentry local trace list`, `sentry local log list`, and
 `sentry local envelope list` print tables; add `--json` for the full records.
 The event table shows each event ID cut to the shortest unique prefix of at
 least 8 characters, and `sentry local event view` accepts that prefix. Prefixes
 are unique in any case; IDs that differ only in case show in full. A prefix
 that matches more than one event fails and lists the matching IDs. A bare replay
 ID opens the replay's first segment; add `:<segment_id>` for another one.
+
+`sentry local event view` draws an error or message like the hosted
+`sentry event view`: its details, request, full stack trace with source lines,
+breadcrumbs, and tags. Any other event, such as a transaction or a log batch,
+shows its summary and then each item the way the tail prints it, so a log batch
+lists every log, not only the most severe one. When the event has a trace, the
+command ends with the `local trace view` command that shows it. `--json` still
+returns the decoded envelope.

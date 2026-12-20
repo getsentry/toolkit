@@ -145,7 +145,6 @@ export const revisionsCommand = buildCommand({
   },
   parameters: {
     positional: dashboardArguments({
-      placeholder: "org/dashboard",
       usageHint: () => sentry`dashboard revisions <org>/ <id>`,
     }),
     flags: {
@@ -223,7 +222,7 @@ export const revisionsCommand = buildCommand({
     return {
       hint:
         `Showing ${revisions.length} revision(s) for dashboard ${dashboardId}.${navStr}\n` +
-        `Restore: ${sentry`dashboard restore ${orgSlug}/ ${dashboardId} --revision <revision-id>`}\n` +
+        `Restore: ${sentry`dashboard restore ${orgSlug}/ ${dashboardId} <revision-id>`}\n` +
         `Dashboard: ${url}`,
     };
   },

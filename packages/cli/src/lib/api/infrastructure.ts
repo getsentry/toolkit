@@ -29,7 +29,7 @@ import {
 import * as Sentry from "@sentry/node";
 import { type GenericSchema, safeParse } from "valibot";
 
-import { extractRequiredScopes, SENTRY_SCOPES } from "../api-scope.js";
+import { extractRequiredScopes, leastPrivilegedScope } from "../api-scope.js";
 import { getUrlLoginCommand, sentry } from "../app-identity.js";
 import {
   type CredentialContext,
@@ -58,7 +58,7 @@ import {
 } from "../sentry-client.js";
 import { getSdkClientConfig } from "../sentry-sdk-client.js";
 import { isSentrySaasUrl } from "../sentry-urls.js";
-import { OAUTH_SCOPES } from "../oauth.js";
+import { loginWithScopesCommand, OAUTH_SCOPES } from "../oauth.js";
 import { parseSntrysClaim } from "../token-claims.js";
 import { classifySentryToken } from "../token-type.js";
 import { omitUndefined } from "../omit-undefined.js";
@@ -142,9 +142,8 @@ function acceptedScopeLines(acceptedScopes: string[]): string[] {
   // even when an env var also holds a token.
   const credential = getCredentialContext();
   if (credential?.refreshable) {
-    // `auth refresh --scope` grants exactly the listed scopes, so never name
-    // one scope alone: that would take the rest of the login's access away.
-    // Same rule as the elevation in `scope-recovery.ts`.
+    // Same rule as the elevation in `scope-recovery.ts`: never name one scope
+    // alone (see `loginWithScopesCommand`).
     const lines = [
       `Your login lacks the scope this request needs. Any one of these works: ${scopeList}.`,
     ];
@@ -154,13 +153,10 @@ function acceptedScopeLines(acceptedScopes: string[]): string[] {
       );
       return lines;
     }
-    // Sentry lists accepted scopes alphabetically, so `admin` comes before
-    // `write`. SENTRY_SCOPES orders each namespace read, write, admin, so its
-    // first match is the least privileged scope `auth refresh` accepts.
-    const extra = SENTRY_SCOPES.find((s) => acceptedScopes.includes(s));
+    const extra = leastPrivilegedScope(acceptedScopes);
     if (extra) {
       lines.push(
-        `Log in again with the default scopes plus ${extra}: ${sentry`auth refresh --scope ${[...OAUTH_SCOPES, extra].join(",")}`}`,
+        `Log in again with the default scopes plus ${extra}: ${loginWithScopesCommand([extra])}`,
       );
     }
     return lines;
@@ -414,6 +410,8 @@ export type ApiRequestOptions<T = unknown> = {
    * dedupes (see `idempotent` in sentry-client.ts).
    */
   idempotent?: boolean;
+  /** Aborts the request, including its retries */
+  signal?: AbortSignal | undefined;
 };
 
 /**
@@ -887,7 +885,7 @@ export async function autoPaginate<T>(
  * Fetch up to `limit` rows and a cursor that resumes after the last one.
  *
  * This is the only supported way to build a limit-bounded list; the
- * `sentry-cli/no-manual-pagination` lint rule rejects hand-written loops
+ * `toolkit/no-manual-pagination` lint rule rejects hand-written loops
  * (#1458, #1608). Page sizing and resume-safe cursors live in
  * `@sentry/api/client`, shared with the MCP; this wrapper sets
  * the CLI's page cap and default limit and logs the CLI's warnings.
@@ -994,6 +992,7 @@ export async function apiRequestToRegion<T>(
     credential,
     validatedRedirects,
     idempotent,
+    signal,
   } = options;
   const config = getSdkConfig(regionUrl, {
     credential,
@@ -1013,6 +1012,7 @@ export async function apiRequestToRegion<T>(
     method,
     headers,
     ...(body !== undefined && { body: JSON.stringify(body) }),
+    ...(signal && { signal }),
   });
 
   if (!response.ok) {

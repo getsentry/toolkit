@@ -12,9 +12,7 @@
  * third-party/signed storage URL — to avoid leaking the token.
  */
 
-import { createWriteStream } from "node:fs";
 import { Readable } from "node:stream";
-import { pipeline } from "node:stream/promises";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { promisify } from "node:util";
 import { zstdCompress as zstdCompressCb } from "node:zlib";
@@ -24,6 +22,8 @@ import {
   getOrganizationPreprodArtifactInstallDetails,
   getOrganizationPreprodArtifactSnapshotLatestBase,
   getOrganizationPreprodSnapshotArchiveStatus,
+  type ListOrganizationPreprodArtifactSnapshotsResponse,
+  listOrganizationPreprodArtifactSnapshots,
   startOrganizationPreprodSnapshotArchive,
   type UploadProjectPreprodArtifactSnapshotData,
   uploadProjectPreprodArtifactSnapshot,
@@ -44,6 +44,7 @@ import {
 import { formatAuthHeader } from "../auth-header.js";
 import type { VcsBody } from "../build/vcs.js";
 import { customFetch } from "../custom-ca.js";
+import { contentDispositionFileName } from "../download-output.js";
 import { getAuthToken } from "../db/auth.js";
 import { ApiError, TimeoutError, ValidationError } from "../errors.js";
 import { logger } from "../logger.js";
@@ -62,6 +63,8 @@ import {
 import {
   apiRequestToRegion,
   getOrgSdkConfig,
+  type PaginatedResponse,
+  unwrapPaginatedResult,
   unwrapResult,
   unwrapValidatedResult,
 } from "./infrastructure.js";
@@ -159,22 +162,28 @@ function isRegionOrigin(url: string, regionUrl: string): boolean {
   }
 }
 
+/** A build artifact's bytes, and the file name Sentry gives it. */
+export type BuildArtifactDownload = {
+  body: Readable;
+  /** From `Content-Disposition`, made safe; absent when none is sent. */
+  fileName: string | undefined;
+};
+
 /**
- * Stream a build artifact to a local file.
+ * Open a build artifact's bytes as a stream, so large (hundreds-of-MB)
+ * artifacts never buffer in memory.
  *
  * The auth token is attached only when `url` shares the region origin, so it is
  * never sent to a third-party/signed storage URL.
  *
  * @param regionUrl - The org's region base URL (origin gate for the token).
  * @param url - The absolute (binary) download URL.
- * @param destPath - Local path to write the artifact to.
  * @throws {ApiError} On a non-2xx response or missing body.
  */
 export async function downloadBuildArtifact(
   regionUrl: string,
   url: string,
-  destPath: string,
-): Promise<void> {
+): Promise<BuildArtifactDownload> {
   const headers: Record<string, string> = {};
   // A download from the API goes out with the token, so the invocation's
   // target scope applies to it; a presigned URL elsewhere carries neither.
@@ -197,11 +206,15 @@ export async function downloadBuildArtifact(
     );
   }
 
-  // Stream to disk so large (hundreds-of-MB) artifacts never buffer in memory.
   // lib DOM's ReadableStream, which programs that also load DOM give
   // `response.body`, is not node:stream/web's, though Node's fetch returns one.
   const body = response.body as NodeReadableStream<Uint8Array<ArrayBuffer>>;
-  await pipeline(Readable.fromWeb(body), createWriteStream(destPath));
+  return {
+    body: Readable.fromWeb(body),
+    fileName: contentDispositionFileName(
+      response.headers.get("content-disposition"),
+    ),
+  };
 }
 
 /** Optional metadata sent with a build assemble request. */
@@ -449,6 +462,45 @@ export async function getLatestBaseSnapshot(
     }
     throw err;
   }
+}
+
+/** One snapshot in the snapshot list, as the API returns it. */
+export type SnapshotListItem =
+  ListOrganizationPreprodArtifactSnapshotsResponse[number];
+
+/**
+ * List one page of an organization's snapshots, newest first.
+ *
+ * @param org - Organization slug.
+ * @param opts - Optional `project` (ID or slug), `appId` and `branch`
+ *   filters, the page `cursor`, and `perPage` (up to 100).
+ * @returns The page of snapshots with its cursors.
+ */
+export async function listSnapshots(
+  org: string,
+  opts: {
+    project?: string | undefined;
+    appId?: string | undefined;
+    branch?: string | undefined;
+    cursor?: string | undefined;
+    perPage?: number | undefined;
+  } = {},
+): Promise<PaginatedResponse<SnapshotListItem[]>> {
+  const result = await listOrganizationPreprodArtifactSnapshots({
+    ...getOrgSdkConfig(),
+    path: { organization_id_or_slug: org },
+    query: omitUndefined({
+      project: opts.project,
+      app_id: opts.appId,
+      branch: opts.branch,
+      cursor: opts.cursor,
+      per_page: opts.perPage,
+    }),
+  });
+  return unwrapPaginatedResult<SnapshotListItem[]>(
+    result,
+    "Failed to list snapshots",
+  );
 }
 
 /** Objectstore config within the snapshots upload-options response. */

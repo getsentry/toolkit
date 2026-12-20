@@ -1,11 +1,11 @@
 # The getsentry/sentry-cli image: the standalone Linux binary on distroless.
-# cli-build.yml builds it from this directory after copying in
+# build.yml builds it from this directory after copying in
 # dist-bin/sentry-linux-amd64 and dist-bin/sentry-linux-arm64 (the
 # `script/build.ts` outputs, renamed from x64 to Docker's amd64).
 
 # distroless has no package manager, so take the extra files from Debian 12,
 # which distroless/cc-debian12 is built from. `release set-commits --auto`,
-# `release propose-version`, and `code-mappings upload` read the mounted
+# `release propose-version`, and `code-mapping upload` read the mounted
 # checkout with git, which needs libpcre2 and zlib. A checkout mounted from the
 # host belongs to another user, so git must trust the /work mount point.
 #

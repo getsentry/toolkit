@@ -10,8 +10,13 @@ import type { SentryContext } from "../../../src/context.js";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { runCommand } from "../../../src/commands/monitor/run.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn
+import * as apiClient from "../../../src/lib/api-client.js";
+// oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn
+import * as auth from "../../../src/lib/db/auth.js";
+// oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn
 import * as transport from "../../../src/lib/envelope/transport.js";
 import {
+  ApiError,
   COMMAND_NOT_FOUND_FIELD,
   ValidationError,
 } from "../../../src/lib/errors.js";
@@ -22,7 +27,8 @@ import {
   loadCommand,
   type TestCommandFunction,
 } from "../../helpers.js";
-import type { Writer } from "../../../src/types/index.js";
+import type { SentryMonitor, Writer } from "../../../src/types/index.js";
+import type { MonitorRunOutput } from "../../../src/output-schemas/monitor.js";
 
 useTestConfigDir("monitor-run-");
 
@@ -52,7 +58,7 @@ describe("monitor runCommand.func()", () => {
   });
 
   afterEach(() => {
-    sendSpy.mockRestore();
+    vi.restoreAllMocks();
   });
 
   test("sends in_progress then ok check-ins for a successful command", async () => {
@@ -93,6 +99,80 @@ describe("monitor runCommand.func()", () => {
     expect(sendSpy).toHaveBeenCalledTimes(2);
     const closeBody = sendSpy.mock.calls[1]?.[1] as string;
     expect(closeBody).toContain('"status":"error"');
+  });
+
+  /** The one JSON object `monitor run --json` wrote. */
+  function written(ctx: ReturnType<typeof makeContext>["ctx"]) {
+    return JSON.parse(
+      ctx.stdout.write.mock.calls.map((c) => c[0]).join(""),
+    ) as MonitorRunOutput;
+  }
+
+  test("--json writes one object with the result and the command's lines", async () => {
+    const { ctx } = makeContext();
+    await func.call(
+      ctx,
+      { dsn: SAAS_DSN, environment: "staging", json: true },
+      "my-job",
+      NODE,
+      "-e",
+      "console.log('one'); console.error('oops'); process.stdout.write('two')",
+    );
+
+    const result = written(ctx);
+    expect(result).toMatchObject({
+      monitorSlug: "my-job",
+      environment: "staging",
+      status: "ok",
+      exitCode: 0,
+    });
+    expect(result).not.toHaveProperty("type");
+    expect(result.checkInId).toMatch(/^[0-9a-f]{32}$/);
+    expect(result.duration).toBeTypeOf("number");
+    // Each stream keeps its order; how they interleave is up to the OS.
+    expect(result.output.filter((l) => l.stream === "stdout")).toEqual([
+      { stream: "stdout", text: "one" },
+      { stream: "stdout", text: "two" },
+    ]);
+    expect(result.output.filter((l) => l.stream === "stderr")).toEqual([
+      { stream: "stderr", text: "oops" },
+    ]);
+    expect(result.output).toHaveLength(3);
+    // Nothing reaches the terminal.
+    expect(ctx.stderr.write).not.toHaveBeenCalled();
+  });
+
+  test("--json writes the result and keeps the exit code of a failed command", async () => {
+    const { ctx } = makeContext();
+    await expect(
+      func.call(
+        ctx,
+        { dsn: SAAS_DSN, environment: "production", json: true },
+        "my-job",
+        NODE,
+        "-e",
+        "process.exit(3)",
+      ),
+    ).rejects.toMatchObject({ exitCode: 3 });
+
+    expect(written(ctx)).toMatchObject({
+      status: "error",
+      exitCode: 3,
+      output: [],
+    });
+  });
+
+  test("without --json the command writes nothing of its own", async () => {
+    const { ctx } = makeContext();
+    await func.call(
+      ctx,
+      { dsn: SAAS_DSN, environment: "production" },
+      "my-job",
+      NODE,
+      "-e",
+      "process.exit(0)",
+    );
+    expect(ctx.stdout.write).not.toHaveBeenCalled();
   });
 
   test("passes SENTRY_MONITOR_SLUG to the child environment", async () => {
@@ -165,7 +245,9 @@ describe("monitor runCommand.func()", () => {
     ).rejects.toBeInstanceOf(ValidationError);
   });
 
-  test("dependent flag without --schedule throws ValidationError", async () => {
+  test("a setting without --schedule and without a login throws ValidationError", async () => {
+    vi.spyOn(auth, "isAuthenticated").mockReturnValue(false);
+    const getMonitorSpy = vi.spyOn(apiClient, "getMonitor");
     const { ctx } = makeContext();
     await expect(
       func.call(
@@ -178,6 +260,48 @@ describe("monitor runCommand.func()", () => {
       ),
     ).rejects.toBeInstanceOf(ValidationError);
     // No check-ins sent because validation fails before any send.
+    expect(sendSpy).not.toHaveBeenCalled();
+    expect(getMonitorSpy).not.toHaveBeenCalled();
+  });
+
+  test("a setting without --schedule keeps the current schedule when logged in", async () => {
+    vi.spyOn(auth, "isAuthenticated").mockReturnValue(true);
+    const getMonitorSpy = vi.spyOn(apiClient, "getMonitor").mockResolvedValue({
+      config: { schedule_type: "interval", schedule: [1, "hour"] },
+    } as SentryMonitor);
+    const { ctx } = makeContext();
+    await func.call(
+      ctx,
+      { dsn: SAAS_DSN, environment: "production", "max-runtime": 30 },
+      "my-job",
+      NODE,
+      "-e",
+      "process.exit(0)",
+    );
+
+    expect(getMonitorSpy).toHaveBeenCalledWith("1", "999", "my-job");
+    const openBody = sendSpy.mock.calls[0]?.[1] as string;
+    expect(openBody).toContain(
+      '"monitor_config":{"schedule":{"type":"interval","value":1,"unit":"hour"},"max_runtime":30}',
+    );
+  });
+
+  test("a setting without --schedule for a new monitor asks for --schedule", async () => {
+    vi.spyOn(auth, "isAuthenticated").mockReturnValue(true);
+    vi.spyOn(apiClient, "getMonitor").mockRejectedValue(
+      new ApiError("Failed to get monitor", 404),
+    );
+    const { ctx } = makeContext();
+    await expect(
+      func.call(
+        ctx,
+        { dsn: SAAS_DSN, environment: "production", "max-runtime": 30 },
+        "new-job",
+        NODE,
+        "-e",
+        "process.exit(0)",
+      ),
+    ).rejects.toThrow("Pass --schedule to create it");
     expect(sendSpy).not.toHaveBeenCalled();
   });
 

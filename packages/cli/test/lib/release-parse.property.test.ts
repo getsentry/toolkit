@@ -1,11 +1,11 @@
 import { array, constantFrom, assert as fcAssert, property } from "fast-check";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
-  parseReleaseArg,
   type ReleaseTarget,
   releaseParameter,
 } from "../../src/commands/release/parse.js";
-import { ContextError, ValidationError } from "../../src/lib/errors.js";
+import { ContextError } from "../../src/lib/errors.js";
+import { ID_KINDS, parseOrgNameInput } from "../../src/lib/id-arguments.js";
 import { DEFAULT_NUM_RUNS } from "../model-based/helpers.js";
 
 vi.mock("../../src/lib/resolve-target.js", async (importOriginal) => {
@@ -32,17 +32,23 @@ const slugWithHyphensArb = array(constantFrom(...`${slugChars}-`.split("")), {
   .map((chars) => chars.join(""))
   .filter((s) => !(s.startsWith("-") || s.endsWith("-") || s.includes("--")));
 
+/** `[<org>/]<version>`, read like release commands read it */
+function parseReleaseArg(raw: string) {
+  const { org, name } = parseOrgNameInput(raw, ID_KINDS.release, "test");
+  return { orgSlug: org, version: name };
+}
+
 const versionArb = array(
   constantFrom(..."0123456789.abcdefghijklmnopqrstuvwxyz-+@".split("")),
   { minLength: 1, maxLength: 20 },
 ).map((chars) => chars.join(""));
 
-describe("property: parseReleaseArg", () => {
+describe("property: [<org>/]<version>", () => {
   test("round-trip: org/version → orgSlug + '/' + version === input", () => {
     fcAssert(
       property(slugWithHyphensArb, versionArb, (slug, version) => {
         const input = `${slug}/${version}`;
-        const result = parseReleaseArg(input, "test");
+        const result = parseReleaseArg(input);
         if (result.orgSlug) {
           expect(`${result.orgSlug}/${result.version}`).toBe(input);
         } else {
@@ -58,7 +64,7 @@ describe("property: parseReleaseArg", () => {
       property(
         versionArb.filter((v) => v.includes("@")),
         (version) => {
-          const result = parseReleaseArg(version, "test");
+          const result = parseReleaseArg(version);
           // The @ in the prefix would make it not match SLUG_RE
           // so the whole string should be the version
           expect(result.version).toBe(version);
@@ -76,7 +82,7 @@ describe("property: parseReleaseArg", () => {
         versionArb.filter((v) => v.length > 0),
         (slug, version) => {
           const input = `${slug}/${version}`;
-          const result = parseReleaseArg(input, "test");
+          const result = parseReleaseArg(input);
           expect(result.orgSlug).toBe(slug);
           expect(result.version).toBe(version);
         },
@@ -90,7 +96,7 @@ describe("property: parseReleaseArg", () => {
       property(
         versionArb.filter((v) => !v.includes("/") && v.length > 0),
         (version) => {
-          const result = parseReleaseArg(version, "test");
+          const result = parseReleaseArg(version);
           expect(result.orgSlug).toBeUndefined();
           expect(result.version).toBe(version);
         },
@@ -100,31 +106,35 @@ describe("property: parseReleaseArg", () => {
   });
 });
 
-describe("unit: parseReleaseArg edge cases", () => {
-  test("empty string throws ValidationError", () => {
-    expect(() => parseReleaseArg("", "test")).toThrow(ValidationError);
+describe("unit: [<org>/]<version> edge cases", () => {
+  test("empty string throws ContextError", () => {
+    expect(() => parseReleaseArg("")).toThrow(ContextError);
+  });
+
+  test("<org>/ alone names no version", () => {
+    expect(() => parseReleaseArg("my-org/")).toThrow(ContextError);
   });
 
   test("sentry-cli@0.24.0 is a plain version (no org)", () => {
-    const result = parseReleaseArg("sentry-cli@0.24.0", "test");
+    const result = parseReleaseArg("sentry-cli@0.24.0");
     expect(result.version).toBe("sentry-cli@0.24.0");
     expect(result.orgSlug).toBeUndefined();
   });
 
   test("my-org/1.0.0 extracts org and version", () => {
-    const result = parseReleaseArg("my-org/1.0.0", "test");
+    const result = parseReleaseArg("my-org/1.0.0");
     expect(result.orgSlug).toBe("my-org");
     expect(result.version).toBe("1.0.0");
   });
 
   test("my-org/sentry-cli@0.24.0 extracts org and version with @", () => {
-    const result = parseReleaseArg("my-org/sentry-cli@0.24.0", "test");
+    const result = parseReleaseArg("my-org/sentry-cli@0.24.0");
     expect(result.orgSlug).toBe("my-org");
     expect(result.version).toBe("sentry-cli@0.24.0");
   });
 
   test("version with leading slash treated as plain version", () => {
-    const result = parseReleaseArg("/1.0.0", "test");
+    const result = parseReleaseArg("/1.0.0");
     expect(result.version).toBe("/1.0.0");
     expect(result.orgSlug).toBeUndefined();
   });
@@ -148,8 +158,8 @@ describe("unit: releaseParameter", () => {
 
   test("parses the version and org without resolving", () => {
     expect(bind("my-org/1.0.0").parsed).toEqual({
-      orgSlug: "my-org",
-      version: "1.0.0",
+      org: "my-org",
+      name: "1.0.0",
     });
     expect(resolveOrgSpy).not.toHaveBeenCalled();
   });

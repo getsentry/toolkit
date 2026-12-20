@@ -8,13 +8,21 @@ import type { ServerContext } from "../../types";
 import {
   assertDashboardWithinProjectConstraint,
   dashboardDetailsSchema,
+  dashboardDroppedDataSchema,
+  fetchDashboardDroppedData,
   resolveDashboardId,
   resolveDashboardProjectConstraint,
-  toDashboardDetails,
+  toDashboardDetailsWithUrl,
 } from "../support/dashboards";
 
 export const getDashboardDetailsOutputSchema = z.object({
   dashboard: dashboardDetailsSchema,
+  droppedData: z
+    .array(dashboardDroppedDataSchema)
+    .optional()
+    .describe(
+      "Datasets behind the dashboard's charts where Sentry dropped at least 5% of events unintentionally (quota, rate limits, abuse) over its projects, environments, and period. Omitted when none were.",
+    ),
 });
 
 export default defineTool({
@@ -23,7 +31,7 @@ export default defineTool({
   skills: ["inspect"],
   requiredScopes: ["org:read"],
   description:
-    "Get one Sentry dashboard by numeric ID or exact title: its widgets with saved query definitions and transformations, projects, environments, filters, and layout. Returns saved queries, not live widget data. To find a dashboard, use find_dashboards.",
+    "Get one Sentry dashboard by numeric ID or exact title: its widgets with saved query definitions and transformations, projects, environments, filters, and layout, plus material unintentional drops behind its charts. Returns saved queries, not live widget data. To find a dashboard, use find_dashboards.",
   inputSchema: {
     organizationSlug: ParamOrganizationSlug,
     regionUrl: ParamRegionUrl.nullable().default(null),
@@ -80,20 +88,23 @@ export default defineTool({
       projectId: scopedProject?.id,
     });
 
+    const droppedData = await fetchDashboardDroppedData({
+      apiService,
+      organizationSlug,
+      dashboard,
+      projectIds: scopedProject
+        ? [String(scopedProject.id)]
+        : dashboard.projects.map(String),
+    });
+
     return structuredResult({
-      dashboard: toDashboardDetails({
+      dashboard: toDashboardDetailsWithUrl({
+        apiService,
+        organizationSlug,
         dashboard,
-        dashboardUrl: apiService.getDashboardUrl(
-          organizationSlug,
-          String(dashboard.id),
-          {
-            projectId:
-              scopedProject?.id ??
-              (dashboard.projects.length === 1 ? dashboard.projects[0] : null),
-            statsPeriod: dashboard.period ?? null,
-          },
-        ),
+        scopedProject,
       }),
+      ...(droppedData.length > 0 ? { droppedData } : {}),
     });
   },
 });

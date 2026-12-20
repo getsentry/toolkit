@@ -17,6 +17,7 @@
  */
 
 import type { SentryContext } from "../../context.js";
+import { IssueResolveOutputSchema } from "../../generated/output-schemas/issue.js";
 import {
   parseResolveSpec,
   RESOLVE_COMMIT_EXPLICIT_PREFIX,
@@ -46,6 +47,7 @@ import {
   formatIssueUpdates,
   type IssueStatusUpdates,
   jsonTransformIssueUpdates,
+  REASON_FLAG,
   updateIssues,
 } from "./status-update.js";
 
@@ -148,6 +150,7 @@ const COMMAND = "resolve";
 type ResolveFlags = {
   readonly json: boolean;
   readonly fields?: string[];
+  readonly reason?: string;
   readonly in?: string;
 };
 
@@ -197,10 +200,14 @@ function formatResolved(result: ResolveResult): string {
 function jsonTransform(
   data: IssueStatusUpdates<ResolveResult>,
   fields?: string[],
-): unknown {
+) {
   return jsonTransformIssueUpdates(data, (result) =>
     filterFieldsIfSet(
-      { ...result.issue, resolved_in: result.spec ?? undefined },
+      {
+        ...result.issue,
+        resolved_in: result.spec ?? undefined,
+        reasonComment: result.reasonComment,
+      },
       fields,
     ),
   );
@@ -258,12 +265,17 @@ export const resolveCommand = buildCommand({
         description: "Resolve an issue in an explicit organization",
         run: "issue resolve my-org/CLI-G5",
       },
+      {
+        description: "Resolve and say why in a comment on the issue",
+        run: 'issue resolve CLI-G5 --reason "Fixed by the retry change in #123"',
+      },
     ],
   },
   output: {
     human: (data: IssueStatusUpdates<ResolveResult>) =>
       formatIssueUpdates(data, formatResolved),
     jsonTransform,
+    schema: IssueResolveOutputSchema,
   },
   parameters: {
     positional: issuesPositional({
@@ -281,6 +293,7 @@ export const resolveCommand = buildCommand({
         brief: `Resolve in a release, next release, or commit ('<version>' | '${RESOLVE_NEXT_RELEASE_SENTINEL}' | '${RESOLVE_COMMIT_SENTINEL}' | '${RESOLVE_COMMIT_EXPLICIT_PREFIX}<repo>@<sha>')`,
         optional: true,
       },
+      reason: REASON_FLAG,
     },
     aliases: {
       i: "in",
@@ -336,6 +349,7 @@ export const resolveCommand = buildCommand({
         );
         return { issue: updated, spec: statusDetails ?? null };
       },
+      flags.reason,
     );
     yield new CommandOutput(result);
   },

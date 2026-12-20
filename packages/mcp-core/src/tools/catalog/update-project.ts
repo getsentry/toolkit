@@ -65,12 +65,14 @@ export default defineTool({
 
     const hasProjectUpdates = params.name || params.slug || params.platform;
     if (!hasProjectUpdates) {
+      // oxlint-disable-next-line toolkit/no-handler-input-checks -- Sentry's partial PUT accepts {} as a no-op write
       throw new UserInputError(
         "At least one project metadata field is required: `name`, `slug`, or `platform`.",
       );
     }
 
     if (params.slug && context.constraints.projectSlug) {
+      // oxlint-disable-next-line toolkit/no-handler-input-checks -- session project constraint, which Sentry can't see
       throw new UserInputError(
         "Project slug changes require an organization-scoped or unconstrained session. Reconnect without a project constraint before renaming the project slug.",
       );
@@ -86,7 +88,7 @@ export default defineTool({
         platform: params.platform,
       });
     } catch (err) {
-      if (err instanceof ApiClientError) {
+      if (err instanceof ApiClientError || apiService.signal?.aborted) {
         throw err;
       }
       logIssue(err);

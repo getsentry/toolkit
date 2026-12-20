@@ -5,6 +5,8 @@
  * by the sentry-android-gradle-plugin). Injects a debug ID into the bundle and
  * its sourcemap, then uploads both as artifacts under the `~/<filename>`
  * convention — with debug-ID-only matching, or per release/distribution.
+ * A Hermes bytecode bundle is never modified: it uploads with the debug ID the
+ * Sentry Metro plugin gave it, or without one, as with `react-native xcode`.
  *
  * Mirrors the legacy `sentry-cli react-native gradle`.
  */
@@ -12,6 +14,9 @@
 import { readFile, stat } from "node:fs/promises";
 import { basename, resolve } from "node:path";
 import type { SentryContext } from "../../../context.js";
+import { SourcemapReactNativeGradleOutputSchema } from "../../../generated/output-schemas/sourcemap.js";
+import type { SourcemapReactNativeGradleOutputSchema as SourcemapReactNativeGradleOutputSchemaSource } from "../../../output-schemas/sourcemap.js";
+import type { InferOutput } from "valibot";
 import type { ArtifactFile } from "../../../lib/api/sourcemaps.js";
 import { uploadSourcemaps } from "../../../lib/api/sourcemaps.js";
 import { buildCommand } from "../../../lib/command.js";
@@ -24,6 +29,7 @@ import { ContextError, ValidationError } from "../../../lib/errors.js";
 import { mdKvTable, renderMarkdown } from "../../../lib/formatters/markdown.js";
 import { CommandOutput } from "../../../lib/formatters/output.js";
 import { logger } from "../../../lib/logger.js";
+import { releaseForDist } from "../../../lib/release-version.js";
 import { resolveOrgAndProject } from "../../../lib/resolve-target.js";
 import {
   NO_WAIT_FLAG,
@@ -31,6 +37,7 @@ import {
   WAIT_FLAG,
 } from "../../../lib/upload-flags.js";
 import { injectDebugId } from "../../../lib/sourcemap/debug-id.js";
+import { missingDebugIdWarning } from "../../../lib/sourcemap/hermes.js";
 import { stripProjectRoot } from "../../../lib/sourcemap/strip-sources.js";
 import { sentry } from "../../../lib/app-identity.js";
 
@@ -53,23 +60,19 @@ type GradleFlags = {
 };
 
 /** Structured result for the gradle upload. */
-type GradleResult = {
-  bundle: string;
-  sourcemap: string;
-  debugId: string;
-  release?: string | undefined;
-  dist?: string[] | undefined;
-  /** Number of upload operations performed (one per distribution). */
-  uploads: number;
-};
+type GradleResult = InferOutput<
+  typeof SourcemapReactNativeGradleOutputSchemaSource
+>;
 
 /** Human-readable summary. */
 function formatGradleResult(data: GradleResult): string {
   const rows: [string, string][] = [
     ["Bundle", data.bundle],
     ["Sourcemap", data.sourcemap],
-    ["Debug ID", data.debugId],
   ];
+  if (data.debugId) {
+    rows.push(["Debug ID", data.debugId]);
+  }
   if (data.release) {
     rows.push(["Release", data.release]);
   }
@@ -101,25 +104,29 @@ async function assertNotRamBundle(bundlePath: string): Promise<void> {
   }
 }
 
-/** Build the artifact list for a debug-ID-injected bundle + sourcemap pair. */
+/**
+ * Build the artifact list for a bundle + sourcemap pair, with the debug ID
+ * when there is one.
+ */
 function buildArtifacts(
   bundlePath: string,
   sourcemapPath: string,
-  debugId: string,
+  debugId: string | undefined,
 ): ArtifactFile[] {
   const bundleName = basename(bundlePath);
   const sourcemapName = basename(sourcemapPath);
+  const debugIdField = debugId ? { debugId } : {};
   return [
     {
       path: bundlePath,
-      debugId,
+      ...debugIdField,
       type: "minified_source",
       url: `~/${bundleName}`,
       sourcemapFilename: sourcemapName,
     },
     {
       path: sourcemapPath,
-      debugId,
+      ...debugIdField,
       type: "source_map",
       url: `~/${sourcemapName}`,
     },
@@ -134,8 +141,14 @@ export const gradleCommand = buildCommand({
       "(invoked by the sentry-android-gradle-plugin). A debug ID is injected " +
       "into both files and they are uploaded under the `~/<filename>` " +
       "convention.\n\n" +
+      "A Hermes bytecode bundle is never modified. It uploads with the debug " +
+      "ID the Sentry React Native Metro plugin added, or without one, so " +
+      "events match it by release and distribution. Without `--release`, " +
+      "nothing can match it.\n\n" +
       "Without `--release`, files are matched by debug ID. With `--release`, " +
-      "they are also uploaded for each `--dist`.\n\n" +
+      "they are also uploaded for each `--dist`. `--dist` without " +
+      "`--release` uses the release `sentry release propose-version` " +
+      "detects.\n\n" +
       "In CI, the command waits up to five minutes for Sentry to finish " +
       "processing the upload and exits with an error if processing fails. " +
       "Elsewhere it exits once Sentry accepts the upload. Pass `--wait` or " +
@@ -157,6 +170,7 @@ export const gradleCommand = buildCommand({
   },
   output: {
     human: formatGradleResult,
+    schema: SourcemapReactNativeGradleOutputSchema,
   },
   parameters: {
     flags: {
@@ -180,7 +194,7 @@ export const gradleCommand = buildCommand({
         kind: "parsed",
         parse: parseText,
         variadic: true,
-        brief: "Distribution(s) to publish (repeatable; requires --release)",
+        brief: "Distribution(s) to publish (repeatable)",
         optional: true,
       },
       wait: WAIT_FLAG,
@@ -193,6 +207,13 @@ export const gradleCommand = buildCommand({
     await assertFile(bundlePath, "bundle");
     await assertFile(sourcemapPath, "sourcemap");
     await assertNotRamBundle(bundlePath);
+    const dists = flags.dist ?? [];
+    const release = releaseForDist(
+      flags.release,
+      dists.length > 0,
+      this.env,
+      this.cwd,
+    );
 
     const resolved = await resolveOrgAndProject({
       cwd: this.cwd,
@@ -204,24 +225,27 @@ export const gradleCommand = buildCommand({
     const { org, project } = resolved;
 
     log.info("Processing React Native sourcemaps for Sentry upload.");
-    const { debugId } = await injectDebugId(bundlePath, sourcemapPath);
+    const injected = await injectDebugId(bundlePath, sourcemapPath);
+    const debugId = injected.debugId || undefined;
+    if (injected.skipReason === "hermes_bytecode") {
+      log.warn(missingDebugIdWarning({ bundle: bundlePath, release }));
+    }
     const files = buildArtifacts(bundlePath, sourcemapPath, debugId);
     // Gradle runs this from the project root (as sentry-cli assumed).
     await stripProjectRoot(files, this.cwd);
 
     const { wait, maxWaitMs } = resolveUploadWait(flags, this.env);
-    const dists = flags.dist ?? [];
     let uploads = 0;
-    if (flags.release && dists.length > 0) {
+    if (release && dists.length > 0) {
       for (const dist of dists) {
         log.info(
-          `Uploading sourcemaps for release ${flags.release} distribution ${dist}`,
+          `Uploading sourcemaps for release ${release} distribution ${dist}`,
         );
         // oxlint-disable-next-line no-await-in-loop -- each upload already sends its chunks in parallel; one dist at a time keeps that cap
         await uploadSourcemaps({
           org,
           project,
-          release: flags.release,
+          release,
           dist,
           files,
           wait,
@@ -233,7 +257,7 @@ export const gradleCommand = buildCommand({
       await uploadSourcemaps({
         org,
         project,
-        release: flags.release,
+        release,
         files,
         wait,
         maxWaitMs,
@@ -245,12 +269,14 @@ export const gradleCommand = buildCommand({
       bundle: bundlePath,
       sourcemap: sourcemapPath,
       debugId,
-      release: flags.release,
+      release,
       dist: dists.length > 0 ? dists : undefined,
       uploads,
     });
     return {
-      hint: `Uploaded ${uploads} artifact set(s) with debug ID ${debugId}.`,
+      hint: debugId
+        ? `Uploaded ${uploads} artifact set(s) with debug ID ${debugId}.`
+        : `Uploaded ${uploads} artifact set(s) without a debug ID.`,
     };
   },
 });

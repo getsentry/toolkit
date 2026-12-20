@@ -15,8 +15,13 @@ import {
   type SuggestedToolAction,
   suggestedToolActionSchema,
 } from "../../../internal/tool-helpers/suggested-actions";
+import {
+  type SideQuest,
+  sideQuestsSchema,
+} from "../../../internal/side-quests";
 import { structuredResult } from "../../../internal/tool-helpers/results";
 import { omitUndefined } from "../../../internal/type-guards";
+import { isLowConfidence } from "../confidence";
 import { logInfo } from "../../../telem/logging";
 import type { StructuredToolOutput } from "../../types";
 import type { PublicEventsDataset } from "../../../utils/events-datasets";
@@ -65,12 +70,16 @@ const timeSeriesSchema = z.object({
           time: z.string(),
           value: z.number(),
           derivedFromTransformedValues: z.boolean(),
+          lowConfidence: z.boolean(),
         })
         .nullable()
         .describe(
           "Highest numeric bucket that is no longer receiving data, across the whole range.",
         ),
       bucketCount: z.number(),
+      lowConfidenceBucketCount: z
+        .number()
+        .describe("Buckets with low confidence, out of `bucketCount`."),
       buckets: z.array(
         z.object({
           time: z.string(),
@@ -79,6 +88,11 @@ const timeSeriesSchema = z.object({
           incompleteReason: z.string().optional(),
           filled: z.boolean().optional(),
           smoothed: z.boolean().optional(),
+          lowConfidence: z
+            .boolean()
+            .describe(
+              "Sentry extrapolated the value from too few sampled events to be reliable.",
+            ),
         }),
       ),
     }),
@@ -94,11 +108,13 @@ const timeSeriesFields = z.object({
     ),
 });
 
-const TIME_SERIES_FIELDS = {
+const sideQuestFields = z.object({ sideQuests: sideQuestsSchema });
+
+const DATASET_FIELDS = {
   errors: timeSeriesFields.shape,
   profiles: {},
-  logs: timeSeriesFields.shape,
-  spans: timeSeriesFields.shape,
+  logs: { ...timeSeriesFields.shape, ...sideQuestFields.shape },
+  spans: { ...timeSeriesFields.shape, ...sideQuestFields.shape },
   metrics: timeSeriesFields.shape,
 };
 
@@ -350,11 +366,12 @@ export function buildSearchEventsOutputSchema<
 >(dataset: TDataset) {
   return searchEventsOutputSchema(
     z.object(STRUCTURED_DATASETS[dataset].links),
-  ).extend(TIME_SERIES_FIELDS[dataset]);
+  ).extend(DATASET_FIELDS[dataset]);
 }
 
 export type TraceItemSearchStructuredContent = SearchEventsStructuredContent &
-  z.output<typeof timeSeriesFields>;
+  z.output<typeof timeSeriesFields> &
+  z.output<typeof sideQuestFields>;
 
 /** The payload of the dataset search tool that searches `TDataset`. */
 export type DatasetSearchStructuredContent<
@@ -408,8 +425,11 @@ export function buildStructuredEventsResult(params: {
   requestFields: string[];
   executedSearch: ExecutedSearch;
   notes: string[];
+  sideQuests?: SideQuest[] | undefined;
+  /** Whether there's no data to search, so no other query can match. */
+  cannotMatch?: boolean;
   session: StructuredSearchSession;
-}): StructuredToolOutput<SearchEventsStructuredContent> {
+}): StructuredToolOutput<TraceItemSearchStructuredContent> {
   const { dataset, eventData, fields, session } = params;
   const config = getDatasetConfig(dataset);
   const isAggregate = isAggregateQuery(fields);
@@ -437,7 +457,12 @@ export function buildStructuredEventsResult(params: {
     presentationHint: `${isAggregate ? config.hints.aggregates : config.hints.samples} ${DASHBOARD_LINK_HINT}`,
     notes:
       results.length === 0
-        ? [...params.notes, `No results found. ${config.hints.empty}`]
+        ? [
+            ...params.notes,
+            params.cannotMatch
+              ? "No results found."
+              : `No results found. ${config.hints.empty}`,
+          ]
         : [
             ...params.notes,
             ...params.requestFields.flatMap(
@@ -447,6 +472,7 @@ export function buildStructuredEventsResult(params: {
     resultType: isAggregate ? "aggregates" : "samples",
     results,
     suggestedActions: config.suggestedActions(results, session),
+    ...(params.sideQuests && { sideQuests: params.sideQuests }),
   });
 }
 
@@ -458,6 +484,7 @@ export function buildStructuredTimeSeriesResult(params: {
   timeRange: { statsPeriod?: string; start?: string; end?: string };
   url: string;
   notes: string[];
+  sideQuests?: SideQuest[] | undefined;
 }): StructuredToolOutput<TraceItemSearchStructuredContent> {
   const { axes } = params.timeSeries;
   const returned = params.response.timeSeries;
@@ -483,7 +510,10 @@ export function buildStructuredTimeSeriesResult(params: {
     let maximumBucket: z.output<
       typeof timeSeriesSchema
     >["series"][number]["maximumBucket"] = null;
+    let lowConfidenceBucketCount = 0;
     for (const bucket of entry.values) {
+      const lowConfidence = isLowConfidence(bucket);
+      if (lowConfidence) lowConfidenceBucketCount++;
       if (
         transformed &&
         (bucket.filled === undefined || bucket.smoothed === undefined)
@@ -502,6 +532,7 @@ export function buildStructuredTimeSeriesResult(params: {
           time: new Date(bucket.timestamp).toISOString(),
           value: bucket.value,
           derivedFromTransformedValues: transformed,
+          lowConfidence,
         };
       }
     }
@@ -512,26 +543,18 @@ export function buildStructuredTimeSeriesResult(params: {
       valueUnit: entry.meta.valueUnit ?? null,
       maximumBucket,
       bucketCount: entry.values.length,
-      buckets: entry.values
-        .slice(-bucketLimit)
-        .map(
-          ({
-            timestamp,
-            value,
-            incomplete,
-            incompleteReason,
-            filled,
-            smoothed,
-          }) =>
-            omitUndefined({
-              time: new Date(timestamp).toISOString(),
-              value: value ?? null,
-              incomplete,
-              incompleteReason,
-              filled,
-              smoothed,
-            }),
-        ),
+      lowConfidenceBucketCount,
+      buckets: entry.values.slice(-bucketLimit).map((bucket) =>
+        omitUndefined({
+          time: new Date(bucket.timestamp).toISOString(),
+          value: bucket.value ?? null,
+          incomplete: bucket.incomplete,
+          incompleteReason: bucket.incompleteReason,
+          filled: bucket.filled,
+          smoothed: bucket.smoothed,
+          lowConfidence: isLowConfidence(bucket),
+        }),
+      ),
     };
   });
 
@@ -554,6 +577,16 @@ export function buildStructuredTimeSeriesResult(params: {
             ]
           : [],
       ),
+      ...series.flatMap(
+        ({ bucketCount, lowConfidenceBucketCount, yAxis }, index) =>
+          lowConfidenceBucketCount === 0
+            ? []
+            : [
+                lowConfidenceBucketCount === bucketCount
+                  ? `Axis ${index + 1} (${yAxis}): all ${bucketCount} buckets have low confidence. Sentry extrapolated them from too few sampled events, so trends and spikes in this series may not be real. Say so when you describe them.`
+                  : `Axis ${index + 1} (${yAxis}): ${lowConfidenceBucketCount} of ${bucketCount} buckets have low confidence (see \`lowConfidence\`). Sentry extrapolated them from too few sampled events, so a spike or dip in them may not be real. Say so when you describe them.`,
+              ],
+      ),
     ],
     resultType: "timeSeries",
     results: [],
@@ -563,5 +596,6 @@ export function buildStructuredTimeSeriesResult(params: {
       series,
     },
     suggestedActions: [],
+    ...(params.sideQuests && { sideQuests: params.sideQuests }),
   });
 }

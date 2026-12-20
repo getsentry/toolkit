@@ -12,21 +12,19 @@ import { isatty } from "node:tty";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- Sentry SDK recommends namespace import
 import * as Sentry from "@sentry/node";
 import type { SentryContext } from "../../context.js";
+import { CliFeedbackOutputSchema } from "../../generated/output-schemas/cli.js";
+import type { CliFeedbackOutputSchema as CliFeedbackOutputSchemaSource } from "../../output-schemas/cli.js";
+import type { InferOutput } from "valibot";
 import { buildCommand } from "../../lib/command.js";
-import { parseText } from "../../lib/completion-target.js";
 import { ConfigError, ValidationError } from "../../lib/errors.js";
 import { formatFeedbackResult } from "../../lib/formatters/human.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
 import { prompt } from "../../lib/prompt.js";
 import { omitUndefined } from "../../lib/omit-undefined.js";
+import { joinTextWords, textPositional } from "../../lib/text-positional.js";
 
 /** Structured result of the feedback submission */
-export type FeedbackResult = {
-  /** Whether the feedback was successfully sent */
-  sent: boolean;
-  /** The submitted message */
-  message: string;
-};
+export type FeedbackResult = InferOutput<typeof CliFeedbackOutputSchemaSource>;
 
 export const feedbackCommand = buildCommand({
   auth: false,
@@ -46,17 +44,13 @@ export const feedbackCommand = buildCommand({
       },
     ],
   },
-  output: { human: formatFeedbackResult },
+  output: { human: formatFeedbackResult, schema: CliFeedbackOutputSchema },
   parameters: {
     flags: {},
-    positional: {
-      kind: "array",
-      parameter: {
-        brief: "Your feedback message",
-        parse: parseText,
-        placeholder: "message",
-      },
-    },
+    positional: textPositional({
+      placeholder: "message",
+      brief: "Your feedback message",
+    }),
   },
   async *func(
     this: SentryContext,
@@ -64,7 +58,7 @@ export const feedbackCommand = buildCommand({
     _flags: Record<string, never>,
     ...messageParts: string[]
   ) {
-    let message = messageParts.join(" ").trim();
+    let message = joinTextWords(messageParts);
 
     if (!message) {
       if (!isatty(0)) {

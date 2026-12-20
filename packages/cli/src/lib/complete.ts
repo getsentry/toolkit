@@ -47,7 +47,8 @@ import type { GitCompletion } from "./git.js";
 import { ValidationError } from "./errors.js";
 import { fuzzyMatch, fuzzyMatchSegments } from "./fuzzy.js";
 import type { CommandCompletions } from "./introspect.js";
-import { COMMON_PLATFORMS, VALID_PLATFORMS } from "./platforms.js";
+import { SNAPSHOT_PLATFORM_IDS } from "./platform-snapshot.js";
+import { COMMON_PLATFORMS } from "./platforms.js";
 
 const WHITESPACE_RE = /\s/;
 
@@ -587,10 +588,11 @@ function completeListItem(
 
 /**
  * Platform identifiers matching the partial, best match first: the common
- * ones for an empty partial, any valid one otherwise.
+ * ones for an empty partial, any in the bundled snapshot otherwise, so a
+ * keypress never waits on the network.
  */
 function completePlatforms(partial: string): string[] {
-  const candidates = partial === "" ? COMMON_PLATFORMS : VALID_PLATFORMS;
+  const candidates = partial === "" ? COMMON_PLATFORMS : SNAPSHOT_PLATFORM_IDS;
   return fuzzyMatch(partial, candidates, { mode: "search" });
 }
 

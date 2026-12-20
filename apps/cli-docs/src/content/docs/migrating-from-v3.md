@@ -206,9 +206,11 @@ one, with a warning that names the v4 command: a subcommand after a plural
 group (`releases new 1.0.0`), v3 flags such as `-o` and `-p`, and
 `--auth-token`, `--url`, `--header` and `--allow-failure`. When the v4 command
 needs something the v3 line doesn't give, it fails and names the v4 command.
-Commands that [moved](#moved-commands) to a new group with the same
-arguments, such as `upload-dif` and `login`, run as their v4 command too;
-`deploys` doesn't.
+Commands that [moved](#moved-commands) to a new group, such as `upload-dif`
+and `login`, run as their v4 command too. So does `deploys`:
+`deploys new --release 1.0.0 -e production` runs
+`release deploy 1.0.0 production`, and without `--release` the release comes
+from `SENTRY_RELEASE`, as in v3.
 
 Output and exit codes changed (see [Output and scripting](#output-and-scripting)
 and [Exit codes](#exit-codes)). A v3 script that parses `sentry-cli` text
@@ -232,7 +234,8 @@ These are identical, or the old plural form still works as a shortcut:
 |----|----|
 | `sentry-cli info` | `sentry info` |
 | `sentry-cli sourcemaps …` | `sentry sourcemaps …` (or `sentry sourcemap …`) |
-| `sentry-cli debug-files …` | `sentry debug-files …` |
+| `sentry-cli debug-files …` | `sentry debug-files …` (or `sentry debug-file …`) |
+| `sentry-cli code-mappings …` | `sentry code-mappings …` (or `sentry code-mapping …`) |
 
 ### Renamed groups (plural → singular)
 
@@ -243,14 +246,15 @@ command for you and warns that a future release will stop accepting the
 plural form:
 
 - `sentry releases new 1.0.0` warns and runs `sentry release create 1.0.0`.
-- `sentry releases propose-version` exits with code 21 and names
+- `sentry releases propose-version` warns and runs
   `sentry release propose-version`.
 
 The same goes for other v3 syntax that v4 rejects, such as `-o`/`-p`,
 `--auth-token`, `--url` before the command, `releases files … upload-sourcemaps`,
-`releases deploys … new`, and flags v4 dropped: the CLI warns and runs the v4
-command built from your arguments. Where v4 takes one directory per run, as
-`sourcemap upload` does, it runs one command per directory and stops at the
+`releases deploys … new`, `sourcemaps inject --release`, and flags v4
+dropped: the CLI warns and runs the v4 command built from your arguments.
+Where v4 takes one directory per run, as `sourcemap upload` and
+`sourcemap inject` do, it runs one command per directory and stops at the
 first that fails. When an argument v3 also required is missing, such as a
 deploy environment, the command fails with code 252 and the error names the v4
 command to run.
@@ -289,19 +293,31 @@ These live under a different group now:
 | `sentry-cli send-event …` | `sentry event send …` |
 | `sentry-cli deploys new …` | `sentry release deploy …` (create) |
 | `sentry-cli deploys list …` | `sentry release deploys …` (list) |
-| `sentry-cli upload-dif …` | `sentry debug-files upload …` |
-| `sentry-cli upload-dsym …` | `sentry debug-files upload …` |
-| `sentry-cli difutil check …` | `sentry debug-files check …` |
-| `sentry-cli upload-proguard …` | `sentry debug-files proguard upload …` |
-| `sentry-cli proguard …` | `sentry debug-files proguard …` |
-| `sentry-cli dart-symbol-map …` | `sentry debug-files dart-symbol-map …` |
+| `sentry-cli upload-dif …` | `sentry debug-file upload …` |
+| `sentry-cli upload-dsym …` | `sentry debug-file upload …` |
+| `sentry-cli difutil check …` | `sentry debug-file check …` |
+| `sentry-cli upload-proguard …` | `sentry debug-file proguard upload …` |
+| `sentry-cli proguard …` | `sentry debug-file proguard …` |
+| `sentry-cli dart-symbol-map …` | `sentry debug-file dart-symbol-map …` |
 | `sentry-cli react-native gradle` | `sentry sourcemap react-native gradle` |
 | `sentry-cli react-native xcode` | `sentry sourcemap react-native xcode` |
 
 Most of these were already soft-deprecated in v3 (hidden from `--help` in favor
 of `debug-files` / `proguard`). Switch scripts to the new names.
 
-`debug-files upload`, `sourcemap react-native gradle` and `sourcemap react-native xcode` take the
+Upload commands take the org and project as an optional first argument, as
+other v4 commands do, instead of `-o` and `-p`: `sourcemap upload`,
+`debug-file upload`, `debug-file proguard upload`,
+`debug-file dart-symbol-map upload`, `build upload`, `snapshot upload` and
+`code-mapping upload`. `sentry-cli upload-dif -o my-org -p my-project ./build`
+becomes `sentry debug-file upload my-org/my-project ./build`, and v4 runs the
+v3 line that way. A first argument that is an existing file or directory is
+always a path, and so is a lone argument of a command that takes one path,
+such as `sourcemap upload dist`. Without a target, `SENTRY_ORG`,
+`SENTRY_PROJECT`, and the rest of the [configuration](#configuration) pick the
+project, as before.
+
+`debug-file upload`, `sourcemap react-native gradle` and `sourcemap react-native xcode` take the
 same `--wait[=seconds]` as `sourcemap upload`: replace v3's `--wait-for 600`
 with `--wait=600`; `--wait=0` waits with no limit. The value must be attached
 with `=`, because `--wait 600` reads `600` as a positional argument. Like
@@ -332,8 +348,8 @@ biggest migration gotcha is flags that silently no longer exist.
 | — | `-v` / `--verbose` |
 | — | `--json`, `--fields` (new — structured output) |
 
-Global flags work before or after the command. v4 has no `-V` (`--version`).
-`-p` names the project only on `release create` and
+Global flags work before or after the command. `-V` still prints the version
+before the command. `-p` names the project only on `release create` and
 `alert metrics create`/`edit`, and the platform on `project list` and
 `event send`. `-r` (`--release`) is left only on `event send`.
 
@@ -348,8 +364,9 @@ Global flags work before or after the command. v4 has no `-V` (`--version`).
 | `-p <project>` | The target argument (`<org>/<project>`), or `SENTRY_PROJECT` |
 
 Given `--auth-token`, `--url`, `--header`, `-o`, or `-p`, v4 sets these env
-vars, or moves the org into a `release` command's `<org>/<version>`, and runs
-the command, with a warning. For `--auth-token`, it sets both
+vars, or moves the org and project into the command's target argument, such as
+an upload's `<org>/<project>` or a `release` command's `<org>/<version>`, and
+runs the command, with a warning. For `--auth-token`, it sets both
 `SENTRY_AUTH_TOKEN` and `SENTRY_FORCE_ENV_TOKEN=1` so the explicit flag
 overrides stored OAuth credentials as it did in v3.
 
@@ -389,10 +406,10 @@ don't exist in v4 yet. A few notable ones:
 - `sourcemap resolve` scans a directory and reports how each JavaScript file's
   sourcemap resolves. It no longer maps a line and column to the original
   source.
-- `debug-files upload` and `sourcemap react-native xcode` drop `--force-foreground`.
+- `debug-file upload` and `sourcemap react-native xcode` drop `--force-foreground`.
 - `release list` drops `--raw`, `--delimiter`, and `--show-projects`; use
   `--json` (see [Output and scripting](#output-and-scripting)).
-- `debug-files check --json` prints v3's keys (`type`, `variants`, `features`,
+- `debug-file check --json` prints v3's keys (`type`, `variants`, `features`,
   `is_usable`, `problem`) next to the new `fileFormat`, `objects`, and
   `usable`, but not `note`.
 
@@ -464,16 +481,16 @@ the `directory` argument of `sourcemap.upload`, and the release is optional
 ### Moved SDK methods
 
 The `proguard`, `dart-symbol-map`, `wasm-split`, and `react-native` commands
-moved under `debug-files` and `sourcemap` in v4 (`wasm-split` is now
-`debug-files wasm split`). Their old CLI names still run,
+moved under `debug-file` and `sourcemap` in v4 (`wasm-split` is now
+`debug-file wasm split`). Their old CLI names still run,
 but the library SDK has only the new paths, so code written against earlier v4
 releases needs an update. The [codemod](#codemod) makes it for you:
 
 | Earlier v4 | Now |
 |------------|-----|
-| `sdk.proguard.upload` / `.uuid` | `sdk["debug-files"].proguard.upload` / `.uuid` |
-| `sdk["dart-symbol-map"].upload` | `sdk["debug-files"]["dart-symbol-map"].upload` |
-| `sdk["wasm-split"]` | `sdk["debug-files"].wasm.split` |
+| `sdk.proguard.upload` / `.uuid` | `sdk["debug-file"].proguard.upload` / `.uuid` |
+| `sdk["dart-symbol-map"].upload` | `sdk["debug-file"]["dart-symbol-map"].upload` |
+| `sdk["wasm-split"]` | `sdk["debug-file"].wasm.split` |
 | `sdk["react-native"].gradle` / `.xcode` | `sdk.sourcemap["react-native"].gradle` / `.xcode` |
 
 Their parameter types are renamed the same way: `ProguardUploadParams` is now
@@ -525,7 +542,7 @@ sentry release list --json | jq -r '.[].version'
 If a script parsed the old plain-text tables, switch it to `--json` — it's far
 more robust than screen-scraping.
 
-`sentry --version` prints only the version number, without the v3
+`sentry --version` (or `-V`) prints only the version number, without the v3
 `sentry-cli ` prefix.
 
 ## Authentication
@@ -598,6 +615,20 @@ Two behavioral differences to be aware of:
   `--wait-for` (use `--wait=<seconds>`), `--no-sourcemap-reference`, `--debug-id-reference`,
   `--bundle`, `--bundle-sourcemap`, `--strict`. `sourcemap inject` also drops
   `--release`. Run `sentry sourcemap upload --help` for the current set.
+- **`.jsbundle` and `.bundle` are no longer uploaded by default:** v3's
+  `sourcemaps upload` also picked up these React Native bundles. v4 looks only
+  for `.js`, `.cjs`, and `.mjs` files with a sourcemap, and skips the others
+  without a warning if it finds any of those. The defaults of `sourcemap inject`
+  didn't change. The React Native SDK's iOS, Android, and Expo uploads aren't
+  affected. If you upload a directory of bundles yourself, pass the extensions:
+
+  ```bash
+  sentry sourcemap upload ./dist --ext .js,.cjs,.mjs,.jsbundle,.bundle
+  ```
+
+  For Hermes bundles, also pass `--no-rewrite`. Bytecode can't hold a debug ID,
+  so the CLI uses the one in the sourcemap, which the Sentry Metro plugin adds
+  and `copy-debugid.js` copies to the Hermes sourcemap.
 - **Strip flags also rename uploaded files:** as in v3, `--strip-prefix` and
   `--strip-common-prefix` strip the `sources` paths inside each uploaded
   sourcemap (the files on disk are left as they are), for example

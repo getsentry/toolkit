@@ -6,14 +6,19 @@
 
 import {
   createOrganizationProject,
+  createProjectKey,
   createTeamProject,
   listOrganizationProjectKeys,
   listOrganizationProjects,
   listProjectKeys,
   resolveOrganizationDsn,
   type ProjectKey as SdkProjectKey,
+  type UpdateProjectKeyData,
+  updateProjectKey,
   deleteProject as sdkDeleteProject,
   getProject as sdkGetProject,
+  updateProject as sdkUpdateProject,
+  type UpdateProjectData,
 } from "@sentry/api";
 
 import pLimit from "p-limit";
@@ -205,6 +210,8 @@ export type ProjectWithOrg = SentryProject & {
 /** Request body for creating a new project */
 type CreateProjectBody = {
   name: string;
+  /** Project slug; Sentry derives one from the name when omitted. */
+  slug?: string;
   platform?: string;
   default_rules?: boolean;
 };
@@ -865,6 +872,60 @@ export async function getProjectKeys(
 }
 
 /**
+ * Create a client key (DSN) for a project.
+ *
+ * @param orgSlug - Organization slug
+ * @param projectSlug - Project slug
+ * @param name - Key name
+ * @returns The created key
+ */
+export async function createProjectDsn(
+  orgSlug: string,
+  projectSlug: string,
+  name: string,
+): Promise<SdkProjectKey> {
+  const result = await createProjectKey({
+    ...getOrgSdkConfig(),
+    path: {
+      organization_id_or_slug: orgSlug,
+      project_id_or_slug: projectSlug,
+    },
+    body: { name },
+  });
+  return unwrapResult<SdkProjectKey>(result, "Failed to create DSN");
+}
+
+/** Settings `updateProjectDsn` changes; omitted fields stay as they are. */
+export type ProjectDsnUpdate = NonNullable<UpdateProjectKeyData["body"]>;
+
+/**
+ * Update a project's client key (DSN).
+ *
+ * @param orgSlug - Organization slug
+ * @param projectSlug - Project slug
+ * @param keyId - Client key ID, which is the key's public key
+ * @param body - Settings to change
+ * @returns The key as Sentry saved it
+ */
+export async function updateProjectDsn(
+  orgSlug: string,
+  projectSlug: string,
+  keyId: string,
+  body: ProjectDsnUpdate,
+): Promise<SdkProjectKey> {
+  const result = await updateProjectKey({
+    ...getOrgSdkConfig(),
+    path: {
+      organization_id_or_slug: orgSlug,
+      project_id_or_slug: projectSlug,
+      key_id: keyId,
+    },
+    body,
+  });
+  return unwrapResult<SdkProjectKey>(result, "Failed to update DSN");
+}
+
+/**
  * Fetch the primary DSN for a project.
  * Returns the public DSN of the first active key, or null on any error.
  *
@@ -890,4 +951,33 @@ export async function tryGetPrimaryDsn(
     );
     return null;
   }
+}
+
+/** Project fields `updateProject` can change. */
+export type ProjectUpdate = Pick<
+  NonNullable<UpdateProjectData["body"]>,
+  "name" | "slug" | "platform"
+>;
+
+/**
+ * Update a project's name, slug, or platform.
+ *
+ * @returns The updated project; after a slug change, under the new slug
+ * @throws {ApiError} 400 if the slug is taken or invalid
+ */
+export async function updateProject(
+  orgSlug: string,
+  projectSlug: string,
+  update: ProjectUpdate,
+): Promise<SentryProject> {
+  const config = getOrgSdkConfig();
+  const result = await sdkUpdateProject({
+    ...config,
+    path: {
+      organization_id_or_slug: orgSlug,
+      project_id_or_slug: projectSlug,
+    },
+    body: update,
+  });
+  return unwrapResult<SentryProject>(result, "Failed to update project");
 }

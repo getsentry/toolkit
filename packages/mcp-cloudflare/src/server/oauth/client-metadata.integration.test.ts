@@ -28,6 +28,10 @@ function createOAuthApi(
       authorizeEndpoint: "/oauth/authorize",
       tokenEndpoint: "/oauth/token",
       clientRegistrationEndpoint: "/oauth/register",
+      resourceMetadata: {
+        resource: "https://mcp.sentry.dev/mcp",
+        authorization_servers: ["https://mcp.sentry.dev"],
+      },
       clientIdMetadataDocumentEnabled: true,
       clientIdMetadataDocuments: documents,
       scopesSupported: Object.keys(SCOPES),

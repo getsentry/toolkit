@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-issue
-version: 4.8.0-dev.0
+version: 4.10.0-dev.0
 description: Manage Sentry issues
 requires:
   bins: ["sentry"]
@@ -111,6 +111,8 @@ List events for a specific issue
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `id` | string | Internal event ID |
@@ -124,6 +126,9 @@ List events for a specific issue
 | `culprit` | string \| null | Function or module that caused the event |
 | `user` | object \| null | User context of the event |
 | `tags` | array | Tags attached to the event |
+| `tags[].query` | string | Search query that matches this tag's user, such as user.email:"user@example.com". Only set for user tags |
+| `tags[].key` | string | Tag key |
+| `tags[].value` | string \| null | Tag value, or null when ingestion rejected it (`_meta.tags` holds why) |
 | `platform` | string \| null | Platform of the event, such as python or javascript |
 | `dateCreated` | string | When the event occurred (ISO 8601) |
 | `crashFile` | string \| null | Crash report attachment of the event, if any |
@@ -171,11 +176,20 @@ Show the top values of an issue tag
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `uniqueValues` | number \| null | Number of distinct values seen for the tag key |
 | `totalValues` | number \| null | Total retained events, including missing tag values; not a lifetime count |
 | `topValues` | array \| null | Up to 9 values ordered by count, with nullable counts and first/last seen timestamps |
+| `topValues[].query` | string \| null | Search query that matches events with the tag value. Only set for the user tag |
+| `topValues[].key` | string | Tag key, with the `sentry:` prefix removed from built-in keys |
+| `topValues[].name` | string \| null | Display label of the tag value. For the user tag, the `id:`, `email:`, `username:` or `ip:` prefix is removed |
+| `topValues[].value` | string \| null | Tag value |
+| `topValues[].count` | number \| null | Number of events with the tag value. Null for an empty value |
+| `topValues[].lastSeen` | string \| null | When the tag value was last seen (ISO 8601). Null for an empty value |
+| `topValues[].firstSeen` | string \| null | When the tag value was first seen (ISO 8601). Null for an empty value |
 | `key` | string | Tag key, with the `sentry:` prefix removed from built-in keys |
 | `name` | string | Display label of the tag key |
 
@@ -195,6 +209,101 @@ sentry issue tags FRONT-ABC browser.name --json
 sentry issue tags FRONT-ABC release --json --fields key,totalValues,topValues
 ```
 
+### `sentry issue activity <issue>`
+
+Show the activity feed and comments of an issue
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `<issue>` | Issue: @latest, @most_frequent, &lt;org&gt;/ID, &lt;org&gt;/&lt;project&gt;#ID, &lt;project&gt;-suffix, ID, suffix, or quoted search text |
+
+**Flags:**
+- `-n, --limit <value> - Number of entries (1-100) - (default: "25")`
+- `--comments - List only the comments on the issue`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `org` | string | Organization slug |
+| `issueId` | string | Numeric issue ID |
+| `shortId` | string | Issue short ID |
+| `permalink` | string \| null | Issue URL |
+| `activity` | array | Entries, newest first. Each has id, type, author, dateCreated, commentId, and text, plus the fields its type sets: assignee, version, ignore, commit, pullRequest, pullRequestUrls, unmerge, externalIssue, age, or afterDays. Only comments (type note) with --comments |
+| `activity[].id` | string | Activity ID |
+| `activity[].type` | string | Activity type, such as note, set_resolved, or assigned |
+| `activity[].author` | string | Who did it, with the channel such as (via Sentry CLI); system for Sentry itself |
+| `activity[].dateCreated` | string \| null | When it happened (ISO 8601) |
+| `activity[].commentId` | string \| null | Comment ID, when it differs from the activity ID |
+| `activity[].text` | string \| null | Comment text, or the reason, message, or summary of the activity |
+| `activity[].assignee` | object |  |
+| `activity[].version` | string | Release the issue was resolved or regressed in |
+| `activity[].ignore` | object | Archive condition |
+| `activity[].commit` | object \| null | Linked commit; null when it was deleted |
+| `activity[].pullRequest` | object \| null | Linked pull request; null when it was deleted |
+| `activity[].pullRequestUrls` | array | Pull requests Seer opened |
+| `activity[].unmerge` | object |  |
+| `activity[].externalIssue` | object | Issue created in an external tracker |
+| `activity[].age` | number | Hours without events before Sentry auto-resolved the issue |
+| `activity[].afterDays` | number | Days after which Sentry marked the issue ongoing |
+
+**Examples:**
+
+```bash
+# Show the recent activity of an issue
+sentry issue activity CLI-G5
+
+# Show only the comments
+sentry issue activity CLI-G5 --comments
+
+# Show more entries, as JSON
+sentry issue activity CLI-G5 --limit 100 --json
+```
+
+### `sentry issue user-reports <issue>`
+
+List the feedback users left on an issue's events
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `<issue>` | Issue: @latest, @most_frequent, &lt;org&gt;/ID, &lt;org&gt;/&lt;project&gt;#ID, &lt;project&gt;-suffix, ID, suffix, or quoted search text |
+
+**Flags:**
+- `-n, --limit <value> - Number of reports (1-100) - (default: "25")`
+- `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
+- `-c, --cursor <value> - Navigate pages: "next", "prev", "first" (or raw cursor string)`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | string | User report ID |
+| `eventId` | string \| null | ID of the event the report is attached to |
+| `name` | string \| null | Name the reporter entered, or the event user's; null when Sentry only has an email or username |
+| `email` | string \| null | Email on the report, or the event user's |
+| `comments` | string | What the user said happened |
+| `dateCreated` | string \| null | When the report was sent (ISO 8601) |
+| `user` | object \| null | The user on the linked event; null when it has none |
+
+**Examples:**
+
+```bash
+# List the user reports on an issue
+sentry issue user-reports CLI-G5
+
+# Fetch the next page
+sentry issue user-reports CLI-G5 -c next
+
+# Output as JSON
+sentry issue user-reports CLI-G5 --json
+```
+
 ### `sentry issue explain <issue...>`
 
 Analyze one or more issues using Seer AI
@@ -206,8 +315,30 @@ Analyze one or more issues using Seer AI
 | `<issue...>` | One or more issue IDs, or quoted search text |
 
 **Flags:**
-- `--force - Force new analysis even if one exists`
-- `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
+- `-f, --force - Force new analysis even if one exists`
+- `--instruction <value> - Extra guidance for Seer, sent with the step this command starts`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `issue` | string | The issue as given on the command line |
+| `org` | string | Organization slug |
+| `issueId` | string | Numeric issue ID |
+| `rootCauses` | array | Root causes Seer found |
+| `rootCauses[].id` | number |  |
+| `rootCauses[].description` | string |  |
+| `rootCauses[].cause` | string |  |
+| `rootCauses[].relevant_repos` | array |  |
+| `rootCauses[].reproduction_urls` | array |  |
+| `rootCauses[].root_cause_reproduction` | array |  |
+| `rootCauses[].root_cause_reproduction[].title` | string |  |
+| `rootCauses[].root_cause_reproduction[].code_snippet_and_analysis` | string |  |
+| `rootCauses[].root_cause_reproduction[].is_most_important_event` | boolean |  |
+| `rootCauses[].root_cause_reproduction[].relevant_code_file` | object |  |
+| `rootCauses[].root_cause_reproduction[].timeline_item_type` | string |  |
 
 **Examples:**
 
@@ -230,6 +361,9 @@ sentry issue explain FRONT-ABC BACK-2
 # Force a fresh analysis
 sentry issue explain 123456789 --force
 
+# Start a fresh analysis with extra guidance for Seer
+sentry issue explain 123456789 --force --instruction "Focus on the payment retry path"
+
 # Output root causes as JSON
 sentry issue explain 123456789 --json
 ```
@@ -245,8 +379,20 @@ Generate a solution plan using Seer AI
 | `<issue>` | Issue: @latest, @most_frequent, &lt;org&gt;/ID, &lt;org&gt;/&lt;project&gt;#ID, &lt;project&gt;-suffix, ID, suffix, or quoted search text |
 
 **Flags:**
-- `--force - Force new plan even if one exists`
-- `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
+- `-f, --force - Force new plan even if one exists`
+- `--instruction <value> - Extra guidance for Seer, sent with the step this command starts`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `run_id` | string \| number | Seer run ID |
+| `status` | string | Seer run status |
+| `solution` | unknown \| null | Seer's fix plan; null when it has none |
+| `no_solution_context` | object | Why there is no plan; only when solution is null |
+| `code_changes` | array | Code changes of the run, when it made any |
+| `pull_requests` | array | Pull requests the run opened |
+| `stop` | unknown | Where and why the run stopped, when it stopped early |
 
 **Examples:**
 
@@ -262,6 +408,9 @@ sentry issue plan my-org/MYPROJECT-ABC
 
 # Force a fresh plan even if one already exists
 sentry issue plan 123456789 --force
+
+# Create a new plan with extra guidance for Seer
+sentry issue plan 123456789 --force --instruction "Keep the public API unchanged"
 ```
 
 ### `sentry issue view <issue...>`
@@ -281,6 +430,8 @@ View details of one or more issues
 - `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
 
 **JSON Fields** (use `--json --fields` to select specific fields):
+
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
 
 | Field | Type | Description |
 |-------|------|-------------|
@@ -307,6 +458,11 @@ View details of one or more issues
 | `org` | string \| null | Organization slug |
 | `replayIds` | array | Related Session Replay IDs |
 | `trace` | object \| null | Trace context from the latest event's span tree |
+| `seer` | object \| null | The issue's existing Seer analysis; null when it has none. Fetched only when --fields names it, and never starts a run |
+| `externalIssues` | array | Tickets linked through Sentry Apps. Fetched only when --fields names it |
+| `externalIssues[].serviceType` | string | Sentry App slug |
+| `externalIssues[].displayName` | string |  |
+| `externalIssues[].webUrl` | string |  |
 
 **Examples:**
 
@@ -334,6 +490,9 @@ sentry issue view FRONT-ABC BACK-2 -w
 
 # Allow more than 5 browser tabs
 sentry issue view FRONT-ABC BACK-2 API-3 WEB-4 IOS-5 OPS-6 -w --force
+
+# Get the issue's existing Seer root cause as JSON
+sentry issue view FRONT-ABC --json --fields shortId,seer
 
 # Full JSON (issue fields + latest event + trace/replay context)
 sentry issue view FRONT-ABC --json
@@ -363,6 +522,33 @@ Mark one or more issues as resolved
 
 **Flags:**
 - `-i, --in <value> - Resolve in a release, next release, or commit ('<version>' | '@next' | '@commit' | '@commit:<repo>@<sha>')`
+- `--reason <value> - Comment to post on the activity of each issue that changed`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | string | Numeric issue ID |
+| `shortId` | string | Human-readable short ID (e.g. PROJ-ABC) |
+| `title` | string | Issue title |
+| `culprit` | string \| null | Function or module where the issue occurs |
+| `count` | string | Total number of events in the issue |
+| `userCount` | number | Number of users affected by the issue |
+| `firstSeen` | string \| null | When the issue was first seen (ISO 8601) |
+| `lastSeen` | string \| null | When the issue was last seen (ISO 8601) |
+| `level` | string | Severity level of the issue |
+| `status` | string | Issue status |
+| `permalink` | string | URL of the issue in Sentry |
+| `project` | object | Project the issue belongs to |
+| `metadata` | object | Issue metadata |
+| `assignedTo` | object \| null | User or team the issue is assigned to |
+| `priority` | string | Triage priority |
+| `platform` | string | Platform |
+| `substatus` | string \| null | Issue substatus |
+| `isUnhandled` | boolean | Whether the issue is unhandled |
+| `seerFixabilityScore` | number \| null | Seer AI fixability score (0-1) |
+| `reasonComment` | object | The --reason comment on the issue; omitted without --reason |
+| `resolved_in` | unknown | What --in resolved it in: inRelease, inNextRelease, or inCommit; omitted when resolved now |
 
 **Examples:**
 
@@ -390,6 +576,9 @@ sentry issue resolve CLI-G5 CLI-G6 CLI-G7 --in 0.26.1
 
 # Resolve an issue in an explicit organization
 sentry issue resolve my-org/CLI-G5
+
+# Resolve and say why in a comment on the issue
+sentry issue resolve CLI-G5 --reason "Fixed by the retry change in #123"
 ```
 
 ### `sentry issue unresolve <issue...>`
@@ -401,6 +590,34 @@ Reopen one or more resolved issues
 | Argument | Description |
 |----------|-------------|
 | `<issue...>` | One or more issue IDs, or quoted search text |
+
+**Flags:**
+- `--reason <value> - Comment to post on the activity of each issue that changed`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | string | Numeric issue ID |
+| `shortId` | string | Human-readable short ID (e.g. PROJ-ABC) |
+| `title` | string | Issue title |
+| `culprit` | string \| null | Function or module where the issue occurs |
+| `count` | string | Total number of events in the issue |
+| `userCount` | number | Number of users affected by the issue |
+| `firstSeen` | string \| null | When the issue was first seen (ISO 8601) |
+| `lastSeen` | string \| null | When the issue was last seen (ISO 8601) |
+| `level` | string | Severity level of the issue |
+| `status` | string | Issue status |
+| `permalink` | string | URL of the issue in Sentry |
+| `project` | object | Project the issue belongs to |
+| `metadata` | object | Issue metadata |
+| `assignedTo` | object \| null | User or team the issue is assigned to |
+| `priority` | string | Triage priority |
+| `platform` | string | Platform |
+| `substatus` | string \| null | Issue substatus |
+| `isUnhandled` | boolean | Whether the issue is unhandled |
+| `seerFixabilityScore` | number \| null | Seer AI fixability score (0-1) |
+| `reasonComment` | object | The --reason comment on the issue; omitted without --reason |
 
 **Examples:**
 
@@ -416,6 +633,9 @@ sentry issue reopen CLI-G5
 
 # Reopen an issue in an explicit organization
 sentry issue unresolve my-org/CLI-G5
+
+# Reopen and say why in a comment on the issue
+sentry issue reopen CLI-G5 --reason "Still happening on 2.4.0"
 ```
 
 ### `sentry issue archive <issue...>`
@@ -430,6 +650,32 @@ Archive (ignore) one or more issues
 
 **Flags:**
 - `-u, --until <value> - Condition for unarchival: forever, auto (or escalating), 30m, 10x, 10u, 10x/5m, etc.`
+- `--reason <value> - Comment to post on the activity of each issue that changed`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | string | Numeric issue ID |
+| `shortId` | string | Human-readable short ID (e.g. PROJ-ABC) |
+| `title` | string | Issue title |
+| `culprit` | string \| null | Function or module where the issue occurs |
+| `count` | string | Total number of events in the issue |
+| `userCount` | number | Number of users affected by the issue |
+| `firstSeen` | string \| null | When the issue was first seen (ISO 8601) |
+| `lastSeen` | string \| null | When the issue was last seen (ISO 8601) |
+| `level` | string | Severity level of the issue |
+| `status` | string | Issue status |
+| `permalink` | string | URL of the issue in Sentry |
+| `project` | object | Project the issue belongs to |
+| `metadata` | object | Issue metadata |
+| `assignedTo` | object \| null | User or team the issue is assigned to |
+| `priority` | string | Triage priority |
+| `platform` | string | Platform |
+| `substatus` | string \| null | Issue substatus |
+| `isUnhandled` | boolean | Whether the issue is unhandled |
+| `seerFixabilityScore` | number \| null | Seer AI fixability score (0-1) |
+| `reasonComment` | object | The --reason comment on the issue; omitted without --reason |
 
 **Examples:**
 
@@ -469,6 +715,195 @@ sentry issue archive CLI-G5 --until 10events/2hours
 
 # `ignore` is an alias for `archive`
 sentry issue ignore CLI-G5 --until auto
+
+# Archive and say why in a comment on the issue
+sentry issue archive CLI-G5 --reason "Expected during the migration"
+```
+
+### `sentry issue assign <issue...> <assignee>`
+
+Assign one or more issues to a user or team
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `<issue...> <assignee>` | One or more issue IDs, or quoted search text, then the assignee: @me, a username or email, user:&lt;id&gt;, team:&lt;id&gt;, or team:&lt;name&gt; |
+
+**Flags:**
+- `--reason <value> - Comment to post on the activity of each issue that changed`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | string | Numeric issue ID |
+| `shortId` | string | Human-readable short ID (e.g. PROJ-ABC) |
+| `title` | string | Issue title |
+| `culprit` | string \| null | Function or module where the issue occurs |
+| `count` | string | Total number of events in the issue |
+| `userCount` | number | Number of users affected by the issue |
+| `firstSeen` | string \| null | When the issue was first seen (ISO 8601) |
+| `lastSeen` | string \| null | When the issue was last seen (ISO 8601) |
+| `level` | string | Severity level of the issue |
+| `status` | string | Issue status |
+| `permalink` | string | URL of the issue in Sentry |
+| `project` | object | Project the issue belongs to |
+| `metadata` | object | Issue metadata |
+| `assignedTo` | object \| null | User or team the issue is assigned to |
+| `priority` | string | Triage priority |
+| `platform` | string | Platform |
+| `substatus` | string \| null | Issue substatus |
+| `isUnhandled` | boolean | Whether the issue is unhandled |
+| `seerFixabilityScore` | number \| null | Seer AI fixability score (0-1) |
+| `reasonComment` | object | The --reason comment on the issue; omitted without --reason |
+
+**Examples:**
+
+```bash
+# Assign an issue to yourself
+sentry issue assign CLI-G5 @me
+
+# Assign several issues to a teammate by email
+sentry issue assign CLI-G5 CLI-G6 jane@example.com
+
+# Assign an issue to a team
+sentry issue assign CLI-G5 team:123
+
+# Assign and say why in a comment on the issue
+sentry issue assign CLI-G5 @me --reason "Taking this one during on-call"
+```
+
+### `sentry issue unassign <issue...>`
+
+Clear the assignee of one or more issues
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `<issue...>` | One or more issue IDs, or quoted search text |
+
+**Flags:**
+- `--reason <value> - Comment to post on the activity of each issue that changed`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | string | Numeric issue ID |
+| `shortId` | string | Human-readable short ID (e.g. PROJ-ABC) |
+| `title` | string | Issue title |
+| `culprit` | string \| null | Function or module where the issue occurs |
+| `count` | string | Total number of events in the issue |
+| `userCount` | number | Number of users affected by the issue |
+| `firstSeen` | string \| null | When the issue was first seen (ISO 8601) |
+| `lastSeen` | string \| null | When the issue was last seen (ISO 8601) |
+| `level` | string | Severity level of the issue |
+| `status` | string | Issue status |
+| `permalink` | string | URL of the issue in Sentry |
+| `project` | object | Project the issue belongs to |
+| `metadata` | object | Issue metadata |
+| `assignedTo` | object \| null | User or team the issue is assigned to |
+| `priority` | string | Triage priority |
+| `platform` | string | Platform |
+| `substatus` | string \| null | Issue substatus |
+| `isUnhandled` | boolean | Whether the issue is unhandled |
+| `seerFixabilityScore` | number \| null | Seer AI fixability score (0-1) |
+| `reasonComment` | object | The --reason comment on the issue; omitted without --reason |
+
+**Examples:**
+
+```bash
+# Unassign an issue
+sentry issue unassign CLI-G5
+
+# Unassign several issues
+sentry issue unassign CLI-G5 CLI-G6
+```
+
+### `sentry issue prioritize <issue...> <priority>`
+
+Set the priority of one or more issues
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `<issue...> <priority>` | One or more issue IDs, or quoted search text, then the priority: high, medium, low |
+
+**Flags:**
+- `--reason <value> - Comment to post on the activity of each issue that changed`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | string | Numeric issue ID |
+| `shortId` | string | Human-readable short ID (e.g. PROJ-ABC) |
+| `title` | string | Issue title |
+| `culprit` | string \| null | Function or module where the issue occurs |
+| `count` | string | Total number of events in the issue |
+| `userCount` | number | Number of users affected by the issue |
+| `firstSeen` | string \| null | When the issue was first seen (ISO 8601) |
+| `lastSeen` | string \| null | When the issue was last seen (ISO 8601) |
+| `level` | string | Severity level of the issue |
+| `status` | string | Issue status |
+| `permalink` | string | URL of the issue in Sentry |
+| `project` | object | Project the issue belongs to |
+| `metadata` | object | Issue metadata |
+| `assignedTo` | object \| null | User or team the issue is assigned to |
+| `priority` | string | Triage priority |
+| `platform` | string | Platform |
+| `substatus` | string \| null | Issue substatus |
+| `isUnhandled` | boolean | Whether the issue is unhandled |
+| `seerFixabilityScore` | number \| null | Seer AI fixability score (0-1) |
+| `reasonComment` | object | The --reason comment on the issue; omitted without --reason |
+
+**Examples:**
+
+```bash
+# Raise an issue to high priority
+sentry issue prioritize CLI-G5 high
+
+# Lower several issues
+sentry issue prioritize CLI-G5 CLI-G6 low
+
+# Set the priority and say why in a comment on the issue
+sentry issue prioritize CLI-G5 high --reason "Blocks checkout"
+```
+
+### `sentry issue comment <issue> <text...>`
+
+Add a comment to an issue
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `<issue> <text...>` | An issue ID, or quoted search text, then the comment, posted as is |
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `org` | string | Organization slug |
+| `issueId` | string | Numeric issue ID |
+| `shortId` | string | Issue short ID |
+| `permalink` | string \| null | Issue URL |
+| `note` | object | The posted note, in the issue's activity feed |
+
+**Examples:**
+
+```bash
+# Record a finding on an issue
+sentry issue comment CLI-G5 "Started after the 2.4.0 deploy"
+
+# Comment on the most recent issue, without quotes
+sentry issue comment @latest Looking into this
+
+# Get the posted note as JSON
+sentry issue comment CLI-G5 "Fixed in #123" --json
 ```
 
 ### `sentry issue merge <issue...>`
@@ -485,6 +920,18 @@ Merge 2+ issues into a single canonical group
 
 **Flags:**
 - `-i, --into <value> - Prefer this issue as the canonical parent (included in the merge if not already listed)`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `org` | string | Organization slug |
+| `parent` | object | The issue the others were merged into |
+| `children` | array | The issues merged into the parent |
+| `children[].shortId` | string | Short ID |
+| `children[].id` | string | Numeric issue ID |
 
 **Examples:**
 
@@ -518,6 +965,18 @@ Link an existing external issue
 - `--app <value> - Sentry App slug (automatically detected for Linear URLs)`
 - `-n, --dry-run - Show what would happen without making changes`
 - `--field <value>... - Additional Sentry App link form field (name=value, repeatable)`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `org` | string | Organization slug |
+| `issueId` | string | Numeric issue ID |
+| `action` | string | The operation |
+| `linked` | boolean | Whether the external issue is linked afterwards |
+| `changed` | boolean | Whether this run changed the link |
+| `dryRun` | boolean | True with --dry-run, when nothing was submitted |
+| `externalIssue` | object | The external issue |
 
 **Examples:**
 
@@ -560,6 +1019,18 @@ Unlink an external issue
 - `-y, --yes - Skip confirmation prompt`
 - `-f, --force - Force the operation without confirmation`
 - `-n, --dry-run - Show what would happen without making changes`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `org` | string | Organization slug |
+| `issueId` | string | Numeric issue ID |
+| `action` | string | The operation |
+| `linked` | boolean | Whether the external issue is linked afterwards |
+| `changed` | boolean | Whether this run changed the link |
+| `dryRun` | boolean | True with --dry-run, when nothing was submitted |
+| `externalIssue` | object | The external issue |
 
 **Examples:**
 

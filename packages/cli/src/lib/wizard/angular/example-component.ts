@@ -30,6 +30,7 @@ export async function createExampleComponent(
   if (!hasAppRoot) {
     componentDirPath = await abortIfCancelled(
       clack.text({
+        id: "example-component-path",
         message: "Where should we create the example component?",
         placeholder: appRootPath,
         validate(value) {

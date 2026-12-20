@@ -9,12 +9,13 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { canBypassFilePermissions } from "../../../helpers.js";
 import { runAndroidWizard } from "../../../../src/lib/wizard/android/android-wizard.js";
 import { reportCliError } from "../../../../src/lib/error-reporting.js";
 import { Sentry } from "../../../../src/lib/wizard/telemetry.js";
 import { WizardExitError } from "../../../../src/lib/errors.js";
 import { execute } from "../../../../src/lib/wizard/utils/bash.js";
-import { fetchSdkVersion } from "../../../../src/lib/wizard/utils/release-registry.js";
+import { fetchSdkVersion } from "../../../../src/lib/release-registry.js";
 import {
   addSentryCliConfig,
   getOrAskForProjectData,
@@ -23,7 +24,7 @@ import {
   answerFlagQuestion,
   setWizardAnswers,
 } from "../../../../src/lib/wizard/utils/answers.js";
-import { clack } from "../../../../src/lib/wizard/utils/clack/prompts.js";
+import { terminal } from "../../../../src/lib/wizard/utils/clack/prompts.js";
 import {
   DUMMY_AUTH_TOKEN,
   type WizardProjectData,
@@ -36,7 +37,7 @@ vi.mock("../../../../src/lib/error-reporting.js", () => ({
 vi.mock("../../../../src/lib/wizard/utils/bash.js", () => ({
   execute: vi.fn(),
 }));
-vi.mock("../../../../src/lib/wizard/utils/release-registry.js", () => ({
+vi.mock("../../../../src/lib/release-registry.js", () => ({
   fetchSdkVersion: vi.fn().mockResolvedValue("5.0.0"),
 }));
 vi.mock("../../../../src/lib/wizard/utils/clack/index.js", async () => ({
@@ -217,17 +218,22 @@ describe("runAndroidWizard", () => {
       expect(setTag).toHaveBeenCalledWith("gradle-check", "failed");
     });
 
-    it("exits non-zero with the plugin message when build.gradle can't be written", async () => {
-      chmodSync(path.join(projectDir, "app", "build.gradle"), 0o444);
+    it.skipIf(canBypassFilePermissions())(
+      "exits non-zero with the plugin message when build.gradle can't be written",
+      async () => {
+        chmodSync(path.join(projectDir, "app", "build.gradle"), 0o444);
 
-      await expectNonZeroExit("Could not add the");
+        await expectNonZeroExit("Could not add the");
 
-      expect(output()).not.toContain("Gradle build failed");
-      expect(execute).not.toHaveBeenCalled();
-      expect(readFileSync(manifestFile(), "utf8")).toBe(MAIN_ACTIVITY_MANIFEST);
-      expect(setTag).toHaveBeenCalledWith("gradle-plugin-added", false);
-      expect(setTag).toHaveBeenCalledWith("gradle-check", "skipped");
-    });
+        expect(output()).not.toContain("Gradle build failed");
+        expect(execute).not.toHaveBeenCalled();
+        expect(readFileSync(manifestFile(), "utf8")).toBe(
+          MAIN_ACTIVITY_MANIFEST,
+        );
+        expect(setTag).toHaveBeenCalledWith("gradle-plugin-added", false);
+        expect(setTag).toHaveBeenCalledWith("gradle-check", "skipped");
+      },
+    );
 
     it("reports success when ./gradlew passes", async () => {
       await runAndroidWizard(OPTIONS);
@@ -265,6 +271,21 @@ describe("runAndroidWizard", () => {
 
       await runAndroidWizard(OPTIONS);
 
+      expect(readManifest()).toContain(
+        '<meta-data android:name="io.sentry.data-collection.user-info" android:value="true" />',
+      );
+      expect(readManifest()).not.toContain("send-default-pii");
+    });
+
+    it("writes data-collection.user-info when the release registry can't be reached", async () => {
+      vi.mocked(fetchSdkVersion).mockResolvedValueOnce(undefined);
+      writeAppWithActivity();
+
+      await runAndroidWizard(OPTIONS);
+
+      expect(
+        readFileSync(path.join(projectDir, "app", "build.gradle"), "utf8"),
+      ).toContain("id 'io.sentry.android.gradle' version '6.29.0'");
       expect(readManifest()).toContain(
         '<meta-data android:name="io.sentry.data-collection.user-info" android:value="true" />',
       );
@@ -479,7 +500,7 @@ describe("runAndroidWizard", () => {
       answers: Partial<Record<(typeof FLAGS)[number], boolean>>,
     ): string[] {
       const asked: string[] = [];
-      vi.spyOn(clack, "select").mockImplementation(({ message }) => {
+      vi.spyOn(terminal, "select").mockImplementation(({ message }) => {
         const flag = FLAGS.find(
           (candidate) => message === answerFlagQuestion(candidate),
         );
@@ -584,6 +605,24 @@ describe("runAndroidWizard", () => {
       expect(readManifest()).not.toContain("io.sentry.traces.");
       expect(readManifest()).toContain(SESSION_SAMPLE_RATE);
       expect(readManifest()).toContain(ON_ERROR_SAMPLE_RATE);
+    });
+
+    it("asks nothing when the manifest already configures Sentry, and leaves it as it is", async () => {
+      const configured = MAIN_ACTIVITY_MANIFEST.replace(
+        "  </application>",
+        '    <meta-data android:name="io.sentry.dsn" android:value="x" />\n  </application>',
+      );
+      writeApp(configured);
+      setWizardAnswers({});
+      const asked = answerQuestions({});
+
+      await runAndroidWizard(OPTIONS);
+
+      expect(asked).toEqual([]);
+      expect(readManifest()).toBe(configured);
+      expect(output()).toContain(
+        "AndroidManifest.xml already configures the Sentry SDK, so the Tracing, Logs, Profiling and Session Replay options stay as they are.",
+      );
     });
 
     it("--no-replay writes no Session Replay keys", async () => {

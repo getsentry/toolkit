@@ -9,13 +9,31 @@ import {
   getOrganizationIssueAutofixState,
   getOrganizationIssueEvent,
   getOrganizationIssueTag,
+  listOrganizationInbox,
+  listOrganizationInboxCount,
   listOrganizationIssueEvents,
   listOrganizationIssueExternalIssues,
   listOrganizationIssueIntegrations,
   listOrganizationIssues,
+  listOrganizationTimeseriesAnnotations,
   listProjectEventAttachments,
   listProjectMembers,
+  getOrganizationDetector,
+  getOrganizationWorkflow,
+  listOrganizationAiConversations,
+  listOrganizationDetectors,
+  listOrganizationIssueActivities,
+  listOrganizationTags,
+  getProjectEventSourceMapDebug,
+  getProjectStacktraceLink,
+  getSentryAppInstallationExternalRequestOptions,
+  listOrganizationSentryAppComponents,
+  listOrganizationSentryAppInstallations,
+  listOrganizationTraceItemAttributes,
+  listOrganizationWorkflows,
+  retrieveOrganizationAiConversation,
 } from "@sentry/api";
+import type { ListOrganizationAiConversationsData } from "@sentry/api";
 import { operations } from "@sentry/api/operations";
 import {
   API_BASE_PATH,
@@ -105,6 +123,7 @@ import {
   getAIConversationUrl as getAIConversationUrlUtil,
   getContinuousProfileUrl as getContinuousProfileUrlUtil,
   getDashboardUrl as getDashboardUrlUtil,
+  getExploreSavedQueriesUrl,
   getInvestigationUrl as getInvestigationUrlUtil,
   getIssueUrl as getIssueUrlUtil,
   getLogUrl as getLogUrlUtil,
@@ -128,7 +147,21 @@ import {
   type TimeSeriesQuery,
 } from "../utils/time-series";
 import { getUserAgent } from "../version";
+import {
+  createDashboard,
+  deleteDashboard,
+  updateDashboard,
+} from "./dashboards/client";
+import type {
+  Dashboard,
+  DashboardListItem,
+  DashboardWrite,
+} from "./dashboards/types";
 import { fetchEveryPage } from "./pagination";
+import {
+  type ExploreSavedQueryWrite,
+  exploreSavedQueryResponse,
+} from "./explore-saved-query";
 import { isLegacySpeedscopeProfile } from "./types";
 import {
   AgenticOnboardingRunSchema,
@@ -154,6 +187,8 @@ import {
   ExternalIssueListSchema,
   ExternalIssueSchema,
   FlamegraphSchema,
+  InboxCountSchema,
+  InboxItemListSchema,
   IssueActivityListResponseSchema,
   IssueAlertRuleListSchema,
   IssueAlertRuleSchema,
@@ -195,6 +230,7 @@ import {
   TeamListSchema,
   ProjectMemberListSchema,
   TeamSchema,
+  TimeseriesAnnotationListSchema,
   TraceMetaSchema,
   TraceSchema,
   TransactionProfileResponseSchema,
@@ -203,6 +239,7 @@ import {
   UptimeMonitorSchema,
   UserReportListSchema,
   UserSchema,
+  UsageByOutcomeSchema,
 } from "./schema";
 import type {
   AgenticOnboardingRun,
@@ -221,8 +258,6 @@ import type {
   ClientKeyList,
   CommitList,
   CommitterList,
-  Dashboard,
-  DashboardListItem,
   DeployList,
   Detector,
   Event,
@@ -232,6 +267,8 @@ import type {
   ExternalIssue,
   ExternalIssueList,
   Flamegraph,
+  InboxFilters,
+  InboxItemList,
   Issue,
   IssueActivityList,
   IssueAlertRule,
@@ -278,6 +315,7 @@ import type {
   UptimeMonitorList,
   User,
   UserReportList,
+  UsageByOutcome,
 } from "./types";
 
 // TODO: this is shared - so ideally, for safety, it uses @sentry/core, but currently
@@ -324,6 +362,26 @@ type ExplorerUrlParams = ExplorerAggregateParams & {
   end?: string | undefined;
 };
 
+/**
+ * The inbox filters that list and count share, as Sentry's query params
+ * (`src/sentry/inbox/filters.py`).
+ */
+function inboxQuery(filters: InboxFilters) {
+  return omitUndefined({
+    subject_type: filters.subjectTypes,
+    event_type: filters.eventTypes,
+    recipient: filters.recipients,
+    is_read: booleanQueryParam(filters.isRead),
+    is_archived: booleanQueryParam(filters.isArchived),
+  });
+}
+
+function booleanQueryParam(
+  value: boolean | undefined,
+): "true" | "false" | undefined {
+  return value === undefined ? undefined : value ? "true" : "false";
+}
+
 function formatWorkflowNameQuery(query: string): string {
   const escapedQuery = query.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
   return `name:"*${escapedQuery}*"`;
@@ -351,6 +409,21 @@ type RequestOptions = {
   host?: string | undefined;
   allowStatuses?: number[];
 };
+
+type AIConversationSort = NonNullable<
+  NonNullable<ListOrganizationAiConversationsData["query"]>["sort"]
+>;
+
+/** `applyTimeParams`' rules and validation, for a generated operation's query. */
+function timeQuery(
+  statsPeriod: string | undefined,
+  start: string | undefined,
+  end: string | undefined,
+): { statsPeriod?: string; start?: string; end?: string } {
+  const params = new URLSearchParams();
+  applyTimeParams(params, statsPeriod, start, end);
+  return Object.fromEntries(params);
+}
 
 /**
  * Caps for automatic retries. Which statuses and methods are retried is
@@ -438,6 +511,10 @@ export type TraceItemAttributeDetails = {
   name: string;
   stats: Partial<Record<TraceItemType, TraceItemAttributeDatasetStats>>;
 };
+
+export type TraceItemAttributeSavedContext = z.infer<
+  typeof TraceItemAttributeSavedContextSchema
+>;
 
 export type TraceItemAttributeValidationResult = {
   valid: boolean;
@@ -650,6 +727,24 @@ const TraceItemAttributeDetailsSchema = z
       ...(changelog && { changelog }),
     }),
   );
+
+/** Context a user saved for a custom attribute; `project` is null org-wide. */
+const TraceItemAttributeSavedContextSchema = z.object({
+  id: z.string(),
+  attributeKey: z.string(),
+  dataset: z.string().nullable(),
+  attributeType: z.string().nullable(),
+  project: z.string().nullable(),
+  brief: z.string().nullable(),
+  additionalContext: z.string().nullable(),
+  examples: z.array(z.string()),
+  dateCreated: z.string(),
+  dateUpdated: z.string(),
+});
+
+const TraceItemAttributeSavedContextListSchema = z.object({
+  contexts: z.array(TraceItemAttributeSavedContextSchema),
+});
 
 /**
  * Sentry API client service for interacting with Sentry's REST API.
@@ -904,6 +999,22 @@ export class SentryApiService {
   /** Let SDK operations build paths and queries while the core owns transport and errors. */
   private sdkClient(expectedPath: string, host: string = this.host) {
     return this.core.sdkClient(this.origin(host), expectedPath);
+  }
+
+  /** Sentry App routes live on the control silo, which is sentry.io on SaaS. */
+  private controlHost(opts?: RequestOptions): string | undefined {
+    return this.isPublicSaas() ? "sentry.io" : opts?.host;
+  }
+
+  /**
+   * A per-call signal for an SDK operation. Passing `signal` replaces the
+   * service signal `sdkClient` sets, so this combines the two.
+   */
+  private sdkSignal(signal: AbortSignal | undefined): { signal?: AbortSignal } {
+    if (!signal) return {};
+    return {
+      signal: this.signal ? AbortSignal.any([this.signal, signal]) : signal,
+    };
   }
 
   /** The core and origin a shared endpoint wrapper sends to. */
@@ -1737,6 +1848,64 @@ export class SentryApiService {
     );
   }
 
+  async getExploreSavedQuery(organizationSlug: string, id: string) {
+    const body = await this.requestJSON(
+      apiPath`/organizations/${organizationSlug}/explore/saved/${id}/`,
+    );
+    return exploreSavedQueryResponse.parse(body);
+  }
+
+  getExploreSavedQueriesUrl(organizationSlug: string, name: string) {
+    return getExploreSavedQueriesUrl(
+      this.host,
+      organizationSlug,
+      name,
+      this.protocol,
+    );
+  }
+
+  async saveExploreQuery(
+    organizationSlug: string,
+    definition: ExploreSavedQueryWrite,
+    id?: string,
+  ) {
+    const path = id
+      ? apiPath`/organizations/${organizationSlug}/explore/saved/${id}/`
+      : apiPath`/organizations/${organizationSlug}/explore/saved/`;
+    const body = await this.requestJSON(path, {
+      method: id ? "PUT" : "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(definition),
+    });
+    return exploreSavedQueryResponse.parse(body);
+  }
+
+  async createDashboard(
+    params: { organizationSlug: string; body: DashboardWrite },
+    opts?: RequestOptions,
+  ): Promise<Dashboard> {
+    return await createDashboard(this.target(opts?.host), params);
+  }
+
+  /** Replaces the widget list: existing widgets left out of `body.widgets` are deleted. */
+  async updateDashboard(
+    params: {
+      organizationSlug: string;
+      dashboardId: string;
+      body: DashboardWrite;
+    },
+    opts?: RequestOptions,
+  ): Promise<Dashboard> {
+    return await updateDashboard(this.target(opts?.host), params);
+  }
+
+  async deleteDashboard(
+    params: { organizationSlug: string; dashboardId: string },
+    opts?: RequestOptions,
+  ): Promise<void> {
+    await deleteDashboard(this.target(opts?.host), params);
+  }
+
   /**
    * Gets a single project by slug or ID.
    *
@@ -1921,29 +2090,22 @@ export class SentryApiService {
     },
     opts?: RequestOptions,
   ): Promise<{ rules: IssueAlertRuleList; nextCursor: string | null }> {
-    const searchQuery = new URLSearchParams({ sortBy: "-id" });
-    if (projectSlug) {
-      searchQuery.set("projectSlug", projectSlug);
-    }
-    if (query) {
-      searchQuery.set("query", formatWorkflowNameQuery(query));
-    }
-    if (cursor) {
-      searchQuery.set("cursor", cursor);
-    }
-    if (limit !== undefined) {
-      searchQuery.set("per_page", String(limit));
-    }
-
-    const response = await this.request(
-      apiPath`/organizations/${organizationSlug}/workflows/` +
-        `?${searchQuery.toString()}`,
-      undefined,
-      opts,
-    );
-    const rules = IssueAlertRuleListSchema.parse(
-      await readJsonResponse(response),
-    );
+    const { data, response } = await listOrganizationWorkflows({
+      client: this.sdkClient(
+        apiPath`/organizations/${organizationSlug}/workflows/`,
+        opts?.host,
+      ),
+      path: { organization_id_or_slug: organizationSlug },
+      query: omitUndefined({
+        sortBy: "-id",
+        project: projectSlug ? [projectSlug] : undefined,
+        query: query ? formatWorkflowNameQuery(query) : undefined,
+        cursor: cursor || undefined,
+        per_page: limit,
+      }),
+      throwOnError: true,
+    });
+    const rules = IssueAlertRuleListSchema.parse(data);
     const targetLimit = limit ?? 100;
     return {
       rules: rules.slice(0, targetLimit),
@@ -1986,12 +2148,18 @@ export class SentryApiService {
       }
     }
 
-    const body = await this.requestJSON(
-      apiPath`/organizations/${organizationSlug}/workflows/${ruleId}/`,
-      undefined,
-      opts,
-    );
-    return IssueAlertRuleSchema.parse(body);
+    const { data } = await getOrganizationWorkflow({
+      client: this.sdkClient(
+        apiPath`/organizations/${organizationSlug}/workflows/${ruleId}/`,
+        opts?.host,
+      ),
+      path: {
+        organization_id_or_slug: organizationSlug,
+        workflow_id: Number(ruleId),
+      },
+      throwOnError: true,
+    });
+    return IssueAlertRuleSchema.parse(data);
   }
 
   /** Private Sentry endpoint: keep the complete association check separate from filtered lists. */
@@ -2033,15 +2201,22 @@ export class SentryApiService {
     }: { organizationSlug: string; detectorId: string | number },
     opts?: RequestOptions,
   ): Promise<Detector> {
-    const body = await this.requestJSON(
-      apiPath`/organizations/${organizationSlug}/detectors/${detectorId}/`,
-      undefined,
-      opts,
-    );
-    return DetectorSchema.parse(body);
+    const { data } = await getOrganizationDetector({
+      client: this.sdkClient(
+        apiPath`/organizations/${organizationSlug}/detectors/${detectorId}/`,
+        opts?.host,
+      ),
+      path: {
+        organization_id_or_slug: organizationSlug,
+        detector_id: Number(detectorId),
+      },
+      throwOnError: true,
+    });
+    return DetectorSchema.parse(data);
   }
 
-  async createMetricMonitor(
+  /** The one wrapper for `POST /projects/{project}/detectors/`, any type. */
+  async createDetector(
     {
       organizationSlug,
       projectSlug,
@@ -2049,7 +2224,7 @@ export class SentryApiService {
     }: {
       organizationSlug: string;
       projectSlug: string;
-      body: MetricMonitorCreate;
+      body: MetricMonitorCreate | Record<string, unknown>;
     },
     opts?: RequestOptions,
   ): Promise<Detector> {
@@ -2122,24 +2297,23 @@ export class SentryApiService {
     },
     opts?: RequestOptions,
   ): Promise<{ detectors: Detector[]; nextCursor: string | null }> {
-    const search = new URLSearchParams({
-      project: projectId ?? "-1",
-      per_page: String(limit),
-    });
-    for (const type of types ?? []) {
-      search.append("type", type);
-    }
-    if (query) search.set("query", query);
-    if (cursor) search.set("cursor", cursor);
-    const response = await this.request(
-      `${apiPath`/organizations/${organizationSlug}/detectors/`}?${search}`,
-      undefined,
-      opts,
-    );
-    return {
-      detectors: serializedList(DetectorSchema).parse(
-        await readJsonResponse(response),
+    const { data, response } = await listOrganizationDetectors({
+      client: this.sdkClient(
+        apiPath`/organizations/${organizationSlug}/detectors/`,
+        opts?.host,
       ),
+      path: { organization_id_or_slug: organizationSlug },
+      query: omitUndefined({
+        project: [projectId ?? "-1"],
+        type: types,
+        query: query || undefined,
+        cursor: cursor || undefined,
+        per_page: limit,
+      }),
+      throwOnError: true,
+    });
+    return {
+      detectors: serializedList(DetectorSchema).parse(data),
       nextCursor: nextPageCursor(response),
     };
   }
@@ -2164,6 +2338,7 @@ export class SentryApiService {
     }
     if (cursor) search.set("cursor", cursor);
     const response = await this.request(
+      // oxlint-disable-next-line toolkit/use-generated-operation -- fetchOrganizationAvailableActions lacks per_page and cursor, which Sentry pages by
       `${apiPath`/organizations/${organizationSlug}/available-actions/`}?${search}`,
       undefined,
       opts,
@@ -2721,11 +2896,11 @@ export class SentryApiService {
     },
     opts?: RequestOptions,
   ): Promise<{ detector: Detector; monitor: Monitor }> {
-    const response = await this.requestJSON(
-      apiPath`/organizations/${organizationSlug}/projects/${projectSlug}/detectors/`,
+    const detector = await this.createDetector(
       {
-        method: "POST",
-        body: JSON.stringify({
+        organizationSlug,
+        projectSlug,
+        body: {
           type: "monitor_check_in_failure",
           name,
           ...(owner !== undefined && { owner }),
@@ -2739,11 +2914,10 @@ export class SentryApiService {
               ...(owner !== undefined && { owner }),
             },
           ],
-        }),
+        },
       },
       opts,
     );
-    const detector = DetectorSchema.parse(response);
     return {
       detector,
       monitor: MonitorSchema.parse(detector.dataSources?.[0]?.["queryObj"]),
@@ -3021,7 +3195,7 @@ export class SentryApiService {
       useFlagsBackend,
     }: {
       organizationSlug: string;
-      dataset?: "events" | "errors" | "replays" | "search_issues";
+      dataset?: "events" | "replays" | "search_issues";
       project?: string | undefined;
       statsPeriod?: string | undefined;
       start?: string | undefined;
@@ -3031,30 +3205,24 @@ export class SentryApiService {
     },
     opts?: RequestOptions,
   ): Promise<TagList> {
-    const searchQuery = new URLSearchParams();
-    if (dataset) {
-      searchQuery.set("dataset", dataset);
-    }
-    if (project) {
-      searchQuery.set("project", project);
-    }
-    applyTimeParams(searchQuery, statsPeriod, start, end);
-    if (useCache !== undefined) {
-      searchQuery.set("useCache", useCache ? "1" : "0");
-    }
-    if (useFlagsBackend !== undefined) {
-      searchQuery.set("useFlagsBackend", useFlagsBackend ? "1" : "0");
-    }
-
-    const body = await this.requestJSON(
-      searchQuery.toString()
-        ? apiPath`/organizations/${organizationSlug}/tags/` +
-            `?${searchQuery.toString()}`
-        : apiPath`/organizations/${organizationSlug}/tags/`,
-      undefined,
-      opts,
-    );
-    return TagListSchema.parse(body);
+    const flag = (value: boolean | undefined) =>
+      value === undefined ? undefined : value ? ("1" as const) : ("0" as const);
+    const { data } = await listOrganizationTags({
+      client: this.sdkClient(
+        apiPath`/organizations/${organizationSlug}/tags/`,
+        opts?.host,
+      ),
+      path: { organization_id_or_slug: organizationSlug },
+      query: omitUndefined({
+        dataset,
+        project: project ? [project] : undefined,
+        use_cache: flag(useCache),
+        useFlagsBackend: flag(useFlagsBackend),
+        ...timeQuery(statsPeriod, start, end),
+      }),
+      throwOnError: true,
+    });
+    return TagListSchema.parse(data);
   }
 
   async searchReplays(
@@ -3200,6 +3368,108 @@ export class SentryApiService {
     return TraceItemAttributeDetailsSchema.parse(body);
   }
 
+  /**
+   * Create, update, or delete the context (a brief description, notes, and
+   * example values) saved for a custom attribute in one or more datasets,
+   * scoped to one project or the whole organization.
+   *
+   * Sentry saves every dataset or none. It answers 400 when any dataset is
+   * rejected: for Sentry-defined attributes and for attributes it hasn't seen
+   * in that dataset's stored data. It answers 404 when the org lacks the logs,
+   * explore, or trace metrics features.
+   *
+   * With `delete: true` it deletes the context from every dataset instead.
+   * Sentry doesn't check stored data for a delete and succeeds when there is
+   * no context to delete. Deleting a project's context makes the attribute
+   * fall back to any org-wide context.
+   *
+   * @param params Update parameters
+   * @param params.organizationSlug Organization identifier
+   * @param params.attributeKey The custom attribute's key
+   * @param params.datasets Trace item datasets to save or delete the same context in
+   * @param params.attributeType The attribute's stored type
+   * @param params.project Project ID or slug, or `-1` for the whole organization
+   * @param params.delete Delete the context instead of saving it
+   * @param params.brief Short description, at most 280 characters
+   * @param params.additionalContext Longer notes; `null` clears them, omit to keep them
+   * @param params.examples Example values; omit to keep the stored ones
+   * @param opts Request options
+   * @returns The saved context for each dataset, in the order sent; empty after a delete
+   */
+  async updateTraceItemAttributeContext(
+    params: {
+      organizationSlug: string;
+      attributeKey: string;
+      datasets: [TraceItemType, ...TraceItemType[]];
+      // Sentry only stores context for these types.
+      attributeType: Exclude<TraceItemAttributeType, "array">;
+      project: string;
+    } & (
+      | { delete: true }
+      | {
+          delete?: false | undefined;
+          brief?: string;
+          additionalContext?: string | null | undefined;
+          examples?: string[] | undefined;
+        }
+    ),
+    opts?: RequestOptions,
+  ): Promise<TraceItemAttributeSavedContext[]> {
+    const { organizationSlug, attributeKey, datasets, attributeType, project } =
+      params;
+    const contextPath = apiPath`/organizations/${organizationSlug}/trace-items/attributes/${attributeKey}/context/`;
+
+    if (params.delete) {
+      const queryParams = new URLSearchParams({ project, attributeType });
+      for (const dataset of datasets) queryParams.append("dataset", dataset);
+      await this.request(
+        `${contextPath}?${queryParams.toString()}`,
+        { method: "DELETE" },
+        opts,
+      );
+      return [];
+    }
+
+    const { brief, additionalContext, examples } = params;
+    // Always `datasets`, even for one, so Sentry always answers with a list.
+    // Sentry keeps the stored value of any optional field left out.
+    const updateData: {
+      datasets: TraceItemType[];
+      attributeType: string;
+      brief?: string;
+      additionalContext?: string | null;
+      examples?: string[];
+    } = { datasets, attributeType };
+    if (additionalContext !== undefined) {
+      updateData.additionalContext = additionalContext;
+    }
+    if (brief !== undefined) {
+      updateData.brief = brief;
+    }
+    if (examples !== undefined) updateData.examples = examples;
+
+    const queryParams = new URLSearchParams({ project });
+    let body: unknown;
+    try {
+      body = await this.requestJSON(
+        `${contextPath}?${queryParams.toString()}`,
+        {
+          method: "PUT",
+          body: JSON.stringify(updateData),
+        },
+        opts,
+      );
+    } catch (error) {
+      if (error instanceof ApiNotFoundError && !error.detail) {
+        throw new ApiNotFoundError(
+          "This organization can't store attribute context. Context editing is not enabled for this organization OR this organization does not have traces, logs or metrics set up.",
+        );
+      }
+      throw error;
+    }
+    return TraceItemAttributeSavedContextListSchema.parse(body).contexts;
+  }
+
   async validateEvents(
     {
       organizationSlug,
@@ -3251,6 +3521,7 @@ export class SentryApiService {
     }
 
     const response = await this.request(
+      // oxlint-disable-next-line toolkit/use-generated-operation -- reads 400 bodies as validation results (allowStatuses); the operation lacks orderby
       apiPath`/organizations/${organizationSlug}/events/validate/` +
         `?${queryParams.toString()}`,
       undefined,
@@ -3308,6 +3579,7 @@ export class SentryApiService {
     }
     const suffix = queryParams.toString();
     const body = await this.requestJSON(
+      // oxlint-disable-next-line toolkit/use-generated-operation -- listOrganizationEnvironments lacks the project param that Sentry reads
       apiPath`/organizations/${organizationSlug}/environments/` +
         (suffix ? `?${suffix}` : ""),
       undefined,
@@ -3328,28 +3600,23 @@ export class SentryApiService {
     context?: boolean,
     opts?: RequestOptions,
   ): Promise<TraceItemAttribute[]> {
-    const queryParams = new URLSearchParams();
-    queryParams.set("itemType", itemType);
-    if (project) {
-      queryParams.set("project", project);
-    }
-    if (substringMatch) {
-      queryParams.set("substringMatch", substringMatch);
-    }
-    if (query) {
-      queryParams.set("query", query);
-    }
-    if (context) {
-      queryParams.set("expand", "context");
-    }
-    applyTimeParams(queryParams, statsPeriod, start, end);
-
-    const url =
-      apiPath`/organizations/${organizationSlug}/trace-items/attributes/` +
-      `?${queryParams.toString()}`;
-
-    const body = await this.requestJSON(url, undefined, opts);
-    return TraceItemAttributeListSchema.parse(body);
+    const { data } = await listOrganizationTraceItemAttributes({
+      client: this.sdkClient(
+        apiPath`/organizations/${organizationSlug}/trace-items/attributes/`,
+        opts?.host,
+      ),
+      path: { organization_id_or_slug: organizationSlug },
+      query: omitUndefined({
+        itemType,
+        project: project ? [project] : undefined,
+        substringMatch: substringMatch || undefined,
+        query: query || undefined,
+        expand: context ? ["context" as const] : undefined,
+        ...timeQuery(statsPeriod, start, end),
+      }),
+      throwOnError: true,
+    });
+    return TraceItemAttributeListSchema.parse(data);
   }
 
   /**
@@ -3392,12 +3659,19 @@ export class SentryApiService {
       sortBy,
       limit = 10,
       statsPeriod = DEFAULT_SEARCH_ISSUES_PERIOD,
+      filteredCounts = false,
     }: {
       organizationSlug: string;
       projectId?: string | undefined;
       query?: string | null;
       sortBy?: "user" | "freq" | "date" | "new" | "recommended";
       limit?: number;
+      /**
+       * Also return each issue's `filtered` counts: events that match the
+       * query's event filters, such as `environment:`. Sentry runs the extra
+       * Snuba query only when the query has event filters.
+       */
+      filteredCounts?: boolean;
       /**
        * Controls the search time window - which issues are included in results.
        * Note: this is NOT the sparkline/stats period (that would be groupStatsPeriod).
@@ -3422,7 +3696,16 @@ export class SentryApiService {
         // only when the parameter is missing.
         query: query ?? "",
         project: projectId ? [projectId] : undefined,
-        collapse: ["unhandled" as const],
+        // Skip the Snuba queries behind fields the caller doesn't read: the
+        // unhandled flag, the `lifetime` counts, and the `filtered` counts
+        // unless asked for. The top-level count, userCount, firstSeen, and
+        // lastSeen stay. Don't collapse `stats`: that drops those top-level
+        // fields too.
+        collapse: [
+          "unhandled" as const,
+          "lifetime" as const,
+          ...(filteredCounts ? [] : ["filtered" as const]),
+        ],
       }),
       throwOnError: true,
     });
@@ -3628,28 +3911,6 @@ export class SentryApiService {
     );
   }
 
-  private async listIssueLinkPages<T>(
-    path: string,
-    schema: z.ZodType<T[]>,
-    context: string,
-    opts?: RequestOptions,
-  ): Promise<T[]> {
-    return await this.collectAllPages(
-      async (cursor) => {
-        const query = new URLSearchParams({ per_page: "100" });
-        if (cursor) query.set("cursor", cursor);
-        const response = await this.request(
-          `${path}${path.includes("?") ? "&" : "?"}${query.toString()}`,
-          undefined,
-          opts,
-        );
-        return { data: await readJsonResponse(response), response };
-      },
-      schema,
-      context,
-    );
-  }
-
   /** Walks every page of a Link-paginated list, or throws. */
   private async collectAllPages<T>(
     fetchPage: (
@@ -3748,11 +4009,21 @@ export class SentryApiService {
     { organizationSlug }: { organizationSlug: string },
     opts?: RequestOptions,
   ): Promise<SentryAppInstallationList> {
-    return await this.listIssueLinkPages(
+    const client = this.sdkClient(
       apiPath`/organizations/${organizationSlug}/sentry-app-installations/`,
+      this.controlHost(opts),
+    );
+    // The endpoint has no per_page parameter; Sentry's default page is 100.
+    return await this.collectAllPages(
+      (cursor) =>
+        listOrganizationSentryAppInstallations({
+          client,
+          path: { organization_id_or_slug: organizationSlug },
+          query: omitUndefined({ cursor }),
+          throwOnError: true,
+        }),
       SentryAppInstallationListSchema,
       "listing Sentry App installations",
-      { ...opts, host: this.isPublicSaas() ? "sentry.io" : opts?.host },
     );
   }
 
@@ -3760,12 +4031,21 @@ export class SentryApiService {
     { organizationSlug }: { organizationSlug: string },
     opts?: RequestOptions,
   ): Promise<SentryAppComponentList> {
-    return await this.listIssueLinkPages(
-      apiPath`/organizations/${organizationSlug}/sentry-app-components/` +
-        "?filter=issue-link",
+    const client = this.sdkClient(
+      apiPath`/organizations/${organizationSlug}/sentry-app-components/`,
+      this.controlHost(opts),
+    );
+    // The endpoint has no per_page parameter; Sentry's default page is 100.
+    return await this.collectAllPages(
+      (cursor) =>
+        listOrganizationSentryAppComponents({
+          client,
+          path: { organization_id_or_slug: organizationSlug },
+          query: omitUndefined({ filter: "issue-link", cursor }),
+          throwOnError: true,
+        }),
       SentryAppComponentListSchema,
       "listing Sentry App issue-link components",
-      { ...opts, host: this.isPublicSaas() ? "sentry.io" : opts?.host },
     );
   }
 
@@ -3785,18 +4065,24 @@ export class SentryApiService {
     },
     opts?: RequestOptions,
   ): Promise<SentryAppExternalRequestOptions> {
-    const params = new URLSearchParams({ uri });
-    if (query !== undefined) params.set("query", query);
-    if (projectId !== undefined) params.set("projectId", projectId);
-    if (dependentData !== undefined)
-      params.set("dependentData", JSON.stringify(dependentData));
-    const body = await this.requestJSON(
-      apiPath`/sentry-app-installations/${installationUuid}/external-requests/` +
-        `?${params.toString()}`,
-      undefined,
-      { ...opts, host: this.isPublicSaas() ? "sentry.io" : opts?.host },
-    );
-    return SentryAppExternalRequestOptionsSchema.parse(body);
+    const { data } = await getSentryAppInstallationExternalRequestOptions({
+      client: this.sdkClient(
+        apiPath`/sentry-app-installations/${installationUuid}/external-requests/`,
+        this.controlHost(opts),
+      ),
+      path: { uuid: installationUuid },
+      query: omitUndefined({
+        uri,
+        query,
+        projectId: projectId === undefined ? undefined : Number(projectId),
+        dependentData:
+          dependentData === undefined
+            ? undefined
+            : JSON.stringify(dependentData),
+      }),
+      throwOnError: true,
+    });
+    return SentryAppExternalRequestOptionsSchema.parse(data);
   }
 
   /** Invoke the App callback with an exact canonical-URL guard, preserving HTTP 200/201. */
@@ -3829,7 +4115,7 @@ export class SentryApiService {
           uri,
         }),
       },
-      { ...opts, host: this.isPublicSaas() ? "sentry.io" : opts?.host },
+      { ...opts, host: this.controlHost(opts) },
     );
     return {
       issue: ExternalIssueSchema.parse(await readJsonResponse(response)),
@@ -4051,23 +4337,30 @@ export class SentryApiService {
     },
     opts?: RequestOptions,
   ): Promise<StacktraceLink> {
-    const query = new URLSearchParams({ file });
-    if (platform) query.set("platform", platform);
-    if (lineNo !== undefined) query.set("lineNo", String(lineNo));
-    if (absPath) query.set("absPath", absPath);
-    if (module) query.set("module", module);
-    if (framePackage) query.set("package", framePackage);
-    if (commitId) query.set("commitId", commitId);
-    if (groupId) query.set("groupId", groupId);
-    if (sdkName) query.set("sdkName", sdkName);
-
-    const body = await this.requestJSON(
-      apiPath`/projects/${organizationSlug}/${projectSlug}/stacktrace-link/` +
-        `?${query.toString()}`,
-      omitUndefined({ signal }),
-      opts,
-    );
-    return StacktraceLinkSchema.parse(body);
+    const { data } = await getProjectStacktraceLink({
+      client: this.sdkClient(
+        apiPath`/projects/${organizationSlug}/${projectSlug}/stacktrace-link/`,
+        opts?.host,
+      ),
+      path: {
+        organization_id_or_slug: organizationSlug,
+        project_id_or_slug: projectSlug,
+      },
+      query: omitUndefined({
+        file,
+        platform: platform || undefined,
+        lineNo: lineNo === undefined ? undefined : String(lineNo),
+        absPath: absPath || undefined,
+        module: module || undefined,
+        package: framePackage || undefined,
+        commitId: commitId || undefined,
+        groupId: groupId || undefined,
+        sdkName: sdkName || undefined,
+      }),
+      ...this.sdkSignal(signal),
+      throwOnError: true,
+    });
+    return StacktraceLinkSchema.parse(data);
   }
 
   /**
@@ -4090,12 +4383,20 @@ export class SentryApiService {
     },
     opts?: RequestOptions,
   ): Promise<SourceMapDebug> {
-    const body = await this.requestJSON(
-      apiPath`/projects/${organizationSlug}/${projectSlug}/events/${eventId}/source-map-debug/`,
-      omitUndefined({ signal }),
-      opts,
-    );
-    return SourceMapDebugSchema.parse(body);
+    const { data } = await getProjectEventSourceMapDebug({
+      client: this.sdkClient(
+        apiPath`/projects/${organizationSlug}/${projectSlug}/events/${eventId}/source-map-debug/`,
+        opts?.host,
+      ),
+      path: {
+        organization_id_or_slug: organizationSlug,
+        project_id_or_slug: projectSlug,
+        event_id: eventId,
+      },
+      ...this.sdkSignal(signal),
+      throwOnError: true,
+    });
+    return SourceMapDebugSchema.parse(data);
   }
 
   /**
@@ -4219,6 +4520,7 @@ export class SentryApiService {
     }
 
     const downloadPath =
+      // oxlint-disable-next-line toolkit/use-generated-operation -- downloads raw bytes and reads the redirect URL; sdkClient only parses JSON
       apiPath`/projects/${organizationSlug}/${projectSlug}/events/${eventId}/attachments/${attachmentId}/` +
       `?download=1`;
 
@@ -4446,6 +4748,64 @@ export class SentryApiService {
     return IssueCommentSchema.parse(body);
   }
 
+  /**
+   * Lists a page of the authenticated user's inbox items, most recent
+   * activity first. Sentry answers 404 when the organization lacks the
+   * `organizations:universal-inbox` feature, and 403 `user-required` for a
+   * token with no user behind it, such as an org auth token.
+   */
+  async listInboxItems(
+    {
+      organizationSlug,
+      filters = {},
+      limit = 25,
+      cursor,
+    }: {
+      organizationSlug: string;
+      filters?: InboxFilters;
+      limit?: number;
+      cursor?: string | undefined;
+    },
+    opts?: RequestOptions,
+  ): Promise<{ items: InboxItemList; nextCursor: string | null }> {
+    const { data, response } = await listOrganizationInbox({
+      client: this.sdkClient(
+        apiPath`/organizations/${organizationSlug}/inbox/`,
+        opts?.host,
+      ),
+      path: { organization_id_or_slug: organizationSlug },
+      query: omitUndefined({ ...inboxQuery(filters), per_page: limit, cursor }),
+      throwOnError: true,
+    });
+    return {
+      items: InboxItemListSchema.parse(data),
+      nextCursor: nextPageCursor(response),
+    };
+  }
+
+  /** Counts the authenticated user's inbox items that match the filters. */
+  async countInboxItems(
+    {
+      organizationSlug,
+      filters = {},
+    }: {
+      organizationSlug: string;
+      filters?: InboxFilters;
+    },
+    opts?: RequestOptions,
+  ): Promise<number> {
+    const { data } = await listOrganizationInboxCount({
+      client: this.sdkClient(
+        apiPath`/organizations/${organizationSlug}/inbox/count/`,
+        opts?.host,
+      ),
+      path: { organization_id_or_slug: organizationSlug },
+      query: inboxQuery(filters),
+      throwOnError: true,
+    });
+    return InboxCountSchema.parse(data).count;
+  }
+
   async getIssueActivity(
     {
       organizationSlug,
@@ -4456,12 +4816,15 @@ export class SentryApiService {
     },
     opts?: RequestOptions,
   ): Promise<IssueActivityList> {
-    const body = await this.requestJSON(
-      apiPath`/organizations/${organizationSlug}/issues/${issueId}/activities/`,
-      undefined,
-      opts,
-    );
-    return IssueActivityListResponseSchema.parse(body).activity;
+    const { data } = await listOrganizationIssueActivities({
+      client: this.sdkClient(
+        apiPath`/organizations/${organizationSlug}/issues/${issueId}/activities/`,
+        opts?.host,
+      ),
+      path: { organization_id_or_slug: organizationSlug, issue_id: issueId },
+      throwOnError: true,
+    });
+    return IssueActivityListResponseSchema.parse(data).activity;
   }
 
   async listIssueComments(
@@ -4481,6 +4844,7 @@ export class SentryApiService {
       searchQuery.set("per_page", String(limit));
     }
 
+    // oxlint-disable-next-line toolkit/use-generated-operation -- listOrganizationIssueNotes lacks per_page, so the tool's limit would be dropped
     const path = apiPath`/organizations/${organizationSlug}/issues/${issueId}/notes/`;
     const body = await this.requestJSON(
       searchQuery.toString() ? `${path}?${searchQuery.toString()}` : path,
@@ -4658,6 +5022,7 @@ export class SentryApiService {
     }
 
     const apiUrl =
+      // oxlint-disable-next-line toolkit/use-generated-operation -- listOrganizationEvents lacks sampling and the profiles dataset this method sends
       apiPath`/organizations/${organizationSlug}/events/` +
       `?${queryParams.toString()}`;
     return await this.requestJSON(apiUrl, undefined, opts);
@@ -4754,10 +5119,104 @@ export class SentryApiService {
     queryParams.set("referrer", SENTRY_MCP_SEARCH_EVENTS_REFERRER);
 
     const apiUrl =
+      // oxlint-disable-next-line toolkit/use-generated-operation -- the operation lacks referrer, transformations[N>0], and the issuePlatform and profiles datasets
       apiPath`/organizations/${organizationSlug}/events-timeseries/` +
       `?${queryParams.toString()}`;
     const body = await this.requestJSON(apiUrl, undefined, opts);
     return EventsTimeSeriesResponseSchema.parse(body);
+  }
+
+  /**
+   * Lists the newest timeseries annotations that overlap a window, newest
+   * first. An annotation is an external event, not telemetry, that could
+   * change how much data Sentry receives, such as a release, a feature flag
+   * change, or an outage. Sentry 404s when the organization does not have the
+   * annotations feature.
+   *
+   * @param params.projectId Numeric project ID; `-1` for every project the
+   *   user can access. Org-wide and global annotations come back either way.
+   * @param params.scopes Annotation scopes to include, such as `errors` and
+   *   `global`
+   * @param params.limit Maximum rows (Sentry allows 1-100)
+   * @returns The rows, and a cursor when older rows exist
+   * @see https://github.com/getsentry/sentry/blob/master/src/sentry/timeseries_annotations/endpoints/organization_timeseries_annotation_endpoint.py
+   */
+  async listTimeseriesAnnotations(
+    {
+      organizationSlug,
+      projectId,
+      scopes,
+      limit,
+      statsPeriod,
+      start,
+      end,
+    }: {
+      organizationSlug: string;
+      projectId: number;
+      scopes: readonly string[];
+      limit: number;
+      statsPeriod?: string | undefined;
+      start?: string | undefined;
+      end?: string | undefined;
+    },
+    opts?: RequestOptions,
+  ) {
+    const { data, response } = await listOrganizationTimeseriesAnnotations({
+      client: this.sdkClient(
+        apiPath`/organizations/${organizationSlug}/timeseries-annotations/`,
+        opts?.host,
+      ),
+      path: { organization_id_or_slug: organizationSlug },
+      query: omitUndefined({
+        per_page: limit,
+        project: [projectId],
+        scope: [...scopes],
+        statsPeriod,
+        start,
+        end,
+        sort: "-timestamp" as const,
+      }),
+      throwOnError: true,
+    });
+    return {
+      annotations: TimeseriesAnnotationListSchema.parse(data),
+      nextCursor: nextPageCursor(response),
+    };
+  }
+
+  async getUsageByOutcome(
+    {
+      organizationSlug,
+      projectId,
+      category,
+      statsPeriod,
+      interval,
+    }: {
+      organizationSlug: string;
+      projectId: string;
+      category: "log_item" | "span";
+      statsPeriod: string;
+      interval: string;
+    },
+    opts?: RequestOptions,
+  ): Promise<UsageByOutcome> {
+    const queryParams = new URLSearchParams({
+      project: projectId,
+      category,
+      field: "sum(quantity)",
+      statsPeriod,
+      interval,
+    });
+    queryParams.append("groupBy", "outcome");
+    queryParams.append("groupBy", "reason");
+    const body = await this.requestJSON(
+      // oxlint-disable-next-line toolkit/use-generated-operation -- listOrganizationStatsV2's category enum lacks log_item and span
+      apiPath`/organizations/${organizationSlug}/stats_v2/` +
+        `?${queryParams.toString()}`,
+      undefined,
+      opts,
+    );
+    return UsageByOutcomeSchema.parse(body);
   }
 
   async getDroppedEvents(
@@ -4765,6 +5224,7 @@ export class SentryApiService {
       organizationSlug,
       interval,
       projectId,
+      environment,
       dataset = "spans",
       statsPeriod,
       start,
@@ -4774,7 +5234,8 @@ export class SentryApiService {
     }: {
       organizationSlug: string;
       interval?: string | undefined;
-      projectId?: string | undefined;
+      projectId?: string | string[] | undefined;
+      environment?: string | string[] | undefined;
       dataset?: EventsDataset;
       statsPeriod?: string | undefined;
       start?: string | undefined;
@@ -4791,7 +5252,18 @@ export class SentryApiService {
     }
     applyTimeParams(queryParams, statsPeriod, start, end);
     if (projectId) {
-      queryParams.set("project", projectId);
+      const projectIds = Array.isArray(projectId) ? projectId : [projectId];
+      for (const id of projectIds) {
+        queryParams.append("project", id);
+      }
+    }
+    if (environment) {
+      const environments = Array.isArray(environment)
+        ? environment
+        : [environment];
+      for (const environmentName of environments) {
+        queryParams.append("environment", environmentName);
+      }
     }
     if (outcome) {
       queryParams.set("outcome", outcome);
@@ -4802,6 +5274,7 @@ export class SentryApiService {
     queryParams.set("referrer", SENTRY_MCP_SEARCH_EVENTS_REFERRER);
 
     const apiUrl =
+      // oxlint-disable-next-line toolkit/use-generated-operation -- callers pass datasets and outcomes wider than the operation's enums
       apiPath`/organizations/${organizationSlug}/events-dropped/` +
       `?${queryParams.toString()}`;
     const body = await this.requestJSON(apiUrl, undefined, opts);
@@ -4956,33 +5429,28 @@ export class SentryApiService {
     let title: string | null = null;
     let cursor: string | null = null;
 
+    const time = timeQuery(start || end ? undefined : statsPeriod, start, end);
+    const client = this.sdkClient(
+      apiPath`/organizations/${organizationSlug}/agents/conversations/${conversationId}/`,
+      opts?.host,
+    );
     for (let page = 0; page < maxPages; page++) {
-      const queryParams = new URLSearchParams();
-      queryParams.set("per_page", String(perPage));
-      applyTimeParams(
-        queryParams,
-        start || end ? undefined : statsPeriod,
-        start,
-        end,
-      );
-      const projects = Array.isArray(project) ? project : [project];
-      for (const projectId of projects) {
-        queryParams.append("project", projectId);
-      }
-      if (cursor) {
-        queryParams.set("cursor", cursor);
-      }
-
       // oxlint-disable-next-line no-await-in-loop -- cursor pagination: each page needs the previous page's cursor
-      const response = await this.request(
-        apiPath`/organizations/${organizationSlug}/agents/conversations/${conversationId}/` +
-          `?${queryParams.toString()}`,
-        undefined,
-        opts,
-      );
-      // oxlint-disable-next-line no-await-in-loop -- cursor pagination: each page needs the previous page's cursor
-      const body = await readJsonResponse(response);
-      const details = AIConversationDetailsResponseSchema.parse(body);
+      const { data, response } = await retrieveOrganizationAiConversation({
+        client,
+        path: {
+          organization_id_or_slug: organizationSlug,
+          conversation_id: conversationId,
+        },
+        query: omitUndefined({
+          per_page: perPage,
+          project: Array.isArray(project) ? project : [project],
+          cursor: cursor ?? undefined,
+          ...time,
+        }),
+        throwOnError: true,
+      });
+      const details = AIConversationDetailsResponseSchema.parse(data);
       // Pages repeat the same conversation-scoped title.
       title = details.title;
       spans.push(...details.spans);
@@ -5025,7 +5493,7 @@ export class SentryApiService {
       start?: string | undefined;
       end?: string | undefined;
       /** A field from AI_CONVERSATIONS_SORT_FIELDS, `-` prefixed for descending. */
-      sort?: string | undefined;
+      sort?: AIConversationSort | undefined;
       limit?: number;
       cursor?: string | undefined;
     },
@@ -5034,45 +5502,26 @@ export class SentryApiService {
     conversations: AIConversationSummary[];
     nextCursor: string | null;
   }> {
-    const queryParams = new URLSearchParams();
-    if (query) {
-      queryParams.set("query", query);
-    }
-    if (project) {
-      const projects = Array.isArray(project) ? project : [project];
-      for (const projectId of projects) {
-        queryParams.append("project", projectId);
-      }
-    }
-    if (environment) {
-      const environments = Array.isArray(environment)
-        ? environment
-        : [environment];
-      for (const environmentName of environments) {
-        queryParams.append("environment", environmentName);
-      }
-    }
-    applyTimeParams(queryParams, statsPeriod, start, end);
-    if (sort) {
-      queryParams.set("sort", sort);
-    }
-    if (limit !== undefined) {
-      queryParams.set("per_page", String(limit));
-    }
-    if (cursor) {
-      queryParams.set("cursor", cursor);
-    }
-
-    const response = await this.request(
-      apiPath`/organizations/${organizationSlug}/agents/conversations/` +
-        `?${queryParams.toString()}`,
-      undefined,
-      opts,
-    );
-    const body = await readJsonResponse(response);
+    const { data, response } = await listOrganizationAiConversations({
+      client: this.sdkClient(
+        apiPath`/organizations/${organizationSlug}/agents/conversations/`,
+        opts?.host,
+      ),
+      path: { organization_id_or_slug: organizationSlug },
+      query: omitUndefined({
+        query: query || undefined,
+        project: project ? [project].flat() : undefined,
+        environment: environment ? [environment].flat() : undefined,
+        sort: sort || undefined,
+        per_page: limit,
+        cursor: cursor || undefined,
+        ...timeQuery(statsPeriod, start, end),
+      }),
+      throwOnError: true,
+    });
 
     return {
-      conversations: AIConversationSummaryListSchema.parse(body),
+      conversations: AIConversationSummaryListSchema.parse(data),
       nextCursor: nextPageCursor(response),
     };
   }

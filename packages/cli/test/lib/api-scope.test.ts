@@ -5,7 +5,11 @@
  */
 
 import { describe, expect, test } from "vitest";
-import { extractRequiredScopes } from "../../src/lib/api-scope.js";
+import {
+  extractRequiredScopes,
+  leastPrivilegedScope,
+  SENTRY_SCOPES,
+} from "../../src/lib/api-scope.js";
 
 describe("extractRequiredScopes", () => {
   test("returns [] for undefined or null detail", () => {
@@ -116,53 +120,45 @@ describe("extractRequiredScopes", () => {
     ).toEqual(["event:read"]);
   });
 
-  test("matches every scope in the canonical Sentry SENTRY_SCOPES list", () => {
-    // Canonical list mirrored from getsentry/sentry
-    // `src/sentry/conf/server.py` SENTRY_SCOPES. Keeping this test here
-    // makes it easy to spot when the backend adds or removes a scope.
-    const allScopes = [
-      "org:read",
-      "org:write",
-      "org:admin",
-      "org:integrations",
-      "org:ci",
-      "org:tokens",
-      "member:invite",
-      "member:read",
-      "member:write",
-      "member:admin",
-      "team:read",
-      "team:write",
-      "team:admin",
-      "project:read",
-      "project:write",
-      "project:admin",
-      "project:releases",
-      "project:distribution",
-      "event:read",
-      "event:write",
-      "event:admin",
-      "alerts:read",
-      "alerts:write",
-      "user_preference:read",
-      "user_preference:write",
-      "saved_query:read",
-      "saved_query:write",
-    ];
+  test("matches every scope in SENTRY_SCOPES", () => {
     expect(
-      extractRequiredScopes(`Required scopes: ${allScopes.join(", ")}`),
-    ).toEqual(allScopes);
+      extractRequiredScopes(`Required scopes: ${SENTRY_SCOPES.join(", ")}`),
+    ).toEqual(SENTRY_SCOPES);
+  });
+
+  test("SENTRY_SCOPES comes from @sentry/api without the OIDC scopes", () => {
+    expect(SENTRY_SCOPES).toEqual(
+      expect.arrayContaining(["dashboard:read", "org:tokens", "seer:read"]),
+    );
+    expect(
+      SENTRY_SCOPES.filter((s) => ["openid", "profile", "email"].includes(s)),
+    ).toEqual([]);
   });
 
   test("rejects scope-shaped strings that are not real Sentry scopes", () => {
     // Catches regressions where the regex accidentally widens to
     // `<ns>:<action>` products that Sentry doesn't actually define —
-    // e.g. `release:read` (no `release` namespace; the real scope is
-    // `project:releases`) or `alerts:admin` (no admin tier).
+    // e.g. `widget:read` (no `widget` namespace) or `alerts:admin` (no
+    // admin tier).
     expect(
       extractRequiredScopes(
-        "Not real: release:read release:write alerts:admin team:superuser",
+        "Not real: widget:read widget:write alerts:admin team:superuser",
       ),
     ).toEqual([]);
+  });
+});
+
+describe("leastPrivilegedScope", () => {
+  test.each([
+    [["event:admin", "event:read", "event:write"], "event:read"],
+    [["org:admin", "org:write"], "org:write"],
+    [
+      ["project:admin", "project:releases", "project:write"],
+      "project:releases",
+    ],
+    [["org:billing", "org:admin"], "org:admin"],
+    [["org:billing"], undefined],
+  ])("%j → %s", (scopes, expected) => {
+    expect(leastPrivilegedScope(scopes)).toBe(expected);
   });
 });

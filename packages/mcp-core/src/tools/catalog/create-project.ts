@@ -1,3 +1,7 @@
+import {
+  buildProjectSetup,
+  type ProjectSetup,
+} from "@sentry/toolkit-core/project-setup";
 import { z } from "zod";
 import {
   ApiPermissionError,
@@ -7,6 +11,7 @@ import {
 import { UserInputError } from "../../errors";
 import { apiServiceFromContext } from "../../internal/tool-helpers/api";
 import { defineTool } from "../../internal/tool-helpers/define";
+import { getOrganizationFeatures } from "../../internal/tool-helpers/organization-features";
 import { structuredResult } from "../../internal/tool-helpers/results";
 import {
   buildSuggestedToolAction,
@@ -22,10 +27,29 @@ import {
 import { logWarn } from "../../telem/logging";
 import { setTargetTagsAndAttributes } from "../../telem/scope";
 import type { ServerContext } from "../../types";
-import {
-  buildProjectSetup,
-  projectSetupSchema,
-} from "../support/project-setup/project-setup";
+
+const projectSetupSchema: z.ZodType<ProjectSetup> = z
+  .object({
+    platform: z.string().describe("Platform display name, such as `Next.js`."),
+    docsUrl: z.string().describe("Sentry setup guide for the platform."),
+    signals: z
+      .array(
+        z.object({
+          name: z.string(),
+          usefulFor: z.string(),
+          recommended: z
+            .literal(true)
+            .optional()
+            .describe("Set on signals the SDK's default setup turns on."),
+          docsUrl: z.string(),
+        }),
+      )
+      .describe(
+        "Core signals the platform supports and the organization has enabled.",
+      ),
+  })
+  .nullable()
+  .describe("Setup knowledge for the project's platform, or null without one.");
 
 export const createProjectOutputSchema = z.object({
   project: z.object({
@@ -105,29 +129,6 @@ function findRepositoryMatch(
 
 function getRepositoryProvider(repository: RepositoryMatch): string | null {
   return repository.provider.id.replace(/^integrations:/, "") || null;
-}
-
-async function getOrganizationFeatures({
-  apiService,
-  organizationSlug,
-}: {
-  apiService: SentryApiService;
-  organizationSlug: string;
-}): Promise<string[] | null> {
-  try {
-    // Sentry omits `features` unless explicitly requested.
-    const organization = await apiService.getOrganization(organizationSlug, {
-      includeFeatureFlags: true,
-      detailed: false,
-    });
-    return organization.features ?? null;
-  } catch (err) {
-    logWarn(err, {
-      loggerScope: ["runtime", "project-management"],
-      extra: { action: "get_organization_features" },
-    });
-    return null;
-  }
 }
 
 async function getOrCreateClientKey({
@@ -280,7 +281,11 @@ export default defineTool({
       }),
       // Only needed to filter setup signals, so skip it without a platform.
       platform
-        ? getOrganizationFeatures({ apiService, organizationSlug })
+        ? getOrganizationFeatures({
+            apiService,
+            organizationSlug,
+            loggerScope: ["runtime", "project-management"],
+          })
         : null,
     ]);
     const dsn = clientKey?.dsn.public ?? null;

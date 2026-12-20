@@ -17,6 +17,7 @@ import {
   ParamEventId,
   ParamOrganizationSlug,
   ParamPackageNames,
+  ParamTraceId,
 } from "../../schema";
 import { setTargetTagsAndAttributes } from "../../telem/scope";
 import type { ServerContext } from "../../types";
@@ -55,7 +56,8 @@ export type ResolvedResourceType =
   | RecognizedType
   | "profile"
   | "span"
-  | "metric_alert";
+  | "metric_alert"
+  | "alert";
 
 export interface ResolvedResourceParams {
   type: ResolvedResourceType;
@@ -205,12 +207,20 @@ export function resolveResourceParams(params: {
         eventId: resourceId,
       };
 
-    case "trace":
+    case "trace": {
+      // getTraceDetails.handler runs without its input schema.
+      const traceId = ParamTraceId.safeParse(resourceId);
+      if (!traceId.success) {
+        throw new UserInputError(
+          traceId.error.issues.map((issue) => issue.message).join(" "),
+        );
+      }
       return {
         type: "trace",
         organizationSlug,
-        traceId: resourceId,
+        traceId: traceId.data,
       };
+    }
 
     case "ai_conversation":
       return {
@@ -283,7 +293,7 @@ function resolveFromParsedUrl(
     }
     throw new UserInputError(
       "Could not determine resource type from URL. " +
-        "Supported URL patterns: issues, events, traces, agent conversations, profiles, replays, monitors, metric alerts, dashboards, and releases.",
+        "Supported URL patterns: issues, events, traces, agent conversations, profiles, replays, monitors, alerts, metric alerts, dashboards, and releases.",
     );
   }
 
@@ -452,6 +462,16 @@ function resolveFromParsedUrl(
         organizationSlug,
         alertRuleId: parsed.alertRuleId,
       };
+
+    case "alert":
+      if (!parsed.alertRuleId) {
+        throw new UserInputError("Could not extract alert ID from URL.");
+      }
+      return {
+        type: "alert",
+        organizationSlug,
+        alertRuleId: parsed.alertRuleId,
+      };
   }
 }
 
@@ -539,7 +559,7 @@ export default defineTool({
         ? ["monitors"]
         : []),
       ...(isToolAvailable("get_alert_rule", availableToolNames)
-        ? ["metric alerts"]
+        ? ["alerts", "metric alerts"]
         : []),
       ...(isToolAvailable("get_dashboard_details", availableToolNames)
         ? ["dashboards"]
@@ -622,6 +642,7 @@ export default defineTool({
       (resolved.type !== "event" ||
         !ParamEventId.safeParse(resolved.eventId).success)
     ) {
+      // oxlint-disable-next-line toolkit/no-handler-input-checks -- the resource type comes from the URL; only events take packageNames
       throw new UserInputError(
         "`packageNames` requires an event URL or resourceType='event' with a 32-character hexadecimal event ID.",
       );
@@ -771,6 +792,19 @@ export default defineTool({
               "dashboardIdOrTitle",
             ),
             regionUrl: context.constraints.regionUrl ?? null,
+          },
+          context,
+        );
+
+      case "alert":
+        assertCatalogToolAvailable(context, "get_alert_rule", "Alert");
+        return await getAlertRule.handler(
+          {
+            organizationSlug: resolved.organizationSlug,
+            regionUrl: context.constraints.regionUrl ?? null,
+            kind: "issue",
+            projectSlug: null,
+            ruleIdOrName: requireResolved(resolved.alertRuleId, "alertRuleId"),
           },
           context,
         );

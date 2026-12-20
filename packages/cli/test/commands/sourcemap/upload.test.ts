@@ -13,18 +13,34 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { injectCommand } from "../../../src/commands/sourcemap/inject.js";
 import { uploadCommand } from "../../../src/commands/sourcemap/upload.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
+import * as debugFilesApi from "../../../src/lib/api/debug-files.js";
+// oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as sourcemapsApi from "../../../src/lib/api/sourcemaps.js";
+// oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
+import * as apiClient from "../../../src/lib/api-client.js";
 import { setAuthToken } from "../../../src/lib/db/auth.js";
 import { setOrgRegion } from "../../../src/lib/db/regions.js";
 import { buildRouteMap } from "../../../src/lib/route-map.js";
 import { ApiError, ValidationError } from "../../../src/lib/errors.js";
 import { getDebugIdSnippet } from "../../../src/lib/sourcemap/debug-id.js";
 import { buildEmptyDiscoveryError } from "../../../src/lib/sourcemap/inject.js";
+import { parseSections } from "../../../src/lib/wasm/binary.js";
+import {
+  buildIdFromSections,
+  formatBuildId,
+} from "../../../src/lib/wasm/build-id.js";
 import type { Writer } from "../../../src/types/index.js";
 import { mockFetch, useTestConfigDir } from "../../helpers.js";
+import {
+  byteVector,
+  customSection,
+  fromHex,
+  wasmModule,
+} from "../../lib/wasm/helpers.js";
 
 type InjectFuncArgs = {
   ext?: string[];
+  ignore?: string[];
   "dry-run"?: boolean;
   "allow-empty"?: boolean;
 };
@@ -63,8 +79,8 @@ describe("buildEmptyDiscoveryError — bundler hint", () => {
     ["/app/not.next/static", /vite.*webpack/i],
   ])("%s", (dir, hint) => {
     for (const diag of [
-      { jsFiles: 3, mapFiles: 0 },
-      { jsFiles: 3, mapFiles: 1 },
+      { jsFiles: 3, mapFiles: 0, wasmFiles: 0 },
+      { jsFiles: 3, mapFiles: 1, wasmFiles: 0 },
     ]) {
       const msg = buildEmptyDiscoveryError(dir, diag).message;
       expect(msg).toMatch(hint);
@@ -127,6 +143,25 @@ describe("sourcemap inject command — --allow-empty behavior", () => {
       expect(msg).toContain("2 JS file(s)");
       expect(msg).toMatch(/vite|webpack/i);
       expect(msg).toContain("sourcemap");
+    }
+  });
+
+  test(".wasm without a .wasm.map: names the missing map", async () => {
+    // A module whose map is present but ignored is not blamed.
+    await writeFile(join(dir, "app.wasm"), "\0asm\x01\0\0\0");
+    await writeFile(join(dir, "ignored.wasm"), "\0asm\x01\0\0\0");
+    await writeFile(join(dir, "ignored.wasm.map"), '{"version":3}\n');
+    const ctx = makeContext();
+    try {
+      await func.call(ctx, { ignore: ["ignored.wasm"] }, dir);
+      expect.unreachable("should have thrown");
+    } catch (err) {
+      expect(err).toBeInstanceOf(ValidationError);
+      const msg = (err as Error).message;
+      expect(msg).toContain("1 .wasm file(s) in");
+      expect(msg).toContain("but no `<name>.wasm.map`");
+      expect(msg).not.toContain("JS");
+      expect(msg).toContain("--allow-empty");
     }
   });
 
@@ -282,6 +317,7 @@ describe("sourcemap upload command — --allow-empty behavior", () => {
   });
 
   afterEach(async () => {
+    vi.restoreAllMocks();
     await rm(dir, { recursive: true, force: true });
     for (const [k, v] of Object.entries(savedEnv)) {
       if (v === undefined) {
@@ -361,6 +397,50 @@ describe("sourcemap upload command — --allow-empty behavior", () => {
     expect(ctx.stderr.write.mock.calls.join("")).toContain(
       `Directory '${missing}' does not exist`,
     );
+  });
+
+  test("a lone missing slug-shaped directory with --allow-empty stays the path", async () => {
+    // `dist` could be a <project>, but a lone argument is always the path, so
+    // a bundler plugin's missing output is skipped, not looked up
+    const getProject = vi.spyOn(apiClient, "getProject");
+    const ctx = makeContext();
+    const savedCwd = process.cwd();
+    process.chdir(dir);
+    try {
+      await func.call(ctx, { "allow-empty": true }, "dist");
+    } finally {
+      process.chdir(savedCwd);
+    }
+    expect(getProject).not.toHaveBeenCalled();
+    expect(ctx.stderr.write.mock.calls.join("")).toContain(
+      "Directory 'dist' does not exist",
+    );
+  });
+
+  test("an <org>/<project> first argument is the target", async () => {
+    await mkdir(join(dir, "_astro"));
+    await writeFile(join(dir, "_astro", "app.js"), "console.log(1)\n");
+    await writeFile(
+      join(dir, "_astro", "app.js.map"),
+      JSON.stringify({ version: 3, sources: [], names: [], mappings: "" }),
+    );
+    const getProject = vi
+      .spyOn(apiClient, "getProject")
+      .mockResolvedValue({ id: "42", slug: "web", name: "web" });
+    const uploadSpy = vi
+      .spyOn(sourcemapsApi, "uploadSourcemaps")
+      .mockResolvedValue(undefined);
+    const withTarget = func as unknown as (
+      this: unknown,
+      flags: UploadFuncArgs,
+      ...args: string[]
+    ) => Promise<unknown>;
+    await withTarget.call(makeContext(), {}, "acme/web", dir);
+    expect(getProject).toHaveBeenCalledWith("acme", "web");
+    expect(uploadSpy.mock.calls[0]?.[0]).toMatchObject({
+      org: "acme",
+      project: "web",
+    });
   });
 
   test("path that is a file with --allow-empty: still throws", async () => {
@@ -574,6 +654,27 @@ describe("sourcemap upload command — --allow-empty behavior", () => {
       const callArgs = uploadSpy.mock.calls[0]?.[0];
       expect(callArgs?.dist).toBe("12345");
       expect(callArgs?.release).toBe("1.0.0");
+    } finally {
+      uploadSpy.mockRestore();
+    }
+  });
+
+  test("--dist without --release uses the proposed release", async () => {
+    await writeFile(join(dir, "app.js"), "console.log(1)\n");
+    await writeFile(
+      join(dir, "app.js.map"),
+      JSON.stringify({ version: 3, sources: [], names: [], mappings: "" }),
+    );
+
+    const uploadSpy = vi
+      .spyOn(sourcemapsApi, "uploadSourcemaps")
+      .mockResolvedValue(undefined);
+    try {
+      const ctx = makeContext({ SENTRY_RELEASE: "2.0.0" });
+      await func.call(ctx, { dist: "12345" }, dir);
+      const callArgs = uploadSpy.mock.calls[0]?.[0];
+      expect(callArgs?.release).toBe("2.0.0");
+      expect(callArgs?.dist).toBe("12345");
     } finally {
       uploadSpy.mockRestore();
     }
@@ -1461,6 +1562,145 @@ describe("sourcemap upload command — --allow-empty behavior", () => {
   });
 });
 
+describe("sourcemap upload command — Hermes bytecode", () => {
+  let dir: string;
+  let bundle: string;
+  let func: CmdFunc<UploadFuncArgs>;
+  let savedEnv: Record<string, string | undefined>;
+  // The Hermes magic bytes, then the bytecode version.
+  const bytecode = Buffer.from("c61fbc03c103191f60000000", "hex");
+  const hermesId = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+  const plainMap = { version: 3, sources: ["a.js"], names: [], mappings: "" };
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "sentry-upload-hermes-"));
+    bundle = join(dir, "index.android.bundle");
+    savedEnv = {
+      SENTRY_ORG: process.env["SENTRY_ORG"],
+      SENTRY_PROJECT: process.env["SENTRY_PROJECT"],
+    };
+    process.env["SENTRY_ORG"] = "test-org";
+    process.env["SENTRY_PROJECT"] = "test-project";
+    func = (await uploadCommand.loader()) as unknown as CmdFunc<UploadFuncArgs>;
+  });
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await rm(dir, { recursive: true, force: true });
+    for (const [k, v] of Object.entries(savedEnv)) {
+      if (v === undefined) {
+        delete process.env[k];
+      } else {
+        process.env[k] = v;
+      }
+    }
+  });
+
+  /** Capture what the logger writes to `process.stderr` until mocks reset. */
+  function captureProcessStderr(): () => string {
+    let captured = "";
+    vi.spyOn(process.stderr, "write").mockImplementation((chunk) => {
+      captured += String(chunk);
+      return true;
+    });
+    return () => captured;
+  }
+
+  const withRelease = (b: string) =>
+    `No debug ID found in Hermes bundle ${b} or its sourcemap; ` +
+    "uploading without one. Ensure the Sentry React Native Metro plugin is " +
+    "configured.";
+  const withoutRelease = (b: string) =>
+    `No debug ID found in Hermes bundle ${b} or its sourcemap and no ` +
+    "release given; Sentry can't match this upload to any event. Configure " +
+    "the Sentry React Native Metro plugin, or pass --release.";
+
+  // getsentry/toolkit#3212. Without a release, as with `--no-rewrite` before
+  // this fix, the files still upload, and the warning says nothing can match.
+  test.each([
+    { name: "no release", flags: {}, warning: withoutRelease },
+    {
+      name: "a release and dist",
+      flags: { release: "1.0.0", dist: "42" },
+      warning: withRelease,
+    },
+    {
+      name: "--no-rewrite",
+      flags: { "no-rewrite": true },
+      warning: withoutRelease,
+    },
+    {
+      name: "--no-rewrite and a release",
+      flags: { "no-rewrite": true, release: "1.0.0" },
+      warning: withRelease,
+    },
+  ])(
+    "without a debug ID ($name): uploads both files unchanged, without one, and warns",
+    async ({ flags, warning }) => {
+      const map = JSON.stringify(plainMap);
+      await writeFile(bundle, bytecode);
+      await writeFile(`${bundle}.map`, map);
+      const uploadSpy = vi
+        .spyOn(sourcemapsApi, "uploadSourcemaps")
+        .mockResolvedValue(undefined);
+      const stderr = captureProcessStderr();
+
+      await func.call(makeContext(), { ext: ["bundle"], ...flags }, dir);
+
+      expect(uploadSpy).toHaveBeenCalledTimes(1);
+      const opts = uploadSpy.mock.calls[0]?.[0];
+      expect(opts).toMatchObject({
+        release: "release" in flags ? flags.release : undefined,
+        dist: "dist" in flags ? flags.dist : undefined,
+      });
+      expect(opts?.files.map((f) => [f.type, f.url, f.debugId])).toEqual([
+        ["minified_source", "~/index.android.bundle", undefined],
+        ["source_map", "~/index.android.bundle.map", undefined],
+      ]);
+      expect(stderr()).toContain(warning(bundle));
+      expect(stderr()).not.toContain(
+        (warning === withRelease ? withoutRelease : withRelease)(bundle),
+      );
+      expect(await readFile(bundle)).toEqual(bytecode);
+      expect(await readFile(`${bundle}.map`, "utf-8")).toBe(map);
+    },
+  );
+
+  test("with a debug ID in the map: uploads with it, files untouched", async () => {
+    const map = JSON.stringify({ ...plainMap, debugId: hermesId });
+    await writeFile(bundle, bytecode);
+    await writeFile(`${bundle}.map`, map);
+    const uploadSpy = vi
+      .spyOn(sourcemapsApi, "uploadSourcemaps")
+      .mockResolvedValue(undefined);
+    const stderr = captureProcessStderr();
+
+    await func.call(makeContext(), { ext: ["bundle"] }, dir);
+
+    const files = uploadSpy.mock.calls[0]?.[0]?.files ?? [];
+    expect(files.map((f) => f.debugId)).toEqual([hermesId, hermesId]);
+    expect(stderr()).not.toContain("No debug ID found");
+    expect(await readFile(bundle)).toEqual(bytecode);
+    expect(await readFile(`${bundle}.map`, "utf-8")).toBe(map);
+  });
+
+  test("a .bundle file that is plain JavaScript still gets the snippet", async () => {
+    await writeFile(bundle, "console.log(1)\n");
+    await writeFile(`${bundle}.map`, JSON.stringify(plainMap));
+    const uploadSpy = vi
+      .spyOn(sourcemapsApi, "uploadSourcemaps")
+      .mockResolvedValue(undefined);
+
+    await func.call(makeContext(), { ext: ["bundle"] }, dir);
+
+    const debugId = uploadSpy.mock.calls[0]?.[0]?.files[0]?.debugId;
+    expect(debugId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(await readFile(bundle, "utf-8")).toContain(
+      getDebugIdSnippet(debugId ?? ""),
+    );
+  });
+});
+
 describe("sourcemap upload command — waiting for processing", () => {
   useTestConfigDir("sourcemap-upload-wait-");
 
@@ -1677,19 +1917,349 @@ describe("sourcemap upload command — waiting for processing", () => {
     );
 
     test.each([
-      // A spaced value is not the limit: `600` becomes an extra positional.
+      // A spaced value is not the limit: `600` is read as a <project>
+      // target, and no project matches it.
       [["--wait", "600"]],
       [["--wait=ten"]],
     ])("%o fails without uploading", async (flags) => {
       const uploadSpy = vi
         .spyOn(sourcemapsApi, "uploadSourcemaps")
         .mockResolvedValue(undefined);
+      vi.spyOn(apiClient, "getProject").mockRejectedValue(
+        new ApiError("Failed to get project", 404),
+      );
+      vi.spyOn(apiClient, "findProjectsBySlug").mockResolvedValue({
+        projects: [],
+        orgs: [],
+      });
       try {
         await run(app, ["upload", ...flags, dir], makeRunContext({}) as never);
         expect(uploadSpy).not.toHaveBeenCalled();
       } finally {
-        uploadSpy.mockRestore();
+        vi.restoreAllMocks();
       }
     });
+  });
+});
+
+describe("sourcemap inject and upload — WebAssembly modules", () => {
+  /** Build id of the test module, as the debug id Sentry derives from it. */
+  const WASM_DEBUG_ID = "a1b2c3d4-e5f6-4788-99aa-bbccddeeff00";
+  const WASM_SOURCE_MAP = JSON.stringify({
+    version: 3,
+    sources: ["app.c"],
+    names: [],
+    mappings: "AAAA",
+  });
+
+  let dir: string;
+  let upload: CmdFunc<UploadFuncArgs>;
+  let inject: CmdFunc<InjectFuncArgs>;
+  let savedEnv: Record<string, string | undefined>;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "sentry-wasm-sourcemap-"));
+    savedEnv = {
+      SENTRY_ORG: process.env["SENTRY_ORG"],
+      SENTRY_PROJECT: process.env["SENTRY_PROJECT"],
+    };
+    process.env["SENTRY_ORG"] = "test-org";
+    process.env["SENTRY_PROJECT"] = "test-project";
+    upload =
+      (await uploadCommand.loader()) as unknown as CmdFunc<UploadFuncArgs>;
+    inject =
+      (await injectCommand.loader()) as unknown as CmdFunc<InjectFuncArgs>;
+  });
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await rm(dir, { recursive: true, force: true });
+    for (const [k, v] of Object.entries(savedEnv)) {
+      if (v === undefined) {
+        delete process.env[k];
+      } else {
+        process.env[k] = v;
+      }
+    }
+  });
+
+  /** Parse an uploaded map's JSON (its content may be a file left on disk). */
+  async function readMapJson(
+    dif: debugFilesApi.DebugFileUpload | undefined,
+  ): Promise<{ debugId?: string; debug_id?: string }> {
+    return dif
+      ? JSON.parse((await debugFilesApi.readDifContent(dif.content)).toString())
+      : {};
+  }
+
+  /** A context whose `process.exitCode` the upload command can set. */
+  function wasmContext() {
+    return {
+      ...makeContext(),
+      process: { exitCode: undefined as number | undefined },
+    };
+  }
+
+  /** Write `app.wasm` (with or without a build id) and `app.wasm.map`. */
+  async function writeWasmPair(withBuildId: boolean): Promise<void> {
+    const sections = withBuildId
+      ? [
+          customSection(
+            "build_id",
+            byteVector(fromHex(WASM_DEBUG_ID.replaceAll("-", ""))),
+          ),
+        ]
+      : [];
+    await writeFile(join(dir, "app.wasm"), wasmModule(sections));
+    await writeFile(join(dir, "app.wasm.map"), WASM_SOURCE_MAP);
+  }
+
+  /** The build id of `app.wasm` on disk, or null when it has none. */
+  async function buildIdOnDisk(): Promise<string | null> {
+    const id = buildIdFromSections(
+      parseSections(await readFile(join(dir, "app.wasm"))),
+    );
+    return id ? formatBuildId(id) : null;
+  }
+
+  function spyUploads() {
+    return {
+      bundle: vi
+        .spyOn(sourcemapsApi, "uploadSourcemaps")
+        .mockResolvedValue(undefined),
+      debugFiles: vi
+        .spyOn(debugFilesApi, "uploadDebugFiles")
+        .mockImplementation(async ({ difs }) =>
+          difs.map((d) => ({
+            name: d.name,
+            debugId: d.debugId,
+            checksum: "0",
+            state: "ok" as const,
+            detail: null,
+          })),
+        ),
+    };
+  }
+
+  test("upload: sends the module and its map as debug files, not in the bundle", async () => {
+    await writeFile(join(dir, "app.js"), "console.log(1)\n");
+    await writeFile(
+      join(dir, "app.js.map"),
+      JSON.stringify({ version: 3, sources: [], names: [], mappings: "" }),
+    );
+    await writeWasmPair(true);
+    const spies = spyUploads();
+
+    await upload.call(wasmContext(), {}, dir);
+
+    const bundled = spies.bundle.mock.calls[0]?.[0].files.map((f) => f.path);
+    expect(bundled?.some((p) => p.includes(".wasm"))).toBe(false);
+    const difs = spies.debugFiles.mock.calls[0]?.[0].difs;
+    expect(difs?.map((d) => [d.name, d.debugId])).toEqual([
+      ["app.wasm", WASM_DEBUG_ID],
+      ["app.wasm.map", WASM_DEBUG_ID],
+    ]);
+  });
+
+  test("upload: a build with only wasm needs no artifact bundle", async () => {
+    await writeWasmPair(true);
+    const spies = spyUploads();
+    const ctx = wasmContext();
+
+    await upload.call(ctx, {}, dir);
+
+    expect(spies.bundle).not.toHaveBeenCalled();
+    expect(spies.debugFiles).toHaveBeenCalledTimes(1);
+    expect(ctx.process.exitCode).toBeUndefined();
+  });
+
+  test("upload: a module without a build id gets one, and its map carries it", async () => {
+    await writeWasmPair(false);
+    const spies = spyUploads();
+
+    await upload.call(wasmContext(), {}, dir);
+
+    const buildId = await buildIdOnDisk();
+    expect(buildId).not.toBeNull();
+    const difs = spies.debugFiles.mock.calls[0]?.[0].difs ?? [];
+    expect(difs.map((d) => d.name)).toEqual(["app.wasm", "app.wasm.map"]);
+    expect(difs[0]?.debugId).toBe(difs[1]?.debugId);
+  });
+
+  test("upload --no-rewrite: a module without a build id is neither changed nor uploaded", async () => {
+    await writeWasmPair(false);
+    const before = await readFile(join(dir, "app.wasm"));
+    const spies = spyUploads();
+    const ctx = wasmContext();
+
+    await upload.call(ctx, { "no-rewrite": true }, dir);
+
+    expect(await readFile(join(dir, "app.wasm"))).toEqual(before);
+    expect(spies.debugFiles).not.toHaveBeenCalled();
+    expect(ctx.process.exitCode).toBe(1);
+  });
+
+  test("upload: a module with a too short build id is not uploaded, and the run fails", async () => {
+    await writeFile(
+      join(dir, "app.wasm"),
+      wasmModule([
+        customSection("build_id", byteVector(fromHex("0102030405060708"))),
+      ]),
+    );
+    await writeFile(join(dir, "app.wasm.map"), WASM_SOURCE_MAP);
+    const spies = spyUploads();
+    const ctx = wasmContext();
+
+    await upload.call(ctx, {}, dir);
+
+    expect(spies.debugFiles).not.toHaveBeenCalled();
+    expect(ctx.process.exitCode).toBe(1);
+  });
+
+  test("upload: the map always carries the module's id", async () => {
+    await writeWasmPair(true);
+    const spies = spyUploads();
+
+    await upload.call(wasmContext(), {}, dir);
+
+    const map = spies.debugFiles.mock.calls[0]?.[0].difs[1];
+    expect((await readMapJson(map)).debugId).toBe(WASM_DEBUG_ID);
+  });
+
+  test.each([
+    ["an age-suffixed debugId", { debugId: `${WASM_DEBUG_ID}-1` }],
+    [
+      "a stale debugId next to the right debug_id",
+      {
+        debugId: "ffffffff-ffff-ffff-ffff-ffffffffffff",
+        debug_id: WASM_DEBUG_ID,
+      },
+    ],
+    ["a debugId that is not an id", { debugId: "nope" }],
+  ])("upload: replaces %s with the module's id", async (_name, ids) => {
+    await writeWasmPair(true);
+    await writeFile(
+      join(dir, "app.wasm.map"),
+      JSON.stringify({ ...JSON.parse(WASM_SOURCE_MAP), ...ids }),
+    );
+    const spies = spyUploads();
+
+    await upload.call(wasmContext(), {}, dir);
+
+    const map = await readMapJson(spies.debugFiles.mock.calls[0]?.[0].difs[1]);
+    expect(map.debugId).toBe(WASM_DEBUG_ID);
+    if ("debug_id" in ids) {
+      expect(map.debug_id).toBe(WASM_DEBUG_ID);
+    }
+  });
+
+  test("upload: a module without a map is not a source map upload", async () => {
+    await writeWasmPair(true);
+    await rm(join(dir, "app.wasm.map"));
+    spyUploads();
+
+    await expect(upload.call(wasmContext(), {}, dir)).rejects.toThrow(
+      ValidationError,
+    );
+  });
+
+  test("upload: --ignore excludes a module", async () => {
+    await writeWasmPair(true);
+    spyUploads();
+
+    await expect(
+      upload.call(wasmContext(), { ignore: ["*.wasm"] }, dir),
+    ).rejects.toThrow(ValidationError);
+  });
+
+  test("upload: a failed debug file sets a non-zero exit code", async () => {
+    await writeWasmPair(true);
+    spyUploads().debugFiles.mockResolvedValue([
+      {
+        name: "app.wasm.map",
+        debugId: WASM_DEBUG_ID,
+        checksum: "0",
+        state: "error",
+        detail: "unsupported",
+      },
+    ]);
+    const ctx = wasmContext();
+
+    await upload.call(ctx, {}, dir);
+
+    expect(ctx.process.exitCode).toBe(1);
+    // The module whose map failed is not counted as uploaded.
+    const output = ctx.stdout.write.mock.calls.map(([s]) => String(s)).join("");
+    expect(output).not.toContain("WebAssembly modules");
+  });
+
+  test("upload: a map naming the module's id without dashes goes up unchanged", async () => {
+    await writeWasmPair(true);
+    // Emscripten's layout: the module's build id as plain hex, after `version`.
+    const emscriptenMap = JSON.stringify({
+      version: 3,
+      debugId: WASM_DEBUG_ID.replaceAll("-", ""),
+      sources: ["app.c"],
+      names: [],
+      mappings: "AAAA",
+    });
+    await writeFile(join(dir, "app.wasm.map"), emscriptenMap);
+    const spies = spyUploads();
+
+    await upload.call(wasmContext(), {}, dir);
+
+    const map = spies.debugFiles.mock.calls[0]?.[0].difs[1];
+    expect(map?.name).toBe("app.wasm.map");
+    expect(
+      map ? (await debugFilesApi.readDifContent(map.content)).toString() : "",
+    ).toBe(emscriptenMap);
+  });
+
+  test("upload: a map naming another debug id goes up with the module's id", async () => {
+    await writeWasmPair(true);
+    const staleMap = JSON.stringify({
+      version: 3,
+      sources: ["app.c"],
+      names: [],
+      mappings: "AAAA",
+      debugId: "ffffffffffffffffffffffffffffffff",
+    });
+    await writeFile(join(dir, "app.wasm.map"), staleMap);
+    const spies = spyUploads();
+
+    await upload.call(wasmContext(), {}, dir);
+
+    const map = spies.debugFiles.mock.calls[0]?.[0].difs[1];
+    expect(map?.name).toBe("app.wasm.map");
+    expect((await readMapJson(map)).debugId).toBe(WASM_DEBUG_ID);
+    expect(await readFile(join(dir, "app.wasm.map"), "utf-8")).toBe(staleMap);
+  });
+
+  test("inject: stamps a module without a build id, once", async () => {
+    await writeWasmPair(false);
+
+    await inject.call(makeContext(), {}, dir);
+    const first = await buildIdOnDisk();
+    await inject.call(makeContext(), {}, dir);
+
+    expect(first).not.toBeNull();
+    expect(await buildIdOnDisk()).toBe(first);
+  });
+
+  test("inject: keeps an existing build id", async () => {
+    await writeWasmPair(true);
+
+    await inject.call(makeContext(), {}, dir);
+
+    expect(await buildIdOnDisk()).toBe(WASM_DEBUG_ID.replaceAll("-", ""));
+  });
+
+  test("inject --dry-run: writes nothing", async () => {
+    await writeWasmPair(false);
+    const before = await readFile(join(dir, "app.wasm"));
+
+    await inject.call(makeContext(), { "dry-run": true }, dir);
+
+    expect(await readFile(join(dir, "app.wasm"))).toEqual(before);
   });
 });

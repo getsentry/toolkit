@@ -3,7 +3,6 @@
 // order (`-conversation.age`, most recent first).
 import { z } from "zod";
 import type { AIConversationSummary, SentryApiService } from "../../api-client";
-import { UserInputError } from "../../errors";
 import { apiServiceFromContext } from "../../internal/tool-helpers/api";
 import { defineTool } from "../../internal/tool-helpers/define";
 import { structuredResult } from "../../internal/tool-helpers/results";
@@ -52,12 +51,6 @@ const SORT_OPTIONS = [
   "-conversation.totalTokens",
 ] as const;
 const TRACE_ID_SAMPLE_SIZE = 3;
-const usdFormatter = new Intl.NumberFormat("en-US", {
-  style: "currency",
-  currency: "USD",
-  notation: "compact",
-  maximumSignificantDigits: 3,
-});
 
 const aiConversationSearchResultSchema = z.object({
   conversationId: z.string(),
@@ -73,7 +66,6 @@ const aiConversationSearchResultSchema = z.object({
   toolCallCount: z.number(),
   toolErrorCount: z.number(),
   totalTokens: z.number(),
-  totalCost: z.string(),
   totalCostUsd: z.number(),
   traceCount: z.number(),
   sampleTraceIds: z.array(z.string()),
@@ -153,16 +145,6 @@ function previewText(value: string | null): string | null {
   return `${value.slice(0, PREVIEW_LENGTH - 3)}...`;
 }
 
-function formatLLMCost(cost: number): string {
-  if (cost === 0) {
-    return "—";
-  }
-  if (cost > 0 && cost < 0.01) {
-    return "<$0.01";
-  }
-  return usdFormatter.format(cost);
-}
-
 // The API sums float costs, so trim the float noise (0.6260719999999997).
 function roundUsd(cost: number): number {
   return Math.round(cost * 1e6) / 1e6;
@@ -224,7 +206,6 @@ function buildArtifact(
         aiCallCount: llmCalls,
         toolCallCount: toolCalls,
         totalTokens,
-        totalCost: formatLLMCost(totalCost),
         totalCostUsd: roundUsd(totalCost),
         startTimestamp,
         endTimestamp,
@@ -305,9 +286,6 @@ export default defineTool({
   },
   outputSchema: searchAIConversationsOutputSchema,
   async handler(params, context: ServerContext) {
-    if ((params.start && !params.end) || (!params.start && params.end)) {
-      throw new UserInputError("`start` and `end` must be provided together.");
-    }
     const requestedPeriod = params.period;
 
     const apiService = apiServiceFromContext(context, {
