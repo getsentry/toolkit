@@ -5,7 +5,7 @@
     "description": "Read-only access to core Sentry data: issues, events, traces, replays, releases, saved Explore queries, cron monitors, uptime monitors, metric monitors, profiles, documentation, and project metadata",
     "defaultEnabled": true,
     "order": 1,
-    "toolCount": 54,
+    "toolCount": 55,
     "tools": [
       {
         "name": "find_alert_rules",
@@ -61,6 +61,11 @@
         "name": "find_releases",
         "description": "List or search releases (deployed versions) in a Sentry organization or project. Returns each release's dates, new issue count, last commit, and last deploy. Returns at most 25 releases with no next page; narrow by project or version to see others.",
         "requiredScopes": ["project:read"]
+      },
+      {
+        "name": "find_team_members",
+        "description": "List the members of a Sentry team. Returns each member's user ID, name, email, assignee actor, and team role. Pending invites are omitted. Project assignees: find_project_members.",
+        "requiredScopes": ["team:read"]
       },
       {
         "name": "find_teams",
@@ -441,7 +446,7 @@
     "description": "Resolve, assign, and update issues",
     "defaultEnabled": false,
     "order": 4,
-    "toolCount": 30,
+    "toolCount": 31,
     "tools": [
       {
         "name": "add_issue_note",
@@ -472,6 +477,11 @@
         "name": "find_related_issues",
         "description": "Find Sentry issues related to an issue: likely duplicates with a similar stack trace or the same title in the same project, other errors in the same trace, issues Seer found to share a root cause, and the error issues behind a metric alert. Returns each related issue with its status and why it's related. Use it before resolving or ignoring an issue.",
         "requiredScopes": ["event:read"]
+      },
+      {
+        "name": "find_team_members",
+        "description": "List the members of a Sentry team. Returns each member's user ID, name, email, assignee actor, and team role. Pending invites are omitted. Project assignees: find_project_members.",
+        "requiredScopes": ["team:read"]
       },
       {
         "name": "find_teams",
@@ -601,7 +611,7 @@
     "description": "Create and modify projects, teams, DSNs, saved Explore queries, cron monitors and their environments, uptime monitors, metric monitors, alert rules, and dashboards",
     "defaultEnabled": false,
     "order": 5,
-    "toolCount": 30,
+    "toolCount": 31,
     "tools": [
       {
         "name": "add_team_to_project",
@@ -692,6 +702,11 @@
         "name": "find_projects",
         "description": "List or search projects in a Sentry organization. Returns project slugs, 25 per page.",
         "requiredScopes": ["project:read"]
+      },
+      {
+        "name": "find_team_members",
+        "description": "List the members of a Sentry team. Returns each member's user ID, name, email, assignee actor, and team role. Pending invites are omitted. Project assignees: find_project_members.",
+        "requiredScopes": ["team:read"]
       },
       {
         "name": "find_teams",

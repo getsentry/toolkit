@@ -18,6 +18,7 @@ import {
   listOrganizationTimeseriesAnnotations,
   listProjectEventAttachments,
   listProjectMembers,
+  listTeamMembers,
   getOrganizationDetector,
   getOrganizationWorkflow,
   listOrganizationAiConversations,
@@ -229,6 +230,7 @@ import {
   TagListSchema,
   TeamListSchema,
   ProjectMemberListSchema,
+  TeamMemberListSchema,
   TeamSchema,
   TimeseriesAnnotationListSchema,
   TraceMetaSchema,
@@ -264,6 +266,7 @@ import type {
   EventAttachment,
   EventAttachmentList,
   ProjectMemberList,
+  TeamMemberList,
   ExternalIssue,
   ExternalIssueList,
   Flamegraph,
@@ -2497,6 +2500,40 @@ export class SentryApiService {
       throwOnError: true,
     });
     return ProjectMemberListSchema.parse(data);
+  }
+
+  /**
+   * Lists a page of approved members on a team. Pending invites are omitted.
+   * Sentry pages this endpoint with a cursor; the default page size is 100.
+   */
+  async listTeamMembers(
+    {
+      organizationSlug,
+      teamSlug,
+      cursor,
+    }: {
+      organizationSlug: string;
+      teamSlug: string;
+      cursor?: string | undefined;
+    },
+    opts?: RequestOptions,
+  ): Promise<{ members: TeamMemberList; nextCursor: string | null }> {
+    const { data, response } = await listTeamMembers({
+      client: this.sdkClient(
+        apiPath`/teams/${organizationSlug}/${teamSlug}/members/`,
+        opts?.host,
+      ),
+      path: {
+        organization_id_or_slug: organizationSlug,
+        team_id_or_slug: teamSlug,
+      },
+      query: omitUndefined({ cursor: cursor || undefined }),
+      throwOnError: true,
+    });
+    return {
+      members: TeamMemberListSchema.parse(data),
+      nextCursor: nextPageCursor(response),
+    };
   }
 
   /**

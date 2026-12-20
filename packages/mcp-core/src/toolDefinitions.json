@@ -5034,6 +5034,97 @@
     "surface": "direct"
   },
   {
+    "name": "find_team_members",
+    "title": "Find Team Members",
+    "description": "List the members of a Sentry team. Returns each member's user ID, name, email, assignee actor, and team role. Pending invites are omitted. Project assignees: find_project_members.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "organizationSlug": {
+          "type": "string",
+          "description": "The organization slug, from `find_organizations`. In `org/project` notation, the part before the slash."
+        },
+        "regionUrl": {
+          "default": null,
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "The organization's region URL from `find_organizations`, e.g. `https://us.sentry.io`. Omit for self-hosted Sentry."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "teamSlug": {
+          "type": "string",
+          "description": "The team slug."
+        },
+        "cursor": {
+          "default": null,
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "`nextCursor` from the previous page. Keep the other inputs the same."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fresh": {
+          "description": "Bypass cached reads.",
+          "type": "boolean"
+        }
+      },
+      "required": ["organizationSlug", "teamSlug"]
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "teamSlug": {
+          "type": "string"
+        },
+        "members": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "userId": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "email": {
+                "type": "string"
+              },
+              "actor": {
+                "type": "string"
+              },
+              "teamRole": {
+                "type": ["string", "null"]
+              }
+            },
+            "required": ["userId", "name", "email", "actor", "teamRole"],
+            "additionalProperties": false
+          }
+        },
+        "hasMore": {
+          "type": "boolean"
+        },
+        "nextCursor": {
+          "type": ["string", "null"]
+        }
+      },
+      "required": ["teamSlug", "members", "hasMore", "nextCursor"],
+      "additionalProperties": false
+    },
+    "requiredScopes": ["team:read"],
+    "skills": ["inspect", "triage", "project-management"],
+    "surface": "direct"
+  },
+  {
     "name": "find_teams",
     "title": "Find Teams",
     "description": "List or search teams in a Sentry organization. Returns each team's slug and numeric ID, 25 per page.",
