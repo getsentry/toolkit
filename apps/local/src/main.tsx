@@ -1,4 +1,4 @@
-import "./instrument.ts";
+import { isVercelBuild } from "./instrument.ts";
 import { reactErrorHandler } from "@sentry/react";
 import { Analytics } from "@vercel/analytics/react";
 import { StrictMode } from "react";
@@ -36,6 +36,7 @@ createRoot(
     >
       <LocalRouter />
     </ThemeProvider>
-    <Analytics />
+    {/* Off Vercel, /_vercel/insights/script.js falls back to index.html. */}
+    {isVercelBuild && <Analytics />}
   </StrictMode>,
 );
