@@ -744,7 +744,7 @@
       },
       {
         "name": "update_project",
-        "description": "Rename a Sentry project, change its slug, or change its platform. Returns the updated project. To change which teams can access a project, use add_team_to_project or remove_team_from_project.",
+        "description": "Rename a Sentry project, change its slug, change its platform, or update its email subject prefix. Returns the updated project. To change which teams can access a project, use add_team_to_project or remove_team_from_project.",
         "requiredScopes": ["project:write"]
       },
       {

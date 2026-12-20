@@ -21,6 +21,7 @@ export const updateProjectOutputSchema = z.object({
     slug: z.string(),
     name: z.string(),
     platform: z.string().nullable(),
+    subjectPrefix: z.string().nullable().optional(),
   }),
 });
 
@@ -30,7 +31,7 @@ export default defineTool({
   skills: ["project-management"], // Only available in project-management skill
   requiredScopes: ["project:write"],
   description:
-    "Rename a Sentry project, change its slug, or change its platform. Returns the updated project. To change which teams can access a project, use add_team_to_project or remove_team_from_project.",
+    "Rename a Sentry project, change its slug, change its platform, or update its email subject prefix. Returns the updated project. To change which teams can access a project, use add_team_to_project or remove_team_from_project.",
   inputSchema: {
     organizationSlug: ParamOrganizationSlug,
     regionUrl: ParamRegionUrl.nullable().default(null),
@@ -47,6 +48,14 @@ export default defineTool({
       .nullable()
       .default(null),
     platform: ParamPlatform.nullable().default(null),
+    subjectPrefix: z
+      .string()
+      .max(200)
+      .describe(
+        "Email subject prefix for alert notifications (max 200 characters). Pass an empty string to clear it.",
+      )
+      .nullable()
+      .default(null),
   },
   annotations: {
     readOnlyHint: false,
@@ -63,11 +72,16 @@ export default defineTool({
 
     setTargetTagsAndAttributes(params);
 
-    const hasProjectUpdates = params.name || params.slug || params.platform;
+    const hasProjectUpdates = Boolean(
+      params.name ||
+      params.slug ||
+      params.platform ||
+      params.subjectPrefix !== null,
+    );
     if (!hasProjectUpdates) {
       // oxlint-disable-next-line toolkit/no-handler-input-checks -- Sentry's partial PUT accepts {} as a no-op write
       throw new UserInputError(
-        "At least one project metadata field is required: `name`, `slug`, or `platform`.",
+        "At least one project metadata field is required: `name`, `slug`, `platform`, or `subjectPrefix`.",
       );
     }
 
@@ -86,6 +100,7 @@ export default defineTool({
         name: params.name,
         slug: params.slug,
         platform: params.platform,
+        subjectPrefix: params.subjectPrefix,
       });
     } catch (err) {
       if (err instanceof ApiClientError || apiService.signal?.aborted) {
@@ -104,6 +119,9 @@ export default defineTool({
         slug: project.slug,
         name: project.name,
         platform: project.platform ?? null,
+        ...(project.subjectPrefix !== undefined
+          ? { subjectPrefix: project.subjectPrefix }
+          : {}),
       },
     });
   },

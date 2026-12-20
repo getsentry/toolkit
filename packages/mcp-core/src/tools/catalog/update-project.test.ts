@@ -44,6 +44,7 @@ describe("update_project", () => {
           name: "New name",
           slug: null,
           platform: null,
+          subjectPrefix: null,
           regionUrl: null,
         },
         context,
@@ -82,6 +83,7 @@ describe("update_project", () => {
         name: "New Project Name",
         slug: null,
         platform: "python",
+        subjectPrefix: null,
         regionUrl: null,
       },
       context,
@@ -184,6 +186,7 @@ describe("update_project", () => {
           name: null,
           slug: null,
           platform: null,
+          subjectPrefix: null,
           regionUrl: null,
         },
         context,
@@ -198,6 +201,7 @@ describe("update_project", () => {
           name: null,
           slug: null,
           platform: null,
+          subjectPrefix: null,
           regionUrl: null,
         },
         context,
@@ -214,6 +218,7 @@ describe("update_project", () => {
           name: null,
           slug: "new-project-slug",
           platform: null,
+          subjectPrefix: null,
           regionUrl: null,
         },
         {
@@ -234,6 +239,7 @@ describe("update_project", () => {
           name: null,
           slug: "new-project-slug",
           platform: null,
+          subjectPrefix: null,
           regionUrl: null,
         },
         {
@@ -254,5 +260,105 @@ describe("update_project", () => {
 
   it("does not claim idempotency because slug renames invalidate the old slug", () => {
     expect(updateProject.annotations.idempotentHint).toBe(false);
+  });
+
+  it("updates subjectPrefix only", async () => {
+    let updateBody: unknown;
+    mswServer.use(
+      http.put(
+        "https://sentry.io/api/0/projects/sentry-mcp-evals/cloudflare-mcp/",
+        async ({ request }) => {
+          updateBody = await request.json();
+          return HttpResponse.json({
+            id: 4509109104082945,
+            slug: "cloudflare-mcp",
+            name: "cloudflare-mcp",
+            platform: "javascript",
+            subjectPrefix: "[Prod]",
+          });
+        },
+      ),
+    );
+
+    const params = prepareToolParams({
+      tool: updateProject,
+      params: {
+        organizationSlug: "sentry-mcp-evals",
+        projectSlug: "cloudflare-mcp",
+        subjectPrefix: "[Prod]",
+      },
+      context,
+    }) as Parameters<typeof updateProject.handler>[0];
+
+    const result = await updateProject.handler(params, context);
+
+    expect(updateBody).toEqual({ subjectPrefix: "[Prod]" });
+    assertStructuredOnlyResult(result);
+    expect(getStructuredContent(result)).toEqual({
+      project: {
+        id: "4509109104082945",
+        slug: "cloudflare-mcp",
+        name: "cloudflare-mcp",
+        platform: "javascript",
+        subjectPrefix: "[Prod]",
+      },
+    });
+  });
+
+  it("allows clearing subjectPrefix with an empty string", async () => {
+    let updateBody: unknown;
+    mswServer.use(
+      http.put(
+        "https://sentry.io/api/0/projects/sentry-mcp-evals/cloudflare-mcp/",
+        async ({ request }) => {
+          updateBody = await request.json();
+          return HttpResponse.json({
+            id: 4509109104082945,
+            slug: "cloudflare-mcp",
+            name: "cloudflare-mcp",
+            platform: "javascript",
+            subjectPrefix: "",
+          });
+        },
+      ),
+    );
+
+    const params = prepareToolParams({
+      tool: updateProject,
+      params: {
+        organizationSlug: "sentry-mcp-evals",
+        projectSlug: "cloudflare-mcp",
+        subjectPrefix: "",
+      },
+      context,
+    }) as Parameters<typeof updateProject.handler>[0];
+
+    const result = await updateProject.handler(params, context);
+
+    expect(updateBody).toEqual({ subjectPrefix: "" });
+    assertStructuredOnlyResult(result);
+    expect(getStructuredContent(result)).toEqual({
+      project: {
+        id: "4509109104082945",
+        slug: "cloudflare-mcp",
+        name: "cloudflare-mcp",
+        platform: "javascript",
+        subjectPrefix: "",
+      },
+    });
+  });
+
+  it("rejects subjectPrefix exceeding 200 characters", () => {
+    expect(() =>
+      prepareToolParams({
+        tool: updateProject,
+        params: {
+          organizationSlug: "sentry-mcp-evals",
+          projectSlug: "cloudflare-mcp",
+          subjectPrefix: "a".repeat(201),
+        },
+        context,
+      }),
+    ).toThrow();
   });
 });

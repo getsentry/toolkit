@@ -21861,7 +21861,7 @@
   {
     "name": "update_project",
     "title": "Update Project",
-    "description": "Rename a Sentry project, change its slug, or change its platform. Returns the updated project. To change which teams can access a project, use add_team_to_project or remove_team_from_project.",
+    "description": "Rename a Sentry project, change its slug, change its platform, or update its email subject prefix. Returns the updated project. To change which teams can access a project, use add_team_to_project or remove_team_from_project.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -21920,6 +21920,19 @@
               "type": "null"
             }
           ]
+        },
+        "subjectPrefix": {
+          "default": null,
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 200,
+              "description": "Email subject prefix for alert notifications (max 200 characters). Pass an empty string to clear it."
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": ["organizationSlug", "projectSlug"]
@@ -21940,6 +21953,9 @@
               "type": "string"
             },
             "platform": {
+              "type": ["string", "null"]
+            },
+            "subjectPrefix": {
               "type": ["string", "null"]
             }
           },
