@@ -28,6 +28,7 @@ import {
   promptRequestsAccountSelection,
   validateResourceParameter,
 } from "../helpers";
+import { withProviderResource } from "../resource";
 import { parseResourceMcpConstraints } from "../resource-scope";
 import { type OAuthState, signState } from "../state";
 import {
@@ -139,7 +140,11 @@ export default new Hono<{ Bindings: Env }>()
   .get("/", async (c) => {
     let oauthReqInfo: AuthRequest;
     try {
-      oauthReqInfo = await c.env.OAUTH_PROVIDER.parseAuthRequest(c.req.raw);
+      // The provider binds every grant to one resource; the original
+      // `resource`, which carries the org/project scope, is read below.
+      oauthReqInfo = await c.env.OAUTH_PROVIDER.parseAuthRequest(
+        await withProviderResource(c.req.raw),
+      );
     } catch (err) {
       // workers-oauth-provider >= 0.10.0 throws AuthorizationError for
       // expected authorization-request validation failures (missing

@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-build
-version: 4.9.0-dev.0
+version: 4.10.0-dev.0
 description: Manage mobile build artifacts
 requires:
   bins: ["sentry"]
@@ -39,9 +39,14 @@ Upload builds to a project
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `builds` | array | Each build file: its path, and the artifact URL, or null and the error when it failed |
+| `builds[].path` | string |  |
+| `builds[].artifactUrl` | string \| null |  |
+| `builds[].error` | string \| null |  |
 | `uploadedCount` | number | Builds uploaded |
 
 **Examples:**

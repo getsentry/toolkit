@@ -5,10 +5,12 @@ import {
   type AIConversationReference,
   formatAIConversationActionInstructions,
 } from "../../internal/tool-helpers/ai-conversation-actions";
+import { formatSideQuests } from "../../internal/side-quests";
 import { apiServiceFromContext } from "../../internal/tool-helpers/api";
 import { defineTool } from "../../internal/tool-helpers/define";
 import { resolveRegionUrlForOrganization } from "../../internal/tool-helpers/resolve-region-url";
 import { formatToolCallInstruction } from "../../internal/tool-helpers/tool-call-formatting";
+import { buildTraceSideQuests } from "../../internal/trace-side-quests";
 import {
   ParamOrganizationSlug,
   ParamRegionUrl,
@@ -18,6 +20,7 @@ import {
 import { setTargetTagsAndAttributes } from "../../telem/scope";
 import type { ServerContext } from "../../types";
 import { formatSemanticSpanDisplay } from "../support/traces/semantic-display.js";
+import { tryGetProject } from "../support/search-events/side-quest-requests";
 
 // Constants for span filtering and tree rendering
 const MAX_TRACE_FETCH_LIMIT = 1000;
@@ -25,6 +28,7 @@ const MAX_FOCUSED_TRACE_FETCH_LIMIT = 10000;
 const MIN_TRACE_FETCH_LIMIT = 50;
 const MAX_DEPTH = 8;
 const MAX_ROOT_SPANS = 12;
+const MAX_SIDE_QUEST_PROJECTS = 3;
 const MAX_OVERVIEW_SPANS = 96;
 const MAX_FOCUSED_CHILD_SPANS = 40;
 const MAX_QUEUED_CHILDREN_PER_PARENT = 24;
@@ -147,9 +151,63 @@ export default defineTool({
       directToolNames: context.directToolNames,
       aiConversations,
     });
-    return markdown;
+    // The meta count reads 0 when Sentry leaves it out, so check the fetched spans too.
+    if (
+      params.spanId ||
+      traceMeta.span_count > 0 ||
+      traceFetchState.fetchedSpanCount > 0
+    ) {
+      return markdown;
+    }
+    const sideQuests = await getNoSpansSideQuests(trace, {
+      context,
+      organizationSlug: params.organizationSlug,
+      regionUrl,
+    });
+    return sideQuests
+      ? `${markdown}\n\n${formatSideQuests(sideQuests).trimEnd()}`
+      : markdown;
   },
 });
+
+async function getNoSpansSideQuests(
+  trace: Trace,
+  {
+    context,
+    organizationSlug,
+    regionUrl,
+  }: {
+    context: ServerContext;
+    organizationSlug: string;
+    regionUrl: string | null;
+  },
+) {
+  const projectRefs = new Set(
+    trace.flatMap((node) => {
+      // The ID can't be mistaken for an all-digit slug, and Sentry can send an empty slug.
+      const ref = node.project_id ?? (node.project_slug || undefined);
+      return ref === undefined ? [] : [String(ref)];
+    }),
+  );
+  if (projectRefs.size === 0 || projectRefs.size > MAX_SIDE_QUEST_PROJECTS) {
+    return undefined;
+  }
+  const projects = await Promise.all(
+    [...projectRefs].map((projectSlugOrId) =>
+      tryGetProject(context, { organizationSlug, regionUrl, projectSlugOrId }),
+    ),
+  );
+  const found = projects.filter((project) => project !== undefined);
+  if (found.length < projects.length) {
+    return undefined;
+  }
+  return await buildTraceSideQuests({ projects: found }, organizationSlug, {
+    experimentalMode: context.experimentalMode ?? false,
+    availableToolNames: context.availableToolNames,
+    directToolNames: context.directToolNames,
+    tipHistory: context.tipHistory,
+  });
+}
 
 function isTraceSpanNode(node: unknown): node is TraceSpan {
   if (node === null || typeof node !== "object") {

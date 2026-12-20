@@ -12,6 +12,7 @@ import { EventEmitter } from "node:events";
 import { existsSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "@stricli/core";
 import { Hono } from "hono";
@@ -195,6 +196,80 @@ describe("sentry local run", () => {
       }
     },
   );
+
+  /** Run `argv` with no session and return the warnings it logged. */
+  async function runWarnings(...argv: string[]): Promise<string[]> {
+    const info = vi.spyOn(logger, "info").mockImplementation(() => {});
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    vi.stubEnv("SENTRY_DSN", "");
+    try {
+      const func = (await runCommand.loader()) as unknown as RunFunc;
+      await func
+        .call(
+          makeContext(),
+          { port: 0, host: "127.0.0.1", verify: false, timeout: 0 },
+          ...argv,
+        )
+        .catch((error: unknown) => {
+          warn(`(run failed: ${String(error)})`);
+        });
+      return warn.mock.calls.map((c) => String(c[0]));
+    } finally {
+      vi.unstubAllEnvs();
+      info.mockRestore();
+      warn.mockRestore();
+    }
+  }
+
+  test("asks a Node.js app that sent nothing to check its SDK", async () => {
+    const warnings = await runWarnings(
+      process.execPath,
+      "-e",
+      "process.exit(0)",
+    );
+    expect(warnings.join("\n")).toContain(
+      "from this run. Check that the app starts the Sentry SDK; a server sends nothing until it handles a request.\n",
+    );
+  });
+
+  test("names a DSN and a port to pin for a binary that sent nothing", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "local-run-bin-"));
+    const binary = join(dir, "api");
+    await writeFile(binary, "#!/bin/sh\nexit 0\n");
+    await chmod(binary, 0o755);
+    try {
+      const warnings = await runWarnings(binary);
+      expect(warnings.join("\n")).toMatch(
+        /Set SENTRY_DSN=http:\/\/key@127\.0\.0\.1:8970\/0 and run with --port 8970, or use --session/,
+      );
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("says nothing about telemetry when the app sent an event", async () => {
+    const warnings = await runWarnings(
+      process.execPath,
+      "--input-type=module",
+      "-e",
+      `await fetch(process.env.SENTRY_SPOTLIGHT, { method: "POST", body: '{}\\n{"type":"event"}\\n{"message":"hi"}' })`,
+    );
+    expect(warnings.join("\n")).not.toContain(
+      "Docs: https://cli.sentry.dev/commands/local/",
+    );
+  });
+
+  test("leaves a crash to the exit error", async () => {
+    const warnings = await runWarnings(
+      process.execPath,
+      "-e",
+      "process.exit(3)",
+    );
+    expect(warnings.join("\n")).toContain("Process exited with code 3");
+    expect(warnings.join("\n")).not.toContain(
+      "Docs: https://cli.sentry.dev/commands/local/",
+    );
+  });
 
   test("throws ValidationError when no command and no auto-detect", async () => {
     const func = (await runCommand.loader()) as unknown as RunFunc;
@@ -1828,6 +1903,10 @@ setInterval(() => {}, 1000);
     }
 
     expect(writes.join("")).toContain("Could not attach to the event stream");
+    // The run can't see what arrived, so it doesn't claim nothing did.
+    expect(writes.join("")).not.toContain(
+      "Docs: https://cli.sentry.dev/commands/local/",
+    );
   });
 
   test("injects spotlight URL under every framework client prefix", async () => {

@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { parseResourceMcpConstraints } from "./resource-scope";
+import {
+  getGrantScopeViolation,
+  parseResourceMcpConstraints,
+} from "./resource-scope";
 
 describe("parseResourceMcpConstraints", () => {
   it("returns the organization for /mcp/:org", () => {
@@ -25,5 +28,45 @@ describe("parseResourceMcpConstraints", () => {
     "not a url",
   ])("returns null for %s", (resource) => {
     expect(parseResourceMcpConstraints(resource)).toBeNull();
+  });
+});
+
+describe("getGrantScopeViolation", () => {
+  it.each([
+    [{}, { organizationSlug: null, projectSlug: null }, null],
+    [{}, { organizationSlug: "sentry", projectSlug: "backend" }, null],
+    [{ organizationSlug: "sentry" }, { organizationSlug: "sentry" }, null],
+    [
+      { organizationSlug: "sentry" },
+      { organizationSlug: "sentry", projectSlug: "backend" },
+      null,
+    ],
+    [
+      { organizationSlug: "sentry" },
+      { organizationSlug: null },
+      "organization",
+    ],
+    [
+      { organizationSlug: "sentry" },
+      { organizationSlug: "other" },
+      "organization",
+    ],
+    [
+      { organizationSlug: "sentry", projectSlug: "backend" },
+      { organizationSlug: "sentry", projectSlug: "backend" },
+      null,
+    ],
+    [
+      { organizationSlug: "sentry", projectSlug: "backend" },
+      { organizationSlug: "sentry", projectSlug: null },
+      "project",
+    ],
+    [
+      { organizationSlug: "sentry", projectSlug: "backend" },
+      { organizationSlug: "sentry", projectSlug: "frontend" },
+      "project",
+    ],
+  ] as const)("grant %o, requested %o -> %s", (grant, requested, expected) => {
+    expect(getGrantScopeViolation(grant, requested)).toBe(expected);
   });
 });

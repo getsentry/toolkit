@@ -3,6 +3,266 @@
 Entries through 0.45.0 come from the [original CLI changelog at its 0.45.0 tag](https://github.com/getsentry/cli/blob/0.45.0/CHANGELOG.md).
 
 <!-- Craft generates notes for each CLI release. -->
+## 4.9.0
+
+Breaking CLI syntax and JSON changes require script updates, while new workflows, integrations, simulator handling, and a Vite dev-server security fix expand capabilities.
+
+### New Features ✨
+
+The CLI adds richer data workflows, broader structured output, new integrations, and several command syntax changes requiring script updates.
+
+#### CLI
+
+The CLI adds filtered, paginated snapshots, Explore time series, structured JSON and schemas, issue activity and reports, event threads and analytics, attachment handling, repository linking, WASM source-map support, and non-interactive wizard answers. Use sentry platform set &lt;platform&gt; &lt;org&gt;/&lt;project&gt;; project set-platform was removed. For alert metrics create, replace --project and --trigger with positional arguments. issue explain --json consumers must read .\[0\].rootCauses and use --fields rootCauses.description. replay download no longer accepts --fresh; -f means --force. issue explain and plan also no longer accept --fresh, and -f starts a new Seer run.
+
+- Declare output schemas for the issue commands by @BYK with @sentry-junior in [#3317](https://github.com/getsentry/toolkit/pull/3317)
+- Derive the usage line of boundArguments positionals from their args by @BYK with @sentry-junior in [#3136](https://github.com/getsentry/toolkit/pull/3136)
+- Declare output schemas for the snapshot commands by @BYK with @sentry-junior in [#3344](https://github.com/getsentry/toolkit/pull/3344)
+- Group explore time series into top-N series by @BYK with @sentry-junior in [#3130](https://github.com/getsentry/toolkit/pull/3130)
+- Say how to run sentry wizard --json again after a question by @BYK with @sentry-junior in [#3368](https://github.com/getsentry/toolkit/pull/3368)
+- Declare the output schema of sentry help by @BYK with @sentry-junior in [#3369](https://github.com/getsentry/toolkit/pull/3369)
+- Include the wrapped command's output in monitor run --json by @BYK with @sentry-junior in [#3359](https://github.com/getsentry/toolkit/pull/3359)
+- Declare output schemas for the alert list and view commands by @BYK with @sentry-junior in [#3319](https://github.com/getsentry/toolkit/pull/3319)
+- Add snapshot list by @BYK with @sentry-junior in [#3366](https://github.com/getsentry/toolkit/pull/3366)
+- Read PDB and ELF metadata without loading the file by @BYK with @sentry-junior in [#3362](https://github.com/getsentry/toolkit/pull/3362)
+- Add --json to sentry wizard by @BYK with @sentry-junior in [#3338](https://github.com/getsentry/toolkit/pull/3338)
+- Rename debug-files and code-mappings to singular groups by @BYK with @sentry-junior in [#3310](https://github.com/getsentry/toolkit/pull/3310)
+- Rename snapshots, issue priority, and status show by @BYK with @sentry-junior in [#3309](https://github.com/getsentry/toolkit/pull/3309)
+- Declare output schemas for the last single commands by @BYK with @sentry-junior in [#3351](https://github.com/getsentry/toolkit/pull/3351)
+- Declare output schemas for the docs commands by @BYK with @sentry-junior in [#3346](https://github.com/getsentry/toolkit/pull/3346)
+- Declare output schemas for the build commands by @BYK with @sentry-junior in [#3345](https://github.com/getsentry/toolkit/pull/3345)
+- Declare output schemas for token create and delete by @BYK with @sentry-junior in [#3347](https://github.com/getsentry/toolkit/pull/3347)
+- Declare output schemas for the sourcemap commands by @BYK with @sentry-junior in [#3343](https://github.com/getsentry/toolkit/pull/3343)
+- Declare output schemas for the debug-files commands by @BYK with @sentry-junior in [#3341](https://github.com/getsentry/toolkit/pull/3341)
+- Parse project-scoped names with the shared ID grammar by @BYK with @sentry-junior in [#3336](https://github.com/getsentry/toolkit/pull/3336)
+- Declare output schemas for the cli commands by @BYK with @sentry-junior in [#3339](https://github.com/getsentry/toolkit/pull/3339)
+- Move project set-platform to platform set by @BYK with @sentry-junior in [#3335](https://github.com/getsentry/toolkit/pull/3335)
+- Declare output schemas for the local trace commands by @BYK with @sentry-junior in [#3333](https://github.com/getsentry/toolkit/pull/3333)
+- Parse org-scoped names with the shared ID grammar by @BYK with @sentry-junior in [#3329](https://github.com/getsentry/toolkit/pull/3329)
+- Require --json on every command, and add it to monitor run by @BYK with @sentry-junior in [#3332](https://github.com/getsentry/toolkit/pull/3332)
+- Declare output schemas for the local session commands by @BYK with @sentry-junior in [#3328](https://github.com/getsentry/toolkit/pull/3328)
+- Add project rename, project set-platform, and member list by @BYK with @sentry-junior in [#3029](https://github.com/getsentry/toolkit/pull/3029)
+- Declare output schemas for the local daemon commands by @BYK with @sentry-junior in [#3324](https://github.com/getsentry/toolkit/pull/3324)
+- Declare output schemas for the auth commands by @BYK with @sentry-junior in [#3321](https://github.com/getsentry/toolkit/pull/3321)
+- Write streaming --json as JSONL when piped, and use it for sentry local by @BYK with @sentry-junior in [#3315](https://github.com/getsentry/toolkit/pull/3315)
+- Add --quiet and highlighting to event attachment view by @BYK with @sentry-junior in [#3312](https://github.com/getsentry/toolkit/pull/3312)
+- Read platforms and their SDKs from the release registry by @BYK with @sentry-junior in [#3277](https://github.com/getsentry/toolkit/pull/3277)
+- Add team create, team link and team unlink by @BYK with @sentry-junior in [#3030](https://github.com/getsentry/toolkit/pull/3030)
+- Let sentry docs list run without a login by @BYK with @sentry-junior in [#3302](https://github.com/getsentry/toolkit/pull/3302)
+- Add event attachment view by @BYK with @sentry-junior in [#3120](https://github.com/getsentry/toolkit/pull/3120)
+- Add Seer, suspect commit, and code location fields to issue and event view JSON by @BYK with @sentry-junior in [#3016](https://github.com/getsentry/toolkit/pull/3016)
+- Enforce noun-verb command names by @BYK with @sentry-junior in [#3300](https://github.com/getsentry/toolkit/pull/3300)
+- Link a repository and list platform setup in project create by @BYK with @sentry-junior in [#3028](https://github.com/getsentry/toolkit/pull/3028)
+- Accept the old alert metrics create flags again by @sentry-junior in [#3299](https://github.com/getsentry/toolkit/pull/3299)
+- Add dsn commands to create and change client keys by @BYK with @sentry-junior in [#3027](https://github.com/getsentry/toolkit/pull/3027)
+- Drop the required flags of alert metrics create and dashboard restore by @BYK with @sentry-junior in [#3121](https://github.com/getsentry/toolkit/pull/3121)
+- Support WASM source maps in sourcemap inject and upload by @Sebassmaster with @claude in [#3180](https://github.com/getsentry/toolkit/pull/3180)
+- Hand covered frameworks to sentry wizard in the init guide by @BYK with @sentry-junior in [#3269](https://github.com/getsentry/toolkit/pull/3269)
+- Upload WASM source maps next to their modules as debug files by @Sebassmaster and @BYK with @claude and @sentry-junior in [#2502](https://github.com/getsentry/toolkit/pull/2502)
+- Link projects found from a DSN to the checkout's repository by @BYK with @sentry-junior in [#3221](https://github.com/getsentry/toolkit/pull/3221)
+- Generate sentry wizard flags and --answers from prompt ids by @BYK with @sentry-junior in [#3071](https://github.com/getsentry/toolkit/pull/3071)
+- Find the project from the repository linked in Sentry by @BYK and @bruno-garcia with @sentry-junior in [#3066](https://github.com/getsentry/toolkit/pull/3066)
+- Take SENTRY_SCOPES from @sentry/api by @BYK with @sentry-junior in [#3207](https://github.com/getsentry/toolkit/pull/3207)
+- Set up React Navigation in the React Native wizard by @antonis with @sentry-junior in [#3176](https://github.com/getsentry/toolkit/pull/3176)
+- Declare the attribute list JSON output schema by @BYK with @sentry-junior in [#3132](https://github.com/getsentry/toolkit/pull/3132)
+- Creates sentry.edge.config on Next.js 16 only when the app uses Edge by @maxcell with @claude in [#3126](https://github.com/getsentry/toolkit/pull/3126)
+- Take [<org>/<project>] as the first argument of upload commands by @BYK with @sentry-junior in [#3089](https://github.com/getsentry/toolkit/pull/3089)
+- Make -f short for --force on download commands by @BYK with @sentry-junior in [#3131](https://github.com/getsentry/toolkit/pull/3131)
+- Support -V as --version by @sentry-junior in [#3134](https://github.com/getsentry/toolkit/pull/3134)
+- Run v3 -V as --version by @sentry-junior in [#3128](https://github.com/getsentry/toolkit/pull/3128)
+- Publish the binaries to Maven Central as io.sentry:sentry-cli by @BYK with @sentry-junior in [#3114](https://github.com/getsentry/toolkit/pull/3114)
+- Run v3 deploys, sourcemaps inject and releases propose-version as v4 by @BYK with @sentry-junior in [#3109](https://github.com/getsentry/toolkit/pull/3109)
+- Make -f short for --force in issue explain and plan by @BYK with @sentry-junior in [#3119](https://github.com/getsentry/toolkit/pull/3119)
+- Show an issue's activity, comments, and user reports by @BYK with @sentry-junior in [#3014](https://github.com/getsentry/toolkit/pull/3014)
+- Show thread stack traces in event view, with --thread by @BYK with @sentry-junior in [#3011](https://github.com/getsentry/toolkit/pull/3011)
+- Name downloads after the file, refuse to overwrite, and add --output - by @BYK with @sentry-junior in [#3116](https://github.com/getsentry/toolkit/pull/3116)
+- Add --time-series, --outcome and --reason to event analytics by @BYK with @sentry-junior in [#3009](https://github.com/getsentry/toolkit/pull/3009)
+- Assign, prioritize, and comment on issues, and guide Seer by @BYK with @sentry-junior in [#3012](https://github.com/getsentry/toolkit/pull/3012)
+- Add event attachment list and download by @BYK with @sentry-junior in [#3013](https://github.com/getsentry/toolkit/pull/3013)
+- Freeze the per-function manual API request exceptions by @BYK with @sentry-junior in [#3112](https://github.com/getsentry/toolkit/pull/3112)
+
+#### CLI Docs
+
+CLI documentation pages now serve Markdown when requests include Accept: text/markdown, while browsers continue receiving HTML. Requests for moved pages receive a 308 redirect to the new Markdown-capable page, with cache variation by Accept.
+
+- Redirect Markdown requests for moved pages by @sentry-junior in [#3107](https://github.com/getsentry/toolkit/pull/3107)
+- Serve Markdown for Accept: text/markdown by @BYK with @sentry-junior in [#3105](https://github.com/getsentry/toolkit/pull/3105)
+
+#### Local
+
+Local runs can start multiple services together and verify that traces cross them. New trace list and view commands show joined span trees, failures, errors, logs, and JSON output; the tail also reports failed spans and current log trace IDs. The viewer remembers up to five recent receivers. Viewer errors are reported without tracing or replay, with receiver URLs removed from telemetry. Capture controls and responsive layouts are reorganized, including mobile drawers and clearer header actions.
+
+- Start several services in one local run and verify a trace crosses them by @BYK and @MathurAditya724 with @sentry-junior in [#3270](https://github.com/getsentry/toolkit/pull/3270)
+- Add local trace list and view by @MathurAditya724 with @sentry-junior in [#3291](https://github.com/getsentry/toolkit/pull/3291)
+- Remember the last five receivers in the viewer by @MathurAditya724 with @sentry-junior in [#3224](https://github.com/getsentry/toolkit/pull/3224)
+- Report viewer errors to Sentry by @MathurAditya724 with @sentry-junior in [#3194](https://github.com/getsentry/toolkit/pull/3194)
+- Slim the capture header and tidy the mobile view by @MathurAditya724 with @sentry-junior in [#3166](https://github.com/getsentry/toolkit/pull/3166)
+- Show capture actions in the capture header by @MathurAditya724 with @sentry-junior in [#3164](https://github.com/getsentry/toolkit/pull/3164)
+
+#### MCP
+
+MCP now suggests SDK log or tracing setup when searches find no submitted logs or spans. The experimental find\_inbox\_items tool lists personal inbox items, with read-state, type, reason, team, and archive filters. Agents can save, retrieve, and update transformed Explore saved queries, including clearing transformations, and receive a Saved Queries link. Charts show timeseries annotations by default; set includeAnnotations to false to hide them. Tool-call spans record gen\_ai.tool.call.result.size as UTF-8 bytes. New tools create, update, and permanently delete dashboards, with dashboard edits preserving omitted widget settings and recording agent revisions. Remote logins request dashboard:read and dashboard:write for new or reauthorized grants; CLI users must opt into these scopes with --scope. Agents can search agent names with run, failure, conversation, token, cost, and last-seen statistics.
+
+- Suggest setting up logs or tracing when a project has none by @wedamija in [#3274](https://github.com/getsentry/toolkit/pull/3274)
+- Add find_inbox_items for the personal inbox by @Christinarlong with @claude in [#3247](https://github.com/getsentry/toolkit/pull/3247)
+- Save and reload transformed Explore queries by @nsdeschenes with @codex and @sentry-junior in [#3043](https://github.com/getsentry/toolkit/pull/3043)
+- Mark timeseries annotations on charts by @manessaraj with @sentry-junior in [#3222](https://github.com/getsentry/toolkit/pull/3222)
+- Record tool result size on tool call spans by @dcramer with @sentry-junior in [#3149](https://github.com/getsentry/toolkit/pull/3149)
+- Add update_dashboard tool by @DominikB2014 with @sentry-junior in [#2981](https://github.com/getsentry/toolkit/pull/2981)
+- Add create_dashboard tool by @DominikB2014 with @sentry-junior in [#2980](https://github.com/getsentry/toolkit/pull/2980)
+- Add delete_dashboard tool by @DominikB2014 with @sentry-junior in [#2978](https://github.com/getsentry/toolkit/pull/2978)
+- Request dashboard scopes on new remote MCP logins by @DominikB2014 with @sentry-junior in [#2985](https://github.com/getsentry/toolkit/pull/2985)
+- Add search_agent_names by @sentry-junior in [#3088](https://github.com/getsentry/toolkit/pull/3088)
+
+#### Other
+
+- (auth) Request unknown --scope values, and pin remote MCP scopes by @BYK with @sentry-junior in [#3189](https://github.com/getsentry/toolkit/pull/3189)
+- (lint) Add toolkit lint rules for mcp-core API and tool conventions by @BYK with @sentry-junior in [#3304](https://github.com/getsentry/toolkit/pull/3304)
+
+### Bug Fixes 🐛
+
+CLI, MCP, and dev-server fixes clarify inputs, simulator behavior, session hosts, search intervals, and Vite security.
+
+#### CLI
+
+The CLI fixes source-map, dashboard, Explore, API input, snapshot export, bundling, local-command, and wizard behavior. sourcemap inject --json now emits only declared fields. Use attached values such as --strip=names or --strip=all; snapshots download takes a positional snapshot or app ID, and --branch cannot accompany a snapshot ID. On macOS older than 13.5, use the npm package. With --session, local commands require a loopback --host.
+
+- Reset the DIF parser after a WASM trap by @BYK with @sentry-junior in [#3365](https://github.com/getsentry/toolkit/pull/3365)
+- Warn about debug files too large to read instead of skipping them silently by @BYK with @sentry-junior in [#3358](https://github.com/getsentry/toolkit/pull/3358)
+- Report only the declared fields in sourcemap inject --json by @BYK with @sentry-junior in [#3350](https://github.com/getsentry/toolkit/pull/3350)
+- Name the dashboard widget to edit or delete as a positional by @BYK with @sentry-junior in [#3308](https://github.com/getsentry/toolkit/pull/3308)
+- Read the explore --metric aggregation with the field parser by @sentry-junior in [#3303](https://github.com/getsentry/toolkit/pull/3303)
+- Stop flags from requiring other flags by @BYK with @sentry-junior in [#3184](https://github.com/getsentry/toolkit/pull/3184)
+- Parse org-prefixed title with spaces in dashboard list by @BYK with @sentry and @sentry-junior in [#2722](https://github.com/getsentry/toolkit/pull/2722)
+- Fix the darwin-x64 binary's layout after SEA injection by @MathurAditya724 and @ric-oliv with @sentry-junior in [#3294](https://github.com/getsentry/toolkit/pull/3294)
+- Turn tracing on by default in the init guide by @BYK with @sentry-junior in [#3267](https://github.com/getsentry/toolkit/pull/3267)
+- Send inline JSON passed to `api --input` as the body by @BYK with @sentry-junior in [#3241](https://github.com/getsentry/toolkit/pull/3241)
+- Warn when debug-files upload skips a source bundle by @BYK with @sentry-junior in [#3255](https://github.com/getsentry/toolkit/pull/3255)
+- Fail the Apple Snapshots export command when xcodebuild fails by @antonis with @sentry-junior in [#3240](https://github.com/getsentry/toolkit/pull/3240)
+- Abort background repository links when the command ends by @sentry-junior in [#3238](https://github.com/getsentry/toolkit/pull/3238)
+- Use the installed Next.js version for the wizard's example route by @s1gr1d and @msonnb in [#3216](https://github.com/getsentry/toolkit/pull/3216)
+- Add sentry_flutter 9.x on Flutter older than 3.44 in the Flutter wizard by @antonis with @sentry-junior in [#3232](https://github.com/getsentry/toolkit/pull/3232)
+- Write user-info key with the fallback Gradle plugin in the Android wizard by @antonis with @sentry-junior in [#3235](https://github.com/getsentry/toolkit/pull/3235)
+- Require @sentry/react-native 8.29.0 for SwiftPM in the React Native wizard by @antonis with @sentry-junior in [#3233](https://github.com/getsentry/toolkit/pull/3233)
+- Say when the iOS wizard leaves the upload phase unchanged by @antonis with @sentry-junior in [#3231](https://github.com/getsentry/toolkit/pull/3231)
+- Never write debug IDs into Hermes bytecode bundles by @antonis with @sentry-junior in [#3217](https://github.com/getsentry/toolkit/pull/3217)
+- Rewrite every lazy \_require() and fail the build on a missing one by @sentry-junior in [#3226](https://github.com/getsentry/toolkit/pull/3226)
+- Fail the npm bundle when it loads a relative module it doesn't ship by @pcbeingused33 and @BYK with @sentry-junior and @claude in [#3225](https://github.com/getsentry/toolkit/pull/3225)
+- Bundle the lazy db require in resilient.ts by @pcbeingused33 with @claude in [#3223](https://github.com/getsentry/toolkit/pull/3223)
+- Tag wizard failure reports with the error code by @MathurAditya724 with @sentry-junior in [#3195](https://github.com/getsentry/toolkit/pull/3195)
+- Don't report a missing svelte.config.js in the SvelteKit wizard by @MathurAditya724 with @sentry-junior in [#3196](https://github.com/getsentry/toolkit/pull/3196)
+- Don't report a malformed agent handoff code by @MathurAditya724 with @sentry-junior in [#3197](https://github.com/getsentry/toolkit/pull/3197)
+- Don't report a missing App file in the React Native wizard by @MathurAditya724 with @sentry-junior in [#3198](https://github.com/getsentry/toolkit/pull/3198)
+- Mark wizard spans cancelled when the user stops the wizard by @MathurAditya724 with @sentry-junior in [#3199](https://github.com/getsentry/toolkit/pull/3199)
+- Adapt to @sentry/api 3.34 by @BYK with @sentry-junior in [#3191](https://github.com/getsentry/toolkit/pull/3191)
+- Append SENTRY_PIPELINE to the User-Agent of API requests by @BYK with @sentry-junior in [#3174](https://github.com/getsentry/toolkit/pull/3174)
+- Group errors without content-hashed chunk names by @BYK with @sentry-junior in [#3170](https://github.com/getsentry/toolkit/pull/3170)
+- Keep lazy requires literal so host bundlers can inline them by @BYK with @sentry-junior in [#3169](https://github.com/getsentry/toolkit/pull/3169)
+- Stop the installer on macOS older than 13.5 by @MathurAditya724 with @sentry-junior in [#3161](https://github.com/getsentry/toolkit/pull/3161)
+- Give clear errors for Local daemon start mistakes by @MathurAditya724 with @sentry-junior in [#3163](https://github.com/getsentry/toolkit/pull/3163)
+- Skip the .sentryclirc URL check for Local commands by @MathurAditya724 with @sentry-junior in [#3162](https://github.com/getsentry/toolkit/pull/3162)
+- Recover from an abandoned Local daemon owner lock by @MathurAditya724 with @sentry-junior in [#3062](https://github.com/getsentry/toolkit/pull/3062)
+- Reject a non-loopback --host with sentry local --session by @MathurAditya724 with @sentry-junior in [#3061](https://github.com/getsentry/toolkit/pull/3061)
+- Fix the Flutter wizard's CRLF imports, plugin command and Replay log by @antonis with @sentry-junior in [#3123](https://github.com/getsentry/toolkit/pull/3123)
+- Skip set-up Android questions, raise plugin fallback, indent manifest by @antonis with @sentry-junior in [#3111](https://github.com/getsentry/toolkit/pull/3111)
+- Find the patched bundle phase on a React Native wizard rerun by @antonis with @sentry-junior in [#3122](https://github.com/getsentry/toolkit/pull/3122)
+- Post issue notes through the generated @sentry/api operation by @BYK with @sentry-junior in [#3117](https://github.com/getsentry/toolkit/pull/3117)
+- Accept v3 Unix timestamps in release deploy --started/--finished by @BYK with @sentry-junior in [#3106](https://github.com/getsentry/toolkit/pull/3106)
+
+#### MCP
+
+The OpenAI embedded-agent default changes from gpt-5 to gpt-6-luna, while the Azure OpenAI gpt-5 default is unchanged. Time-series searches now reject top-level interval arguments and require the nested timeSeries.interval field.
+
+- Move the OpenAI embedded agent default off gpt-5 by @BYK with @sentry-junior in [#3081](https://github.com/getsentry/toolkit/pull/3081)
+- Reject top-level intervals in time-series searches by @nsdeschenes with @codex in [#3129](https://github.com/getsentry/toolkit/pull/3129)
+
+#### Other
+
+- (deps) Bump vite to 6.4.6 and 8.4.3 for GHSA-p4f5-76q4-ffq7 by @oioki with @claude in [#3237](https://github.com/getsentry/toolkit/pull/3237)
+- (local) Send an open session's lifecycle event after its replay by @MathurAditya724 with @sentry-junior in [#3287](https://github.com/getsentry/toolkit/pull/3287)
+
+### Documentation 📚
+
+Documentation clarifies sourcemap extension requirements and the different host rules for session daemons and plain receivers.
+
+- (cli) Document the new default extensions of sourcemap upload by @antonis with @claude in [#3213](https://github.com/getsentry/toolkit/pull/3213)
+- (design) Say plain Local receivers can bind to another --host by @MathurAditya724 with @sentry-junior in [#3067](https://github.com/getsentry/toolkit/pull/3067)
+
+### Internal Changes 🔧
+
+Build, validation, publishing, dependency, lint, and workflow updates improve consistency while clarifying timestamp and package behavior.
+
+#### Build
+
+Build package selection now uses Craft's affected-workspaces action, including workspace dependencies and updated handling for docs, CLI documentation, and MCP changes. Package selection runs on Node 24; its outputs remain unchanged.
+
+- Pick affected packages with Craft's affected-workspaces action by @sentry-junior in [#3239](https://github.com/getsentry/toolkit/pull/3239)
+- Run package selection on Node 24 by @sentry-junior in [#3208](https://github.com/getsentry/toolkit/pull/3208)
+
+#### CLI
+
+Wizard setup, upgrade checks, repository linking, large debug-file handling, platform integrations, and Next.js edge detection are more consistent. JSON schemas and end-to-end coverage expanded, timestamp parsing now accepts Unix seconds or milliseconds, ISO 8601, and RFC 2822 values, and invalid release or event timestamps fail before execution; release finalize remains ISO-only.
+
+- Drop the wizard's paths for integrations without a flow by @BYK with @sentry-junior in [#3327](https://github.com/getsentry/toolkit/pull/3327)
+- Let each wizard integration register itself by @BYK with @sentry-junior in [#3322](https://github.com/getsentry/toolkit/pull/3322)
+- Build the upgrade check's registry URL from the shared base by @BYK with @sentry-junior in [#3318](https://github.com/getsentry/toolkit/pull/3318)
+- Drop platform list from the output-schema freeze by @BYK with @sentry-junior in [#3325](https://github.com/getsentry/toolkit/pull/3325)
+- Drop project create from the frozen output-schema list by @BYK with @sentry-junior in [#3314](https://github.com/getsentry/toolkit/pull/3314)
+- Require an output schema on every --json command by @BYK with @sentry-junior in [#3192](https://github.com/getsentry/toolkit/pull/3192)
+- Make the CLI tests independent of launcher and environment by @BYK with @sentry-junior in [#3301](https://github.com/getsentry/toolkit/pull/3301)
+- Bump fossilize to 0.13.1 and drop the postject patch by @BYK with @sentry-junior in [#3298](https://github.com/getsentry/toolkit/pull/3298)
+- Download the zstd-compressed Symbolicator release by @sentry-junior in [#3245](https://github.com/getsentry/toolkit/pull/3245)
+- Keep scanned debug files on disk until upload by @BYK with @sentry-junior in [#3257](https://github.com/getsentry/toolkit/pull/3257)
+- Bump @sentry/symbolic to 14.0.0-alpha.8 by @BYK with @sentry-junior in [#3256](https://github.com/getsentry/toolkit/pull/3256)
+- Run the Apple Snapshots wizard and export its snapshots in e2e by @antonis with @sentry-junior in [#3236](https://github.com/getsentry/toolkit/pull/3236)
+- Link repositories without blocking the command by @BYK with @sentry-junior in [#3227](https://github.com/getsentry/toolkit/pull/3227)
+- Run the iOS wizard and build its app with Xcode in e2e by @antonis with @sentry-junior in [#3229](https://github.com/getsentry/toolkit/pull/3229)
+- Build the React Native wizard's iOS app with Xcode in e2e by @antonis with @sentry-junior in [#3202](https://github.com/getsentry/toolkit/pull/3202)
+- Run the Apple wizard tests on macOS in CI by @antonis with @sentry-junior in [#3204](https://github.com/getsentry/toolkit/pull/3204)
+- Build detection for Sentry Edge Config for Next.js by @maxcell with @claude in [#3125](https://github.com/getsentry/toolkit/pull/3125)
+- Run log tail poll tests on fake timers by @scttcper with @claude in [#3098](https://github.com/getsentry/toolkit/pull/3098)
+- Skip the retry backoff in tests by @scttcper with @claude in [#3095](https://github.com/getsentry/toolkit/pull/3095)
+- Run the local test script without coverage by @scttcper with @claude in [#3096](https://github.com/getsentry/toolkit/pull/3096)
+- Run local run timeout tests on a fake clock by @scttcper with @claude in [#3099](https://github.com/getsentry/toolkit/pull/3099)
+- Port the Flutter wizard e2e test by @antonis with @sentry-junior in [#3104](https://github.com/getsentry/toolkit/pull/3104)
+- Parse every user-typed timestamp with one shared parser by @sentry-junior in [#3110](https://github.com/getsentry/toolkit/pull/3110)
+- Port the React Native wizard e2e test by @antonis with @sentry-junior in [#3102](https://github.com/getsentry/toolkit/pull/3102)
+- Add an Android wizard e2e test by @antonis with @sentry-junior in [#3103](https://github.com/getsentry/toolkit/pull/3103)
+
+#### Deps
+
+Dependency updates pin @​sentry/api across releases 3.24.0 through 4.4.0 for repository CI checks. The Sentry JavaScript SDK is updated to 11.27.0 across the listed packages and generated wizard output remains unchanged.
+
+- Bump @sentry/api to 4.4.0 by @sentry-release-bot and @github-actions in [#3381](https://github.com/getsentry/toolkit/pull/3381)
+- Bump @sentry/api to 4.3.0 by @sentry-release-bot and @github-actions in [#3372](https://github.com/getsentry/toolkit/pull/3372)
+- Bump @sentry/api to 4.2.0 by @sentry-release-bot and @github-actions in [#3364](https://github.com/getsentry/toolkit/pull/3364)
+- Bump @sentry/api to 4.0.0 by @BYK with @sentry-release-bot, @github-actions and @sentry-junior in [#3268](https://github.com/getsentry/toolkit/pull/3268)
+- Bump @sentry/api to 3.38.0 by @sentry-release-bot and @github-actions in [#3219](https://github.com/getsentry/toolkit/pull/3219)
+- Bump @sentry/api to 3.37.0 by @sentry-release-bot and @github-actions in [#3218](https://github.com/getsentry/toolkit/pull/3218)
+- Bump @sentry/api to 3.36.0 by @sentry-release-bot and @github-actions in [#3214](https://github.com/getsentry/toolkit/pull/3214)
+- Bump Sentry JavaScript SDK to 11.27.0 by @sentry-junior in [#3179](https://github.com/getsentry/toolkit/pull/3179)
+- Bump @sentry/api to 3.26.0 by @sentry-release-bot and @github-actions in [#3150](https://github.com/getsentry/toolkit/pull/3150)
+- Bump @sentry/api to 3.25.0 by @sentry-release-bot and @github-actions in [#3147](https://github.com/getsentry/toolkit/pull/3147)
+- Bump @sentry/api to 3.24.0 by @sentry-release-bot and @github-actions in [#3135](https://github.com/getsentry/toolkit/pull/3135)
+
+#### Lint
+
+The no-unnecessary-condition rule is enabled for local, mcp-cloudflare, mcp-test-client, and docs-mcp. Additional lint rules already used by getsentry/sentry are enabled without existing violations.
+
+- Enable no-unnecessary-condition in local by @JoshuaKGoldberg with @claude in [#2175](https://github.com/getsentry/toolkit/pull/2175)
+- Enable no-unnecessary-condition in mcp-cloudflare by @JoshuaKGoldberg with @claude in [#2184](https://github.com/getsentry/toolkit/pull/2184)
+- Enable no-unnecessary-condition in mcp-test-client by @JoshuaKGoldberg with @claude in [#2177](https://github.com/getsentry/toolkit/pull/2177)
+- Enable no-unnecessary-condition in docs-mcp by @JoshuaKGoldberg with @claude in [#2176](https://github.com/getsentry/toolkit/pull/2176)
+- Enable rules from getsentry/sentry with no violations by @JoshuaKGoldberg with @claude in [#2180](https://github.com/getsentry/toolkit/pull/2180)
+
+#### Other
+
+- (craft) Stop publishing to internal pypi by @joshuarli with @sentry-junior in [#3367](https://github.com/getsentry/toolkit/pull/3367)
+- (mcp) Share the organization feature lookup by @Christinarlong with @claude in [#3253](https://github.com/getsentry/toolkit/pull/3253)
+- Bump oxlint to 1.98.0 by @BYK with @sentry-junior in [#3261](https://github.com/getsentry/toolkit/pull/3261)
+- Build every package in one build.yml, only when it changes by @sentry-junior in [#3190](https://github.com/getsentry/toolkit/pull/3190)
+- Attest npm packages for build-time provenance by @BYK with @sentry-junior in [#3188](https://github.com/getsentry/toolkit/pull/3188)
+
 ## 4.8.0
 
 CLI workflows broaden, SDK calls require positional issues, migration-sensitive images and aliases change, while diagnostics, tracing, and tooling safeguards improve.

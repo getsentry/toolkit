@@ -6,6 +6,7 @@
  */
 
 import type { SentryContext } from "../../context.js";
+import { IssueUpdateOutputSchema } from "../../generated/output-schemas/issue.js";
 import {
   type IgnoreStatusDetails,
   updateIssueStatus,
@@ -427,6 +428,7 @@ export const archiveCommand = buildCommand({
       jsonTransformIssueUpdates(data, (issue) =>
         filterFieldsIfSet(issue, fields),
       ),
+    schema: IssueUpdateOutputSchema,
   },
   parameters: {
     positional: issuesPositional({

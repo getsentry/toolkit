@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-debug-file
-version: 4.9.0-dev.0
+version: 4.10.0-dev.0
 description: Work with debug information files
 requires:
   bins: ["sentry"]
@@ -23,14 +23,28 @@ Inspect a debug information file
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `path` | string | File checked |
 | `fileFormat` | string | Container format |
 | `objects` | array | Each object: debugId, codeId, arch, fileFormat, kind, and which of symbols, debug info, unwind info and sources it has |
+| `objects[].debugId` | string |  |
+| `objects[].codeId` | string \| null |  |
+| `objects[].arch` | string |  |
+| `objects[].fileFormat` | string |  |
+| `objects[].kind` | string |  |
+| `objects[].hasSymbols` | boolean |  |
+| `objects[].hasDebugInfo` | boolean |  |
+| `objects[].hasUnwindInfo` | boolean |  |
+| `objects[].hasSources` | boolean |  |
 | `usable` | boolean | Whether the file can be used for symbolication |
 | `type` | string | v3: the file type, fileFormat with Mach-O named dsym |
 | `variants` | array | v3: each object's debug_id, code_id and arch |
+| `variants[].debug_id` | string |  |
+| `variants[].code_id` | string \| null |  |
+| `variants[].arch` | string |  |
 | `features` | string | v3: features of all objects, such as symtab, debug, or none |
 | `is_usable` | boolean | v3: same as usable |
 | `problem` | string \| null | v3: why the file isn't usable, or null |
@@ -66,10 +80,17 @@ Locate debug files for given debug identifiers
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `matches` | array | Files found: their type, debug ID and path |
+| `matches[].type` | string |  |
+| `matches[].id` | string |  |
+| `matches[].path` | string |  |
 | `missing` | array | Debug IDs not found, with a guess at their file type |
+| `missing[].id` | string |  |
+| `missing[].hint` | string |  |
 
 **Examples:**
 
@@ -111,12 +132,18 @@ Upload debug information files to Sentry
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `org` | string | Organization slug; absent with --no-upload |
 | `project` | string | Project slug; absent with --no-upload |
 | `uploaded` | boolean | Whether files were uploaded; false with --no-upload |
 | `files` | array | Each file: its name, debug ID, assembly state on the server, and the server's detail |
+| `files[].name` | string |  |
+| `files[].debugId` | string |  |
+| `files[].state` | string |  |
+| `files[].detail` | string \| null |  |
 | `filesUploaded` | number | Files uploaded |
 
 **Examples:**
@@ -171,10 +198,24 @@ List the source files a debug file references
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `path` | string | Debug information file read |
 | `objects` | array | Each object and the source files it references, with whether each is embedded, linked or on disk |
+| `objects[].debugId` | string |  |
+| `objects[].fileFormat` | string |  |
+| `objects[].hasDebugInfo` | boolean |  |
+| `objects[].enumerationError` | string \| null |  |
+| `objects[].files` | array |  |
+| `objects[].files[].path` | string |  |
+| `objects[].files[].resolved` | boolean |  |
+| `objects[].files[].type` | string \| null |  |
+| `objects[].files[].url` | string \| null |  |
+| `objects[].files[].debugId` | string \| null |  |
+| `objects[].files[].sourceMappingUrl` | string \| null |  |
+| `objects[].files[].availableLocally` | boolean \| null |  |
 
 **Examples:**
 
@@ -273,11 +314,15 @@ Upload ProGuard/R8 mapping files to Sentry
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `org` | string | Organization slug; absent with --no-upload |
 | `project` | string | Project slug; absent with --no-upload |
 | `mappings` | array | Each mapping file and its UUID |
+| `mappings[].path` | string |  |
+| `mappings[].uuid` | string |  |
 | `filesUploaded` | number | Mapping files uploaded |
 
 **Examples:**

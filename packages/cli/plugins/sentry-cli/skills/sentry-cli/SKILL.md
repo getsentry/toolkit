@@ -1,6 +1,6 @@
 ---
 name: sentry-cli
-version: 4.9.0-dev.0
+version: 4.10.0-dev.0
 description: Guide for using the Sentry CLI to interact with Sentry from the command line. Use when the user asks about viewing issues, events, projects, organizations, making API calls, or authenticating with Sentry via CLI.
 requires:
   bins: ["sentry"]
@@ -867,6 +867,7 @@ Sentry for local development
 - `sentry local envelope view <session envelope...>` — View a raw Local envelope
 - `sentry local event list <session...>` — List decoded events for a Local session
 - `sentry local event view <session event...>` — View a decoded Local event
+- `sentry local log list <session...>` — List logs in a Local session
 - `sentry local serve` — Start the local dev server and tail events
 - `sentry local session create <name...>` — Create a Local telemetry session
 - `sentry local session retention <session...>` — View or change session envelope retention

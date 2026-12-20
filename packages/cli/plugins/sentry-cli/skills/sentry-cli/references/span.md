@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-span
-version: 4.9.0-dev.0
+version: 4.10.0-dev.0
 description: List, view, and query spans in projects or traces
 requires:
   bins: ["sentry"]
@@ -96,6 +96,8 @@ View details of specific spans
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `span_id` | string | Span ID |
@@ -110,7 +112,13 @@ View details of specific spans
 | `transaction` | string | Transaction name |
 | `depth` | number | Depth in the span tree |
 | `ancestors` | array | Ancestor spans, root first: span_id, op, description |
+| `ancestors[].span_id` | string |  |
+| `ancestors[].op` | string |  |
+| `ancestors[].description` | string \| null |  |
 | `children` | array | Direct children: span_id, op, description |
+| `children[].span_id` | string |  |
+| `children[].op` | string |  |
+| `children[].description` | string \| null |  |
 | `data` | object | The span's attributes, when fetched |
 
 **Examples:**

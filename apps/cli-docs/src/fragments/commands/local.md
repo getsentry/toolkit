@@ -106,6 +106,8 @@ On Laravel, uncomment this line in `config/sentry.php`:
 
 **Go and Rust.** Their SDKs have no Spotlight support. With `--session`, `local run` hands them the session's DSN; see [Daemon-owned sessions](#daemon-owned-sessions). Without it, point the DSN at the local server's regular Sentry ingest path, and pin the port so the two match: set `SENTRY_DSN=http://key@localhost:8970/0` and run `sentry local run --port 8970`. Without `--port`, a run moves to a free port when the Local daemon holds 8969, and the daemon drops DSN-style posts, so events would vanish without an error. Everything the SDK sends then goes to the local server, so leave your real DSN out while you do this.
 
+When a run ends and nothing reached Sentry Local, `local run` says so and names the likely cause, such as an SDK that ignores `SENTRY_SPOTLIGHT`, with a link to these docs. When a coding agent runs it, it also prints numbered steps to debug the setup until events arrive, such as rerunning with `--verify`. Housekeeping such as SDK sessions and client reports, and the run's own `--capture-output` lines, don't count.
+
 **Browser apps** (Next.js, Vite, and other bundlers). Pass the prefixed variable to the Spotlight integration in your client config:
 
 ```ts
@@ -410,11 +412,31 @@ A trace ID can be the 8-character `[trace:…]` tag from the tail. A span is
 failed when its status is anything but `ok`, `unset`, `cancelled`, or `unknown`.
 Add `--json` for the tree as data.
 
+### Logs
+
+`sentry local event list` shows a batch of logs as one row, titled with its
+most severe log. `sentry local log list <session>` lists each log instead,
+oldest first, from every process that sent to the session, with or without a
+trace. It shows the newest 100; `--limit <n>` changes that. `--level warn`
+keeps the logs at that level or more severe.
+
+`sentry local event list` takes `--type error` (repeatable) to keep one kind
+of event, and it and `sentry local trace list` take `--limit <n>` to keep the
+newest N.
+
 `sentry local session list`, `sentry local event list`,
-`sentry local trace list`, and `sentry local envelope list` print tables; add
-`--json` for the full records.
+`sentry local trace list`, `sentry local log list`, and
+`sentry local envelope list` print tables; add `--json` for the full records.
 The event table shows each event ID cut to the shortest unique prefix of at
 least 8 characters, and `sentry local event view` accepts that prefix. Prefixes
 are unique in any case; IDs that differ only in case show in full. A prefix
 that matches more than one event fails and lists the matching IDs. A bare replay
 ID opens the replay's first segment; add `:<segment_id>` for another one.
+
+`sentry local event view` draws an error or message like the hosted
+`sentry event view`: its details, request, full stack trace with source lines,
+breadcrumbs, and tags. Any other event, such as a transaction or a log batch,
+shows its summary and then each item the way the tail prints it, so a log batch
+lists every log, not only the most severe one. When the event has a trace, the
+command ends with the `local trace view` command that shows it. `--json` still
+returns the decoded envelope.

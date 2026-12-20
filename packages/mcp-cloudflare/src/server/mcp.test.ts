@@ -1,4 +1,8 @@
-import { createExecutionContext, env } from "cloudflare:test";
+import {
+  createExecutionContext,
+  env,
+  waitOnExecutionContext,
+} from "cloudflare:test";
 import { getOAuthApi } from "@cloudflare/workers-oauth-provider";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SCOPES } from "../constants";
@@ -7,6 +11,8 @@ import app from "./app";
 import handler from "./index";
 import mcpHandler from "./lib/mcp-handler";
 import { tokenExchangeCallback } from "./oauth";
+import { withProviderResource } from "./oauth/resource";
+import { parseResourceMcpConstraints } from "./oauth/resource-scope";
 import type { Env, WorkerProps } from "./types";
 
 const workerEnv = {
@@ -36,6 +42,10 @@ function createOAuthApi() {
       authorizeEndpoint: "/oauth/authorize",
       tokenEndpoint: "/oauth/token",
       clientRegistrationEndpoint: "/oauth/register",
+      resourceMetadata: {
+        resource: "https://mcp.sentry.dev/mcp",
+        authorization_servers: ["https://mcp.sentry.dev"],
+      },
       tokenExchangeCallback: (options) =>
         tokenExchangeCallback(
           options,
@@ -135,11 +145,16 @@ async function issueTokens(
     redirectUris: [REDIRECT_URI],
     tokenEndpointAuthMethod: "none",
   });
+  // As the authorize route and callback do: the grant is bound to the
+  // provider's one resource and the URL's scope is kept in the props.
   const authRequest = await oauthApi.parseAuthRequest(
-    createAuthRequest(client.clientId, resource),
+    await withProviderResource(createAuthRequest(client.clientId, resource)),
   );
+  const scope = parseResourceMcpConstraints(resource);
   const props: WorkerProps = {
     ...DEFAULT_WORKER_PROPS,
+    constraintOrganizationSlug: scope?.organizationSlug ?? null,
+    constraintProjectSlug: scope?.projectSlug ?? null,
     ...propsOverrides,
     clientId: client.clientId,
   };
@@ -169,7 +184,8 @@ async function issueTokens(
   const tokens = await tokenResponse.json<TokenResponse>();
 
   expect(tokens.token_type).toBe("bearer");
-  expect(tokens.resource).toBe(resource);
+  // Every token is bound to the one provider resource, whatever the URL.
+  expect(tokens.resource).toBe("https://mcp.sentry.dev/mcp");
 
   return { clientId: client.clientId, tokens };
 }
@@ -481,5 +497,78 @@ describe("/mcp", () => {
 
     expect(mcpResponse.status).toBe(502);
     fetchSpy.mockRestore();
+  });
+
+  // A tool call whose Sentry request answers 401 with `body`, then a refresh
+  // that shows whether the grant survived.
+  async function refreshAfterSentry401(body: unknown) {
+    const { clientId, tokens } = await issueTokens(
+      "https://mcp.sentry.dev/mcp",
+    );
+    const originalFetch = globalThis.fetch;
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation((input, init) => {
+        const url =
+          typeof input === "string"
+            ? input
+            : input instanceof URL
+              ? input.href
+              : input.url;
+        if (url.includes("/api/0/")) {
+          return Promise.resolve(
+            new Response(JSON.stringify(body), {
+              status: 401,
+              headers: { "Content-Type": "application/json" },
+            }),
+          );
+        }
+        return originalFetch(input, init);
+      });
+    const ctx = createExecutionContext();
+    const toolResponse = await handler.fetch(
+      createMcpRequest("/mcp", tokens.access_token, "tools/call", {
+        name: "whoami",
+        arguments: {},
+      }),
+      workerEnv,
+      ctx,
+    );
+    const toolText = await toolResponse.text();
+    await waitOnExecutionContext(ctx);
+    fetchSpy.mockRestore();
+    const refreshResponse = await handler.fetch(
+      createRefreshTokenRequest(clientId, tokens.refresh_token!),
+      workerEnv,
+      createExecutionContext(),
+    );
+    return { toolText, refreshResponse };
+  }
+
+  it("revokes the grant when Sentry rejects its token during a tool call", async () => {
+    const { toolText, refreshResponse } = await refreshAfterSentry401({
+      detail: "Invalid token",
+    });
+
+    expect(toolText).toContain("Authorization Expired");
+    expect(refreshResponse.status).toBe(400);
+    expect(await refreshResponse.json()).toMatchObject({
+      error: "invalid_grant",
+    });
+  });
+
+  it("keeps the grant when Sentry wants the user to act, such as enable 2FA", async () => {
+    const { toolText, refreshResponse } = await refreshAfterSentry401({
+      detail: {
+        code: "2fa-required",
+        message:
+          "Organization requires two-factor authentication to be enabled",
+        extra: {},
+      },
+    });
+
+    expect(toolText).toContain("Sentry Requires Action");
+    expect(refreshResponse.status).toBe(200);
+    await refreshResponse.text();
   });
 });

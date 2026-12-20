@@ -23,7 +23,7 @@ import {
   type SeerErrorReason,
 } from "../errors.js";
 import { cyan } from "./colors.js";
-import { filterFields } from "./json.js";
+import { filterFieldsIfSet } from "./json.js";
 import { renderMarkdown } from "./markdown.js";
 
 // Spinner Frames
@@ -245,33 +245,21 @@ export function formatIssueExplain(data: IssueExplainData): string {
 }
 
 /**
- * Transform issue analyses for JSON output.
- *
- * A single requested issue preserves the historical array of root causes.
- * Multiple issues return labeled envelopes so each cause remains attributable
- * to its issue. Field filtering applies to each root-cause object.
+ * JSON for `issue explain`: one labeled entry per analyzed issue, even when
+ * only one was requested, so callers parse one shape. `--fields` filters each
+ * entry, such as `issue,rootCauses.description`.
  *
  * @param data - Aggregate issue analysis output
- * @param fields - Optional root-cause fields to retain
- * @returns Root causes for one issue, otherwise labeled result envelopes
+ * @param fields - Optional fields to keep in each entry
+ * @returns One `{ issue, org, issueId, rootCauses }` entry per issue
  */
 export function jsonTransformIssueExplain(
   data: IssueExplainData,
   fields?: string[],
-): unknown {
-  const filterRootCauses = (rootCauses: RootCause[]): unknown =>
-    fields && fields.length > 0 ? filterFields(rootCauses, fields) : rootCauses;
-
-  if (data.requestedCount <= 1) {
-    return data.results[0] ? filterRootCauses(data.results[0].rootCauses) : [];
-  }
-
-  return data.results.map((result) => ({
-    issue: result.issue,
-    org: result.org,
-    issueId: result.issueId,
-    rootCauses: filterRootCauses(result.rootCauses),
-  }));
+) {
+  return data.results.map(({ issue, org, issueId, rootCauses }) =>
+    filterFieldsIfSet({ issue, org, issueId, rootCauses }, fields),
+  );
 }
 
 // Error Messages

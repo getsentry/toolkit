@@ -22,7 +22,12 @@ import type {
 import { ConfigurationError, UserInputError } from "../../errors";
 import type { CodeLocation } from "../../internal/code-location";
 import { buildIssueSideQuests } from "../../internal/issue-side-quests";
-import { sideQuestsSchema } from "../../internal/side-quests";
+import {
+  type NetworkErrorSideQuestInput,
+  isBrowserNetworkError,
+} from "../../internal/network-error-side-quests";
+import { isHeldOut } from "../../internal/search-side-quests";
+import { type TipHistory, sideQuestsSchema } from "../../internal/side-quests";
 import {
   dedupeReplayIds,
   getMetricAlertContext,
@@ -69,6 +74,7 @@ import {
 import { logError, logIssue } from "../../telem/logging";
 import { setTargetTagsAndAttributes } from "../../telem/scope";
 import type { ServerContext } from "../../types";
+import { tryGetProject } from "../support/search-events/side-quest-requests";
 import { resolveCodeLocation } from "../support/code-location";
 import {
   buildIssueEventPayload,
@@ -266,6 +272,8 @@ type IssueDetailsArgs = {
   experimentalMode?: boolean | undefined;
   availableToolNames?: ReadonlySet<string> | undefined;
   directToolNames?: ReadonlySet<string> | undefined;
+  tipHistory?: TipHistory | undefined;
+  networkError?: NetworkErrorSideQuestInput | undefined;
 };
 
 /** null for a status this version doesn't know, so the output still matches its schema. */
@@ -315,13 +323,13 @@ function buildRelatedIssues({
   };
 }
 
-function issueDetailsResult(
+async function issueDetailsResult(
   args: IssueDetailsArgs,
-): StructuredToolOutput<GetIssueDetailsPayload> {
+): Promise<StructuredToolOutput<GetIssueDetailsPayload>> {
   if (!isSupportedEventType(args.event)) {
     reportUnsupportedEventType(args);
   }
-  return structuredResult(buildIssueDetailsPayload(args));
+  return structuredResult(await buildIssueDetailsPayload(args));
 }
 
 /**
@@ -337,7 +345,7 @@ function getSeerFailureReason(
     : null;
 }
 
-function buildIssueDetailsPayload({
+async function buildIssueDetailsPayload({
   packageNames,
   organizationSlug,
   issue,
@@ -356,7 +364,9 @@ function buildIssueDetailsPayload({
   experimentalMode,
   availableToolNames,
   directToolNames,
-}: IssueDetailsArgs): GetIssueDetailsPayload {
+  tipHistory,
+  networkError,
+}: IssueDetailsArgs): Promise<GetIssueDetailsPayload> {
   const autofix = autofixState?.autofix;
   // the run's own artifacts, not the whole state: an AutofixRunState carries every step and
   // would dwarf the rest of the payload
@@ -367,8 +377,12 @@ function buildIssueDetailsPayload({
     experimentalMode: experimentalMode ?? false,
     availableToolNames,
     directToolNames,
+    tipHistory,
   };
-  const sideQuests = buildIssueSideQuests({ event, sourceMapDebug }, session);
+  const sideQuests = await buildIssueSideQuests(
+    { event, sourceMapDebug, ...networkError },
+    session,
+  );
   const eventPayload = buildIssueEventPayload({
     event,
     performanceTrace,
@@ -705,6 +719,7 @@ export default defineTool({
           codeLocation,
           committers,
           sourceMapDebug,
+          networkError,
         },
         { autofixState, externalIssues, relatedReplayIds, relatedIssues },
       ] = await Promise.all([
@@ -729,7 +744,9 @@ export default defineTool({
             event,
             ...(await fetchEventEnrichment({
               apiService,
+              context,
               organizationSlug: orgSlug,
+              regionUrl: params.regionUrl ?? null,
               event,
               issue,
             })),
@@ -744,7 +761,7 @@ export default defineTool({
         }),
       ]);
 
-      return issueDetailsResult({
+      return await issueDetailsResult({
         packageNames: params.packageNames,
         organizationSlug: orgSlug,
         issue,
@@ -763,6 +780,8 @@ export default defineTool({
         experimentalMode: context.experimentalMode,
         availableToolNames: context.availableToolNames,
         directToolNames: context.directToolNames,
+        tipHistory: context.tipHistory,
+        networkError,
       });
     }
 
@@ -817,6 +836,7 @@ export default defineTool({
         codeLocation,
         committers,
         sourceMapDebug,
+        networkError,
       },
       { autofixState, externalIssues, relatedReplayIds, relatedIssues },
     ] = await Promise.all([
@@ -829,7 +849,9 @@ export default defineTool({
           event,
           ...(await fetchEventEnrichment({
             apiService,
+            context,
             organizationSlug: orgSlug,
+            regionUrl: params.regionUrl ?? null,
             event,
             issue,
           })),
@@ -842,7 +864,7 @@ export default defineTool({
       }),
     ]);
 
-    return issueDetailsResult({
+    return await issueDetailsResult({
       organizationSlug: orgSlug,
       issue,
       event,
@@ -860,18 +882,24 @@ export default defineTool({
       experimentalMode: context.experimentalMode,
       availableToolNames: context.availableToolNames,
       directToolNames: context.directToolNames,
+      tipHistory: context.tipHistory,
+      networkError,
     });
   },
 });
 
 async function fetchEventEnrichment({
   apiService,
+  context,
   organizationSlug,
+  regionUrl,
   event,
   issue,
 }: {
   apiService: SentryApiService;
+  context: ServerContext;
   organizationSlug: string;
+  regionUrl: string | null;
   event: Event;
   issue: Issue;
 }): Promise<{
@@ -880,6 +908,7 @@ async function fetchEventEnrichment({
   codeLocation: CodeLocation | undefined;
   committers: CommitterList | undefined;
   sourceMapDebug: SourceMapDebug | undefined;
+  networkError: NetworkErrorSideQuestInput | undefined;
 }> {
   const [
     performanceTrace,
@@ -887,6 +916,7 @@ async function fetchEventEnrichment({
     codeLocation,
     committers,
     sourceMapDebug,
+    networkError,
   ] = await Promise.all([
     maybeFetchPerformanceTrace({
       apiService,
@@ -916,6 +946,13 @@ async function fetchEventEnrichment({
       projectSlug: issue.project.slug,
       event,
     }),
+    lookUpNetworkErrorProject({
+      context,
+      organizationSlug,
+      regionUrl,
+      event,
+      issue,
+    }),
   ]);
 
   return {
@@ -924,7 +961,38 @@ async function fetchEventEnrichment({
     codeLocation,
     committers,
     sourceMapDebug,
+    networkError,
   };
+}
+
+/** The project of a browser network error and its experiment half, for the tracing tip. */
+async function lookUpNetworkErrorProject({
+  context,
+  organizationSlug,
+  regionUrl,
+  event,
+  issue,
+}: {
+  context: ServerContext;
+  organizationSlug: string;
+  regionUrl: string | null;
+  event: Event;
+  issue: Issue;
+}): Promise<NetworkErrorSideQuestInput | undefined> {
+  // Without history the tip can't show. Skip both halves, so they count the same users.
+  if (
+    !context.tipHistory ||
+    !isBrowserNetworkError(event, issue.project.platform)
+  ) {
+    return undefined;
+  }
+  const heldOut = await isHeldOut(organizationSlug);
+  const project = await tryGetProject(context, {
+    organizationSlug,
+    regionUrl,
+    projectSlugOrId: String(issue.project.id),
+  });
+  return project && { tracingProject: project, tracingHeldOut: heldOut };
 }
 
 /** Keeps issue details available when optional commit lookup fails, reporting unexpected failures. */

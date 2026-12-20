@@ -4,11 +4,11 @@ import {
   type SideQuest,
   type SideQuestCandidate,
   type SideQuestDetector,
+  type SideQuestSession,
   MAX_DETAILS,
   buildSideQuests,
   recordHeldOutSideQuests,
 } from "./side-quests";
-import type { ToolSession } from "./tool-helpers/tool-call-formatting";
 
 /**
  * The side quests for a search that found nothing: setup that would give
@@ -149,7 +149,10 @@ function getSteps(platform: string): SetupSteps | null {
     : (STEPS_BY_PLATFORM.get(family) ?? null);
 }
 
-function getPlatformDocs(platform: string, page: string): string | undefined {
+export function getPlatformDocs(
+  platform: string,
+  page: string,
+): string | undefined {
   const [family = ""] = platform.split("-");
   const path = DOCS_BY_PLATFORM.get(platform) ?? DOCS_BY_PLATFORM.get(family);
   return path && `https://docs.sentry.io/platforms/${path}/${page}/`;
@@ -185,6 +188,15 @@ const PRODUCTS = {
 } as const;
 
 export type SideQuestDataset = keyof typeof PRODUCTS;
+
+/** The platform's setup step, if known, and why the data is worth sending. */
+export function getSetupSentences(
+  platform: string,
+  dataset: SideQuestDataset,
+): string[] {
+  const step = getSteps(platform)?.[dataset];
+  return [...(step ? [step] : []), PRODUCTS[dataset].why];
+}
 
 export function getSetupDocs(
   platform: string,
@@ -239,11 +251,8 @@ function detectNeverSent(
     tip: [
       `${only ? "This project has never" : "No project in this organization has ever"} sent ${product.data} to Sentry, so no ${product.search} can match.`,
       `Tell the user, and offer to ${product.offer}.`,
-      getSteps(platform)?.[dataset],
-      product.why,
-    ]
-      .filter(Boolean)
-      .join(" "),
+      ...getSetupSentences(platform, dataset),
+    ].join(" "),
     docs: getSetupDocs(platform, dataset),
   };
 }
@@ -347,11 +356,11 @@ function detectNotStored({
 }
 
 /** The side quests for an empty search of a project that has sent the data. */
-export function buildNotStoredSideQuests(
+export async function buildNotStoredSideQuests(
   input: NotStoredInput,
-  session: ToolSession,
-): SideQuest[] | undefined {
-  return buildSideQuests(input, [detectNotStored], session);
+  session: SideQuestSession,
+): Promise<SideQuest[] | undefined> {
+  return await buildSideQuests(input, [detectNotStored], session);
 }
 
 const DETECTORS: readonly SideQuestDetector<SearchSideQuestInput>[] = [
@@ -359,7 +368,8 @@ const DETECTORS: readonly SideQuestDetector<SearchSideQuestInput>[] = [
   detectMissingInProjects,
 ];
 
-// Random, so that this split is independent of any other experiment's.
+// Random, so the split doesn't line up with other experiments. All side quest
+// experiments share it, so an organization gets all of them or none.
 const SPLIT_SEED = "0ca945747e721eac";
 
 /**
@@ -387,14 +397,14 @@ export interface SearchSideQuests {
 export async function buildSearchSideQuests(
   input: SearchSideQuestInput,
   organizationSlug: string,
-  session: ToolSession,
+  session: SideQuestSession,
 ): Promise<SearchSideQuests> {
   if (await isHeldOut(organizationSlug)) {
     recordHeldOutSideQuests(input, DETECTORS);
     return { cannotMatch: false };
   }
   return {
-    sideQuests: buildSideQuests(input, DETECTORS, session),
+    sideQuests: await buildSideQuests(input, DETECTORS, session),
     cannotMatch: isDataNeverSent(input),
   };
 }
