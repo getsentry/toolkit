@@ -167,6 +167,8 @@ import {
   AgenticOnboardingRunSchema,
   AIConversationDetailsResponseSchema,
   AIConversationSummaryListSchema,
+  AITraceSpanListResponseSchema,
+  AITraceSpanSchema,
   AlertActionOptionSchema,
   AlertConditionOptionSchema,
   AlertRuleProjectScopeSchema,
@@ -247,6 +249,7 @@ import type {
   AIConversationDetails,
   AIConversationSpanList,
   AIConversationSummary,
+  AITraceSpan,
   AlertActionOption,
   AlertConditionOption,
   AlertRuleCreate,
@@ -4916,6 +4919,7 @@ export class SentryApiService {
     end?: string | undefined;
     sort: string;
     crossEventQueries?: CrossEventQueries | undefined;
+    sampling?: "NORMAL" | "HIGHEST_ACCURACY" | undefined;
   }): URLSearchParams {
     const queryParams = new URLSearchParams();
 
@@ -4932,7 +4936,7 @@ export class SentryApiService {
 
     // Dataset-specific parameters
     if (params.dataset === "spans") {
-      queryParams.set("sampling", "NORMAL");
+      queryParams.set("sampling", params.sampling ?? "NORMAL");
     }
 
     applyCrossEventQueries(queryParams, params.crossEventQueries);
@@ -5021,11 +5025,23 @@ export class SentryApiService {
       });
     }
 
-    const apiUrl =
-      // oxlint-disable-next-line toolkit/use-generated-operation -- listOrganizationEvents lacks sampling and the profiles dataset this method sends
+    return await this.requestJSON(
+      this.eventsPath(organizationSlug, queryParams),
+      undefined,
+      opts,
+    );
+  }
+
+  /** Path of the events endpoint, which searchEvents and getAITraceSpans read. */
+  private eventsPath(
+    organizationSlug: string,
+    queryParams: URLSearchParams,
+  ): string {
+    return (
+      // oxlint-disable-next-line toolkit/use-generated-operation -- listOrganizationEvents lacks sampling, cursor, and the profiles dataset these methods send
       apiPath`/organizations/${organizationSlug}/events/` +
-      `?${queryParams.toString()}`;
-    return await this.requestJSON(apiUrl, undefined, opts);
+      `?${queryParams.toString()}`
+    );
   }
 
   /**
@@ -5466,6 +5482,73 @@ export class SentryApiService {
       title,
       spans,
     };
+  }
+
+  /**
+   * Fetches the gen_ai spans of one trace from the spans events endpoint, in
+   * start order, with the attributes the conversation details endpoint
+   * returns. It reads every stored span (`HIGHEST_ACCURACY`), as that
+   * endpoint does, and says whether spans were left after `maxPages`.
+   */
+  async getAITraceSpans(
+    {
+      organizationSlug,
+      traceId,
+      project,
+      statsPeriod = "30d",
+      start,
+      end,
+      perPage = 1000,
+      maxPages = 10,
+    }: {
+      organizationSlug: string;
+      traceId: string;
+      project?: string | undefined;
+      statsPeriod?: string;
+      start?: string | undefined;
+      end?: string | undefined;
+      perPage?: number;
+      maxPages?: number;
+    },
+    opts?: RequestOptions,
+  ): Promise<{ spans: AITraceSpan[]; hasMore: boolean }> {
+    const spans: AITraceSpan[] = [];
+    let cursor: string | null = null;
+
+    for (let page = 0; page < maxPages; page++) {
+      const queryParams = this.buildEapApiQuery({
+        dataset: "spans",
+        query: `trace:${traceId.toLowerCase()} has:gen_ai.operation.type`,
+        fields: Object.keys(AITraceSpanSchema.shape),
+        limit: perPage,
+        projectId: project,
+        statsPeriod: start || end ? undefined : statsPeriod,
+        start,
+        end,
+        sort: "precise.start_ts",
+        sampling: "HIGHEST_ACCURACY",
+      });
+      if (cursor) {
+        queryParams.set("cursor", cursor);
+      }
+
+      // oxlint-disable-next-line no-await-in-loop -- cursor pagination: each page needs the previous page's cursor
+      const response = await this.request(
+        this.eventsPath(organizationSlug, queryParams),
+        undefined,
+        opts,
+      );
+      // oxlint-disable-next-line no-await-in-loop -- cursor pagination: each page needs the previous page's cursor
+      const body = await readJsonResponse(response);
+      spans.push(...AITraceSpanListResponseSchema.parse(body).data);
+
+      cursor = nextPageCursor(response);
+      if (!cursor) {
+        return { spans, hasMore: false };
+      }
+    }
+
+    return { spans, hasMore: true };
   }
 
   /**
