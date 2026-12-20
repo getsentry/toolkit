@@ -17,13 +17,13 @@ import type {
   AnyValue,
   InstrumentationScope,
   KeyValue,
-} from "../../generated/otlp/opentelemetry/proto/common/v1/common_pb.js";
-import type { LogRecord } from "../../generated/otlp/opentelemetry/proto/logs/v1/logs_pb.js";
-import type { Resource } from "../../generated/otlp/opentelemetry/proto/resource/v1/resource_pb.js";
+} from "../../generated/otlp/opentelemetry/proto/common/v1/common.js";
+import type { LogRecord } from "../../generated/otlp/opentelemetry/proto/logs/v1/logs.js";
+import type { Resource } from "../../generated/otlp/opentelemetry/proto/resource/v1/resource.js";
 import type {
   Span,
   Span_Link,
-} from "../../generated/otlp/opentelemetry/proto/trace/v1/trace_pb.js";
+} from "../../generated/otlp/opentelemetry/proto/trace/v1/trace.js";
 
 /** The parts of a `Resource` that the conversion reads. */
 type OtlpResource = Pick<Resource, "attributes">;
@@ -78,14 +78,14 @@ export type SentryLog = {
 /** OTLP `SpanKind` values. */
 const SPAN_KIND_SERVER = 2;
 const SPAN_KIND_CLIENT = 3;
-const SPAN_KINDS = [
+const SPAN_KINDS: readonly (string | undefined)[] = [
   undefined,
   "internal",
   "server",
   "client",
   "producer",
   "consumer",
-] as const;
+];
 
 /** OTLP status codes `STATUS_CODE_UNSET` and `STATUS_CODE_OK`; any other is an error. */
 const OK_STATUS_CODES = new Set([0, 1]);
@@ -175,7 +175,7 @@ function scalar(
   value: AnyValue | undefined,
 ): string | boolean | number | bigint | undefined {
   const inner = value?.value;
-  switch (inner?.case) {
+  switch (inner?.$case) {
     case "stringValue":
     case "boolValue":
     case "doubleValue":
@@ -235,7 +235,7 @@ export function otelValueToAttribute(
   value: AnyValue | undefined,
 ): SentryAttribute | undefined {
   const inner = value?.value;
-  switch (inner?.case) {
+  switch (inner?.$case) {
     case "stringValue":
       return { type: "string", value: inner.value };
     case "boolValue":
@@ -305,7 +305,7 @@ export function resourcePlatform(
   const language = resource?.attributes.find(
     ({ key }) => key === "telemetry.sdk.language",
   )?.value?.value;
-  if (language?.case !== "stringValue") return;
+  if (language?.$case !== "stringValue") return;
   switch (language.value) {
     case "dotnet":
       return "csharp";
@@ -485,7 +485,7 @@ export function severityToLevel(
 /** A log body as text: `otel_body_to_sentry_body`. */
 export function bodyToString(body: AnyValue | undefined): string | undefined {
   const inner = body?.value;
-  switch (inner?.case) {
+  switch (inner?.$case) {
     case "stringValue":
       return inner.value;
     case "boolValue":

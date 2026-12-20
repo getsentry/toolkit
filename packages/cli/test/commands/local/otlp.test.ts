@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { ATTRIBUTE_METADATA } from "@sentry/conventions/attributes";
-import { toBinary } from "@bufbuild/protobuf";
+import { BinaryWriter, WireType } from "@bufbuild/protobuf/wire";
 import { describe, expect, test } from "vitest";
 import { attributeRenames } from "../../../script/generate-attribute-renames.js";
 import { createLocalControlPlane } from "../../../src/commands/local/control-plane.js";
@@ -37,12 +37,11 @@ import {
 } from "../../../src/commands/local/otlp-wire.js";
 import {
   type AnyValue,
-  InstrumentationScopeSchema,
-} from "../../../src/generated/otlp/opentelemetry/proto/common/v1/common_pb.js";
-import { ExportTraceServiceRequestSchema } from "../../../src/generated/otlp/opentelemetry/proto/collector/trace/v1/trace_service_pb.js";
-import { LogRecordSchema } from "../../../src/generated/otlp/opentelemetry/proto/logs/v1/logs_pb.js";
-import { ResourceSchema } from "../../../src/generated/otlp/opentelemetry/proto/resource/v1/resource_pb.js";
-import { SpanSchema } from "../../../src/generated/otlp/opentelemetry/proto/trace/v1/trace_pb.js";
+  InstrumentationScope,
+} from "../../../src/generated/otlp/opentelemetry/proto/common/v1/common.js";
+import { LogRecord } from "../../../src/generated/otlp/opentelemetry/proto/logs/v1/logs.js";
+import { Resource } from "../../../src/generated/otlp/opentelemetry/proto/resource/v1/resource.js";
+import { Span } from "../../../src/generated/otlp/opentelemetry/proto/trace/v1/trace.js";
 import { createLocalRetentionBuffer } from "../../../src/commands/local/retention-buffer.js";
 import { buildApp } from "../../../src/commands/local/server.js";
 import renames from "../../../src/generated/attribute-renames.json" with { type: "json" };
@@ -50,12 +49,37 @@ import renames from "../../../src/generated/attribute-renames.json" with { type:
 const FIXTURES = join(import.meta.dirname, "../../fixtures/local/otlp");
 
 /** Relay's fixtures hold one OTLP JSON message each. */
-const jsonSpan = (raw: unknown) => fromOtlpJson(SpanSchema, raw);
-const jsonLogRecord = (raw: unknown) => fromOtlpJson(LogRecordSchema, raw);
+const jsonSpan = (raw: unknown) => fromOtlpJson(Span, raw);
+const jsonLogRecord = (raw: unknown) => fromOtlpJson(LogRecord, raw);
 const jsonResource = (raw: unknown) =>
-  raw === undefined ? undefined : fromOtlpJson(ResourceSchema, raw);
-const jsonScope = (raw: unknown) =>
-  fromOtlpJson(InstrumentationScopeSchema, raw);
+  raw === undefined ? undefined : fromOtlpJson(Resource, raw);
+const jsonScope = (raw: unknown) => fromOtlpJson(InstrumentationScope, raw);
+
+/** Write a length-delimited message as field `field`. */
+function writeMessage(
+  writer: BinaryWriter,
+  field: number,
+  fields: (writer: BinaryWriter) => void,
+): void {
+  writer.tag(field, WireType.LengthDelimited).fork();
+  fields(writer);
+  writer.join();
+}
+
+/** An `AnyValue` with `int_value` (field 3). */
+const writeInt = (value: bigint) => (writer: BinaryWriter) => {
+  writer.tag(3, WireType.Varint).int64(value);
+};
+
+/** A `KeyValue` (`key` is field 1, `value` field 2) as field `field`. */
+const writeKeyValue =
+  (field: number, key: string, value: (writer: BinaryWriter) => void) =>
+  (writer: BinaryWriter) => {
+    writeMessage(writer, field, (kv) => {
+      kv.tag(1, WireType.LengthDelimited).string(key);
+      writeMessage(kv, 2, value);
+    });
+  };
 
 type RelayCase = {
   name: string;
@@ -510,10 +534,35 @@ describe("OTLP request decoding", () => {
         },
       ],
     };
-    const fromJson = decodeTracesJson(jsonBody(json));
-    const fromProtobuf = decodeTracesProtobuf(
-      toBinary(ExportTraceServiceRequestSchema, fromJson),
+    // The same request as protobuf: resource_spans (1) > scope_spans (2) >
+    // spans (2) > trace_id (1), span_id (2), attributes (9).
+    const writer = new BinaryWriter();
+    writeMessage(writer, 1, (resourceSpans) =>
+      writeMessage(resourceSpans, 2, (scopeSpans) =>
+        writeMessage(scopeSpans, 2, (span) => {
+          span
+            .tag(1, WireType.LengthDelimited)
+            .bytes(Buffer.from("89143b0763095bd9c9955e8175d1fb24", "hex"));
+          span
+            .tag(2, WireType.LengthDelimited)
+            .bytes(Buffer.from("f0b809703e783d00", "hex"));
+          writeKeyValue(9, "big", writeInt(big))(span);
+          writeKeyValue(9, "min", writeInt(min))(span);
+          writeKeyValue(9, "safe", writeInt(42n))(span);
+          // array_value (5) > values (1); kvlist_value (6) > values (1).
+          writeKeyValue(9, "list", (value) =>
+            writeMessage(value, 5, (array) =>
+              writeMessage(array, 1, writeInt(big)),
+            ),
+          )(span);
+          writeKeyValue(9, "map", (value) =>
+            writeMessage(value, 6, writeKeyValue(1, "big", writeInt(big))),
+          )(span);
+        }),
+      ),
     );
+    const fromJson = decodeTracesJson(jsonBody(json));
+    const fromProtobuf = decodeTracesProtobuf(writer.finish());
     expect(fromProtobuf).toEqual(fromJson);
 
     const otlpSpan = fromProtobuf.resourceSpans[0]?.scopeSpans[0]?.spans[0];
@@ -529,8 +578,7 @@ describe("OTLP request decoding", () => {
     });
     expect(
       bodyToString(
-        fromOtlpJson(LogRecordSchema, { body: { intValue: big.toString() } })
-          .body,
+        fromOtlpJson(LogRecord, { body: { intValue: big.toString() } }).body,
       ),
     ).toBe("9007199254740993");
   });

@@ -1,139 +1,123 @@
 /**
- * Decode OTLP/HTTP request bodies, protobuf or JSON, into the messages that
+ * Decode OTLP/HTTP request bodies, protobuf or JSON, with the decoders that
  * `script/generate-otlp-proto.ts` generates from `opentelemetry-proto`.
  *
- * `@bufbuild/protobuf` reads both encodings. 64-bit integers decode as
- * `bigint`, and unknown fields are ignored, as OTLP requires of receivers.
- * The OTLP JSON mapping is proto3 JSON with one difference that
- * {@link otlpJsonToProto3} rewrites before parsing: trace and span IDs are
- * hex, not base64. The rest it shares with proto3 JSON: lowerCamelCase keys,
- * integer enums, and 64-bit integers as strings or numbers.
+ * Protobuf decodes on `@bufbuild/protobuf/wire`'s `BinaryReader`; unknown
+ * fields are skipped, as OTLP requires of receivers, and 64-bit integers are
+ * `bigint`. JSON goes through the generated `fromJSON`, which reads proto3
+ * JSON: lowerCamelCase or original field names, enums as integers or names,
+ * and 64-bit integers as strings or numbers. The OTLP JSON mapping differs
+ * from it in one way that {@link hexIdsToBase64} rewrites first: trace and
+ * span IDs are hex, not base64.
  */
 
-import {
-  type DescMessage,
-  fromBinary,
-  fromJson,
-  type JsonValue,
-  type MessageShape,
-  ScalarType,
-} from "@bufbuild/protobuf";
-import {
-  type ExportLogsServiceRequest,
-  ExportLogsServiceRequestSchema,
-} from "../../generated/otlp/opentelemetry/proto/collector/logs/v1/logs_service_pb.js";
-import {
-  type ExportTraceServiceRequest,
-  ExportTraceServiceRequestSchema,
-} from "../../generated/otlp/opentelemetry/proto/collector/trace/v1/trace_service_pb.js";
+import { ExportLogsServiceRequest } from "../../generated/otlp/opentelemetry/proto/collector/logs/v1/logs_service.js";
+import { ExportTraceServiceRequest } from "../../generated/otlp/opentelemetry/proto/collector/trace/v1/trace_service.js";
 
 /** A request body that is not a valid OTLP message. */
 export class OtlpDecodeError extends Error {}
 
-/** The `bytes` fields that the OTLP JSON mapping writes as hex. */
-const HEX_ID_FIELDS = new Set(["trace_id", "span_id", "parent_span_id"]);
+/** The keys of the `bytes` fields that the OTLP JSON mapping writes as hex. */
+const HEX_ID_KEYS = new Set([
+  "traceId",
+  "trace_id",
+  "spanId",
+  "span_id",
+  "parentSpanId",
+  "parent_span_id",
+]);
 
 const HEX_RE = /^(?:[0-9a-fA-F]{2})*$/;
 
 /**
- * Rewrite OTLP JSON for `message` into proto3 JSON: the hex trace and span
- * IDs of any message become base64. Everything else passes through for
- * `fromJson` to check.
+ * Rewrite the hex trace and span IDs in OTLP JSON to base64, as proto3 JSON
+ * writes `bytes`. No other OTLP trace or logs field uses these names.
  */
-function otlpJsonToProto3(message: DescMessage, json: unknown): unknown {
-  if (json === null || typeof json !== "object" || Array.isArray(json)) {
-    return json;
-  }
+function hexIdsToBase64(json: unknown): unknown {
+  if (Array.isArray(json)) return json.map(hexIdsToBase64);
+  if (json === null || typeof json !== "object") return json;
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(json)) {
-    const field = message.fields.find(
-      ({ jsonName, name }) => jsonName === key || name === key,
-    );
-    if (field?.message) {
-      const nested = field.message;
-      out[key] = Array.isArray(value)
-        ? value.map((item) => otlpJsonToProto3(nested, item))
-        : otlpJsonToProto3(nested, value);
-    } else if (
-      field?.fieldKind === "scalar" &&
-      field.scalar === ScalarType.BYTES &&
-      HEX_ID_FIELDS.has(field.name) &&
-      typeof value === "string"
-    ) {
-      if (!HEX_RE.test(value)) {
-        throw new OtlpDecodeError(`${field.jsonName} is not hex`);
-      }
+    if (HEX_ID_KEYS.has(key) && typeof value === "string") {
+      if (!HEX_RE.test(value)) throw new OtlpDecodeError(`${key} is not hex`);
       out[key] = Buffer.from(value, "hex").toString("base64");
     } else {
-      out[key] = value;
+      out[key] = hexIdsToBase64(value);
     }
   }
   return out;
 }
 
+function decodeError(error: unknown): OtlpDecodeError {
+  return error instanceof OtlpDecodeError
+    ? error
+    : new OtlpDecodeError(
+        error instanceof Error ? error.message : String(error),
+      );
+}
+
 /**
- * Read OTLP JSON, already parsed, as `schema`. Tests read Relay's JSON
+ * Read OTLP JSON, already parsed, as `message`. Tests read Relay's JSON
  * fixtures of single spans, log records, and resources with it.
  */
-export function fromOtlpJson<Desc extends DescMessage>(
-  schema: Desc,
+export function fromOtlpJson<T>(
+  message: { fromJSON(object: unknown): T },
   json: unknown,
-): MessageShape<Desc> {
-  const proto3 = otlpJsonToProto3(schema, json);
+): T {
+  if (json === null || typeof json !== "object" || Array.isArray(json)) {
+    throw new OtlpDecodeError("not a JSON object");
+  }
   try {
-    return fromJson(schema, proto3 as JsonValue, { ignoreUnknownFields: true });
+    return message.fromJSON(hexIdsToBase64(json));
   } catch (error) {
-    throw new OtlpDecodeError(
-      error instanceof Error ? error.message : String(error),
-    );
+    // Values of the wrong type, such as an int64 that is not an integer.
+    throw decodeError(error);
   }
 }
 
-function decodeBinary<Desc extends DescMessage>(
-  schema: Desc,
+function decodeBinary<T>(
+  message: { decode(input: Uint8Array): T },
   body: Uint8Array,
-): MessageShape<Desc> {
+): T {
   try {
-    return fromBinary(schema, body, { readUnknownFields: false });
+    return message.decode(body);
   } catch (error) {
-    // Truncated or malformed input, or nesting deep enough to exhaust the stack.
-    throw new OtlpDecodeError(
-      error instanceof Error ? error.message : String(error),
-    );
+    // Truncated or malformed input, or nesting past the decoder's limit.
+    throw decodeError(error);
   }
 }
 
-function decodeJson<Desc extends DescMessage>(
-  schema: Desc,
+function decodeJson<T>(
+  message: { fromJSON(object: unknown): T },
   body: Uint8Array,
-): MessageShape<Desc> {
+): T {
   let parsed: unknown;
   try {
     parsed = JSON.parse(new TextDecoder().decode(body));
   } catch {
     throw new OtlpDecodeError("body is not JSON");
   }
-  return fromOtlpJson(schema, parsed);
+  return fromOtlpJson(message, parsed);
 }
 
 /** Decode a protobuf `ExportTraceServiceRequest`. */
 export function decodeTracesProtobuf(
   body: Uint8Array,
 ): ExportTraceServiceRequest {
-  return decodeBinary(ExportTraceServiceRequestSchema, body);
+  return decodeBinary(ExportTraceServiceRequest, body);
 }
 
 /** Decode a protobuf `ExportLogsServiceRequest`. */
 export function decodeLogsProtobuf(body: Uint8Array): ExportLogsServiceRequest {
-  return decodeBinary(ExportLogsServiceRequestSchema, body);
+  return decodeBinary(ExportLogsServiceRequest, body);
 }
 
 /** Decode an OTLP JSON `ExportTraceServiceRequest`. */
 export function decodeTracesJson(body: Uint8Array): ExportTraceServiceRequest {
-  return decodeJson(ExportTraceServiceRequestSchema, body);
+  return decodeJson(ExportTraceServiceRequest, body);
 }
 
 /** Decode an OTLP JSON `ExportLogsServiceRequest`. */
 export function decodeLogsJson(body: Uint8Array): ExportLogsServiceRequest {
-  return decodeJson(ExportLogsServiceRequestSchema, body);
+  return decodeJson(ExportLogsServiceRequest, body);
 }

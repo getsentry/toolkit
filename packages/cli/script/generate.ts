@@ -10,7 +10,7 @@
  *    the output-schema field data that commands import, the banner, the
  *    `sentry init` guide, the wizard questions and integrations, the
  *    release registry's platforms, and the attribute renames and protobuf
- *    messages of `sentry local`'s OTLP ingest.
+ *    decoders of `sentry local`'s OTLP ingest.
  *    They are independent of each other and run concurrently; the grammar
  *    compiles in a child process. Nothing in this phase may load the route
  *    tree. A step that lists its `files` is skipped when their content
@@ -215,10 +215,10 @@ function otlpProtoFiles(): StepFiles {
       ...OTLP_PROTO_FILES.map((file) => `vendor/opentelemetry-proto/${file}`),
       script,
       packageManifest("@bufbuild/buf", script),
-      packageManifest("@bufbuild/protoc-gen-es", script),
+      packageManifest("ts-proto", script),
     ],
     outputs: OTLP_PROTO_FILES.map(
-      (file) => `src/generated/otlp/${file.replace(/\.proto$/, "_pb.ts")}`,
+      (file) => `src/generated/otlp/${file.replace(/\.proto$/, ".ts")}`,
     ),
   };
 }
