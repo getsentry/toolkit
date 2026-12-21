@@ -7,13 +7,25 @@
  */
 
 import { execFileSync } from "node:child_process";
-import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import {
+  cp,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  realpath,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { build } from "esbuild";
+import { setTimeout } from "node:timers/promises";
+import { build, type Plugin } from "esbuild";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { buildSplitBundle } from "../../script/lib/split-bundle.js";
+import { zodEnglishLocalesPlugin } from "../../script/lib/zod-locales-plugin.js";
+import { textImportPlugin } from "../../script/text-import-plugin.js";
 
 const IMPORTER_RE = /main\.ts$/;
 
@@ -77,5 +89,109 @@ describe("buildSplitBundle lazy requires", () => {
       timeout: 15_000,
     });
     expect(output.trim()).toBe("42");
+  });
+});
+
+describe("buildSplitBundle reproducibility", () => {
+  let dir: string;
+  let checkout: string;
+
+  beforeAll(async () => {
+    dir = await realpath(
+      await mkdtemp(join(tmpdir(), "split-bundle-reproducibility-")),
+    );
+    checkout = join(dir, "checkout");
+    const zod = join(checkout, "node_modules", "zod");
+    await mkdir(join(zod, "locales"), { recursive: true });
+    await mkdir(join(checkout, "a"));
+    await mkdir(join(checkout, "b"));
+    const files = {
+      "main.ts": `import text from "./input.txt" with { type: "text" };
+import { en } from "./node_modules/zod/index.js";
+export const loadA = () => [text, en, require("./a/dep.ts").value];
+`,
+      "other.ts": 'export const loadB = () => require("./b/dep.ts").value;\n',
+      "a/dep.ts": "export const value = 42;\n",
+      "b/dep.ts": "export const value = 43;\n",
+      "input.txt": "example content",
+      "node_modules/zod/index.js": 'export { en } from "./locales/index.js";\n',
+      "node_modules/zod/locales/index.js":
+        'export { default as en } from "./en.js";\n',
+      "node_modules/zod/locales/en.js": 'export default "english";\n',
+    };
+    await Promise.all(
+      Object.entries(files).map(([file, source]) =>
+        writeFile(join(checkout, file), source),
+      ),
+    );
+  });
+
+  afterAll(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  async function bundle(root: string, plugins: Plugin[] = []) {
+    await buildSplitBundle({
+      entryPoints: { main: "./main.ts", other: "./other.ts" },
+      outdir: "./dist",
+      lazyRequireImporters: /(?:main|other)\.ts$/,
+      options: {
+        absWorkingDir: root,
+        minify: true,
+        platform: "node",
+        sourcemap: true,
+        logLevel: "silent",
+        plugins: [...plugins, textImportPlugin, zodEnglishLocalesPlugin],
+      },
+    });
+    const outdir = join(root, "dist");
+    return Object.fromEntries(
+      await Promise.all(
+        (await readdir(outdir)).map(async (file) => [
+          file,
+          await readFile(join(outdir, file), "utf8"),
+        ]),
+      ),
+    );
+  }
+
+  test("produces identical chunks and sourcemaps from different checkout paths", async () => {
+    const other = join(dir, "another-checkout");
+    await cp(checkout, other, {
+      recursive: true,
+      filter: (path) => path !== join(checkout, "dist"),
+    });
+
+    const original = await bundle(checkout);
+    expect(await bundle(other)).toEqual(original);
+    expect(Object.keys(original)).toContain("lazy-dep.cjs.map");
+    const require = createRequire(import.meta.url);
+    expect(require(join(other, "dist/main.cjs")).loadA()).toEqual([
+      "example content",
+      "english",
+      42,
+    ]);
+    expect(require(join(other, "dist/other.cjs")).loadB()).toBe(43);
+  });
+
+  test("assigns colliding lazy entry names independently of resolution order", async () => {
+    function delayDependency(name: "a" | "b"): Plugin {
+      return {
+        name: "delay-dependency",
+        setup(pluginBuild) {
+          pluginBuild.onResolve(
+            { filter: /\/[ab]\/dep\.ts$/ },
+            async (args) => {
+              if (args.path === `./${name}/dep.ts`) {
+                await setTimeout(30);
+              }
+            },
+          );
+        },
+      };
+    }
+
+    const first = await bundle(checkout, [delayDependency("a")]);
+    expect(await bundle(checkout, [delayDependency("b")])).toEqual(first);
   });
 });
