@@ -11,7 +11,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { skillEntry } from "@modelcontextprotocol/server/ext/skills";
-import type { AgentSkillBundle } from "../src/agent-skills.ts";
+import type { AgentSkillBundle } from "../src/agentSkillBundle.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SKILLS_DIR = path.join(__dirname, "../../../skills");

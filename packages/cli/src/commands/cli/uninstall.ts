@@ -25,12 +25,15 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { readFile, rm, unlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, dirname } from "node:path";
+import { basename, dirname, join } from "node:path";
 import type { SentryContext } from "../../context.js";
 import { CliUninstallOutputSchema } from "../../generated/output-schemas/cli.js";
 import type { CliUninstallOutputSchema as CliUninstallOutputSchemaSource } from "../../output-schemas/cli.js";
 import type { InferOutput } from "valibot";
-import { getSkillInstallPath } from "../../lib/agent-skills.js";
+import {
+  getSharedSkills,
+  getSkillInstallPath,
+} from "../../lib/agent-skills.js";
 import {
   getPackageManagerUninstallCommand,
   isHomebrewInstall,
@@ -222,19 +225,24 @@ function gatherArtifacts(home: string): UninstallArtifact[] {
 
   // 2. Agent skill files
   const agentRoots = [".claude", ".agents"] as const;
+  const sharedSkillNames = getSharedSkills().map((skill) => skill.name);
   for (const root of agentRoots) {
-    const skillPath = getSkillInstallPath(home, root);
-    // Go up from SKILL.md -> sentry-cli/ directory
-    const skillDir = dirname(skillPath);
-    if (existsSync(skillDir)) {
-      artifacts.push({
-        label: `${root} agent skills`,
-        path: skillDir,
-        exists: true,
-        remove: async () => {
-          await rm(skillDir, { recursive: true, force: true });
-        },
-      });
+    // The sentry-cli skill directory, then each shared skill's directory.
+    const skillDirs = [
+      dirname(getSkillInstallPath(home, root)),
+      ...sharedSkillNames.map((name) => join(home, root, "skills", name)),
+    ];
+    for (const skillDir of skillDirs) {
+      if (existsSync(skillDir)) {
+        artifacts.push({
+          label: `${root} agent skill ${basename(skillDir)}`,
+          path: skillDir,
+          exists: true,
+          remove: async () => {
+            await rm(skillDir, { recursive: true, force: true });
+          },
+        });
+      }
     }
   }
 
