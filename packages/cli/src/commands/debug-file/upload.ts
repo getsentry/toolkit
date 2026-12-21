@@ -6,8 +6,8 @@
  * upload them to Sentry via the DIF chunk-upload protocol.
  *
  * The target is an optional first argument (`upload-target.ts`); without it,
- * org/project are resolved via the standard cascade (env vars, config
- * defaults, DSN auto-detection). `--no-upload` (dry-run) resolves neither, so
+ * org/project are resolved via the standard cascade (env vars, DSN
+ * auto-detection, config defaults). `--no-upload` (dry-run) resolves neither, so
  * it needs no credentials.
  *
  * Honors the server-advertised `max_file_size` (oversized files are skipped)

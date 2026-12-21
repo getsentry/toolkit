@@ -5,8 +5,8 @@
  * chunk-upload protocol. Each mapping file is bundled as
  * `proguard/<uuid>.txt` where UUID is derived from the file content.
  * The target is an optional first argument (`upload-target.ts`); without it,
- * org/project are resolved via the standard cascade (env vars, config
- * defaults, DSN auto-detection).
+ * org/project are resolved via the standard cascade (env vars, DSN
+ * auto-detection, config defaults).
  */
 
 import { readFile } from "node:fs/promises";
