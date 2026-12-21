@@ -466,6 +466,13 @@ describe("plain receiver", () => {
     );
     expect(hosted.status).toBe(403);
 
+    // On loopback, reads must be addressed to loopback, like `/stream`.
+    const foreign = await app.request(
+      "http://localhost:8969/api/0/projects/local/default/",
+      { headers: { Host: "other.example:8969" } },
+    );
+    expect(foreign.status).toBe(403);
+
     // Bound beyond loopback (`--host 0.0.0.0`), it still serves them.
     const exposed = buildApp(buffer, { uiActions: false });
     const remote = await exposed.request(
