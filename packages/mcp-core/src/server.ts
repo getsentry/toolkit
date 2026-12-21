@@ -44,6 +44,7 @@ import { withCallSignal } from "./internal/tool-helpers/call-signal";
 import { openOutputSchema } from "./internal/tool-helpers/output-schema";
 import { isUnauthorizedHandled } from "./internal/tool-helpers/credential-routing";
 import { MAX_TOOL_INPUT_ELEMENTS } from "@sentry/toolkit-core/mcp-limits";
+import { agentSkillsExtension } from "./agent-skills";
 import { MCP_SERVER_INFO } from "./constants";
 import { buildServerInstructions } from "./server-instructions";
 import {
@@ -379,6 +380,7 @@ export function buildServer({
     },
     {
       maxToolInputElements: MAX_TOOL_INPUT_ELEMENTS,
+      extensions: [agentSkillsExtension],
       ...(instructions !== undefined && { instructions }),
     },
   );
@@ -420,6 +422,9 @@ export function buildServer({
     server,
     registrations.map(({ config }) => config),
   );
+  // Registration enables this by default, but the views and agent skills are
+  // fixed for the lifetime of the server.
+  server.server.registerCapabilities({ resources: { listChanged: false } });
   // Registration enables this by default, but each server's tool catalog is fixed.
   if (registrations.length > 0) {
     server.server.registerCapabilities({ tools: { listChanged: false } });

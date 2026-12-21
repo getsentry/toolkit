@@ -44,6 +44,8 @@ exactly that project.
 - [Adding tools](../contributing/adding-tools.md) and
   [tool responses](../contributing/tool-responses.md) — tool implementation and
   output policy.
+- [Adding agent skills](../contributing/adding-agent-skills.md) — skills the
+  server serves through the MCP Skills extension.
 - [API patterns](../contributing/api-patterns.md),
   [search events](../contributing/search-events-api-patterns.md),
   [common patterns](../contributing/common-patterns.md), and

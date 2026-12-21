@@ -62,6 +62,7 @@ toolkit/
 **Read before MCP tool changes:**
 
 - docs/contributing/adding-tools.md — Tool implementation guide
+- docs/contributing/adding-agent-skills.md — Agent skills served through the MCP Skills extension
 - docs/contributing/tool-responses.md — Conventions every tool result follows (goals and rules: design/mcp-tool-responses.md)
 - docs/testing/overview.md — Testing requirements and snapshot policy
 - docs/contributing/common-patterns.md — Error handling, Zod schemas, shared formatting patterns
@@ -133,6 +134,7 @@ pnpm run measure-tokens                   # Check tool definition size
 
 # Definitions (run after changing tools, access, or agent prompts)
 pnpm run --filter @sentry/mcp-core generate-definitions
+pnpm run --filter @sentry/mcp-core generate-agent-skills   # after changing skills/
 ```
 
 ## QA Playbook
