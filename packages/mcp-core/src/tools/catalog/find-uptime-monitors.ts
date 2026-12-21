@@ -23,7 +23,7 @@ export const findUptimeMonitorsOutputSchema = z.object({
 export default defineTool({
   name: "find_uptime_monitors",
   title: "Find Uptime Monitors",
-  skills: ["inspect"],
+  access: ["inspect"],
   requiredScopes: ["org:read", "project:read"],
   description: [
     "Find Sentry uptime monitors, which check a URL over HTTP. Returns each monitor's URL, status, interval, owner, and project.",

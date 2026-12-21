@@ -169,6 +169,8 @@ export interface BaseLogOptions {
 
 export interface LogIssueOptions extends BaseLogOptions {
   attachments?: LogAttachments;
+  fingerprint?: readonly string[];
+  tags?: Record<string, string>;
 }
 
 export interface LogOptions extends BaseLogOptions {}
@@ -386,19 +388,24 @@ export function logIssue(
     }
 
     const captureLevel = "error" as const;
+    const captureOptions = {
+      ...(options.contexts && { contexts: options.contexts }),
+      ...(options.fingerprint && { fingerprint: [...options.fingerprint] }),
+      ...(options.tags && { tags: options.tags }),
+      level: captureLevel,
+    };
 
     return typeof error === "string"
-      ? captureMessage(error, {
-          ...(options.contexts && { contexts: options.contexts }),
-          level: captureLevel,
-        })
-      : captureException(error, {
-          ...(options.contexts && { contexts: options.contexts }),
-          level: captureLevel,
-        });
+      ? captureMessage(error, captureOptions)
+      : captureException(error, captureOptions);
   });
 
-  const { attachments, ...baseOptions } = options;
+  const {
+    attachments,
+    fingerprint: _fingerprint,
+    tags: _tags,
+    ...baseOptions
+  } = options;
   const extra: LogContext = {
     ...baseOptions.extra,
     ...(attachments && Object.keys(attachments).length > 0

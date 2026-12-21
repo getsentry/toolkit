@@ -2,7 +2,7 @@
  * Debug information file scanning and filtering.
  *
  * Walks files and directories for debug information files, parses each via the
- * bundled `symbolic` WASM module, and applies the `debug-files upload` filter
+ * bundled `symbolic` WASM module, and applies the `debug-file upload` filter
  * rules (`--type`, `--id`, `--no-debug`/`--no-unwind`/`--no-sources`). The pure
  * filter predicates ({@link objectPassesFilters}, {@link normalizeDebugId}) are
  * separated from the I/O ({@link scanPaths}, {@link prepareDifs}) so the matching
@@ -23,6 +23,7 @@ import { open, readFile, stat } from "node:fs/promises";
 import { basename, extname, resolve } from "node:path";
 import type { DifContent, DifFile } from "../api/debug-files.js";
 import { stringifyUnknown, ValidationError } from "../errors.js";
+import { formatBytes } from "../formatters/numbers.js";
 import { logger } from "../logger.js";
 import { type WalkEntry, walkFiles } from "../scan/index.js";
 import {
@@ -32,6 +33,7 @@ import {
   peekFormat,
   splitDebugFile,
 } from "./index.js";
+import { PROBED_FORMATS, probeDebugFile, sha1File } from "./probe.js";
 import { type ShaderInfo, ShaderManifestCache } from "./shader-manifest.js";
 import { DEFAULT_MAX_ZIP_TOTAL_SIZE, readZipDifEntries } from "./zip.js";
 
@@ -392,6 +394,12 @@ function walkDebugFileDir(dir: string): AsyncIterable<WalkEntry> {
 
 const PEEK_HEADER_BYTES = 4096;
 
+/**
+ * The largest file `fs.readFile` reads (2 GiB - 1 byte). Above it, the read
+ * fails with `ERR_FS_FILE_TOO_LARGE`, even when the server accepts the file.
+ */
+const MAX_READABLE_DIF_SIZE = 2 ** 31 - 1;
+
 /** A candidate file's recognised format and total size in bytes. */
 type PeekResult = {
   /**
@@ -607,18 +615,35 @@ async function prepareFileDif(
     return { difs: [], oversized: false, invalid: false };
   }
   // Gate on size before the full read so an oversized file is never buffered.
-  if (maxFileSize > 0 && peeked.size > maxFileSize) {
+  const overLimit = maxFileSize > 0 && peeked.size > maxFileSize;
+  if (!overLimit && PROBED_FORMATS.has(peeked.format)) {
+    const probed = await probeFileDif(
+      path,
+      peeked.format,
+      peeked.size,
+      filters,
+    );
+    if (probed) {
+      return probed;
+    }
+  }
+  // Node's readFile also refuses anything over MAX_READABLE_DIF_SIZE, so such a
+  // file would otherwise fail the read below and be skipped without a word.
+  const tooLarge = overLimit
+    ? `exceeds maximum file size ${maxFileSize}`
+    : peeked.size > MAX_READABLE_DIF_SIZE
+      ? `is over ${formatBytes(MAX_READABLE_DIF_SIZE)}, which the CLI cannot read yet`
+      : undefined;
+  if (tooLarge) {
     // Oversized drives the command's exit code only for files of a requested
     // format; a PE read solely to extract its PPDB is not itself a requested
     // match, so it must not inflate the oversized count.
     if (formatOk) {
-      log.warn(
-        `Skipping ${path}: size ${peeked.size} exceeds maximum file size ${maxFileSize}`,
-      );
+      log.warn(`Skipping ${path}: size ${peeked.size} ${tooLarge}`);
       return { difs: [], oversized: true, invalid: false };
     }
     log.debug(
-      `Skipping ${path} for embedded PPDB extraction: size ${peeked.size} exceeds maximum file size ${maxFileSize}`,
+      `Skipping ${path} for embedded PPDB extraction: size ${peeked.size} ${tooLarge}`,
     );
     return { difs: [], oversized: false, invalid: false };
   }
@@ -630,6 +655,44 @@ async function prepareFileDif(
   // read only for its PPDB is not a requested file, so it is never invalid.
   const result = await readMatchedDif(path, filters, maxFileSize, shaderInfo);
   return { ...result, invalid: result.invalid && formatOk };
+}
+
+/**
+ * Read a PDB or ELF file's metadata from disk, without loading the file, into
+ * its {@link PreparedDif} (empty when it doesn't pass the filters). Returns
+ * `null` when the file isn't one {@link probeDebugFile} understands, so the
+ * caller falls back to a full parse.
+ *
+ * @param path - The candidate file path (already size-gated).
+ * @param format - Its format from the header peek: `pdb` or `elf`.
+ * @param size - Its size in bytes.
+ * @param filters - The resolved filter set.
+ */
+async function probeFileDif(
+  path: string,
+  format: string,
+  size: number,
+  filters: DifFilters,
+): Promise<FileDifResult | null> {
+  let object: DifObjectInfo | null;
+  try {
+    object = await probeDebugFile(path, format);
+  } catch (err) {
+    log.debug(`Could not read ${path} without loading it`, err);
+    return null;
+  }
+  if (!object) {
+    return null;
+  }
+  if (!objectPassesFilters(object, filters)) {
+    return { difs: [], oversized: false, invalid: false };
+  }
+  const file: DifFile = { path, size, sha1: await sha1File(path) };
+  return {
+    difs: [{ path, content: file, debugId: object.debugId, objects: [object] }],
+    oversized: false,
+    invalid: false,
+  };
 }
 
 /**

@@ -14,7 +14,7 @@ Not every tool is exposed to every consumer. We rely on several mechanisms to ke
 - **`requiredCapabilities`** — Tools declare which project capabilities they need (e.g. `profiles`, `replays`, `traces`). If the upstream project doesn't have a capability enabled, the tool is automatically hidden.
 - **`experimental` / `hideInExperimentalMode`** — Feature flags for tools that are being tested or replaced.
 - **`distributions`** — The programs that serve the tool: `cli` (`sentry mcp`), `stdio` (`@sentry/mcp-server`), and `cloud` (mcp.sentry.dev). Omit it to serve the tool everywhere; set `distributions: ["cli"]` for a tool that needs the CLI, such as one that reads `sentry local`. Each entry point sets `ServerContext.distribution`, so code can also check `context.distribution === "cli"`. A session with no distribution lists only tools without the field. `toolDefinitions.json` carries the same field.
-- **Skills & constraints** — The server filters tools based on granted skills and org/project constraints.
+- **Access & constraints** — The server filters tools based on granted access and org/project constraints.
 
 We also expect upstream consumers (Claude Code plugins, Cursor, etc.) to use **tool selection** or **progressive disclosure** on their end. The catalog can contain more tools than the direct MCP surface, but the registered top-level tool count must still stay within the limits below.
 
@@ -42,7 +42,7 @@ behavior match the server. See [API Patterns](api-patterns.md#verify-endpoint-co
 After creating a tool module, add it to `packages/mcp-core/src/tools/catalog/index.ts`. Then update `packages/mcp-core/src/tools/surfaces.ts` only when it should be directly exposed through MCP `tools/list`:
 
 - Add only high-frequency, foundational tools to `TOP_LEVEL_TOOL_NAMES`.
-- Leave long-tail tools out of the direct surface unless there is a clear reason they need to be visible without discovery. Tools omitted from this list remain available through `search_sentry_tools` and `execute_sentry_tool` after the normal skill, constraint, experimental, and capability filters pass.
+- Leave long-tail tools out of the direct surface unless there is a clear reason they need to be visible without discovery. Tools omitted from this list remain available through `search_sentry_tools` and `execute_sentry_tool` after the normal access, constraint, experimental, and capability filters pass.
 - Keep `EXPERIMENTAL_TOP_LEVEL_TOOL_NAMES` aligned with `TOP_LEVEL_TOOL_NAMES` unless a future experimental mode intentionally needs a different direct surface.
 - Keep private implementation helpers as plain modules/functions instead of MCP tools.
 
@@ -144,6 +144,14 @@ annotations: {
   openWorldHint: true,
 }
 ```
+
+**Undo**: a tool with `readOnlyHint: false` declares `undo`, so an agent can
+reverse a mistaken write: the tool that reverses it (`{ tool: "unlink_issue" }`),
+`"self"` when calling it again with the old values reverses it, the reversing
+action for each value of an `action` enum (`{ actions: { archive: "unarchive" } }`),
+or why nothing can (`{ irreversible: "No tool deletes a team." }`). Prefer adding
+the reversing tool or action over `irreversible`. `tools/tool-contract.test.ts`
+checks that the reversing tool exists and is listed wherever this one is.
 
 The catalog gives every tool with `readOnlyHint: true` and
 `openWorldHint: true` a shared `fresh` input (`ParamFresh`), except the docs

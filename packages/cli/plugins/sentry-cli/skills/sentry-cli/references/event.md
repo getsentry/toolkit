@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-event
-version: 4.9.0-dev.0
+version: 4.10.0-dev.0
 description: View, list, and send Sentry events
 requires:
   bins: ["sentry"]
@@ -11,7 +11,7 @@ requires:
 
 View, list, and send Sentry events
 
-### `sentry event view <org/project/event-id...>`
+### `sentry event view [<org>/<project>] [<event-id>...]`
 
 View details of one or more events
 
@@ -19,7 +19,7 @@ View details of one or more events
 
 | Argument | Description |
 |----------|-------------|
-| `<org/project/event-id...>` | [&lt;org&gt;/&lt;project&gt;] [&lt;event-id&gt;...] - Target (optional) and event IDs, or a selector (default: @latest) |
+| `[<org>/<project>] [<event-id>...]` | [&lt;org&gt;/&lt;project&gt;] [&lt;event-id&gt;...] - Target (optional) and event IDs, or a selector (default: @latest) |
 
 **Flags:**
 - `-w, --web - Open in browser`
@@ -28,6 +28,8 @@ View details of one or more events
 - `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
 
 **JSON Fields** (use `--json --fields` to select specific fields):
+
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
 
 | Field | Type | Description |
 |-------|------|-------------|
@@ -50,10 +52,16 @@ View details of one or more events
 | `_meta` | object | Metadata about changes Sentry made to the event's fields, such as data scrubbing or trimming |
 | `user` | object \| null | User context of the event |
 | `tags` | array | Tags attached to the event |
+| `tags[].query` | string | Search query that matches this tag's user, such as user.email:"user@example.com". Only set for user tags |
+| `tags[].key` | string | Tag key |
+| `tags[].value` | string \| null | Tag value, or null when ingestion rejected it (`_meta.tags` holds why) |
 | `contexts` | object \| null | Contexts of the event, such as device, os, browser and runtime, keyed by alias |
 | `sdk` | object \| null | SDK that sent the event |
 | `context` | object \| null | Additional data sent with the event in its extra field |
 | `errors` | array | Errors Sentry found while processing the event |
+| `errors[].type` | string | Type of the processing error, such as invalid_data or js_no_source |
+| `errors[].message` | string | Human-readable message of the error |
+| `errors[].data` | object | Details of the error, such as the name of the invalid field. Other keys depend on the error type |
 | `crashFile` | string \| null | Crash report attachment of the event, if any |
 | `culprit` | string \| null | Function or module that caused the event |
 | `dateCreated` | string | When the event occurred (ISO 8601) |
@@ -72,11 +80,30 @@ View details of one or more events
 | `formatted` | object | Event rendered as Markdown, XML, or JSON; only returned for API requests with llmFormat |
 | `trace` | object \| null | Trace context, or null when unavailable |
 | `attachments` | array | Event attachments; each includes metadata and an absolute authenticated download URL |
+| `attachments[].id` | string | ID of the attachment |
+| `attachments[].event_id` | string | ID of the event the attachment belongs to |
+| `attachments[].type` | string | Type of the attachment, such as event.attachment or event.minidump |
+| `attachments[].name` | string | File name of the attachment |
+| `attachments[].mimetype` | string \| null | MIME type of the attachment |
+| `attachments[].dateCreated` | string | When the attachment was stored (ISO 8601) |
+| `attachments[].size` | number | Size of the attachment in bytes |
+| `attachments[].headers` | object | Legacy field. Only contains Content-Type, which matches mimetype |
+| `attachments[].sha1` | string \| null | Legacy field, always null |
+| `attachments[].download` | string | Absolute authenticated API URL for the attachment bytes |
 | `threads` | array | Sentry's default thread (the crashed thread, else the first with a stack trace), the --thread match, or every thread with --thread @all; empty when the event has no threads |
+| `threads[].id` | number \| string \| null | Thread ID |
+| `threads[].name` | string \| null | Thread name |
+| `threads[].state` | string \| null | Thread state, such as RUNNABLE |
+| `threads[].crashed` | boolean | Whether the thread crashed |
+| `threads[].current` | boolean | Whether the thread was current when the event was captured |
+| `threads[].frameCount` | number | Frames in the thread's stack trace |
+| `threads[].stacktrace` | object \| null | The thread's stack trace, or null when it has none |
 | `stacktrace` | object \| null | The event-level stack trace, when the event has no threads but has one, as on a captured message |
 | `suspectCommit` | object \| null | Commit Sentry suspects caused the event. Fetched only when --fields names it |
 | `codeLocation` | object \| null | Repository file of the event's most relevant in-app frame, from the project's code mappings. Fetched only when --fields names it |
 | `agentConversations` | array | AI agent conversations in the event's trace. Fetched only when --fields names it |
+| `agentConversations[].conversationId` | string |  |
+| `agentConversations[].spanId` | string \| null |  |
 
 **Examples:**
 
@@ -141,6 +168,8 @@ List events for an issue
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `id` | string | Internal event ID |
@@ -154,6 +183,9 @@ List events for an issue
 | `culprit` | string \| null | Function or module that caused the event |
 | `user` | object \| null | User context of the event |
 | `tags` | array | Tags attached to the event |
+| `tags[].query` | string | Search query that matches this tag's user, such as user.email:"user@example.com". Only set for user tags |
+| `tags[].key` | string | Tag key |
+| `tags[].value` | string \| null | Tag value, or null when ingestion rejected it (`_meta.tags` holds why) |
 | `platform` | string \| null | Platform of the event, such as python or javascript |
 | `dateCreated` | string | When the event occurred (ISO 8601) |
 | `crashFile` | string \| null | Crash report attachment of the event, if any |
@@ -218,6 +250,13 @@ Send a Sentry event
 - `--with-categories - Parse 'CATEGORY: message' prefixes from logfile breadcrumbs`
 - `--raw - Send file contents as-is without parsing`
 
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `eventId` | string | ID of the event sent |
+| `file` | string | File the event was read from, when it came from one |
+
 **Examples:**
 
 ```bash
@@ -275,6 +314,8 @@ Analytics for events Sentry accepted and dropped
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `outcome` | string | Outcome code: accepted, or a drop such as rate_limited or filtered |
@@ -285,6 +326,9 @@ Analytics for events Sentry accepted and dropped
 | `share` | number | Fraction of total volume (0-1), not a percentage string |
 | `tags` | array | Drop classification: intentional or unintentional; empty for accepted |
 | `series` | array | With --time-series: the slice's events per bucket over the whole range, oldest first; 0 when none |
+| `series[].start` | number | Start of the bucket, in milliseconds since the Unix epoch |
+| `series[].end` | number | End of the bucket, in milliseconds since the Unix epoch |
+| `series[].count` | number | Events in the bucket |
 
 **Examples:**
 
@@ -308,7 +352,7 @@ sentry event analytics my-org/my-project --outcome rate_limited --reason spike_p
 sentry event analytics my-org/my-project --json --fields outcome,reason,events
 ```
 
-### `sentry event attachment list <org/project/event-id...>`
+### `sentry event attachment list [<org>/<project>/]<event-id>`
 
 List an event's attachments
 
@@ -316,7 +360,7 @@ List an event's attachments
 
 | Argument | Description |
 |----------|-------------|
-| `<org/project/event-id...>` | [&lt;org&gt;/&lt;project&gt;/]&lt;event-id&gt; - The event |
+| `[<org>/<project>/]<event-id>` | [&lt;org&gt;/&lt;project&gt;/]&lt;event-id&gt; - The event |
 
 **Flags:**
 - `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
@@ -349,7 +393,7 @@ sentry event attachment list abc123def456abc123def456abc12345
 sentry event attachment list abc123def456abc123def456abc12345 --json --fields id,name,download
 ```
 
-### `sentry event attachment view <org/project/event-id attachment...>`
+### `sentry event attachment view [<org>/<project>/]<event-id> <attachment>`
 
 Show an event attachment in the terminal
 
@@ -357,7 +401,7 @@ Show an event attachment in the terminal
 
 | Argument | Description |
 |----------|-------------|
-| `<org/project/event-id attachment...>` | [&lt;org&gt;/&lt;project&gt;/]&lt;event-id&gt; &lt;attachment&gt; - The event, and the attachment's numeric ID or file name |
+| `[<org>/<project>/]<event-id> <attachment>` | [&lt;org&gt;/&lt;project&gt;/]&lt;event-id&gt; &lt;attachment&gt; - The event, and the attachment's numeric ID or file name |
 
 **Flags:**
 - `-q, --quiet - Print only the attachment's content, without its metadata`
@@ -394,7 +438,7 @@ sentry event attachment view abc123def456abc123def456abc12345 app.log --quiet
 sentry event attachment view abc123def456abc123def456abc12345 123456 --json --fields name,content
 ```
 
-### `sentry event attachment download <org/project/event-id attachment...>`
+### `sentry event attachment download [<org>/<project>/]<event-id> <attachment>`
 
 Download an event attachment
 
@@ -402,7 +446,7 @@ Download an event attachment
 
 | Argument | Description |
 |----------|-------------|
-| `<org/project/event-id attachment...>` | [&lt;org&gt;/&lt;project&gt;/]&lt;event-id&gt; &lt;attachment&gt; - The event, and the attachment's numeric ID or file name |
+| `[<org>/<project>/]<event-id> <attachment>` | [&lt;org&gt;/&lt;project&gt;/]&lt;event-id&gt; &lt;attachment&gt; - The event, and the attachment's numeric ID or file name |
 
 **Flags:**
 - `-o, --output <value> - Output path, or - for stdout (default: the attachment's name in the current directory)`

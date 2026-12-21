@@ -4,11 +4,15 @@ import {
   type SideQuest,
   type SideQuestCandidate,
   type SideQuestDetector,
+  type SideQuestSession,
   MAX_DETAILS,
   buildSideQuests,
 } from "./side-quests";
+import {
+  NETWORK_ERROR_DETECTORS,
+  type NetworkErrorSideQuestInput,
+} from "./network-error-side-quests";
 import { diagnoseSourceMaps, formatFileList } from "./source-map-diagnosis";
-import type { ToolSession } from "./tool-helpers/tool-call-formatting";
 
 /**
  * The side quests for an issue's event: setup problems, such as missing
@@ -19,7 +23,7 @@ import type { ToolSession } from "./tool-helpers/tool-call-formatting";
  * To add one, write a detector that returns a quest or null and add it to
  * `DETECTORS`.
  */
-export interface IssueSideQuestInput {
+export interface IssueSideQuestInput extends NetworkErrorSideQuestInput {
   event: Event;
   /** Optional; a detector works without it. */
   sourceMapDebug?: SourceMapDebug | undefined;
@@ -608,12 +612,13 @@ const DETECTORS: readonly SideQuestDetector<IssueSideQuestInput>[] = [
   detectJsSourceMapFailure,
   detectMissingStackTrace,
   detectMissingUserIdentity,
+  ...NETWORK_ERROR_DETECTORS,
 ];
 
 /** The side quests an issue's event points to, most useful first. */
-export function buildIssueSideQuests(
+export async function buildIssueSideQuests(
   input: IssueSideQuestInput,
-  session: ToolSession,
-): SideQuest[] | undefined {
-  return buildSideQuests(input, DETECTORS, session);
+  session: SideQuestSession,
+): Promise<SideQuest[] | undefined> {
+  return await buildSideQuests(input, DETECTORS, session);
 }

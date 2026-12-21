@@ -5,10 +5,11 @@
  */
 
 import type { SentryContext } from "../../context.js";
+import { IssueExplainOutputSchema } from "../../generated/output-schemas/issue.js";
 import { sentry } from "../../lib/app-identity.js";
 import { buildCommand } from "../../lib/command.js";
 import { ApiError, stringifyUnknown } from "../../lib/errors.js";
-import { CommandOutput } from "../../lib/formatters/output.js";
+import { arrayOf, CommandOutput } from "../../lib/formatters/output.js";
 import {
   formatIssueExplain,
   handleSeerApiError,
@@ -153,6 +154,7 @@ export const explainCommand = buildCommand({
   output: {
     human: formatIssueExplain,
     jsonTransform: jsonTransformIssueExplain,
+    schema: arrayOf(IssueExplainOutputSchema),
   },
   parameters: {
     positional: issuesPositional({

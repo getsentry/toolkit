@@ -238,7 +238,7 @@ export function findDebugFilesUploadPhase(
     const containsCliDebugUpload =
       typeof buildPhase !== "string" &&
       !!buildPhase.shellScript.match(
-        /\bsentry-cli\s+(?:upload-dsym|debug-files\s+upload)\b|\bsentry\s+debug-files\s+upload\b/,
+        /\bsentry-cli\s+(?:upload-dsym|debug-files\s+upload)\b|\bsentry\s+debug-files?\s+upload\b/,
       );
     const containsBundledDebugUpload =
       typeof buildPhase !== "string" &&

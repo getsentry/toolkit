@@ -68,6 +68,22 @@ export async function tryListProjects(
   });
 }
 
+export async function tryGetProject(
+  context: ServerContext,
+  target: Target & { projectSlugOrId: string },
+): Promise<Project | undefined> {
+  return await tryRequest(
+    context,
+    target,
+    async (apiService) =>
+      await apiService.getProject({
+        organizationSlug: target.organizationSlug,
+        projectSlugOrId: target.projectSlugOrId,
+        collapse: "organization",
+      }),
+  );
+}
+
 /** Gets what happened to the project's data in the last 24 hours. */
 export async function tryGetRecentUsage(
   context: ServerContext,

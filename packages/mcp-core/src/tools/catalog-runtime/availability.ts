@@ -11,7 +11,7 @@ import {
   isOrganizationSlugRequired,
 } from "../../internal/tool-helpers/default-organization";
 import { isPlainObject } from "../../internal/type-guards";
-import { type Skill, isEnabledBySkills } from "../../skills";
+import { type Access, isEnabledByAccess } from "../../access";
 import type { ProjectCapabilities, ServerContext } from "../../types";
 import {
   isCatalogInfrastructureToolName,
@@ -88,23 +88,23 @@ function hasRequiredCapabilities({
   );
 }
 
-function isAllowedBySkills({
+function isAllowedByAccess({
   tool,
   context,
 }: {
   tool: ToolConfig;
   context: ServerContext;
 }): boolean {
-  const grantedSkills: Set<Skill> | undefined = context.grantedSkills
-    ? new Set<Skill>(context.grantedSkills)
+  const grantedAccess: Set<Access> | undefined = context.grantedAccess
+    ? new Set<Access>(context.grantedAccess)
     : undefined;
 
-  if (!grantedSkills) {
+  if (!grantedAccess) {
     return false;
   }
 
   return (
-    tool.skills.length > 0 && isEnabledBySkills(grantedSkills, tool.skills)
+    tool.access.length > 0 && isEnabledByAccess(grantedAccess, tool.access)
   );
 }
 
@@ -217,7 +217,7 @@ export function getAvailableTools({
       continue;
     }
 
-    if (!isAllowedBySkills({ tool, context })) {
+    if (!isAllowedByAccess({ tool, context })) {
       continue;
     }
 

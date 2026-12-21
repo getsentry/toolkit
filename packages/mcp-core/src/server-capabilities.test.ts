@@ -11,7 +11,7 @@ import { LIB_VERSION, setServerVersion } from "./version";
 const context: ServerContext = {
   accessToken: "test-token",
   sentryHost: "sentry.io",
-  grantedSkills: new Set(["inspect"]),
+  grantedAccess: new Set(["inspect"]),
   constraints: { organizationSlug: null, projectSlug: null },
 };
 
@@ -21,7 +21,7 @@ const tools: Record<string, ToolConfig> = {
     title: "Static Tool",
     description: "A tool fixed for the lifetime of the server",
     inputSchema: {},
-    skills: ["inspect"],
+    access: ["inspect"],
     requiredScopes: [],
     annotations: {
       readOnlyHint: true,

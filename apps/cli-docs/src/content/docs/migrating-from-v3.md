@@ -5,9 +5,9 @@ description: Upgrade guide from the legacy sentry-cli (v3) to the new sentry CLI
 
 Version 4 is a ground-up rewrite of the Sentry CLI. The most visible change is
 the name: the tool is now called **`sentry`** (not `sentry-cli`), shipped from
-the **`sentry`** npm package (not `@sentry/cli`). Most of your commands keep
-working — many old names are kept as hidden aliases — but a handful moved, and
-the output/exit-code behavior was modernized.
+the **`sentry`** npm package (not `@sentry/cli`). Many commands keep
+their names, groups are singular now, a handful moved, and the
+output/exit-code behavior was modernized.
 
 This guide covers everything that changed, so you can update your scripts.
 
@@ -28,7 +28,7 @@ its v4 equivalent where there is one. See
 | Exit codes | mostly `1` | [semantic ranges](/exit-codes/) (auth=1x, input=2x, API=3x…) |
 | Auth | token-only | OAuth device flow (`sentry auth login`) **or** token |
 | Some commands | `login`, `update`, `upload-dif`, `deploys` | moved (see [table](#command-changes)) |
-| Flags | per-command `--auth-token`/`--url`/`--header`/… | `--org`/`--project`/`--log-level`/`-v` kept; others → env vars (see [Global flags](#global-flags-and-options)) |
+| Flags | per-command `--auth-token`/`--url`/`--header`/… | `--log-level`/`-v` kept; org and project go in the target argument (`<org>/<project>`) or `SENTRY_ORG`/`SENTRY_PROJECT`; others → env vars (see [Global flags](#global-flags-and-options)) |
 
 Your **environment variables** (`SENTRY_AUTH_TOKEN`, `SENTRY_ORG`,
 `SENTRY_PROJECT`, `SENTRY_DSN`, `SENTRY_URL`) and your **`.sentryclirc`** file
@@ -233,9 +233,9 @@ These are identical, or the old plural form still works as a shortcut:
 | v3 | v4 |
 |----|----|
 | `sentry-cli info` | `sentry info` |
-| `sentry-cli bash-hook` | `sentry bash-hook` |
 | `sentry-cli sourcemaps …` | `sentry sourcemaps …` (or `sentry sourcemap …`) |
-| `sentry-cli debug-files …` | `sentry debug-files …` |
+| `sentry-cli debug-files …` | `sentry debug-files …` (or `sentry debug-file …`) |
+| `sentry-cli code-mappings …` | `sentry code-mappings …` (or `sentry code-mapping …`) |
 
 ### Renamed groups (plural → singular)
 
@@ -264,7 +264,7 @@ command to run.
 | `sentry-cli organizations …` | `sentry org …` |
 | `sentry-cli projects …` | `sentry project …` |
 | `sentry-cli releases …` | `sentry release …` |
-| `sentry-cli releases new …` | `sentry release create …` (`new` still works) |
+| `sentry-cli releases new …` | `sentry release create …` |
 | `sentry-cli releases propose-version` | `sentry release propose-version` |
 | `sentry-cli issues …` | `sentry issue …` |
 | `sentry-cli monitors …` | `sentry monitor …` |
@@ -293,35 +293,31 @@ These live under a different group now:
 | `sentry-cli send-event …` | `sentry event send …` |
 | `sentry-cli deploys new …` | `sentry release deploy …` (create) |
 | `sentry-cli deploys list …` | `sentry release deploys …` (list) |
-| `sentry-cli upload-dif …` | `sentry debug-files upload …` |
-| `sentry-cli upload-dsym …` | `sentry debug-files upload …` |
-| `sentry-cli difutil check …` | `sentry debug-files check …` |
-| `sentry-cli upload-proguard …` | `sentry debug-files proguard upload …` |
-| `sentry-cli proguard …` | `sentry debug-files proguard …` |
-| `sentry-cli dart-symbol-map …` | `sentry debug-files dart-symbol-map …` |
+| `sentry-cli upload-dif …` | `sentry debug-file upload …` |
+| `sentry-cli upload-dsym …` | `sentry debug-file upload …` |
+| `sentry-cli difutil check …` | `sentry debug-file check …` |
+| `sentry-cli upload-proguard …` | `sentry debug-file proguard upload …` |
+| `sentry-cli proguard …` | `sentry debug-file proguard …` |
+| `sentry-cli dart-symbol-map …` | `sentry debug-file dart-symbol-map …` |
 | `sentry-cli react-native gradle` | `sentry sourcemap react-native gradle` |
 | `sentry-cli react-native xcode` | `sentry sourcemap react-native xcode` |
 
 Most of these were already soft-deprecated in v3 (hidden from `--help` in favor
-of `debug-files` / `proguard`); v4 simply drops the legacy top-level spellings.
-`send-event` and the `proguard`, `dart-symbol-map`, and `react-native` groups
-are the exception: their v3 names still work for now, hidden from `--help`, so
-build scripts that call them keep running. They may be removed later, so switch
-to the new names.
+of `debug-files` / `proguard`). Switch scripts to the new names.
 
 Upload commands take the org and project as an optional first argument, as
 other v4 commands do, instead of `-o` and `-p`: `sourcemap upload`,
-`debug-files upload`, `debug-files proguard upload`,
-`debug-files dart-symbol-map upload`, `build upload`, `snapshots upload` and
-`code-mappings upload`. `sentry-cli upload-dif -o my-org -p my-project ./build`
-becomes `sentry debug-files upload my-org/my-project ./build`, and v4 runs the
+`debug-file upload`, `debug-file proguard upload`,
+`debug-file dart-symbol-map upload`, `build upload`, `snapshot upload` and
+`code-mapping upload`. `sentry-cli upload-dif -o my-org -p my-project ./build`
+becomes `sentry debug-file upload my-org/my-project ./build`, and v4 runs the
 v3 line that way. A first argument that is an existing file or directory is
 always a path, and so is a lone argument of a command that takes one path,
 such as `sourcemap upload dist`. Without a target, `SENTRY_ORG`,
 `SENTRY_PROJECT`, and the rest of the [configuration](#configuration) pick the
 project, as before.
 
-`debug-files upload`, `sourcemap react-native gradle` and `sourcemap react-native xcode` take the
+`debug-file upload`, `sourcemap react-native gradle` and `sourcemap react-native xcode` take the
 same `--wait[=seconds]` as `sourcemap upload`: replace v3's `--wait-for 600`
 with `--wait=600`; `--wait=0` waits with no limit. The value must be attached
 with `=`, because `--wait 600` reads `600` as a positional argument. Like
@@ -348,17 +344,14 @@ biggest migration gotcha is flags that silently no longer exist.
 
 | v3 flag | v4 |
 |---------|----|
-| `--org <slug>` | `--org` (accepted; also `SENTRY_ORG`) |
-| `--project <slug>` | `--project` (accepted; also `SENTRY_PROJECT`, or `org/project` combo) |
 | `--log-level <level>` | `--log-level` |
 | — | `-v` / `--verbose` |
 | — | `--json`, `--fields` (new — structured output) |
 
-Global flags work before or after the command. Use the long forms: v4 has no
-`-o` (`--org`). `-V` still prints the version before the command. `-p` means `--project` only on
-`release create` and `alert metrics create`/`edit`, and `--platform` on
-`project list` and `event send`. `-r` (`--release`) is left only on
-`event send` and `bash-hook`.
+Global flags work before or after the command. `-V` still prints the version
+before the command. `-p` names the project only on `release create` and
+`alert metrics create`/`edit`, and the platform on `project list` and
+`event send`. `-r` (`--release`) is left only on `event send`.
 
 ### Replaced by environment variables
 
@@ -367,9 +360,13 @@ Global flags work before or after the command. Use the long forms: v4 has no
 | `--auth-token <tok>` | `SENTRY_AUTH_TOKEN` plus `SENTRY_FORCE_ENV_TOKEN=1` to override stored OAuth credentials (or `sentry auth login`) |
 | `--url <url>` (self-hosted) | `SENTRY_URL` / `SENTRY_HOST`, or pass the URL as a command argument |
 | `--header "K: V"` | `SENTRY_CUSTOM_HEADERS` |
+| `-o <org>` | The target argument (`<org>/`, `<org>/<project>`, `<org>/<version>`), or `SENTRY_ORG` |
+| `-p <project>` | The target argument (`<org>/<project>`), or `SENTRY_PROJECT` |
 
-Given `--auth-token`, `--url`, or `--header`, v4 sets these env vars and runs
-the command, with a warning. For `--auth-token`, it sets both
+Given `--auth-token`, `--url`, `--header`, `-o`, or `-p`, v4 sets these env
+vars, or moves the org and project into the command's target argument, such as
+an upload's `<org>/<project>` or a `release` command's `<org>/<version>`, and
+runs the command, with a warning. For `--auth-token`, it sets both
 `SENTRY_AUTH_TOKEN` and `SENTRY_FORCE_ENV_TOKEN=1` so the explicit flag
 overrides stored OAuth credentials as it did in v3.
 
@@ -409,10 +406,10 @@ don't exist in v4 yet. A few notable ones:
 - `sourcemap resolve` scans a directory and reports how each JavaScript file's
   sourcemap resolves. It no longer maps a line and column to the original
   source.
-- `debug-files upload` and `sourcemap react-native xcode` drop `--force-foreground`.
+- `debug-file upload` and `sourcemap react-native xcode` drop `--force-foreground`.
 - `release list` drops `--raw`, `--delimiter`, and `--show-projects`; use
   `--json` (see [Output and scripting](#output-and-scripting)).
-- `debug-files check --json` prints v3's keys (`type`, `variants`, `features`,
+- `debug-file check --json` prints v3's keys (`type`, `variants`, `features`,
   `is_usable`, `problem`) next to the new `fileFormat`, `objects`, and
   `usable`, but not `note`.
 
@@ -484,16 +481,16 @@ the `directory` argument of `sourcemap.upload`, and the release is optional
 ### Moved SDK methods
 
 The `proguard`, `dart-symbol-map`, `wasm-split`, and `react-native` commands
-moved under `debug-files` and `sourcemap` in v4 (`wasm-split` is now
-`debug-files wasm split`). Their old CLI names still run,
+moved under `debug-file` and `sourcemap` in v4 (`wasm-split` is now
+`debug-file wasm split`). Their old CLI names still run,
 but the library SDK has only the new paths, so code written against earlier v4
 releases needs an update. The [codemod](#codemod) makes it for you:
 
 | Earlier v4 | Now |
 |------------|-----|
-| `sdk.proguard.upload` / `.uuid` | `sdk["debug-files"].proguard.upload` / `.uuid` |
-| `sdk["dart-symbol-map"].upload` | `sdk["debug-files"]["dart-symbol-map"].upload` |
-| `sdk["wasm-split"]` | `sdk["debug-files"].wasm.split` |
+| `sdk.proguard.upload` / `.uuid` | `sdk["debug-file"].proguard.upload` / `.uuid` |
+| `sdk["dart-symbol-map"].upload` | `sdk["debug-file"]["dart-symbol-map"].upload` |
+| `sdk["wasm-split"]` | `sdk["debug-file"].wasm.split` |
 | `sdk["react-native"].gradle` / `.xcode` | `sdk.sourcemap["react-native"].gradle` / `.xcode` |
 
 Their parameter types are renamed the same way: `ProguardUploadParams` is now

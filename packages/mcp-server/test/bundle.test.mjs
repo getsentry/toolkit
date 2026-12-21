@@ -78,7 +78,7 @@ test("--help lists only mcp, auth, cli, and help", () => {
 test("mcp --help examples name this binary", () => {
   const result = run(["mcp", "--help"]);
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /^ {2}sentry-mcp mcp --all-skills /m);
+  assert.match(result.stdout, /^ {2}sentry-mcp mcp --all-access /m);
   assert.doesNotMatch(result.stdout, /^ {2}sentry mcp/m);
 });
 

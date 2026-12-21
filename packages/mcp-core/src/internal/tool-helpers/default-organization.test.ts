@@ -15,7 +15,7 @@ const requiredOrgTool: ToolConfig = {
   name: "required_org_tool",
   title: "Required Org Tool",
   description: "required_org_tool description",
-  skills: ["inspect"],
+  access: ["inspect"],
   requiredScopes: [],
   annotations: {
     readOnlyHint: true,

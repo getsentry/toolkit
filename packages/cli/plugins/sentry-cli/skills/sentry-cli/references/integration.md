@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-integration
-version: 4.9.0-dev.0
+version: 4.10.0-dev.0
 description: Work with Sentry integrations
 requires:
   bins: ["sentry"]
@@ -77,6 +77,17 @@ Remove an installed integration
 - `-y, --yes - Skip confirmation prompt`
 - `-f, --force - Force the operation without confirmation`
 - `-n, --dry-run - Show what would happen without making changes`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `deleted` | boolean | Whether it was removed; false when cancelled or a dry run |
+| `org` | string | Organization slug |
+| `id` | string | Integration ID |
+| `name` | string | Integration name |
+| `provider` | string | Integration provider |
+| `dryRun` | boolean | True when --dry-run made no change |
 
 **Examples:**
 

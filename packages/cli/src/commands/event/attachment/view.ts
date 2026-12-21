@@ -37,10 +37,12 @@ import { logger } from "../../../lib/logger.js";
 import {
   type BoundArguments,
   boundArguments,
+  formatArgs,
 } from "../../../lib/positional-parse.js";
 import { terminalImage } from "../../../lib/terminal-image.js";
 import type { EventViewAttachment } from "../../../types/index.js";
 import {
+  ATTACHMENT_ARGS,
   type AttachmentInput,
   parseAttachmentInput,
   type ResolvedAttachment,
@@ -50,7 +52,7 @@ import {
 const log = logger.withTag("event.attachment");
 
 const usageHint = () =>
-  sentry`event attachment view [<org>/<project>/]<event-id> <attachment>`;
+  sentry`event attachment view ${formatArgs(ATTACHMENT_ARGS)}`;
 
 /**
  * Largest attachment the command reads into memory. Larger ones are shown as
@@ -209,7 +211,7 @@ export const viewCommand = buildCommand({
   },
   parameters: {
     positional: boundArguments({
-      placeholder: "org/project/event-id attachment",
+      args: ATTACHMENT_ARGS,
       brief:
         "[<org>/<project>/]<event-id> <attachment> - The event, and the attachment's numeric ID or file name",
       kind: ORG_PROJECT_TARGET,

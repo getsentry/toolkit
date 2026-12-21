@@ -1,6 +1,7 @@
 /** Remove an external issue association without deleting the external issue. */
 
 import type { SentryContext } from "../../context.js";
+import { IssueLinkOutputSchema } from "../../generated/output-schemas/issue.js";
 import { formatIssueLinkResult } from "../../lib/formatters/issue-links.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
 import { unlinkExternalIssue } from "../../lib/issue-links.js";
@@ -51,7 +52,7 @@ export const unlinkCommand = buildDeleteCommand({
       },
     ],
   },
-  output: { human: formatIssueLinkResult },
+  output: { human: formatIssueLinkResult, schema: IssueLinkOutputSchema },
   parameters: {
     positional: externalIssuePositionals("unlink"),
     flags: EXTERNAL_ISSUE_FLAGS,

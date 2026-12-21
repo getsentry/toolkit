@@ -681,7 +681,7 @@ describe("get_sentry_resource", () => {
             availableToolNames: new Set(["get_sentry_resource"]),
           },
         ),
-      ).rejects.toThrow("Dashboard resources require the inspect skill");
+      ).rejects.toThrow("Dashboard resources require inspect access");
     });
   });
 
@@ -788,7 +788,7 @@ describe("get_sentry_resource", () => {
             availableToolNames: new Set(["get_sentry_resource"]),
           },
         ),
-      ).rejects.toThrow("Metric alert resources require the inspect skill");
+      ).rejects.toThrow("Metric alert resources require inspect access");
     });
   });
 
@@ -1211,8 +1211,8 @@ describe("get_sentry_resource", () => {
       expect(getSentryResource.annotations.readOnlyHint).toBe(true);
     });
 
-    it("belongs to inspect skill", () => {
-      expect(getSentryResource.skills).toContain("inspect");
+    it("belongs to inspect access", () => {
+      expect(getSentryResource.access).toContain("inspect");
     });
 
     it("exposes the expected input schema", () => {

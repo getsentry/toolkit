@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   detectClaudeCode,
+  getSharedSkills,
   getSkillInstallPath,
   installAgentSkills,
 } from "../../src/lib/agent-skills.js";
@@ -66,6 +67,19 @@ describe("agent-skills", () => {
     test("returns correct path under ~/.agents/skills", () => {
       const path = getSkillInstallPath("/home/user", ".agents");
       expect(path).toBe("/home/user/.agents/skills/sentry-cli/SKILL.md");
+    });
+  });
+
+  describe("getSharedSkills", () => {
+    test("lists each shared skill's files relative to its directory", async () => {
+      const skill = (await getSharedSkills()).find(
+        (s) => s.name === "sentry-opentelemetry",
+      );
+      expect(skill).toBeDefined();
+      expect(skill!.files.get("SKILL.md")).toContain(
+        "name: sentry-opentelemetry",
+      );
+      expect(skill!.files.has("references/semantics.md")).toBe(true);
     });
   });
 
@@ -136,6 +150,25 @@ describe("agent-skills", () => {
           join(testDir, ".claude", "skills", "sentry-cli", "SKILL.md"),
         ),
       ).toBe(false);
+    });
+
+    test("installs the shared skills next to sentry-cli", async () => {
+      mkdirSync(join(testDir, ".agents"), { recursive: true });
+
+      const result = await installAgentSkills(testDir);
+      expect(result).not.toBeNull();
+
+      const skillDir = join(
+        testDir,
+        ".agents",
+        "skills",
+        "sentry-opentelemetry",
+      );
+      const content = await readFile(join(skillDir, "SKILL.md"), "utf-8");
+      expect(content).toContain("name: sentry-opentelemetry");
+      expect(existsSync(join(skillDir, "references", "semantics.md"))).toBe(
+        true,
+      );
     });
 
     test("publishes every file via rename from a temp path (atomic write guard)", async () => {

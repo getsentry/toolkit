@@ -66,6 +66,13 @@ export {
   getStacktraceLink,
 } from "./api/event-context.js";
 export {
+  getMemberTeams,
+  listMembers,
+  listMembersPaginated,
+  listProjectMembers,
+  type SentryMember,
+} from "./api/members.js";
+export {
   downloadEventAttachment,
   findEventAcrossOrgs,
   getEvent,
@@ -83,6 +90,8 @@ export type {
   MetricMeta,
 } from "./api/explore.js";
 export {
+  EXPLORE_TOP_EVENTS,
+  MAX_TOP_EVENTS,
   queryEvents,
   queryEventsTimeSeries,
   queryMetricsMeta,
@@ -191,10 +200,12 @@ export {
   MEMBER_PROJECT_CREATION_DISABLED_DETAIL,
   matchesWordBoundary,
   type ProjectSearchResult,
+  type ProjectUpdate,
   type ProjectWithOrg,
   resolveOrgDisplayName,
   searchProjects,
   tryGetPrimaryDsn,
+  updateProject,
 } from "./api/projects.js";
 export {
   correctRefRepositories,

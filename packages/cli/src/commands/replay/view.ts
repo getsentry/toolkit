@@ -126,7 +126,10 @@ export function replayArguments(
 ) {
   const commandLog = logger.withTag(`replay.${command}`);
   return boundArguments({
-    placeholder: "replay-id-or-url",
+    args: [
+      { name: "org/project", optional: true },
+      { name: "replay-id-or-url" },
+    ],
     brief: "[<org>/<project>] <replay-id or trace-id> or <replay-url>",
     kind: ORG_PROJECT_TARGET,
     parse: (raw) => parseReplayArguments(raw, usageHint()),

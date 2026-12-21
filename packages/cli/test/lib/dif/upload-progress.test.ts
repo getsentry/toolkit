@@ -1,5 +1,5 @@
 /**
- * Tests for the `debug-files upload` progress output: log lines on stderr
+ * Tests for the `debug-file upload` progress output: log lines on stderr
  * when stdout is not a terminal (CI, pipes), and an in-place spinner with a
  * byte bar on a terminal.
  */
@@ -60,7 +60,7 @@ function captureTerminal(): () => string {
   return () => drawn;
 }
 
-describe("debug-files upload progress without a terminal", () => {
+describe("debug-file upload progress without a terminal", () => {
   test("logs how many files the scan found", () => {
     logFoundDebugFiles(1);
     logFoundDebugFiles(3);
@@ -114,7 +114,7 @@ describe("debug-files upload progress without a terminal", () => {
   });
 });
 
-describe("debug-files upload progress on a terminal", () => {
+describe("debug-file upload progress on a terminal", () => {
   test("draws a byte bar in place and logs only the finished upload", () => {
     const terminal = captureTerminal();
     const { onProgress } = createUploadProgressReporter();

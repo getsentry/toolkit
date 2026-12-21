@@ -44,7 +44,7 @@ function mapNote(comment: IssueComment) {
 export default defineTool({
   name: "add_issue_note",
   title: "Add Issue Note",
-  skills: ["triage"],
+  access: ["triage"],
   requiredScopes: ["event:write"],
   description:
     "Add a comment (note) to a Sentry issue's activity feed, visible to the whole team. Use it to record findings or decisions; never post secrets or credentials.",
@@ -60,6 +60,7 @@ export default defineTool({
       .max(4096)
       .describe("The comment text, posted as is."),
   },
+  undo: { irreversible: "No tool deletes an issue note." },
   annotations: {
     readOnlyHint: false,
     destructiveHint: false,

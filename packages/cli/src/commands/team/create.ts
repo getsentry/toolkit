@@ -8,7 +8,6 @@ import { inlineCode, text } from "@sentry/toolkit-core/markdown";
 import type { SentryContext } from "../../context.js";
 import { createTeam } from "../../lib/api-client.js";
 import { sentry } from "../../lib/app-identity.js";
-import { parseOrgScopedArg } from "../../lib/arg-parsing.js";
 import { buildCommand } from "../../lib/command.js";
 import { ORG_TARGET } from "../../lib/completion-target.js";
 import { ApiError, CliError } from "../../lib/errors.js";
@@ -19,6 +18,11 @@ import {
   type BoundPositional,
   boundPositional,
 } from "../../lib/positional-parse.js";
+import {
+  ID_KINDS,
+  type OrgNameInput,
+  parseOrgNameInput,
+} from "../../lib/id-arguments.js";
 import { resolveOrgInput } from "../../lib/target-positional.js";
 import { TeamCreateOutputSchema } from "../../generated/output-schemas/team.js";
 import type { TeamCreateOutput } from "../../output-schemas/team.js";
@@ -33,7 +37,7 @@ type CreateFlags = {
 
 /** A team slug bound to the organization where it will be created. */
 type TeamCreateTarget = BoundPositional<
-  ReturnType<typeof parseOrgScopedArg>,
+  OrgNameInput,
   { readonly slug: string; readonly org: string }
 >;
 
@@ -88,10 +92,10 @@ export const createCommand = buildCommand({
           brief: "[<org>/]<slug> - Slug of the new team",
           parse: boundPositional(
             ORG_TARGET,
-            (raw) => parseOrgScopedArg(raw, "Team slug", usageHint()),
-            async ({ value: slug, orgSlug }, context: SentryContext) => {
+            (raw) => parseOrgNameInput(raw, ID_KINDS.newTeam, usageHint()),
+            async ({ name: slug, ...input }, context: SentryContext) => {
               const { org } = await resolveOrgInput(
-                { org: orgSlug },
+                input,
                 context.cwd,
                 usageHint(),
               );

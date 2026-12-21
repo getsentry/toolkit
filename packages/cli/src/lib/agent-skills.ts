@@ -3,10 +3,13 @@
  *
  * Detects supported AI coding agents (currently Claude Code and agents that
  * use the shared `~/.agents` root) and installs the Sentry CLI skill files
- * so the agent can use CLI commands effectively.
+ * so the agent can use CLI commands effectively. Next to it, installs the
+ * shared skills from the repo's top-level skills/ folder, the same ones the
+ * MCP server serves, such as `sentry-opentelemetry`.
  *
- * Skill file contents are embedded at build time (via a generated module
- * produced by script/generate-skill.ts), so no network fetch is needed.
+ * Skill file contents are embedded at build time (the CLI skill via a
+ * generated module produced by script/generate-skill.ts, the shared skills
+ * via mcp-core's bundle), so no network fetch is needed.
  */
 
 import { accessSync, constants, existsSync, mkdirSync } from "node:fs";
@@ -47,6 +50,36 @@ export function getSkillInstallPath(
   rootDir: ".agents" | ".claude" = ".claude",
 ): string {
   return join(homeDir, rootDir, "skills", "sentry-cli", "SKILL.md");
+}
+
+/**
+ * The shared skills, each as its name and its files keyed by path relative
+ * to the skill directory (`SKILL.md`, `references/...`).
+ *
+ * Loads mcp-core lazily, like the `mcp` command, so code that only builds
+ * the command tree (such as docs generation) does not need mcp-core built.
+ */
+export async function getSharedSkills(): Promise<
+  { name: string; files: ReadonlyMap<string, string> }[]
+> {
+  const { agentSkillBundle } =
+    await import("@sentry/mcp-core/agentSkillBundle");
+  return agentSkillBundle.skills.map((skill) => {
+    const root = skill.uri.slice(0, -"SKILL.md".length);
+    // The generator always lists every file; "dynamic" is for runtime sources.
+    const resources = Array.isArray(skill.resources)
+      ? skill.resources
+      : [{ uri: skill.uri }];
+    return {
+      name: skill.frontmatter.name,
+      files: new Map(
+        resources.map(({ uri }) => [
+          uri.slice(root.length),
+          agentSkillBundle.files[uri] ?? "",
+        ]),
+      ),
+    };
+  });
 }
 
 /**
@@ -104,13 +137,14 @@ async function atomicWriteFile(
  */
 async function writeSkillFiles(
   skillPath: string,
+  files: ReadonlyMap<string, string>,
 ): Promise<AgentSkillLocation | null> {
   try {
     const skillDir = dirname(skillPath);
     const alreadyExists = existsSync(skillPath);
     let referenceCount = 0;
 
-    for (const [relativePath, content] of SKILL_FILES) {
+    for (const [relativePath, content] of files) {
       const fullPath = join(skillDir, relativePath);
       const dir = dirname(fullPath);
       if (!existsSync(dir)) {
@@ -138,7 +172,8 @@ async function writeSkillFiles(
 }
 
 /**
- * Install the Sentry CLI agent skill for detected AI coding assistants.
+ * Install the Sentry CLI agent skill and the shared skills for detected AI
+ * coding assistants.
  *
  * Checks supported roots and writes the embedded skill files to each detected
  * location. The installer never creates top-level agent roots. Their presence
@@ -164,6 +199,7 @@ export async function installAgentSkills(
     },
   ];
   const results: AgentSkillLocation[] = [];
+  const sharedSkills = await getSharedSkills();
 
   for (const target of installTargets) {
     if (!target.detected) {
@@ -184,9 +220,18 @@ export async function installAgentSkills(
     // oxlint-disable-next-line no-await-in-loop -- writes the skill files one at a time; a failure stops before the next write
     const location = await writeSkillFiles(
       getSkillInstallPath(homeDir, target.rootDir),
+      SKILL_FILES,
     );
     if (location) {
       results.push(location);
+    }
+
+    for (const skill of sharedSkills) {
+      // oxlint-disable-next-line no-await-in-loop -- writes the skill files one at a time; a failure stops before the next write
+      await writeSkillFiles(
+        join(homeDir, target.rootDir, "skills", skill.name, "SKILL.md"),
+        skill.files,
+      );
     }
   }
 
