@@ -5,7 +5,7 @@
     "description": "Read-only access to core Sentry data: issues, events, traces, replays, releases, saved Explore queries, cron monitors, uptime monitors, metric monitors, profiles, documentation, and project metadata",
     "defaultEnabled": true,
     "order": 1,
-    "toolCount": 54,
+    "toolCount": 55,
     "tools": [
       {
         "name": "find_alert_rules",
@@ -113,6 +113,11 @@
         "requiredScopes": ["project:read", "saved_query:read"]
       },
       {
+        "name": "get_investigation",
+        "description": "Read a Seer investigation, its findings, saved queries and results, and what triggered it.",
+        "requiredScopes": ["org:read"]
+      },
+      {
         "name": "get_issue_activity",
         "description": "Get the activity feed and comments of a Sentry issue: who resolved, ignored, assigned, or commented on it, and when.",
         "requiredScopes": ["event:read"]
@@ -179,7 +184,7 @@
       },
       {
         "name": "get_sentry_resource",
-        "description": "Fetch a Sentry resource by URL or ID: issues, events, traces, spans, agent conversations, replays, monitors, alerts, metric alerts, dashboards, preprod snapshots, and snapshot images. Start here for any Sentry URL or issue, event, trace, or replay ID; the type is detected from the URL. To list agent conversations, use search_agent_conversations.",
+        "description": "Fetch a Sentry resource by URL or ID: issues, events, traces, spans, agent conversations, replays, monitors, alerts, metric alerts, dashboards, Seer investigations, preprod snapshots, and snapshot images. Start here for any Sentry URL or issue, event, trace, or replay ID; the type is detected from the URL. To list agent conversations, use search_agent_conversations.",
         "requiredScopes": ["event:read", "project:read"]
       },
       {
@@ -285,7 +290,7 @@
     "description": "Sentry's AI debugger that helps you analyze, root cause, and fix issues",
     "defaultEnabled": true,
     "order": 2,
-    "toolCount": 20,
+    "toolCount": 21,
     "tools": [
       {
         "name": "analyze_issue_with_seer",
@@ -318,6 +323,11 @@
         "requiredScopes": ["event:read"]
       },
       {
+        "name": "get_investigation",
+        "description": "Read a Seer investigation, its findings, saved queries and results, and what triggered it.",
+        "requiredScopes": ["org:read"]
+      },
+      {
         "name": "get_issue_details",
         "description": "Get the details of one Sentry issue, by issue ID, URL, or event ID: title, status, counts, the latest or a chosen event with its stacktrace, Seer root cause, suspect commit, linked tickets, and replays. Can also return installed package versions for one event. Use search_issues to list issues.",
         "requiredScopes": ["event:read"]
@@ -329,7 +339,7 @@
       },
       {
         "name": "get_sentry_resource",
-        "description": "Fetch a Sentry resource by URL or ID: issues, events, traces, spans, agent conversations, replays, preprod snapshots, and snapshot images. Start here for any Sentry URL or issue, event, trace, or replay ID; the type is detected from the URL. To list agent conversations, use search_agent_conversations.",
+        "description": "Fetch a Sentry resource by URL or ID: issues, events, traces, spans, agent conversations, replays, Seer investigations, preprod snapshots, and snapshot images. Start here for any Sentry URL or issue, event, trace, or replay ID; the type is detected from the URL. To list agent conversations, use search_agent_conversations.",
         "requiredScopes": ["event:read", "project:read"]
       },
       {

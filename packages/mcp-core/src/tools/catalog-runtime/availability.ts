@@ -108,7 +108,7 @@ function isAllowedByAccess({
   );
 }
 
-const INBOX_TOOL_NAMES = new Set(["find_inbox_items"]);
+const ORG_WIDE_TOOLS = new Set(["find_inbox_items", "get_investigation"]);
 
 function isHiddenByConstraints({
   key,
@@ -121,9 +121,8 @@ function isHiddenByConstraints({
     (key === "find_organizations" && !!context.constraints.organizationSlug) ||
     (key === "find_projects" && !!context.constraints.projectSlug) ||
     (key === "create_project" && !!context.constraints.projectSlug) ||
-    // The inbox spans every project and Sentry cannot filter it by one, so a
-    // project-scoped session cannot keep to its project.
-    (INBOX_TOOL_NAMES.has(key) && !!context.constraints.projectSlug)
+    // These resources span projects and cannot be restricted to a single one.
+    (ORG_WIDE_TOOLS.has(key) && !!context.constraints.projectSlug)
   );
 }
 

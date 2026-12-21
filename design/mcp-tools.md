@@ -30,6 +30,11 @@ harness the user already works in, such as Claude Code, Codex, or Cursor.
 - Server instructions, sent on `initialize`.
 - `get_sentry_resource` for a pasted Sentry URL, or an issue, event, trace,
   or replay ID.
+- In experimental mode, `get_investigation` reads a Seer investigation by ID.
+  `get_sentry_resource` routes investigation links to it. Both paths require
+  inspect or seer access and a session without a project restriction. One
+  notebook request returns the saved findings, queries and results, and
+  identifies the trigger when available.
 - `--experimental` (stdio) or experimental mode (remote) for tool variants
   that are not stable yet.
 - `search_sentry_tools` and `execute_sentry_tool`, only on the fallback

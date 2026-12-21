@@ -9,6 +9,7 @@ import {
   getOrganizationIssueAutofixState,
   getOrganizationIssueEvent,
   getOrganizationIssueTag,
+  getOrganizationNotebook,
   listOrganizationInbox,
   listOrganizationInboxCount,
   listOrganizationIssueEvents,
@@ -163,6 +164,7 @@ import {
   type ExploreSavedQueryWrite,
   exploreSavedQueryResponse,
 } from "./explore-saved-query";
+import { InvestigationSchema } from "./investigations";
 import { isLegacySpeedscopeProfile } from "./types";
 import {
   AgenticOnboardingRunSchema,
@@ -3850,6 +3852,39 @@ export class SentryApiService {
       throwOnError: true,
     });
     return IssueTagValuesSchema.parse(data);
+  }
+
+  async getInvestigation(
+    {
+      organizationSlug,
+      investigationId,
+    }: { organizationSlug: string; investigationId: string },
+    opts?: RequestOptions,
+  ) {
+    try {
+      const { data } = await getOrganizationNotebook({
+        client: this.sdkClient(
+          apiPath`/organizations/${organizationSlug}/notebooks/${investigationId}/`,
+          opts?.host,
+        ),
+        path: {
+          organization_id_or_slug: organizationSlug,
+          notebook_id: investigationId,
+        },
+        throwOnError: true,
+      });
+      return InvestigationSchema.parse(data);
+    } catch (error) {
+      // Sentry also returns 404 when investigations are unavailable to the caller.
+      if (error instanceof ApiNotFoundError) {
+        throw new ApiNotFoundError(
+          "Investigation not found. Check the organization, investigation ID, and access to Seer investigations.",
+          error.detail,
+          error.responseBody,
+        );
+      }
+      throw error;
+    }
   }
 
   /**
