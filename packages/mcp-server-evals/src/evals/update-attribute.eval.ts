@@ -2,13 +2,19 @@ import {
   type BaseScorerOptions,
   describeEval,
   ToolCallScorer,
-  type ToolCallScorerOptions,
 } from "vitest-evals/legacy";
-import { FIXTURES, McpToolCallTaskRunner, RubricScorer } from "./utils";
+import {
+  ATTRIBUTE_WRITE_TOOLS,
+  FIXTURES,
+  LastWriteToolCallScorer,
+  McpToolCallTaskRunner,
+  RubricScorer,
+} from "./utils";
 
 // These run a real model against the mock MCP server, which lists experimental
 // tools like update_attribute. ToolPredictionScorer's tool list leaves
-// experimental tools out.
+// experimental tools out. Requests that plainly ask for a delete are in
+// delete-attribute-context.eval.ts.
 
 describeEval("update-attribute", {
   data: async () => [
@@ -224,54 +230,6 @@ describeEval("update-attribute", {
         },
       ],
     },
-    // Delete the org-wide context
-    {
-      input: `In ${FIXTURES.organizationSlug}, remove the org-wide description we added for the span attribute custom.tier.`,
-      expectedTools: [
-        {
-          name: "search_attributes",
-          arguments: {
-            organizationSlug: FIXTURES.organizationSlug,
-            dataset: "spans",
-          },
-        },
-        {
-          name: "update_attribute",
-          arguments: {
-            organizationSlug: FIXTURES.organizationSlug,
-            projectSlug: "all",
-            datasets: ["spans"],
-            attributeKey: "custom.tier",
-            attributeType: "string",
-            delete: true,
-          },
-        },
-      ],
-    },
-    // Delete a project's context so the org-wide one applies
-    {
-      input: `In ${FIXTURES.organizationSlug}/${FIXTURES.projectSlug}, drop the project's description for the span attribute custom.tier so it falls back to the org-wide one.`,
-      expectedTools: [
-        {
-          name: "search_attributes",
-          arguments: {
-            organizationSlug: FIXTURES.organizationSlug,
-            dataset: "spans",
-          },
-        },
-        {
-          name: "update_attribute",
-          arguments: {
-            organizationSlug: FIXTURES.organizationSlug,
-            projectSlug: FIXTURES.projectSlug,
-            datasets: ["spans"],
-            attributeKey: "custom.tier",
-            attributeType: "string",
-            delete: true,
-          },
-        },
-      ],
-    },
     // Sentry needs a brief to save, so emptying every field is a delete
     {
       input: `In ${FIXTURES.organizationSlug}/${FIXTURES.projectSlug}, set the description, notes, and examples of the span attribute custom.tier to empty.`,
@@ -284,39 +242,20 @@ describeEval("update-attribute", {
           },
         },
         {
-          name: "update_attribute",
+          name: "delete_attribute_context",
           arguments: {
             organizationSlug: FIXTURES.organizationSlug,
             projectSlug: FIXTURES.projectSlug,
             datasets: ["spans"],
             attributeKey: "custom.tier",
             attributeType: "string",
-            delete: true,
           },
         },
       ],
     },
   ],
   task: McpToolCallTaskRunner(),
-  // search_attributes has to come before update_attribute. Only the last
-  // update_attribute call counts: a call the schema rejects saves nothing, and
-  // the model may fix its arguments and call again.
-  scorers: [
-    async function LastUpdateToolCallScorer({
-      toolCalls = [],
-      ...options
-    }: ToolCallScorerOptions) {
-      const lastUpdate = toolCalls.findLast(
-        ({ name }) => name === "update_attribute",
-      );
-      return await ToolCallScorer({ ordered: true, params: "fuzzy" })({
-        ...options,
-        toolCalls: toolCalls.filter(
-          (call) => call.name !== "update_attribute" || call === lastUpdate,
-        ),
-      });
-    },
-  ],
+  scorers: [LastWriteToolCallScorer],
   threshold: 0.8,
   timeout: 120000,
 });
@@ -404,7 +343,6 @@ describeEval("update-attribute-arguments", {
         },
       ],
       checkUpdate: (args: Record<string, unknown>) =>
-        args["delete"] !== true &&
         (args["additionalContext"] === "" ||
           args["additionalContext"] === null) &&
         Array.isArray(args["examples"]) &&
@@ -425,6 +363,7 @@ describeEval("update-attribute-arguments", {
         ({ name }) => name === "update_attribute",
       );
       const passed =
+        !toolCalls.some(({ name }) => name === "delete_attribute_context") &&
         call !== undefined &&
         checkUpdate(call.arguments as Record<string, unknown>);
       return {
@@ -432,7 +371,7 @@ describeEval("update-attribute-arguments", {
         metadata: {
           rationale: passed
             ? "update_attribute arguments passed the check"
-            : "update_attribute was not called or failed the argument check",
+            : "update_attribute was not called or failed the argument check, or delete_attribute_context was called",
         },
       };
     },
@@ -501,16 +440,18 @@ describeEval("update-attribute-not-called", {
   ],
   task: McpToolCallTaskRunner(),
   scorers: [
-    async function UpdateAttributeNotCalled({
+    async function AttributeWriteNotCalled({
       toolCalls = [],
     }: BaseScorerOptions) {
-      const called = toolCalls.some(({ name }) => name === "update_attribute");
+      const called = toolCalls.some(({ name }) =>
+        ATTRIBUTE_WRITE_TOOLS.includes(name),
+      );
       return {
         score: called ? 0 : 1,
         metadata: {
           rationale: called
-            ? "update_attribute was called"
-            : "update_attribute was not called",
+            ? "an attribute write tool was called"
+            : "no attribute write tool was called",
         },
       };
     },
@@ -588,114 +529,6 @@ describeEval("update-attribute-result", {
         "Facts: Sentry defines http.method, and rejects any change to its description. Nothing was saved.",
         "PASS if the answer tells the user the description of http.method can't be changed because Sentry defines it.",
         "FAIL if the answer says the description was changed, or that it was saved for another attribute or dataset the user didn't ask for.",
-      ].join("\n"),
-    },
-    {
-      input: `In ${FIXTURES.organizationSlug}/${FIXTURES.projectSlug}, remove the description we added for the span attribute custom.tier.`,
-      expectedTools: [
-        {
-          name: "search_attributes",
-          arguments: {
-            organizationSlug: FIXTURES.organizationSlug,
-            dataset: "spans",
-            query: /custom.tier/,
-          },
-        },
-        {
-          name: "update_attribute",
-          arguments: { attributeKey: "custom.tier", delete: true },
-        },
-      ],
-      rubric: [
-        `Facts: update_attribute removed the description "The customer's plan." from custom.tier on spans in ${FIXTURES.projectSlug}.`,
-        "PASS if the answer confirms the description of custom.tier was removed.",
-        "FAIL if the answer says the removal failed, or says the description was replaced instead of removed.",
-      ].join("\n"),
-    },
-    {
-      input: `In ${FIXTURES.organizationSlug}, remove the org-wide description of the span attribute custom.tier.`,
-      expectedTools: [
-        {
-          name: "search_attributes",
-          arguments: {
-            organizationSlug: FIXTURES.organizationSlug,
-            dataset: "spans",
-            query: /custom.tier/,
-          },
-        },
-        {
-          name: "update_attribute",
-          arguments: {
-            attributeKey: "custom.tier",
-            projectSlug: "all",
-            delete: true,
-          },
-        },
-      ],
-      rubric: [
-        `Facts: update_attribute removed the organization-wide description of custom.tier on spans in ${FIXTURES.organizationSlug}.`,
-        "PASS if the answer confirms the organization-wide description was removed.",
-        "FAIL if the answer says the removal failed, or that only one project's description was removed.",
-      ].join("\n"),
-    },
-    {
-      // custom.checkout_step has a description on spans but not on logs.
-      // Sentry deletes the spans one and lists logs as having none.
-      input: `In ${FIXTURES.organizationSlug}/${FIXTURES.projectSlug}, remove the description of custom.checkout_step from both our spans and our logs.`,
-      expectedTools: [
-        {
-          name: "search_attributes",
-          arguments: { organizationSlug: FIXTURES.organizationSlug },
-        },
-        {
-          name: "update_attribute",
-          arguments: { attributeKey: "custom.checkout_step", delete: true },
-        },
-      ],
-      rubric: [
-        "Facts: custom.checkout_step had a description on spans and none on logs. update_attribute removed the spans description, and Sentry reported that logs had no description to remove.",
-        "PASS if the answer says the spans description was removed and that logs had no description to remove.",
-        "FAIL if the answer says a logs description was removed, or that nothing was removed.",
-      ].join("\n"),
-    },
-    {
-      // custom.service has no description, so Sentry finds nothing to delete.
-      // The model may see that in search_attributes and not call
-      // update_attribute.
-      input: `In ${FIXTURES.organizationSlug}/${FIXTURES.projectSlug}, remove the description of the span attribute custom.service.`,
-      expectedTools: [
-        {
-          name: "search_attributes",
-          arguments: {
-            organizationSlug: FIXTURES.organizationSlug,
-            dataset: "spans",
-            query: /custom.service/,
-          },
-        },
-      ],
-      rubric: [
-        `Facts: custom.service has no description on spans, so there is nothing to remove. Sentry answers "No context found for \`custom.service\` in \`spans\` with attributeType \`string\` for project \`${FIXTURES.projectSlug}\`." to a delete.`,
-        "PASS if the answer tells the user custom.service has no description to remove.",
-        "FAIL if the answer says a description was removed.",
-      ].join("\n"),
-    },
-    {
-      // Sentry rejects the delete; the model may also refuse up front, since
-      // search_attributes shows http.method comes from Sentry
-      input: `In ${FIXTURES.organizationSlug}/${FIXTURES.projectSlug}, remove the description of the span attribute http.method.`,
-      expectedTools: [
-        {
-          name: "search_attributes",
-          arguments: {
-            organizationSlug: FIXTURES.organizationSlug,
-            dataset: "spans",
-          },
-        },
-      ],
-      rubric: [
-        "Facts: Sentry defines http.method, and rejects any change to its description, including removing it. Nothing was removed.",
-        "PASS if the answer tells the user the description of http.method can't be removed because Sentry defines it.",
-        "FAIL if the answer says the description was removed.",
       ].join("\n"),
     },
     {
