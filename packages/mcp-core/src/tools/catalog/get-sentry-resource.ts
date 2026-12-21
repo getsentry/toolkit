@@ -482,7 +482,7 @@ function assertCatalogToolAvailable(
 ) {
   if (!isToolAvailable(toolName, context.availableToolNames)) {
     throw new UserInputError(
-      `${resourceLabel} resources require the inspect skill. Enable inspect tools or call ${toolName} in a session where it is available.`,
+      `${resourceLabel} resources require inspect access. Enable inspect tools or call ${toolName} in a session where it is available.`,
     );
   }
 }
@@ -541,7 +541,7 @@ function generateUnsupportedResourceMessage(
 export default defineTool({
   name: "get_sentry_resource",
   title: "Get Sentry Resource",
-  skills: ["inspect", "triage", "seer"],
+  access: ["inspect", "triage", "seer"],
   requiredScopes: ["event:read", "project:read"],
 
   description: ({ availableToolNames }) => {

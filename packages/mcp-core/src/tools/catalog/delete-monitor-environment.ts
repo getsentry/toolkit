@@ -21,7 +21,7 @@ export const deleteMonitorEnvironmentOutputSchema = z.object({
 export default defineTool({
   name: "delete_monitor_environment",
   title: "Delete Cron Monitor Environment",
-  skills: ["project-management"],
+  access: ["project-management"],
   requiredScopes: ["project:write"],
   description: [
     "Delete one environment from a Sentry cron monitor, irreversibly. The monitor and its other environments are kept; an absent environment counts as success.",

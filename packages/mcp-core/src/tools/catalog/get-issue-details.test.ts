@@ -18,7 +18,7 @@ import {
 import { HttpResponse, http } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import type { Skill } from "../../skills";
+import type { Access } from "../../access";
 import * as logging from "../../telem/logging";
 import { getStructuredContent } from "../../test-utils/structured-content";
 import { createMemoryTipHistory } from "../../test-utils/tip-history";
@@ -1338,7 +1338,7 @@ describe("get_issue_details", () => {
     expect(payload.seer).toBeNull();
   });
 
-  it("skips the autofix request when the seer skill is not granted", async () => {
+  it("skips the autofix request when the seer access is not granted", async () => {
     let autofixRequested = false;
     mswServer.use(
       http.get(
@@ -1360,7 +1360,7 @@ describe("get_issue_details", () => {
       },
       {
         ...baseContext,
-        grantedSkills: new Set<Skill>(["inspect"]),
+        grantedAccess: new Set<Access>(["inspect"]),
       },
     );
 
@@ -1368,7 +1368,7 @@ describe("get_issue_details", () => {
     expect(parsePayload(result).seer).toBeNull();
   });
 
-  it("requests autofix state when the seer skill is granted", async () => {
+  it("requests autofix state when the seer access is granted", async () => {
     let autofixRequested = false;
     mswServer.use(
       http.get(
@@ -1390,7 +1390,7 @@ describe("get_issue_details", () => {
       },
       {
         ...baseContext,
-        grantedSkills: new Set<Skill>(["inspect", "seer"]),
+        grantedAccess: new Set<Access>(["inspect", "seer"]),
       },
     );
 
@@ -1416,7 +1416,7 @@ describe("get_issue_details", () => {
       },
       {
         ...baseContext,
-        grantedSkills: new Set<Skill>(["inspect", "seer"]),
+        grantedAccess: new Set<Access>(["inspect", "seer"]),
       },
     );
 
@@ -1470,7 +1470,7 @@ describe("get_issue_details", () => {
         },
         {
           ...baseContext,
-          grantedSkills: new Set<Skill>(["inspect", "seer"]),
+          grantedAccess: new Set<Access>(["inspect", "seer"]),
         },
       );
 

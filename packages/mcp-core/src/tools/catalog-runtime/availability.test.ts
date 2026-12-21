@@ -1,6 +1,6 @@
 import { getClient } from "@sentry/core";
 import { describe, expect, it, vi } from "vitest";
-import type { Skill } from "../../skills";
+import type { Access } from "../../access";
 import { getServerContext } from "../../test-setup";
 import type { Distribution, ServerContext } from "../../types";
 import addTeamToProject from "../catalog/add-team-to-project";
@@ -25,7 +25,7 @@ function getProjectManagementContext(
   constraints: Partial<ServerContext["constraints"]> = {},
 ): ServerContext {
   return getServerContext({
-    grantedSkills: new Set<Skill>(["project-management"]),
+    grantedAccess: new Set<Access>(["project-management"]),
     constraints,
   });
 }
@@ -40,9 +40,9 @@ function getSearchableToolNames(context: ServerContext): string[] {
 }
 
 describe("catalog availability", () => {
-  it("keeps project-management tools skill-gated and direct only with EXPOSE_ALL_TOOLS", () => {
+  it("keeps project-management tools access-gated and direct only with EXPOSE_ALL_TOOLS", () => {
     const inspectContext = getServerContext({
-      grantedSkills: new Set<Skill>(["inspect"]),
+      grantedAccess: new Set<Access>(["inspect"]),
     });
     const inspectToolNames = getSearchableToolNames(inspectContext);
 
@@ -86,7 +86,7 @@ describe("catalog availability", () => {
 
   it("shows submit_feedback_to_sentry_team only when Sentry telemetry has a DSN", () => {
     const context = getServerContext({
-      grantedSkills: new Set<Skill>(["inspect"]),
+      grantedAccess: new Set<Access>(["inspect"]),
     });
 
     vi.mocked(getClient).mockReturnValueOnce(undefined);
@@ -146,7 +146,7 @@ describe("catalog availability", () => {
       getSearchableTools({
         tools: catalogTools,
         context: getServerContext({
-          grantedSkills: new Set<Skill>(["triage"]),
+          grantedAccess: new Set<Access>(["triage"]),
           constraints,
         }),
         experimentalMode,

@@ -12,7 +12,7 @@ export default function RemoteSetup() {
         <p>
           <strong>Path Constraints:</strong> Restrict the session to a specific
           organization or project by adding them to the URL path. This ensures
-          all skills operate within the specified scope.
+          all tools operate within the specified scope.
         </p>
         <ul>
           <li>

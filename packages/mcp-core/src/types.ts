@@ -6,7 +6,7 @@
  * extraction and handler registration.
  */
 import type { TipHistory } from "./internal/side-quests";
-import type { Skill } from "./skills";
+import type { Access } from "./access";
 
 export type { TipHistory };
 
@@ -103,13 +103,13 @@ export type ServerContext = {
   userId?: string | null;
   userIpAddress?: string | null;
   clientId?: string;
-  /** Primary authorization method - granted skills for tool access control */
-  grantedSkills?: Set<Skill> | ReadonlySet<Skill>;
+  /** Primary authorization method - granted access for tool access control */
+  grantedAccess?: Set<Access> | ReadonlySet<Access>;
   // URL-based session constraints
   constraints: Constraints;
   /** Whether experimental tools are enabled */
   experimentalMode?: boolean;
-  /** Tool names available after mode, skill, constraint, and capability filters */
+  /** Tool names available after mode, access, constraint, and capability filters */
   availableToolNames?: ReadonlySet<string>;
   /** Tool names registered directly in the current MCP tools/list surface */
   directToolNames?: ReadonlySet<string>;

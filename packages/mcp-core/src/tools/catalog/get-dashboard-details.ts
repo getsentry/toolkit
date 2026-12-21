@@ -28,7 +28,7 @@ export const getDashboardDetailsOutputSchema = z.object({
 export default defineTool({
   name: "get_dashboard_details",
   title: "Get Dashboard Details",
-  skills: ["inspect"],
+  access: ["inspect"],
   requiredScopes: ["org:read"],
   description:
     "Get one Sentry dashboard by numeric ID or exact title: its widgets with saved query definitions and transformations, projects, environments, filters, and layout, plus material unintentional drops behind its charts. Returns saved queries, not live widget data. To find a dashboard, use find_dashboards.",

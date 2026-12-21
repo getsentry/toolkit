@@ -68,7 +68,7 @@ export const getAlertRuleOutputSchema = z.object({
 export default defineTool({
   name: "get_alert_rule",
   title: "Get Alert Rule",
-  skills: ["inspect"],
+  access: ["inspect"],
   requiredScopes: ["org:read", "project:read"],
   description: [
     "Get one Sentry alert rule by ID or exact name: its triggers, conditions, notification actions, connected monitors, and project scope.",

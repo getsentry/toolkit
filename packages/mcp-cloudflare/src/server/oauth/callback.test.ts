@@ -93,7 +93,7 @@ async function createClient(testEnv: Env, name = "Test Client") {
 async function createSignedCallbackState(
   clientId: string,
   resource?: string,
-  skills: string[] = ["inspect"],
+  access: string[] = ["inspect"],
   overrides: { req?: Record<string, unknown>; exp?: number } = {},
 ): Promise<string> {
   const now = Date.now();
@@ -103,7 +103,7 @@ async function createSignedCallbackState(
       redirectUri: REDIRECT_URI,
       responseType: "code",
       scope: ["org:read"],
-      skills,
+      access,
       codeChallenge: PKCE_CODE_CHALLENGE,
       codeChallengeMethod: "S256",
       ...(resource ? { resource } : {}),
@@ -140,7 +140,7 @@ async function approveClient(
   );
   const formData = new FormData();
   formData.append("state", approvalState);
-  formData.append("skill", "inspect");
+  formData.append("access", "inspect");
 
   const response = await oauthApp.fetch(
     new Request("http://localhost/oauth/authorize", {
@@ -303,7 +303,7 @@ describe("oauth callback routes", () => {
       );
       const formData = new FormData();
       formData.append("state", approvalState);
-      formData.append("skill", "inspect");
+      formData.append("access", "inspect");
       const approval = await oauthApp.fetch(
         new Request("http://localhost/oauth/authorize", {
           method: "POST",
@@ -323,7 +323,7 @@ describe("oauth callback routes", () => {
             redirectUri: loopbackRedirectUri,
             responseType: "code",
             scope: ["org:read"],
-            skills: ["inspect"],
+            access: ["inspect"],
             codeChallenge: PKCE_CODE_CHALLENGE,
             codeChallengeMethod: "S256",
           },
@@ -604,7 +604,7 @@ describe("oauth callback routes", () => {
       );
     });
 
-    it("rejects callback with legacy preprod skill selection", async () => {
+    it("rejects callback with legacy preprod access selection", async () => {
       const testEnv = createTestEnv();
       const oauthApp = createTestApp();
       const client = await createClient(testEnv);
@@ -769,9 +769,9 @@ describe("oauth callback routes", () => {
       expect(body.result?.protocolVersion).toBeDefined();
     });
 
-    it("stores the scopes Sentry actually granted alongside skill-derived grantedScopes", async () => {
+    it("stores the scopes Sentry actually granted alongside access-derived grantedScopes", async () => {
       // Sentry returns the token's real scopes in the token response. With
-      // only `inspect` selected, skill-derived grantedScopes are read-only,
+      // only `inspect` selected, access-derived grantedScopes are read-only,
       // but the upstream token can still carry write scopes.
       exchangeCodeForAccessToken.mockResolvedValueOnce([
         {
@@ -815,7 +815,7 @@ describe("oauth callback routes", () => {
         "project:write",
         "team:write",
       ]);
-      expect(props["grantedSkills"]).toEqual(["inspect"]);
+      expect(props["grantedAccess"]).toEqual(["inspect"]);
       expect(props["grantedScopes"]).not.toEqual(props["upstreamScopes"]);
     });
 

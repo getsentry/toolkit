@@ -11,7 +11,11 @@ import {
   LOCAL_SESSION_EVENT,
 } from "./viewer-protocol.js";
 export { isHostedUiOrigin } from "./viewer-protocol.js";
-import { isLoopbackHost } from "./loopback.js";
+import {
+  isLoopbackAddressed,
+  isLoopbackHost,
+  LOOPBACK_ORIGIN_RE,
+} from "./loopback.js";
 import { mountLocalSentryApi, receiverSource } from "./sentry-api.js";
 import {
   ALLOWED_ORIGIN_FLAG,
@@ -251,10 +255,6 @@ export function parsePort(value: string): number {
   return port;
 }
 
-/** Match localhost origins on any port (http or https), including IPv6. */
-const LOCALHOST_ORIGIN_RE =
-  /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
-
 export { isLoopbackHost } from "./loopback.js";
 
 /**
@@ -271,7 +271,10 @@ export function spotlightEnvelopeId(header: Record<string, unknown>): string {
 }
 
 type LocalReceiverOptions = {
-  /** Enables stateful UI routes only when the receiver itself is loopback-bound. */
+  /**
+   * Set when the receiver itself is loopback-bound: enables stateful UI
+   * routes, and refuses requests not addressed to loopback, except ingest.
+   */
   uiActions?: boolean;
   retention?: LocalRetentionBuffer;
   /** `--allowed-origin` values, trusted like loopback origins. */
@@ -294,6 +297,23 @@ function isHostedUiStreamRequest(request: {
     request.method === "GET" ||
     (request.method === "OPTIONS" &&
       request.header("access-control-request-method") === "GET")
+  );
+}
+
+/** The receiver's ingest paths, which take `POST`. */
+const INGEST_PATH_RE = /^\/(?:stream|api\/[^/]+\/envelope\/?)$/;
+
+/** An SDK sending an envelope, or a browser's preflight for one. */
+function isIngestRequest(request: {
+  method: string;
+  path: string;
+  header: (name: string) => string | undefined;
+}): boolean {
+  return (
+    INGEST_PATH_RE.test(request.path) &&
+    (request.method === "POST" ||
+      (request.method === "OPTIONS" &&
+        request.header("access-control-request-method") === "POST"))
   );
 }
 
@@ -368,7 +388,7 @@ export function buildApp(
   const app = new Hono();
   const allowed = createAllowedOrigins(allowedOrigins);
   const isTrustedOrigin = (origin: string) =>
-    LOCALHOST_ORIGIN_RE.test(origin) || isAllowedOrigin(allowed, origin);
+    LOOPBACK_ORIGIN_RE.test(origin) || isAllowedOrigin(allowed, origin);
 
   const hostedRetentionCors = cors({
     origin: (origin) => (isHostedUiOrigin(origin) ? origin : null),
@@ -380,6 +400,21 @@ export function buildApp(
     c.header("X-Powered-By", SERVER_IDENTIFIER);
     await next();
   });
+
+  // A loopback-bound receiver answers only requests addressed to loopback,
+  // like the daemon, except SDK ingest, which a container may address as
+  // `host.docker.internal` or a tunnel by its own hostname. A receiver bound
+  // to another interface accepts every authority on that interface.
+  if (uiActions)
+    app.use("*", async (c, next) => {
+      if (
+        !isIngestRequest(c.req) &&
+        !isLoopbackAddressed(c.req.url, c.req.header("host"))
+      )
+        return c.body(null, 403);
+      await next();
+      return;
+    });
 
   const localhostCors = cors({
     origin: (origin) => (isTrustedOrigin(origin) ? origin : null),

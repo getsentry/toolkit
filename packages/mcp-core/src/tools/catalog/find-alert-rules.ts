@@ -100,7 +100,7 @@ function getOwner(owner: unknown): string | null {
 export default defineTool({
   name: "find_alert_rules",
   title: "Find Alert Rules",
-  skills: ["inspect"],
+  access: ["inspect"],
   requiredScopes: ["org:read", "project:read"],
   description: [
     "Find Sentry alert rules: Issue Alerts (notification workflows) and Metric Monitor alerts, with their conditions, actions, owner, and environment.",

@@ -231,12 +231,18 @@ describe("buildSearchSideQuests", () => {
       "app.side_quests.detected": 1,
       "app.side_quests.shown": 0,
       "app.side_quest.logs_never_sent": "held_out",
+      "app.side_quest.logs_never_sent.project_ids": "app",
     });
     expect(vi.mocked(metrics.count).mock.calls).toEqual([
       [
         "app.side_quest.held_out",
         1,
-        { attributes: { "side_quest.id": "logs_never_sent" } },
+        {
+          attributes: {
+            "side_quest.id": "logs_never_sent",
+            "side_quest.project_ids": "app",
+          },
+        },
       ],
     ]);
   });

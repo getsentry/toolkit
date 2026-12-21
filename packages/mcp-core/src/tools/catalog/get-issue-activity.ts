@@ -320,7 +320,7 @@ function mapActivity(
 export default defineTool({
   name: "get_issue_activity",
   title: "Get Issue Activity",
-  skills: ["inspect", "triage"],
+  access: ["inspect", "triage"],
   requiredScopes: ["event:read"],
   description:
     "Get the activity feed and comments of a Sentry issue: who resolved, ignored, assigned, or commented on it, and when.",

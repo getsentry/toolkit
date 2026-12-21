@@ -80,7 +80,7 @@ function resolveChangedSlackDestinations(
 export default defineTool({
   name: "update_alert_rule",
   title: "Update Alert Rule",
-  skills: ["project-management"],
+  access: ["project-management"],
   requiredScopes: ["org:read", "project:read", "alerts:write"],
   description: [
     "Update a Sentry Alert (notification workflow): name, status, owner, environment, notification frequency, triggers, notification actions, and connected projects or monitors.",

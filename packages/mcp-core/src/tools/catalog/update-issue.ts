@@ -956,7 +956,7 @@ function getAssigneeKey(assignedTo: AssignedTo): string {
 export default defineTool({
   name: "update_issue",
   title: "Update Issue",
-  skills: ["triage"], // Only available in triage skill
+  access: ["triage"], // Only available in triage access
   requiredScopes: ["event:write"],
   description:
     "Update a Sentry issue: resolve, ignore (archive), or reopen it, assign it to a user or team, or change its priority.",

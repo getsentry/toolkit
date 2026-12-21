@@ -1,5 +1,5 @@
 import type { ServerContext } from "../types";
-import { SKILLS, type Skill } from "../skills";
+import { ACCESS, type Access } from "../access";
 
 /**
  * Create a test context with default values for testing tools
@@ -7,12 +7,12 @@ import { SKILLS, type Skill } from "../skills";
 export function createTestContext(
   overrides: Partial<ServerContext> = {},
 ): ServerContext {
-  // Default to all skills for testing
-  const allSkills = Object.keys(SKILLS) as Skill[];
+  // Default to all access for testing
+  const allAccess = Object.keys(ACCESS) as Access[];
   return {
     accessToken: "test-access-token",
     constraints: {},
-    grantedSkills: new Set<Skill>(allSkills),
+    grantedAccess: new Set<Access>(allAccess),
     ...overrides,
   };
 }

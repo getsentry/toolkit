@@ -124,7 +124,7 @@ describe("organization telemetry", () => {
       await callTool(
         getServerContext({
           constraints,
-          grantedSkills: new Set(["inspect"]),
+          grantedAccess: new Set(["inspect"]),
         }),
         name,
         args,
@@ -168,7 +168,7 @@ describe("request and tool telemetry", () => {
     await callTool(
       getServerContext({
         clientId: "telemetry-test-client",
-        grantedSkills: new Set(["inspect"]),
+        grantedAccess: new Set(["inspect"]),
       }),
       "get_issue_breadcrumbs",
       {

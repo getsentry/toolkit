@@ -2,7 +2,7 @@ import { captureFeedback } from "@sentry/core";
 import { z } from "zod";
 import { defineTool } from "../../internal/tool-helpers/define";
 import { structuredResult } from "../../internal/tool-helpers/results";
-import { ALL_SKILLS } from "../../skills";
+import { ALL_ACCESS } from "../../access";
 import { scrubSensitiveText } from "../../telem/sentry";
 
 // Sentry rejects User Feedback messages longer than 4096 code points. Slicing
@@ -94,7 +94,7 @@ export default defineTool({
       .describe("The Sentry MCP tool the feedback is about, if any."),
   },
   outputSchema: submitFeedbackToSentryTeamOutputSchema,
-  skills: ALL_SKILLS,
+  access: ALL_ACCESS,
   requiredScopes: [],
   annotations: {
     readOnlyHint: false,

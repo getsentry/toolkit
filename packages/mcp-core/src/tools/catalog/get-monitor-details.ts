@@ -164,7 +164,7 @@ function toStat(stat: MonitorStat): z.infer<typeof statBucketSchema> {
 export default defineTool({
   name: "get_monitor_details",
   title: "Get Cron Monitor Details",
-  skills: ["inspect"],
+  access: ["inspect"],
   requiredScopes: ["project:read"],
   description: [
     "Get a Sentry cron monitor (scheduled job): schedule, status, owner, environments, recent check-ins (missed, failed, timeout, OK), and check-in stats.",
