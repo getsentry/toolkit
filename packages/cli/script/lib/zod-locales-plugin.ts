@@ -14,8 +14,13 @@
  */
 
 import { existsSync } from "node:fs";
-import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, join } from "node:path";
 import type { Plugin } from "esbuild";
+import {
+  buildWorkingDir,
+  fromModulePath,
+  toModulePath,
+} from "./module-path.js";
 
 const ZOD_LOCALES_NS = "zod-en-locales";
 const LOCALES_INDEX_FILTER = /[\\/]locales[\\/]index\.c?js$/;
@@ -26,7 +31,7 @@ const ZOD_PACKAGE_RE = /[\\/]node_modules[\\/]zod[\\/]/;
 export const zodEnglishLocalesPlugin: Plugin = {
   name: "zod-english-locales",
   setup(build) {
-    const workingDir = build.initialOptions.absWorkingDir ?? process.cwd();
+    const workingDir = buildWorkingDir(build.initialOptions);
     build.onResolve({ filter: LOCALES_INDEX_FILTER }, (args) => {
       if (!ZOD_PACKAGE_RE.test(`${args.resolveDir}/`)) {
         return;
@@ -46,16 +51,17 @@ export const zodEnglishLocalesPlugin: Plugin = {
         };
       }
       return {
-        path: relative(workingDir, enPath).split(sep).join("/"),
+        path: toModulePath(workingDir, enPath),
         namespace: ZOD_LOCALES_NS,
       };
     });
 
     build.onLoad({ filter: ANY_FILTER, namespace: ZOD_LOCALES_NS }, (args) => {
-      const path = resolve(workingDir, args.path);
+      // Import by file name so the contents carry no checkout path either.
+      const enPath = fromModulePath(workingDir, args.path);
       return {
-        contents: `export { default as en } from ${JSON.stringify(`./${basename(path)}`)};`,
-        resolveDir: dirname(path),
+        contents: `export { default as en } from ${JSON.stringify(`./${basename(enPath)}`)};`,
+        resolveDir: dirname(enPath),
         loader: "js",
       };
     });

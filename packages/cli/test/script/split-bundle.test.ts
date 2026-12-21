@@ -131,10 +131,9 @@ export const loadA = () => [text, en, require("./a/dep.ts").value];
   });
 
   async function bundle(root: string, plugins: Plugin[] = []) {
-    const outdir = join(root, "dist");
     await buildSplitBundle({
       entryPoints: { main: "./main.ts", other: "./other.ts" },
-      outdir,
+      outdir: "./dist",
       lazyRequireImporters: /(?:main|other)\.ts$/,
       options: {
         absWorkingDir: root,
@@ -145,6 +144,7 @@ export const loadA = () => [text, en, require("./a/dep.ts").value];
         plugins: [...plugins, textImportPlugin, zodEnglishLocalesPlugin],
       },
     });
+    const outdir = join(root, "dist");
     return Object.fromEntries(
       await Promise.all(
         (await readdir(outdir)).map(async (file) => [

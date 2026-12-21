@@ -8,8 +8,13 @@
  */
 
 import { readFileSync } from "node:fs";
-import { relative, resolve as resolvePath, sep } from "node:path";
+import { resolve as resolvePath } from "node:path";
 import type { Plugin } from "esbuild";
+import {
+  buildWorkingDir,
+  fromModulePath,
+  toModulePath,
+} from "./lib/module-path.js";
 
 const TEXT_IMPORT_NS = "text-import";
 const ANY_FILTER = /.*/;
@@ -19,9 +24,9 @@ const GREP_WORKER_SOURCE_RE = /grep-worker-source\.(js|ts)$/;
 export const textImportPlugin: Plugin = {
   name: "text-import",
   setup(build) {
-    const workingDir = build.initialOptions.absWorkingDir ?? process.cwd();
+    const workingDir = buildWorkingDir(build.initialOptions);
     const modulePath = (dir: string, file: string) =>
-      relative(workingDir, resolvePath(dir, file)).split(sep).join("/");
+      toModulePath(workingDir, resolvePath(dir, file));
     // Intercept grep-worker-source.ts — replace with inlined grep-worker.js
     // content so the compiled binary doesn't need the file on disk.
     build.onResolve({ filter: GREP_WORKER_SOURCE_RE }, (args) => ({
@@ -39,7 +44,10 @@ export const textImportPlugin: Plugin = {
       return null;
     });
     build.onLoad({ filter: ANY_FILTER, namespace: TEXT_IMPORT_NS }, (args) => {
-      const content = readFileSync(resolvePath(workingDir, args.path), "utf-8");
+      const content = readFileSync(
+        fromModulePath(workingDir, args.path),
+        "utf-8",
+      );
       return {
         contents: `export default ${JSON.stringify(content)};`,
         loader: "js",

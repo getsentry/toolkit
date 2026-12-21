@@ -21,7 +21,7 @@
 
 import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { isBuiltin } from "node:module";
-import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import {
   type BuildOptions,
   type BuildResult,
@@ -29,6 +29,11 @@ import {
   type Metafile,
   type Plugin,
 } from "esbuild";
+import {
+  buildWorkingDir,
+  fromModulePath,
+  toModulePath,
+} from "./module-path.js";
 
 /** What {@link buildSplitBundle} builds. */
 export type SplitBundleOptions<Name extends string = string> = {
@@ -45,7 +50,10 @@ export type SplitBundleOptions<Name extends string = string> = {
   readonly options: BuildOptions;
 };
 
-/** The files {@link buildSplitBundle} wrote. */
+/**
+ * The files {@link buildSplitBundle} wrote, relative to the process's working
+ * directory.
+ */
 export type SplitBundle<Name extends string = string> = {
   /** The output file of each entry point, by name. */
   readonly entries: Readonly<Record<Name, string>>;
@@ -126,7 +134,6 @@ function lazyEntryName(specifier: string, taken: ReadonlySet<string>): string {
  * added to `discovered`, and the caller builds again with them.
  */
 function lazyRequirePlugin(
-  workingDir: string,
   importers: RegExp,
   lazyEntries: ReadonlyMap<string, string>,
   discovered: Map<string, string>,
@@ -155,6 +162,8 @@ function lazyRequirePlugin(
         }
         const name = lazyEntries.get(resolved.path);
         if (name === undefined) {
+          // The entry is named after its specifier. Keep the same one
+          // whichever importer resolves first.
           const previous = discovered.get(resolved.path);
           if (previous === undefined || args.path < previous) {
             discovered.set(resolved.path, args.path);
@@ -167,7 +176,8 @@ function lazyRequirePlugin(
         };
       });
 
-      // Use a relative path as the virtual entry's identity in the bundle.
+      // The entry point of a lazily required module, by module path
+      const workingDir = buildWorkingDir(pluginBuild.initialOptions);
       pluginBuild.onResolve({ filter: LAZY_ENTRY_RE }, (args) =>
         args.kind === "entry-point"
           ? {
@@ -179,7 +189,8 @@ function lazyRequirePlugin(
       pluginBuild.onLoad(
         { filter: ANY_RE, namespace: LAZY_NAMESPACE },
         (args) => {
-          const path = resolve(workingDir, args.path);
+          // Require by file name so the contents carry no checkout path.
+          const path = fromModulePath(workingDir, args.path);
           return {
             contents: `export default require(${JSON.stringify(`./${basename(path)}`)});`,
             resolveDir: dirname(path),
@@ -203,17 +214,14 @@ async function buildEsmChunks(options: SplitBundleOptions): Promise<{
   lazyNames: ReadonlySet<string>;
 }> {
   const importers = options.lazyRequireImporters;
-  const workingDir = options.options.absWorkingDir ?? process.cwd();
-  const relativePath = (path: string) =>
-    relative(workingDir, path).split(sep).join("/");
+  const workingDir = buildWorkingDir(options.options);
   const lazyEntries = new Map<string, string>();
-  const taken = new Set<string>();
   for (;;) {
     const discovered = new Map<string, string>();
     const lazyPoints = Object.fromEntries(
       [...lazyEntries].map(([path, name]) => [
         name,
-        `${LAZY_ENTRY_PREFIX}${relativePath(path)}`,
+        `${LAZY_ENTRY_PREFIX}${toModulePath(workingDir, path)}`,
       ]),
     );
     // oxlint-disable-next-line no-await-in-loop -- each build pass adds the lazy entries the previous pass discovered
@@ -231,7 +239,7 @@ async function buildEsmChunks(options: SplitBundleOptions): Promise<{
       write: false,
       plugins: [
         ...(importers
-          ? [lazyRequirePlugin(workingDir, importers, lazyEntries, discovered)]
+          ? [lazyRequirePlugin(importers, lazyEntries, discovered)]
           : []),
         ...(options.options.plugins ?? []),
       ],
@@ -239,18 +247,18 @@ async function buildEsmChunks(options: SplitBundleOptions): Promise<{
     if (discovered.size === 0) {
       return { result, lazyNames: new Set(lazyEntries.values()) };
     }
-    // Resolution finishes asynchronously. Assign names in path order so
-    // colliding basenames and the order of entry points stay stable.
-    const entries = Array.from(discovered, ([path, specifier]) => ({
+    // Resolution finishes in any order. Name the entries in path order, so
+    // colliding names and the order of entry points stay the same.
+    const sorted = Array.from(discovered, ([path, specifier]) => ({
       path,
       specifier,
-      key: relativePath(path),
-    }));
-    entries.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-    for (const { path, specifier } of entries) {
-      const name = lazyEntryName(specifier, taken);
-      lazyEntries.set(path, name);
-      taken.add(name);
+      key: toModulePath(workingDir, path),
+    })).sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+    for (const { path, specifier } of sorted) {
+      lazyEntries.set(
+        path,
+        lazyEntryName(specifier, new Set(lazyEntries.values())),
+      );
     }
   }
 }
@@ -329,7 +337,7 @@ async function writeEsmChunks(
   result: BuildResult<{ metafile: true; write: false }>,
   scratch: string,
 ): Promise<string[]> {
-  const workingDir = options.options.absWorkingDir ?? process.cwd();
+  const workingDir = buildWorkingDir(options.options);
   const outdir = resolve(workingDir, options.outdir);
   const outputs = new Map(
     Object.entries(result.metafile.outputs).map(([file, output]) => [
@@ -389,9 +397,18 @@ async function convertToCommonJs(
   });
   return Object.keys(result.metafile.outputs)
     .filter((file) => file.endsWith(".cjs"))
-    .map((file) =>
-      relative(process.cwd(), resolve(absWorkingDir ?? process.cwd(), file)),
-    );
+    .map((file) => fromCwd(options, file));
+}
+
+/**
+ * A path that esbuild reports relative to the build's working directory,
+ * relative to the process's instead, like every path {@link SplitBundle} has.
+ */
+function fromCwd(options: SplitBundleOptions, path: string): string {
+  return relative(
+    process.cwd(),
+    resolve(buildWorkingDir(options.options), path),
+  );
 }
 
 /**
@@ -411,10 +428,7 @@ export async function removeBundleOutputs(dir: string): Promise<void> {
 export async function buildSplitBundle<Name extends string>(
   options: SplitBundleOptions<Name>,
 ): Promise<SplitBundle<Name>> {
-  const workingDir = options.options.absWorkingDir;
-  const outdir = workingDir
-    ? resolve(workingDir, options.outdir)
-    : options.outdir;
+  const outdir = fromCwd(options, options.outdir);
   const entries = Object.fromEntries(
     Object.keys(options.entryPoints).map((name) => [
       name,
