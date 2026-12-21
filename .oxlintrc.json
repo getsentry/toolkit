@@ -156,7 +156,10 @@
       "rules": {
         "typescript/no-explicit-any": "error",
         "typescript/no-non-null-assertion": "error",
-        "typescript/no-unnecessary-condition": "error",
+        "typescript/no-unnecessary-condition": [
+          "error",
+          { "allowConstantLoopConditions": "only-allowed-literals" }
+        ],
         "typescript/no-unsafe-assignment": "error",
         "typescript/no-unsafe-argument": "error",
         "typescript/no-unsafe-call": "error",
@@ -190,13 +193,19 @@
     {
       "files": ["packages/mcp-cloudflare/**/*.{ts,tsx,js,mjs,cjs}"],
       "rules": {
-        "typescript/no-unnecessary-condition": "error"
+        "typescript/no-unnecessary-condition": [
+          "error",
+          { "allowConstantLoopConditions": "only-allowed-literals" }
+        ]
       }
     },
     {
       "files": ["packages/mcp-core/**/*.{ts,tsx,js,mjs,cjs}"],
       "rules": {
-        "typescript/no-unnecessary-condition": "error",
+        "typescript/no-unnecessary-condition": [
+          "error",
+          { "allowConstantLoopConditions": "only-allowed-literals" }
+        ],
         "no-restricted-imports": [
           "error",
           {
@@ -238,7 +247,10 @@
     {
       "files": ["packages/cli/test/**/*.ts"],
       "rules": {
-        "typescript/no-unnecessary-condition": "error"
+        "typescript/no-unnecessary-condition": [
+          "error",
+          { "allowConstantLoopConditions": "only-allowed-literals" }
+        ]
       }
     },
     {
@@ -302,20 +314,29 @@
     {
       "files": ["packages/cli/**/*.{ts,tsx,js,mjs,cjs}"],
       "rules": {
-        "typescript/no-unnecessary-condition": "error"
+        "typescript/no-unnecessary-condition": [
+          "error",
+          { "allowConstantLoopConditions": "only-allowed-literals" }
+        ]
       }
     },
     {
       "files": ["packages/cli/script/**/*.ts"],
       "rules": {
         "sentry-cli/no-regex-markdown-parsing": "error",
-        "typescript/no-unnecessary-condition": "error"
+        "typescript/no-unnecessary-condition": [
+          "error",
+          { "allowConstantLoopConditions": "only-allowed-literals" }
+        ]
       }
     },
     {
       "files": ["apps/docs-mcp/**/*.{ts,tsx,js,mjs,cjs}"],
       "rules": {
-        "typescript/no-unnecessary-condition": "error"
+        "typescript/no-unnecessary-condition": [
+          "error",
+          { "allowConstantLoopConditions": "only-allowed-literals" }
+        ]
       }
     },
     {
@@ -373,7 +394,10 @@
     {
       "files": ["packages/mcp-test-client/**/*.{ts,tsx,js,mjs,cjs}"],
       "rules": {
-        "typescript/no-unnecessary-condition": "error"
+        "typescript/no-unnecessary-condition": [
+          "error",
+          { "allowConstantLoopConditions": "only-allowed-literals" }
+        ]
       }
     },
     {
@@ -402,7 +426,10 @@
         "vitest.workspace.ts"
       ],
       "rules": {
-        "typescript/no-unnecessary-condition": "error"
+        "typescript/no-unnecessary-condition": [
+          "error",
+          { "allowConstantLoopConditions": "only-allowed-literals" }
+        ]
       }
     },
     {
