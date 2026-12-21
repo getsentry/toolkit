@@ -36,7 +36,7 @@ const SHELL_FEATURES_RE = /^[A-Za-z_]\w*=\S|&&|\|\||[|><;$"'`]/;
 
 /** Inputs that `detectDevCommand` reads besides the filesystem. */
 export type DetectOptions = {
-  /** Env to read `VIRTUAL_ENV` and `FLASK_APP` from. Defaults to `process.env`. */
+  /** Env to read `VIRTUAL_ENV`, `FLASK_APP`, and `MAKELEVEL` from. Defaults to `process.env`. */
   env?: Record<string, string | undefined>;
   /** Platform that picks venv paths and the shell. Defaults to `process.platform`. */
   platform?: NodeJS.Platform;
@@ -57,6 +57,7 @@ export type DetectOptions = {
  * 8. Cargo.toml with a binary target (Rust)
  * 9. go.mod (Go)
  * 10. docker-compose.yml / compose.yml (Docker Compose)
+ * 11. Makefile with a `dev` target
  *
  * Python commands run the project's virtualenv interpreter when one exists,
  * even if it is not activated (see `findPython`).
@@ -85,7 +86,8 @@ export async function detectDevCommand(
     tryRack(cwd) ??
     (await tryCargo(cwd)) ??
     (await tryGoMod(cwd)) ??
-    (await tryDockerCompose(cwd));
+    (await tryDockerCompose(cwd)) ??
+    (await tryMakefile(cwd, env));
   return result;
 }
 
@@ -796,4 +798,42 @@ async function tryDockerCompose(cwd: string): Promise<DetectedCommand | null> {
     }
   }
   return null;
+}
+
+/** The file names `make` reads by default, in its own order. */
+const MAKEFILE_NAMES = ["GNUmakefile", "makefile", "Makefile"] as const;
+
+/**
+ * Matches a rule for a `dev` target, also among others as in `dev start:`.
+ * Not `.PHONY: dev`, a recipe line, or an assignment such as `dev := 1`.
+ */
+const MAKE_DEV_TARGET_RE =
+  /^(?:[^\s:#=]+[ \t]+)*dev(?:[ \t]+[^\s:#=]+)*[ \t]*::?(?!:*=)/m;
+
+/**
+ * Check for a Makefile with a `dev` target. Reads only the file `make` would
+ * pick, and not the files it includes. Finds nothing inside a `make` run,
+ * which sets `MAKELEVEL`: a `dev` target that starts `sentry local` would
+ * otherwise run itself without end.
+ */
+async function tryMakefile(
+  cwd: string,
+  env: Record<string, string | undefined>,
+): Promise<DetectedCommand | null> {
+  if (env["MAKELEVEL"]) {
+    return null;
+  }
+  const filename = MAKEFILE_NAMES.find((name) => existsSync(join(cwd, name)));
+  if (!filename) {
+    return null;
+  }
+  try {
+    const makefile = await readFile(join(cwd, filename), "utf-8");
+    return MAKE_DEV_TARGET_RE.test(makefile)
+      ? { args: ["make", "dev"], source: "Makefile dev target" }
+      : null;
+  } catch (error) {
+    logger.debug(`Failed to read ${filename} for dev target detection`, error);
+    return null;
+  }
 }

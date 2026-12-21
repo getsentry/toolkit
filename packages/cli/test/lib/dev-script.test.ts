@@ -946,3 +946,49 @@ describe("detectDevCommand: Rust, Ruby, and PHP", () => {
     expect(result!.source).toBe("Cargo.toml");
   });
 });
+
+describe("detectDevCommand: Makefile", () => {
+  test.each([
+    ["a plain rule", "dev:\n\tnpm run dev\n"],
+    ["prerequisites", ".PHONY: dev\ndev: deps\n\tnpm run dev\n"],
+    ["several targets", "start dev serve:\n\tnpm run dev\n"],
+    ["a double-colon rule", "dev::\n\tnpm run dev\n"],
+    ["CRLF line endings", "all:\r\n\techo\r\ndev:\r\n\tnpm run dev\r\n"],
+  ])("runs make dev for %s", async (_name, makefile) => {
+    await writeFile(join(tmpDir, "Makefile"), makefile);
+    expect(await detectDevCommand(tmpDir, { env: {} })).toEqual({
+      args: ["make", "dev"],
+      source: "Makefile dev target",
+    });
+  });
+
+  test.each([
+    ["only .PHONY names it", ".PHONY: dev\nbuild:\n\ttrue\n"],
+    ["it is a prerequisite", "all: dev\n\ttrue\n"],
+    ["it is part of a name", "dev-server:\n\ttrue\nmy.dev:\n\ttrue\n"],
+    ["it is a variable", "dev := 1\ndev ::= 1\ndev :::= 1\ndev = a:b\n"],
+    ["it is a comment", "# dev: starts the app\nbuild:\n\ttrue\n"],
+    ["it is in a recipe", "build:\n\tdev: x\n"],
+  ])("finds nothing when %s", async (_name, makefile) => {
+    await writeFile(join(tmpDir, "Makefile"), makefile);
+    expect(await detectDevCommand(tmpDir)).toBeNull();
+  });
+
+  test("reads the file make picks", async () => {
+    await writeFile(join(tmpDir, "GNUmakefile"), "build:\n\ttrue\n");
+    await writeFile(join(tmpDir, "Makefile"), "dev:\n\ttrue\n");
+    expect(await detectDevCommand(tmpDir)).toBeNull();
+  });
+
+  test("finds nothing inside make, so a dev target can't run itself", async () => {
+    await writeFile(join(tmpDir, "Makefile"), "dev:\n\tsentry local\n");
+    const env = { MAKELEVEL: "1" };
+    expect(await detectDevCommand(tmpDir, { env })).toBeNull();
+  });
+
+  test("comes after every other marker", async () => {
+    await writeFile(join(tmpDir, "Makefile"), "dev:\n\tdocker compose up\n");
+    await writeFile(join(tmpDir, "compose.yml"), "services: {}\n");
+    expect((await detectDevCommand(tmpDir))!.source).toBe("compose.yml");
+  });
+});
