@@ -67,7 +67,7 @@ export default defineTool({
       .boolean()
       .default(false)
       .describe(
-        "Omit itemIds. Use only on explicit request. Unarchive restores every archived item, including earlier archives. Other actions affect every active item.",
+        "Omit itemIds. Use only on explicit request. Unarchive restores every archived item, including earlier archives. Other actions affect every active item. The opposite action can't reverse it exactly; prefer itemIds.",
       ),
     action: actionSchema,
   },
