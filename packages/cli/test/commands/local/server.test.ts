@@ -1237,6 +1237,75 @@ describe("buildApp", () => {
     expect(retention.buffer.read({ all: true })).toHaveLength(1);
   });
 
+  test("a loopback-bound receiver answers only loopback-addressed requests, except ingest", async () => {
+    const retention = createLocalRetentionBuffer(10);
+    const app = buildApp(retention.buffer, {
+      uiActions: true,
+      retention,
+      allowedOrigins: ["https://myapp.local"],
+    });
+    const foreign = { Host: "other.example:8969" };
+    const refused = await Promise.all([
+      app.request("http://localhost:8969/stream", { headers: foreign }),
+      app.request("http://localhost:8969/capabilities", { headers: foreign }),
+      app.request("http://localhost:8969/envelope/abc", { headers: foreign }),
+      app.request("http://localhost:8969/clear", {
+        method: "DELETE",
+        headers: foreign,
+      }),
+      app.request("http://other.example:8969/stream"),
+    ]);
+    expect(refused.map((response) => response.status)).toEqual([
+      403, 403, 403, 403, 403,
+    ]);
+
+    const loopback = await app.request("http://127.0.0.1:8969/capabilities", {
+      headers: { Host: "127.0.0.1:8969" },
+    });
+    expect(loopback.status).toBe(200);
+
+    // A container reaches the host as host.docker.internal, a tunnel by its
+    // own hostname: ingest from either still lands.
+    for (const authority of ["host.docker.internal:8969", "tunnel.example"]) {
+      // oxlint-disable-next-line no-await-in-loop -- posts in order into one buffer
+      const ingest = await app.request(`http://${authority}/api/0/envelope/`, {
+        method: "POST",
+        headers: { Host: authority, "Content-Type": SENTRY_CONTENT_TYPE },
+        body: TEST_ENVELOPE,
+      });
+      expect(ingest.status).toBe(200);
+    }
+    const preflight = await app.request("http://tunnel.example/stream", {
+      method: "OPTIONS",
+      headers: {
+        Host: "tunnel.example",
+        Origin: "https://myapp.local",
+        "Access-Control-Request-Method": "POST",
+      },
+    });
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get("access-control-allow-origin")).toBe(
+      "https://myapp.local",
+    );
+  });
+
+  test("a receiver bound beyond loopback answers every authority it receives", async () => {
+    const retention = createLocalRetentionBuffer(10);
+    const app = buildApp(retention.buffer, { uiActions: false, retention });
+    const headers = { Host: "192.168.1.5:8969" };
+    const stream = await app.request("http://192.168.1.5:8969/stream", {
+      headers,
+    });
+    expect(stream.status).toBe(200);
+    await stream.body?.cancel();
+    const ingest = await app.request("http://192.168.1.5:8969/stream", {
+      method: "POST",
+      headers: { ...headers, "Content-Type": SENTRY_CONTENT_TYPE },
+      body: TEST_ENVELOPE,
+    });
+    expect(ingest.status).toBe(200);
+  });
+
   test("--allowed-origin does not widen what the hosted viewer can do", async () => {
     const buffer = createLocalRetentionBuffer(10).buffer;
     const app = buildApp(buffer, {

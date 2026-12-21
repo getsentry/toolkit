@@ -38,7 +38,12 @@ import { summarizeEnvelope } from "./event-summary.js";
 import type { ParsedReceiverEnvelope } from "./envelope.js";
 import { AMBIGUOUS_TRACE_CODE, findTrace, listTraces } from "./trace-tree.js";
 import { listLogs } from "./log-list.js";
-import { isLoopbackHost, normalizeLocalHostname } from "./loopback.js";
+import {
+  isLoopbackAddressed,
+  isLoopbackHost,
+  LOOPBACK_ORIGIN_RE,
+  normalizeLocalHostname,
+} from "./loopback.js";
 import {
   buildSSEHandler,
   MAX_BODY_BYTES,
@@ -78,8 +83,6 @@ import {
 } from "./retention-buffer.js";
 
 export const CONTROL_PLANE_PREFIX = "/_local/v1";
-const LOOPBACK_ORIGIN_RE =
-  /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 /** A session's URL: SDKs POST envelopes to it, viewers GET its stream. */
 const SESSION_PATH = "/stream/:id";
 const sessionPath = (id: string) => `/stream/${id}`;
@@ -292,14 +295,7 @@ export function createLocalControlPlane({
   };
 
   app.use("*", async (c, next) => {
-    // Same-origin browser GETs may omit Origin after DNS rebinding. The Node
-    // adapter derives ordinary URLs from Host but accepts absolute targets too.
-    const authority = c.req.header("host");
-    if (
-      !isLoopbackHost(new URL(c.req.url).hostname) ||
-      (authority !== undefined &&
-        !LOOPBACK_ORIGIN_RE.test(`http://${authority.toLowerCase()}`))
-    )
+    if (!isLoopbackAddressed(c.req.url, c.req.header("host")))
       return c.body(null, 403);
     await next();
     return;
