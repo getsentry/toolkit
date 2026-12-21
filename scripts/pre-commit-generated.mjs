@@ -27,6 +27,21 @@ const GENERATED_TASKS = [
     ],
   },
   {
+    name: "MCP agent skills",
+    command: [
+      "pnpm",
+      "--filter",
+      "@sentry/mcp-core",
+      "run",
+      "generate-agent-skills",
+    ],
+    inputs: [
+      /^skills\//,
+      /^packages\/mcp-core\/scripts\/generate-agent-skills\.ts$/,
+    ],
+    outputs: ["packages/mcp-core/src/agentSkills.json"],
+  },
+  {
     name: "CLI wizard integrations",
     command: [
       "pnpm",

@@ -84,6 +84,7 @@ describe("MCP Apps chart view", () => {
     const { tools } = await session.client.listTools();
 
     expect(tools.map((tool) => tool.name)).not.toContain("render_sentry_chart");
-    expect(session.client.getServerCapabilities()?.resources).toBeUndefined();
+    const { resources } = await session.client.listResources();
+    expect(resources.map((resource) => resource.uri)).not.toContain(CHART_URI);
   });
 });
