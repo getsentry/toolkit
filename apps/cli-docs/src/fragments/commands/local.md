@@ -73,7 +73,13 @@ A Cloudflare Worker sends nothing until it handles a request, so send one to it 
 
 ### Start several apps
 
-Pass two or more quoted commands to start them together, as in `sentry local run -- 'npm run dev' 'python manage.py runserver'`. Each runs through the shell (`sh -c`, or `cmd.exe /c` on Windows), so `cd web && npm run dev` works, and each gets the same variables and sends to the same local server. The run ends when the first command exits and stops the others, with that command's exit code. A run is read this way only when every argument after `--` contains a space; anything else is one command and its arguments, as before. Wrangler's `--var` is added only to a single command.
+Pass `--app name=command` once per app to start them together, as in `sentry local run --app web='npm run dev' --app api='python manage.py runserver'`. Each runs through the shell (`sh -c`, or `cmd.exe /c` on Windows), so `cd web && npm run dev` works, and each gets the same variables and sends to the same local server. Wrangler's `--var` is added only to a single command.
+
+Two or more quoted commands after `--`, as in `sentry local run -- 'npm run dev' 'python manage.py runserver'`, start together the same way. A run is read this way only when every argument after `--` contains a space; anything else is one command and its arguments, as before. Pass commands with `--app` or after `--`, not both.
+
+Each command is a process with a name. An `--app` takes the name before its first `=`, which has letters, digits, `_`, and `-`, so `--app api='FOO=1 python app.py'` runs `FOO=1 python app.py` as `api`. A command after `--` is named by its position, `1`, `2`, and so on, and a single command is `1`. One `--app` is a named shell command too. With `--capture-output` or `--json`, which read the apps' output anyway, each line starts with its process's name, and captured lines carry it as the `service.name` attribute. Otherwise each app keeps the terminal and its lines show as they are.
+
+The run ends when the first process exits and stops the others, with that process's exit code.
 
 ### Check that a trace crosses services
 

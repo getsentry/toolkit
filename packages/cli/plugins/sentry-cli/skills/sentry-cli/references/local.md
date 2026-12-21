@@ -498,6 +498,7 @@ Run a command with the local dev server enabled
 - `--max-envelopes <value> - Maximum envelopes retained by this receiver or session`
 - `--capture-output - Record the app's stdout and stderr as logs (the app loses its terminal)`
 - `-A, --allowed-origin <value>... - Also let browser pages from this origin or hostname reach the receiver (repeatable)`
+- `--app <value>... - Start a named app through the shell, as in --app web='npm run dev' (repeatable)`
 - `--session <value> - Capture into the open daemon session with this label, or create one`
 
 **JSON Fields** (use `--json --fields` to select specific fields):
@@ -555,7 +556,7 @@ sentry local daemon status
 sentry local daemon stop
 
 # Start two services and check that a trace crosses them (send a request that does while it waits)
-sentry local run --verify --timeout 120 -- 'npm run dev' 'python manage.py runserver'
+sentry local run --verify --timeout 120 --app web='npm run dev' --app api='python manage.py runserver'
 
 # Run your app and open the Sentry Local UI
 sentry local run --open -- npm run dev
