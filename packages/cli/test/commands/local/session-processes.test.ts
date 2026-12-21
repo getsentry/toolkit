@@ -13,6 +13,7 @@ import {
 import { sessionRoute } from "../../../src/commands/local/management.js";
 import { LOCAL_PROCESS_COMMAND_EVENT } from "../../../src/commands/local/viewer-protocol.js";
 import { CliError, ResolutionError } from "../../../src/lib/errors.js";
+import { applyBoundPositionals } from "../../../src/lib/positional-parse.js";
 import type { LocalProcess } from "../../../src/output-schemas/local.js";
 
 const CONTROL_TOKEN = "control-token";
@@ -32,7 +33,7 @@ vi.mock("../../../src/commands/local/daemon.js", async (importOriginal) => ({
     }),
 }));
 
-type Func = (this: unknown, flags: object, ...parts: string[]) => Promise<void>;
+type Func = (this: unknown, flags: object, ...args: unknown[]) => Promise<void>;
 
 /** Run a `local session` subcommand with --json; returns its JSON or error. */
 async function run(
@@ -56,8 +57,14 @@ async function run(
     stderr: { write: vi.fn(() => true) },
     cwd: "/tmp",
   };
+  const { positional } = (command as { parameters: { positional?: unknown } })
+    .parameters;
   const error = await func
-    .call(context, { json: true, ...flags }, ...parts)
+    .call(
+      context,
+      { json: true, ...flags },
+      ...applyBoundPositionals(parts, positional, context),
+    )
     .then(
       () => undefined,
       (thrown: unknown) => thrown,
@@ -189,6 +196,22 @@ describe("local session restart", () => {
     });
   });
 
+  test("a process that exits on restart gets a hint with the session quoted", async () => {
+    const fake = start("my app");
+    await fake.report([proc("api"), proc("web")]);
+    await fake.listen(() => {
+      void fake.report([
+        proc("api", { state: "exited", exitCode: 1, restarts: 1 }),
+        proc("web"),
+      ]);
+    });
+
+    const { error } = await run("restart", {}, "my app", "api");
+    expect((error as Error).message).toContain(
+      "local session restart 'my app' api",
+    );
+  });
+
   test("a run that replaces a disconnected one takes over its process names", async () => {
     const old = start("replaced-app");
     await old.report([proc("api", { pid: 100 })]);
@@ -248,7 +271,7 @@ describe("local session restart", () => {
     expect(plane.sessionStore.listProcesses("all-app")).toHaveLength(2);
   });
 
-  test("a session name with spaces is read before the process names after it", async () => {
+  test("restart takes a quoted session name with spaces, then process names", async () => {
     const fake = start("my app");
     await fake.report([proc("api"), proc("web")]);
     const commands: unknown[] = [];
@@ -257,7 +280,7 @@ describe("local session restart", () => {
       void fake.report([proc("api", { restarts: 1 }), proc("web")]);
     });
 
-    const { error } = await run("restart", {}, "my", "app", "api");
+    const { error } = await run("restart", {}, "my app", "api");
     expect(error).toBeUndefined();
     expect(commands).toEqual([{ action: "restart", name: "api" }]);
   });
