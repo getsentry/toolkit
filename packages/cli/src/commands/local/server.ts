@@ -299,10 +299,11 @@ function isHostedUiStreamRequest(request: {
   );
 }
 
-/** The receiver's ingest paths, which take `POST`. */
-const INGEST_PATH_RE = /^\/(?:stream|api\/[^/]+\/envelope\/?)$/;
+/** The receiver's ingest paths, which take `POST`: envelopes and OTLP/HTTP. */
+const INGEST_PATH_RE =
+  /^\/(?:stream(?:\/v1\/(?:traces|logs)\/?)?|api\/[^/]+\/envelope\/?)$/;
 
-/** An SDK sending an envelope, or a browser's preflight for one. */
+/** An SDK or OTLP exporter sending telemetry, or a browser's preflight for it. */
 function isIngestRequest(request: {
   method: string;
   path: string;
