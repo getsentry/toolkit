@@ -25,6 +25,10 @@ import {
   splitAppCommands,
 } from "../../../src/commands/local/run.js";
 import {
+  checkAppNames,
+  parseAppFlag,
+} from "../../../src/commands/local/process-names.js";
+import {
   buildApp,
   DEFAULT_PORT,
   tryListen,
@@ -122,6 +126,7 @@ type RunFunc = (
     open?: boolean;
     session?: string;
     "capture-output"?: boolean;
+    app?: { name: string; command: string }[];
   },
   ...args: string[]
 ) => Promise<void>;
@@ -2131,7 +2136,7 @@ describe("sentry local run with several commands", () => {
    * A script that sends one transaction to SENTRY_SPOTLIGHT, then keeps
    * running until it is stopped; returns its shell command.
    */
-  async function app(name: string, payload: object): Promise<string> {
+  async function appCommand(name: string, payload: object): Promise<string> {
     const script = join(tmpDir, `${name}.cjs`);
     const body = transactionEnvelope(name, payload);
     await writeFile(
@@ -2155,7 +2160,8 @@ setInterval(() => {}, 1000);
       },
     ],
   };
-  const browser = () => app("sentry.javascript.react", browserTransaction);
+  const browser = () =>
+    appCommand("sentry.javascript.react", browserTransaction);
 
   const apiTransaction = (parentSpanId?: string) => ({
     transaction: "GET /api/cart",
@@ -2168,7 +2174,7 @@ setInterval(() => {}, 1000);
     },
   });
   const api = (parentSpanId?: string) =>
-    app("sentry.python", apiTransaction(parentSpanId));
+    appCommand("sentry.python", apiTransaction(parentSpanId));
 
   test("--verify passes once one app continues another's trace, and stops them all", async () => {
     const info = vi.spyOn(logger, "info").mockImplementation(() => {});
@@ -2189,17 +2195,31 @@ setInterval(() => {}, 1000);
     }
   }, 30_000);
 
-  test("--verify with one Procfile line passes on its first telemetry", async () => {
+  test("--verify with one --app passes on its first telemetry", async () => {
     vi.spyOn(logger, "info").mockImplementation(() => {});
+    const context = makeParsedRunContext();
     try {
-      const func = (await runCommand.loader()) as unknown as RunFunc;
       // One app can't link a trace across services, so its first
-      // transaction is enough, as for any single command.
-      await func.call(
-        makeContext(),
-        { port: 0, host: "127.0.0.1", verify: true, timeout: 5 },
-        `api: ${await api()}`,
+      // transaction is enough, as for any single command. Goes through flag
+      // parsing, as a user's --app does.
+      await run(
+        app,
+        [
+          "local",
+          "run",
+          "--host",
+          "127.0.0.1",
+          "--port",
+          "0",
+          "--verify",
+          "--timeout",
+          "5",
+          "--app",
+          `api=${await api()}`,
+        ],
+        context,
       );
+      expect(context.process.exitCode ?? 0).toBe(0);
     } finally {
       vi.restoreAllMocks();
     }
@@ -2336,36 +2356,61 @@ describe("splitAppCommands", () => {
     ]);
   });
 
-  test("takes Procfile names, and keeps positions for unnamed commands", () => {
-    expect(
-      splitAppCommands(["api: python manage.py runserver", "npm run dev"]),
-    ).toEqual([
-      { name: "api", command: "python manage.py runserver" },
-      { name: "2", command: "npm run dev" },
-    ]);
-  });
-
-  test("reads one Procfile line as a named shell command", () => {
-    expect(splitAppCommands(["web: npm run dev"])).toEqual([
-      { name: "web", command: "npm run dev" },
-    ]);
-  });
-
-  test("refuses two commands with one name", () => {
-    expect(() =>
-      splitAppCommands(["web: npm run dev", "web: npm start"]),
-    ).toThrow('Two commands are named "web"');
-  });
-
   test.each([
     [["npm", "run", "dev"]],
     [["node", "-e", "process.exit(0)"]],
     [["npm run dev"]],
-    // A colon needs whitespace after it to end a name.
-    [["C:\\tools\\app.exe --serve"]],
-    [["http://localhost:3000 is up"]],
   ])("keeps %j as one command's argv", (args) => {
     expect(splitAppCommands(args)).toBeUndefined();
+  });
+});
+
+describe("--app", () => {
+  test("splits a name from its command at the first =", () => {
+    expect(parseAppFlag("web=npm run dev")).toEqual({
+      name: "web",
+      command: "npm run dev",
+    });
+    expect(parseAppFlag("api=FOO=1 python manage.py runserver")).toEqual({
+      name: "api",
+      command: "FOO=1 python manage.py runserver",
+    });
+  });
+
+  test.each([
+    ["npm run dev"],
+    ["web="],
+    ["=npm run dev"],
+    ["my app=npm start"],
+  ])("refuses %j, which has no name or no command", (value) => {
+    expect(() => parseAppFlag(value)).toThrow("Write --app as name=command");
+  });
+
+  test("refuses two apps with one name", () => {
+    expect(() =>
+      checkAppNames([
+        parseAppFlag("web=npm run dev"),
+        parseAppFlag("web=npm start"),
+      ]),
+    ).toThrow('Two --app commands are named "web"');
+  });
+
+  test("refuses commands after -- as well", async () => {
+    const func = (await runCommand.loader()) as unknown as RunFunc;
+    await expect(
+      func.call(
+        makeContext(),
+        {
+          port: 0,
+          host: "127.0.0.1",
+          verify: false,
+          timeout: 0,
+          app: [parseAppFlag("web=npm run dev")],
+        },
+        "--",
+        "npm start",
+      ),
+    ).rejects.toThrow("Pass commands with --app or after --, not both.");
   });
 });
 

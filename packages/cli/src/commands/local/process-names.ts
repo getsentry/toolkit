@@ -1,9 +1,8 @@
 /**
  * Names for the processes of a `sentry local run`.
  *
- * A command written as a Procfile line, `api: npm run dev`, takes the name
- * before the colon, as foreman, honcho, and overmind read a Procfile. Any
- * other command takes its position, `1`, `2`, ..., so it keeps its name across
+ * `--app web='npm run dev'` names its process `web`. Quoted commands after
+ * `--` take their position, `1`, `2`, ..., so they keep their names across
  * runs of the same command line. `local process restart` and `wait` find a
  * process by this name, the daemon takes a process's envelopes on a URL that
  * ends with it, and captured output carries it as `service.name`.
@@ -12,44 +11,46 @@
 import { ValidationError } from "../../lib/errors.js";
 
 /**
- * A Procfile line: a name of letters, digits, `_`, or `-`, a colon, then
- * whitespace and the command. The whitespace keeps `C:\app.exe` and URLs
- * from reading as names.
+ * An `--app` value: a name of letters, digits, `_`, or `-`, then `=` and the
+ * command. The first `=` ends the name, so `web=FOO=1 npm start` runs
+ * `FOO=1 npm start`.
  */
-const NAMED_COMMAND_RE = /^([A-Za-z0-9_-]+):\s+(\S[\s\S]*)$/;
+const APP_FLAG_RE = /^([A-Za-z0-9_-]+)=\s*(\S[\s\S]*)$/;
 
-/** The name of a run's only command when it is not a Procfile line. */
+/** The name of a run's only command when it has no `--app` name. */
 export const SINGLE_COMMAND_NAME = "1";
 
 /** One process of a run: its name and its shell command line. */
 export type NamedCommand = { name: string; command: string };
 
-/** `api: npm run dev` as its name and command, or undefined when unnamed. */
-export function parseNamedCommand(arg: string): NamedCommand | undefined {
-  const match = NAMED_COMMAND_RE.exec(arg.trim());
-  const [, name, command] = match ?? [];
-  return name && command ? { name, command: command.trim() } : undefined;
+/** Parse one `--app name=command` value. */
+export function parseAppFlag(value: string): NamedCommand {
+  const [, name, command] = APP_FLAG_RE.exec(value.trim()) ?? [];
+  if (!(name && command)) {
+    throw new ValidationError(
+      `Write --app as name=command, as in --app web='npm run dev'; got '${value}'.`,
+      "app",
+    );
+  }
+  return { name, command: command.trim() };
 }
 
 /**
- * Name each command: its Procfile name, or its 1-based position. Two
- * commands with one name are an error, since `local process restart` could
- * not tell them apart.
+ * The `--app` commands of a run. Two with one name are an error, since
+ * `local process restart` could not tell them apart.
  */
-export function nameCommands(args: readonly string[]): NamedCommand[] {
-  const named = args.map(
-    (arg, index) =>
-      parseNamedCommand(arg) ?? { name: String(index + 1), command: arg },
-  );
+export function checkAppNames(
+  apps: readonly NamedCommand[],
+): readonly NamedCommand[] {
   const seen = new Set<string>();
-  for (const { name } of named) {
+  for (const { name } of apps) {
     if (seen.has(name)) {
       throw new ValidationError(
-        `Two commands are named "${name}". Give each command its own name, as in 'api: npm run dev'.`,
-        "command",
+        `Two --app commands are named "${name}". Give each its own name.`,
+        "app",
       );
     }
     seen.add(name);
   }
-  return named;
+  return apps;
 }

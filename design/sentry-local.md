@@ -89,8 +89,8 @@ account.
   sending to one receiver, and ends when the first one exits. Stopping them
   stops every process each command started, not only its shell (on Windows,
   only the shell).
-- Each process of a run has a name: the Procfile name of a `name: command`
-  argument, or else its 1-based position. Two processes of a run never share
+- Each process of a run has a name: the name of its `--app name=command`, or
+  else its 1-based position. Two processes of a run never share
   a name. Captured output carries it as `service.name`.
 - With one command and no `--session`, `--verify` succeeds only when the app
   sends an event (`sentry-local#verify-receives`,

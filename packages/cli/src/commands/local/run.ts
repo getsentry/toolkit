@@ -142,9 +142,9 @@ import {
   tailShowsContainer,
 } from "./output-capture.js";
 import {
+  checkAppNames,
   type NamedCommand,
-  nameCommands,
-  parseNamedCommand,
+  parseAppFlag,
   SINGLE_COMMAND_NAME,
 } from "./process-names.js";
 
@@ -166,6 +166,8 @@ type RunFlags = {
   readonly "max-envelopes"?: number;
   readonly "capture-output": boolean;
   readonly "allowed-origin"?: readonly string[];
+  /** `--app name=command` values, one per process. */
+  readonly app?: readonly NamedCommand[];
 };
 
 /**
@@ -699,20 +701,16 @@ function buildChildEnv(
 const WHITESPACE_RE = /\s/;
 
 /**
- * The named shell commands of a run, concurrently-style: two or more
- * arguments that each hold a space, such as
- * `'api: npm run dev' 'python manage.py runserver'`, or one Procfile line,
- * `'api: npm run dev'`. Anything else is one command's argv, as before.
+ * The shell commands of a run that starts several apps, concurrently-style:
+ * two or more arguments that each hold a space, such as
+ * `'npm run dev' 'python manage.py runserver'`, named by position. Anything
+ * else is one command's argv, as before.
  */
 export function splitAppCommands(
   args: readonly string[],
 ): NamedCommand[] | undefined {
-  if (args.length === 1) {
-    const named = parseNamedCommand(args[0] ?? "");
-    return named ? [named] : undefined;
-  }
   return args.length > 1 && args.every((arg) => WHITESPACE_RE.test(arg.trim()))
-    ? nameCommands(args)
+    ? args.map((command, index) => ({ name: String(index + 1), command }))
     : undefined;
 }
 
@@ -777,11 +775,11 @@ export const runCommand = buildCommand({
       "then goes through a pipe, so the app loses its terminal; the run sets\n" +
       "PYTHONUNBUFFERED=1 and, on a terminal, FORCE_COLOR=1 unless they are\n" +
       "set.\n\n" +
-      "Pass several quoted commands, such as 'web: npm run dev'\n" +
-      "'api: python manage.py runserver', to start them together through the\n" +
-      "shell. A Procfile-style 'name:' names a process; others are named by\n" +
-      "position (1, 2, ...). The run ends when the first one exits and stops\n" +
-      "the others.\n\n" +
+      "Pass --app once per app, such as --app web='npm run dev'\n" +
+      "--app api='python manage.py runserver', to start named apps together\n" +
+      "through the shell. Several quoted commands after -- start together too,\n" +
+      "named by position (1, 2, ...). The run ends when the first one exits\n" +
+      "and stops the others.\n\n" +
       "Use --json to stream versioned JSON records to stdout for agents,\n" +
       "one per line when piped. Use -A <origin> to let a browser app on a\n" +
       "custom dev origin, such as https://myapp.local, send to the server.\n" +
@@ -816,7 +814,7 @@ export const runCommand = buildCommand({
       {
         description:
           "Start two services and check that a trace crosses them (send a request that does while it waits)",
-        run: "local run --verify --timeout 120 -- 'npm run dev' 'python manage.py runserver'",
+        run: "local run --verify --timeout 120 --app web='npm run dev' --app api='python manage.py runserver'",
       },
       {
         description: "Run your app and open the Sentry Local UI",
@@ -897,6 +895,15 @@ export const runCommand = buildCommand({
         default: false,
       },
       "allowed-origin": ALLOWED_ORIGIN_FLAG,
+      app: {
+        kind: "parsed",
+        parse: parseAppFlag,
+        placeholder: "name=command",
+        brief:
+          "Start a named app through the shell, as in --app web='npm run dev' (repeatable)",
+        variadic: true,
+        optional: true,
+      },
       session: {
         kind: "parsed",
         parse: parseText,
@@ -931,13 +938,19 @@ export const runCommand = buildCommand({
     validateSessionHost(flags.session, flags.host);
 
     const stripped = rawArgs[0] === "--" ? rawArgs.slice(1) : rawArgs;
-    const { args, commandSource, dsnOnlyApp } = await resolveArgs(
-      stripped,
-      this.cwd,
-    );
+    const namedApps = flags.app?.length ? checkAppNames(flags.app) : undefined;
+    if (namedApps && stripped.length > 0) {
+      throw new ValidationError(
+        "Pass commands with --app or after --, not both.",
+        "app",
+      );
+    }
+    const { args, commandSource, dsnOnlyApp } = namedApps
+      ? { args: [], commandSource: "", dsnOnlyApp: false }
+      : await resolveArgs(stripped, this.cwd);
 
-    const shellCommands = splitAppCommands(args);
-    // One app, such as one Procfile line, verifies by its first telemetry;
+    const shellCommands = namedApps ?? splitAppCommands(args);
+    // One app, such as one --app, verifies by its first telemetry;
     // only several apps can link a trace across services.
     const single = shellCommands?.length === 1 ? shellCommands[0] : undefined;
     if (
@@ -1441,7 +1454,7 @@ export const runCommand = buildCommand({
 
 /** One app a run starts: its name, its argv or one shell command, and its env. */
 type AppCommand = {
-  /** The Procfile name the user gave it, or its position; see `process-names.ts`. */
+  /** Its `--app` name, or its position; see `process-names.ts`. */
   name: string;
   args: string[];
   /** Whether `args` is one command line for the platform shell. */
