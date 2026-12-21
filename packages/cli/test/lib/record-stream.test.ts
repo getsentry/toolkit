@@ -7,7 +7,7 @@ async function drain<R>(
 ): Promise<{ records: number[]; result?: R; error?: unknown }> {
   const records: number[] = [];
   try {
-    for (;;) {
+    while (true) {
       // oxlint-disable-next-line no-await-in-loop -- reads the generator in order
       const next = await gen.next();
       if (next.done) {

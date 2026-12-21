@@ -94,7 +94,7 @@ export async function readReceiverBody(
   const chunks: Uint8Array[] = [];
   let size = 0;
   try {
-    for (;;) {
+    while (true) {
       // oxlint-disable-next-line no-await-in-loop -- reads the request body in order, one chunk at a time
       const { done, value } = await reader.read();
       if (done) return Buffer.concat(chunks, size);

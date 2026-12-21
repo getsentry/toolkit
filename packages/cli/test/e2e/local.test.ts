@@ -38,7 +38,7 @@ async function nextSessionList(
   reader: ReadableStreamDefaultReader<Uint8Array>,
   buffered: { text: string },
 ): Promise<ListedSession[]> {
-  for (;;) {
+  while (true) {
     const end = buffered.text.indexOf("\n\n");
     if (end !== -1) {
       const frame = buffered.text.slice(0, end);

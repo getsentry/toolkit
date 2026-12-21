@@ -609,7 +609,7 @@ async function gnuHashLength(
     return 0;
   }
   let chainOffset = bucketsOffset + bucketCount * 4 + (maxChain - minChain) * 4;
-  for (;;) {
+  while (true) {
     // oxlint-disable-next-line no-await-in-loop -- walks one hash chain to its end marker
     const entry = await reader.read(chainOffset, 4);
     if (!entry) {
