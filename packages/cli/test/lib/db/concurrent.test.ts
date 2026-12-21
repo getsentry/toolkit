@@ -9,7 +9,10 @@
  */
 
 import { spawn } from "node:child_process";
+import { createServer, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { createEnvelope } from "@sentry/core";
 import { beforeEach, describe, expect, test } from "vitest";
 
@@ -17,6 +20,7 @@ function noop(): void {
   // Intentionally empty — absorbs async spawn errors
 }
 
+import { setAuthToken } from "../../../src/lib/db/auth.js";
 import { getCachedDsn } from "../../../src/lib/db/dsn-cache.js";
 import {
   CONFIG_DIR_ENV_VAR,
@@ -24,7 +28,7 @@ import {
 } from "../../../src/lib/db/index.js";
 import { getCachedProject } from "../../../src/lib/db/project-cache.js";
 import { createEnvelopeStore } from "../../../src/lib/telemetry/offline-store.js";
-import { useTestConfigDir } from "../../helpers.js";
+import { useEnvSandbox, useTestConfigDir } from "../../helpers.js";
 
 const WORKER_SCRIPT = join(import.meta.dirname, "concurrent-worker.ts");
 
@@ -114,8 +118,62 @@ async function spawnWorkersConcurrently(
   return await Promise.all(promises);
 }
 
+/**
+ * OAuth token endpoint that rotates like Sentry's: it refreshes one request
+ * at a time, and only with the current refresh token.
+ */
+async function startTokenServer() {
+  let current = 0;
+  let inFlight = false;
+  const rejected: string[] = [];
+  async function respond(presented: string, res: ServerResponse) {
+    res.setHeader("Content-Type", "application/json");
+    if (inFlight || presented !== `refresh-${current}`) {
+      rejected.push(presented);
+      res.statusCode = 400;
+      res.end(JSON.stringify({ error: "invalid_grant" }));
+      return;
+    }
+    inFlight = true;
+    await sleep(1000);
+    current += 1;
+    inFlight = false;
+    res.end(
+      JSON.stringify({
+        access_token: `access-${current}`,
+        refresh_token: `refresh-${current}`,
+        expires_in: 3600,
+        token_type: "bearer",
+      }),
+    );
+  }
+  const server = createServer((req, res) => {
+    let body = "";
+    req.on("data", (chunk: Buffer) => {
+      body += chunk;
+    });
+    req.on("end", () => {
+      void respond(new URLSearchParams(body).get("refresh_token") ?? "", res);
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  return {
+    url: `http://127.0.0.1:${port}`,
+    rejected,
+    issued: () => current,
+    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+  };
+}
+
 describe("concurrent database access", () => {
   const getConfigDir = useTestConfigDir("concurrent-");
+  useEnvSandbox([
+    "SENTRY_CLIENT_ID",
+    "SENTRY_AUTH_TOKEN",
+    "SENTRY_TOKEN",
+    "SENTRY_FORCE_ENV_TOKEN",
+  ]);
 
   beforeEach(async () => {
     // Pre-create the database before spawning workers.
@@ -218,6 +276,33 @@ describe("concurrent database access", () => {
     expect(results.filter((r) => !r.success)).toHaveLength(0);
     const claimed = results.flatMap((r) => r.data as string[]);
     expect(claimed.sort()).toEqual([...ids].sort());
+  });
+
+  test("processes refreshing one login at once never send a rotated refresh token", async () => {
+    process.env["SENTRY_CLIENT_ID"] = "test-client-id";
+    const server = await startTokenServer();
+    try {
+      setAuthToken("access-0", 3600, "refresh-0", { host: server.url });
+      closeDatabase();
+
+      const results = await spawnWorkersConcurrently(
+        getConfigDir(),
+        4,
+        "refresh-token",
+      );
+
+      expect(results.filter((r) => !r.success)).toEqual([]);
+      expect(server.rejected).toEqual([]);
+      const issued = Array.from(
+        { length: server.issued() },
+        (_, i) => `access-${i + 1}`,
+      );
+      for (const result of results) {
+        expect(issued).toContain(result.data);
+      }
+    } finally {
+      await server.close();
+    }
   });
 
   test("handles contention without SQLITE_BUSY errors", async () => {

@@ -30,6 +30,7 @@ export type AccountRow = {
   token: string | null;
   refresh_token: string | null;
   client_id: string | null;
+  previous_refresh_identity: string | null;
   expires_at: number | null;
   issued_at: number | null;
   is_active: number;
