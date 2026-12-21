@@ -897,7 +897,7 @@ export const runCommand = buildCommand({
       "allowed-origin": ALLOWED_ORIGIN_FLAG,
       app: {
         kind: "parsed",
-        parse: parseAppFlag,
+        parse: textParser(parseAppFlag),
         placeholder: "name=command",
         brief:
           "Start a named app through the shell, as in --app web='npm run dev' (repeatable)",
