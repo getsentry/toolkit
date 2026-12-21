@@ -6,14 +6,13 @@ description: Send OpenTelemetry (OTel) traces and logs to Sentry, with or withou
 # Sentry and OpenTelemetry
 
 Sentry ingests OTel traces and logs over OTLP/HTTP. OTLP metrics are not
-generally available. There are two ways to get OTel data in, and both share
-the same semantics:
+generally available. Both setups share the same semantics:
 
 - **Native OTel**: an OTel SDK exports OTLP to Sentry, directly or through a
   Collector. No Sentry SDK.
-- **Sentry SDK + OTel**: OTel owns spans and exports them over OTLP. The
-  Sentry SDK adds error events, ties them and Sentry logs to the active OTel
-  span, and leaves its own tracing off.
+- **Sentry SDK + OTel**: OTel owns spans. The Sentry SDK adds error events
+  and ties them, and Sentry logs, to the active OTel span. Spans go over OTLP
+  and Sentry tracing stays off, except in Rust.
 
 ## Pick the setup
 
@@ -30,8 +29,9 @@ the same semantics:
 Languages: [Node.js](references/languages/node.md),
 [Python](references/languages/python.md), [Java](references/languages/java.md),
 [.NET](references/languages/dotnet.md), [Go](references/languages/go.md),
-[Ruby](references/languages/ruby.md), [PHP](references/languages/php.md). For
-another language, use its OTel SDK with the environment variables below.
+[Ruby](references/languages/ruby.md), [PHP](references/languages/php.md),
+[Rust](references/languages/rust.md). For another language, use its OTel SDK
+with the environment variables below.
 
 ## Endpoints and auth
 
@@ -68,7 +68,8 @@ the full `/v1/traces` URL instead.
 - **One pipeline owns spans.** Use one TracerProvider and one exporter to
   Sentry. With a Sentry SDK in the same service, leave Sentry tracing off
   (no `traces_sample_rate`, `tracesSampleRate`, or `TracesSampleRate`), or
-  spans arrive twice. Sampling then lives on the OTel side.
+  spans arrive twice. Sampling then lives on the OTel side. Rust is the
+  exception; see its file.
 - **Name the service and environment.** Set `service.name` and
   `deployment.environment.name` as resource attributes. Sentry maps the
   environment. It does not map `service.version` to a release; set
