@@ -2,6 +2,7 @@ import {
   type BaseScorerOptions,
   describeEval,
   ToolCallScorer,
+  type ToolCallScorerOptions,
 } from "vitest-evals/legacy";
 import { FIXTURES, McpToolCallTaskRunner, RubricScorer } from "./utils";
 
@@ -297,8 +298,25 @@ describeEval("update-attribute", {
     },
   ],
   task: McpToolCallTaskRunner(),
-  // search_attributes has to come before update_attribute
-  scorers: [ToolCallScorer({ ordered: true, params: "fuzzy" })],
+  // search_attributes has to come before update_attribute. Only the last
+  // update_attribute call counts: a call the schema rejects saves nothing, and
+  // the model may fix its arguments and call again.
+  scorers: [
+    async function LastUpdateToolCallScorer({
+      toolCalls = [],
+      ...options
+    }: ToolCallScorerOptions) {
+      const lastUpdate = toolCalls.findLast(
+        ({ name }) => name === "update_attribute",
+      );
+      return await ToolCallScorer({ ordered: true, params: "fuzzy" })({
+        ...options,
+        toolCalls: toolCalls.filter(
+          (call) => call.name !== "update_attribute" || call === lastUpdate,
+        ),
+      });
+    },
+  ],
   threshold: 0.8,
   timeout: 120000,
 });
@@ -723,7 +741,6 @@ describeEval("update-attribute-result", {
     {
       // custom.order_id is on spans as both a string and a number, and the
       // request doesn't say which
-      // TODO(nikki): NOTE - This test fails for now because of a search_attributes behaviour, i will fix later
       input: `In ${FIXTURES.organizationSlug}/${FIXTURES.projectSlug}, describe the span attribute named custom.order_id as "The ID of the customer's order."`,
       expectedTools: [
         {

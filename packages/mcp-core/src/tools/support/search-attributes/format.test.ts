@@ -114,6 +114,90 @@ describe("buildFindResult", () => {
     });
   });
 
+  describe("attributes that share a name", () => {
+    const orderIdString = attribute("custom.order_id");
+    const orderIdNumber = attribute("tags[custom.order_id,number]", {
+      name: "custom.order_id",
+      type: "number",
+    });
+    const orderIdNote =
+      "`custom.order_id` names 2 separate attributes: `custom.order_id` (string), `tags[custom.order_id,number]` (number). When using attributes as a precursor to `update_attribute`, don't pick one yourself: unless the request says which, ask the user before using one.";
+
+    function findNotes(
+      matches: Parameters<typeof buildFindResult>[0]["matches"],
+    ) {
+      return buildFindResult({
+        dataset: "spans",
+        period: "14d",
+        query: "custom.order_id",
+        totalAttributes: 30,
+        matches,
+        bestMatchAttributeDetails: undefined,
+      }).notes;
+    }
+
+    it("tells the agent to ask when candidates share a name", () => {
+      expect(
+        findNotes({
+          candidates: [
+            orderIdString,
+            orderIdNumber,
+            attribute("custom.order_total", { type: "number" }),
+          ],
+          reason: null,
+        }),
+      ).toEqual([
+        orderIdNote,
+        "Use a key with `search_traces` to query its values.",
+      ]);
+    });
+
+    it("counts the best match when a candidate shares its name", () => {
+      expect(
+        findNotes({
+          best: orderIdString,
+          candidates: [orderIdNumber],
+          reason: null,
+        }),
+      ).toContain(orderIdNote);
+    });
+
+    it("lists every attribute with the name, once per name", () => {
+      expect(
+        findNotes({
+          candidates: [
+            orderIdString,
+            orderIdNumber,
+            attribute("tags[custom.order_id,boolean]", {
+              name: "custom.order_id",
+              type: "boolean",
+            }),
+            attribute("custom.tier"),
+            attribute("tags[custom.tier,number]", {
+              name: "custom.tier",
+              type: "number",
+            }),
+          ],
+          reason: null,
+        }),
+      ).toEqual([
+        "`custom.order_id` names 3 separate attributes: `custom.order_id` (string), `tags[custom.order_id,number]` (number), `tags[custom.order_id,boolean]` (boolean). When using attributes as a precursor to `update_attribute`, don't pick one yourself: unless the request says which, ask the user before using one.",
+        "`custom.tier` names 2 separate attributes: `custom.tier` (string), `tags[custom.tier,number]` (number). When using attributes as a precursor to `update_attribute`, don't pick one yourself: unless the request says which, ask the user before using one.",
+        "Use a key with `search_traces` to query its values.",
+      ]);
+    });
+
+    it("adds no note when every name is different", () => {
+      expect(
+        findNotes({
+          best: orderIdString,
+          candidates: [attribute("custom.order_total", { type: "number" })],
+          reason: null,
+        }),
+      ).toEqual(["Use a key with `search_traces` to query its values."]);
+    });
+  });
+
   it("says when nothing was seen, rather than that nothing matched", () => {
     const output = buildFindResult({
       dataset: "spans",

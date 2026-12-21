@@ -244,7 +244,19 @@ export function buildFindResult({
       "Try another `query`, or omit `query` to list every attribute.",
     ];
   } else {
-    notes = [`Use a key with \`${associatedTool}\` to query its values.`];
+    notes = [];
+    // Sentry stores one name per type, so `x` and `tags[x,number]` are two
+    // attributes. Agents otherwise pick the key that matches the name exactly.
+    const matched = best ? [best, ...candidates] : candidates;
+    for (const name of new Set(matched.map((attribute) => attribute.name))) {
+      const sameName = matched.filter((attribute) => attribute.name === name);
+      if (sameName.length > 1) {
+        notes.push(
+          `\`${name}\` names ${sameName.length} separate attributes: ${sameName.map(({ key, type }) => `\`${key}\` (${type})`).join(", ")}. When using attributes as a precursor to \`update_attribute\`, don't pick one yourself: unless the request says which, ask the user before using one.`,
+        );
+      }
+    }
+    notes.push(`Use a key with \`${associatedTool}\` to query its values.`);
   }
   if (mayBeIncomplete) notes.push(KEY_CAP_NOTE);
   if (apiNotes) notes.push(...apiNotes);
