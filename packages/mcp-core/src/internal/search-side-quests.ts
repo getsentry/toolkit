@@ -248,6 +248,7 @@ function detectNeverSent(
   return {
     rank: 0,
     id: product.neverSentId,
+    projectIds: projects.map(({ id }) => String(id)),
     tip: [
       `${only ? "This project has never" : "No project in this organization has ever"} sent ${product.data} to Sentry, so no ${product.search} can match.`,
       `Tell the user, and offer to ${product.offer}.`,
@@ -275,6 +276,7 @@ function detectMissingInProjects(
   return {
     rank: 0,
     id: product.someProjectsId,
+    projectIds: neverSent.map(({ id }) => String(id)),
     tip: `These projects have never sent ${product.data} to Sentry, so this search can't cover them. If you're investigating one of them, tell the user, and offer to ${product.offer}. ${product.why}`,
     docs: product.docs,
     details: neverSent.map(({ slug, platform }) => {
