@@ -503,9 +503,10 @@ export function getPreprodSnapshotUrl(
 /**
  * Generates a Sentry cron monitor URL.
  *
- * The monitor page is keyed by detector ID, which the monitors API does not
- * return. This path looks the monitor up by slug and redirects to that page.
- * It needs a project, so without one this links to the cron monitors list.
+ * Uses Sentry's legacy alerts path, which redirects to the monitor's page. That
+ * page is keyed by detector ID, which the monitor list and details APIs do not
+ * return, and `parseSentryUrl` can read the project and slug back from this one.
+ * The redirect needs a project, so without one this links to the monitors list.
  * @param host The Sentry host (may include regional subdomain for API access)
  * @param organizationSlug Organization identifier
  * @param monitorSlug Monitor slug
