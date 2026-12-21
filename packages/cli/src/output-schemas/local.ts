@@ -287,7 +287,7 @@ export const LocalTraceViewSchema = object({
   ),
 });
 
-/** One process a `local run --session` started, as `local process` sees it. */
+/** One process a `local run --session` started, as the daemon reports it. */
 export const LocalProcessSchema = object({
   name: pipe(
     string(),
@@ -303,6 +303,14 @@ export const LocalProcessSchema = object({
   restarts: pipe(number(), description("How often it was restarted")),
   exitCode: count("Exit code once it exited on its own"),
   signal: text("Signal that ended it"),
+});
+
+/** `local session restart`. */
+export const LocalProcessListSchema = object({
+  processes: pipe(
+    array(LocalProcessSchema),
+    description("Processes of the session's runs, in start order"),
+  ),
 });
 
 /** One process of a `local run`, as the run reports it to the daemon. */

@@ -3,7 +3,7 @@
  *
  * `--app web='npm run dev'` names its process `web`. Quoted commands after
  * `--` take their position, `1`, `2`, ..., so they keep their names across
- * runs of the same command line. `local process restart` and `wait` find a
+ * runs of the same command line. `local session restart` finds a
  * process by this name, the daemon takes a process's envelopes on a URL that
  * ends with it, and captured output carries it as `service.name`.
  */
@@ -37,7 +37,7 @@ export function parseAppFlag(value: string): NamedCommand {
 
 /**
  * The `--app` commands of a run. Two with one name are an error, since
- * `local process restart` could not tell them apart.
+ * `local session restart` could not tell them apart.
  */
 export function checkAppNames(
   apps: readonly NamedCommand[],

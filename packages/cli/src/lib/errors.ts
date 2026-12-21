@@ -108,7 +108,7 @@ export const EXIT = {
   VERIFY_FAILED: 64,
 
   /**
-   * `sentry local run --timeout` stopped the app, or `local process restart`
+   * `sentry local run --timeout` stopped the app, or `local session restart`
    * gave up, as GNU `timeout` exits
    */
   RUN_TIMEOUT: 124,

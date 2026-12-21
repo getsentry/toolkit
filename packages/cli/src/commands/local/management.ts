@@ -13,6 +13,7 @@ import {
   LocalEventSchema,
   LocalLogListSchema,
   LocalOkSchema,
+  LocalProcessListSchema,
   LocalRetentionSchema,
   LocalSessionListSchema,
   LocalSessionSchema,
@@ -30,6 +31,7 @@ import {
 import { sentry } from "../../lib/app-identity.js";
 import {
   CliError,
+  EXIT,
   HOST_NOT_LOOPBACK_FIELD,
   ResolutionError,
   ValidationError,
@@ -42,6 +44,7 @@ import {
   formatLocalEnvelopeList,
   formatLocalEventList,
   formatLocalLogList,
+  formatLocalProcessList,
   formatLocalSessionList,
   formatLocalTraceList,
 } from "../../lib/formatters/local-lists.js";
@@ -65,6 +68,7 @@ import {
   AMBIGUOUS_EVENT_CODE,
   EVENT_ID_PREFIX_MIN_LENGTH,
 } from "./event-lookup.js";
+import { parseTimeout } from "./run.js";
 import { parsePort } from "./server.js";
 import { levelRank } from "./event-summary.js";
 import { AMBIGUOUS_TRACE_CODE } from "./trace-tree.js";
@@ -79,6 +83,7 @@ import type {
   LocalEventSchema as LocalEventSchemaSource,
   LocalLogListSchema as LocalLogListSchemaSource,
   LocalOkSchema as LocalOkSchemaSource,
+  LocalProcess,
   LocalSessionListSchema as LocalSessionListSchemaSource,
   LocalSessionWithUrlsSchema as LocalSessionWithUrlsSchemaSource,
   LocalTraceListSchema as LocalTraceListSchemaSource,
@@ -1161,6 +1166,194 @@ export const daemonRoute = buildRouteMap({
   defaultCommand: "status",
   docs: { brief: "Manage the Local control plane" },
 });
+type ProcessList = { processes: LocalProcess[] };
+
+/** How often `session restart` reads the process states. */
+const RESTART_POLL_MS = 200;
+
+/** How long `session restart` waits when --timeout is not set, in seconds. */
+const DEFAULT_RESTART_TIMEOUT_S = 30;
+
+function listProcesses(session: string): Promise<ProcessList> {
+  return controlJson<ProcessList>(
+    `/sessions/${encodeURIComponent(session)}/processes`,
+    {},
+    { notFound: () => sessionNotFoundError(session) },
+  );
+}
+
+/**
+ * Split `session restart` arguments into the session and the process names
+ * after it. A session name can hold spaces, so the longest run of leading
+ * words that names a session wins.
+ */
+async function sessionAndProcesses(
+  parts: string[],
+): Promise<{ session: string; names: string[]; processes: LocalProcess[] }> {
+  const words = parts.map((part) => part.trim()).filter(Boolean);
+  if (words.length === 0) {
+    throw new ValidationError("Provide a Local session.", "session.id_missing");
+  }
+  for (let end = words.length; ; end -= 1) {
+    const session = words.slice(0, end).join(" ");
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- sequential by design: each shorter prefix only after the longer one was not a session
+      const { processes } = await listProcesses(session);
+      return { session, names: [...new Set(words.slice(end))], processes };
+    } catch (error) {
+      if (end === 1 || !(error instanceof ResolutionError)) {
+        throw error;
+      }
+    }
+  }
+}
+
+/** The process `name` of the session. */
+function pickProcess(
+  processes: readonly LocalProcess[],
+  session: string,
+  name: string,
+): LocalProcess {
+  const process = processes.find((candidate) => candidate.name === name);
+  if (!process) {
+    const names = processes.map((candidate) => candidate.name);
+    throw new ResolutionError(
+      `Local process "${name}" in session "${session}"`,
+      "not found",
+      sentry`local session restart ${session}`,
+      [
+        names.length > 0
+          ? `Its processes are ${names.join(", ")}`
+          : `Start them with ${sentry`local run --session ${session}`}`,
+      ],
+    );
+  }
+  return process;
+}
+
+/** An error for a process that exited while `restart` waited for it. */
+function exitedError(session: string, process: LocalProcess): CliError {
+  const how =
+    process.signal === undefined
+      ? `with code ${process.exitCode ?? "unknown"}`
+      : `from ${process.signal}`;
+  return new CliError(
+    `Process ${process.name} exited ${how}. Fix it, then run ${sentry`local session restart ${session} ${process.name}`} again.`,
+    EXIT.GENERAL,
+  );
+}
+
+/**
+ * Read the session's processes until each of `before` has restarted and runs
+ * again. Until the run takes a restart, it still reports the process's old
+ * state, such as an earlier exit, so only a state after the restart counts.
+ */
+async function waitForRestarts(
+  session: string,
+  before: readonly LocalProcess[],
+  timeoutS: number,
+): Promise<LocalProcess[]> {
+  const deadline = timeoutS > 0 ? Date.now() + timeoutS * 1000 : Infinity;
+  for (;;) {
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
+    const { processes } = await listProcesses(session);
+    const current = before.map((old) => {
+      const process = pickProcess(processes, session, old.name);
+      return { process, restarted: process.restarts > old.restarts };
+    });
+    const exited = current.find(
+      ({ process, restarted }) => restarted && process.state === "exited",
+    );
+    if (exited) {
+      throw exitedError(session, exited.process);
+    }
+    if (
+      current.every(
+        ({ process, restarted }) => restarted && process.state === "running",
+      )
+    ) {
+      return current.map(({ process }) => process);
+    }
+    if (Date.now() >= deadline) {
+      throw new CliError(
+        `Timed out after ${timeoutS}s waiting for session ${session} to restart.`,
+        EXIT.RUN_TIMEOUT,
+      );
+    }
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
+    await new Promise((resolve) => setTimeout(resolve, RESTART_POLL_MS));
+  }
+}
+
+const sessionRestartCommand = buildCommand({
+  ...CONTROL_COMMAND_DEFAULTS,
+  docs: {
+    brief: "Restart the processes of a Local session's runs",
+    fullDescription:
+      "Stop the processes that 'sentry local run --session' started, each\n" +
+      "with its whole process group, and start their commands again with the\n" +
+      "same environment. Name processes to restart only those; the run and\n" +
+      "its other processes keep going. The session keeps its name and its\n" +
+      "telemetry ('sentry local session reset' clears it). Returns once every\n" +
+      "restarted process is running again.\n\n" +
+      "A restarted process that exits later does not end the run; restart it\n" +
+      "again once it is fixed.",
+  },
+  output: {
+    human: (data: ProcessList) => formatLocalProcessList(data),
+    schema: LocalProcessListSchema,
+  },
+  parameters: {
+    flags: {
+      timeout: {
+        kind: "parsed",
+        parse: textParser(parseTimeout),
+        brief: `Give up after N seconds and exit ${EXIT.RUN_TIMEOUT} (0 = wait as long as it takes; defaults to ${DEFAULT_RESTART_TIMEOUT_S} s)`,
+        optional: true,
+      },
+    },
+    positional: {
+      kind: "array",
+      parameter: {
+        brief:
+          "Session ID or name, then the processes to restart (all when none are named)",
+        parse: parseLocalSession,
+        placeholder: "session process",
+      },
+    },
+  },
+  async *func(flags: { readonly timeout?: number }, ...parts: string[]) {
+    const { session, names, processes } = await sessionAndProcesses(parts);
+    const before =
+      names.length > 0
+        ? names.map((name) => pickProcess(processes, session, name))
+        : processes;
+    if (before.length === 0) {
+      throw new ResolutionError(
+        `A process in Local session "${session}"`,
+        "not found",
+        sentry`local run --session ${session} -- <command>`,
+      );
+    }
+    await Promise.all(
+      before.map(({ name }) =>
+        controlJson(
+          `/sessions/${encodeURIComponent(session)}/processes/${encodeURIComponent(name)}/restart`,
+          { method: "POST" },
+          { notFound: () => sessionNotFoundError(session) },
+        ),
+      ),
+    );
+    yield new CommandOutput({
+      processes: await waitForRestarts(
+        session,
+        before,
+        flags.timeout ?? DEFAULT_RESTART_TIMEOUT_S,
+      ),
+    });
+  },
+});
+
 export const sessionRoute = buildRouteMap({
   routes: {
     create: sessionCreateCommand,
@@ -1181,6 +1374,7 @@ export const sessionRoute = buildRouteMap({
         schema: LocalSessionSchema,
       },
     ),
+    restart: sessionRestartCommand,
     reset: buildSessionCommand(
       "Clear a Local telemetry session",
       "/reset",

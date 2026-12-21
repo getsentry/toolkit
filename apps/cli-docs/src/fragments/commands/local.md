@@ -79,7 +79,7 @@ Two or more quoted commands after `--`, as in `sentry local run -- 'npm run dev'
 
 Each command is a process with a name. An `--app` takes the name before its first `=`, which has letters, digits, `_`, and `-`, so `--app api='FOO=1 python app.py'` runs `FOO=1 python app.py` as `api`. A command after `--` is named by its position, `1`, `2`, and so on, and a single command is `1`. One `--app` is a named shell command too. With `--capture-output` or `--json`, which read the apps' output anyway, each line starts with its process's name, and captured lines carry it as the `service.name` attribute. Otherwise each app keeps the terminal and its lines show as they are.
 
-The run ends when a process exits on its own and stops the others, with that process's exit code. A process that `sentry local process restart` started is the exception: when it exits, the run keeps going so you can fix it and restart it again, and it ends only when no process is left running.
+The run ends when a process exits on its own and stops the others, with that process's exit code. A process that `sentry local session restart` started is the exception: when it exits, the run keeps going so you can fix it and restart it again, and it ends only when no process is left running.
 
 ### Check that a trace crosses services
 
@@ -392,19 +392,21 @@ How an SDK reaches a session depends on its Spotlight support:
 The daemon removes the `dsn` from each envelope header it captures into a
 session, because that DSN only points back at the session.
 
-### Restart one process
+### Restart a session's processes
 
-In a session, `sentry local process restart <session> <name>` stops one
-process of a running `sentry local run --session`, with every process its
-command started, and starts the command again with the same environment. The
-run and its other processes keep going. The command returns once the new
-process runs; a process that exits before then fails it, and `--timeout` gives
-up with exit code 124. The name is optional when the session has one process.
+In a session, `sentry local session restart <session>` stops every process of
+a running `sentry local run --session`, each with every process its command
+started, and starts their commands again with the same environment. Name
+processes after the session, as in `sentry local session restart app api`, to
+restart only those; the run and its other processes keep going. The session
+keeps its name and its telemetry; `sentry local session reset` clears that.
+The command returns once each restarted process runs; a process that exits
+before then fails it, and `--timeout` gives up with exit code 124.
 
 The restart goes from the command to the daemon, which passes it to the run
 over the run's own session stream, so nothing else listens for it. A daemon
-started by an older CLI can't take it: the run warns that `local process`
-can't reach it until you restart the daemon.
+started by an older CLI can't take it: the run warns that
+`local session restart` can't reach it until you restart the daemon.
 
 ### Traces
 

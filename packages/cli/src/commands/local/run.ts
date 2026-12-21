@@ -784,10 +784,10 @@ export const runCommand = buildCommand({
       "Pass --app once per app, such as --app web='npm run dev'\n" +
       "--app api='python manage.py runserver', to start named apps together\n" +
       "through the shell. Several quoted commands after -- start together too,\n" +
-      "named by position (1, 2, ...). With --session, 'sentry local process\n" +
-      "restart' restarts one process by name. The run ends when a process\n" +
-      "exits on its own and stops the others; a restarted process that exits\n" +
-      "ends it only when no other process is left.\n\n" +
+      "named by position (1, 2, ...). With --session, 'sentry local session\n" +
+      "restart' restarts them all, or the ones it names. The run ends when a\n" +
+      "process exits on its own and stops the others; a restarted process\n" +
+      "that exits ends it only when no other process is left.\n\n" +
       "Use --json to stream versioned JSON records to stdout for agents,\n" +
       "one per line when piped. Use -A <origin> to let a browser app on a\n" +
       "custom dev origin, such as https://myapp.local, send to the server.\n" +
@@ -829,7 +829,7 @@ export const runCommand = buildCommand({
           "Name two services in a session, then restart one after a fix",
         run: [
           "local run --session app --app api='python manage.py runserver' --app web='npm run dev'",
-          "local process restart app api",
+          "local session restart app api",
         ],
       },
       {
@@ -1038,7 +1038,7 @@ export const runCommand = buildCommand({
         logger.debug("Could not release the Local session", error);
       }
     };
-    // `local process restart` reaches this run through its session stream;
+    // `local session restart` reaches this run through its session stream;
     // the run fills this in once its processes exist.
     const processControl: { restart?: (name: string) => void } = {};
     const tail = flags.session
@@ -1095,7 +1095,7 @@ export const runCommand = buildCommand({
     // SENTRY_DSN and got none, and whether the app is a Worker.
     let needsDsn = false;
     let worker = false;
-    // Whether the daemon takes this run's process states (`local process`).
+    // Whether the daemon takes this run's process states, for restarts.
     let reportsProcesses = false;
     // A run inside a capturing run leaves the output to the outer one.
     const captureOutput = flags["capture-output"] && !insideOutputCapture();
@@ -1110,8 +1110,8 @@ export const runCommand = buildCommand({
       const named: readonly NamedCommand[] = shellCommands ?? [
         { name: SINGLE_COMMAND_NAME, command: args.join(" ") },
       ];
-      // The daemon learns the run's processes, so `local process restart`
-      // can find them. A daemon from before `local process` refuses this.
+      // The daemon learns the run's processes, so `local session restart`
+      // can find them. A daemon from before that command refuses this.
       const reported = daemonSession
         ? await reportLocalDaemonProcesses(
             daemonSession,
@@ -1131,7 +1131,7 @@ export const runCommand = buildCommand({
         : undefined;
       if (reported === "unsupported") {
         logger.warn(
-          `The running Local daemon is older than this CLI, so ${sentry`local process`} commands can't reach this run. Restart it with ${sentry`local daemon restart`}; that ends its open sessions.`,
+          `The running Local daemon is older than this CLI, so ${sentry`local session restart`} can't reach this run. Restart it with ${sentry`local daemon restart`}; that ends its open sessions.`,
         );
       }
       reportsProcesses = reported === "reported";
@@ -1303,7 +1303,7 @@ export const runCommand = buildCommand({
     };
 
     // The run ends when a process exits on its own, as foreman's does. A
-    // process that `local process restart` started is the user's to bring
+    // process that `local session restart` started is the user's to bring
     // back, so its exit ends the run only when no other process is left, or
     // when the run is stopping them all anyway.
     const onExit = (proc: RunProcess, child: ChildProcess, exit: ChildExit) => {
@@ -1325,7 +1325,7 @@ export const runCommand = buildCommand({
       }
       if (!ended) {
         logger.warn(
-          `${bold(proc.app.name)} exited with code ${exit.signal ? signalExitCode(exit.signal) : exit.code}. Restart it with ${sentry`local process restart ${daemonSession?.label ?? ""} ${proc.app.name}`}.`,
+          `${bold(proc.app.name)} exited with code ${exit.signal ? signalExitCode(exit.signal) : exit.code}. Restart it with ${sentry`local session restart ${daemonSession?.label ?? ""} ${proc.app.name}`}.`,
         );
       }
     };

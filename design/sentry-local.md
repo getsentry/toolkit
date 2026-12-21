@@ -29,8 +29,8 @@ account.
 - `--session <name>` on `run` and `serve`, and the `sentry local session`,
   `sentry local event`, `sentry local trace`, and `sentry local envelope`
   commands that query a session.
-- `sentry local process restart`, which restarts one process of a session
-  run.
+- `sentry local session restart`, which restarts the processes of a
+  session's runs, or only the named ones.
 - `sentry local daemon start|status|stop|restart`.
 - The browser viewer at <https://local.sentry.dev/>, opened with `--open`.
 
@@ -94,13 +94,14 @@ account.
   else its 1-based position. Two processes of a run never share
   a name. Captured output carries it as `service.name`.
 - A run ends when one of its processes exits on its own, and stops the
-  others. A process that `local process restart` started does not end the
+  others. A process that `local session restart` started does not end the
   run when it exits, unless no other process is left running, so a crash can
   be fixed and restarted without restarting the rest.
-- `local process` reaches only runs with `--session`, and only through the
-  daemon: the daemon passes a restart to the run over the run's own leased
-  session stream, so a run opens no listener of its own. The processes a run
-  reports belong to its lease and go when it does.
+- `local session restart` reaches only runs with `--session`, and only
+  through the daemon: the daemon passes a restart to the run over the run's
+  own leased session stream, so a run opens no listener of its own. The
+  processes a run reports belong to its lease and go when it does. A restart
+  keeps the session's name and telemetry.
 - With one command and no `--session`, `--verify` succeeds only when the app
   sends an event (`sentry-local#verify-receives`,
   `sentry-local#verify-no-event`).

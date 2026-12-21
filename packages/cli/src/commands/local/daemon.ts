@@ -919,8 +919,8 @@ export async function releaseLocalDaemonSession(
 
 /**
  * Tell the daemon what the processes of this run are doing, so
- * `local process` commands can find them. `unsupported` is a daemon from
- * before `local process` (HTTP 404), and `unavailable` a run with no lease or
+ * `local session restart` can find them. `unsupported` is a daemon from
+ * before `local session restart` (HTTP 404), and `unavailable` a run with no lease or
  * a request that failed otherwise.
  */
 export async function reportLocalDaemonProcesses(

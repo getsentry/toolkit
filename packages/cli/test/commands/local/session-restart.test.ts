@@ -1,5 +1,5 @@
 /**
- * `sentry local process restart` against an in-memory control
+ * `sentry local session restart` against an in-memory control
  * plane, with a stand-in for the run that holds the session's lease: it
  * reports its processes and reads restarts from its session stream, as
  * `local run --session` does.
@@ -10,13 +10,9 @@ import {
   CONTROL_PLANE_PREFIX,
   createLocalControlPlane,
 } from "../../../src/commands/local/control-plane.js";
-import { processRoute } from "../../../src/commands/local/process.js";
+import { sessionRoute } from "../../../src/commands/local/management.js";
 import { LOCAL_PROCESS_COMMAND_EVENT } from "../../../src/commands/local/viewer-protocol.js";
-import {
-  CliError,
-  ResolutionError,
-  ValidationError,
-} from "../../../src/lib/errors.js";
+import { CliError, ResolutionError } from "../../../src/lib/errors.js";
 import type { LocalProcess } from "../../../src/output-schemas/local.js";
 
 const CONTROL_TOKEN = "control-token";
@@ -38,13 +34,13 @@ vi.mock("../../../src/commands/local/daemon.js", async (importOriginal) => ({
 
 type Func = (this: unknown, flags: object, ...parts: string[]) => Promise<void>;
 
-/** Run a `local process` subcommand with --json; returns its JSON or error. */
+/** Run a `local session` subcommand with --json; returns its JSON or error. */
 async function run(
   name: string,
   flags: object,
   ...parts: string[]
 ): Promise<{ json: unknown; error: unknown }> {
-  const command = processRoute.getRoutingTargetForInput(name);
+  const command = sessionRoute.getRoutingTargetForInput(name);
   if (!command || !("loader" in command)) {
     throw new Error(`expected the ${name} command`);
   }
@@ -144,7 +140,7 @@ function fakeRun(label: string) {
   };
 }
 
-describe("local process", () => {
+describe("local session restart", () => {
   const runs: { stop: () => void }[] = [];
   const start = (label: string) => {
     const fake = fakeRun(label);
@@ -167,7 +163,9 @@ describe("local process", () => {
     const { json, error } = await run("restart", {}, "restart-app", "api");
     expect(error).toBeUndefined();
     expect(commands).toEqual([{ action: "restart", name: "api" }]);
-    expect(json).toMatchObject({ name: "api", state: "running", restarts: 1 });
+    expect(json).toMatchObject({
+      processes: [{ name: "api", state: "running", restarts: 1 }],
+    });
   });
 
   test("restart of an exited process waits until the run takes the restart", async () => {
@@ -186,7 +184,9 @@ describe("local process", () => {
 
     const { json, error } = await run("restart", {}, "exited-app", "api");
     expect(error).toBeUndefined();
-    expect(json).toMatchObject({ name: "api", state: "running", restarts: 2 });
+    expect(json).toMatchObject({
+      processes: [{ name: "api", state: "running", restarts: 2 }],
+    });
   });
 
   test("a run that replaces a disconnected one takes over its process names", async () => {
@@ -223,12 +223,48 @@ describe("local process", () => {
     expect((error as Error).message).toContain("not connected to the daemon");
   });
 
-  test("restart needs a name when the session has several processes, and a name it has", async () => {
+  test("restart with no process names restarts every process and keeps the session", async () => {
+    const fake = start("all-app");
+    await fake.report([proc("api"), proc("web")]);
+    const restarted = new Set<string>();
+    await fake.listen((command) => {
+      restarted.add((command as { name: string }).name);
+      void fake.report(
+        ["api", "web"].map((name) =>
+          proc(name, { restarts: restarted.has(name) ? 1 : 0 }),
+        ),
+      );
+    });
+
+    const { json, error } = await run("restart", {}, "all-app");
+    expect(error).toBeUndefined();
+    expect([...restarted].sort()).toEqual(["api", "web"]);
+    expect(json).toMatchObject({
+      processes: [
+        { name: "api", restarts: 1 },
+        { name: "web", restarts: 1 },
+      ],
+    });
+    expect(plane.sessionStore.listProcesses("all-app")).toHaveLength(2);
+  });
+
+  test("a session name with spaces is read before the process names after it", async () => {
+    const fake = start("my app");
+    await fake.report([proc("api"), proc("web")]);
+    const commands: unknown[] = [];
+    await fake.listen((command) => {
+      commands.push(command);
+      void fake.report([proc("api", { restarts: 1 }), proc("web")]);
+    });
+
+    const { error } = await run("restart", {}, "my", "app", "api");
+    expect(error).toBeUndefined();
+    expect(commands).toEqual([{ action: "restart", name: "api" }]);
+  });
+
+  test("restart names the processes a session has when one is missing", async () => {
     const fake = start("names-app");
     await fake.report([proc("api"), proc("web")]);
-    expect((await run("restart", {}, "names-app")).error).toBeInstanceOf(
-      ValidationError,
-    );
     const { error } = await run("restart", {}, "names-app", "worker");
     expect(error).toBeInstanceOf(ResolutionError);
     expect((error as Error).message).toContain("Its processes are api, web");
