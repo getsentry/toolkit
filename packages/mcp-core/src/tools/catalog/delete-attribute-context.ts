@@ -18,7 +18,6 @@ import type { ServerContext } from "../../types";
 import { SEARCH_ATTRIBUTES_DATASETS } from "../support/search-attributes/config";
 
 export const deleteAttributeContextOutputSchema = z.object({
-  success: z.boolean().default(true),
   organizationSlug: z.string(),
   projectSlug: z
     .string()
@@ -26,6 +25,9 @@ export const deleteAttributeContextOutputSchema = z.object({
     .describe("Null when the context applied to the whole organization."),
   attributeKey: z.string(),
   attributeType: TraceItemAttributeTypeSchema.exclude(["array"]),
+  deletedDatasets: z
+    .array(z.enum(SEARCH_ATTRIBUTES_DATASETS))
+    .describe("The datasets the context was deleted from."),
   datasetsWithoutContext: z
     .array(z.enum(SEARCH_ATTRIBUTES_DATASETS))
     .optional()
@@ -102,15 +104,19 @@ export default defineTool({
           project: isOrganizationWide ? "-1" : projectSlug,
         });
 
+      const datasetsWithoutContext = missingDatasets?.map((dataset) =>
+        dataset === "tracemetrics" ? "metrics" : dataset,
+      );
+
       return structuredResult({
-        success: true,
         organizationSlug,
         projectSlug: isOrganizationWide ? null : projectSlug,
         attributeKey,
         attributeType,
-        datasetsWithoutContext: missingDatasets?.map((dataset) =>
-          dataset === "tracemetrics" ? "metrics" : dataset,
+        deletedDatasets: params.datasets.filter(
+          (dataset) => !datasetsWithoutContext?.includes(dataset),
         ),
+        datasetsWithoutContext,
       });
     } catch (error) {
       if (error instanceof ApiValidationError) {

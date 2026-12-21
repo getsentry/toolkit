@@ -158,9 +158,12 @@ describe("delete_attribute_context", () => {
           "attributeKey": "custom.tier",
           "attributeType": "string",
           "datasetsWithoutContext": undefined,
+          "deletedDatasets": [
+            "spans",
+            "logs",
+          ],
           "organizationSlug": "sentry-mcp-evals",
           "projectSlug": "cloudflare-mcp",
-          "success": true,
         }
       `);
     });
@@ -184,9 +187,11 @@ describe("delete_attribute_context", () => {
             "logs",
             "metrics",
           ],
+          "deletedDatasets": [
+            "spans",
+          ],
           "organizationSlug": "sentry-mcp-evals",
           "projectSlug": null,
-          "success": true,
         }
       `);
     });
