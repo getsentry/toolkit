@@ -40,8 +40,7 @@ import {
 } from "../../lib/errors.js";
 import { formatLocalControlResult } from "../../lib/formatters/local.js";
 import { formatRelativeTime } from "../../lib/formatters/time-utils.js";
-import { sanitize } from "../../lib/formatters/local.js";
-import { shellQuote } from "../../lib/utils.js";
+import { commandArg } from "../../lib/formatters/local.js";
 import {
   formatLocalEnvelopeList,
   formatLocalEventList,
@@ -1131,11 +1130,6 @@ const logListCommand = buildCommand({
   },
 });
 
-/** A session label or ID for a hint: quoted unless it is a plain word. */
-function commandArg(value: string): string {
-  return /^[\w.:-]+$/.test(value) ? value : shellQuote(sanitize(value));
-}
-
 const sessionRetentionCommand = buildCommand({
   ...CONTROL_COMMAND_DEFAULTS,
   docs: { brief: "View or change session envelope retention" },
@@ -1229,7 +1223,7 @@ function pickProcess(
       [
         names.length > 0
           ? `Its processes are ${names.join(", ")}`
-          : `Start them with ${sentry`local run --session ${session}`}`,
+          : `Start them with ${sentry`local run --session ${commandArg(session)}`}`,
       ],
     );
   }
@@ -1243,7 +1237,7 @@ function exitedError(session: string, process: LocalProcess): CliError {
       ? `with code ${process.exitCode ?? "unknown"}`
       : `from ${process.signal}`;
   return new CliError(
-    `Process ${process.name} exited ${how}. Fix it, then run ${sentry`local session restart ${session} ${process.name}`} again.`,
+    `Process ${process.name} exited ${how}. Fix it, then run ${sentry`local session restart ${commandArg(session)} ${commandArg(process.name)}`} again.`,
     EXIT.GENERAL,
   );
 }

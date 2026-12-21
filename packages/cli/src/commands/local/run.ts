@@ -70,6 +70,7 @@ import {
   formatEnvelopeLinesJson,
   type FormatValue,
   printLocalViewerHint,
+  commandArg,
   sanitize,
 } from "../../lib/formatters/local.js";
 import { logger } from "../../lib/logger.js";
@@ -1325,7 +1326,7 @@ export const runCommand = buildCommand({
       }
       if (!ended) {
         logger.warn(
-          `${bold(proc.app.name)} exited with code ${exit.signal ? signalExitCode(exit.signal) : exit.code}. Restart it with ${sentry`local session restart ${daemonSession?.label ?? ""} ${proc.app.name}`}.`,
+          `${bold(proc.app.name)} exited with code ${exit.signal ? signalExitCode(exit.signal) : exit.code}. Restart it with ${sentry`local session restart ${commandArg(daemonSession?.label ?? "")} ${commandArg(proc.app.name)}`}.`,
         );
       }
     };

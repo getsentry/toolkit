@@ -196,6 +196,22 @@ describe("local session restart", () => {
     });
   });
 
+  test("a process that exits on restart gets a hint with the session quoted", async () => {
+    const fake = start("my app");
+    await fake.report([proc("api"), proc("web")]);
+    await fake.listen(() => {
+      void fake.report([
+        proc("api", { state: "exited", exitCode: 1, restarts: 1 }),
+        proc("web"),
+      ]);
+    });
+
+    const { error } = await run("restart", {}, "my app", "api");
+    expect((error as Error).message).toContain(
+      "local session restart 'my app' api",
+    );
+  });
+
   test("a run that replaces a disconnected one takes over its process names", async () => {
     const old = start("replaced-app");
     await old.report([proc("api", { pid: 100 })]);
