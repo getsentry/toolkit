@@ -436,7 +436,12 @@ export async function buildSplitBundle<Name extends string>(
     ]),
   ) as Record<Name, string>;
 
-  const scratch = join(dirname(outdir), `${SCRATCH_PREFIX}${basename(outdir)}`);
+  // Absolute: pass 2 reads the chunks from here with the build's absWorkingDir.
+  const absOutdir = resolve(buildWorkingDir(options.options), options.outdir);
+  const scratch = join(
+    dirname(absOutdir),
+    `${SCRATCH_PREFIX}${basename(absOutdir)}`,
+  );
   await rm(scratch, { recursive: true, force: true });
   try {
     const { result, lazyNames } = await buildEsmChunks(options);
