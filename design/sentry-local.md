@@ -100,8 +100,9 @@ account.
 - `local session restart` reaches only runs with `--session`, and only
   through the daemon: the daemon passes a restart to the run over the run's
   own leased session stream, so a run opens no listener of its own. The
-  processes a run reports belong to its lease and go when it does. A restart
-  keeps the session's name and telemetry.
+  processes a run reports belong to its lease and go when it does, and
+  `local session view` lists them. A restart keeps the session's name and
+  telemetry.
 - With one command and no `--session`, `--verify` succeeds only when the app
   sends an event (`sentry-local#verify-receives`,
   `sentry-local#verify-no-event`).

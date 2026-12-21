@@ -346,7 +346,7 @@ List Local telemetry sessions
 
 ### `sentry local session view <session...>`
 
-View a Local telemetry session
+View a Local telemetry session and the processes of its runs
 
 **Arguments:**
 
@@ -355,6 +355,8 @@ View a Local telemetry session
 | `<session...>` | Session ID or name |
 
 **JSON Fields** (use `--json --fields` to select specific fields):
+
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
 
 | Field | Type | Description |
 |-------|------|-------------|
@@ -370,6 +372,15 @@ View a Local telemetry session
 | `ingestUrl` | string | URL that takes its envelopes |
 | `streamUrl` | string | URL that streams its telemetry |
 | `dsn` | string | DSN that sends to it |
+| `processes` | array | Processes of the session's runs, in start order; missing from an older daemon |
+| `processes[].name` | string | Process name: its --app name, or its position |
+| `processes[].command` | string | Command line it runs |
+| `processes[].state` | string | starting, running, restarting, or exited |
+| `processes[].pid` | number | Process ID while it runs |
+| `processes[].startedAt` | number | When it last started, epoch milliseconds |
+| `processes[].restarts` | number | How often it was restarted |
+| `processes[].exitCode` | number | Exit code once it exited on its own |
+| `processes[].signal` | string | Signal that ended it |
 
 ### `sentry local session close <session...>`
 

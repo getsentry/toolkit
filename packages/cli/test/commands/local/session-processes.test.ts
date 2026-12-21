@@ -1,5 +1,5 @@
 /**
- * `sentry local session restart` against an in-memory control
+ * `sentry local session restart` and `view` against an in-memory control
  * plane, with a stand-in for the run that holds the session's lease: it
  * reports its processes and reads restarts from its session stream, as
  * `local run --session` does.
@@ -260,6 +260,20 @@ describe("local session restart", () => {
     const { error } = await run("restart", {}, "my", "app", "api");
     expect(error).toBeUndefined();
     expect(commands).toEqual([{ action: "restart", name: "api" }]);
+  });
+
+  test("session view lists the processes the session's runs report", async () => {
+    const fake = start("view-app");
+    await fake.report([proc("api", { restarts: 1 }), proc("web")]);
+    const { json, error } = await run("view", {}, "view-app");
+    expect(error).toBeUndefined();
+    expect(json).toMatchObject({
+      label: "view-app",
+      processes: [
+        { name: "api", state: "running", restarts: 1 },
+        { name: "web", state: "running", restarts: 0 },
+      ],
+    });
   });
 
   test("restart names the processes a session has when one is missing", async () => {
