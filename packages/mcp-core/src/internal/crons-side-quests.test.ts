@@ -232,6 +232,7 @@ describe("buildCronsSideQuests", () => {
       "app.side_quests.detected": 1,
       "app.side_quests.shown": 0,
       "app.side_quest.crons_never_set_up": "held_out",
+      "app.side_quest.crons_never_set_up.project_ids": "1",
     });
   });
 });
