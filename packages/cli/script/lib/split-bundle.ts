@@ -21,7 +21,7 @@
 
 import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { isBuiltin } from "node:module";
-import { basename, dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import {
   type BuildOptions,
   type BuildResult,
@@ -126,6 +126,7 @@ function lazyEntryName(specifier: string, taken: ReadonlySet<string>): string {
  * added to `discovered`, and the caller builds again with them.
  */
 function lazyRequirePlugin(
+  workingDir: string,
   importers: RegExp,
   lazyEntries: ReadonlyMap<string, string>,
   discovered: Map<string, string>,
@@ -154,7 +155,10 @@ function lazyRequirePlugin(
         }
         const name = lazyEntries.get(resolved.path);
         if (name === undefined) {
-          discovered.set(resolved.path, args.path);
+          const previous = discovered.get(resolved.path);
+          if (previous === undefined || args.path < previous) {
+            discovered.set(resolved.path, args.path);
+          }
           return;
         }
         return {
@@ -163,7 +167,7 @@ function lazyRequirePlugin(
         };
       });
 
-      // The entry point of a lazily required module, by absolute path
+      // Use a relative path as the virtual entry's identity in the bundle.
       pluginBuild.onResolve({ filter: LAZY_ENTRY_RE }, (args) =>
         args.kind === "entry-point"
           ? {
@@ -174,11 +178,14 @@ function lazyRequirePlugin(
       );
       pluginBuild.onLoad(
         { filter: ANY_RE, namespace: LAZY_NAMESPACE },
-        (args) => ({
-          contents: `export default require(${JSON.stringify(args.path)});`,
-          resolveDir: dirname(args.path),
-          loader: "js",
-        }),
+        (args) => {
+          const path = resolve(workingDir, args.path);
+          return {
+            contents: `export default require(${JSON.stringify(`./${basename(path)}`)});`,
+            resolveDir: dirname(path),
+            loader: "js",
+          };
+        },
       );
     },
   };
@@ -196,13 +203,17 @@ async function buildEsmChunks(options: SplitBundleOptions): Promise<{
   lazyNames: ReadonlySet<string>;
 }> {
   const importers = options.lazyRequireImporters;
+  const workingDir = options.options.absWorkingDir ?? process.cwd();
+  const relativePath = (path: string) =>
+    relative(workingDir, path).split(sep).join("/");
   const lazyEntries = new Map<string, string>();
+  const taken = new Set<string>();
   for (;;) {
     const discovered = new Map<string, string>();
     const lazyPoints = Object.fromEntries(
       [...lazyEntries].map(([path, name]) => [
         name,
-        `${LAZY_ENTRY_PREFIX}${path}`,
+        `${LAZY_ENTRY_PREFIX}${relativePath(path)}`,
       ]),
     );
     // oxlint-disable-next-line no-await-in-loop -- each build pass adds the lazy entries the previous pass discovered
@@ -220,7 +231,7 @@ async function buildEsmChunks(options: SplitBundleOptions): Promise<{
       write: false,
       plugins: [
         ...(importers
-          ? [lazyRequirePlugin(importers, lazyEntries, discovered)]
+          ? [lazyRequirePlugin(workingDir, importers, lazyEntries, discovered)]
           : []),
         ...(options.options.plugins ?? []),
       ],
@@ -228,11 +239,18 @@ async function buildEsmChunks(options: SplitBundleOptions): Promise<{
     if (discovered.size === 0) {
       return { result, lazyNames: new Set(lazyEntries.values()) };
     }
-    for (const [path, specifier] of discovered) {
-      lazyEntries.set(
-        path,
-        lazyEntryName(specifier, new Set(lazyEntries.values())),
-      );
+    // Resolution finishes asynchronously. Assign names in path order so
+    // colliding basenames and the order of entry points stay stable.
+    const entries = Array.from(discovered, ([path, specifier]) => ({
+      path,
+      specifier,
+      key: relativePath(path),
+    }));
+    entries.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+    for (const { path, specifier } of entries) {
+      const name = lazyEntryName(specifier, taken);
+      lazyEntries.set(path, name);
+      taken.add(name);
     }
   }
 }
@@ -311,10 +329,11 @@ async function writeEsmChunks(
   result: BuildResult<{ metafile: true; write: false }>,
   scratch: string,
 ): Promise<string[]> {
-  const outdir = resolve(options.outdir);
+  const workingDir = options.options.absWorkingDir ?? process.cwd();
+  const outdir = resolve(workingDir, options.outdir);
   const outputs = new Map(
     Object.entries(result.metafile.outputs).map(([file, output]) => [
-      resolve(file),
+      resolve(workingDir, file),
       output,
     ]),
   );
@@ -349,7 +368,8 @@ async function convertToCommonJs(
   if (files.length === 0) {
     return [];
   }
-  const { target, minify, sourcemap, logLevel } = options.options;
+  const { absWorkingDir, target, minify, sourcemap, logLevel } =
+    options.options;
   const result = await build({
     entryPoints: files,
     outbase,
@@ -357,6 +377,7 @@ async function convertToCommonJs(
     bundle: false,
     platform: "node",
     format: "cjs",
+    ...(absWorkingDir !== undefined && { absWorkingDir }),
     ...(target !== undefined && { target }),
     ...(minify !== undefined && { minify }),
     ...(sourcemap !== undefined && { sourcemap }),
@@ -366,9 +387,11 @@ async function convertToCommonJs(
     ...(footer !== undefined && { footer: { js: footer } }),
     metafile: true,
   });
-  return Object.keys(result.metafile.outputs).filter((file) =>
-    file.endsWith(".cjs"),
-  );
+  return Object.keys(result.metafile.outputs)
+    .filter((file) => file.endsWith(".cjs"))
+    .map((file) =>
+      relative(process.cwd(), resolve(absWorkingDir ?? process.cwd(), file)),
+    );
 }
 
 /**
@@ -388,17 +411,18 @@ export async function removeBundleOutputs(dir: string): Promise<void> {
 export async function buildSplitBundle<Name extends string>(
   options: SplitBundleOptions<Name>,
 ): Promise<SplitBundle<Name>> {
+  const workingDir = options.options.absWorkingDir;
+  const outdir = workingDir
+    ? resolve(workingDir, options.outdir)
+    : options.outdir;
   const entries = Object.fromEntries(
     Object.keys(options.entryPoints).map((name) => [
       name,
-      join(options.outdir, `${name}.cjs`),
+      join(outdir, `${name}.cjs`),
     ]),
   ) as Record<Name, string>;
 
-  const scratch = join(
-    dirname(options.outdir),
-    `${SCRATCH_PREFIX}${basename(options.outdir)}`,
-  );
+  const scratch = join(dirname(outdir), `${SCRATCH_PREFIX}${basename(outdir)}`);
   await rm(scratch, { recursive: true, force: true });
   try {
     const { result, lazyNames } = await buildEsmChunks(options);
