@@ -69,6 +69,10 @@
       "types": "./dist/accessDefinitions.d.ts",
       "default": "./dist/accessDefinitions.js"
     },
+    "./agentSkillBundle": {
+      "types": "./dist/agentSkillBundle.d.ts",
+      "default": "./dist/agentSkillBundle.js"
+    },
     "./types": {
       "types": "./dist/types.d.ts",
       "default": "./dist/types.js"

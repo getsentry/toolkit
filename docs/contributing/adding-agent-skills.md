@@ -1,10 +1,19 @@
 # Adding Agent Skills
 
-The MCP server serves agent skills through the MCP Skills extension
-(SEP-2640): an agent lists them with `skills/list` and reads their files as `skill://`
-resources. Every session, on stdio and remote HTTP, gets the same skills.
-They are instructions for the agent, not tools, so they do not count toward
-the tool budget, and they do not depend on the session's access grants.
+The skills under the repo's top-level `skills/` folder ship two ways:
+
+- The MCP server serves them through the MCP Skills extension (SEP-2640): an
+  agent lists them with `skills/list` and reads their files as `skill://`
+  resources. Every session, on stdio and remote HTTP, gets the same skills.
+  They are instructions for the agent, not tools, so they do not count toward
+  the tool budget, and they do not depend on the session's access grants.
+- The CLI installs them next to its own `sentry-cli` skill when
+  `sentry cli setup` or an upgrade installs agent skills, into
+  `~/.agents/skills/<name>/` and `~/.claude/skills/<name>/`.
+  `sentry cli uninstall` removes them.
+
+The CLI's own skill, about its commands, lives in `packages/cli` and is not a
+shared skill.
 
 ## Layout
 
@@ -37,4 +46,5 @@ Skills rules. `prebuild`, `pretest`, and the pre-commit hook run it, and
 `pnpm run check:generated` fails CI when the committed bundle is stale.
 
 `src/server.agent-skills.test.ts` checks that the server advertises the
-extension and serves every listed file with its digest.
+extension and serves every listed file with its digest. The CLI reads the
+same bundle through `@sentry/mcp-core/agentSkillBundle`.
