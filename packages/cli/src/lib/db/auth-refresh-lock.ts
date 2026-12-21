@@ -10,17 +10,16 @@
  */
 
 import { randomUUID } from "node:crypto";
-import {
-  readFileSync,
-  rmSync,
-  statSync,
-  utimesSync,
-  writeFileSync,
-} from "node:fs";
+import { readFileSync, statSync, utimesSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { logger } from "../logger.js";
-import { isProcessRunning } from "../process-utils.js";
+import {
+  createLockFile,
+  isLockHolderRunning,
+  readLockPid,
+  removeLockFile,
+} from "../pid-lock.js";
 import { getConfigDir } from "./index.js";
 
 const log = logger.withTag("auth");
@@ -45,8 +44,8 @@ function isStaleLock(lockPath: string): boolean {
   if (Date.now() - statSync(lockPath).mtimeMs > STALE_LOCK_MS) {
     return true;
   }
-  const pid = Number.parseInt(readFileSync(lockPath, "utf-8"), 10);
-  return Number.isInteger(pid) && pid > 0 && !isProcessRunning(pid);
+  const pid = readLockPid(lockPath);
+  return pid !== undefined && !isLockHolderRunning(pid);
 }
 
 function ownsLock(lockPath: string, owner: string): boolean {
@@ -62,20 +61,15 @@ function ownsLock(lockPath: string, owner: string): boolean {
 
 /** Returns true when this call created the lock. */
 function tryAcquire(lockPath: string, owner: string): boolean {
-  try {
-    writeFileSync(lockPath, owner, { flag: "wx", mode: 0o600 });
+  if (createLockFile(lockPath, owner)) {
     return true;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
-      throw error;
-    }
   }
   // Two waiters that find the same stale lock can each remove it, so one can
   // delete the lock the other just created. Both then refresh, as with no
   // lock at all; it takes a crashed holder and two simultaneous waiters.
   try {
     if (isStaleLock(lockPath)) {
-      rmSync(lockPath, { force: true });
+      removeLockFile(lockPath);
     }
   } catch (error) {
     // ENOENT: the holder released the lock after our create failed.
@@ -127,7 +121,7 @@ export async function withAuthRefreshLock<T>(fn: () => Promise<T>): Promise<T> {
     clearInterval(heartbeat);
     // Another process may have taken the lock over; leave its lock alone.
     if (acquired && ownsLock(lockPath, owner)) {
-      rmSync(lockPath, { force: true });
+      removeLockFile(lockPath);
     }
   }
 }
