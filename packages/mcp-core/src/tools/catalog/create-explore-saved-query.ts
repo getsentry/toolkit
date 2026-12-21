@@ -15,6 +15,7 @@ export default defineTool({
     "Save an Explore query with its dataset, project filters, time range, interval, and ordered chart transformations. Use get_explore_saved_query to retrieve it by ID.",
   access: ["project-management"],
   requiredScopes: ["project:read", "saved_query:write"],
+  undo: { irreversible: "No tool deletes a saved query." },
   annotations: {
     readOnlyHint: false,
     destructiveHint: false,

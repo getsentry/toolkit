@@ -143,6 +143,9 @@ export default defineTool({
     update: onboardingUpdateSchema,
   },
   outputSchema: onboardingStatusUpdateOutputSchema,
+  undo: {
+    irreversible: "Reports onboarding progress, which later updates replace.",
+  },
   annotations: {
     readOnlyHint: false,
     destructiveHint: false,

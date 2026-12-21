@@ -25,6 +25,7 @@ export default defineTool({
       ),
   },
   outputSchema: issueLinkOutputSchema,
+  undo: { tool: "unlink_issue" },
   annotations: {
     readOnlyHint: false,
     destructiveHint: false,

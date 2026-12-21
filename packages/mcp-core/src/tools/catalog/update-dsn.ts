@@ -110,6 +110,7 @@ export default defineTool({
       .optional(),
   },
   outputSchema: updateDsnOutputSchema,
+  undo: "self",
   annotations: {
     readOnlyHint: false,
     destructiveHint: true,
