@@ -673,7 +673,7 @@ function autoDetectErrorMessage(): string {
     "  - Gemfile with config.ru (Rack)",
     "  - Cargo.toml with a binary target (Rust)",
     "  - go.mod (Go)",
-    "  - docker-compose.yml / compose.yml (Docker Compose)",
+    "  - compose.yaml / docker-compose.yml (Docker Compose)",
     "",
     "Python commands use the project's .venv or venv interpreter when present.",
   ].join("\n");
