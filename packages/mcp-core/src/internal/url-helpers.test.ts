@@ -376,6 +376,19 @@ describe("parseSentryUrl", () => {
       `);
     });
 
+    it("parses the cron monitor URL that tools return", () => {
+      expect(
+        parseSentryUrl(
+          "https://my-org.sentry.io/alerts/rules/crons/my-project/my-monitor/details/",
+        ),
+      ).toEqual({
+        type: "monitor",
+        organizationSlug: "my-org",
+        projectSlugOrId: "my-project",
+        monitorSlug: "my-monitor",
+      });
+    });
+
     it("parses monitors URL", () => {
       expect(
         parseSentryUrl("https://my-org.sentry.io/monitors/heartbeat-check/"),

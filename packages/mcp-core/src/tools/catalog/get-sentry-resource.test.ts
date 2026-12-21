@@ -422,7 +422,7 @@ describe("get_sentry_resource", () => {
       });
       expect(getStructuredContent(result)["monitor"]).toMatchObject({
         slug: "daily-backup",
-        url: "https://my-org.sentry.io/crons/backend/daily-backup/",
+        url: "https://my-org.sentry.io/alerts/rules/crons/backend/daily-backup/details/",
       });
     });
 
@@ -440,7 +440,7 @@ describe("get_sentry_resource", () => {
       });
       expect(getStructuredContent(result)["monitor"]).toMatchObject({
         slug: "my-monitor",
-        url: "https://my-org.sentry.io/crons/my-project/my-monitor/",
+        url: "https://my-org.sentry.io/alerts/rules/crons/my-project/my-monitor/details/",
       });
     });
 
@@ -469,7 +469,7 @@ describe("get_sentry_resource", () => {
 
       expect(getStructuredContent(result)["monitor"]).toMatchObject({
         slug: "my-monitor",
-        url: "https://my-org.sentry.io/crons/backend/my-monitor/",
+        url: "https://my-org.sentry.io/alerts/rules/crons/backend/my-monitor/details/",
       });
     });
 
@@ -549,7 +549,7 @@ describe("get_sentry_resource", () => {
 
       expect(getStructuredContent(result)["monitor"]).toMatchObject({
         slug: "my-monitor",
-        url: "https://my-org.sentry.io/crons/backend/my-monitor/",
+        url: "https://my-org.sentry.io/alerts/rules/crons/backend/my-monitor/details/",
       });
     });
 
@@ -612,7 +612,7 @@ describe("get_sentry_resource", () => {
         },
       );
       expect(getStructuredContent(result)["monitor"]).toMatchObject({
-        url: "http://sentry.internal:9000/organizations/my-org/crons/backend/daily-backup/",
+        url: "http://sentry.internal:9000/organizations/my-org/alerts/rules/crons/backend/daily-backup/details/",
       });
     });
 
