@@ -56,7 +56,8 @@ account.
 - Local turns OTLP spans and logs into Sentry spans and logs as Relay does,
   from Relay's own test cases: each service's entry span (no parent, or a
   remote one) is a segment, deprecated attributes get the names
-  `sentry-conventions` gives them, and spans get a `sentry.op`. It does not
+  `sentry-conventions` gives them, spans get a `sentry.op`, and a span with
+  no name gets one from the conventions' name templates. It does not
   scrub, group, or price them, since nothing leaves the machine.
 - Session URLs carry no key. Any process on the machine can read or send to a
   session; browser pages can reach the daemon only from loopback origins and
@@ -121,5 +122,3 @@ account.
 
 - An app that sends a span through both a Sentry SDK and an OpenTelemetry
   exporter shows it twice. Spans are never deduplicated, as in Relay.
-- OTLP spans keep the names their instrumentation gave them. Relay's
-  conventions-based span names are not applied yet.

@@ -7,8 +7,8 @@
  * getsentry/relay@ddfba7e8bb1bda5ff9e410c062443227e426bc26.
  *
  * Out of scope, as Local shows telemetry and does not store or bill it: PII
- * scrubbing, grouping, user agent parsing, and AI costs. Span names from
- * the conventions' templates plug in at {@link getSpanName}.
+ * scrubbing, grouping, user agent parsing, and AI costs. A span without a
+ * name gets one from the conventions' name templates (`normalize_span_name`).
  */
 
 import {
@@ -29,6 +29,7 @@ import {
   HTTP_SERVER,
   RPC,
 } from "@sentry/conventions/op";
+import { getSpanName } from "@sentry/conventions/name";
 import renames from "../../generated/attribute-renames.json" with { type: "json" };
 import type {
   SentryAttributes,
@@ -120,18 +121,6 @@ export function deriveSpanOp(attributes: SentryAttributes): string {
   return stringValue(attributes, FAAS_TRIGGER) ?? "default";
 }
 
-/**
- * The span name that the `sentry-conventions` name templates give `op` and
- * `attributes`, for a span that has none, as Relay's `normalize_span_name`.
- * It has the signature of `getSpanName` from `@sentry/conventions/name`
- * (getsentry/sentry-conventions#862), so once that is released, importing
- * it replaces this stub. Until then no template applies.
- */
-const getSpanName = (
-  _op: string,
-  _attributes: Readonly<Record<string, unknown>>,
-): string | undefined => undefined;
-
 /** Normalize a converted OTLP span in place. */
 export function normalizeSpan(span: SentrySpanV2): void {
   normalizeAttributeNames(span.attributes);
@@ -142,7 +131,8 @@ export function normalizeSpan(span: SentrySpanV2): void {
   };
   const op = stringValue(span.attributes, SENTRY_OP);
   if (span.name === undefined && op !== undefined) {
-    // The templates read plain attribute values, not typed attributes.
+    // As Relay's `normalize_span_name`. The templates read plain attribute
+    // values, not typed attributes.
     const values = Object.fromEntries(
       Object.entries(span.attributes).map(([key, { value }]) => [key, value]),
     );

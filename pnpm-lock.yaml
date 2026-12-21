@@ -739,8 +739,8 @@ importers:
         specifier: 'catalog:'
         version: 4.4.1(valibot@1.4.2(typescript@7.0.2))(zod@4.6.7)
       '@sentry/conventions':
-        specifier: 0.38.0
-        version: 0.38.0
+        specifier: 0.39.0
+        version: 0.39.0
       '@sentry/core':
         specifier: 'catalog:'
         version: 11.27.0
@@ -4644,6 +4644,10 @@ packages:
 
   '@sentry/conventions@0.38.0':
     resolution: {integrity: sha512-JMjECG8vRRZUffebxoqx9BVorVd0J0u4t9xJGY3E2VAGce47v/C6JutV+5muoEXHgDrx68OnMFaQA8qNeD/0tw==}
+    engines: {node: '>=14'}
+
+  '@sentry/conventions@0.39.0':
+    resolution: {integrity: sha512-w1PE4ItpDwltvbxpmy8gHSwZwgKAt6z1+xJboFSPbHcnL71oeFDDKVQxXmzQiP09UDwOVxu4WIZl74fI/+NwBQ==}
     engines: {node: '>=14'}
 
   '@sentry/core@11.27.0':
@@ -11704,6 +11708,8 @@ snapshots:
       - webpack
 
   '@sentry/conventions@0.38.0': {}
+
+  '@sentry/conventions@0.39.0': {}
 
   '@sentry/core@11.27.0':
     dependencies:

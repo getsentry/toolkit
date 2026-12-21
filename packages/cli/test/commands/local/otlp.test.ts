@@ -27,6 +27,7 @@ import {
 import {
   deriveSpanOp,
   normalizeAttributeNames,
+  normalizeSpan,
 } from "../../../src/commands/local/otlp-normalize.js";
 import {
   decodeLogsJson,
@@ -662,6 +663,32 @@ describe("Local normalization", () => {
     expect(op({ "messaging.system": "kafka" })).toBe("message");
     expect(op({ "faas.trigger": "timer" })).toBe("timer");
     expect(op({})).toBe("default");
+  });
+
+  test("names a nameless span from the conventions' templates", () => {
+    const span = otelToSentrySpan(
+      jsonSpan({
+        traceId: "89143b0763095bd9c9955e8175d1fb24",
+        spanId: "f0b809703e783d00",
+        attributes: [
+          {
+            key: "gen_ai.operation.name",
+            value: { stringValue: "invoke_agent" },
+          },
+          { key: "gen_ai.agent.name", value: { stringValue: "Weather" } },
+        ],
+      }),
+      undefined,
+      undefined,
+    );
+    if (!span) throw new Error("no span converted");
+    expect(span.name).toBeUndefined();
+    normalizeSpan(span);
+    expect(span.attributes["sentry.op"]).toEqual({
+      type: "string",
+      value: "gen_ai.invoke_agent",
+    });
+    expect(span.name).toBe("invoke_agent Weather");
   });
 });
 

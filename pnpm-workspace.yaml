@@ -179,3 +179,4 @@ minimumReleaseAgeExclude:
   - "@tsrs/win32-arm64@7.1.0-beta.tsrs3"
   - "@tsrs/win32-x64@7.1.0-beta.tsrs3"
   - fossilize@0.13.0 || 0.13.1
+  - "@sentry/conventions@0.39.0"
