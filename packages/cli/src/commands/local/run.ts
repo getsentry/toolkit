@@ -85,6 +85,7 @@ import {
   createLocalDaemonSession,
   type LocalDaemonSession,
   leasedStreamUrl,
+  processSessionUrls,
   releaseLocalDaemonSession,
   reportLocalDaemonProcesses,
   warnMaxEnvelopesIgnoredOnJoin,
@@ -991,7 +992,6 @@ export const runCommand = buildCommand({
     let daemonSessionId: string | undefined;
     let daemonIngestUrl: string | undefined;
     let daemonStreamUrl: string | undefined;
-    let daemonDsn: string | undefined;
 
     const useJson = flags.json;
     const records = createRecordStream<LocalObservation>();
@@ -1060,7 +1060,6 @@ export const runCommand = buildCommand({
           warnMaxEnvelopesIgnoredOnJoin(session, flags["max-envelopes"]);
           daemonSession = session;
           daemonSessionId = session.id;
-          daemonDsn = session.dsn;
           daemonIngestUrl = session.ingestUrl;
           daemonStreamUrl = session.streamUrl;
           try {
@@ -1108,6 +1107,10 @@ export const runCommand = buildCommand({
       await openLocalUiIfRequested(flags.open, viewerStreamUrl);
 
       spotlightUrl = daemonIngestUrl ?? `${url}/stream`;
+      const urlsFor = (name: string) =>
+        daemonSession
+          ? processSessionUrls(daemonSession, name)
+          : { ingestUrl: spotlightUrl, dsn: undefined };
       const named: readonly NamedCommand[] = shellCommands ?? [
         { name: SINGLE_COMMAND_NAME, command: args.join(" ") },
       ];
@@ -1136,50 +1139,56 @@ export const runCommand = buildCommand({
         );
       }
       reportsProcesses = reported === "reported";
-      const baseEnv = buildChildEnv(spotlightUrl, commandSource, this.cwd);
-      if (captureOutput) {
-        // In JSON mode the app's stdout goes to stderr, which an agent reads.
-        Object.assign(
-          baseEnv,
-          outputCaptureEnv(baseEnv, !useJson && isatty(1)),
-        );
-      }
+      const envFor = (ingestUrl: string) => {
+        const env = buildChildEnv(ingestUrl, commandSource, this.cwd);
+        if (captureOutput) {
+          // In JSON mode the app's stdout goes to stderr, which an agent reads.
+          Object.assign(env, outputCaptureEnv(env, !useJson && isatty(1)));
+        }
+        return env;
+      };
       const rubyProject = existsSync(join(this.cwd, "Gemfile"));
       // Only when the user set no DSN and the app reaches sessions only that way.
-      const sessionDsnFor = (argv: string[]) =>
-        daemonDsn &&
+      const sessionDsnFor = (argv: string[], dsn: string | undefined) =>
+        dsn &&
         !process.env["SENTRY_DSN"] &&
         needsSessionDsn(argv, { dsnOnlyApp, rubyProject })
-          ? daemonDsn
+          ? dsn
           : undefined;
       if (shellCommands) {
         apps = shellCommands.map(({ name, command }) => {
-          const childDsn = sessionDsnFor(command.trim().split(/\s+/));
+          const { ingestUrl, dsn } = urlsFor(name);
+          const env = envFor(ingestUrl);
+          const childDsn = sessionDsnFor(command.trim().split(/\s+/), dsn);
           return {
             name,
             args: [command],
             shell: true,
-            env: childDsn ? { ...baseEnv, SENTRY_DSN: childDsn } : baseEnv,
+            env: childDsn ? { ...env, SENTRY_DSN: childDsn } : env,
+            ingestUrl,
             childDsn,
           };
         });
       } else {
+        const { ingestUrl, dsn } = urlsFor(SINGLE_COMMAND_NAME);
         const wrangler = await injectWranglerSpotlightBinding(
           args,
-          spotlightUrl,
+          ingestUrl,
           this.cwd,
         );
         if (wrangler.injected) {
           logger.info(wranglerInjectedMessage());
           worker = true;
         }
-        const childDsn = sessionDsnFor(args);
+        const env = envFor(ingestUrl);
+        const childDsn = sessionDsnFor(args, dsn);
         apps = [
           {
             name: SINGLE_COMMAND_NAME,
             args: wrangler.args,
             shell: false,
-            env: childDsn ? { ...baseEnv, SENTRY_DSN: childDsn } : baseEnv,
+            env: childDsn ? { ...env, SENTRY_DSN: childDsn } : env,
+            ingestUrl,
             childDsn,
           },
         ];
@@ -1253,7 +1262,7 @@ export const runCommand = buildCommand({
       output: outputFor(app.name, index),
       capture: captureOutput
         ? createOutputCapture({
-            ingestUrl: spotlightUrl,
+            ingestUrl: app.ingestUrl,
             commandLine: app.args.join(" "),
             name: app.name,
           })
@@ -1639,6 +1648,8 @@ type AppCommand = {
   /** Whether `args` is one command line for the platform shell. */
   shell: boolean;
   env: Record<string, string | undefined>;
+  /** Where it sends, and where its captured output goes. */
+  ingestUrl: string;
   /** The session DSN the app gets as SENTRY_DSN, if any. */
   childDsn: string | undefined;
 };

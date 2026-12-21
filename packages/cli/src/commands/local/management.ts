@@ -1051,7 +1051,21 @@ const DEFAULT_LOG_LIMIT = 100;
 type LogListFlags = {
   readonly limit: number;
   readonly level?: string;
+  readonly process?: string;
 };
+
+/** Why `--process` matched no log: the names that would, if any. */
+function noProcessLogsHint(
+  name: string,
+  logs: InferOutput<typeof LocalLogListSchemaSource>["logs"],
+): string {
+  const names = [
+    ...new Set(logs.flatMap(({ process }) => (process ? [process] : []))),
+  ];
+  return names.length > 0
+    ? `No process named "${name}" sent logs. These did: ${names.join(", ")}.`
+    : `No log in this session names its process. Only the apps of a ${sentry`local run --session`} do, and a daemon from an older CLI doesn't record it.`;
+}
 
 const logListCommand = buildCommand({
   ...CONTROL_COMMAND_DEFAULTS,
@@ -1071,8 +1085,10 @@ const logListCommand = buildCommand({
       "that sent to it, with or without a trace. `local event list` shows a\n" +
       "batch of logs as one row; this shows each log.\n\n" +
       "--level keeps the logs at that level or more severe (warn or\n" +
-      "warning), and drops logs with a level it doesn't know. --limit keeps\n" +
-      "the newest N of them.",
+      "warning), and drops logs with a level it doesn't know. --process keeps\n" +
+      "the logs one process of a `local run --session` sent, by its --app\n" +
+      "name: those of its SDK, and its output with --capture-output. --limit\n" +
+      "keeps the newest N of them.",
   },
   parameters: {
     flags: {
@@ -1080,6 +1096,12 @@ const logListCommand = buildCommand({
         kind: "parsed",
         parse: choiceParser(LOG_LEVELS, parseLogLevel),
         brief: "Only list logs at this level or more severe",
+        optional: true,
+      },
+      process: {
+        kind: "parsed",
+        parse: parseText,
+        brief: "Only list logs this process of a run sent, by its --app name",
         optional: true,
       },
       limit: {
@@ -1110,7 +1132,11 @@ const logListCommand = buildCommand({
       { notFound: () => listNotFoundError(reference, "traces") },
     );
     const minimum = flags.level === undefined ? -1 : levelRank(flags.level);
-    const matching = logs.filter(({ level }) => levelRank(level) >= minimum);
+    const sent =
+      flags.process === undefined
+        ? logs
+        : logs.filter(({ process }) => process === flags.process);
+    const matching = sent.filter(({ level }) => levelRank(level) >= minimum);
     const shown = matching.slice(-flags.limit);
     yield new CommandOutput({
       logs: shown,
@@ -1122,6 +1148,9 @@ const logListCommand = buildCommand({
         ]),
       ],
     });
+    if (flags.process !== undefined && logs.length > 0 && sent.length === 0) {
+      return { hint: noProcessLogsHint(flags.process, logs) };
+    }
     return shown.length < matching.length
       ? {
           hint: `Showing the newest ${shown.length} of ${matching.length} logs. Pass --limit to see more.`,

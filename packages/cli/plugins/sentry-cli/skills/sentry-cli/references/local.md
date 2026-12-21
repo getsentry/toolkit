@@ -177,6 +177,7 @@ List logs in a Local session
 
 **Flags:**
 - `--level <value> - Only list logs at this level or more severe`
+- `--process <value> - Only list logs this process of a run sent, by its --app name`
 - `-n, --limit <value> - Show only the newest N - (default: "100")`
 
 **JSON Fields** (use `--json --fields` to select specific fields):
@@ -191,6 +192,7 @@ List logs in a Local session
 | `logs[].timestamp` | number | When the SDK wrote it, epoch seconds |
 | `logs[].traceId` | string | Trace it was written in |
 | `logs[].spanId` | string | Span it was written in |
+| `logs[].process` | string | Process of a `local run --session` that sent it: its --app name, or its position |
 | `hasMore` | boolean | Whether --limit left out older logs |
 
 ### `sentry local serve`

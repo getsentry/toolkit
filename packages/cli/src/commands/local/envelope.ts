@@ -12,6 +12,8 @@ export type ParsedReceiverEnvelope = {
     Record<string, unknown> & { __spotlight_envelope_id: string },
     [ItemHeader, Record<string, unknown>][],
   ];
+  /** Name of the run's process that sent it, when it used the process's URL. */
+  process?: string;
 };
 /** Lazily decoded delivery with byte-exact raw access and stable identity. */
 export type ReceiverEnvelope = {
@@ -534,6 +536,7 @@ export function createReceiverEnvelope(input: {
   userAgent?: string | undefined;
   /** What makes a later delivery a copy of this one; see receiverDuplicateKey. */
   duplicateKey?: string | undefined;
+  process?: string | undefined;
 }): ReceiverEnvelope {
   const contentType =
     input.contentType?.split(";")[0]?.trim().toLowerCase() ||
@@ -549,7 +552,12 @@ export function createReceiverEnvelope(input: {
         attempted = true;
         try {
           const envelope = decode(input.body, id, input.userAgent);
-          if (envelope) parsed = { envelope };
+          if (envelope) {
+            parsed = {
+              envelope,
+              ...(input.process && { process: input.process }),
+            };
+          }
         } catch {
           // Malformed input remains available byte-for-byte in raw retention.
           logger.debug("Local receiver retained an undecodable envelope.");

@@ -717,6 +717,7 @@ async function runList(
   route: typeof sessionRoute,
   flags: Record<string, unknown>,
   session: string,
+  hints: string[] = [],
 ): Promise<string> {
   const command = route.getRoutingTargetForInput("list");
   if (!command || !("loader" in command)) {
@@ -732,7 +733,7 @@ async function runList(
           return true;
         },
       },
-      stderr: { write: () => true },
+      stderr: { write: (chunk: string) => hints.push(chunk) > 0 },
       cwd: "/tmp",
     },
     { json: false, ...flags },
@@ -784,6 +785,51 @@ describe("local log list", () => {
         ),
       ),
     ).toMatchObject({ hasMore: false });
+  });
+
+  test("--process keeps one process's logs, whichever URL its SDK built", async () => {
+    const session = plane.sessionStore.create({ label: "procs", cwd: "/p" });
+    const send = async (path: string, timestamp: number, body: string) => {
+      const response = await plane.app.request(`/stream/${session.id}${path}`, {
+        method: "POST",
+        body: [
+          {},
+          { type: "log", item_count: 1 },
+          { items: [{ timestamp, level: "info", body }] },
+        ]
+          .map((line) => JSON.stringify(line))
+          .join("\n"),
+      });
+      expect(response.status).toBe(200);
+    };
+    await send("/process/api", 1, "api spotlight");
+    await send("/process/api/api/0/envelope/", 2, "api dsn");
+    await send("/process/web", 3, "web log");
+    await send("", 4, "unnamed log");
+
+    const all = await runList(logRoute, {}, "procs");
+    expect(all).toMatch(tableRow("TIME", "LEVEL", "PROCESS", "MESSAGE"));
+
+    const api = JSON.parse(
+      await runList(logRoute, { json: true, process: "api" }, "procs"),
+    ) as { logs: unknown[] };
+    expect(api.logs).toEqual([
+      { timestamp: 1, level: "info", body: "api spotlight", process: "api" },
+      { timestamp: 2, level: "info", body: "api dsn", process: "api" },
+    ]);
+    const table = await runList(logRoute, { process: "api" }, "procs");
+    expect(table).not.toContain("PROCESS");
+    expect(table).not.toContain("web log");
+
+    const hints: string[] = [];
+    const missing = await runList(
+      logRoute,
+      { process: "worker" },
+      "procs",
+      hints,
+    );
+    expect(missing).toContain("No logs found.");
+    expect(hints.join("")).toContain("These did: api, web.");
   });
 
   test("keeps TRACE prefixes unique among traces that have no logs", async () => {

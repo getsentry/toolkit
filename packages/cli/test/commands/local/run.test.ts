@@ -540,6 +540,7 @@ describe("sentry local run", () => {
       args: string[],
       reused = false,
       flags: Record<string, unknown> = {},
+      processUrls = false,
     ) {
       const create = vi
         .spyOn(daemon, "createLocalDaemonSession")
@@ -552,6 +553,7 @@ describe("sentry local run", () => {
           dsn,
           reused,
           leaseId: "lease-1",
+          processUrls,
         });
       const release = vi
         .spyOn(daemon, "releaseLocalDaemonSession")
@@ -705,7 +707,7 @@ describe("sentry local run", () => {
       }
 
       test.skipIf(process.platform === "win32")(
-        "restarts one process without ending the run, and keeps going when it exits",
+        "sends each process to its own URL, restarts one without ending the run, and keeps going when it exits",
         async () => {
           const { reports, stream } = fakeDaemonProcesses();
           const starts = join(tmpDir, "api-starts");
@@ -719,14 +721,19 @@ if (fs.readFileSync(${JSON.stringify(starts)}, "utf8").split("\\n").length > 2) 
 else setInterval(() => {}, 1000);
 `,
           );
-          const { result } = await runInSession([], false, {
-            app: [
-              parseAppFlag(`api="${process.execPath}" "${api}"`),
-              parseAppFlag(
-                `web="${process.execPath}" -e "setTimeout(() => process.exit(7), 4000)"`,
-              ),
-            ],
-          });
+          const { result } = await runInSession(
+            [],
+            false,
+            {
+              app: [
+                parseAppFlag(`api="${process.execPath}" "${api}"`),
+                parseAppFlag(
+                  `web="${process.execPath}" -e "setTimeout(() => process.exit(7), 4000)"`,
+                ),
+              ],
+            },
+            true,
+          );
           const lines = (count: number) =>
             vi.waitFor(
               async () => {
@@ -738,7 +745,7 @@ else setInterval(() => {}, 1000);
               },
               { timeout: 5000 },
             );
-          expect(await lines(1)).toEqual([base]);
+          expect(await lines(1)).toEqual([`${base}/process/api`]);
           stream.restart?.("api");
           await lines(2);
           // The restarted api exits with 5, but the run ends only with web.
@@ -755,6 +762,38 @@ else setInterval(() => {}, 1000);
           );
         },
         20_000,
+      );
+
+      test.each([
+        [true, `${base}/process/api`],
+        [false, base],
+      ])(
+        "sends captured output where the app sends (daemon takes process URLs: %s)",
+        async (processUrls, url) => {
+          fakeDaemonProcesses();
+          const posted: string[] = [];
+          vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+            posted.push(
+              input instanceof Request ? input.url : input.toString(),
+            );
+            return Promise.resolve(new Response(null, { status: 200 }));
+          });
+          const { result } = await runInSession(
+            [],
+            false,
+            {
+              "capture-output": true,
+              app: [
+                parseAppFlag(
+                  `api="${process.execPath}" -e "console.log('api up')"`,
+                ),
+              ],
+            },
+            processUrls,
+          );
+          await result;
+          expect(new Set(posted)).toEqual(new Set([url]));
+        },
       );
 
       test.skipIf(process.platform === "win32")(
