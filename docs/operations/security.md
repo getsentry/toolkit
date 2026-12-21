@@ -39,7 +39,7 @@ For OAuth-backed remote sessions, there are two distinct tokens:
    - Issued by our OAuth provider (`@cloudflare/workers-oauth-provider`)
    - Sent to the MCP client
    - Used to authenticate requests to `/mcp`
-   - Carries encrypted props such as the upstream Sentry token, granted skills, and optional org/project constraints
+   - Carries encrypted props such as the upstream Sentry token, granted access, and optional org/project constraints
 
 ### End-to-End Flow
 
@@ -68,7 +68,7 @@ org:read project:write team:write event:write alerts:write dashboard:read dashbo
 We ask Sentry for this broader shared token because:
 
 1. Sentry OAuth scopes are coarse compared to our MCP capability model.
-2. A single upstream token must support every tool that could be enabled for the granted MCP skills.
+2. A single upstream token must support every tool that could be enabled for the granted MCP access.
 3. The worker reuses the same upstream token across later MCP token refreshes and MCP requests for that grant.
 
 This token is therefore a server-side capability token for talking to Sentry,
@@ -98,7 +98,7 @@ that asks for a scope it doesn't know. So:
    server context for a stored login (see `withInboxErrors`).
 2. Add it to a default set only when the feature that needs it launches.
 3. Do not add a second scope set, or pick scopes per connection from
-   experimental mode, the resource URL, or skills. `authorize.test.ts` checks
+   experimental mode, the resource URL, or access. `authorize.test.ts` checks
    that the remote server asks for exactly `SCOPES` on every connection.
 
 ### Downstream MCP Restrictions
@@ -109,12 +109,12 @@ captures three separate kinds of restriction:
 1. **OAuth scope requested by the MCP client**
    - Stored as `scope` on the MCP grant/token props
    - Represents the downstream OAuth grant made to the MCP client
-   - Useful as part of the wrapper-token contract even though runtime tool authorization is primarily skill-based today
+   - Useful as part of the wrapper-token contract even though runtime tool authorization is primarily access-based today
 
-2. **Granted MCP skills**
-   - Stored as `grantedSkills`
+2. **Granted MCP access**
+   - Stored as `grantedAccess`
    - This is the primary authorization mechanism for tool exposure in `mcp-core`
-   - Tools are registered only when their skill set is enabled
+   - Tools are registered only when their access set is enabled
 
 3. **Optional resource constraints**
    - Derived from the OAuth `resource` parameter for `/mcp`, `/mcp/:org`, or `/mcp/:org/:project`
@@ -125,7 +125,7 @@ captures three separate kinds of restriction:
 
 Today, runtime authorization for remote HTTP sessions is driven primarily by:
 
-- `grantedSkills` for which tools the session can access
+- `grantedAccess` for which tools the session can access
 - path constraints for which org/project the session can access, except that
   trace and span lookups (`get_trace_details`, `get_span_details`, and trace or
   span resources in `get_sentry_resource`) are org-scoped: Sentry's
@@ -135,15 +135,15 @@ Today, runtime authorization for remote HTTP sessions is driven primarily by:
 - Sentry's own upstream bearer-token checks for whether the user can perform the underlying API operation
 
 `grantedScopes` still exists on tokens for backward compatibility with older
-clients, but it is transitional. Skills are the primary authorization model.
-Note that `grantedScopes` is derived from the selected skills, not from what
+clients, but it is transitional. Access is the primary authorization model.
+Note that `grantedScopes` is derived from the selected access, not from what
 Sentry granted. The scopes Sentry actually granted on the upstream token (from
 the `scope` field of Sentry's token response) are stored separately as
 `upstreamScopes`. Grants created before `upstreamScopes` existed do not have it.
 
-Direct `Sentry-Bearer` sessions default to all active skills and can be narrowed
-with `skills` or `disable-skills` query parameters. They do not get OAuth
-consent-screen skill selection.
+Direct `Sentry-Bearer` sessions default to all active access and can be narrowed
+with `access` or `disable-access` query parameters. They do not get OAuth
+consent-screen access selection.
 
 ## Security Model
 
@@ -158,7 +158,7 @@ The remote deployment intentionally separates trust boundaries:
    - All Sentry API access happens server-side
 
 3. **Session narrowing**
-   - Broad upstream Sentry scopes are narrowed by MCP-side skills and URL constraints
+   - Broad upstream Sentry scopes are narrowed by MCP-side access and URL constraints
    - A client may hold a valid MCP token but still be unable to access tools or resources outside the granted session shape
 
 4. **Revocation on upstream failure**
@@ -168,10 +168,10 @@ The remote deployment intentionally separates trust boundaries:
 ## Key Security Properties
 
 1. **Sentry credentials are server-held**: MCP clients never need direct Sentry API tokens.
-2. **Authorization is layered**: Sentry scopes, MCP skills, and MCP resource constraints each narrow access differently.
+2. **Authorization is layered**: Sentry scopes, MCP access, and MCP resource constraints each narrow access differently.
 3. **Each session can be path-scoped**: `/mcp/:org` and `/mcp/:org/:project` produce tokens that only work for that scoped MCP URL.
 4. **Refresh does not widen access**: MCP refresh reuses the same stored grant props and does not ask Sentry for broader permissions.
-5. **Stale or invalid grants fail closed**: missing props, invalid skills, or rejected upstream tokens are revoked or require re-authentication. Already-issued Cloudflare grants with the old `preprod` skill are treated as `inspect`.
+5. **Stale or invalid grants fail closed**: missing props, invalid access, or rejected upstream tokens are revoked or require re-authentication. Already-issued Cloudflare grants with the old `preprod` access are treated as `inspect`.
 
 For direct `Sentry-Bearer` sessions, the client intentionally provides the raw
 Sentry token. The worker still enforces MCP tool exposure and passes URL
@@ -220,7 +220,7 @@ interface ServerContext {
   userIpAddress?: string;
   clientId: string;
   accessToken: string;
-  grantedSkills: Set<Skill>; // Primary authorization method
+  grantedAccess: Set<Access>; // Primary authorization method
   // grantedScopes is deprecated and will be removed Jan 1, 2026
   constraints: Constraints;
   sentryHost: string;

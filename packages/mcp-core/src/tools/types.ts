@@ -6,7 +6,7 @@ import type {
 } from "@modelcontextprotocol/server";
 import type { z } from "zod";
 import type { Scope } from "../permissions";
-import type { Skill } from "../skills";
+import type { Access } from "../access";
 import type {
   Distribution,
   ProjectCapabilities,
@@ -157,8 +157,8 @@ export interface ToolConfig<
   validateRawInput?: (
     params: Readonly<Record<string, unknown>>,
   ) => string | undefined;
-  skills: Skill[]; // Which skill categories this tool belongs to
-  includeInSkillDefinitions?: boolean; // Whether generated skill prompts advertise this tool
+  access: Access[]; // Which access categories this tool belongs to
+  includeInAccessDefinitions?: boolean; // Whether generated access prompts advertise this tool
   requiredScopes: Scope[]; // LEGACY: Which API scopes needed (deprecated, for backward compatibility)
   experimental?: boolean; // Mark tool as experimental (only shown in experimental mode)
   hideInExperimentalMode?: boolean; // Hide tool when experimental mode is active (for tools replaced by unified tools)

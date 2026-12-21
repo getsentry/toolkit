@@ -25,7 +25,7 @@ import { assertProjectRefWithinConstraint } from "./support/project-constraints"
 export default defineTool({
   name: "create_metric_monitor",
   title: "Create Metric Monitor",
-  skills: ["project-management"],
+  access: ["project-management"],
   requiredScopes: ["org:read", "project:read", "alerts:write"],
   description: [
     "Create a Sentry Metric Monitor that detects when a metric, such as an error count or latency, crosses a static, percent-change, or dynamic threshold. New monitors start active.",

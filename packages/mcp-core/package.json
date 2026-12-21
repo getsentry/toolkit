@@ -49,9 +49,9 @@
       "types": "./dist/permissions.d.ts",
       "default": "./dist/permissions.js"
     },
-    "./skills": {
-      "types": "./dist/skills.d.ts",
-      "default": "./dist/skills.js"
+    "./access": {
+      "types": "./dist/access.d.ts",
+      "default": "./dist/access.js"
     },
     "./tools": {
       "types": "./dist/tools/index.d.ts",
@@ -65,9 +65,9 @@
       "types": "./dist/toolDefinitions.d.ts",
       "default": "./dist/toolDefinitions.js"
     },
-    "./skillDefinitions": {
-      "types": "./dist/skillDefinitions.d.ts",
-      "default": "./dist/skillDefinitions.js"
+    "./accessDefinitions": {
+      "types": "./dist/accessDefinitions.d.ts",
+      "default": "./dist/accessDefinitions.js"
     },
     "./types": {
       "types": "./dist/types.d.ts",
@@ -159,18 +159,18 @@
     "build": "tsdown && pnpm run check:build-imports",
     "check:build-imports": "node --experimental-strip-types --import ../../scripts/strip-types-resolve.mjs scripts/check-build-imports.ts",
     "pretest": "pnpm run generate-definitions",
-    "test": "pnpm run validate-skills && vitest run",
-    "test:ci": "pnpm run generate-definitions && pnpm run validate-skills && vitest run --reporter=default --reporter=junit --outputFile=tests.junit.xml",
+    "test": "pnpm run validate-access && vitest run",
+    "test:ci": "pnpm run generate-definitions && pnpm run validate-access && vitest run --reporter=default --reporter=junit --outputFile=tests.junit.xml",
     "test:watch": "pnpm run generate-definitions && vitest",
     "typecheck": "tsc --noEmit && tsc --noEmit -p scripts/tsconfig.json && tsc --noEmit -p chart-app",
-    "generate-definitions": "node --experimental-strip-types --import ../../scripts/strip-types-resolve.mjs scripts/generate-definitions.ts && oxfmt --write src/toolDefinitions.json src/skillDefinitions.json",
+    "generate-definitions": "node --experimental-strip-types --import ../../scripts/strip-types-resolve.mjs scripts/generate-definitions.ts && oxfmt --write src/toolDefinitions.json src/accessDefinitions.json",
     "generate-chart-app": "node --experimental-strip-types --import ../../scripts/strip-types-resolve.mjs scripts/generate-chart-app.ts",
     "ci:policy": "pnpm run generate-chart-app --check",
     "generate-platform-setup": "node --experimental-strip-types --import ../../scripts/strip-types-resolve.mjs scripts/generate-platform-setup.ts && oxfmt --write ../toolkit-core/src/project-setup-platforms.json",
     "generate-otel-namespaces": "node --experimental-strip-types --import ../../scripts/strip-types-resolve.mjs scripts/generate-otel-namespaces.ts",
     "measure-ui": "node --experimental-strip-types --import ../../scripts/strip-types-resolve.mjs scripts/measure-ui-views.ts",
     "measure-tokens": "node --experimental-strip-types --import ../../scripts/strip-types-resolve.mjs scripts/measure-token-cost.ts",
-    "validate-skills": "node --experimental-strip-types --import ../../scripts/strip-types-resolve.mjs scripts/validate-skills-mapping.ts"
+    "validate-access": "node --experimental-strip-types --import ../../scripts/strip-types-resolve.mjs scripts/validate-access-mapping.ts"
   },
   "devDependencies": {
     "@ai-sdk/provider": "^3.0.6",

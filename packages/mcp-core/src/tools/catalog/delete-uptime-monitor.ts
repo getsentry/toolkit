@@ -20,7 +20,7 @@ export const deleteUptimeMonitorOutputSchema = z.object({
 export default defineTool({
   name: "delete_uptime_monitor",
   title: "Delete Uptime Monitor",
-  skills: ["project-management"],
+  access: ["project-management"],
   requiredScopes: ["project:write"],
   description: [
     "Permanently delete a Sentry uptime (HTTP URL check) monitor. To pause it, use update_uptime_monitor.",

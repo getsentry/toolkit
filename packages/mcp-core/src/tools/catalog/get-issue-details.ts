@@ -646,7 +646,7 @@ function buildIssueSuggestedActions({
 export default defineTool({
   name: "get_issue_details",
   title: "Get Issue Details",
-  skills: ["inspect", "triage", "seer"], // Available in inspect, triage, and seer skills
+  access: ["inspect", "triage", "seer"], // Available in inspect, triage, and seer access
   requiredScopes: ["event:read"],
   description:
     "Get the details of one Sentry issue, by issue ID, URL, or event ID: title, status, counts, the latest or a chosen event with its stacktrace, Seer root cause, suspect commit, linked tickets, and replays. Can also return installed package versions for one event. Use search_issues to list issues.",
@@ -1034,7 +1034,7 @@ async function maybeFetchCommitters({
  * Fetches supplementary data for an issue in parallel: Seer analysis, external links, replays
  * and related issues. All calls are non-blocking -- failures are caught so they never
  * prevent the primary issue details from being returned. Seer analysis is
- * skipped entirely when the `seer` skill is not granted.
+ * skipped entirely when the `seer` access is not granted.
  */
 async function fetchIssueEnrichmentData({
   apiService,
@@ -1123,14 +1123,14 @@ async function maybeFetchRelatedIssues({
 /**
  * Whether Seer output can be used at all in this session.
  *
- * A session started with `--disable-skills=seer` (or `--skills` that omits it)
+ * A session started with `--disable-access=seer` (or `--access` that omits it)
  * drops Seer output on the floor, so requesting it is pure overhead -- and on
  * deployments without Seer the autofix endpoint answers 500, making it a
  * guaranteed-failing request on every issue lookup. An unknown granted set
  * keeps the previous behaviour and fetches.
  */
 function isSeerGranted(context: ServerContext): boolean {
-  return context.grantedSkills ? context.grantedSkills.has("seer") : true;
+  return context.grantedAccess ? context.grantedAccess.has("seer") : true;
 }
 
 async function maybeFetchAutofixState({

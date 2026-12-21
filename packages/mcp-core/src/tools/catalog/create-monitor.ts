@@ -114,7 +114,7 @@ function toMonitorSummary(
 export default defineTool({
   name: "create_monitor",
   title: "Create Cron Monitor",
-  skills: ["project-management"],
+  access: ["project-management"],
   requiredScopes: ["org:read", "project:read", "alerts:write"],
   description: [
     "Create a Sentry cron monitor that alerts on missed, failed, or slow runs of a scheduled job. Uptime URL checks: find_uptime_monitors. Metric thresholds: find_metric_monitors.",

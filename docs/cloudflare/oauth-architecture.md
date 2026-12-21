@@ -266,7 +266,7 @@ interface WorkerProps {
   upstreamExpiresAt?: number; // Original Sentry expiry timestamp
   clientId: string; // MCP client ID
   scope: string; // MCP permissions granted
-  grantedSkills?: string[]; // Skills granted (primary authorization)
+  grantedAccess?: string[]; // Access granted (primary authorization)
   // grantedScopes is deprecated and will be removed Jan 1, 2026
   upstreamScopes?: string[]; // Scopes Sentry granted on the upstream token
 }
@@ -320,7 +320,7 @@ const { redirectTo } = await c.env.OAUTH_PROVIDER.completeAuthorization({
     upstreamExpiresAt: Date.now() + payload.expires_in * 1000,
     clientId: oauthReqInfo.clientId, // MCP client ID
     scope: oauthReqInfo.scope.join(" "), // MCP scopes
-    grantedSkills: Array.from(validSkills), // Skills granted (primary authorization)
+    grantedAccess: Array.from(validAccess), // Access granted (primary authorization)
     // ... other fields
   },
 });

@@ -24,7 +24,7 @@ import { withAlertWritePermissionHint } from "../support/alert-write-permission"
 export default defineTool({
   name: "create_alert_rule",
   title: "Create Alert Rule",
-  skills: ["project-management"],
+  access: ["project-management"],
   requiredScopes: ["org:read", "project:read", "alerts:write"],
   description: [
     "Create a Sentry Alert (notification workflow) that sends Slack, email, PagerDuty, or other notifications when its connected issue streams or monitors trigger.",

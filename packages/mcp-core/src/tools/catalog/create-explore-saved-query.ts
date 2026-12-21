@@ -13,7 +13,7 @@ export default defineTool({
   title: "Create Explore Saved Query",
   description:
     "Save an Explore query with its dataset, project filters, time range, interval, and ordered chart transformations. Use get_explore_saved_query to retrieve it by ID.",
-  skills: ["project-management"],
+  access: ["project-management"],
   requiredScopes: ["project:read", "saved_query:write"],
   annotations: {
     readOnlyHint: false,

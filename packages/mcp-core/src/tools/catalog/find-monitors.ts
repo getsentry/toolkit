@@ -148,7 +148,7 @@ function getSchedule(monitor: Monitor) {
 export default defineTool({
   name: "find_monitors",
   title: "Find Cron Monitors",
-  skills: ["inspect"],
+  access: ["inspect"],
   requiredScopes: ["org:read"],
   description: [
     "Find Sentry cron monitors, which track scheduled jobs through check-ins. Returns each monitor's status, schedule, owner, project, and recent environment state.",

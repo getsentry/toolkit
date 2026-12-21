@@ -26,7 +26,7 @@ import { UserInputError } from "./errors";
 import { apiServiceFromContext } from "./internal/tool-helpers/api";
 import { structuredResult } from "./internal/tool-helpers/results";
 import { buildServer } from "./server";
-import type { Skill } from "./skills";
+import type { Access } from "./access";
 import { metricMonitor } from "./test-utils/metric-monitor";
 import {
   getGeneratedTextFromStructuredContent,
@@ -175,7 +175,7 @@ describe("buildServer", () => {
 
   const baseContext: ServerContext = {
     accessToken: "test-token",
-    grantedSkills: new Set(["inspect", "triage", "project-management", "seer"]),
+    grantedAccess: new Set(["inspect", "triage", "project-management", "seer"]),
     constraints: {
       organizationSlug: null,
       projectSlug: null,
@@ -191,7 +191,7 @@ describe("buildServer", () => {
     title: `${name} title`,
     description: `${name} description`,
     inputSchema: {},
-    skills: ["inspect"],
+    access: ["inspect"],
     requiredScopes: [],
     annotations: {
       readOnlyHint: true,
@@ -1591,12 +1591,12 @@ describe("buildServer", () => {
       expect(toolNames).toContain("execute_sentry_tool");
     });
 
-    it("keeps get_sentry_resource available for legacy triage and seer skills", () => {
-      for (const grantedSkills of [["triage"], ["seer"]] as const) {
+    it("keeps get_sentry_resource available for legacy triage and seer access", () => {
+      for (const grantedAccess of [["triage"], ["seer"]] as const) {
         const server = buildServer({
           context: {
             ...baseContext,
-            grantedSkills: new Set(grantedSkills),
+            grantedAccess: new Set(grantedAccess),
           },
         });
 
@@ -1606,7 +1606,7 @@ describe("buildServer", () => {
       }
     });
 
-    it("discloses exactly the top-level tools allowed by granted skills through MCP tools/list", async () => {
+    it("discloses exactly the top-level tools allowed by granted access through MCP tools/list", async () => {
       const server = buildServer({
         context: baseContext,
       });
@@ -1627,11 +1627,11 @@ describe("buildServer", () => {
 
     it("keeps docs tools catalog-only and executable under inspect and legacy docs grants", async () => {
       const cases: Array<{
-        grantedSkills: ReadonlySet<Skill>;
+        grantedAccess: ReadonlySet<Access>;
         expectedDirectTools: string[];
       }> = [
         {
-          grantedSkills: new Set([
+          grantedAccess: new Set([
             "inspect",
             "triage",
             "project-management",
@@ -1640,7 +1640,7 @@ describe("buildServer", () => {
           expectedDirectTools: DEFAULT_DIRECT_TOOL_NAMES,
         },
         {
-          grantedSkills: new Set(["docs"]),
+          grantedAccess: new Set(["docs"]),
           expectedDirectTools: [
             "execute_sentry_tool",
             "find_organizations",
@@ -1651,11 +1651,11 @@ describe("buildServer", () => {
       ] as const;
 
       await Promise.all(
-        cases.map(async ({ grantedSkills, expectedDirectTools }) => {
+        cases.map(async ({ grantedAccess, expectedDirectTools }) => {
           const listServer = buildServer({
             context: {
               ...baseContext,
-              grantedSkills,
+              grantedAccess,
             },
           });
           const registeredTools = await listRegisteredTools(listServer);
@@ -1670,7 +1670,7 @@ describe("buildServer", () => {
           const searchServer = buildServer({
             context: {
               ...baseContext,
-              grantedSkills,
+              grantedAccess,
             },
           });
           const searchResult = await callRegisteredTool(
@@ -1692,7 +1692,7 @@ describe("buildServer", () => {
           const executeServer = buildServer({
             context: {
               ...baseContext,
-              grantedSkills,
+              grantedAccess,
             },
           });
           const executeResult = await callRegisteredTool(
@@ -1752,7 +1752,7 @@ describe("buildServer", () => {
       const server = buildServer({
         context: {
           ...baseContext,
-          grantedSkills: new Set(["triage"]),
+          grantedAccess: new Set(["triage"]),
         },
       });
 
@@ -1772,7 +1772,7 @@ describe("buildServer", () => {
       const server = buildServer({
         context: {
           ...baseContext,
-          grantedSkills: new Set(["triage"]),
+          grantedAccess: new Set(["triage"]),
         },
         experimentalMode: true,
       });
@@ -1813,11 +1813,11 @@ describe("buildServer", () => {
       );
     });
 
-    it("keeps snapshot tools catalog-only while enforcing the inspect skill gate", async () => {
+    it("keeps snapshot tools catalog-only while enforcing the inspect access gate", async () => {
       const withoutInspect = buildServer({
         context: {
           ...baseContext,
-          grantedSkills: new Set(["triage"]),
+          grantedAccess: new Set(["triage"]),
         },
       });
       const withoutInspectToolNames = getRegisteredToolNames(withoutInspect);
@@ -1946,9 +1946,9 @@ describe("buildServer", () => {
         "inputSchema",
         "name",
       ]);
-      expect(firstResult).not.toHaveProperty("requiredSkills");
+      expect(firstResult).not.toHaveProperty("requiredAccess");
       expect(firstResult).not.toHaveProperty("requiredScopes");
-      expect(firstResult).not.toHaveProperty("skills");
+      expect(firstResult).not.toHaveProperty("access");
       expect(firstResult.inputSchema.properties).not.toHaveProperty(
         "organizationSlug",
       );
@@ -2038,7 +2038,7 @@ describe("buildServer", () => {
       const server = buildServer({
         context: {
           ...baseContext,
-          grantedSkills: new Set(["inspect"]),
+          grantedAccess: new Set(["inspect"]),
         },
       });
 
@@ -2138,10 +2138,10 @@ describe("buildServer", () => {
       const inspectSeerServer = buildServer({
         context: {
           ...baseContext,
-          grantedSkills: new Set(["inspect", "seer"]),
+          grantedAccess: new Set(["inspect", "seer"]),
         },
       });
-      for (const [toolName, grantedSkills] of [
+      for (const [toolName, grantedAccess] of [
         ["add_issue_note", ["triage"]],
         ["update_issue", ["triage"]],
         ["link_issue", ["triage"]],
@@ -2166,7 +2166,7 @@ describe("buildServer", () => {
         const grantedServer = buildServer({
           context: {
             ...baseContext,
-            grantedSkills: new Set(grantedSkills),
+            grantedAccess: new Set(grantedAccess),
           },
         });
         // oxlint-disable-next-line no-await-in-loop -- pairs with the shared-server call below, which takes one connection at a time
@@ -2238,7 +2238,7 @@ describe("buildServer", () => {
       const server = buildServer({
         context: {
           ...baseContext,
-          grantedSkills: new Set(["inspect", "seer"]),
+          grantedAccess: new Set(["inspect", "seer"]),
         },
       });
 
@@ -2256,7 +2256,7 @@ describe("buildServer", () => {
       );
     });
 
-    it("execute_sentry_tool rejects missing skills with unknown capabilities", async () => {
+    it("execute_sentry_tool rejects missing access with unknown capabilities", async () => {
       const upstreamRequest = vi.fn(() =>
         HttpResponse.json(
           { detail: "You do not have permission to perform this action." },
@@ -2271,7 +2271,7 @@ describe("buildServer", () => {
       );
       const context: ServerContext = {
         ...baseContext,
-        grantedSkills: new Set(["docs"]),
+        grantedAccess: new Set(["docs"]),
         constraints: {
           organizationSlug: "test-org",
           projectSlug: "test-project",
@@ -2622,7 +2622,7 @@ describe("buildServer", () => {
       const server = buildServer({
         context: {
           ...baseContext,
-          grantedSkills: new Set(["triage"]),
+          grantedAccess: new Set(["triage"]),
           constraints: {
             organizationSlug: "sentry-mcp-evals",
             projectSlug: "CLOUDFLARE-MCP",
@@ -2720,7 +2720,7 @@ describe("buildServer", () => {
       const server = buildServer({
         context: {
           ...baseContext,
-          grantedSkills: new Set(["triage"]),
+          grantedAccess: new Set(["triage"]),
           constraints: {
             organizationSlug: "sentry-mcp-evals",
             regionUrl: "https://us.sentry.io",
@@ -2852,7 +2852,7 @@ describe("buildServer", () => {
         const server = buildServer({
           context: {
             ...baseContext,
-            grantedSkills: new Set(["inspect"]),
+            grantedAccess: new Set(["inspect"]),
             constraints: {
               organizationSlug: "sentry-mcp-evals",
               projectSlug: "cloudflare-mcp",
@@ -2913,7 +2913,7 @@ describe("buildServer", () => {
       const server = buildServer({
         context: {
           ...baseContext,
-          grantedSkills: new Set(["project-management"]),
+          grantedAccess: new Set(["project-management"]),
           constraints: {
             organizationSlug: "sentry-mcp-evals",
             projectSlug: "cloudflare-mcp",
@@ -3013,7 +3013,7 @@ describe("buildServer", () => {
       const server = buildServer({
         context: {
           ...baseContext,
-          grantedSkills: new Set(["project-management"]),
+          grantedAccess: new Set(["project-management"]),
           constraints: {
             organizationSlug: "sentry-mcp-evals",
             projectSlug: "cloudflare-mcp",
@@ -3058,7 +3058,7 @@ describe("buildServer", () => {
       const server = buildServer({
         context: {
           ...baseContext,
-          grantedSkills: new Set(["project-management"]),
+          grantedAccess: new Set(["project-management"]),
           constraints: { organizationSlug: "sentry-mcp-evals" },
         },
       });
@@ -3100,7 +3100,7 @@ describe("buildServer", () => {
       const server = buildServer({
         context: {
           ...baseContext,
-          grantedSkills: new Set(["project-management"]),
+          grantedAccess: new Set(["project-management"]),
           constraints: { organizationSlug: "sentry-mcp-evals" },
         },
       });
@@ -3166,7 +3166,7 @@ describe("buildServer", () => {
       const server = buildServer({
         context: {
           ...baseContext,
-          grantedSkills: new Set(["inspect"]),
+          grantedAccess: new Set(["inspect"]),
           constraints: {
             organizationSlug: "sentry-mcp-evals",
             projectSlug: "cloudflare-mcp",
@@ -3207,7 +3207,7 @@ describe("buildServer", () => {
       const server = buildServer({
         context: {
           ...baseContext,
-          grantedSkills: new Set(["inspect"]),
+          grantedAccess: new Set(["inspect"]),
         },
       });
 
@@ -3284,7 +3284,7 @@ describe("buildServer", () => {
       const server = buildServer({
         context: {
           ...baseContext,
-          grantedSkills: new Set(["inspect"]),
+          grantedAccess: new Set(["inspect"]),
         },
       });
 
@@ -3334,7 +3334,7 @@ describe("buildServer", () => {
       const server = buildServer({
         context: {
           ...baseContext,
-          grantedSkills: new Set(["inspect"]),
+          grantedAccess: new Set(["inspect"]),
         },
       });
 
@@ -3359,7 +3359,7 @@ describe("buildServer", () => {
       const detailsServer = buildServer({
         context: {
           ...baseContext,
-          grantedSkills: new Set(["inspect"]),
+          grantedAccess: new Set(["inspect"]),
         },
       });
       const detailsResult = await callRegisteredTool(

@@ -56,10 +56,10 @@ export const updateAttributeOutputSchema = z.object({
 export default defineTool({
   name: "update_attribute",
   title: "Update Attribute",
-  skills: ["project-management"],
+  access: ["project-management"],
   requiredScopes: ["event:write"],
   experimental: true,
-  includeInSkillDefinitions: false,
+  includeInAccessDefinitions: false,
   description:
     "Set the description, notes, and example values Sentry shows for a custom span, log, or metric attribute, for one project or the whole organization. Sentry-defined attributes can't be changed. Tags or attributes in other datasets cannot be changed using this tool. Always call search_attributes first, even when the user names the exact key, and use the key and type it returns.",
   inputSchema: {

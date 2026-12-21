@@ -1,8 +1,8 @@
-import { ALL_SKILLS } from "@sentry/mcp-core/skills";
+import { ALL_ACCESS } from "@sentry/mcp-core/access";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { routes } from "../../src/app.js";
 import { type CliEntry, isMcpInvocation, runCli } from "../../src/cli.js";
-import { MCP_SKILL_NAMES } from "../../src/commands/mcp.js";
+import { MCP_ACCESS_NAMES } from "../../src/commands/mcp.js";
 import { ValidationError } from "../../src/lib/errors.js";
 import { logger, parseLogLevel } from "../../src/lib/logger.js";
 import { routes as mcpServerRoutes } from "../../src/mcp-server-app.js";
@@ -87,7 +87,7 @@ describe("isMcpInvocation", () => {
       isMcpInvocation(mcpServerRoutes, [
         "--access-token",
         "tok",
-        "--all-skills",
+        "--all-access",
       ]),
     ).toBe(true);
     expect(isMcpInvocation(mcpServerRoutes, ["auth", "status"])).toBe(false);
@@ -96,7 +96,7 @@ describe("isMcpInvocation", () => {
 
   test("reads a first word that names no route as the default command's target", () => {
     expect(isMcpInvocation(mcpServerRoutes, ["acme/web"])).toBe(true);
-    expect(isMcpInvocation(mcpServerRoutes, ["--all-skills", "acme/"])).toBe(
+    expect(isMcpInvocation(mcpServerRoutes, ["--all-access", "acme/"])).toBe(
       true,
     );
     expect(isMcpInvocation(mcpServerRoutes, ["mcp", "acme/"])).toBe(true);
@@ -118,22 +118,22 @@ describe("@sentry/mcp-server application", () => {
   });
 
   test("starts the server without a command", async () => {
-    await runCli(["--host=sentry.example.com", "--all-skills"], MCP_SERVER);
+    await runCli(["--host=sentry.example.com", "--all-access"], MCP_SERVER);
 
     expect(mocks.serveMcp).toHaveBeenCalledOnce();
     expect(mocks.serveMcp.mock.lastCall?.[0]).toMatchObject({
       host: "sentry.example.com",
-      "all-skills": true,
+      "all-access": true,
     });
   });
 
   test("starts the server for an <org>/<project> target", async () => {
-    await runCli(["acme/web", "--all-skills"], MCP_SERVER);
+    await runCli(["acme/web", "--all-access"], MCP_SERVER);
 
     expect(stderr).toBe("");
     expect(mocks.serveMcp).toHaveBeenCalledOnce();
     expect(mocks.serveMcp.mock.lastCall?.[0]).toMatchObject({
-      "all-skills": true,
+      "all-access": true,
     });
     expect(mocks.serveMcp.mock.lastCall?.[2]).toEqual({
       org: "acme",
@@ -213,12 +213,12 @@ describe("running `mcp`", () => {
   });
 
   test("ignores --json and --fields before the default command", async () => {
-    await runCli(["--json", "--fields", "id", "--all-skills"], MCP_SERVER);
+    await runCli(["--json", "--fields", "id", "--all-access"], MCP_SERVER);
 
     expect(stderr).toBe("");
     expect(mocks.serveMcp).toHaveBeenCalledOnce();
     expect(mocks.serveMcp.mock.lastCall?.[0]).toMatchObject({
-      "all-skills": true,
+      "all-access": true,
     });
   });
 
@@ -266,11 +266,11 @@ describe("running `mcp`", () => {
   });
 
   test("reports a setup failure and cleans up", async () => {
-    mocks.serveMcp.mockRejectedValue(new ValidationError("bad --skills"));
+    mocks.serveMcp.mockRejectedValue(new ValidationError("bad --access"));
 
-    await runCli(["mcp", "--skills=nope"], SENTRY_CLI);
+    await runCli(["mcp", "--access=nope"], SENTRY_CLI);
 
-    expect(stderr).toContain("bad --skills");
+    expect(stderr).toContain("bad --access");
     expect(process.exitCode).toBeGreaterThan(0);
     expect(mocks.closeGlobalDispatcher).toHaveBeenCalledOnce();
   });
@@ -284,20 +284,20 @@ describe("running `mcp`", () => {
       "--host",
       "--url",
       "--insecure-http",
-      "--skills",
-      "--all-skills",
-      "--disable-skills",
+      "--access",
+      "--all-access",
+      "--disable-access",
       "--agent-provider",
       "--mcp-url",
     ]) {
       expect(stdout).toContain(flag);
     }
     expect(stdout).toContain("SENTRY_ACCESS_TOKEN");
-    expect(stdout).toContain(`Available skills: ${ALL_SKILLS.join(", ")}`);
+    expect(stdout).toContain(`Access options: ${ALL_ACCESS.join(", ")}`);
   });
 
-  test("help lists mcp-core's skills", () => {
-    expect([...MCP_SKILL_NAMES]).toEqual(ALL_SKILLS);
+  test("help lists mcp-core's access", () => {
+    expect([...MCP_ACCESS_NAMES]).toEqual(ALL_ACCESS);
   });
 
   test("rejects unknown flags", async () => {

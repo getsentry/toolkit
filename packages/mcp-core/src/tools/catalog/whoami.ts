@@ -9,7 +9,7 @@ import {
 } from "../../internal/tool-helpers/credential-routing";
 import { structuredResult } from "../../internal/tool-helpers/results";
 import type { ServerContext } from "../../types";
-import { ALL_SKILLS } from "../../skills";
+import { ALL_ACCESS } from "../../access";
 
 const userSchema = z.object({
   id: z.string(),
@@ -66,7 +66,7 @@ export default defineTool({
   description: "Identify the authenticated Sentry user: name and email.",
   inputSchema: {},
   outputSchema: whoamiOutputSchema,
-  skills: ALL_SKILLS, // Foundational tool - available to all skills
+  access: ALL_ACCESS, // Foundational tool - available to all access
   requiredScopes: [], // No specific scopes required - uses authentication token
   annotations: {
     readOnlyHint: true,
