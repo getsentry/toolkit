@@ -14,6 +14,9 @@ import {
   relative as posixRelative,
 } from "node:path/posix";
 import type { SentryContext } from "../../context.js";
+import { SourcemapUploadOutputSchema } from "../../generated/output-schemas/sourcemap.js";
+import type { SourcemapUploadOutputSchema as SourcemapUploadOutputSchemaSource } from "../../output-schemas/sourcemap.js";
+import type { InferOutput } from "valibot";
 import {
   type ArtifactFile,
   uploadSourcemaps,
@@ -61,21 +64,9 @@ import { sentry } from "../../lib/app-identity.js";
 const log = logger.withTag("sourcemap.upload");
 
 /** Result type for the upload command. */
-type UploadCommandResult = {
-  /** Organization slug. Omitted when --allow-empty short-circuits before
-   * org/project resolution. */
-  org?: string;
-  /** Project slug. Omitted in the same short-circuit case. */
-  project?: string;
-  /** Release version, if provided. */
-  release?: string | undefined;
-  /** Distribution identifier, if provided. */
-  dist?: string | undefined;
-  /** Number of JavaScript file pairs uploaded. */
-  filesUploaded: number;
-  /** Number of WebAssembly modules uploaded with their source map. */
-  wasmModulesUploaded: number;
-};
+type UploadCommandResult = InferOutput<
+  typeof SourcemapUploadOutputSchemaSource
+>;
 
 /** Format human-readable output for upload results. */
 function formatUploadResult(data: UploadCommandResult): string {
@@ -329,6 +320,7 @@ export const uploadCommand = buildCommand({
   },
   output: {
     human: formatUploadResult,
+    schema: SourcemapUploadOutputSchema,
   },
   parameters: {
     positional: uploadArguments({

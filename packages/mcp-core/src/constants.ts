@@ -221,9 +221,9 @@ export const DEFAULT_SCOPES = [
   "event:read",
 ] as const;
 
-// Re-export DEFAULT_SKILLS from skills.ts for convenience
-// (Skills are the new user-facing authorization system)
-export { DEFAULT_SKILLS } from "./skills";
+// Re-export DEFAULT_ACCESS from access.ts for convenience
+// (Access is the new user-facing authorization system)
+export { DEFAULT_ACCESS } from "./access";
 
 // Note: All scopes are now exported from permissions.ts to avoid pulling this
 // heavy constants module into scope-only consumers.

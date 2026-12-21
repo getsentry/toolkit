@@ -62,6 +62,24 @@ const PLACEHOLDER_CLEAN_RE = /[<>.]/g;
 /** Name of the generated type describing the whole SDK method tree. */
 const SDK_TYPE_NAME = "SentrySDK";
 
+/**
+ * Commands renamed after they shipped, as the path of their group, the old
+ * name, and the new one. The CLI still routes the old name (a hidden route or
+ * an alias), and the SDK keeps it as a deprecated alias of the new one, along
+ * with the old names of its types.
+ */
+const RENAMED_COMMANDS: readonly (readonly [
+  group: readonly string[],
+  oldName: string,
+  newName: string,
+])[] = [
+  [[], "code-mappings", "code-mapping"],
+  [[], "debug-files", "debug-file"],
+  [[], "snapshots", "snapshot"],
+  [["issue"], "priority", "prioritize"],
+  [["status"], "show", "view"],
+];
+
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
@@ -829,7 +847,7 @@ function insertMethod(tree: NamespaceNode, method: SdkMethod): void {
 
 /**
  * The camelCase aliases of a node's kebab-case commands and groups, such as
- * `debugFiles` for `debug-files`, as `[alias, name]` pairs.
+ * `debugFile` for `debug-file`, as `[alias, name]` pairs.
  */
 function camelAliases(node: NamespaceNode, path: string[]): [string, string][] {
   const aliases: [string, string][] = [];
@@ -846,6 +864,65 @@ function camelAliases(node: NamespaceNode, path: string[]): [string, string][] {
     aliases.push([alias, name]);
   }
   return aliases;
+}
+
+/**
+ * The old names of a node's renamed commands and groups, as `[old, new]`
+ * pairs, with the camelCase spelling of a kebab-case old name. Fails when a new name is missing or an old one is still in use, so a
+ * stale entry in `RENAMED_COMMANDS` breaks the build.
+ */
+function renamedAliases(
+  node: NamespaceNode,
+  path: string[],
+): [string, string][] {
+  const group = path.join(" ");
+  return RENAMED_COMMANDS.filter(
+    ([parent]) => parent.join(" ") === group,
+  ).flatMap(([, oldName, newName]) => {
+    const has = (name: string) =>
+      node.methods.has(name) || node.children.has(name);
+    if (!has(newName) || has(oldName)) {
+      throw new Error(
+        `RENAMED_COMMANDS: \`${[...path, oldName].join(" ")}\` → \`${newName}\` needs \`${newName}\` and no \`${oldName}\``,
+      );
+    }
+    const aliases: [string, string][] = [[oldName, newName]];
+    const camelOldName = camelCase(oldName);
+    if (camelOldName !== oldName && !has(camelOldName)) {
+      aliases.push([camelOldName, newName]);
+    }
+    return aliases;
+  });
+}
+
+/** The path with its renamed group or command under its old name, if any. */
+function oldPathOf(path: string[]): string[] | undefined {
+  for (const [parent, oldName, newName] of RENAMED_COMMANDS) {
+    if (
+      path.length > parent.length &&
+      parent.every((segment, index) => path[index] === segment) &&
+      path[parent.length] === newName
+    ) {
+      return path.with(parent.length, oldName);
+    }
+  }
+  return;
+}
+
+/** `/** @deprecated Use \`NewName\`. *\/ export type OldName = NewName;` */
+function deprecatedTypeAlias(
+  oldName: string,
+  newName: string,
+): ts.TypeAliasDeclaration {
+  return withJsDoc(
+    f.createTypeAliasDeclaration(
+      [f.createModifier(ts.SyntaxKind.ExportKeyword)],
+      oldName,
+      undefined,
+      typeRef(newName),
+    ),
+    `@deprecated Use \`${newName}\`.`,
+  );
 }
 
 /** Build the `SentrySDK` object type for a namespace node (recursive). */
@@ -869,6 +946,16 @@ function namespaceType(
         false,
         sdkMemberType([...path, name]),
         `Alias of \`${name}\`.`,
+      ),
+    );
+  }
+  for (const [oldName, newName] of renamedAliases(node, path)) {
+    members.push(
+      propertySignature(
+        oldName,
+        false,
+        sdkMemberType([...path, newName]),
+        `@deprecated Use \`${newName}\`.`,
       ),
     );
   }
@@ -900,12 +987,16 @@ function namespaceObject(
       ),
     );
   }
-  // `get debugFiles() { return this["debug-files"]; }`
-  for (const [alias, name] of camelAliases(node, path)) {
+  // `get debugFile() { return this["debug-file"]; }`, and
+  // `get "debug-files"() { return this["debug-file"]; }` for a renamed one.
+  for (const [alias, name] of [
+    ...camelAliases(node, path),
+    ...renamedAliases(node, path),
+  ]) {
     properties.push(
       f.createGetAccessorDeclaration(
         undefined,
-        alias,
+        propertyName(alias),
         [],
         undefined,
         f.createBlock([f.createReturnStatement(access("this", name))], true),
@@ -955,6 +1046,7 @@ export async function emit(): Promise<void> {
 
   const paramTypes: ts.Statement[] = [];
   const returnTypes: ts.Statement[] = [];
+  const deprecatedTypes: ts.Statement[] = [];
   const sdkTree = createNamespaceNode();
 
   for (const { path, command } of allCommands) {
@@ -972,6 +1064,17 @@ export async function emit(): Promise<void> {
     );
     if (params) {
       paramTypes.push(params);
+    }
+
+    const oldPath = oldPathOf(path);
+    if (oldPath) {
+      const prefix = buildTypeName(path);
+      for (const type of [...commandReturnTypes, ...(params ? [params] : [])]) {
+        const suffix = type.name.text.slice(prefix.length);
+        deprecatedTypes.push(
+          deprecatedTypeAlias(buildTypeName(oldPath) + suffix, type.name.text),
+        );
+      }
     }
 
     insertMethod(sdkTree, {
@@ -1006,6 +1109,12 @@ export async function emit(): Promise<void> {
     paramTypes.length > 0
       ? printNodes(paramTypes)
       : "// No commands have parameters.",
+    "",
+    "// --- Old names of renamed commands' types ---",
+    "",
+    deprecatedTypes.length > 0
+      ? printNodes(deprecatedTypes)
+      : "// No renamed commands have types.",
     "",
     "// --- SDK type ---",
     "",

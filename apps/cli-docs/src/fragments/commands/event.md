@@ -40,12 +40,29 @@ does for `sentry issue view`.
 
 `sentry event attachment list <event-id>` lists the files attached to an event,
 such as screenshots and minidumps, and `sentry event view --json` includes the
-same metadata. `sentry event attachment download <event-id> <attachment-id>`
+same metadata. `sentry event attachment download <event-id> <attachment>`
 writes one under the attachment's name in the current directory, to the path
 given with `--output`, or to stdout with `--output -`. Whoever sends an event
 chooses its attachment names, so the name is reduced to a plain file name (no
 directories, control characters or leading dots), and an existing file is
 replaced only with `--force`.
+
+Both take the attachment's numeric ID or its file name. When several
+attachments of the event have that name, the command fails and lists their IDs.
+
+`sentry event attachment view <event-id> <attachment>` shows one in the
+terminal instead. Text attachments, such as logs, are printed with terminal
+control characters removed. PNG and JPEG screenshots are drawn inline on
+terminals with kitty or sixel graphics, but not with `--json` or when stdout is
+not a terminal. Other files, and files over 10 MB, are shown as metadata with a
+hint to download them. With `--json`, the text is in `content`; with
+`--fields` that leave out `content`, the file isn't downloaded.
+
+On a terminal with colors, JSON attachments are indented and highlighted, and
+text whose file extension or MIME type names a known language is highlighted.
+Piped output and `--json` keep the text as it is. A line separates the
+metadata table from the content, and `--quiet` (`-q`) prints only the content:
+the text, or the inline image.
 
 ## Finding Event IDs
 

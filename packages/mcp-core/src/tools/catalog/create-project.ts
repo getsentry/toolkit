@@ -178,7 +178,7 @@ async function getOrCreateClientKey({
 export default defineTool({
   name: "create_project",
   title: "Create Project",
-  skills: ["project-management"], // Only available in project-management skill
+  access: ["project-management"], // Only available in project-management access
   requiredScopes: ["project:write", "team:read", "org:read"],
   description:
     "Create a new Sentry project for an app or service and provision its DSN (client key) for SDK setup. Optionally links a connected repository with a root code mapping. Returns the project, its DSN, whether the repository linked, and the Sentry signals its platform supports, each with a docs link.",

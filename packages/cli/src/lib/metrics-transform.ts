@@ -6,9 +6,10 @@
  * querying `dataset=tracemetrics`: `aggregation(value,name,type,unit)`.
  */
 
+import { parseSingleFunction } from "@sentry/toolkit-core/events-fields";
 import type { MetricMeta } from "./api/explore.js";
 import { sentry } from "./app-identity.js";
-import { ResolutionError } from "./errors.js";
+import { ResolutionError, ValidationError } from "./errors.js";
 import { fuzzyMatch } from "./fuzzy.js";
 
 /** Valid tracemetrics aggregation functions. */
@@ -26,21 +27,30 @@ export const VALID_AGGS = new Set([
   "count_unique",
 ]);
 
-/** A `--metric` value with an aggregation: `p95(llm.token_usage)`. */
-const METRIC_AGGREGATE_RE = /^(\w+)\((.+)\)$/;
-
 /**
  * Split a `--metric` value, `name` or `agg(name)` in the aggregate syntax of
- * `--field`, into its aggregation and metric name.
+ * `--field`, into its aggregation and metric name. The call is read by
+ * toolkit-core's Discover field parser, not a pattern of its own.
+ *
+ * @throws {ValidationError} when the call does not hold exactly one metric name
  */
 export function parseMetricAggregate(value: string): {
   agg: string | undefined;
   name: string;
 } {
-  const match = METRIC_AGGREGATE_RE.exec(value);
-  return match
-    ? { agg: match[1], name: match[2] as string }
-    : { agg: undefined, name: value };
+  const call = parseSingleFunction(value);
+  if (!call) {
+    return { agg: undefined, name: value };
+  }
+  const [name, ...rest] = call.arguments;
+  if (!name || rest.length > 0 || call.filter !== undefined) {
+    throw new ValidationError(
+      `--metric takes one metric name, as in -m "${call.name}(<metric>)". ` +
+        "Pass a full tracemetrics aggregate with --field instead.",
+      "metric",
+    );
+  }
+  return { agg: call.name, name };
 }
 
 /** Build a tracemetrics aggregate string from parts. */

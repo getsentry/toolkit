@@ -19,7 +19,7 @@ import {
 export default defineTool({
   name: "update_metric_monitor",
   title: "Update Metric Monitor",
-  skills: ["project-management"],
+  access: ["project-management"],
   requiredScopes: ["org:read", "project:read", "alerts:write"],
   description: [
     "Update a Sentry Metric Monitor: its query, detection mode and conditions, name, owner, status, or connected Alerts. Omitted fields stay unchanged.",

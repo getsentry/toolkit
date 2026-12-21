@@ -10,7 +10,10 @@
  * scope changes frictionless.
  */
 
+import type { InferOutput } from "valibot";
 import type { SentryContext } from "../../context.js";
+import { AuthRefreshOutputSchema } from "../../generated/output-schemas/auth.js";
+import type { AuthRefreshOutputSchema as AuthRefreshOutputSchemaSource } from "../../output-schemas/auth.js";
 import { sentry } from "../../lib/app-identity.js";
 import { buildCommand } from "../../lib/command.js";
 import { choiceListParser } from "../../lib/completion-target.js";
@@ -36,13 +39,7 @@ type RefreshFlags = {
   readonly fields?: string[];
 };
 
-type RefreshOutput = {
-  success: boolean;
-  refreshed: boolean;
-  message: string;
-  expiresIn?: number | undefined;
-  expiresAt?: string | undefined;
-};
+type RefreshOutput = InferOutput<typeof AuthRefreshOutputSchemaSource>;
 
 /** Whether the user asked for a scope change (--scope or --read-only). */
 function hasScopeRequest(flags: RefreshFlags): boolean {
@@ -127,7 +124,7 @@ session (similar to \`gh auth refresh -s <scope>\`).
       },
     ],
   },
-  output: { human: formatRefreshResult },
+  output: { human: formatRefreshResult, schema: AuthRefreshOutputSchema },
   parameters: {
     flags: {
       force: {

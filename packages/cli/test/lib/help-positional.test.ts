@@ -220,7 +220,7 @@ describe("help recovery on argument parse errors", () => {
       const { stdout } = await runCommand(["replay", "view", "not-hex"]);
       expect(stdout).not.toContain("sentry replay view");
       expect(stderrWrite.mock.calls.map(([s]) => String(s)).join("")).toContain(
-        'Failed to parse "not-hex" for replay-id-or-url',
+        'Failed to parse "not-hex" for [<org>/<project>] <replay-id-or-url>',
       );
     } finally {
       stderrWrite.mockRestore();

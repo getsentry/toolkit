@@ -412,6 +412,7 @@ describe("cocoapod", () => {
         );
         expect(clackSpinnerMock.stop).toHaveBeenCalledWith(
           "Failed to install pods.",
+          2,
         );
       });
     });

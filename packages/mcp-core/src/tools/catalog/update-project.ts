@@ -27,7 +27,7 @@ export const updateProjectOutputSchema = z.object({
 export default defineTool({
   name: "update_project",
   title: "Update Project",
-  skills: ["project-management"], // Only available in project-management skill
+  access: ["project-management"], // Only available in project-management access
   requiredScopes: ["project:write"],
   description:
     "Rename a Sentry project, change its slug, or change its platform. Returns the updated project. To change which teams can access a project, use add_team_to_project or remove_team_from_project.",
@@ -66,12 +66,14 @@ export default defineTool({
 
     const hasProjectUpdates = params.name || params.slug || params.platform;
     if (!hasProjectUpdates) {
+      // oxlint-disable-next-line toolkit/no-handler-input-checks -- Sentry's partial PUT accepts {} as a no-op write
       throw new UserInputError(
         "At least one project metadata field is required: `name`, `slug`, or `platform`.",
       );
     }
 
     if (params.slug && context.constraints.projectSlug) {
+      // oxlint-disable-next-line toolkit/no-handler-input-checks -- session project constraint, which Sentry can't see
       throw new UserInputError(
         "Project slug changes require an organization-scoped or unconstrained session. Reconnect without a project constraint before renaming the project slug.",
       );

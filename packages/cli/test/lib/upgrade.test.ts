@@ -25,7 +25,7 @@ import {
   unlink,
   writeFile,
 } from "node:fs/promises";
-import { homedir, platform } from "node:os";
+import { homedir } from "node:os";
 import { join, sep } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { gzipSync, zstdCompressSync } from "node:zlib";
@@ -161,7 +161,12 @@ async function fetchLatestFromGitHub(signal?: AbortSignal): Promise<string> {
   return (await fetchLatestFromGitHubWithSource(signal)).version;
 }
 
-import { TEST_TMP_DIR, useTestConfigDir, at } from "../helpers.js";
+import {
+  TEST_TMP_DIR,
+  useTestConfigDir,
+  at,
+  canBypassFilePermissions,
+} from "../helpers.js";
 
 // Store original fetch for restoration
 let originalFetch: typeof globalThis.fetch;
@@ -1823,26 +1828,24 @@ describe("acquireLock", () => {
     expect(content).toBe(String(process.pid));
   });
 
-  test("throws on permission error instead of infinite recursion", () => {
-    // Skip on Windows - chmod doesn't work the same way
-    if (platform() === "win32") {
-      return;
-    }
+  test.skipIf(canBypassFilePermissions())(
+    "throws on permission error instead of infinite recursion",
+    () => {
+      // Create a lock file with a stale PID
+      writeFileSync(testLockPath, "4194304"); // High PID unlikely to exist
 
-    // Create a lock file with a stale PID
-    writeFileSync(testLockPath, "4194304"); // High PID unlikely to exist
+      // Make file unreadable
+      chmodSync(testLockPath, 0o000);
 
-    // Make file unreadable
-    chmodSync(testLockPath, 0o000);
-
-    try {
-      // Should throw a permission error, not recurse infinitely
-      expect(() => acquireLock(testLockPath)).toThrow();
-    } finally {
-      // Restore permissions so cleanup can work
-      chmodSync(testLockPath, 0o644);
-    }
-  });
+      try {
+        // Should throw a permission error, not recurse infinitely
+        expect(() => acquireLock(testLockPath)).toThrow();
+      } finally {
+        // Restore permissions so cleanup can work
+        chmodSync(testLockPath, 0o644);
+      }
+    },
+  );
 });
 
 describe("releaseLock", () => {

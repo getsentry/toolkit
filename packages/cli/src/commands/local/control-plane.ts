@@ -37,13 +37,28 @@ import {
 import { summarizeEnvelope } from "./event-summary.js";
 import type { ParsedReceiverEnvelope } from "./envelope.js";
 import { AMBIGUOUS_TRACE_CODE, findTrace, listTraces } from "./trace-tree.js";
-import { isLoopbackHost, normalizeLocalHostname } from "./loopback.js";
+import { listLogs } from "./log-list.js";
+import {
+  isLoopbackAddressed,
+  isLoopbackHost,
+  LOOPBACK_ORIGIN_RE,
+  normalizeLocalHostname,
+} from "./loopback.js";
 import {
   buildSSEHandler,
   MAX_BODY_BYTES,
   spotlightEnvelopeId,
 } from "./server.js";
 import { logger } from "../../lib/logger.js";
+import type {
+  LocalEnvelopeListSchema,
+  LocalEnvelopeSchema,
+  LocalEventSchema,
+  LocalEventSummarySchema,
+  LocalTraceListSchema,
+  LocalTraceViewSchema,
+} from "../../output-schemas/local.js";
+import type { InferOutput } from "valibot";
 import {
   AMBIGUOUS_SESSION_CODE,
   createLocalSessionStore,
@@ -68,8 +83,6 @@ import {
 } from "./retention-buffer.js";
 
 export const CONTROL_PLANE_PREFIX = "/_local/v1";
-const LOOPBACK_ORIGIN_RE =
-  /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 /** A session's URL: SDKs POST envelopes to it, viewers GET its stream. */
 const SESSION_PATH = "/stream/:id";
 const sessionPath = (id: string) => `/stream/${id}`;
@@ -199,7 +212,7 @@ function eventSummary(parsed: {
 function describeEvent(
   container: ReceiverEnvelope,
   parsed: ParsedReceiverEnvelope,
-) {
+): InferOutput<typeof LocalEventSummarySchema> {
   const receivedAt = receiverEnvelopeReceivedAt(container);
   return {
     ...eventSummary(parsed),
@@ -282,14 +295,7 @@ export function createLocalControlPlane({
   };
 
   app.use("*", async (c, next) => {
-    // Same-origin browser GETs may omit Origin after DNS rebinding. The Node
-    // adapter derives ordinary URLs from Host but accepts absolute targets too.
-    const authority = c.req.header("host");
-    if (
-      !isLoopbackHost(new URL(c.req.url).hostname) ||
-      (authority !== undefined &&
-        !LOOPBACK_ORIGIN_RE.test(`http://${authority.toLowerCase()}`))
-    )
+    if (!isLoopbackAddressed(c.req.url, c.req.header("host")))
       return c.body(null, 403);
     await next();
     return;
@@ -773,27 +779,28 @@ export function createLocalControlPlane({
     if (!id) {
       return c.body(null, 404);
     }
-    const envelopes = sessionStore
-      .getBuffer(id)
-      .read({ all: true })
-      .map((container) => {
-        const parsed = container.getParsedEnvelope();
-        return {
-          id: receiverEnvelopeId(container),
-          contentType: container.getContentType(),
-          itemTypes:
-            parsed?.envelope[1]
-              .map((item: unknown) =>
-                Array.isArray(item) && typeof item[0] === "object" && item[0]
-                  ? stringifyUnknown(
-                      (item[0] as { type?: unknown }).type ?? "unknown",
-                    )
-                  : "unknown",
-              )
-              .filter(Boolean) ?? [],
-        };
-      })
-      .reverse();
+    const envelopes: InferOutput<typeof LocalEnvelopeListSchema>["envelopes"] =
+      sessionStore
+        .getBuffer(id)
+        .read({ all: true })
+        .map((container) => {
+          const parsed = container.getParsedEnvelope();
+          return {
+            id: receiverEnvelopeId(container),
+            contentType: container.getContentType(),
+            itemTypes:
+              parsed?.envelope[1]
+                .map((item: unknown) =>
+                  Array.isArray(item) && typeof item[0] === "object" && item[0]
+                    ? stringifyUnknown(
+                        (item[0] as { type?: unknown }).type ?? "unknown",
+                      )
+                    : "unknown",
+                )
+                .filter(Boolean) ?? [],
+          };
+        })
+        .reverse();
     return c.json({ envelopes });
   });
 
@@ -851,10 +858,11 @@ export function createLocalControlPlane({
     if (!match) {
       return c.body(null, 404);
     }
-    return c.json({
+    const event: InferOutput<typeof LocalEventSchema> = {
       ...describeEvent(match.container, match.parsed),
       envelope: match.parsed.envelope,
-    });
+    };
+    return c.json(event);
   });
 
   /** Decoded envelopes of a session, oldest first. */
@@ -873,7 +881,18 @@ export function createLocalControlPlane({
     if (!id) {
       return c.body(null, 404);
     }
-    return c.json({ traces: listTraces(parsedEnvelopes(id)) });
+    const traces: InferOutput<typeof LocalTraceListSchema> = {
+      traces: listTraces(parsedEnvelopes(id)),
+    };
+    return c.json(traces);
+  });
+
+  app.get(`${CONTROL_PLANE_PREFIX}/sessions/:id/logs`, (c) => {
+    const id = routeSessionId(c);
+    if (!id) {
+      return c.body(null, 404);
+    }
+    return c.json({ logs: listLogs(parsedEnvelopes(id)) });
   });
 
   app.get(`${CONTROL_PLANE_PREFIX}/sessions/:id/traces/:traceId`, (c) => {
@@ -898,7 +917,8 @@ export function createLocalControlPlane({
         409,
       );
     }
-    return c.json(found.view);
+    const view: InferOutput<typeof LocalTraceViewSchema> = found.view;
+    return c.json(view);
   });
 
   app.get(`${CONTROL_PLANE_PREFIX}/sessions/:id/envelopes/:envelopeId`, (c) => {
@@ -912,11 +932,12 @@ export function createLocalControlPlane({
     if (!container) {
       return c.body(null, 404);
     }
-    return c.json({
+    const envelope: InferOutput<typeof LocalEnvelopeSchema> = {
       contentType: container.getContentType(),
       data: Buffer.from(container.getData()).toString("base64"),
       id: c.req.param("envelopeId"),
-    });
+    };
+    return c.json(envelope);
   });
 
   app.post(`${CONTROL_PLANE_PREFIX}/daemon/stop`, (c) => {

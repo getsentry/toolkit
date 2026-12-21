@@ -70,10 +70,10 @@ function plottedSeries(
 }
 
 export default defineTool({
-  includeInSkillDefinitions: false,
+  includeInAccessDefinitions: false,
   name: "render_sentry_chart",
   title: "Render Sentry Chart",
-  skills: ["inspect", "triage", "seer"],
+  access: ["inspect", "triage", "seer"],
   requiredScopes: ["event:read"],
   description:
     "Chart a count, rate, duration, or other aggregate of Sentry errors, logs, spans, metrics, or profiles over time, optionally split by one attribute into the 5 values with the most events. Returns every bucket of each series, with each group's event count when split, and annotations in the range (external events, not telemetry, that could change how much data Sentry receives, such as releases), and MCP Apps hosts show it as an interactive chart. To find individual events, use the dataset search tools.",
@@ -150,11 +150,13 @@ export default defineTool({
   async handler(params, context: ServerContext) {
     const timeParams = resolveTimeRange(params, DEFAULT_PERIOD);
     if (filtersToIssues(params.query)) {
+      // oxlint-disable-next-line toolkit/no-handler-input-checks -- Sentry answers issue filters here with all-zero buckets, not a 400
       throw new UserInputError(
         "To chart an issue, use `render_issue_chart`, which can also split it by an attribute such as `release`; it reads the dataset that holds the issue's events. An `issue:` or `issue.id:` filter here can return all-zero buckets.",
       );
     }
     if (params.groupBy !== null && params.dataset === "profiles") {
+      // oxlint-disable-next-line toolkit/no-handler-input-checks -- Sentry's 400 names topEvents and a Python module, not groupBy
       throw new UserInputError(
         "Sentry cannot split profile charts by an attribute. Remove `groupBy`.",
       );

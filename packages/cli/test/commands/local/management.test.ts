@@ -6,6 +6,7 @@ import {
 import {
   envelopeRoute,
   eventRoute,
+  logRoute,
   sessionRoute,
   traceRoute,
 } from "../../../src/commands/local/management.js";
@@ -386,6 +387,26 @@ describe("local list commands", () => {
     );
   });
 
+  test("event view draws the event for people instead of its JSON", async () => {
+    const session = plane.sessionStore.create({
+      label: "readable",
+      cwd: "/work/readable",
+    });
+    const eventId = "fedcba9876543210fedcba9876543210";
+    await ingestEvent(session.id, eventId, "readable event");
+
+    const viewed = await runCommand(
+      eventRoute,
+      "view",
+      false,
+      "readable",
+      eventId,
+    );
+    expect(viewed.error).toBeUndefined();
+    expect(viewed.stdout).not.toContain('"envelope"');
+    expect(viewed.stdout).toContain(`readable event (${eventId})`);
+  });
+
   test("say when a session has nothing to list", async () => {
     plane.sessionStore.create({ label: "empty-list", cwd: "/work/empty" });
 
@@ -674,5 +695,204 @@ describe("local trace commands", () => {
       expect(error).toBeInstanceOf(CliError);
       expect((error as Error).message).toContain("local daemon restart");
     }
+  });
+});
+
+/** Send one log batch with these logs into a session. */
+async function ingestLogs(
+  sessionId: string,
+  logs: Record<string, unknown>[],
+): Promise<void> {
+  const response = await plane.app.request(`/stream/${sessionId}`, {
+    method: "POST",
+    body: [{}, { type: "log", item_count: logs.length }, { items: logs }]
+      .map((line) => JSON.stringify(line))
+      .join("\n"),
+  });
+  expect(response.status).toBe(200);
+}
+
+/** Run a `local` list command with these flags and return its stdout. */
+async function runList(
+  route: typeof sessionRoute,
+  flags: Record<string, unknown>,
+  session: string,
+): Promise<string> {
+  const command = route.getRoutingTargetForInput("list");
+  if (!command || !("loader" in command)) {
+    throw new Error("expected the list command");
+  }
+  const func = (await command.loader()) as unknown as ViewFunc;
+  let stdout = "";
+  await func.call(
+    {
+      stdout: {
+        write: (chunk: string) => {
+          stdout += chunk;
+          return true;
+        },
+      },
+      stderr: { write: () => true },
+      cwd: "/tmp",
+    },
+    { json: false, ...flags },
+    session,
+  );
+  return stdout;
+}
+
+describe("local log list", () => {
+  afterEach(() => {
+    missingRoutes = undefined;
+  });
+
+  test("lists each log, filtered by level and cut to the newest", async () => {
+    const session = plane.sessionStore.create({ label: "logs", cwd: "/l" });
+    await ingestLogs(session.id, [
+      { timestamp: 1_700_000_000, level: "info", body: "started" },
+      { timestamp: 1_700_000_001, level: "warning", body: "slow lookup" },
+      { timestamp: 1_700_000_002, level: "error", body: "lookup failed" },
+      { timestamp: 1_700_000_003, level: "fatal", body: "giving up" },
+    ]);
+
+    const all = await runCommand(logRoute, "list", false, "logs");
+    expect(all.error).toBeUndefined();
+    expect(all.stdout).toMatch(tableRow("TIME", "LEVEL", "MESSAGE"));
+    for (const body of ["started", "slow lookup", "lookup failed"]) {
+      expect(all.stdout).toContain(body);
+    }
+
+    const json = await runList(
+      logRoute,
+      { json: true, level: "warn", limit: 2 },
+      "logs",
+    );
+    // warning, error, and fatal match; --limit 2 leaves out the oldest.
+    expect(JSON.parse(json)).toEqual({
+      logs: [
+        { timestamp: 1_700_000_002, level: "error", body: "lookup failed" },
+        { timestamp: 1_700_000_003, level: "fatal", body: "giving up" },
+      ],
+      hasMore: true,
+    });
+    expect(
+      JSON.parse(
+        await runList(
+          logRoute,
+          { json: true, level: "error", limit: 2 },
+          "logs",
+        ),
+      ),
+    ).toMatchObject({ hasMore: false });
+  });
+
+  test("keeps TRACE prefixes unique among traces that have no logs", async () => {
+    const session = plane.sessionStore.create({
+      label: "logtraces",
+      cwd: "/t",
+    });
+    const quiet = "abcdef0123aaaaaaaaaaaaaaaaaaaaaa";
+    const noisy = "abcdef0123bbbbbbbbbbbbbbbbbbbbbb";
+    const response = await plane.app.request(`/stream/${session.id}`, {
+      method: "POST",
+      body: [
+        { event_id: "e".repeat(32) },
+        { type: "event" },
+        {
+          event_id: "e".repeat(32),
+          level: "error",
+          message: "boom",
+          contexts: { trace: { trace_id: quiet, span_id: "1".repeat(16) } },
+        },
+      ]
+        .map((line) => JSON.stringify(line))
+        .join("\n"),
+    });
+    expect(response.status).toBe(200);
+    await ingestLogs(session.id, [
+      { timestamp: 1, level: "info", body: "hello", trace_id: noisy },
+    ]);
+
+    const table = await runList(logRoute, {}, "logtraces");
+    // Alone, the log's trace would show as abcdef01, which `trace view`
+    // can't open while the error's trace is in the session.
+    expect(table).toContain("abcdef0123b");
+  });
+
+  test("asks to restart a daemon too old to have the logs route", async () => {
+    plane.sessionStore.create({ label: "oldlogs", cwd: "/o" });
+    missingRoutes = /\/logs/;
+    const error = await commandError(logRoute, "list", "oldlogs");
+    expect(error).toBeInstanceOf(CliError);
+    expect((error as Error).message).toContain("cannot read logs");
+    expect((error as Error).message).toContain("local daemon restart");
+    expect(
+      ((await commandError(logRoute, "list", "ghost")) as Error).message,
+    ).toContain('Local session "ghost" not found.');
+  });
+});
+
+describe("local event and trace list filters", () => {
+  test("keep the events of a type and the newest N, with prefixes unique in the session", async () => {
+    const session = plane.sessionStore.create({ label: "filters", cwd: "/f" });
+    const first = "abcdef0123aaaaaaaaaaaaaaaaaaaaaa";
+    const second = "abcdef0123bbbbbbbbbbbbbbbbbbbbbb";
+    await ingestEvent(session.id, first, "first event");
+    await ingestEvent(session.id, second, "second event");
+    await ingestLogs(session.id, [{ timestamp: 1, body: "a log" }]);
+
+    const table = await runList(
+      eventRoute,
+      { type: ["message"], limit: 1 },
+      "filters",
+    );
+    expect(table).toContain("second event");
+    expect(table).not.toContain("first event");
+    expect(table).not.toContain("a log");
+    // Alone, the second event would show as abcdef01, which `event view`
+    // can't open while the first event is in the session.
+    expect(table).toMatch(tableRow("abcdef0123b", "message"));
+
+    const json = JSON.parse(
+      await runList(eventRoute, { json: true, type: ["log"] }, "filters"),
+    ) as { events: { type: string }[] };
+    expect(Object.keys(json)).toEqual(["events"]);
+    expect(json.events.map(({ type }) => type)).toEqual(["log"]);
+  });
+
+  test("keep the newest N traces", async () => {
+    const session = plane.sessionStore.create({ label: "traceN", cwd: "/t" });
+    const traces = [
+      ["1111111100000000000000000000aaaa", 1_700_000_000],
+      ["2222222200000000000000000000bbbb", 1_700_000_100],
+    ] as const;
+    const responses = await Promise.all(
+      traces.map(
+        async ([traceId, start]) =>
+          await plane.app.request(`/stream/${session.id}`, {
+            method: "POST",
+            body: [
+              {},
+              { type: "transaction" },
+              {
+                type: "transaction",
+                transaction: `GET /${start}`,
+                start_timestamp: start,
+                timestamp: start + 1,
+                contexts: { trace: { trace_id: traceId, span_id: "root" } },
+              },
+            ]
+              .map((line) => JSON.stringify(line))
+              .join("\n"),
+          }),
+      ),
+    );
+    expect(responses.map(({ status }) => status)).toEqual([200, 200]);
+    const json = JSON.parse(
+      await runList(traceRoute, { json: true, limit: 1 }, "traceN"),
+    ) as { traces: { traceId: string }[] };
+    expect(json.traces.map(({ traceId }) => traceId)).toEqual([
+      "2222222200000000000000000000bbbb",
+    ]);
   });
 });

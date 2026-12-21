@@ -79,7 +79,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["event:write"],
-    "skills": ["triage"],
+    "access": ["triage"],
     "surface": "direct"
   },
   {
@@ -146,7 +146,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["project:write", "team:read", "org:read"],
-    "skills": ["project-management"],
+    "access": ["project-management"],
     "surface": "direct"
   },
   {
@@ -188,7 +188,7 @@
       }
     },
     "requiredScopes": [],
-    "skills": ["seer"],
+    "access": ["seer"],
     "surface": "direct"
   },
   {
@@ -243,7 +243,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["project:write"],
-    "skills": ["snapshots"],
+    "access": ["snapshots"],
     "surface": "direct"
   },
   {
@@ -596,7 +596,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["org:read", "project:read", "alerts:write"],
-    "skills": ["project-management"],
+    "access": ["project-management"],
     "surface": "direct"
   },
   {
@@ -1039,7 +1039,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["org:read"],
-    "skills": ["project-management"],
+    "access": ["project-management"],
     "surface": "direct"
   },
   {
@@ -1100,7 +1100,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["project:write"],
-    "skills": ["project-management"],
+    "access": ["project-management"],
     "surface": "direct"
   },
   {
@@ -1792,7 +1792,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["project:read", "saved_query:write"],
-    "skills": ["project-management"],
+    "access": ["project-management"],
     "surface": "direct"
   },
   {
@@ -2181,7 +2181,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["org:read", "project:read", "alerts:write"],
-    "skills": ["project-management"],
+    "access": ["project-management"],
     "surface": "direct"
   },
   {
@@ -2402,7 +2402,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["org:read", "project:read", "alerts:write"],
-    "skills": ["project-management"],
+    "access": ["project-management"],
     "surface": "direct"
   },
   {
@@ -2591,7 +2591,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["project:write", "team:read", "org:read"],
-    "skills": ["project-management"],
+    "access": ["project-management"],
     "surface": "direct"
   },
   {
@@ -2648,7 +2648,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["team:write"],
-    "skills": ["project-management"],
+    "access": ["project-management"],
     "surface": "direct"
   },
   {
@@ -2851,7 +2851,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["project:write"],
-    "skills": ["project-management"],
+    "access": ["project-management"],
     "surface": "direct"
   },
   {
@@ -2911,7 +2911,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["org:read", "project:read", "alerts:write"],
-    "skills": ["project-management"],
+    "access": ["project-management"],
     "surface": "direct"
   },
   {
@@ -2963,7 +2963,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["org:read"],
-    "skills": ["project-management"],
+    "access": ["project-management"],
     "surface": "direct"
   },
   {
@@ -3016,7 +3016,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["org:read", "project:read", "alerts:write"],
-    "skills": ["project-management"],
+    "access": ["project-management"],
     "surface": "direct"
   },
   {
@@ -3085,7 +3085,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["project:write"],
-    "skills": ["project-management"],
+    "access": ["project-management"],
     "surface": "direct"
   },
   {
@@ -3141,7 +3141,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["project:write"],
-    "skills": ["project-management"],
+    "access": ["project-management"],
     "surface": "direct"
   },
   {
@@ -3403,7 +3403,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["org:read", "project:read"],
-    "skills": ["inspect"],
+    "access": ["inspect"],
     "surface": "direct"
   },
   {
@@ -3555,7 +3555,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["org:read"],
-    "skills": ["inspect"],
+    "access": ["inspect"],
     "surface": "direct"
   },
   {
@@ -3786,7 +3786,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["event:read"],
-    "skills": ["inspect"],
+    "access": ["inspect"],
     "surface": "direct"
   },
   {
@@ -3850,7 +3850,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["project:read"],
-    "skills": ["project-management"],
+    "access": ["project-management"],
     "surface": "direct"
   },
   {
@@ -3955,7 +3955,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["org:read", "project:read"],
-    "skills": ["inspect"],
+    "access": ["inspect"],
     "surface": "direct"
   },
   {
@@ -4179,13 +4179,59 @@
         },
         "hasMore": {
           "type": "boolean"
+        },
+        "sideQuests": {
+          "description": "Optional setup fixes and follow-ups, most useful first. Not needed for the current task.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "tip": {
+                "type": "string"
+              },
+              "next": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "tool": {
+                      "type": "string"
+                    },
+                    "args": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": ["tool", "args"],
+                  "additionalProperties": false
+                }
+              },
+              "docs": {
+                "type": "string"
+              },
+              "details": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": ["id", "tip"],
+            "additionalProperties": false
+          }
         }
       },
       "required": ["monitors", "hasMore"],
       "additionalProperties": false
     },
     "requiredScopes": ["org:read"],
-    "skills": ["inspect"],
+    "access": ["inspect"],
     "surface": "direct"
   },
   {
@@ -4274,7 +4320,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["org:read"],
-    "skills": [
+    "access": [
       "inspect",
       "seer",
       "docs",
@@ -4383,7 +4429,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["project:read"],
-    "skills": ["inspect", "triage"],
+    "access": ["inspect", "triage"],
     "surface": "direct"
   },
   {
@@ -4467,7 +4513,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["project:read"],
-    "skills": [
+    "access": [
       "inspect",
       "seer",
       "docs",
@@ -4766,7 +4812,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["event:read"],
-    "skills": ["inspect", "triage", "seer"],
+    "access": ["inspect", "triage", "seer"],
     "surface": "direct"
   },
   {
@@ -4984,7 +5030,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["project:read"],
-    "skills": ["inspect"],
+    "access": ["inspect"],
     "surface": "direct"
   },
   {
@@ -5071,7 +5117,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["team:read"],
-    "skills": ["inspect", "triage", "project-management"],
+    "access": ["inspect", "triage", "project-management"],
     "surface": "direct"
   },
   {
@@ -5195,7 +5241,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["org:read", "project:read"],
-    "skills": ["inspect"],
+    "access": ["inspect"],
     "surface": "direct"
   },
   {
@@ -5745,7 +5791,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["event:read", "project:read"],
-    "skills": ["inspect", "triage", "seer"],
+    "access": ["inspect", "triage", "seer"],
     "surface": "direct"
   },
   {
@@ -6295,7 +6341,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["event:read", "project:read"],
-    "skills": ["inspect", "triage", "seer"],
+    "access": ["inspect", "triage", "seer"],
     "surface": "catalog",
     "deprecated": {
       "replacedBy": ["get_agent_conversation_details"]
@@ -6653,7 +6699,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["org:read", "project:read"],
-    "skills": ["inspect"],
+    "access": ["inspect"],
     "surface": "direct"
   },
   {
@@ -7425,7 +7471,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["org:read", "project:read"],
-    "skills": ["inspect"],
+    "access": ["inspect"],
     "surface": "direct"
   },
   {
@@ -7773,7 +7819,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["org:read"],
-    "skills": ["inspect"],
+    "access": ["inspect"],
     "surface": "direct"
   },
   {
@@ -7791,7 +7837,7 @@
       "required": ["path"]
     },
     "requiredScopes": [],
-    "skills": ["inspect", "docs"],
+    "access": ["inspect", "docs"],
     "surface": "direct"
   },
   {
@@ -7847,7 +7893,7 @@
       "required": ["organizationSlug", "projectSlug", "eventId"]
     },
     "requiredScopes": ["event:read"],
-    "skills": ["inspect"],
+    "access": ["inspect"],
     "surface": "direct"
   },
   {
@@ -8216,7 +8262,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["event:read"],
-    "skills": ["inspect", "triage", "seer"],
+    "access": ["inspect", "triage", "seer"],
     "surface": "direct"
   },
   {
@@ -8584,7 +8630,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["project:read", "saved_query:read"],
-    "skills": ["inspect"],
+    "access": ["inspect"],
     "surface": "direct"
   },
   {
@@ -9168,7 +9214,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["event:read"],
-    "skills": ["inspect", "triage"],
+    "access": ["inspect", "triage"],
     "surface": "direct"
   },
   {
@@ -9276,7 +9322,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["event:read"],
-    "skills": ["inspect", "triage"],
+    "access": ["inspect", "triage"],
     "surface": "direct"
   },
   {
@@ -10614,7 +10660,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["event:read"],
-    "skills": ["inspect", "triage", "seer"],
+    "access": ["inspect", "triage", "seer"],
     "surface": "direct"
   },
   {
@@ -10707,7 +10753,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["event:read"],
-    "skills": ["inspect"],
+    "access": ["inspect"],
     "surface": "direct"
   },
   {
@@ -10860,7 +10906,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["event:read"],
-    "skills": ["inspect", "triage"],
+    "access": ["inspect", "triage"],
     "surface": "direct"
   },
   {
@@ -11042,7 +11088,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["project:read"],
-    "skills": ["inspect"],
+    "access": ["inspect"],
     "surface": "direct"
   },
   {
@@ -11252,7 +11298,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["org:read", "project:read"],
-    "skills": ["inspect"],
+    "access": ["inspect"],
     "surface": "direct"
   },
   {
@@ -11580,7 +11626,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["project:read"],
-    "skills": ["inspect"],
+    "access": ["inspect"],
     "surface": "direct"
   },
   {
@@ -11616,8 +11662,9 @@
           "type": ["string", "number"]
         },
         "transactionName": {
-          "description": "Exact, case-sensitive transaction name, such as /api/users or POST /graphql. Required; find names with search_traces.",
-          "type": "string"
+          "type": "string",
+          "minLength": 1,
+          "description": "Exact, case-sensitive transaction name, such as /api/users or POST /graphql. Find names with search_traces."
         },
         "period": {
           "default": "7d",
@@ -11646,7 +11693,8 @@
           "description": "Bypass cached reads.",
           "type": "boolean"
         }
-      }
+      },
+      "required": ["transactionName"]
     },
     "outputSchema": {
       "type": "object",
@@ -11914,7 +11962,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["event:read"],
-    "skills": ["inspect"],
+    "access": ["inspect"],
     "surface": "direct"
   },
   {
@@ -12269,7 +12317,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["event:read"],
-    "skills": ["inspect"],
+    "access": ["inspect"],
     "surface": "direct"
   },
   {
@@ -12572,7 +12620,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["project:read"],
-    "skills": ["inspect"],
+    "access": ["inspect"],
     "surface": "direct"
   },
   {
@@ -13045,13 +13093,13 @@
       "additionalProperties": false
     },
     "requiredScopes": ["org:read", "project:read", "event:read"],
-    "skills": ["inspect"],
+    "access": ["inspect"],
     "surface": "direct"
   },
   {
     "name": "get_sentry_mcp_info",
     "title": "Get Sentry MCP Info",
-    "description": "Get the version and details of the running Sentry MCP server, e.g. to check compatibility with a skill or integration.",
+    "description": "Get the version and details of the running Sentry MCP server, e.g. to check compatibility with an integration.",
     "inputSchema": {},
     "outputSchema": {
       "type": "object",
@@ -13065,7 +13113,7 @@
       "additionalProperties": false
     },
     "requiredScopes": [],
-    "skills": [
+    "access": [
       "inspect",
       "seer",
       "docs",
@@ -13139,7 +13187,7 @@
       }
     },
     "requiredScopes": ["event:read", "project:read"],
-    "skills": ["inspect", "triage", "seer"],
+    "access": ["inspect", "triage", "seer"],
     "surface": "direct"
   },
   {
@@ -13618,7 +13666,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["project:read"],
-    "skills": ["inspect", "snapshots"],
+    "access": ["inspect", "snapshots"],
     "surface": "direct"
   },
   {
@@ -13668,7 +13716,7 @@
       "required": ["organizationSlug", "snapshotId", "imageIdentifier"]
     },
     "requiredScopes": ["project:read"],
-    "skills": ["inspect"],
+    "access": ["inspect"],
     "surface": "direct"
   },
   {
@@ -13712,7 +13760,7 @@
       "required": ["organizationSlug", "traceId", "spanId"]
     },
     "requiredScopes": ["event:read"],
-    "skills": ["inspect"],
+    "access": ["inspect"],
     "surface": "direct"
   },
   {
@@ -13756,7 +13804,7 @@
       "required": ["organizationSlug", "traceId"]
     },
     "requiredScopes": ["event:read"],
-    "skills": ["inspect"],
+    "access": ["inspect"],
     "surface": "direct"
   },
   {
@@ -13963,7 +14011,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["project:read"],
-    "skills": ["inspect"],
+    "access": ["inspect"],
     "surface": "direct"
   },
   {
@@ -14069,7 +14117,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["event:write", "org:read"],
-    "skills": ["triage"],
+    "access": ["triage"],
     "surface": "direct"
   },
   {
@@ -14299,7 +14347,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["org:read"],
-    "skills": [
+    "access": [
       "inspect",
       "seer",
       "docs",
@@ -14373,7 +14421,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["project:write", "team:read", "org:read"],
-    "skills": ["project-management"],
+    "access": ["project-management"],
     "surface": "direct"
   },
   {
@@ -14678,7 +14726,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["event:read"],
-    "skills": ["inspect", "triage", "seer"],
+    "access": ["inspect", "triage", "seer"],
     "surface": "direct"
   },
   {
@@ -15028,7 +15076,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["event:read"],
-    "skills": ["inspect", "triage", "seer"],
+    "access": ["inspect", "triage", "seer"],
     "surface": "direct"
   },
   {
@@ -15309,7 +15357,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["event:read", "project:read"],
-    "skills": ["inspect", "triage", "seer"],
+    "access": ["inspect", "triage", "seer"],
     "surface": "direct"
   },
   {
@@ -15454,7 +15502,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["event:read", "project:read"],
-    "skills": ["inspect", "triage", "seer"],
+    "access": ["inspect", "triage", "seer"],
     "surface": "direct"
   },
   {
@@ -15735,7 +15783,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["event:read", "project:read"],
-    "skills": ["inspect", "triage", "seer"],
+    "access": ["inspect", "triage", "seer"],
     "surface": "catalog",
     "deprecated": {
       "replacedBy": ["search_agent_conversations"]
@@ -16037,7 +16085,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["event:read"],
-    "skills": ["inspect"],
+    "access": ["inspect"],
     "surface": "direct"
   },
   {
@@ -16261,7 +16309,7 @@
       "additionalProperties": false
     },
     "requiredScopes": [],
-    "skills": ["inspect", "docs"],
+    "access": ["inspect", "docs"],
     "surface": "direct"
   },
   {
@@ -16652,7 +16700,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["event:read"],
-    "skills": ["inspect", "triage", "seer"],
+    "access": ["inspect", "triage", "seer"],
     "surface": "direct"
   },
   {
@@ -16754,7 +16802,7 @@
       "required": ["organizationSlug", "dataset"]
     },
     "requiredScopes": ["event:read"],
-    "skills": ["inspect", "triage", "seer"],
+    "access": ["inspect", "triage", "seer"],
     "surface": "catalog",
     "deprecated": {
       "replacedBy": [
@@ -17064,7 +17112,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["event:read"],
-    "skills": ["inspect", "triage"],
+    "access": ["inspect", "triage"],
     "surface": "direct"
   },
   {
@@ -17298,7 +17346,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["event:read"],
-    "skills": ["inspect", "triage", "seer"],
+    "access": ["inspect", "triage", "seer"],
     "surface": "direct"
   },
   {
@@ -17686,6 +17734,52 @@
               "type": "null"
             }
           ]
+        },
+        "sideQuests": {
+          "description": "Optional setup fixes and follow-ups, most useful first. Not needed for the current task.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "tip": {
+                "type": "string"
+              },
+              "next": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "tool": {
+                      "type": "string"
+                    },
+                    "args": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": ["tool", "args"],
+                  "additionalProperties": false
+                }
+              },
+              "docs": {
+                "type": "string"
+              },
+              "details": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": ["id", "tip"],
+            "additionalProperties": false
+          }
         }
       },
       "required": [
@@ -17701,7 +17795,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["event:read"],
-    "skills": ["inspect", "triage", "seer"],
+    "access": ["inspect", "triage", "seer"],
     "surface": "direct"
   },
   {
@@ -18101,7 +18195,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["event:read"],
-    "skills": ["inspect", "triage", "seer"],
+    "access": ["inspect", "triage", "seer"],
     "surface": "direct"
   },
   {
@@ -18313,7 +18407,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["event:read"],
-    "skills": ["inspect", "triage", "seer"],
+    "access": ["inspect", "triage", "seer"],
     "surface": "direct"
   },
   {
@@ -18614,7 +18708,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["event:read"],
-    "skills": ["inspect", "triage", "seer"],
+    "access": ["inspect", "triage", "seer"],
     "surface": "direct"
   },
   {
@@ -19021,6 +19115,52 @@
               "type": "null"
             }
           ]
+        },
+        "sideQuests": {
+          "description": "Optional setup fixes and follow-ups, most useful first. Not needed for the current task.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "tip": {
+                "type": "string"
+              },
+              "next": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "tool": {
+                      "type": "string"
+                    },
+                    "args": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": ["tool", "args"],
+                  "additionalProperties": false
+                }
+              },
+              "docs": {
+                "type": "string"
+              },
+              "details": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": ["id", "tip"],
+            "additionalProperties": false
+          }
         }
       },
       "required": [
@@ -19036,7 +19176,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["event:read"],
-    "skills": ["inspect", "triage", "seer"],
+    "access": ["inspect", "triage", "seer"],
     "surface": "direct"
   },
   {
@@ -19088,7 +19228,7 @@
       "additionalProperties": false
     },
     "requiredScopes": [],
-    "skills": [
+    "access": [
       "inspect",
       "seer",
       "docs",
@@ -19191,7 +19331,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["event:write", "org:read"],
-    "skills": ["triage"],
+    "access": ["triage"],
     "surface": "direct"
   },
   {
@@ -19583,7 +19723,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["org:read", "project:read", "alerts:write"],
-    "skills": ["project-management"],
+    "access": ["project-management"],
     "surface": "direct"
   },
   {
@@ -20120,7 +20260,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["org:read"],
-    "skills": ["project-management"],
+    "access": ["project-management"],
     "surface": "direct"
   },
   {
@@ -20294,7 +20434,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["project:write"],
-    "skills": ["project-management"],
+    "access": ["project-management"],
     "surface": "direct"
   },
   {
@@ -20990,7 +21130,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["project:read", "saved_query:read", "saved_query:write"],
-    "skills": ["project-management"],
+    "access": ["project-management"],
     "surface": "direct"
   },
   {
@@ -21330,7 +21470,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["event:write"],
-    "skills": ["triage"],
+    "access": ["triage"],
     "surface": "direct"
   },
   {
@@ -21715,7 +21855,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["org:read", "project:read", "alerts:write"],
-    "skills": ["project-management"],
+    "access": ["project-management"],
     "surface": "direct"
   },
   {
@@ -21811,7 +21951,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["project:write"],
-    "skills": ["project-management"],
+    "access": ["project-management"],
     "surface": "direct"
   },
   {
@@ -22015,7 +22155,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["project:write"],
-    "skills": ["project-management"],
+    "access": ["project-management"],
     "surface": "direct"
   },
   {
@@ -22096,7 +22236,7 @@
       "additionalProperties": false
     },
     "requiredScopes": [],
-    "skills": [
+    "access": [
       "inspect",
       "seer",
       "docs",

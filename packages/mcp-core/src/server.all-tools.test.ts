@@ -5,7 +5,7 @@ import { HttpResponse, http } from "msw";
 import { describe, expect, it, vi } from "vitest";
 import { buildServer } from "./server";
 import { MAX_SERVER_INSTRUCTIONS_LENGTH } from "./server-instructions";
-import type { Skill } from "./skills";
+import type { Access } from "./access";
 import { getStructuredContent } from "./test-utils/structured-content";
 import tools from "./tools/index";
 import { EXPOSE_ALL_TOOLS } from "./tools/exposure";
@@ -17,7 +17,7 @@ vi.mock("@sentry/core/server", () => ({
   wrapMcpServerWithSentry: vi.fn((server) => server),
 }));
 
-const ALL_SKILLS = new Set<Skill>([
+const ALL_ACCESS = new Set<Access>([
   "inspect",
   "triage",
   "project-management",
@@ -27,7 +27,7 @@ const ALL_SKILLS = new Set<Skill>([
 function getContext(overrides: Partial<ServerContext> = {}): ServerContext {
   return {
     accessToken: "test-token",
-    grantedSkills: ALL_SKILLS,
+    grantedAccess: ALL_ACCESS,
     constraints: { organizationSlug: null, projectSlug: null },
     sentryHost: "sentry.io",
     ...overrides,
@@ -119,14 +119,14 @@ function findClosedObjects(schema: unknown, path: string[] = []): string[] {
 
 // server.test.ts covers the gateway surface used when the flag is off.
 describe.skipIf(!EXPOSE_ALL_TOOLS)("buildServer with EXPOSE_ALL_TOOLS", () => {
-  it("lists every skill-granted tool and drops the catalog gateway", async () => {
+  it("lists every access-granted tool and drops the catalog gateway", async () => {
     const toolNames = await listToolNames(getContext());
 
     const expected = Object.values(tools)
       .filter(
         (tool) =>
           isToolVisibleInMode(tool, false) &&
-          tool.skills.some((skill) => ALL_SKILLS.has(skill)) &&
+          tool.access.some((access) => ALL_ACCESS.has(access)) &&
           tool.name !== "search_sentry_tools" &&
           tool.name !== "execute_sentry_tool" &&
           !tool.deprecated &&
@@ -256,9 +256,9 @@ describe.skipIf(!EXPOSE_ALL_TOOLS)("buildServer with EXPOSE_ALL_TOOLS", () => {
     });
   });
 
-  it("still gates tools by granted skills", async () => {
+  it("still gates tools by granted access", async () => {
     const toolNames = await listToolNames(
-      getContext({ grantedSkills: new Set<Skill>(["inspect"]) }),
+      getContext({ grantedAccess: new Set<Access>(["inspect"]) }),
     );
 
     expect(toolNames).toContain("get_issue_details");
@@ -273,7 +273,7 @@ describe.skipIf(!EXPOSE_ALL_TOOLS)("buildServer with EXPOSE_ALL_TOOLS", () => {
 
   it("calls a formerly catalog-only tool directly", async () => {
     const result = await withClient(
-      getContext({ grantedSkills: new Set<Skill>(["inspect"]) }),
+      getContext({ grantedAccess: new Set<Access>(["inspect"]) }),
       (client) => client.callTool({ name: "whoami", arguments: {} }),
     );
 

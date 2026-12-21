@@ -35,8 +35,8 @@ import type { ServerContext } from "../../types";
 export default defineTool({
   name: "analyze_issue_with_seer",
   title: "Analyze Issue with Seer",
-  skills: ["seer"], // Only available in seer skill
-  requiredScopes: [], // No Sentry API scopes required - authorization via 'seer' skill
+  access: ["seer"], // Only available in seer access
+  requiredScopes: [], // No Sentry API scopes required - authorization via 'seer' access
   description:
     "Run Seer AI root cause analysis on a Sentry issue and return the root cause, affected code locations, and a suggested code fix. Returns an existing analysis at once; a new one takes minutes, so call it only when the user asks for Seer or a fix, or the issue details do not show the cause. Does not support metric alert issues.",
   inputSchema: {

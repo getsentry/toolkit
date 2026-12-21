@@ -94,7 +94,7 @@ const legacyGetAIConversationDetails = {
   ...getAgentConversationDetails,
   name: "get_ai_conversation_details",
   title: "Get AI Conversation Details (Deprecated)",
-  includeInSkillDefinitions: false,
+  includeInAccessDefinitions: false,
   deprecated: { replacedBy: ["get_agent_conversation_details"] },
   description:
     "Deprecated alias for get_agent_conversation_details; use that tool instead.",
@@ -104,7 +104,7 @@ const legacySearchAIConversations = {
   ...searchAgentConversations,
   name: "search_ai_conversations",
   title: "Search AI Conversations (Deprecated)",
-  includeInSkillDefinitions: false,
+  includeInAccessDefinitions: false,
   deprecated: { replacedBy: ["search_agent_conversations"] },
   description:
     "Deprecated alias for search_agent_conversations; use that tool instead.",

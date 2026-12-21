@@ -34,6 +34,7 @@ export const PLURAL_TO_SINGULAR: Readonly<Record<string, string>> = {
   logs: "log",
   monitors: "monitor",
   replays: "replay",
+  snapshots: "snapshot",
 
   spans: "span",
   traces: "trace",

@@ -35,7 +35,7 @@ export const updateDashboardOutputSchema = z.object({
 export default defineTool({
   name: "update_dashboard",
   title: "Update Dashboard",
-  skills: ["project-management"],
+  access: ["project-management"],
   requiredScopes: ["org:read"],
   description: (context) =>
     [
@@ -90,6 +90,7 @@ export default defineTool({
       params.updateWidgets === undefined &&
       params.removeWidgetIds === undefined
     ) {
+      // oxlint-disable-next-line toolkit/no-handler-input-checks -- the tool resends every widget, so an empty edit saves a no-op revision
       throw new UserInputError(
         "Provide at least one change: a new title, or widgets to add, update, or remove.",
       );
@@ -101,6 +102,7 @@ export default defineTool({
       (id, index) => changeIds.indexOf(id) !== index || removeIds.has(id),
     );
     if (repeated) {
+      // oxlint-disable-next-line toolkit/no-handler-input-checks -- update and remove merge into one widget list; a repeat would lose a change
       throw new UserInputError(
         `Widget ${repeated} appears more than once across the update and remove lists. Name each widget once.`,
       );

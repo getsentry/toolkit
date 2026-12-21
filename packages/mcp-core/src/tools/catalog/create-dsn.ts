@@ -21,7 +21,7 @@ export const createDsnOutputSchema = z.object({
 export default defineTool({
   name: "create_dsn",
   title: "Create DSN",
-  skills: ["project-management"], // Only available in project-management skill
+  access: ["project-management"], // Only available in project-management access
   requiredScopes: ["project:write"],
   description:
     "Create an additional DSN (client key) for an existing Sentry project, such as a separate production key. Returns the new key's ID, name, and DSN. create_project already provisions a DSN for a new project.",

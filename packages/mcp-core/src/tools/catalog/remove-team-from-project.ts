@@ -35,7 +35,7 @@ function mapTeam(team: Team) {
 export default defineTool({
   name: "remove_team_from_project",
   title: "Remove Team from Project",
-  skills: ["project-management"],
+  access: ["project-management"],
   requiredScopes: ["project:write", "team:read", "org:read"],
   description:
     "Revoke a team's access to a Sentry project. Returns the project's remaining teams. Refuses to remove the project's last team.",

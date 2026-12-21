@@ -11,7 +11,7 @@ import { apiServiceFromContext } from "../../internal/tool-helpers/api";
 import { defineTool } from "../../internal/tool-helpers/define";
 import { structuredResult } from "../../internal/tool-helpers/results";
 import { ParamOrganizationSlug, ParamRegionUrl } from "../../schema";
-import { ALL_SKILLS } from "../../skills";
+import { ALL_ACCESS } from "../../access";
 import { setTargetTagsAndAttributes } from "../../telem/scope";
 import type { ServerContext } from "../../types";
 
@@ -129,8 +129,8 @@ export const onboardingStatusUpdateOutputSchema = z.object({
 export default defineTool({
   name: "onboarding_status_update",
   title: "Update Onboarding Status",
-  skills: ALL_SKILLS,
-  includeInSkillDefinitions: false,
+  access: ALL_ACCESS,
+  includeInAccessDefinitions: false,
   requiredScopes: ["org:read"],
   description:
     "Report progress to Sentry's agentic onboarding (getting started) UI for one stage of an SDK setup run. Use only with a run token from the Sentry getting started skill, at the stage boundaries it describes. Returns whether Sentry wants further updates; stop when it does not.",

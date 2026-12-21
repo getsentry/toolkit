@@ -12,7 +12,7 @@ export default defineTool({
   title: "Get Explore Saved Query",
   description:
     "Retrieve an Explore saved query by ID, including filters, project scope, interval, and each chart's ordered transformations. Returns the saved configuration and a link to open it from Saved Queries.",
-  skills: ["inspect"],
+  access: ["inspect"],
   requiredScopes: ["project:read", "saved_query:read"],
   annotations: {
     readOnlyHint: true,

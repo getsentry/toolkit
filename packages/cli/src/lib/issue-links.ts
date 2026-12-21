@@ -4,6 +4,7 @@
  */
 
 import { API_BASE_PATH } from "@sentry/api/client";
+import type { IssueLinkOutput } from "../output-schemas/issue.js";
 import {
   type AppIssueLink,
   findAppIssueLink,
@@ -47,31 +48,7 @@ export type ExternalIssueLinkOptions = {
 };
 
 /** Result shared by human and JSON output for external issue mutations. */
-export type ExternalIssueLinkResult = {
-  /** Organization containing the Sentry issue. */
-  org: string;
-  /** Numeric Sentry issue ID. */
-  issueId: string;
-  /** Requested operation. */
-  action: "link" | "unlink";
-  /** Whether the external issue remains linked after the operation. */
-  linked: boolean;
-  /** Whether this invocation changed an association. */
-  changed: boolean;
-  /** True when no mutation was submitted. */
-  dryRun?: boolean | undefined;
-  /** Canonical external issue identity when available. */
-  externalIssue: {
-    /** Sentry's internal external-issue record ID, not the tracker key. */
-    id?: string | undefined;
-    /** Tracker key or display name. */
-    identifier?: string | undefined;
-    /** External issue URL. */
-    url: string;
-    /** Native provider key or Sentry App slug. */
-    provider?: string | undefined;
-  };
-};
+export type ExternalIssueLinkResult = IssueLinkOutput;
 
 type ExternalIssueRef = ExternalIssueLinkResult["externalIssue"];
 

@@ -2,7 +2,7 @@
  * Tests for `parseUploadArguments` and `requireOnePath`: when the first
  * argument of an upload command is its `[<org>/<project>]` target rather
  * than a path. Resolving the target is covered in depth through
- * `test/commands/debug-files/upload.test.ts`; the last block checks the
+ * `test/commands/debug-file/upload.test.ts`; the last block checks the
  * other upload commands look it up.
  */
 
@@ -12,8 +12,8 @@ import { join } from "node:path";
 import { UnexpectedPositionalError } from "@stricli/core";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { uploadCommand as buildUploadCommand } from "../../src/commands/build/upload.js";
-import { uploadCommand as codeMappingsUploadCommand } from "../../src/commands/code-mappings/upload.js";
-import { uploadCommand as snapshotsUploadCommand } from "../../src/commands/snapshots/upload.js";
+import { uploadCommand as codeMappingsUploadCommand } from "../../src/commands/code-mapping/upload.js";
+import { uploadCommand as snapshotsUploadCommand } from "../../src/commands/snapshot/upload.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as apiClient from "../../src/lib/api-client.js";
 import { ApiError, ContextError } from "../../src/lib/errors.js";
@@ -186,12 +186,12 @@ describe("upload commands read a first <org>/<project> as the target", () => {
       },
     },
     {
-      name: "snapshots upload",
+      name: "snapshot upload",
       command: snapshotsUploadCommand,
       path: () => dir,
     },
     {
-      name: "code-mappings upload",
+      name: "code-mapping upload",
       command: codeMappingsUploadCommand,
       path: () => {
         const file = join(dir, "map.json");

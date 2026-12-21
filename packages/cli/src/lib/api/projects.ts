@@ -17,6 +17,8 @@ import {
   updateProjectKey,
   deleteProject as sdkDeleteProject,
   getProject as sdkGetProject,
+  updateProject as sdkUpdateProject,
+  type UpdateProjectData,
 } from "@sentry/api";
 
 import pLimit from "p-limit";
@@ -949,4 +951,33 @@ export async function tryGetPrimaryDsn(
     );
     return null;
   }
+}
+
+/** Project fields `updateProject` can change. */
+export type ProjectUpdate = Pick<
+  NonNullable<UpdateProjectData["body"]>,
+  "name" | "slug" | "platform"
+>;
+
+/**
+ * Update a project's name, slug, or platform.
+ *
+ * @returns The updated project; after a slug change, under the new slug
+ * @throws {ApiError} 400 if the slug is taken or invalid
+ */
+export async function updateProject(
+  orgSlug: string,
+  projectSlug: string,
+  update: ProjectUpdate,
+): Promise<SentryProject> {
+  const config = getOrgSdkConfig();
+  const result = await sdkUpdateProject({
+    ...config,
+    path: {
+      organization_id_or_slug: orgSlug,
+      project_id_or_slug: projectSlug,
+    },
+    body: update,
+  });
+  return unwrapResult<SentryProject>(result, "Failed to update project");
 }

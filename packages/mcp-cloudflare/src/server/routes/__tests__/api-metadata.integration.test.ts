@@ -24,7 +24,7 @@ const DEFAULT_WORKER_PROPS: WorkerProps = {
   accessTokenExpiresAt: Date.now() + 10 * 60 * 1000,
   clientId: "",
   scope: "org:read",
-  grantedSkills: ["inspect", "docs"],
+  grantedAccess: ["inspect", "docs"],
 };
 
 function createOAuthApi() {
@@ -36,6 +36,10 @@ function createOAuthApi() {
       authorizeEndpoint: "/oauth/authorize",
       tokenEndpoint: "/oauth/token",
       clientRegistrationEndpoint: "/oauth/register",
+      resourceMetadata: {
+        resource: "http://localhost/mcp",
+        authorization_servers: ["http://localhost"],
+      },
       scopesSupported: Object.keys(SCOPES),
     },
     workerEnv,

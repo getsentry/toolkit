@@ -6,6 +6,10 @@
  */
 
 import type { SentryContext } from "../../context.js";
+import { SourcemapInjectOutputSchema } from "../../generated/output-schemas/sourcemap.js";
+import type { SourcemapInjectOutputSchema as SourcemapInjectOutputSchemaSource } from "../../output-schemas/sourcemap.js";
+import type { InferOutput } from "valibot";
+import { omitUndefined } from "../../lib/omit-undefined.js";
 import { sentry } from "../../lib/app-identity.js";
 import { buildCommand } from "../../lib/command.js";
 import { parseDirectoryPath } from "../../lib/completion-target.js";
@@ -34,17 +38,26 @@ import {
 import {
   discoverWasmModules,
   ensureWasmBuildIds,
-  type WasmStampResult,
 } from "../../lib/sourcemap/wasm.js";
 
 /** Result type for the inject command output. */
-type InjectCommandResult = {
-  modified: number;
-  skipped: number;
-  files: InjectResult[];
-  /** WebAssembly modules with a source map, and whether each was stamped. */
-  wasm: WasmStampResult[];
-};
+type InjectCommandResult = InferOutput<
+  typeof SourcemapInjectOutputSchemaSource
+>;
+
+/**
+ * The fields of an injection result the command reports. The rest (the
+ * decoded inline map, the rewritten map's bytes) is for `sourcemap upload`.
+ */
+function reportedFile({
+  jsPath,
+  mapPath,
+  injected,
+  debugId,
+  skipReason,
+}: InjectResult): InjectCommandResult["files"][number] {
+  return omitUndefined({ jsPath, mapPath, injected, debugId, skipReason });
+}
 
 /** Human-readable text for each {@link InjectSkipReason}. */
 const SKIP_REASONS: Record<InjectSkipReason, string> = {
@@ -133,6 +146,7 @@ export const injectCommand = buildCommand({
   auth: false,
   output: {
     human: formatInjectResult,
+    schema: SourcemapInjectOutputSchema,
   },
   parameters: {
     positional: {
@@ -222,7 +236,7 @@ export const injectCommand = buildCommand({
     yield new CommandOutput({
       modified,
       skipped,
-      files: results,
+      files: results.map(reportedFile),
       wasm,
     });
 

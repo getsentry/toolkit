@@ -4,14 +4,14 @@
  *
  * Emscripten (`-gsource-map`) and dart2wasm write `app.wasm` next to
  * `app.wasm.map`. Sentry symbolicates wasm frames in the native pipeline, so
- * the pair is uploaded as debug files, the same way `debug-files upload`
+ * the pair is uploaded as debug files, the same way `debug-file upload`
  * uploads it, and never goes into the JavaScript artifact bundle. That lets
  * `sourcemap upload` handle a build output that mixes JavaScript and wasm
  * without any wasm-specific flag.
  *
  * Sentry pairs a frame with its module by the module's `build_id` custom
  * section. A module without one is stamped with a random id, as
- * `debug-files wasm split` does: the section is appended after every other
+ * `debug-file wasm split` does: the section is appended after every other
  * section, so the code section and the map's offsets do not move. A module
  * that already has an id keeps it. As with the debug IDs injected into
  * JavaScript, the stamp only helps if it happens before the module is
@@ -98,7 +98,7 @@ export type WasmUploadResult = {
  * them.
  *
  * A module without a map is left out: `sourcemap upload` handles source maps,
- * and `debug-files upload` uploads modules on their own. Uses the same walk as
+ * and `debug-file upload` uploads modules on their own. Uses the same walk as
  * JavaScript discovery (`node_modules` skipped, `.gitignore` ignored).
  *
  * @param dir - Directory to search
@@ -261,7 +261,7 @@ export async function uploadWasmModules(params: {
     } else if (stamp.stamped && !rewrite) {
       const reason =
         `it has no build id, and --no-rewrite is set. Add one with ` +
-        `\`${sentry`debug-files wasm split`}\`, or upload without --no-rewrite`;
+        `\`${sentry`debug-file wasm split`}\`, or upload without --no-rewrite`;
       log.warn(`Skipping WebAssembly module ${stamp.path}: ${reason}`);
       skipped.push({ path: stamp.path, reason });
     } else {

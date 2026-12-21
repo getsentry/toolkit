@@ -1,9 +1,8 @@
 import { captureFeedback } from "@sentry/core";
 import { z } from "zod";
-import { UserInputError } from "../../errors";
 import { defineTool } from "../../internal/tool-helpers/define";
 import { structuredResult } from "../../internal/tool-helpers/results";
-import { ALL_SKILLS } from "../../skills";
+import { ALL_ACCESS } from "../../access";
 import { scrubSensitiveText } from "../../telem/sentry";
 
 // Sentry rejects User Feedback messages longer than 4096 code points. Slicing
@@ -80,6 +79,10 @@ export default defineTool({
       .trim()
       .min(1)
       .max(4096)
+      .refine((description) => !isPlaceholder(description), {
+        error:
+          "`description` is a placeholder. Describe what you tried and what went wrong, or skip this tool if there is nothing to report.",
+      })
       .describe(
         "What you tried, including tool calls and any error, and what went wrong.",
       ),
@@ -91,7 +94,7 @@ export default defineTool({
       .describe("The Sentry MCP tool the feedback is about, if any."),
   },
   outputSchema: submitFeedbackToSentryTeamOutputSchema,
-  skills: ALL_SKILLS,
+  access: ALL_ACCESS,
   requiredScopes: [],
   undo: { irreversible: "Sends the feedback to Sentry." },
   annotations: {
@@ -100,12 +103,6 @@ export default defineTool({
     openWorldHint: true,
   },
   async handler(params, context) {
-    if (isPlaceholder(params.description)) {
-      throw new UserInputError(
-        "`description` is a placeholder. Describe what you tried and what went wrong, or skip this tool if there is nothing to report.",
-      );
-    }
-
     const message = scrubSensitiveText(
       [
         `Task: ${params.task}`,

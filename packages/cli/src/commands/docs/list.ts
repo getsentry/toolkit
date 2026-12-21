@@ -1,4 +1,5 @@
 import type { SentryContext } from "../../context.js";
+import { DocsListOutputSchema } from "../../generated/output-schemas/docs.js";
 import { validateLimit } from "../../lib/arg-parsing.js";
 import { buildCommand } from "../../lib/command.js";
 import { textParser } from "../../lib/completion-target.js";
@@ -35,10 +36,11 @@ function formatListHuman(data: DocsListResponse): string {
 }
 
 export const listCommand = buildCommand({
+  auth: false,
   docs: {
     brief: "Find Sentry documentation pages by keyword",
     fullDescription:
-      "Search the Sentry documentation index without synthesizing an answer. Returns ranked page titles, descriptions, and URLs.",
+      "Search the Sentry documentation index without synthesizing an answer. Returns ranked page titles, descriptions, and URLs. Works without logging in, at a lower rate limit.",
     examples: [
       {
         description: "Search the documentation index",
@@ -54,7 +56,7 @@ export const listCommand = buildCommand({
       },
     ],
   },
-  output: { human: formatListHuman },
+  output: { human: formatListHuman, schema: DocsListOutputSchema },
   parameters: {
     flags: {
       limit: {

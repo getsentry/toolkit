@@ -1,0 +1,89 @@
+/**
+ * Every visible command takes `--json` and declares an `output.schema`.
+ *
+ * `NO_JSON` lists the commands that can't take `--json`, with the reason.
+ *
+ * The schema drives `--fields` completion, the JSON field table in `--help`,
+ * the skill references, and the typed SDK. A scalar schema, for a command
+ * whose JSON is a bare string or number, counts too. `EXCEPTIONS` lists the
+ * commands whose JSON has no fixed shape. `FROZEN` lists the commands that
+ * had no schema when this check landed: it only shrinks. Delete an entry when
+ * its command gets a schema; never add one.
+ */
+
+import { describe, expect, test } from "vitest";
+import { routes } from "../../src/app.js";
+import { extractAllRoutes, type RouteMap } from "../../src/lib/introspect.js";
+
+/** Commands whose JSON output has no fixed shape, with the reason. */
+const EXCEPTIONS: ReadonlyMap<string, string> = new Map([
+  ["sentry explore", "rows hold the -F columns the query asks for"],
+  ["sentry api", "returns the response of any Sentry API endpoint"],
+  ["sentry schema", "returns any part of the Sentry API schema"],
+]);
+
+/** Commands that take no `--json`, with the reason. */
+const NO_JSON: ReadonlyMap<string, string> = new Map([
+  ["sentry mcp", "stdout carries the MCP server's JSON-RPC messages"],
+]);
+
+const FROZEN: readonly string[] = ["sentry trace logs", "sentry trace view"];
+
+/** Every visible command. */
+const visibleCommands = extractAllRoutes(routes as unknown as RouteMap).flatMap(
+  (route) => route.commands,
+);
+
+/** Visible commands that take `--json`, by path, with whether they declare a schema. */
+function jsonCommands(): Map<string, boolean> {
+  return new Map(
+    visibleCommands
+      .filter((command) => command.flags.some((flag) => flag.name === "json"))
+      .map((command) => [command.path, command.jsonFields !== undefined]),
+  );
+}
+
+describe("--json", () => {
+  const withoutJson = visibleCommands
+    .filter((command) => !command.flags.some((flag) => flag.name === "json"))
+    .map((command) => command.path);
+
+  test("every visible command takes --json", () => {
+    // Give the command an `output` config (see "Declaring Command Output"
+    // in packages/cli/AGENTS.md) instead of adding an entry here.
+    expect(withoutJson.filter((path) => !NO_JSON.has(path))).toEqual([]);
+  });
+
+  test("NO_JSON lists only commands without --json", () => {
+    expect(
+      [...NO_JSON.keys()].filter((path) => !withoutJson.includes(path)),
+    ).toEqual([]);
+  });
+});
+
+describe("output schemas", () => {
+  const commands = jsonCommands();
+  const missing = [...commands]
+    .filter(([, hasSchema]) => !hasSchema)
+    .map(([path]) => path);
+
+  test("every --json command declares an output schema", () => {
+    // Declare `output.schema` (see "Declaring Command Output" in
+    // packages/cli/AGENTS.md) instead of adding an entry here.
+    expect(
+      missing.filter(
+        (path) => !(EXCEPTIONS.has(path) || FROZEN.includes(path)),
+      ),
+    ).toEqual([]);
+  });
+
+  test("FROZEN drops each command that has a schema or is gone", () => {
+    expect(FROZEN.filter((path) => !missing.includes(path))).toEqual([]);
+  });
+
+  test("EXCEPTIONS lists only --json commands without a schema", () => {
+    expect(
+      [...EXCEPTIONS.keys()].filter((path) => !missing.includes(path)),
+    ).toEqual([]);
+  });
+});
