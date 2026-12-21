@@ -181,13 +181,22 @@ These are Sentry MCP application attributes that are not part of the MCP semanti
 - `app.resource.type` - Resolved Sentry resource type for `get_sentry_resource`
 - `app.transport` - The product transport label (values: "http", "sse", "stdio")
 - `app.client.family` - Low-cardinality MCP client bucket derived from User-Agent or registered client name
+- `app.access.method` - How an `/mcp` request authenticates, read from its Authorization scheme: `mcp_grant` (OAuth bearer), `sentry_access` (`Sentry-Bearer`), `none`, or `other`
+- `app.access.upstream.kind` - Kind of the Sentry token behind an authenticated `/mcp` request, from its prefix: `user`, `org`, `user_app`, `integration`, `service_account`, or `unprefixed`
 - `app.constraint.organization_slug` - Session organization constraint
 - `app.constraint.project_slug` - Session project constraint
 - `app.server.mode.experimental` - Whether experimental tools are enabled for this MCP request or stdio session
 - `app.server.distribution` - The program serving the session (values: `cli` for `sentry mcp`, `stdio` for `@sentry/mcp-server`, `cloud` for mcp.sentry.dev)
-- `app.consent.skill.<skill>.granted` - Per-skill boolean attributes for skills granted to the MCP request. Skill ids are normalized with `-` replaced by `_`
-- `app.side_quest.<id>` - `"shown"`, `"capped"` (detected but cut by the cap), or `"held_out"` (not shown, because the organization is in an experiment's control group) for each side quest a tool call detected; unset when not detected. Ids are stable snake_case
-- `app.side_quests.detected`, `app.side_quests.shown` - Integer counts of side quests detected and shown; `0` when detectors ran and found none. Each shown quest also increments the `app.side_quest.shown` counter metric, and each held-out quest `app.side_quest.held_out`, tagged `side_quest.id`; trace sampling does not drop them
+- `app.consent.access.<access>.granted` - Per-access boolean attributes for access granted to the MCP request. Access ids are normalized with `-` replaced by `_`
+- `app.side_quest.<id>` - The state of each side quest a tool call detected; unset when not detected. Ids are stable snake_case. Values:
+  - `shown`
+  - `capped`: detected but cut by the limit of 3
+  - `held_out`: the organization is in an experiment's control group
+  - `suppressed`: a quest with `repeat` that this user saw within its period
+  - `no_history`: a quest with `repeat` where the server keeps no history, such as stdio or token auth
+  - `history_error`: a quest with `repeat` whose history read failed or timed out
+- `app.side_quests.detected`, `app.side_quests.shown` - Integer counts of side quests detected and shown; `0` when detectors ran and found none. Each quest also increments a counter metric named for its state (`app.side_quest.shown`, `held_out`, `suppressed`, `no_history` or `history_error`), tagged `side_quest.id`; trace sampling does not drop them
+- `app.side_quest.<id>.project_ids` - Comma-separated IDs of the projects a shown or hidden quest is about, for the quests that set them. The counter metrics carry the same list as `side_quest.project_ids`, so analytics can compare setup for the exact projects in each experiment half
 - `app.side_quest.related_issues_open.issue_ids` - Comma-separated short IDs of the related issues that `update_issue`'s `related_issues_open` quest lists (up to 3), so analytics can match a later `get_sentry_resource` or `update_issue` call to a suggested issue
 - `app.side_quest.related_issues_open.count` - Integer count of related issues still open when `update_issue` shows the `related_issues_open` quest, the number its tip states; a lower bound when a relation type filled its page
 - `app.search_attributes.outcome` - How a `search_attributes` call ended: `list` (no `query`), `best_match`, `candidates`, `no_match`, `none_seen` (no attributes in the period), or a fallback to listing, `no_ai_provider` or `ai_unavailable`
@@ -301,6 +310,15 @@ Shared low-cardinality attributes:
 - `app.response.status_class` - Status family such as `2xx` or `4xx`
 - `app.route.group` - Coarse route family: `mcp`, `oauth`, `chat`, or `search`
 
+Request-wide attributes. The Cloudflare worker sets these on the isolation
+scope with `setRequestTelemetry()` (`src/server/oauth/telemetry.ts`), so every
+span, log, and metric of the request carries them, including requests that
+are rate-limited or fail authentication:
+
+- `app.client.family` - On every request
+- `app.access.method` - On `/mcp` requests
+- `app.access.upstream.kind` - On authenticated `/mcp` requests
+
 Additional attributes on MCP response metrics:
 
 - `app.client.family` - Bucketed MCP client User-Agent
@@ -318,7 +336,6 @@ Optional local rate-limit attributes:
 
 Optional OAuth error attributes:
 
-- `app.access.method` - Access path: `mcp_grant` or `sentry_access`
 - `app.access.error.code` - Bounded OAuth error code such as `invalid_access`,
   `invalid_grant`, or `other`
 - `app.access.error.reason` - Low-cardinality description bucket such as

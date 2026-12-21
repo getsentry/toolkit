@@ -1,7 +1,9 @@
 import { getActiveSpan, metrics } from "@sentry/core";
 import { describe, expect, it, vi } from "vitest";
+import { UsageByOutcomeSchema } from "../api-client/schema";
 import {
   SEARCH_SIDE_QUEST_IDS,
+  buildNotStoredSideQuests,
   buildSearchSideQuests,
   isHeldOut,
 } from "./search-side-quests";
@@ -229,12 +231,18 @@ describe("buildSearchSideQuests", () => {
       "app.side_quests.detected": 1,
       "app.side_quests.shown": 0,
       "app.side_quest.logs_never_sent": "held_out",
+      "app.side_quest.logs_never_sent.project_ids": "app",
     });
     expect(vi.mocked(metrics.count).mock.calls).toEqual([
       [
         "app.side_quest.held_out",
         1,
-        { attributes: { "side_quest.id": "logs_never_sent" } },
+        {
+          attributes: {
+            "side_quest.id": "logs_never_sent",
+            "side_quest.project_ids": "app",
+          },
+        },
       ],
     ]);
   });
@@ -251,5 +259,93 @@ describe("isHeldOut", () => {
     ["Acme", true],
   ])("keeps %s in its half", async (slug, heldOut) => {
     expect(await isHeldOut(slug)).toBe(heldOut);
+  });
+});
+
+type Row = [outcome: string, reason: string | null, quantity: number];
+
+describe("buildNotStoredSideQuests", () => {
+  function buildNotStored(dataset: "logs" | "spans", ...rows: Row[]) {
+    return buildNotStoredSideQuests(
+      {
+        dataset,
+        organizationSlug: SHOWN_ORG,
+        project: makeProject("app", "python"),
+        usage: UsageByOutcomeSchema.parse({
+          groups: rows.map(([outcome, reason, quantity]) => ({
+            by: { outcome, reason },
+            totals: { "sum(quantity)": quantity },
+          })),
+        }),
+      },
+      session,
+    );
+  }
+
+  it("says when the organization's quota is used up", async () => {
+    expect(
+      await buildNotStored(
+        "spans",
+        ["filtered", "web-crawlers", 5],
+        ["rate_limited", "span_usage_exceeded", 900],
+        ["client_discard", "sample_rate", 5000],
+      ),
+    ).toMatchInlineSnapshot(`
+      [
+        {
+          "docs": "https://docs.sentry.io/pricing/quotas/",
+          "id": "spans_not_stored",
+          "next": [
+            {
+              "args": {
+                "dataset": "spans",
+                "organizationSlug": "my-org",
+                "projectSlug": "app",
+                "statsPeriod": "24h",
+              },
+              "tool": "find_dropped_events",
+            },
+          ],
+          "tip": "Sentry dropped all the spans this project sent in the last 24 hours because the organization used up its tracing quota, so no search can find spans from that time. Tell the user. Sentry keeps dropping new spans until the quota is raised or resets.",
+        },
+      ]
+    `);
+  });
+
+  it.each([
+    ["project_quota_log_byte_usage_exceeded", "the project used up its logs"],
+    ["log_byte_usage_exceeded", "the organization used up its logs"],
+    ["usage_exceeded", "the organization used up its logs"],
+    ["key_quota", "for the reason `key_quota`"],
+    ["none", "in the last 24 hours, so no search"],
+  ])("explains drops for %s", async (reason, explanation) => {
+    const [quest] =
+      (await buildNotStored("logs", ["rate_limited", reason, 1])) ?? [];
+    expect(quest?.tip).toContain(explanation);
+  });
+
+  it.each<[string, Row[]]>([
+    ["nothing arrived", []],
+    ["the SDK discarded everything", [["client_discard", "sample_rate", 9]]],
+  ])("says when %s", async (_, rows) => {
+    expect(await buildNotStored("logs", ...rows)).toMatchInlineSnapshot(`
+      [
+        {
+          "docs": "https://docs.sentry.io/platforms/python/logs/",
+          "id": "logs_not_stored",
+          "tip": "This project has sent logs before, but Sentry received none in the last 24 hours. Tell the user. If they expect recent logs, check that the app is running and that its Sentry setup still sends logs.",
+        },
+      ]
+    `);
+  });
+
+  it("returns nothing when any data was accepted", async () => {
+    expect(
+      await buildNotStored(
+        "spans",
+        ["accepted", null, 1],
+        ["rate_limited", "span_usage_exceeded", 900],
+      ),
+    ).toBeUndefined();
   });
 });

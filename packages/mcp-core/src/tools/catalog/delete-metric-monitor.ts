@@ -12,7 +12,7 @@ import {
 export default defineTool({
   name: "delete_metric_monitor",
   title: "Delete Metric Monitor",
-  skills: ["project-management"],
+  access: ["project-management"],
   requiredScopes: ["org:read", "project:read", "alerts:write"],
   description: [
     "Permanently delete a Sentry Metric Monitor, and its legacy metric alert and incident history if present. Connected Alerts are kept.",

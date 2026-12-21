@@ -5,6 +5,8 @@
  * Used by both the `auth login` command and auto-auth in bin.ts.
  */
 
+import type { InferOutput } from "valibot";
+import type { AuthLoginOutputSchema } from "../output-schemas/auth.js";
 import { openBrowser } from "./browser.js";
 import { setupCopyKeyListener } from "./clipboard.js";
 import { getAccountRow } from "./db/accounts.js";
@@ -20,25 +22,7 @@ import { reportCliError } from "./error-reporting.js";
 const log = logger.withTag("auth.login");
 
 /** Structured result returned on successful authentication. */
-export type LoginResult = {
-  /** Authentication method used. */
-  method: "oauth" | "token";
-  /** User identity if available. */
-  user?:
-    | {
-        name?: string | undefined;
-        email?: string | undefined;
-        username?: string | undefined;
-        id?: string | undefined;
-      }
-    | undefined;
-  /** Path where credentials are stored. */
-  configPath: string;
-  /** Token lifetime in seconds, if known. */
-  expiresIn?: number | undefined;
-  /** Whether the OAuth access token can be refreshed automatically. */
-  refreshEnabled?: boolean;
-};
+export type LoginResult = InferOutput<typeof AuthLoginOutputSchema>;
 
 /**
  * Build a clean user object for {@link LoginResult}, omitting falsy

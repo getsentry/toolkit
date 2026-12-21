@@ -174,16 +174,16 @@ Top-level layout:
   only the CLI needs; the bundle script fails on commands, markdown rendering,
   agent skills, completions, terminal images, and the SQLite WASM fallback.
 - **`src/commands/`** — one directory per command group (`agent-conversation`,
-  `alert`, `auth`, `build`, `cli`, `code-mappings`, `dashboard`,
-  `debug-files`, `docs`, `dsn`, `event`, `feedback`, `integration`, `issue`,
+  `alert`, `auth`, `build`, `cli`, `code-mapping`, `dashboard`,
+  `debug-file`, `docs`, `dsn`, `event`, `feedback`, `integration`, `issue`,
   `local`, `log`, `monitor`, `org`, `platform`, `project`, `release`,
   `replay`, `repo`, `snapshots`, `sourcemap`, `span`, `status`, `team`,
   `token`, `trace`, `trial`) plus standalone command files (`api.ts`,
   `explore.ts`, `help.ts`, `info.ts`, `init.ts`, `mcp.ts`, `schema.ts`, plus
   the hidden `bash-hook.ts`, `send-event.ts`, and `send-envelope.ts`). A
   command for one platform, language, or build tool goes in the group for
-  the artifact it handles, not at the top level: `debug-files proguard`,
-  `debug-files dart-symbol-map`, `debug-files wasm split`, and
+  the artifact it handles, not at the top level: `debug-file proguard`,
+  `debug-file dart-symbol-map`, `debug-file wasm split`, and
   `sourcemap react-native`. When a command moves, keep its old top-level
   name as a hidden route in `app.ts` and the manifest, because build scripts
   call it. The library SDK drops hidden routes, so add the old SDK accessor
@@ -265,7 +265,7 @@ Lint enforcement: `stderr.write()` is banned in command files (GritQL rule). Use
 
 `output.schema` drives `--fields` completion, the JSON field table in `--help`, and the skill references. Nothing validates output against it, so declare each field once and derive the TypeScript type from the schema; the compiler then keeps the two in sync ([#1824](https://github.com/getsentry/toolkit/issues/1824)).
 
-Every command with `--json` declares an `output.schema`; `test/lib/output-schema-coverage.test.ts` enforces it. Its `EXCEPTIONS` list holds the few commands whose JSON has no fixed shape (`explore`, `api`, `schema`). Its `FROZEN` list holds the commands that had no schema when the check landed. It only shrinks: delete a command's entry when you add its schema, and never add one.
+Every visible command takes `--json` and declares an `output.schema`; `test/lib/output-schema-coverage.test.ts` enforces both. A command whose JSON is a bare value declares a scalar schema (`pipe(string(), description(…))`); it has no fields, so `--fields`, the help table, and the skill reference skip it. Its `NO_JSON` list holds the commands that can't take `--json` (`mcp`, whose stdout carries JSON-RPC). Its `EXCEPTIONS` list holds the few commands whose JSON has no fixed shape (`explore`, `api`, `schema`). Its `FROZEN` list holds the commands that had no schema when the check landed. It only shrinks: delete a command's entry when you add its schema, and never add one.
 
 The schemas live in `src/output-schemas/<area>.ts` (one module per top-level command), which only the build loads ([#1914](https://github.com/getsentry/toolkit/issues/1914)). `script/generate-output-schemas.ts` (part of `generate:docs`) reads each exported `…Schema` and writes its field list and `--fields` paths to the gitignored `src/generated/output-schemas/<area>.ts`, under the same export name. A command imports that data as its `output.schema`, so a run loads only its own route's field lists, and none of the schemas:
 
@@ -372,14 +372,18 @@ and only shrink.
   the named exceptions. Reuse a verb before adding one. CODEOWNERS asks for a
   review of every change to that file. `src/command-manifest.ts` fails to
   compile on a visible top-level command that `TOP_LEVEL_COMMANDS` doesn't
-  list: use `group()` for a noun and `hidden()` for an alias.
+  list: use `group()` for a noun and `hidden()` for an alias. To rename a
+  shipped command, keep its old name routing (a `hidden()` route or a route
+  alias) and add it to `RENAMED_COMMANDS` in `script/generate-sdk.ts`, which
+  keeps the old SDK accessor and type names as deprecated aliases.
 
-- **One verb subcommand per action.** `issue assign`, `issue priority`,
+- **One verb subcommand per action.** `issue assign`, `issue prioritize`,
   `issue resolve`, not `issue edit --assignee … --priority …`. A subcommand
   named `edit`, `update`, `set`, `change`, `modify`, or `patch` fails the
-  test; the alert-rule and widget `edit` commands are the exceptions.
+  test; the alert-rule and widget `edit` commands are the exceptions, and
+  so is `platform set`, which sets one field.
 - **No required flags.** A value the command cannot run without is a
-  positional: `issue assign <issue>... <assignee>`, `issue priority
+  positional: `issue assign <issue>... <assignee>`, `issue prioritize
   <issue>... <priority>`. Flags are optional add-ons (`--reason`, `--json`).
   For issues followed by one value, use `issuesWithValuePositional` from
   `src/commands/issue/positional.ts`.
@@ -429,10 +433,10 @@ rather than org `<x>`, `validate: false` to recover malformed IDs once the
 target is known. The result is a `target` string for `parseOrgProjectInput`
 and the IDs. Add a kind to `ID_KINDS` rather than validating IDs in a command;
 the `sentry-cli/no-ad-hoc-id-arguments` lint rule rejects hand-written ID
-parsing (`parseSlashSeparatedArg`, `HEX_ID_RE`, ...) in commands and kinds
-defined outside `ID_KINDS`. A kind without names gets a hint to search
-(`search`) when text is passed for an ID: `validate()` throws it, so it comes
-after any recovery.
+parsing (`parseSlashSeparatedArg`, `HEX_ID_RE`, `parseOrgScopedArg`, ...) in
+commands and kinds defined outside `ID_KINDS`. A kind without names gets a
+hint to search (`search`) when text is passed for an ID: `validate()` throws
+it, so it comes after any recovery.
 
 Some kinds name items without an ID (`IdKind.names`): a dashboard by its
 title (`ID_KINDS.dashboard`; unquoted words after a target are one title),
@@ -445,6 +449,16 @@ fall back to the whole input as the title. Dashboard commands take
 reads a target and a title filter instead (`parseDashboardListArgs`).
 `event view` checks for an issue before an event ID, with
 `ID_KINDS.issue.distinctForm` (`parseEventViewInput`).
+Items that live in an org and never in a project (`IdKind.orgOnly`: tokens,
+releases, and the names `team create` and `token create` take) read one
+`<org>/<rest>` token with everything after the org as the ID or name, so a
+token name or release version keeps its slashes; the org is a lowercase slug,
+so `My Token/prod` is all name. A command that takes such a name and no ID
+parses `[<org>/]<name>` with `parseOrgNameInput` and a name-only kind
+(`ID_KINDS.release`, `newTeam`, `newToken`), not an org-slug regex of its
+own. Items that live in a project (`IdKind.inProject`: client keys and issue
+alert rules) read `[<org>/]<project>/<rest>` the same way, with
+`needsProject`.
 `test/lib/argument-conventions.test.ts` feeds the same inputs to every
 command that takes IDs, issues, or releases, through the command's own
 positional; add a new command to its tables, and encode a legitimate
@@ -515,9 +529,9 @@ and gets `{ ref, target }` from `await rule.resolved`.
 
 **Upload positionals:** a command that uploads files takes
 `[<org>/<project>] <path>...` from `uploadArguments({ brief, usageHint })` in
-`src/lib/upload-target.ts` (`debug-files upload`, `debug-files proguard
-upload`, `debug-files dart-symbol-map upload`, `sourcemap upload`, `build
-upload`, `snapshots upload`, `code-mappings upload`). The first argument is
+`src/lib/upload-target.ts` (`debug-file upload`, `debug-file proguard
+upload`, `debug-file dart-symbol-map upload`, `sourcemap upload`, `build
+upload`, `snapshot upload`, `code-mapping upload`). The first argument is
 the target only when it is not on disk and is slug-shaped; when it resolves,
 the resolver logs one stderr line saying it was read as the target.
 A command that takes one path passes `single: { name, brief }`: a lone
@@ -573,6 +587,15 @@ this for trace targets). Commands that recover a malformed ID (`trace view`,
 `resolve`, which can look the prefix up: `parseTraceArgumentsInput` and
 `resolveTraceArguments` do this for trace IDs. A missing ID or a bad target
 still fails the parse.
+
+Its `args` list is the one place the positional's syntax is written: each
+entry is one argument word (`name`, plus `prefix`, `optional`, `variadic`),
+so `[{ name: "event-id", prefix: "org/project" }]` is
+`[<org>/<project>/]<event-id>`. `buildCommand` turns it into the usage line
+of `--help`, `sentry help --json`, the docs and the skill references, since
+Stricli can only print an array positional as `<placeholder>...`. Error
+hints that show the usage use `formatArgs(ARGS)` on the same list. There is
+no `docs.customUsage`; `CommandDocumentation` leaves it out.
 
 Which argument is the ID and which is its target is decided by
 `grammar/id-arguments.pegjs`, not by counting arguments in TypeScript. The
@@ -864,7 +887,7 @@ that fits your use case):
 When `--limit` exceeds `API_MAX_PER_PAGE` (100), list commands MUST transparently
 fetch multiple pages to fill the requested limit. Always do this with
 `paginate()` from `src/lib/api/infrastructure.ts`; never write the cursor loop
-yourself. The `sentry-cli/no-manual-pagination` lint rule rejects loops that
+yourself. The `toolkit/no-manual-pagination` lint rule rejects loops that
 follow cursors and count toward a limit.
 
 ```typescript
@@ -933,6 +956,10 @@ All command docs and skill files are generated via `pnpm run generate:docs`. Thi
 - `pnpm run check:doc-examples` also checks string-literal `sdk.run(…)` calls in TypeScript fences and `@example` JSDoc (`src/index.ts`). They are found by parsing with the TypeScript compiler (`script/sdk-run-calls.ts`); don't add regex-based source parsing.
 - Lists that mirror code (scanned DSN extensions, alias examples, destructive commands, detected agents, the `library-usage.md` `sdk.run()` sample built from `issue list` examples) are generated sections in `script/generate-docs-sections.ts`; add new mirrors there instead of hand-writing them.
 
+### Wizard Integrations
+
+Each `sentry wizard` integration registers itself: its directory under `src/lib/wizard/` has an `integration.ts` that exports `integration`, its id, picker label, Sentry platforms and `run`, typed `as const satisfies WizardIntegrationDefinition` (`src/lib/wizard/utils/types.ts`). The `wizard-integrations` generator step collects every `src/lib/wizard/*/**/integration.ts` into `src/generated/wizard-integrations.ts` (committed, so type-aware lint sees the ids; the pre-commit hook regenerates it), which the integration ids, the picker and `sentry platform list`'s wizard column read. Adding an integration takes no edit outside its directory. `run` loads the flow with a dynamic `import()`, so `integration.ts` stays light.
+
 ### Wizard Questions
 
 Every wizard prompt (`clack.confirm`, `clack.select`, `clack.multiselect`, `clack.text` from `src/lib/wizard/utils/clack/prompts.ts`) takes an `id`, which its type requires: kebab-case, named after what the question decides, such as `package-manager` or `tunnel-route`. The `wizard-questions` generator step (`script/lib/wizard-questions.ts`) lists every question from these ids, and `sentry wizard` builds a `--<id>`/`--no-<id>` flag for each yes/no question and its `--answers` checks from that list, so a new prompt needs no other registration.
@@ -941,6 +968,7 @@ Every wizard prompt (`clack.confirm`, `clack.select`, `clack.multiselect`, `clac
 - One id is one question. Reuse an id only for a prompt asked in the same words, or for a yes/no question that several prompts word differently (`continue-unsupported`, `modify-config`), which goes in `WIZARD_ANSWER_FLAGS` (`src/lib/wizard/utils/answers.ts`) with its canonical wording. The generator rejects anything else.
 - Before adding a yes/no question, which adds a flag, reuse an id that means the same; infer the answer from the project with the prompt's `inferred` (as `uses-ci` does from CI config files); or, for a step only a person can do, such as pasting a snippet, ask with `clack.atTerminal`, which has no id and logs its `followUp` without a terminal. `test/lib/wizard/utils/answer-flags.test.ts` freezes the flags and lists the most similar questions when one is added.
 - Import prompts only from `clack` in `prompts.ts`: oxlint rejects `@clack/prompts` and `terminal` elsewhere in `src/lib/wizard/`, and `clack` leaves off clack's prompts that take no id, such as `password`.
+- Write output only through `clack` (its log helpers, `note`, `spinner`, `rawOutput`), never to `process.stdout`: under `sentry wizard --json` they add `messages` to the one object the run ends with (`src/lib/wizard/utils/json-output.ts`), and a question nothing answered becomes its `question` and stops the run instead of asking. A child process that would inherit stdout sends it to stderr while `wizardRecordSink()` is set, as `runBuildCommand` does.
 - A test that stands in for the person at the terminal stubs `terminal.select` (and the other prompts) from `prompts.ts`, not `clack.select`, so flags and `--answers` still answer. For a `clack.atTerminal` step, it stubs `terminal.attached` to return `true`, and the `@clack/prompts` prompt.
 
 ### Valibot Schemas for Validation

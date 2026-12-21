@@ -110,7 +110,8 @@ export type FlagDef = {
   brief?: string;
   default?: unknown;
   optional?: boolean;
-  variadic?: boolean;
+  /** Repeatable; a string also splits each value on that separator. */
+  variadic?: boolean | string;
   placeholder?: string;
   hidden?: boolean;
   /** Takes a value only as `--flag=value` (our Stricli patch); bare, it consumes nothing. */
@@ -136,7 +137,10 @@ export type CommandInfo = {
   positionals: PositionalInfo[];
   aliases: Record<string, string>;
   examples: string[];
-  /** JSON output field metadata extracted from `OutputConfig.schema` */
+  /**
+   * JSON output field metadata extracted from `OutputConfig.schema`; empty
+   * for a scalar schema, such as a command that writes a bare string
+   */
   jsonFields?: SchemaFieldInfo[] | undefined;
   /** Present (and `true`) when the command is destructive or irreversible */
   destructive?: true;
@@ -149,7 +153,8 @@ export type FlagInfo = {
   kind: FlagDef["kind"];
   default?: unknown;
   optional: boolean;
-  variadic: boolean;
+  /** Repeatable; a string also splits each value on that separator. */
+  variadic: boolean | string;
   hidden: boolean;
   /** Value attaches only as `--flag=value`. */
   inlineOnly?: boolean;
@@ -328,7 +333,7 @@ export function buildCommandInfo(cmd: Command, path: string): CommandInfo {
       (example) =>
         `# ${example.description}\n${exampleSteps(example, "sentry").join("\n")}`,
     ),
-    jsonFields: cmd.__jsonFields?.length ? [...cmd.__jsonFields] : undefined,
+    jsonFields: cmd.__jsonFields ? [...cmd.__jsonFields] : undefined,
     ...(cmd.__destructive ? { destructive: true as const } : {}),
   };
 }

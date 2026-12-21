@@ -17,7 +17,7 @@ export default defineTool({
   title: "Update Explore Saved Query",
   description:
     "Update an Explore saved query by ID. Omitted top-level fields keep their saved values. Supplying query replaces the entire query list. Copy the saved list before editing a chart and use transformations: [] to clear its pipeline.",
-  skills: ["project-management"],
+  access: ["project-management"],
   requiredScopes: ["project:read", "saved_query:read", "saved_query:write"],
   annotations: {
     readOnlyHint: false,
@@ -35,6 +35,7 @@ export default defineTool({
     const { organizationSlug, savedQueryId: id } = params;
     const { projectFilter, ...changes } = omitUndefined(params.changes);
     if (!projectFilter && Object.keys(changes).length === 0) {
+      // oxlint-disable-next-line toolkit/no-handler-input-checks -- the tool resends the full query, so an empty edit silently rewrites it
       throw new UserInputError(
         "Provide at least one field to update on the saved query.",
       );

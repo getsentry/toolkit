@@ -1,14 +1,14 @@
 import { inlineCode } from "@sentry/toolkit-core/markdown";
-import type { Project } from "../api-client/types";
+import type { Project, UsageByOutcome } from "../api-client/types";
 import {
   type SideQuest,
   type SideQuestCandidate,
   type SideQuestDetector,
+  type SideQuestSession,
   MAX_DETAILS,
   buildSideQuests,
   recordHeldOutSideQuests,
 } from "./side-quests";
-import type { ToolSession } from "./tool-helpers/tool-call-formatting";
 
 /**
  * The side quests for a search that found nothing: setup that would give
@@ -31,6 +31,8 @@ export const SEARCH_SIDE_QUEST_IDS = {
   logsMissingInProjects: "logs_missing_in_projects",
   spansNeverSent: "spans_never_sent",
   spansMissingInProjects: "spans_missing_in_projects",
+  logsNotStored: "logs_not_stored",
+  spansNotStored: "spans_not_stored",
 } as const;
 
 interface SetupSteps {
@@ -147,7 +149,10 @@ function getSteps(platform: string): SetupSteps | null {
     : (STEPS_BY_PLATFORM.get(family) ?? null);
 }
 
-function getPlatformDocs(platform: string, page: string): string | undefined {
+export function getPlatformDocs(
+  platform: string,
+  page: string,
+): string | undefined {
   const [family = ""] = platform.split("-");
   const path = DOCS_BY_PLATFORM.get(platform) ?? DOCS_BY_PLATFORM.get(family);
   return path && `https://docs.sentry.io/platforms/${path}/${page}/`;
@@ -160,6 +165,8 @@ const PRODUCTS = {
     docs: "https://docs.sentry.io/product/logs/getting-started/",
     neverSentId: SEARCH_SIDE_QUEST_IDS.logsNeverSent,
     someProjectsId: SEARCH_SIDE_QUEST_IDS.logsMissingInProjects,
+    notStoredId: SEARCH_SIDE_QUEST_IDS.logsNotStored,
+    quota: "logs",
     data: "logs",
     search: "log search",
     offer: "send the app's logs to Sentry",
@@ -171,6 +178,8 @@ const PRODUCTS = {
     docs: "https://docs.sentry.io/concepts/key-terms/tracing/",
     neverSentId: SEARCH_SIDE_QUEST_IDS.spansNeverSent,
     someProjectsId: SEARCH_SIDE_QUEST_IDS.spansMissingInProjects,
+    notStoredId: SEARCH_SIDE_QUEST_IDS.spansNotStored,
+    quota: "tracing",
     data: "spans",
     search: "trace search",
     offer: "turn on tracing",
@@ -179,6 +188,15 @@ const PRODUCTS = {
 } as const;
 
 export type SideQuestDataset = keyof typeof PRODUCTS;
+
+/** The platform's setup step, if known, and why the data is worth sending. */
+export function getSetupSentences(
+  platform: string,
+  dataset: SideQuestDataset,
+): string[] {
+  const step = getSteps(platform)?.[dataset];
+  return [...(step ? [step] : []), PRODUCTS[dataset].why];
+}
 
 export function getSetupDocs(
   platform: string,
@@ -230,14 +248,12 @@ function detectNeverSent(
   return {
     rank: 0,
     id: product.neverSentId,
+    projectIds: projects.map(({ id }) => String(id)),
     tip: [
       `${only ? "This project has never" : "No project in this organization has ever"} sent ${product.data} to Sentry, so no ${product.search} can match.`,
       `Tell the user, and offer to ${product.offer}.`,
-      getSteps(platform)?.[dataset],
-      product.why,
-    ]
-      .filter(Boolean)
-      .join(" "),
+      ...getSetupSentences(platform, dataset),
+    ].join(" "),
     docs: getSetupDocs(platform, dataset),
   };
 }
@@ -260,6 +276,7 @@ function detectMissingInProjects(
   return {
     rank: 0,
     id: product.someProjectsId,
+    projectIds: neverSent.map(({ id }) => String(id)),
     tip: `These projects have never sent ${product.data} to Sentry, so this search can't cover them. If you're investigating one of them, tell the user, and offer to ${product.offer}. ${product.why}`,
     docs: product.docs,
     details: neverSent.map(({ slug, platform }) => {
@@ -269,12 +286,92 @@ function detectMissingInProjects(
   };
 }
 
+/** A project that has sent the data before, and what happened to it lately. */
+export interface NotStoredInput {
+  dataset: SideQuestDataset;
+  organizationSlug: string;
+  project: Project;
+  /** The project's data of this type from the last 24 hours. */
+  usage: UsageByOutcome;
+}
+
+function describeDrop(reason: string, dataset: SideQuestDataset) {
+  if (!/(?:^|_)usage_exceeded$/.test(reason)) {
+    return {
+      cause: reason && `, mostly for the reason ${inlineCode(reason)}`,
+      fix: "Tell the user.",
+    };
+  }
+  const owner = reason.startsWith("project_quota_")
+    ? "project"
+    : "organization";
+  return {
+    cause: ` because the ${owner} used up its ${PRODUCTS[dataset].quota} quota`,
+    fix: `Tell the user. Sentry keeps dropping new ${dataset} until the quota is raised or resets.`,
+  };
+}
+
+/** Says why none of the data was stored in the last 24 hours. */
+function detectNotStored({
+  dataset,
+  organizationSlug,
+  project,
+  usage,
+}: NotStoredInput): SideQuestCandidate | null {
+  if (usage.some((row) => row.outcome === "accepted" && row.quantity > 0)) {
+    return null;
+  }
+  // The SDK discards some data before sending it, which Sentry doesn't drop.
+  const [drop] = usage
+    .filter(
+      ({ outcome, quantity }) =>
+        quantity > 0 && outcome !== "accepted" && outcome !== "client_discard",
+    )
+    .sort((a, b) => b.quantity - a.quantity);
+  const id = PRODUCTS[dataset].notStoredId;
+  if (!drop) {
+    return {
+      rank: 0,
+      id,
+      tip: `This project has sent ${dataset} before, but Sentry received none in the last 24 hours. Tell the user. If they expect recent ${dataset}, check that the app is running and that its Sentry setup still sends ${dataset}.`,
+      docs: getSetupDocs(project.platform ?? "", dataset),
+    };
+  }
+  const { cause, fix } = describeDrop(drop.reason, dataset);
+  return {
+    rank: 0,
+    id,
+    tip: `Sentry dropped all the ${dataset} this project sent in the last 24 hours${cause}, so no search can find ${dataset} from that time. ${fix}`,
+    next: [
+      {
+        tool: "find_dropped_events",
+        args: {
+          organizationSlug,
+          projectSlug: project.slug,
+          dataset,
+          statsPeriod: "24h",
+        },
+      },
+    ],
+    docs: "https://docs.sentry.io/pricing/quotas/",
+  };
+}
+
+/** The side quests for an empty search of a project that has sent the data. */
+export async function buildNotStoredSideQuests(
+  input: NotStoredInput,
+  session: SideQuestSession,
+): Promise<SideQuest[] | undefined> {
+  return await buildSideQuests(input, [detectNotStored], session);
+}
+
 const DETECTORS: readonly SideQuestDetector<SearchSideQuestInput>[] = [
   detectNeverSent,
   detectMissingInProjects,
 ];
 
-// Random, so that this split is independent of any other experiment's.
+// Random, so the split doesn't line up with other experiments. All side quest
+// experiments share it, so an organization gets all of them or none.
 const SPLIT_SEED = "0ca945747e721eac";
 
 /**
@@ -302,14 +399,14 @@ export interface SearchSideQuests {
 export async function buildSearchSideQuests(
   input: SearchSideQuestInput,
   organizationSlug: string,
-  session: ToolSession,
+  session: SideQuestSession,
 ): Promise<SearchSideQuests> {
   if (await isHeldOut(organizationSlug)) {
     recordHeldOutSideQuests(input, DETECTORS);
     return { cannotMatch: false };
   }
   return {
-    sideQuests: buildSideQuests(input, DETECTORS, session),
+    sideQuests: await buildSideQuests(input, DETECTORS, session),
     cannotMatch: isDataNeverSent(input),
   };
 }

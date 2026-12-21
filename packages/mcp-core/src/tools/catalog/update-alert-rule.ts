@@ -80,7 +80,7 @@ function resolveChangedSlackDestinations(
 export default defineTool({
   name: "update_alert_rule",
   title: "Update Alert Rule",
-  skills: ["project-management"],
+  access: ["project-management"],
   requiredScopes: ["org:read", "project:read", "alerts:write"],
   description: [
     "Update a Sentry Alert (notification workflow): name, status, owner, environment, notification frequency, triggers, notification actions, and connected projects or monitors.",
@@ -150,6 +150,7 @@ export default defineTool({
         params.removeDetectorIds,
       ].every((value) => value === undefined)
     ) {
+      // oxlint-disable-next-line toolkit/no-handler-input-checks -- the tool resends name and enabled, so an empty edit is a no-op write
       throw new UserInputError(
         "Provide at least one field to update on the alert rule.",
       );

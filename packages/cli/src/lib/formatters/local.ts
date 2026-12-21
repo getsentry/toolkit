@@ -81,7 +81,7 @@ export function sanitize(text: string): string {
 /** Canonical content type for Sentry envelopes. */
 export const SENTRY_CONTENT_TYPE = "application/x-sentry-envelope";
 
-/** Output format options for `--format`. */
+/** Output format options for the hidden `--format`, kept for `-F json`. */
 export const FORMAT_VALUES = ["human", "json"] as const;
 export type FormatValue = (typeof FORMAT_VALUES)[number];
 
@@ -1715,6 +1715,11 @@ const NOT_TELEMETRY_ITEM_TYPES = new Set([
   "client_report",
 ]);
 
+/** Whether an item type is telemetry, not housekeeping an SDK sends on its own. */
+export function isTelemetryItemType(type: string | undefined): boolean {
+  return type !== undefined && !NOT_TELEMETRY_ITEM_TYPES.has(type);
+}
+
 /**
  * Whether an envelope shows the app is set up: it holds an item the active
  * filters let through, or, with no filters, any item that is not
@@ -1737,7 +1742,7 @@ export function envelopeHasTelemetry(
     }
     return activeFilters.size > 0
       ? isItemIncluded(type, activeFilters, item)
-      : type !== undefined && !NOT_TELEMETRY_ITEM_TYPES.has(type);
+      : isTelemetryItemType(type);
   });
 }
 

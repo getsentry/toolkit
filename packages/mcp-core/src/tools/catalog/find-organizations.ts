@@ -9,7 +9,7 @@ import {
 } from "../../internal/tool-helpers/credential-routing";
 import { UserInputError } from "../../errors";
 import { ParamCursor, ParamSearchQuery } from "../../schema";
-import { ALL_SKILLS } from "../../skills";
+import { ALL_ACCESS } from "../../access";
 import type { ServerContext } from "../../types";
 
 const RESULT_LIMIT = 25;
@@ -138,7 +138,7 @@ async function listAcrossAccounts(
 export default defineTool({
   name: "find_organizations",
   title: "Find Organizations",
-  skills: ALL_SKILLS, // Foundational tool - available to all skills
+  access: ALL_ACCESS, // Foundational tool - available to all access
   requiredScopes: ["org:read"],
   description: `List or search the Sentry organizations the user can access. Returns each organization's slug and region URL, which other Sentry tools take, plus its web URL; ${RESULT_LIMIT} per page.`,
   inputSchema: {

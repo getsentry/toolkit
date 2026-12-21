@@ -1,0 +1,807 @@
+[
+  {
+    "id": "inspect",
+    "name": "Inspect Issues & Events",
+    "description": "Read-only access to core Sentry data: issues, events, traces, replays, releases, saved Explore queries, cron monitors, uptime monitors, metric monitors, profiles, documentation, and project metadata",
+    "defaultEnabled": true,
+    "order": 1,
+    "toolCount": 54,
+    "tools": [
+      {
+        "name": "find_alert_rules",
+        "description": "Find Sentry alert rules: Issue Alerts (notification workflows) and Metric Monitor alerts, with their conditions, actions, owner, and environment.\nMetric entries carry legacy IDs; find_metric_monitors returns canonical monitor IDs. Cron and uptime monitors: find_monitors, find_uptime_monitors.",
+        "requiredScopes": ["org:read", "project:read"]
+      },
+      {
+        "name": "find_dashboards",
+        "description": "List or search Sentry dashboards in an organization by title, returning dashboard IDs and titles. Open one with get_dashboard_details.",
+        "requiredScopes": ["org:read"]
+      },
+      {
+        "name": "find_dropped_events",
+        "description": "Find events Sentry dropped before storing them (SDK sampling, filters, rate limits, quota, spike protection), as dropped and accepted volume over time by outcome and reason. Each drop is tagged intentional (sampling, filters) or unintentional (quota, abuse). Use it to explain flat, low, or missing data that searches, charts, and dashboards cannot show; no drops means the data is complete.",
+        "requiredScopes": ["event:read"]
+      },
+      {
+        "name": "find_inbox_items",
+        "description": "List the user's Sentry inbox: issues and investigations where they or their team were assigned or mentioned, a Seer pull request is ready for review, or an investigation finished. Returns each item's title, issue short ID, latest activity, and read state. Start here when asked what needs attention or what to work on next in Sentry.",
+        "requiredScopes": ["inbox:read"]
+      },
+      {
+        "name": "find_metric_monitors",
+        "description": "Find Sentry Metric Monitors that alert when an error count, latency, log, metric, or crash rate crosses a threshold. Returns monitor IDs, queries, and connected Alerts.\nCron jobs: find_monitors. URL checks: find_uptime_monitors. Notifications: alert rules.",
+        "requiredScopes": ["org:read", "project:read"]
+      },
+      {
+        "name": "find_monitors",
+        "description": "Find Sentry cron monitors, which track scheduled jobs through check-ins. Returns each monitor's status, schedule, owner, project, and recent environment state.\nUptime URL checks: find_uptime_monitors. Metric thresholds: find_metric_monitors.\nWhen more results exist, narrow by project, environment, owner, or name.",
+        "requiredScopes": ["org:read"]
+      },
+      {
+        "name": "find_organizations",
+        "description": "List or search the Sentry organizations the user can access. Returns each organization's slug and region URL, which other Sentry tools take, plus its web URL; 25 per page.",
+        "requiredScopes": ["org:read"]
+      },
+      {
+        "name": "find_project_members",
+        "description": "List the users and teams that can be assigned issues in a Sentry project, such as to look up a person's user ID by email. Returns each member's user ID, name, email, and assignee actor, and each team with access to the project.",
+        "requiredScopes": ["project:read"]
+      },
+      {
+        "name": "find_projects",
+        "description": "List or search projects in a Sentry organization. Returns project slugs, 25 per page.",
+        "requiredScopes": ["project:read"]
+      },
+      {
+        "name": "find_related_issues",
+        "description": "Find Sentry issues related to an issue: likely duplicates with a similar stack trace or the same title in the same project, other errors in the same trace, issues Seer found to share a root cause, and the error issues behind a metric alert. Returns each related issue with its status and why it's related. Use it before resolving or ignoring an issue.",
+        "requiredScopes": ["event:read"]
+      },
+      {
+        "name": "find_releases",
+        "description": "List or search releases (deployed versions) in a Sentry organization or project. Returns each release's dates, new issue count, last commit, and last deploy. Returns at most 25 releases with no next page; narrow by project or version to see others.",
+        "requiredScopes": ["project:read"]
+      },
+      {
+        "name": "find_teams",
+        "description": "List or search teams in a Sentry organization. Returns each team's slug and numeric ID, 25 per page.",
+        "requiredScopes": ["team:read"]
+      },
+      {
+        "name": "find_uptime_monitors",
+        "description": "Find Sentry uptime monitors, which check a URL over HTTP. Returns each monitor's URL, status, interval, owner, and project.\nScheduled jobs (cron): find_monitors. Metric thresholds: find_metric_monitors.\nWhen more results exist, narrow by project, environment, owner, or name.",
+        "requiredScopes": ["org:read", "project:read"]
+      },
+      {
+        "name": "get_agent_conversation_details",
+        "description": "Get the transcript of one Sentry agent conversation (formerly AI conversation): user and assistant messages and tool calls in order, with trace and span IDs for debugging. Long transcripts come in pages of about 25k characters with content previews; asking for one span returns its full content. To find conversations, use search_agent_conversations.",
+        "requiredScopes": ["event:read", "project:read"]
+      },
+      {
+        "name": "get_alert_options",
+        "description": "List what a Sentry Alert (notification workflow) can use: notification actions and integrations (Slack, Teams, email, PagerDuty) with their config schemas, trigger and filter conditions, or monitor and issue-stream sources.\nUse the results in create_alert_rule or update_alert_rule. Slack and Teams take channel names; Discord needs a channel ID or URL. Choices for dynamic Sentry App fields are not listed.",
+        "requiredScopes": ["org:read", "project:read"]
+      },
+      {
+        "name": "get_alert_rule",
+        "description": "Get one Sentry alert rule by ID or exact name: its triggers, conditions, notification actions, connected monitors, and project scope.\nPrefer get_metric_monitor_details for Metric Monitors; cron and uptime monitors have their own get tools.",
+        "requiredScopes": ["org:read", "project:read"]
+      },
+      {
+        "name": "get_dashboard_details",
+        "description": "Get one Sentry dashboard by numeric ID or exact title: its widgets with saved query definitions and transformations, projects, environments, filters, and layout, plus material unintentional drops behind its charts. Returns saved queries, not live widget data. To find a dashboard, use find_dashboards.",
+        "requiredScopes": ["org:read"]
+      },
+      {
+        "name": "get_doc",
+        "description": "Fetch the full markdown content of a Sentry documentation page.",
+        "requiredScopes": []
+      },
+      {
+        "name": "get_event_attachment",
+        "description": "List or download the attachments of a Sentry event, such as screenshots, log files, and minidumps uploaded with an error report.",
+        "requiredScopes": ["event:read"]
+      },
+      {
+        "name": "get_event_stacktrace",
+        "description": "Get the full stack trace (stacktrace) of one thread in a Sentry event, such as a non-crashed thread listed in the issue details. Lists the threads when the selector matches none or several. For an event with no threads, returns its event-level stacktrace.",
+        "requiredScopes": ["event:read"]
+      },
+      {
+        "name": "get_explore_saved_query",
+        "description": "Retrieve an Explore saved query by ID, including filters, project scope, interval, and each chart's ordered transformations. Returns the saved configuration and a link to open it from Saved Queries.",
+        "requiredScopes": ["project:read", "saved_query:read"]
+      },
+      {
+        "name": "get_issue_activity",
+        "description": "Get the activity feed and comments of a Sentry issue: who resolved, ignored, assigned, or commented on it, and when.",
+        "requiredScopes": ["event:read"]
+      },
+      {
+        "name": "get_issue_breadcrumbs",
+        "description": "Get the breadcrumb trail of a Sentry issue event: the navigation, console, HTTP, and user actions leading up to the error.",
+        "requiredScopes": ["event:read"]
+      },
+      {
+        "name": "get_issue_details",
+        "description": "Get the details of one Sentry issue, by issue ID, URL, or event ID: title, status, counts, the latest or a chosen event with its stacktrace, Seer root cause, suspect commit, linked tickets, and replays. Can also return installed package versions for one event. Use search_issues to list issues.",
+        "requiredScopes": ["event:read"]
+      },
+      {
+        "name": "get_issue_tag_values",
+        "description": "Get the tag value distribution of a Sentry issue: counts of each browser, environment, release, URL, or other tag value affected. Tag keys vary by platform, SDK, and custom tags.",
+        "requiredScopes": ["event:read"]
+      },
+      {
+        "name": "get_issue_user_reports",
+        "description": "Get the legacy User Reports and crash-report feedback attached to a Sentry issue: what users said happened. For User Feedback widget submissions, use search_issues.",
+        "requiredScopes": ["event:read"]
+      },
+      {
+        "name": "get_latest_base_snapshot",
+        "description": "Get an app's latest UI screenshots (baseline or golden images) from preprod snapshots, such as the current screens, dark mode variants, or the baseline behind a visual regression. Returns each image's file name, display name, and description, grouped. For a snapshot comparison by ID, use get_snapshot.",
+        "requiredScopes": ["project:read"]
+      },
+      {
+        "name": "get_metric_monitor_details",
+        "description": "Get a Sentry Metric Monitor: its query, dataset, detection mode, thresholds, resolution conditions, and connected Alerts.\nCondition results: 75 critical, 50 warning, 0 resolved. Percent thresholds are absolute: 110 means 10% higher. Windows are in seconds.\nConnected Alerts: get_alert_rule. Cron jobs: find_monitors. URL checks: find_uptime_monitors.",
+        "requiredScopes": ["org:read", "project:read"]
+      },
+      {
+        "name": "get_monitor_details",
+        "description": "Get a Sentry cron monitor (scheduled job): schedule, status, owner, environments, recent check-ins (missed, failed, timeout, OK), and check-in stats.\nUptime URL checks: find_uptime_monitors. Metric thresholds: find_metric_monitors.\nIssues for a monitor: search_issues with monitor.slug:<slug>.",
+        "requiredScopes": ["project:read"]
+      },
+      {
+        "name": "get_profile",
+        "description": "Analyze aggregated CPU profiles (flamegraph) for one Sentry transaction: hot paths, per-function p75/p95/p99, user versus library code, and regressions against a baseline period. For one profile by ID or URL, use get_profile_details.",
+        "requiredScopes": ["event:read"]
+      },
+      {
+        "name": "get_profile_details",
+        "description": "Inspect one Sentry profile by profile ID, profiler ID, or URL: transaction, trace, release, and runtime details, sample and thread structure, and top frames. Handles transaction and continuous profiles. For aggregated hot paths across a transaction, use get_profile.",
+        "requiredScopes": ["event:read"]
+      },
+      {
+        "name": "get_release_details",
+        "description": "Get one Sentry release by exact version: its projects, deploys, environments, recent commits, and optionally release health (adoption stages and session bounds). To find issues introduced in a release, use search_issues with `release:<version>`.",
+        "requiredScopes": ["project:read"]
+      },
+      {
+        "name": "get_replay_details",
+        "description": "Get a Sentry session replay's summary and a timeline of what the user did: page loads and navigations, clicks (including dead and rage clicks), inputs and key presses, console warnings and errors, failed requests, and feedback.",
+        "requiredScopes": ["org:read", "project:read", "event:read"]
+      },
+      {
+        "name": "get_sentry_mcp_info",
+        "description": "Get the version and details of the running Sentry MCP server, e.g. to check compatibility with an integration.",
+        "requiredScopes": []
+      },
+      {
+        "name": "get_sentry_resource",
+        "description": "Fetch a Sentry resource by URL or ID: issues, events, traces, spans, agent conversations, replays, monitors, alerts, metric alerts, dashboards, preprod snapshots, and snapshot images. Start here for any Sentry URL or issue, event, trace, or replay ID; the type is detected from the URL. To list agent conversations, use search_agent_conversations.",
+        "requiredScopes": ["event:read", "project:read"]
+      },
+      {
+        "name": "get_snapshot",
+        "description": "Get a preprod snapshot comparison by ID, such as a failed visual regression or screenshot test from CI: its metadata, image counts, and changed images with the percent of pixels that differ. For an app's latest baseline screenshots, use get_latest_base_snapshot. For a snapshot URL, use get_sentry_resource.",
+        "requiredScopes": ["project:read"]
+      },
+      {
+        "name": "get_snapshot_image",
+        "description": "Get one image from a preprod snapshot: the current, previous, or diff screenshot, with its metadata. Returns a preview image unless full resolution is requested. Get image file names from get_snapshot or get_latest_base_snapshot.",
+        "requiredScopes": ["project:read"]
+      },
+      {
+        "name": "get_span_details",
+        "description": "Get one span in a Sentry trace by trace ID and span ID: its attributes, timing, errors, and child spans. For a whole-trace overview, use get_trace_details.",
+        "requiredScopes": ["event:read"]
+      },
+      {
+        "name": "get_trace_details",
+        "description": "Get an overview of one Sentry trace by trace ID: trace statistics, a span breakdown, and a link to the trace in Sentry. Shows a condensed subset of spans, not every span; to list all spans in a trace, use search_traces.",
+        "requiredScopes": ["event:read"]
+      },
+      {
+        "name": "get_uptime_monitor_details",
+        "description": "Get a Sentry uptime monitor: its URL, interval, thresholds, status, and recent HTTP check results (status code, duration, failures). Request bodies are never returned; sensitive headers are redacted.\nScheduled jobs (cron): find_monitors. Metric thresholds: find_metric_monitors.\nRelated issues: search_issues with uptime_rule:<id>.",
+        "requiredScopes": ["project:read"]
+      },
+      {
+        "name": "search_agent_conversations",
+        "description": "Search Sentry agent conversations (formerly AI conversations): one summary row per LLM agent conversation with title, cost, tokens, call counts, issues, and previews. For one conversation's transcript, use get_agent_conversation_details.",
+        "requiredScopes": ["event:read", "project:read"]
+      },
+      {
+        "name": "search_agent_names",
+        "description": "List the AI agent names in Sentry (gen_ai.agent.name, or gen_ai.function_id from the Vercel AI SDK) with each agent's runs, failed runs and error rate, conversations, LLM calls, tokens, cost, and last seen. Use it to find which agent is failing, or to get exact agent names to filter agent conversations and spans by.",
+        "requiredScopes": ["event:read", "project:read"]
+      },
+      {
+        "name": "search_attributes",
+        "description": "Find span, log, or metric attribute keys in Sentry by meaning or partial name, with their types, descriptions, examples, and deprecation status. Alternatively, list the spans, logs, or metric attributes available. Use it to get information about attributes or find the exact key before searching traces, logs, or metrics. For attribute values, use search_traces, search_logs, or search_metrics; for issue tag values, use get_issue_tag_values.",
+        "requiredScopes": ["event:read"]
+      },
+      {
+        "name": "search_docs",
+        "description": "Search Sentry documentation for SDK setup, framework integrations, instrumentation, and configuration such as sampling, data scrubbing, and source maps. Returns matching page paths and snippets only. Use the Sentry tool `get_doc` to read a full page.",
+        "requiredScopes": []
+      },
+      {
+        "name": "search_errors",
+        "description": "Search Sentry error events: exceptions, crashes, and stack traces, including top errors. Returns individual events, counts, aggregates, or a time series; for grouped issue lists, use search_issues. For log lines, including error-level logs, use search_logs. The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written; a rejected or empty search suggests a fix.",
+        "requiredScopes": ["event:read"]
+      },
+      {
+        "name": "search_issue_events",
+        "description": "Search and filter the individual events (occurrences) of one Sentry issue, newest first, by environment, release, user, trace, or time. The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written; a rejected or empty search suggests a fix. Use search_issues to search across issues.",
+        "requiredScopes": ["event:read"]
+      },
+      {
+        "name": "search_issues",
+        "description": "Search Sentry issues (grouped errors, crashes, and user feedback) and list them with status, occurrences, users impacted, assignee, and first and last seen. The query uses Sentry issue search syntax (https://docs.sentry.io/concepts/search/), with no OR or parentheses, and runs as written; a rejected search suggests a fix. For individual events, counts, or aggregates, use search_errors, search_logs, or search_traces.",
+        "requiredScopes": ["event:read"]
+      },
+      {
+        "name": "search_logs",
+        "description": "Search Sentry logs: application log lines at any severity. Returns individual events, counts, aggregates, or a time series; for grouped issue lists, use search_issues. For exceptions and crashes, use search_errors. The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written; a rejected or empty search suggests a fix. Use severity, not level: `severity:[error,fatal]`.",
+        "requiredScopes": ["event:read"]
+      },
+      {
+        "name": "search_metrics",
+        "description": "Search Sentry metrics: counters, gauges, and distributions, for values, percentiles, totals, and trends over time. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. For latency recorded on spans, use search_traces. The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written; a rejected or empty search suggests a fix.",
+        "requiredScopes": ["event:read"]
+      },
+      {
+        "name": "search_profiles",
+        "description": "Search Sentry transaction profiles to find profile IDs and profiled transactions. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. Open a result with get_profile or get_profile_details for flamegraphs and hotspots. The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written; a rejected or empty search suggests a fix.",
+        "requiredScopes": ["event:read"]
+      },
+      {
+        "name": "search_replays",
+        "description": "Search Sentry session replays by rage clicks, dead clicks, visited pages, errors seen, and users. Returns replay lists, not counts or aggregates.",
+        "requiredScopes": ["event:read"]
+      },
+      {
+        "name": "search_traces",
+        "description": "Search Sentry traces and spans: requests, endpoints, HTTP and DB calls, and AI/LLM calls, for latency and throughput. Returns events, counts, aggregates, or a time series, optionally only for traces with a matching log, metric, or span. For exceptions, use search_errors; for log lines, use search_logs. The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written; a rejected or empty search suggests a fix.",
+        "requiredScopes": ["event:read"]
+      },
+      {
+        "name": "submit_feedback_to_sentry_team",
+        "description": "Report friction with the Sentry MCP server to its maintainers (not the user's Sentry organization): a missing tool, a tool that failed or returned wrong data, a confusing tool, or an idea. Call it at most once per task, only when a Sentry MCP tool was missing, failed, or got in the way. Skip it if the task went fine or did not need Sentry; never use it to log progress or to test it. Do not include secrets or personal data.",
+        "requiredScopes": []
+      },
+      {
+        "name": "whoami",
+        "description": "Identify the authenticated Sentry user: name and email.",
+        "requiredScopes": []
+      }
+    ]
+  },
+  {
+    "id": "seer",
+    "name": "Seer",
+    "description": "Sentry's AI debugger that helps you analyze, root cause, and fix issues",
+    "defaultEnabled": true,
+    "order": 2,
+    "toolCount": 20,
+    "tools": [
+      {
+        "name": "analyze_issue_with_seer",
+        "description": "Run Seer AI root cause analysis on a Sentry issue and return the root cause, affected code locations, and a suggested code fix. Returns an existing analysis at once; a new one takes minutes, so call it only when the user asks for Seer or a fix, or the issue details do not show the cause. Does not support metric alert issues.",
+        "requiredScopes": []
+      },
+      {
+        "name": "find_organizations",
+        "description": "List or search the Sentry organizations the user can access. Returns each organization's slug and region URL, which other Sentry tools take, plus its web URL; 25 per page.",
+        "requiredScopes": ["org:read"]
+      },
+      {
+        "name": "find_projects",
+        "description": "List or search projects in a Sentry organization. Returns project slugs, 25 per page.",
+        "requiredScopes": ["project:read"]
+      },
+      {
+        "name": "find_related_issues",
+        "description": "Find Sentry issues related to an issue: likely duplicates with a similar stack trace or the same title in the same project, other errors in the same trace, issues Seer found to share a root cause, and the error issues behind a metric alert. Returns each related issue with its status and why it's related. Use it before resolving or ignoring an issue.",
+        "requiredScopes": ["event:read"]
+      },
+      {
+        "name": "get_agent_conversation_details",
+        "description": "Get the transcript of one Sentry agent conversation (formerly AI conversation): user and assistant messages and tool calls in order, with trace and span IDs for debugging. Long transcripts come in pages of about 25k characters with content previews; asking for one span returns its full content. To find conversations, use search_agent_conversations.",
+        "requiredScopes": ["event:read", "project:read"]
+      },
+      {
+        "name": "get_event_stacktrace",
+        "description": "Get the full stack trace (stacktrace) of one thread in a Sentry event, such as a non-crashed thread listed in the issue details. Lists the threads when the selector matches none or several. For an event with no threads, returns its event-level stacktrace.",
+        "requiredScopes": ["event:read"]
+      },
+      {
+        "name": "get_issue_details",
+        "description": "Get the details of one Sentry issue, by issue ID, URL, or event ID: title, status, counts, the latest or a chosen event with its stacktrace, Seer root cause, suspect commit, linked tickets, and replays. Can also return installed package versions for one event. Use search_issues to list issues.",
+        "requiredScopes": ["event:read"]
+      },
+      {
+        "name": "get_sentry_mcp_info",
+        "description": "Get the version and details of the running Sentry MCP server, e.g. to check compatibility with an integration.",
+        "requiredScopes": []
+      },
+      {
+        "name": "get_sentry_resource",
+        "description": "Fetch a Sentry resource by URL or ID: issues, events, traces, spans, agent conversations, replays, preprod snapshots, and snapshot images. Start here for any Sentry URL or issue, event, trace, or replay ID; the type is detected from the URL. To list agent conversations, use search_agent_conversations.",
+        "requiredScopes": ["event:read", "project:read"]
+      },
+      {
+        "name": "search_agent_conversations",
+        "description": "Search Sentry agent conversations (formerly AI conversations): one summary row per LLM agent conversation with title, cost, tokens, call counts, issues, and previews. For one conversation's transcript, use get_agent_conversation_details.",
+        "requiredScopes": ["event:read", "project:read"]
+      },
+      {
+        "name": "search_agent_names",
+        "description": "List the AI agent names in Sentry (gen_ai.agent.name, or gen_ai.function_id from the Vercel AI SDK) with each agent's runs, failed runs and error rate, conversations, LLM calls, tokens, cost, and last seen. Use it to find which agent is failing, or to get exact agent names to filter agent conversations and spans by.",
+        "requiredScopes": ["event:read", "project:read"]
+      },
+      {
+        "name": "search_errors",
+        "description": "Search Sentry error events: exceptions, crashes, and stack traces, including top errors. Returns individual events, counts, aggregates, or a time series; for grouped issue lists, use search_issues. For log lines, including error-level logs, use search_logs. The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written; a rejected or empty search suggests a fix.",
+        "requiredScopes": ["event:read"]
+      },
+      {
+        "name": "search_issues",
+        "description": "Search Sentry issues (grouped errors, crashes, and user feedback) and list them with status, occurrences, users impacted, assignee, and first and last seen. The query uses Sentry issue search syntax (https://docs.sentry.io/concepts/search/), with no OR or parentheses, and runs as written; a rejected search suggests a fix. For individual events, counts, or aggregates, use search_errors, search_logs, or search_traces.",
+        "requiredScopes": ["event:read"]
+      },
+      {
+        "name": "search_logs",
+        "description": "Search Sentry logs: application log lines at any severity. Returns individual events, counts, aggregates, or a time series; for grouped issue lists, use search_issues. For exceptions and crashes, use search_errors. The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written; a rejected or empty search suggests a fix. Use severity, not level: `severity:[error,fatal]`.",
+        "requiredScopes": ["event:read"]
+      },
+      {
+        "name": "search_metrics",
+        "description": "Search Sentry metrics: counters, gauges, and distributions, for values, percentiles, totals, and trends over time. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. For latency recorded on spans, use search_traces. The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written; a rejected or empty search suggests a fix.",
+        "requiredScopes": ["event:read"]
+      },
+      {
+        "name": "search_profiles",
+        "description": "Search Sentry transaction profiles to find profile IDs and profiled transactions. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. Open a result with get_profile or get_profile_details for flamegraphs and hotspots. The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written; a rejected or empty search suggests a fix.",
+        "requiredScopes": ["event:read"]
+      },
+      {
+        "name": "search_replays",
+        "description": "Search Sentry session replays by rage clicks, dead clicks, visited pages, errors seen, and users. Returns replay lists, not counts or aggregates.",
+        "requiredScopes": ["event:read"]
+      },
+      {
+        "name": "search_traces",
+        "description": "Search Sentry traces and spans: requests, endpoints, HTTP and DB calls, and AI/LLM calls, for latency and throughput. Returns events, counts, aggregates, or a time series, optionally only for traces with a matching log, metric, or span. For exceptions, use search_errors; for log lines, use search_logs. The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written; a rejected or empty search suggests a fix.",
+        "requiredScopes": ["event:read"]
+      },
+      {
+        "name": "submit_feedback_to_sentry_team",
+        "description": "Report friction with the Sentry MCP server to its maintainers (not the user's Sentry organization): a missing tool, a tool that failed or returned wrong data, a confusing tool, or an idea. Call it at most once per task, only when a Sentry MCP tool was missing, failed, or got in the way. Skip it if the task went fine or did not need Sentry; never use it to log progress or to test it. Do not include secrets or personal data.",
+        "requiredScopes": []
+      },
+      {
+        "name": "whoami",
+        "description": "Identify the authenticated Sentry user: name and email.",
+        "requiredScopes": []
+      }
+    ]
+  },
+  {
+    "id": "docs",
+    "name": "Documentation",
+    "description": "Deprecated legacy docs-only grant. Documentation tools are now available through Inspect Issues & Events.",
+    "defaultEnabled": false,
+    "deprecated": true,
+    "order": 3,
+    "toolCount": 7,
+    "tools": [
+      {
+        "name": "find_organizations",
+        "description": "List or search the Sentry organizations the user can access. Returns each organization's slug and region URL, which other Sentry tools take, plus its web URL; 25 per page.",
+        "requiredScopes": ["org:read"]
+      },
+      {
+        "name": "find_projects",
+        "description": "List or search projects in a Sentry organization. Returns project slugs, 25 per page.",
+        "requiredScopes": ["project:read"]
+      },
+      {
+        "name": "get_doc",
+        "description": "Fetch the full markdown content of a Sentry documentation page.",
+        "requiredScopes": []
+      },
+      {
+        "name": "get_sentry_mcp_info",
+        "description": "Get the version and details of the running Sentry MCP server, e.g. to check compatibility with an integration.",
+        "requiredScopes": []
+      },
+      {
+        "name": "search_docs",
+        "description": "Search Sentry documentation for SDK setup, framework integrations, instrumentation, and configuration such as sampling, data scrubbing, and source maps. Returns matching page paths and snippets only. Use the Sentry tool `get_doc` to read a full page.",
+        "requiredScopes": []
+      },
+      {
+        "name": "submit_feedback_to_sentry_team",
+        "description": "Report friction with the Sentry MCP server to its maintainers (not the user's Sentry organization): a missing tool, a tool that failed or returned wrong data, a confusing tool, or an idea. Call it at most once per task, only when a Sentry MCP tool was missing, failed, or got in the way. Skip it if the task went fine or did not need Sentry; never use it to log progress or to test it. Do not include secrets or personal data.",
+        "requiredScopes": []
+      },
+      {
+        "name": "whoami",
+        "description": "Identify the authenticated Sentry user: name and email.",
+        "requiredScopes": []
+      }
+    ]
+  },
+  {
+    "id": "triage",
+    "name": "Triage Issues",
+    "description": "Resolve, assign, and update issues",
+    "defaultEnabled": false,
+    "order": 4,
+    "toolCount": 30,
+    "tools": [
+      {
+        "name": "add_issue_note",
+        "description": "Add a comment (note) to a Sentry issue's activity feed, visible to the whole team, optionally mentioning users or teams to notify them. Use it to record findings or decisions; never post secrets or credentials.",
+        "requiredScopes": ["event:write"]
+      },
+      {
+        "name": "find_inbox_items",
+        "description": "List the user's Sentry inbox: issues and investigations where they or their team were assigned or mentioned, a Seer pull request is ready for review, or an investigation finished. Returns each item's title, issue short ID, latest activity, and read state. Start here when asked what needs attention or what to work on next in Sentry.",
+        "requiredScopes": ["inbox:read"]
+      },
+      {
+        "name": "find_organizations",
+        "description": "List or search the Sentry organizations the user can access. Returns each organization's slug and region URL, which other Sentry tools take, plus its web URL; 25 per page.",
+        "requiredScopes": ["org:read"]
+      },
+      {
+        "name": "find_project_members",
+        "description": "List the users and teams that can be assigned issues in a Sentry project, such as to look up a person's user ID by email. Returns each member's user ID, name, email, and assignee actor, and each team with access to the project.",
+        "requiredScopes": ["project:read"]
+      },
+      {
+        "name": "find_projects",
+        "description": "List or search projects in a Sentry organization. Returns project slugs, 25 per page.",
+        "requiredScopes": ["project:read"]
+      },
+      {
+        "name": "find_related_issues",
+        "description": "Find Sentry issues related to an issue: likely duplicates with a similar stack trace or the same title in the same project, other errors in the same trace, issues Seer found to share a root cause, and the error issues behind a metric alert. Returns each related issue with its status and why it's related. Use it before resolving or ignoring an issue.",
+        "requiredScopes": ["event:read"]
+      },
+      {
+        "name": "find_teams",
+        "description": "List or search teams in a Sentry organization. Returns each team's slug and numeric ID, 25 per page.",
+        "requiredScopes": ["team:read"]
+      },
+      {
+        "name": "get_agent_conversation_details",
+        "description": "Get the transcript of one Sentry agent conversation (formerly AI conversation): user and assistant messages and tool calls in order, with trace and span IDs for debugging. Long transcripts come in pages of about 25k characters with content previews; asking for one span returns its full content. To find conversations, use search_agent_conversations.",
+        "requiredScopes": ["event:read", "project:read"]
+      },
+      {
+        "name": "get_event_stacktrace",
+        "description": "Get the full stack trace (stacktrace) of one thread in a Sentry event, such as a non-crashed thread listed in the issue details. Lists the threads when the selector matches none or several. For an event with no threads, returns its event-level stacktrace.",
+        "requiredScopes": ["event:read"]
+      },
+      {
+        "name": "get_issue_activity",
+        "description": "Get the activity feed and comments of a Sentry issue: who resolved, ignored, assigned, or commented on it, and when.",
+        "requiredScopes": ["event:read"]
+      },
+      {
+        "name": "get_issue_breadcrumbs",
+        "description": "Get the breadcrumb trail of a Sentry issue event: the navigation, console, HTTP, and user actions leading up to the error.",
+        "requiredScopes": ["event:read"]
+      },
+      {
+        "name": "get_issue_details",
+        "description": "Get the details of one Sentry issue, by issue ID, URL, or event ID: title, status, counts, the latest or a chosen event with its stacktrace, Seer root cause, suspect commit, linked tickets, and replays. Can also return installed package versions for one event. Use search_issues to list issues.",
+        "requiredScopes": ["event:read"]
+      },
+      {
+        "name": "get_issue_user_reports",
+        "description": "Get the legacy User Reports and crash-report feedback attached to a Sentry issue: what users said happened. For User Feedback widget submissions, use search_issues.",
+        "requiredScopes": ["event:read"]
+      },
+      {
+        "name": "get_sentry_mcp_info",
+        "description": "Get the version and details of the running Sentry MCP server, e.g. to check compatibility with an integration.",
+        "requiredScopes": []
+      },
+      {
+        "name": "get_sentry_resource",
+        "description": "Fetch a Sentry resource by URL or ID: issues, events, traces, spans, agent conversations, replays, preprod snapshots, and snapshot images. Start here for any Sentry URL or issue, event, trace, or replay ID; the type is detected from the URL. To list agent conversations, use search_agent_conversations.",
+        "requiredScopes": ["event:read", "project:read"]
+      },
+      {
+        "name": "link_issue",
+        "description": "Link an existing external ticket or GitHub pull request to a Sentry issue by URL: Jira, GitHub, GitLab, Bitbucket, Azure DevOps, or an installed Sentry App such as Linear. Adds a reference only; it does not create the ticket or change the issue status (use update_issue).",
+        "requiredScopes": ["event:write", "org:read"]
+      },
+      {
+        "name": "search_agent_conversations",
+        "description": "Search Sentry agent conversations (formerly AI conversations): one summary row per LLM agent conversation with title, cost, tokens, call counts, issues, and previews. For one conversation's transcript, use get_agent_conversation_details.",
+        "requiredScopes": ["event:read", "project:read"]
+      },
+      {
+        "name": "search_agent_names",
+        "description": "List the AI agent names in Sentry (gen_ai.agent.name, or gen_ai.function_id from the Vercel AI SDK) with each agent's runs, failed runs and error rate, conversations, LLM calls, tokens, cost, and last seen. Use it to find which agent is failing, or to get exact agent names to filter agent conversations and spans by.",
+        "requiredScopes": ["event:read", "project:read"]
+      },
+      {
+        "name": "search_errors",
+        "description": "Search Sentry error events: exceptions, crashes, and stack traces, including top errors. Returns individual events, counts, aggregates, or a time series; for grouped issue lists, use search_issues. For log lines, including error-level logs, use search_logs. The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written; a rejected or empty search suggests a fix.",
+        "requiredScopes": ["event:read"]
+      },
+      {
+        "name": "search_issue_events",
+        "description": "Search and filter the individual events (occurrences) of one Sentry issue, newest first, by environment, release, user, trace, or time. The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written; a rejected or empty search suggests a fix. Use search_issues to search across issues.",
+        "requiredScopes": ["event:read"]
+      },
+      {
+        "name": "search_issues",
+        "description": "Search Sentry issues (grouped errors, crashes, and user feedback) and list them with status, occurrences, users impacted, assignee, and first and last seen. The query uses Sentry issue search syntax (https://docs.sentry.io/concepts/search/), with no OR or parentheses, and runs as written; a rejected search suggests a fix. For individual events, counts, or aggregates, use search_errors, search_logs, or search_traces.",
+        "requiredScopes": ["event:read"]
+      },
+      {
+        "name": "search_logs",
+        "description": "Search Sentry logs: application log lines at any severity. Returns individual events, counts, aggregates, or a time series; for grouped issue lists, use search_issues. For exceptions and crashes, use search_errors. The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written; a rejected or empty search suggests a fix. Use severity, not level: `severity:[error,fatal]`.",
+        "requiredScopes": ["event:read"]
+      },
+      {
+        "name": "search_metrics",
+        "description": "Search Sentry metrics: counters, gauges, and distributions, for values, percentiles, totals, and trends over time. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. For latency recorded on spans, use search_traces. The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written; a rejected or empty search suggests a fix.",
+        "requiredScopes": ["event:read"]
+      },
+      {
+        "name": "search_profiles",
+        "description": "Search Sentry transaction profiles to find profile IDs and profiled transactions. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. Open a result with get_profile or get_profile_details for flamegraphs and hotspots. The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written; a rejected or empty search suggests a fix.",
+        "requiredScopes": ["event:read"]
+      },
+      {
+        "name": "search_replays",
+        "description": "Search Sentry session replays by rage clicks, dead clicks, visited pages, errors seen, and users. Returns replay lists, not counts or aggregates.",
+        "requiredScopes": ["event:read"]
+      },
+      {
+        "name": "search_traces",
+        "description": "Search Sentry traces and spans: requests, endpoints, HTTP and DB calls, and AI/LLM calls, for latency and throughput. Returns events, counts, aggregates, or a time series, optionally only for traces with a matching log, metric, or span. For exceptions, use search_errors; for log lines, use search_logs. The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written; a rejected or empty search suggests a fix.",
+        "requiredScopes": ["event:read"]
+      },
+      {
+        "name": "submit_feedback_to_sentry_team",
+        "description": "Report friction with the Sentry MCP server to its maintainers (not the user's Sentry organization): a missing tool, a tool that failed or returned wrong data, a confusing tool, or an idea. Call it at most once per task, only when a Sentry MCP tool was missing, failed, or got in the way. Skip it if the task went fine or did not need Sentry; never use it to log progress or to test it. Do not include secrets or personal data.",
+        "requiredScopes": []
+      },
+      {
+        "name": "unlink_issue",
+        "description": "Remove a linked external ticket or GitHub pull request from a Sentry issue by URL. Deletes only the association, not the ticket or the issue; safe to repeat.",
+        "requiredScopes": ["event:write", "org:read"]
+      },
+      {
+        "name": "update_issue",
+        "description": "Update a Sentry issue: resolve, ignore (archive), or reopen it, assign it to a user or team, or change its priority.",
+        "requiredScopes": ["event:write"]
+      },
+      {
+        "name": "whoami",
+        "description": "Identify the authenticated Sentry user: name and email.",
+        "requiredScopes": []
+      }
+    ]
+  },
+  {
+    "id": "project-management",
+    "name": "Manage Projects & Teams",
+    "description": "Create and modify projects, teams, DSNs, saved Explore queries, cron monitors and their environments, uptime monitors, metric monitors, alert rules, and dashboards",
+    "defaultEnabled": false,
+    "order": 5,
+    "toolCount": 30,
+    "tools": [
+      {
+        "name": "add_team_to_project",
+        "description": "Grant a team access to a Sentry project. Returns the project's teams; makes no change if the team already has access.",
+        "requiredScopes": ["project:write", "team:read", "org:read"]
+      },
+      {
+        "name": "create_alert_rule",
+        "description": "Create a Sentry Alert (notification workflow) that sends Slack, email, PagerDuty, or other notifications when its connected issue streams or monitors trigger.\nget_alert_options lists valid actions, conditions, and sources; update_alert_rule adds sources to an existing Alert.\nMonitors are separate tools: find_metric_monitors (metric thresholds), find_monitors (cron jobs), find_uptime_monitors (URL checks).\nAfter a timeout or error, search for the Alert before retrying: it may already exist.",
+        "requiredScopes": ["org:read", "project:read", "alerts:write"]
+      },
+      {
+        "name": "create_dashboard",
+        "description": "Create a Sentry dashboard with chart, table, big number, and text widgets over errors, spans, logs, metrics, or issues. Returns the saved dashboard with its URL and widget IDs.\nTo change an existing dashboard, use update_dashboard.\nAfter a timeout or error, check find_dashboards before retrying: it may already exist.",
+        "requiredScopes": ["org:read"]
+      },
+      {
+        "name": "create_dsn",
+        "description": "Create an additional DSN (client key) for an existing Sentry project, such as a separate production key. Returns the new key's ID, name, and DSN. create_project already provisions a DSN for a new project.",
+        "requiredScopes": ["project:write"]
+      },
+      {
+        "name": "create_explore_saved_query",
+        "description": "Save an Explore query with its dataset, project filters, time range, interval, and ordered chart transformations. Use get_explore_saved_query to retrieve it by ID.",
+        "requiredScopes": ["project:read", "saved_query:write"]
+      },
+      {
+        "name": "create_metric_monitor",
+        "description": "Create a Sentry Metric Monitor that detects when a metric, such as an error count or latency, crosses a static, percent-change, or dynamic threshold. New monitors start active.\nCopy a monitor's setup from get_metric_monitor_details. Notifications come from Alerts: create_alert_rule. Cron jobs: find_monitors. URL checks: find_uptime_monitors.\nCreation can persist before an error or timeout; check find_metric_monitors before retrying.",
+        "requiredScopes": ["org:read", "project:read", "alerts:write"]
+      },
+      {
+        "name": "create_monitor",
+        "description": "Create a Sentry cron monitor that alerts on missed, failed, or slow runs of a scheduled job. Uptime URL checks: find_uptime_monitors. Metric thresholds: find_metric_monitors.\nThe job must send check-ins with the returned slug (SDK monitor config or sentry monitor run).\nA disabled status you did not request means no cron seat was free: tell the user; it ignores check-ins until enabled.\nAfter an error or timeout, check find_monitors before retrying.",
+        "requiredScopes": ["org:read", "project:read", "alerts:write"]
+      },
+      {
+        "name": "create_project",
+        "description": "Create a new Sentry project for an app or service and provision its DSN (client key) for SDK setup. Optionally links a connected repository with a root code mapping. Returns the project, its DSN, whether the repository linked, and the Sentry signals its platform supports, each with a docs link.",
+        "requiredScopes": ["project:write", "team:read", "org:read"]
+      },
+      {
+        "name": "create_team",
+        "description": "Create a new team in a Sentry organization. Returns the team's ID, slug, and name.",
+        "requiredScopes": ["team:write"]
+      },
+      {
+        "name": "create_uptime_monitor",
+        "description": "Create a Sentry uptime monitor that checks a URL over HTTP on an interval. Response assertions are not supported; set them in the Sentry UI.\nScheduled jobs (cron): find_monitors. Metric thresholds: find_metric_monitors.",
+        "requiredScopes": ["project:write"]
+      },
+      {
+        "name": "delete_alert_rule",
+        "description": "Permanently delete a Sentry Alert (notification workflow) and its notifications for every connected project and monitor. Connected monitors are kept.\nTo stop one source or pause it, use update_alert_rule. Metric Monitors are deleted with delete_metric_monitor.",
+        "requiredScopes": ["org:read", "project:read", "alerts:write"]
+      },
+      {
+        "name": "delete_dashboard",
+        "description": "Permanently delete a Sentry dashboard and all of its widgets. It cannot be restored.\nTo remove only some widgets, use update_dashboard.",
+        "requiredScopes": ["org:read"]
+      },
+      {
+        "name": "delete_metric_monitor",
+        "description": "Permanently delete a Sentry Metric Monitor, and its legacy metric alert and incident history if present. Connected Alerts are kept.\nTo pause detection instead, use update_metric_monitor. Cron jobs: find_monitors. URL checks: find_uptime_monitors.",
+        "requiredScopes": ["org:read", "project:read", "alerts:write"]
+      },
+      {
+        "name": "delete_monitor_environment",
+        "description": "Delete one environment from a Sentry cron monitor, irreversibly. The monitor and its other environments are kept; an absent environment counts as success.\nTo find the monitor and exact environment name, use find_monitors or get_monitor_details.",
+        "requiredScopes": ["project:write"]
+      },
+      {
+        "name": "delete_uptime_monitor",
+        "description": "Permanently delete a Sentry uptime (HTTP URL check) monitor. To pause it, use update_uptime_monitor.\nScheduled jobs (cron): find_monitors. Metric thresholds: find_metric_monitors.",
+        "requiredScopes": ["project:write"]
+      },
+      {
+        "name": "find_dsns",
+        "description": "List the DSNs (client keys) for a Sentry project: the SENTRY_DSN an SDK uses to send events. Returns each key's ID, name, and DSN.",
+        "requiredScopes": ["project:read"]
+      },
+      {
+        "name": "find_organizations",
+        "description": "List or search the Sentry organizations the user can access. Returns each organization's slug and region URL, which other Sentry tools take, plus its web URL; 25 per page.",
+        "requiredScopes": ["org:read"]
+      },
+      {
+        "name": "find_projects",
+        "description": "List or search projects in a Sentry organization. Returns project slugs, 25 per page.",
+        "requiredScopes": ["project:read"]
+      },
+      {
+        "name": "find_teams",
+        "description": "List or search teams in a Sentry organization. Returns each team's slug and numeric ID, 25 per page.",
+        "requiredScopes": ["team:read"]
+      },
+      {
+        "name": "get_sentry_mcp_info",
+        "description": "Get the version and details of the running Sentry MCP server, e.g. to check compatibility with an integration.",
+        "requiredScopes": []
+      },
+      {
+        "name": "remove_team_from_project",
+        "description": "Revoke a team's access to a Sentry project. Returns the project's remaining teams. Refuses to remove the project's last team.",
+        "requiredScopes": ["project:write", "team:read", "org:read"]
+      },
+      {
+        "name": "submit_feedback_to_sentry_team",
+        "description": "Report friction with the Sentry MCP server to its maintainers (not the user's Sentry organization): a missing tool, a tool that failed or returned wrong data, a confusing tool, or an idea. Call it at most once per task, only when a Sentry MCP tool was missing, failed, or got in the way. Skip it if the task went fine or did not need Sentry; never use it to log progress or to test it. Do not include secrets or personal data.",
+        "requiredScopes": []
+      },
+      {
+        "name": "update_alert_rule",
+        "description": "Update a Sentry Alert (notification workflow): name, status, owner, environment, notification frequency, triggers, notification actions, and connected projects or monitors.\nRead it with get_alert_rule first; get_alert_options lists valid actions, conditions, and sources. Omitted fields stay unchanged.\nMetric Monitor queries and thresholds change with update_metric_monitor; cron and uptime monitors have their own tools.",
+        "requiredScopes": ["org:read", "project:read", "alerts:write"]
+      },
+      {
+        "name": "update_dashboard",
+        "description": "Edit a Sentry dashboard in one call: rename it, add widgets, change widget queries, display, or layout, and remove widgets. Widgets it does not name stay as they are.\nRead it with get_dashboard_details first for widget IDs. Sentry keeps the previous version in the dashboard's revision history.",
+        "requiredScopes": ["org:read"]
+      },
+      {
+        "name": "update_dsn",
+        "description": "Update a DSN (client key) on a Sentry project: rename it, activate or deactivate it, set or remove its rate limit, or change JavaScript Loader Script options. Returns the settings Sentry saved; tell the user if any requested setting did not change.",
+        "requiredScopes": ["project:write"]
+      },
+      {
+        "name": "update_explore_saved_query",
+        "description": "Update an Explore saved query by ID. Omitted top-level fields keep their saved values. Supplying query replaces the entire query list. Copy the saved list before editing a chart and use transformations: [] to clear its pipeline.",
+        "requiredScopes": [
+          "project:read",
+          "saved_query:read",
+          "saved_query:write"
+        ]
+      },
+      {
+        "name": "update_metric_monitor",
+        "description": "Update a Sentry Metric Monitor: its query, detection mode and conditions, name, owner, status, or connected Alerts. Omitted fields stay unchanged.\nRead it with get_metric_monitor_details first. Alert notification actions change with update_alert_rule. Cron jobs: find_monitors. URL checks: find_uptime_monitors.",
+        "requiredScopes": ["org:read", "project:read", "alerts:write"]
+      },
+      {
+        "name": "update_project",
+        "description": "Rename a Sentry project, change its slug, or change its platform. Returns the updated project. To change which teams can access a project, use add_team_to_project or remove_team_from_project.",
+        "requiredScopes": ["project:write"]
+      },
+      {
+        "name": "update_uptime_monitor",
+        "description": "Update a Sentry uptime monitor: URL, interval, timeout, HTTP method, headers, body, status, owner, environment, or failure thresholds. Omitted fields other than status stay unchanged.\nScheduled jobs (cron): find_monitors. Metric thresholds: find_metric_monitors.",
+        "requiredScopes": ["project:write"]
+      },
+      {
+        "name": "whoami",
+        "description": "Identify the authenticated Sentry user: name and email.",
+        "requiredScopes": []
+      }
+    ]
+  },
+  {
+    "id": "snapshots",
+    "name": "Approve Snapshots",
+    "description": "Approve snapshot changes so their status check passes",
+    "defaultEnabled": false,
+    "order": 6,
+    "toolCount": 7,
+    "tools": [
+      {
+        "name": "approve_snapshot",
+        "description": "Approve a preprod snapshot's visual changes so its status check passes. Only call this when the user asks to approve a snapshot. Use get_snapshot first to check that approval.status is requires_approval.",
+        "requiredScopes": ["project:write"]
+      },
+      {
+        "name": "find_organizations",
+        "description": "List or search the Sentry organizations the user can access. Returns each organization's slug and region URL, which other Sentry tools take, plus its web URL; 25 per page.",
+        "requiredScopes": ["org:read"]
+      },
+      {
+        "name": "find_projects",
+        "description": "List or search projects in a Sentry organization. Returns project slugs, 25 per page.",
+        "requiredScopes": ["project:read"]
+      },
+      {
+        "name": "get_sentry_mcp_info",
+        "description": "Get the version and details of the running Sentry MCP server, e.g. to check compatibility with an integration.",
+        "requiredScopes": []
+      },
+      {
+        "name": "get_snapshot",
+        "description": "Get a preprod snapshot comparison by ID, such as a failed visual regression or screenshot test from CI: its metadata, image counts, and changed images with the percent of pixels that differ. For an app's latest baseline screenshots, use get_latest_base_snapshot.",
+        "requiredScopes": ["project:read"]
+      },
+      {
+        "name": "submit_feedback_to_sentry_team",
+        "description": "Report friction with the Sentry MCP server to its maintainers (not the user's Sentry organization): a missing tool, a tool that failed or returned wrong data, a confusing tool, or an idea. Call it at most once per task, only when a Sentry MCP tool was missing, failed, or got in the way. Skip it if the task went fine or did not need Sentry; never use it to log progress or to test it. Do not include secrets or personal data.",
+        "requiredScopes": []
+      },
+      {
+        "name": "whoami",
+        "description": "Identify the authenticated Sentry user: name and email.",
+        "requiredScopes": []
+      }
+    ]
+  }
+]

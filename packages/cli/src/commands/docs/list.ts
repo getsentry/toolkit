@@ -1,4 +1,5 @@
 import type { SentryContext } from "../../context.js";
+import { DocsListOutputSchema } from "../../generated/output-schemas/docs.js";
 import { validateLimit } from "../../lib/arg-parsing.js";
 import { buildCommand } from "../../lib/command.js";
 import { textParser } from "../../lib/completion-target.js";
@@ -55,7 +56,7 @@ export const listCommand = buildCommand({
       },
     ],
   },
-  output: { human: formatListHuman },
+  output: { human: formatListHuman, schema: DocsListOutputSchema },
   parameters: {
     flags: {
       limit: {

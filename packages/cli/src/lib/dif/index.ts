@@ -18,6 +18,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { brotliDecompressSync } from "node:zlib";
 import {
+  __wbg_reset_state,
   Archive,
   type DebugSession,
   type FileEntry,
@@ -118,12 +119,43 @@ function ensureInitialized(): void {
 }
 
 /**
+ * Whether `err` is a trap in the DIF parser, such as an allocation that its
+ * 4 GiB WASM heap cannot satisfy, rather than a parse error.
+ */
+export function isParserTrap(err: unknown): boolean {
+  // Matched by name: @types/node 22 does not declare `WebAssembly`.
+  return err instanceof Error && err.name === "RuntimeError";
+}
+
+/**
+ * Run `fn` against the DIF parser, and replace the WASM instance if it traps.
+ *
+ * A trap can leave the instance in a broken state, such as a Rust value that
+ * stays borrowed, so every later call would fail too and one oversized file
+ * would fail the rest of the upload. The reset runs after `fn` has freed its
+ * handles: wasm-bindgen's `free()` does not check which instance a handle
+ * came from, so freeing one after the reset would corrupt the new instance.
+ */
+function withParser<T>(fn: () => T): T {
+  ensureInitialized();
+  try {
+    return fn();
+  } catch (err) {
+    if (isParserTrap(err)) {
+      log.debug("The DIF parser trapped, resetting it", err);
+      __wbg_reset_state();
+    }
+    throw err;
+  }
+}
+
+/**
  * Free WASM handles now instead of waiting for their finalizers.
  *
  * Every `ObjectFile` and `DebugSession` holds a reference to the full file
  * bytes copied into WASM memory, so freeing only the `Archive` does not
  * release them. Finalizers run only between event-loop tasks, and
- * `debug-files upload` builds source bundles in one synchronous loop, so
+ * `debug-file upload` builds source bundles in one synchronous loop, so
  * without this each file's bytes stay in the 4 GiB WASM heap until the
  * allocator aborts with `RuntimeError: unreachable`.
  *
@@ -157,20 +189,21 @@ function freeHandles(handles: readonly { free(): void }[]): void {
  * @throws If the buffer cannot be parsed as a known object format.
  */
 export function parseDebugFile(data: Uint8Array): DifArchiveInfo {
-  ensureInitialized();
-  // The mapped result holds only plain values, so the WASM handles can be
-  // freed when this returns.
-  const archive = new Archive(data);
-  let objects: ObjectFile[] = [];
-  try {
-    objects = archive.objects();
-    return {
-      fileFormat: archive.fileFormat,
-      objects: objects.map(toObjectInfo),
-    };
-  } finally {
-    freeHandles([...objects, archive]);
-  }
+  return withParser(() => {
+    // The mapped result holds only plain values, so the WASM handles can be
+    // freed when this returns.
+    const archive = new Archive(data);
+    let objects: ObjectFile[] = [];
+    try {
+      objects = archive.objects();
+      return {
+        fileFormat: archive.fileFormat,
+        objects: objects.map(toObjectInfo),
+      };
+    } finally {
+      freeHandles([...objects, archive]);
+    }
+  });
 }
 
 /** Copy a WASM object handle's metadata into plain values. */
@@ -210,18 +243,19 @@ export type DifObjectFile = {
  * @throws If the buffer cannot be parsed as a known object format.
  */
 export function splitDebugFile(data: Uint8Array<ArrayBuffer>): DifObjectFile[] {
-  ensureInitialized();
-  const archive = new Archive(data);
-  let objects: ObjectFile[] = [];
-  try {
-    objects = archive.objects();
-    return objects.map((o) => ({
-      object: toObjectInfo(o),
-      data: objects.length === 1 ? data : toArrayBufferBytes(o.data()),
-    }));
-  } finally {
-    freeHandles([...objects, archive]);
-  }
+  return withParser(() => {
+    const archive = new Archive(data);
+    let objects: ObjectFile[] = [];
+    try {
+      objects = archive.objects();
+      return objects.map((o) => ({
+        object: toObjectInfo(o),
+        data: objects.length === 1 ? data : toArrayBufferBytes(o.data()),
+      }));
+    } finally {
+      freeHandles([...objects, archive]);
+    }
+  });
 }
 
 /**
@@ -231,8 +265,7 @@ export function splitDebugFile(data: Uint8Array<ArrayBuffer>): DifObjectFile[] {
  * @returns The detected format name (canonical, e.g. `elf`, `macho`, `unknown`).
  */
 export function peekFormat(data: Uint8Array): string {
-  ensureInitialized();
-  return Archive.peek(data) ?? "unknown";
+  return withParser(() => Archive.peek(data) ?? "unknown");
 }
 
 /** An embedded Portable PDB extracted from a managed PE object. */
@@ -267,34 +300,40 @@ export type EmbeddedPpdbResult = {
 export function extractEmbeddedPpdb(
   data: Uint8Array,
 ): EmbeddedPpdbResult | null {
-  ensureInitialized();
-  const archive = new Archive(data);
-  let objects: ObjectFile[] = [];
-  try {
-    objects = archive.objects();
-    for (const object of objects) {
-      const pe = object.asPe();
-      if (!pe) {
-        continue;
-      }
-      try {
-        const ppdb = pe.embeddedPpdb();
-        if (ppdb) {
-          return { ppdb, debugId: object.debugId };
+  return withParser(() => {
+    const archive = new Archive(data);
+    let objects: ObjectFile[] = [];
+    try {
+      objects = archive.objects();
+      for (const object of objects) {
+        const pe = object.asPe();
+        if (!pe) {
+          continue;
         }
-      } catch (err) {
-        log.debug(
-          `Failed to extract embedded Portable PDB for ${object.debugId}`,
-          err,
-        );
-      } finally {
-        pe.free();
+        try {
+          const ppdb = pe.embeddedPpdb();
+          if (ppdb) {
+            return { ppdb, debugId: object.debugId };
+          }
+        } catch (err) {
+          if (isParserTrap(err)) {
+            throw err;
+          }
+          log.debug(
+            `Failed to extract embedded Portable PDB for ${object.debugId}`,
+            err,
+          );
+        } finally {
+          // A bare free() that throws after a trap would replace the trap
+          // being rethrown, and withParser would not reset the parser.
+          freeHandles([pe]);
+        }
       }
+      return null;
+    } finally {
+      freeHandles([...objects, archive]);
     }
-    return null;
-  } finally {
-    freeHandles([...objects, archive]);
-  }
+  });
 }
 
 /**
@@ -359,40 +398,41 @@ export function createSourceBundle(
   readSource: (path: string) => Uint8Array | null,
   options?: { collectIl2cppSources?: boolean },
 ): SourceBundleResult {
-  ensureInitialized();
-  const archive = new Archive(data);
-  let objects: ObjectFile[] = [];
-  try {
-    objects = archive.objects();
-    const objectCount = objects.length;
-    const object = selectBundledObject(objects);
-    if (!object) {
-      return { bundle: null, debugId: null, fileCount: 0, objectCount };
-    }
-
-    let fileCount = 0;
-    const writer = new SourceBundleWriter();
-    // Must be set before the one-shot writeObject() consumes the writer.
-    if (options?.collectIl2cppSources) {
-      writer.collectIl2cppSources = true;
-    }
-    // The filter runs before each file; we include everything the object
-    // references and let the provider decide availability (returning null skips).
-    const filter = (_path: string): boolean => true;
-    const provider = (path: string): Uint8Array | null => {
-      const content = readSource(path);
-      if (content !== null) {
-        fileCount += 1;
+  return withParser(() => {
+    const archive = new Archive(data);
+    let objects: ObjectFile[] = [];
+    try {
+      objects = archive.objects();
+      const objectCount = objects.length;
+      const object = selectBundledObject(objects);
+      if (!object) {
+        return { bundle: null, debugId: null, fileCount: 0, objectCount };
       }
-      return content;
-    };
 
-    const bundle =
-      writer.writeObject(object, objectName, filter, provider) ?? null;
-    return { bundle, debugId: object.debugId, fileCount, objectCount };
-  } finally {
-    freeHandles([...objects, archive]);
-  }
+      let fileCount = 0;
+      const writer = new SourceBundleWriter();
+      // Must be set before the one-shot writeObject() consumes the writer.
+      if (options?.collectIl2cppSources) {
+        writer.collectIl2cppSources = true;
+      }
+      // The filter runs before each file; we include everything the object
+      // references and let the provider decide availability (returning null skips).
+      const filter = (_path: string): boolean => true;
+      const provider = (path: string): Uint8Array | null => {
+        const content = readSource(path);
+        if (content !== null) {
+          fileCount += 1;
+        }
+        return content;
+      };
+
+      const bundle =
+        writer.writeObject(object, objectName, filter, provider) ?? null;
+      return { bundle, debugId: object.debugId, fileCount, objectCount };
+    } finally {
+      freeHandles([...objects, archive]);
+    }
+  });
 }
 
 /** Result of computing a Unity IL2CPP line mapping for a debug information file. */
@@ -435,32 +475,33 @@ export function createIl2cppLineMapping(
   readSource: (path: string) => Uint8Array | null,
   targetDebugId?: string,
 ): Il2cppMappingResult | null {
-  ensureInitialized();
-  const archive = new Archive(data);
-  let objects: ObjectFile[] = [];
-  try {
-    objects = archive.objects();
-    // Map the caller's targeted object so the mapping content always corresponds
-    // to the debug id the DIF advertises; without this a fat archive plus `--id`
-    // could stamp one slice's id onto another slice's line mappings.
-    const object =
-      (targetDebugId
-        ? objects.find((candidate) => candidate.debugId === targetDebugId)
-        : undefined) ?? selectBundledObject(objects);
-    if (!object) {
-      return null;
+  return withParser(() => {
+    const archive = new Archive(data);
+    let objects: ObjectFile[] = [];
+    try {
+      objects = archive.objects();
+      // Map the caller's targeted object so the mapping content always corresponds
+      // to the debug id the DIF advertises; without this a fat archive plus `--id`
+      // could stamp one slice's id onto another slice's line mappings.
+      const object =
+        (targetDebugId
+          ? objects.find((candidate) => candidate.debugId === targetDebugId)
+          : undefined) ?? selectBundledObject(objects);
+      if (!object) {
+        return null;
+      }
+      const mapping = il2cppLineMapping(
+        object,
+        (path: string) => readSource(path) ?? undefined,
+      );
+      if (!mapping) {
+        return null;
+      }
+      return { mapping, debugId: object.debugId };
+    } finally {
+      freeHandles([...objects, archive]);
     }
-    const mapping = il2cppLineMapping(
-      object,
-      (path: string) => readSource(path) ?? undefined,
-    );
-    if (!mapping) {
-      return null;
-    }
-    return { mapping, debugId: object.debugId };
-  } finally {
-    freeHandles([...objects, archive]);
-  }
+  });
 }
 
 /** A source file referenced by an object, with any resolved descriptor metadata. */
@@ -522,15 +563,16 @@ export type DifSourcesInfo = {
  * @throws If the buffer cannot be parsed.
  */
 export function listSources(data: Uint8Array): DifSourcesInfo {
-  ensureInitialized();
-  const archive = new Archive(data);
-  let objects: ObjectFile[] = [];
-  try {
-    objects = archive.objects();
-    return { objects: objects.map(listObjectSources) };
-  } finally {
-    freeHandles([...objects, archive]);
-  }
+  return withParser(() => {
+    const archive = new Archive(data);
+    let objects: ObjectFile[] = [];
+    try {
+      objects = archive.objects();
+      return { objects: objects.map(listObjectSources) };
+    } finally {
+      freeHandles([...objects, archive]);
+    }
+  });
 }
 
 /** List the source files one object references; see {@link listSources}. */
@@ -560,6 +602,11 @@ function listObjectSources(object: ObjectFile): DifObjectSources {
       descriptor?.free();
     }
   } catch (err) {
+    // After a trap no other slice can be read either, and withParser must see
+    // it to reset the parser.
+    if (isParserTrap(err)) {
+      throw err;
+    }
     // One slice failing to enumerate must not abort the whole listing, but
     // the failure is recorded so callers can distinguish it from an object
     // that simply references no sources. Discard any entries collected before

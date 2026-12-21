@@ -5,15 +5,14 @@
  */
 
 import {
-  addOrganizationMemberTeam,
+  addProjectTeam,
   createOrganizationTeam,
+  deleteProjectTeam,
   listOrganizationTeams,
   listProjectTeams as sdkListProjectTeams,
 } from "@sentry/api";
 
 import type { SentryTeam } from "../../types/index.js";
-
-import { logger } from "../logger.js";
 
 import {
   getOrgSdkConfig,
@@ -21,7 +20,6 @@ import {
   unwrapPaginatedResult,
   unwrapResult,
 } from "./infrastructure.js";
-import { reportCliError } from "../error-reporting.js";
 import { omitUndefined } from "../omit-undefined.js";
 
 /**
@@ -97,16 +95,13 @@ export async function listProjectTeams(
 }
 
 /**
- * Create a new team in an organization and add the current user as a member.
- *
- * The Sentry API does not automatically add the creator to a new team,
- * so we follow up with an `addMemberToTeam("me")` call. The member-add
- * is best-effort — if it fails (e.g., permissions), the team is still
- * returned successfully.
+ * Create a new team in an organization. Sentry adds the user the token
+ * belongs to as a member.
  *
  * @param orgSlug - The organization slug
- * @param slug - Team slug (also used as display name)
+ * @param slug - Team slug; Sentry uses it as the name too
  * @returns The created team
+ * @throws {ApiError} 409 if a team with the slug already exists
  */
 export async function createTeam(
   orgSlug: string,
@@ -118,43 +113,58 @@ export async function createTeam(
     path: { organization_id_or_slug: orgSlug },
     body: { slug },
   });
-  const team = unwrapResult<SentryTeam>(result, "Failed to create team");
-
-  // Best-effort: add the current user to the team
-  try {
-    await addMemberToTeam(orgSlug, team.slug, "me");
-  } catch (error) {
-    reportCliError(error, {
-      extra: { orgSlug, teamSlug: team.slug, context: "auto-add member" },
-    });
-    logger.warn(
-      `Team '${team.slug}' was created but you could not be added as a member.`,
-    );
-  }
-
-  return team;
+  return unwrapResult<SentryTeam>(result, "Failed to create team");
 }
 
 /**
- * Add an organization member to a team.
+ * Give a team access to a project.
  *
- * @param orgSlug - The organization slug
- * @param teamSlug - The team slug
- * @param memberId - The member ID (use "me" for the current user)
+ * @returns The teams with access to the project afterwards
+ * @throws {ApiError} 404 if the project or team doesn't exist
  */
-export async function addMemberToTeam(
+export async function addTeamToProject(
   orgSlug: string,
+  projectSlug: string,
   teamSlug: string,
-  memberId: string,
-): Promise<void> {
+): Promise<SentryTeam[]> {
   const config = getOrgSdkConfig();
-  const result = await addOrganizationMemberTeam({
+  const result = await addProjectTeam({
     ...config,
     path: {
       organization_id_or_slug: orgSlug,
-      member_id: memberId,
+      project_id_or_slug: projectSlug,
       team_id_or_slug: teamSlug,
     },
   });
-  unwrapResult(result, "Failed to add member to team");
+  return unwrapResult<{ teams: SentryTeam[] }>(
+    result,
+    "Failed to add team to project",
+  ).teams;
+}
+
+/**
+ * Revoke a team's access to a project. Sentry allows removing a project's
+ * last team; callers that must keep one check first.
+ *
+ * @returns The teams with access to the project afterwards
+ * @throws {ApiError} 403 if a Team Admin removes a team they don't administer
+ */
+export async function removeTeamFromProject(
+  orgSlug: string,
+  projectSlug: string,
+  teamSlug: string,
+): Promise<SentryTeam[]> {
+  const config = getOrgSdkConfig();
+  const result = await deleteProjectTeam({
+    ...config,
+    path: {
+      organization_id_or_slug: orgSlug,
+      project_id_or_slug: projectSlug,
+      team_id_or_slug: teamSlug,
+    },
+  });
+  return unwrapResult<{ teams: SentryTeam[] }>(
+    result,
+    "Failed to remove team from project",
+  ).teams;
 }

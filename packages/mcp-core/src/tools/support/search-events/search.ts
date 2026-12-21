@@ -4,19 +4,27 @@ import {
   ensureSortInFields,
   resolveEventsSort,
 } from "@sentry/toolkit-core/events-sort";
+import {
+  ONE_DAY_SECONDS,
+  statsPeriodToSeconds,
+} from "@sentry/toolkit-core/stats-period";
 import { z } from "zod";
 import {
   ApiValidationError,
   type CrossEventQueries,
+  type Project,
 } from "../../../api-client";
 import { setTargetTagsAndAttributes } from "../../../telem/scope";
 import { UserInputError } from "../../../errors";
 import { hasAgentProvider } from "../../../internal/agents/provider-factory";
 import { apiServiceFromContext } from "../../../internal/tool-helpers/api";
 import {
+  buildNotStoredSideQuests,
   buildSearchSideQuests,
   hasSearchSideQuests,
+  hasSentData,
   type SearchSideQuests,
+  type SideQuestDataset,
 } from "../../../internal/search-side-quests";
 import {
   ParamOrganizationSlug,
@@ -27,7 +35,7 @@ import {
 import { logWarn } from "../../../telem/logging";
 import { scrubSensitiveText } from "../../../telem/sentry";
 import type { Scope } from "../../../permissions";
-import type { Skill } from "../../../skills";
+import type { Access } from "../../../access";
 import type { ServerContext } from "../../../types";
 import type { StructuredToolOutput } from "../../types";
 import { formatInterval } from "../chart/series";
@@ -40,6 +48,7 @@ import {
 import {
   extractConversationIdFromSearchQuery,
   getTransformedMetricIdentity,
+  isPublicSentryHost,
 } from "../../../utils/url-utils";
 import {
   buildTimeSeriesParam,
@@ -52,7 +61,7 @@ import {
   TRACE_METRICS_SAMPLE_IDENTITY_FIELDS,
 } from "./config";
 import { buildDroppedEventsNote } from "./dropped-events-note";
-import { tryListProjects } from "./side-quest-requests";
+import { tryGetRecentUsage, tryListProjects } from "./side-quest-requests";
 import { EVENT_QUERY_DESCRIPTION } from "./search-syntax";
 import { getFieldRecoveryHints } from "./field-hints";
 import {
@@ -522,7 +531,7 @@ export const SEARCH_EVENTS_ANNOTATIONS = {
  * Shared config for search_events and the dataset-specific search tools.
  */
 export function searchToolBase(toolName: string): {
-  skills: Skill[];
+  access: Access[];
   requiredScopes: Scope[];
   annotations: typeof SEARCH_EVENTS_ANNOTATIONS;
   onError(
@@ -532,7 +541,7 @@ export function searchToolBase(toolName: string): {
   ): void;
 } {
   return {
-    skills: ["inspect", "triage", "seer"],
+    access: ["inspect", "triage", "seer"],
     requiredScopes: ["event:read"],
     annotations: SEARCH_EVENTS_ANNOTATIONS,
     onError(error, params, context) {
@@ -607,6 +616,7 @@ export async function runSearchEvents(
     experimentalMode: context.experimentalMode ?? false,
     availableToolNames: context.availableToolNames,
     directToolNames: context.directToolNames,
+    tipHistory: context.tipHistory,
   };
 
   setTargetTagsAndAttributes(params);
@@ -647,16 +657,57 @@ export async function runSearchEvents(
     : null;
   const projectId = project ? String(project.id) : "-1";
 
+  const getNotStoredSideQuests = async (
+    searchedProject: Project,
+    sideQuestDataset: SideQuestDataset,
+  ): Promise<SearchSideQuests> => {
+    const { statsPeriod } = timeParams;
+    // A time series already gets the dropped events note, and an absolute range
+    // can end before the last 24 hours.
+    const usage =
+      explicitTimeSeries || !statsPeriod
+        ? undefined
+        : await tryGetRecentUsage(context, {
+            organizationSlug,
+            regionUrl: params.regionUrl,
+            projectId,
+            dataset: sideQuestDataset,
+          });
+    const sideQuests =
+      usage &&
+      (await buildNotStoredSideQuests(
+        {
+          dataset: sideQuestDataset,
+          organizationSlug,
+          project: searchedProject,
+          usage,
+        },
+        toolSession,
+      ));
+    const searchedSeconds = statsPeriodToSeconds(statsPeriod ?? "") ?? Infinity;
+    return {
+      sideQuests,
+      cannotMatch:
+        sideQuests !== undefined && searchedSeconds <= ONE_DAY_SECONDS,
+    };
+  };
+
   const getSideQuests = async (): Promise<SearchSideQuests> => {
     if (!structured || !hasSearchSideQuests(inputDataset)) {
       return { cannotMatch: false };
     }
+    const target = { organizationSlug, regionUrl: params.regionUrl };
+    // Self-hosted Sentry may not record accepted data, so its usage can be empty.
+    if (
+      project &&
+      hasSentData(project, inputDataset) &&
+      isPublicSentryHost(context.sentryHost || "sentry.io")
+    ) {
+      return await getNotStoredSideQuests(project, inputDataset);
+    }
     const searched = project
       ? { projects: [project], hasMore: false }
-      : await tryListProjects(context, {
-          organizationSlug,
-          regionUrl: params.regionUrl,
-        });
+      : await tryListProjects(context, target);
     return searched
       ? await buildSearchSideQuests(
           { dataset: inputDataset, ...searched },

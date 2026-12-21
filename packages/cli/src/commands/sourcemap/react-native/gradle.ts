@@ -14,6 +14,9 @@
 import { readFile, stat } from "node:fs/promises";
 import { basename, resolve } from "node:path";
 import type { SentryContext } from "../../../context.js";
+import { SourcemapReactNativeGradleOutputSchema } from "../../../generated/output-schemas/sourcemap.js";
+import type { SourcemapReactNativeGradleOutputSchema as SourcemapReactNativeGradleOutputSchemaSource } from "../../../output-schemas/sourcemap.js";
+import type { InferOutput } from "valibot";
 import type { ArtifactFile } from "../../../lib/api/sourcemaps.js";
 import { uploadSourcemaps } from "../../../lib/api/sourcemaps.js";
 import { buildCommand } from "../../../lib/command.js";
@@ -57,16 +60,9 @@ type GradleFlags = {
 };
 
 /** Structured result for the gradle upload. */
-type GradleResult = {
-  bundle: string;
-  sourcemap: string;
-  /** Omitted for a Hermes bundle that has no debug ID. */
-  debugId?: string | undefined;
-  release?: string | undefined;
-  dist?: string[] | undefined;
-  /** Number of upload operations performed (one per distribution). */
-  uploads: number;
-};
+type GradleResult = InferOutput<
+  typeof SourcemapReactNativeGradleOutputSchemaSource
+>;
 
 /** Human-readable summary. */
 function formatGradleResult(data: GradleResult): string {
@@ -174,6 +170,7 @@ export const gradleCommand = buildCommand({
   },
   output: {
     human: formatGradleResult,
+    schema: SourcemapReactNativeGradleOutputSchema,
   },
   parameters: {
     flags: {

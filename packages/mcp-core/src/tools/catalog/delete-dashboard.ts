@@ -17,7 +17,7 @@ import {
 export default defineTool({
   name: "delete_dashboard",
   title: "Delete Dashboard",
-  skills: ["project-management"],
+  access: ["project-management"],
   requiredScopes: ["org:read"],
   description: [
     "Permanently delete a Sentry dashboard and all of its widgets. It cannot be restored.",

@@ -87,7 +87,7 @@ describe("issue explain multiple IDs", () => {
     vi.restoreAllMocks();
   });
 
-  test("preserves the JSON root-cause array for one issue", async () => {
+  test("returns the labeled JSON list for one issue", async () => {
     resolveSpy.mockResolvedValue({ org: "test-org", issueId: "1" });
     analyzeSpy.mockResolvedValue(sampleState(sampleCause("Single cause")));
 
@@ -96,7 +96,12 @@ describe("issue explain multiple IDs", () => {
     await func.call(context, EXPLAIN_FLAGS, "IOS-1");
 
     expect(JSON.parse(stdoutWrite.mock.calls[0]?.[0] ?? "")).toEqual([
-      expect.objectContaining({ description: "Single cause" }),
+      {
+        issue: "IOS-1",
+        org: "test-org",
+        issueId: "1",
+        rootCauses: [expect.objectContaining({ description: "Single cause" })],
+      },
     ]);
   });
 

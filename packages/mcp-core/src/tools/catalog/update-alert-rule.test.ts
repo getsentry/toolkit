@@ -663,7 +663,7 @@ describe("update_alert_rule", () => {
       { ...context, constraints: { projectSlug: "cloudflare-mcp" } },
     );
 
-    expect(queries[0]?.searchParams.get("projectSlug")).toBe("cloudflare-mcp");
+    expect(queries[0]?.searchParams.get("project")).toBe("cloudflare-mcp");
     expect(reads).toHaveLength(1);
     expect(writes).toEqual([{ name: "Renamed alert", enabled: true }]);
   });

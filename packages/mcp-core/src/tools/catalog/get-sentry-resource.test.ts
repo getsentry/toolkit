@@ -681,7 +681,7 @@ describe("get_sentry_resource", () => {
             availableToolNames: new Set(["get_sentry_resource"]),
           },
         ),
-      ).rejects.toThrow("Dashboard resources require the inspect skill");
+      ).rejects.toThrow("Dashboard resources require inspect access");
     });
   });
 
@@ -788,7 +788,7 @@ describe("get_sentry_resource", () => {
             availableToolNames: new Set(["get_sentry_resource"]),
           },
         ),
-      ).rejects.toThrow("Metric alert resources require the inspect skill");
+      ).rejects.toThrow("Metric alert resources require inspect access");
     });
   });
 
@@ -1109,6 +1109,16 @@ describe("get_sentry_resource", () => {
       ).rejects.toThrow("`resourceId` is required when not using a URL");
     });
 
+    it("rejects a malformed trace ID before calling Sentry", async () => {
+      await expect(
+        callHandler({
+          resourceType: "trace",
+          organizationSlug: "my-org",
+          resourceId: "not-a-trace",
+        }),
+      ).rejects.toThrow("Trace ID must be a 32-character hexadecimal string");
+    });
+
     it("throws when resourceId missing for snapshot type", async () => {
       await expect(
         callHandler({
@@ -1201,8 +1211,8 @@ describe("get_sentry_resource", () => {
       expect(getSentryResource.annotations.readOnlyHint).toBe(true);
     });
 
-    it("belongs to inspect skill", () => {
-      expect(getSentryResource.skills).toContain("inspect");
+    it("belongs to inspect access", () => {
+      expect(getSentryResource.access).toContain("inspect");
     });
 
     it("exposes the expected input schema", () => {

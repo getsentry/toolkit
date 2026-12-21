@@ -30,7 +30,7 @@ const EVENT_SEARCH_TOOL_NAMES = [
 
 /**
  * Builds the instructions for the tools this server registered. Rules that
- * name a tool are left out when the granted skills or constraints did not
+ * name a tool are left out when the granted access or constraints did not
  * register it, so the text never points at a tool the client cannot call.
  */
 export function buildServerInstructions(

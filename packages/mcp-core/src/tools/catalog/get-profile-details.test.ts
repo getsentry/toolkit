@@ -735,8 +735,8 @@ describe("get_profile_details", () => {
       expect(getProfileDetails.annotations.readOnlyHint).toBe(true);
     });
 
-    it("belongs to inspect skill", () => {
-      expect(getProfileDetails.skills).toContain("inspect");
+    it("belongs to inspect access", () => {
+      expect(getProfileDetails.access).toContain("inspect");
     });
 
     it("requires profiles capability", () => {

@@ -34,7 +34,7 @@ function mapTeam(team: Team) {
 export default defineTool({
   name: "add_team_to_project",
   title: "Add Team to Project",
-  skills: ["project-management"],
+  access: ["project-management"],
   requiredScopes: ["project:write", "team:read", "org:read"],
   description:
     "Grant a team access to a Sentry project. Returns the project's teams; makes no change if the team already has access.",
