@@ -1,4 +1,5 @@
 import { sentry } from "../../lib/app-identity.js";
+import { detectDevCommand } from "../../lib/dev-script.js";
 import {
   choiceParser,
   parseBindHost,
@@ -238,6 +239,41 @@ type LocalFlags = {
   readonly "max-envelopes"?: number;
   readonly "allowed-origin"?: readonly string[];
 };
+
+/**
+ * A bare `sentry local` runs the project's dev command, as `sentry local run`
+ * does, when it detects one; otherwise it serves. `--quiet` has no `run`
+ * spelling, so it keeps serving. An explicit `local serve` always serves.
+ *
+ * @returns Whether the dev command ran
+ */
+export async function runsDetectedCommand(
+  context: SentryContext,
+  flags: LocalFlags,
+): Promise<boolean> {
+  const prefix = context.commandPrefix;
+  if (flags.quiet || prefix?.at(-1) !== "local") {
+    return false;
+  }
+  if (!(await detectDevCommand(context.cwd))) {
+    return false;
+  }
+  // run.ts imports this file
+  const { runCommand } = await import("./run.js");
+  const run = (await runCommand.loader()) as unknown as (
+    this: SentryContext,
+    runFlags: object,
+  ) => Promise<void>;
+  await run.call(context, {
+    ...flags,
+    // `--port` defaults here; `run` picks its own port when it is left out
+    port: flags.port === DEFAULT_PORT ? undefined : flags.port,
+    verify: false,
+    timeout: 0,
+    "capture-output": false,
+  });
+  return true;
+}
 
 /**
  * Validate a port number from `--port`.
@@ -1459,15 +1495,17 @@ export const serverCommand = buildCommand({
       "If a server is already listening on the port, the command connects\n" +
       "as an SSE consumer and tails events from it. Otherwise it starts\n" +
       "its own server. Use --open to launch the Sentry Local UI.\n\n" +
+      "A bare `sentry local` runs the project's dev command instead, as\n" +
+      "`sentry local run` does, when it detects one. --quiet always serves.\n\n" +
       "Use --json to stream versioned JSON records to stdout for scripts\n" +
       "and agents: one per line when piped, pretty-printed on a terminal.\n\n" +
       "Press Ctrl-C to stop.",
     examples: [
       {
         description: "Start the server and tail events",
-        run: "local",
+        run: "local serve",
       },
-      { description: "Use a custom port", run: "local --port 9000" },
+      { description: "Use a custom port", run: "local serve --port 9000" },
       {
         description:
           "Receive into a daemon session that outlives this terminal",
@@ -1475,27 +1513,27 @@ export const serverCommand = buildCommand({
       },
       {
         description: "Only show errors and logs (filter out transactions)",
-        run: "local -f error -f log",
+        run: "local serve -f error -f log",
       },
       {
         description: "Only show AI/agent spans",
-        run: "local -f ai",
+        run: "local serve -f ai",
       },
       {
         description: "Suppress per-envelope tail output",
-        run: "local --quiet",
+        run: "local serve --quiet",
       },
       {
         description: "Stream JSON records for scripts and agents",
-        run: "local --json",
+        run: "local serve --json",
       },
       {
         description: "Let a browser app on a custom dev origin send events",
-        run: "local -A https://myapp.local",
+        run: "local serve -A https://myapp.local",
       },
       {
         description: "Start the server and open the Sentry Local UI",
-        run: "local --open",
+        run: "local serve --open",
       },
     ],
   },
@@ -1564,6 +1602,9 @@ export const serverCommand = buildCommand({
   skipRcUrlCheck: true,
   streams: true,
   async *func(this: SentryContext, flags: LocalFlags) {
+    if (await runsDetectedCommand(this, flags)) {
+      return;
+    }
     // `-F json` is the hidden spelling of `--json` from before it existed.
     if (flags.format === "json") {
       flags.json = true;

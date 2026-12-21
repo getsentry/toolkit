@@ -22,7 +22,9 @@ account.
 ## Entry points
 
 - `sentry local run`, which wraps an app, and `sentry local serve`, which
-  starts a receiver and tails its events.
+  starts a receiver and tails its events. A bare `sentry local` runs the
+  detected dev command and serves when it finds none; an explicit
+  `local run` that finds none fails, so CI notices.
 - `sentry local run --verify`, which checks that an app's SDK sends events,
   and with several commands or `--session`, that a trace crosses the
   services.

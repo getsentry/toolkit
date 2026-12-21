@@ -245,31 +245,31 @@ Start the local dev server and tail events
 
 ```bash
 # Start the server and tail events
-sentry local
+sentry local serve
 
 # Use a custom port
-sentry local --port 9000
+sentry local serve --port 9000
 
 # Receive into a daemon session that outlives this terminal
 sentry local serve --session worker
 
 # Only show errors and logs (filter out transactions)
-sentry local -f error -f log
+sentry local serve -f error -f log
 
 # Only show AI/agent spans
-sentry local -f ai
+sentry local serve -f ai
 
 # Suppress per-envelope tail output
-sentry local --quiet
+sentry local serve --quiet
 
 # Stream JSON records for scripts and agents
-sentry local --json
+sentry local serve --json
 
 # Let a browser app on a custom dev origin send events
-sentry local -A https://myapp.local
+sentry local serve -A https://myapp.local
 
 # Start the server and open the Sentry Local UI
-sentry local --open
+sentry local serve --open
 ```
 
 ### `sentry local session create <name...>`
