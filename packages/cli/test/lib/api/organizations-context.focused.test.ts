@@ -177,7 +177,9 @@ describe("organization discovery credential context", () => {
       "rotating-org-1",
       "rotating-org-2",
     ]);
-    expect(requests).toEqual({ refreshes: 2, pages: 2 });
+    // The second page's 401 reuses the first page's rotation instead of
+    // rotating again.
+    expect(requests).toEqual({ refreshes: 1, pages: 2 });
   });
 
   test("captures credentials before the initial cache lookup", async () => {

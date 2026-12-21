@@ -16,6 +16,7 @@ export default defineTool({
     "Remove a linked external ticket or GitHub pull request from a Sentry issue by URL. Deletes only the association, not the ticket or the issue; safe to repeat.",
   inputSchema: issueLinkInputSchema,
   outputSchema: issueLinkOutputSchema,
+  undo: { tool: "link_issue" },
   annotations: {
     readOnlyHint: false,
     destructiveHint: true,

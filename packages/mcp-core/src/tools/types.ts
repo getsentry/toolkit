@@ -143,6 +143,20 @@ export function isToolInDistribution(
   );
 }
 
+/**
+ * How an agent reverses a tool's write:
+ * - `{ tool }`: another tool undoes it, such as unlink_issue for link_issue.
+ * - `"self"`: calling the tool again with the old values undoes it.
+ * - `{ actions }`: for a tool with an `action` enum, the action that undoes
+ *   each action, such as `{ archive: "unarchive" }`.
+ * - `{ irreversible }`: why no tool can undo it.
+ */
+export type ToolUndo =
+  | "self"
+  | { tool: string }
+  | { actions: Readonly<Record<string, string>> }
+  | { irreversible: string };
+
 export interface ToolConfig<
   TSchema extends Record<string, z.ZodType> = Record<string, z.ZodType>,
   TOutputSchema extends ToolOutputSchema | undefined =
@@ -191,6 +205,11 @@ export interface ToolConfig<
     idempotentHint?: boolean;
     openWorldHint: boolean;
   };
+  /**
+   * How an agent reverses this tool's write. Every tool with
+   * `readOnlyHint: false` declares one (tools/tool-contract.test.ts).
+   */
+  undo?: ToolUndo;
   /**
    * MCP `_meta` sent with the tool in tools/list, for keys that hosts read,
    * such as `ui.resourceUri` (MCP Apps). Every key must be listed in

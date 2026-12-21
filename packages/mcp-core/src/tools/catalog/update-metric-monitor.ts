@@ -30,6 +30,7 @@ export default defineTool({
     ...metricMonitorConfigFields,
   },
   outputSchema: z.object({ monitor: metricMonitorDetailsSchema }),
+  undo: "self",
   annotations: {
     readOnlyHint: false,
     destructiveHint: true,

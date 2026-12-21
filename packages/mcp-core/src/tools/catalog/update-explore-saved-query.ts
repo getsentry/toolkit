@@ -19,6 +19,7 @@ export default defineTool({
     "Update an Explore saved query by ID. Omitted top-level fields keep their saved values. Supplying query replaces the entire query list. Copy the saved list before editing a chart and use transformations: [] to clear its pipeline.",
   access: ["project-management"],
   requiredScopes: ["project:read", "saved_query:read", "saved_query:write"],
+  undo: "self",
   annotations: {
     readOnlyHint: false,
     destructiveHint: true,

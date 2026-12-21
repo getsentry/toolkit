@@ -30,6 +30,7 @@ export default defineTool({
     regionUrl: ParamRegionUrl.nullable().default(null),
   },
   outputSchema: approveSnapshotOutputSchema,
+  undo: { irreversible: "No tool withdraws a snapshot approval." },
   annotations: {
     readOnlyHint: false,
     destructiveHint: false,

@@ -126,6 +126,7 @@ export default defineTool({
       .optional()
       .describe("Monitor source IDs to disconnect."),
   },
+  undo: "self",
   annotations: {
     readOnlyHint: false,
     destructiveHint: true,
