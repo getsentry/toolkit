@@ -24,6 +24,11 @@ opentelemetry-instrument python app.py
 
 ## With a Sentry SDK
 
+The Python SDK does not turn OTel API spans into Sentry spans. If a library
+emits spans through `opentelemetry-api`, such as an AI agent framework, use
+this setup; with only Sentry tracing, those spans go to OTel's no-op provider
+and are lost.
+
 `OTLPIntegration` sets up an exporter from the DSN and ties Sentry errors and
 logs to the active OTel span:
 

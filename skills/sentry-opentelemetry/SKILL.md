@@ -22,7 +22,7 @@ generally available. Both setups share the same semantics:
 | Infrastructure sources, transforms, gRPC-only exporters, fan-out | [collector.md](references/collector.md)                                         |
 | Many services that should land in different Sentry projects      | [collector.md](references/collector.md), the `sentry` exporter                  |
 | A Sentry SDK frontend or mobile app calling an OTel backend      | [Frontend to OTel backend](#frontend-to-otel-backend) below                     |
-| Sentry tracing, with libraries that emit spans through the OTel API | The language file: Node, Java, and Rust capture them as Sentry spans    |
+| Sentry tracing, with libraries that emit spans through the OTel API | The language file. Node, Java, and Rust capture them as Sentry spans; other SDKs need the OTLP setup |
 | A managed platform such as Vercel, Cloudflare, or Heroku         | That platform's drain: <https://docs.sentry.io/product/drains/>                 |
 | Questions about attribute names, span ops, or transaction names  | [semantics.md](references/semantics.md)                                         |
 | A choice between a span, an attribute, a log, or a metric        | [signals.md](references/signals.md)                                             |
@@ -83,6 +83,9 @@ the full `/v1/traces` URL instead.
 - **No span events.** Sentry drops them at ingestion. Record the data as span
   attributes, or as a log inside the span. See
   [signals.md](references/signals.md).
+- **Sample in a way Sentry can count.** OTLP spans skip Sentry's dynamic
+  sampling, and Sentry scales counts only by a sample rate it can read. See
+  [signals.md](references/signals.md#sampling).
 - **One logs pipeline.** With a Sentry SDK, send logs through its logger
   (turn logs on in its init) or through the OTel logs exporter, not both.
 - **Scrub on the way out.** OTel instrumentation records SQL text, full URLs
@@ -106,6 +109,10 @@ its SDK sends the W3C `traceparent` header. Enable it in the SDK's init:
 The header carries the frontend's sampling decision. A backend on the default
 `parentbased_*` sampler follows it and skips a Collector's tail sampling. To
 keep tail sampling, set the backend to `OTEL_TRACES_SAMPLER=always_on`.
+
+Relay's CORS rules let a browser OTel exporter post to the OTLP endpoints
+with `x-sentry-auth`, but the Sentry browser SDK also brings errors, Session
+Replay, and Web Vitals, so prefer it for the frontend.
 
 ## Verify
 

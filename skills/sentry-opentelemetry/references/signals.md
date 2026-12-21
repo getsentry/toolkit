@@ -36,6 +36,27 @@ duration:
   process exits. In serverless functions, flush before returning, or the
   batch is lost.
 
+## Sampling
+
+OTLP spans skip Sentry's dynamic sampling: Sentry keeps every span it
+receives. It scales counts and sums up by each span's client sample rate,
+which it reads from a `sentry.client_sample_rate` attribute, else from the
+`th` value in the W3C tracestate (`ot=th:...`), else 1.0.
+
+The SDKs' classic `TraceIdRatioBased` sampler writes neither, so at 10% Sentry
+shows a tenth of the real traffic. Either:
+
+- Use a sampler that writes `th`: `consistent56` in
+  `opentelemetry-java-contrib`, `ProbabilitySampler` in Go's
+  `go.opentelemetry.io/otel/sdk/trace/x`, Python's
+  `opentelemetry.sdk.trace._sampling_experimental`, or JS's
+  `@opentelemetry/sampler-composite`. These are experimental; check their
+  status first.
+- Or set `sentry.client_sample_rate` on each span to the rate the sampler
+  used.
+
+With no sampling, counts are exact.
+
 ## Logs
 
 - Send logs through the OTel logs SDK and its bridge for the language's
@@ -53,7 +74,13 @@ duration:
 - For an exception, log at error level with `exception.type`,
   `exception.message`, and `exception.stacktrace` attributes.
 
-## Errors
+## Errors and performance issues
+
+Sentry detects performance issues, such as N+1 queries and slow database
+queries, on OTLP spans the same way as on SDK spans. The detectors key on
+the op Sentry infers, so emit `db.system.name` and `db.query.text` on
+database spans, and `http.request.method` with the right span kind on HTTP
+spans.
 
 OTLP spans and logs show failures in traces and logs. A Sentry SDK in the
 service adds Sentry error events: issues grouped by stack trace, with
