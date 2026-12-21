@@ -403,12 +403,14 @@ async function convertToCommonJs(
 /**
  * A path that esbuild reports relative to the build's working directory,
  * relative to the process's instead, like every path {@link SplitBundle} has.
+ * Always uses `/`: the standalone binary stores these paths as asset keys and
+ * looks them up with `/` on every platform.
  */
 function fromCwd(options: SplitBundleOptions, path: string): string {
   return relative(
     process.cwd(),
     resolve(buildWorkingDir(options.options), path),
-  );
+  ).replaceAll("\\", "/");
 }
 
 /**
