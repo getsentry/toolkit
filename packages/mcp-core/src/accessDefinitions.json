@@ -274,7 +274,7 @@
       },
       {
         "name": "whoami",
-        "description": "Identify the authenticated Sentry user: name and email.",
+        "description": "Identify the authenticated Sentry user: name, email, and the scopes their token has.",
         "requiredScopes": []
       }
     ]
@@ -384,7 +384,7 @@
       },
       {
         "name": "whoami",
-        "description": "Identify the authenticated Sentry user: name and email.",
+        "description": "Identify the authenticated Sentry user: name, email, and the scopes their token has.",
         "requiredScopes": []
       }
     ]
@@ -430,7 +430,7 @@
       },
       {
         "name": "whoami",
-        "description": "Identify the authenticated Sentry user: name and email.",
+        "description": "Identify the authenticated Sentry user: name, email, and the scopes their token has.",
         "requiredScopes": []
       }
     ]
@@ -590,7 +590,7 @@
       },
       {
         "name": "whoami",
-        "description": "Identify the authenticated Sentry user: name and email.",
+        "description": "Identify the authenticated Sentry user: name, email, and the scopes their token has.",
         "requiredScopes": []
       }
     ]
@@ -754,7 +754,7 @@
       },
       {
         "name": "whoami",
-        "description": "Identify the authenticated Sentry user: name and email.",
+        "description": "Identify the authenticated Sentry user: name, email, and the scopes their token has.",
         "requiredScopes": []
       }
     ]
@@ -799,7 +799,7 @@
       },
       {
         "name": "whoami",
-        "description": "Identify the authenticated Sentry user: name and email.",
+        "description": "Identify the authenticated Sentry user: name, email, and the scopes their token has.",
         "requiredScopes": []
       }
     ]
