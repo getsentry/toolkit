@@ -135,20 +135,17 @@ describe("detectDevCommand", () => {
     expect(result!.source).toBe("go.mod");
   });
 
-  test("detects docker-compose.yml", async () => {
-    await writeFile(join(tmpDir, "docker-compose.yml"), "version: '3'");
-    const result = await detectDevCommand(tmpDir);
-    expect(result).not.toBeNull();
-    expect(result!.args).toEqual(["docker", "compose", "up"]);
-    expect(result!.source).toBe("docker-compose.yml");
-  });
-
-  test("detects compose.yml", async () => {
-    await writeFile(join(tmpDir, "compose.yml"), "version: '3'");
-    const result = await detectDevCommand(tmpDir);
-    expect(result).not.toBeNull();
-    expect(result!.args).toEqual(["docker", "compose", "up"]);
-    expect(result!.source).toBe("compose.yml");
+  test.each([
+    "compose.yaml",
+    "compose.yml",
+    "docker-compose.yml",
+    "docker-compose.yaml",
+  ])("detects %s", async (filename) => {
+    await writeFile(join(tmpDir, filename), "services: {}");
+    expect(await detectDevCommand(tmpDir)).toMatchObject({
+      args: ["docker", "compose", "up"],
+      source: filename,
+    });
   });
 
   test("returns null for empty directory", async () => {
