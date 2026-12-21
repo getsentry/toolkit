@@ -1,90 +1,131 @@
 ---
 name: sentry-opentelemetry
-description: Send OpenTelemetry (OTel) traces and logs to Sentry over OTLP, and connect OTel-instrumented services with Sentry SDKs. Use when the user sets up an OTel SDK or OpenTelemetry Collector for Sentry, asks for Sentry's OTLP endpoint or auth header, routes OTel data to several Sentry projects, mixes a Sentry SDK with OTel instrumentation, or asks why OTel spans, span events, or attributes look wrong in Sentry.
+description: Send OpenTelemetry (OTel) traces and logs to Sentry, with or without a Sentry SDK. Use when the user instruments a service with OTel for Sentry, exports OTLP to Sentry from an OTel SDK or Collector, runs a Sentry SDK next to OTel, links a Sentry frontend to an OTel backend, picks OTel attribute names that Sentry understands, or asks why OTel spans, logs, attributes, or metrics are missing or look wrong in Sentry.
 ---
 
 # Sentry and OpenTelemetry
 
-Sentry ingests OpenTelemetry traces and logs over OTLP/HTTP. It does not
-ingest OTLP metrics.
+Sentry ingests OTel traces and logs over OTLP/HTTP. OTLP metrics are not
+generally available. There are two ways to get OTel data in, and both share
+the same semantics:
+
+- **Native OTel**: an OTel SDK exports OTLP to Sentry, directly or through a
+  Collector. No Sentry SDK.
+- **Sentry SDK + OTel**: OTel owns spans and exports them over OTLP. The
+  Sentry SDK adds error events, ties them and Sentry logs to the active OTel
+  span, and leaves its own tracing off.
 
 ## Pick the setup
 
-| The user has                                                         | Use                                                                                         |
-| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| An app instrumented with an OTel SDK, and no Sentry SDK              | Direct export from the OTel SDK (below)                                                     |
-| Infrastructure sources, transforms, or several destinations          | An OpenTelemetry Collector, Vector, or Fluent Bit ([collector.md](references/collector.md)) |
-| Many services that should land in different Sentry projects          | The `sentry` exporter in the Collector ([collector.md](references/collector.md))            |
-| A Sentry SDK and OTel instrumentation, in one service or across them | [sentry-sdk.md](references/sentry-sdk.md)                                                   |
-| A managed platform such as Vercel, Cloudflare, or Heroku             | That platform's log and trace drain: <https://docs.sentry.io/product/drains/>               |
+| The user has                                                     | Read                                                                            |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| A service to instrument, in a known language                     | The language file below. Each covers both ways.                                 |
+| Infrastructure sources, transforms, gRPC-only exporters, fan-out | [collector.md](references/collector.md)                                         |
+| Many services that should land in different Sentry projects      | [collector.md](references/collector.md), the `sentry` exporter                  |
+| A Sentry SDK frontend or mobile app calling an OTel backend      | [Frontend to OTel backend](#frontend-to-otel-backend) below                     |
+| A managed platform such as Vercel, Cloudflare, or Heroku         | That platform's drain: <https://docs.sentry.io/product/drains/>                 |
+| Questions about attribute names, span ops, or transaction names  | [semantics.md](references/semantics.md)                                         |
+| A choice between a span, an attribute, a log, or a metric        | [signals.md](references/signals.md)                                             |
+
+Languages: [Node.js](references/languages/node.md),
+[Python](references/languages/python.md), [Java](references/languages/java.md),
+[.NET](references/languages/dotnet.md), [Go](references/languages/go.md),
+[Ruby](references/languages/ruby.md), [PHP](references/languages/php.md). For
+another language, use its OTel SDK with the environment variables below.
 
 ## Endpoints and auth
 
-OTLP endpoints belong to one Sentry project. Copy them from the project's
-**Settings > Client Keys (DSN) > OpenTelemetry (OTLP)**. They look like this:
+Each Sentry project has its own OTLP endpoints and public key, under
+**Project Settings > Client Keys (DSN) > OpenTelemetry (OTLP)**:
 
 ```text
+https://o<orgId>.ingest.sentry.io/api/<projectId>/integration/otlp            # base
 https://o<orgId>.ingest.sentry.io/api/<projectId>/integration/otlp/v1/traces
 https://o<orgId>.ingest.sentry.io/api/<projectId>/integration/otlp/v1/logs
-https://o<orgId>.ingest.sentry.io/api/<projectId>/integration/otlp
 ```
 
-The last one is the combined base endpoint. An exporter that appends
-`/v1/traces` and `/v1/logs` itself, such as the Collector's `otlphttp`
-`endpoint`, takes the base. Signal-specific settings take the full path.
-
-Every request carries the project's public key, which is the key part of its
-DSN, in this header:
-
-```text
-x-sentry-auth: sentry sentry_key=<public-key>
-```
-
-## Direct export from an OTel SDK
-
-Most OTel SDKs read the standard environment variables:
+Most OTel SDKs read the standard variables. With the generic
+`OTEL_EXPORTER_OTLP_ENDPOINT`, the SDK appends `/v1/traces` and `/v1/logs`
+itself, so give it the base:
 
 ```bash
-export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT="https://o<orgId>.ingest.sentry.io/api/<projectId>/integration/otlp/v1/traces"
-export OTEL_EXPORTER_OTLP_TRACES_HEADERS="x-sentry-auth=sentry sentry_key=<public-key>"
-export OTEL_EXPORTER_OTLP_LOGS_ENDPOINT="https://o<orgId>.ingest.sentry.io/api/<projectId>/integration/otlp/v1/logs"
-export OTEL_EXPORTER_OTLP_LOGS_HEADERS="x-sentry-auth=sentry sentry_key=<public-key>"
+export OTEL_SERVICE_NAME="checkout"
+export OTEL_RESOURCE_ATTRIBUTES="deployment.environment.name=production"
+export OTEL_EXPORTER_OTLP_ENDPOINT="https://o<orgId>.ingest.sentry.io/api/<projectId>/integration/otlp"
+export OTEL_EXPORTER_OTLP_HEADERS="x-sentry-auth=sentry sentry_key=<public-key>"
+export OTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf"
+export OTEL_METRICS_EXPORTER="none"
 ```
 
-Or configure the exporter in code. With the Node SDK:
+The per-signal variables, such as `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, take
+the full `/v1/traces` URL instead.
 
-```typescript
-import { NodeSDK } from "@opentelemetry/sdk-node";
-import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
+## Rules
 
-const sdk = new NodeSDK({
-  traceExporter: new OTLPTraceExporter({
-    url: "https://o<orgId>.ingest.sentry.io/api/<projectId>/integration/otlp/v1/traces",
-    headers: { "x-sentry-auth": "sentry sentry_key=<public-key>" },
-  }),
-});
+- **OTLP over HTTP only.** Sentry has no gRPC endpoint. Set
+  `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`: the Python distro and .NET
+  default to gRPC. A gRPC-only source goes through a Collector.
+- **One pipeline owns spans.** Use one TracerProvider and one exporter to
+  Sentry. With a Sentry SDK in the same service, leave Sentry tracing off
+  (no `traces_sample_rate`, `tracesSampleRate`, or `TracesSampleRate`), or
+  spans arrive twice. Sampling then lives on the OTel side.
+- **Name the service and environment.** Set `service.name` and
+  `deployment.environment.name` as resource attributes. Sentry maps the
+  environment. It does not map `service.version` to a release; set
+  `sentry.release` on spans and logs for that.
+- **Use current semantic convention names.** Models write retired names such
+  as `http.method` and `db.system` even when they know the new ones. Look
+  each name up as [semantics.md](references/semantics.md) describes; do not
+  write one from memory.
+- **No span events.** Sentry drops them at ingestion. Record the data as span
+  attributes, or as a log inside the span. See
+  [signals.md](references/signals.md).
+- **Check packages and versions before you add them.** Query the registry
+  (`npm view`, `pip index versions`, Maven Central, `go list -m -versions`,
+  NuGet, RubyGems, Packagist) and match the versions already in the project.
+  OTel packages from different releases often break each other.
 
-sdk.start();
-```
+## Frontend to OTel backend
 
-The endpoints take OTLP over HTTP. If a service can only export OTLP over
-gRPC, send it to a Collector and export to Sentry with `otlphttp`.
+A browser or mobile app with a Sentry SDK joins an OTel backend's trace when
+its SDK sends the W3C `traceparent` header. Enable it in the SDK's init:
+`propagateTraceparent` in JavaScript, Android, Flutter, and React Native,
+`enablePropagateTraceparent` on Apple, `propagate_traceparent` in Native, and
+`PropagateTraceparent` in .NET.
 
-## What Sentry keeps
+The header carries the frontend's sampling decision. A backend on the default
+`parentbased_*` sampler follows it and skips a Collector's tail sampling. To
+keep tail sampling, set the backend to `OTEL_TRACES_SAMPLER=always_on`.
 
-Check these before you debug missing data:
+## Verify
 
-- Span events are dropped at ingestion. Record what matters as span
-  attributes, or as logs, instead.
-- Span links are stored and shown in the trace view, but cannot be searched,
-  filtered, or aggregated.
-- Array attributes, on spans and logs, are stored and shown, but cannot be
-  searched, filtered, or aggregated. Use scalar attributes for anything the
-  user wants to query.
-- OTLP metrics are not ingested.
+1. Before pointing at Sentry, print spans locally, for example with
+   `OTEL_TRACES_EXPORTER=console`, and check span names, parents, and
+   attributes.
+2. Check the endpoint and key. This should return 200:
+
+   ```bash
+   curl -i -X POST "<base>/v1/traces" \
+     -H "content-type: application/json" \
+     -H "x-sentry-auth: sentry sentry_key=<public-key>" \
+     -d '{"resourceSpans":[]}'
+   ```
+
+   A 401 or 403 points at the key, a 404 at the URL, and a 415 at the
+   content type.
+3. Send real traffic and find the trace in Sentry's trace explorer. If the
+   exporter got 200 but the trace is missing, check the project's inbound
+   filters (health-check filtering drops spans named like `/health` or
+   `/ping`), the rate limits, and that the key belongs to the project you
+   are looking at.
+4. Search the change for retired attribute names:
+
+   ```bash
+   grep -rnE '"(http\.(method|status_code|url|target|scheme)|db\.(system|statement|operation|name)|net\.(peer|host)\.[a-z]+)"' .
+   ```
 
 ## More
 
 - OTLP overview: <https://docs.sentry.io/concepts/otlp/>
+- Sentry SDK + OTel: <https://docs.sentry.io/concepts/otlp/sentry-with-otel/>
 - Direct export: <https://docs.sentry.io/concepts/otlp/direct/>
-- Forwarding: <https://docs.sentry.io/concepts/otlp/forwarding/>

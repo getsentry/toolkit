@@ -24,6 +24,11 @@ exporters:
 To send only one signal, use `traces_endpoint` or `logs_endpoint` with the
 full `/v1/traces` or `/v1/logs` path instead of `endpoint`.
 
+The Collector is also the bridge for sources that only speak OTLP/gRPC:
+receive on the `otlp` receiver's `grpc` protocol (port 4317) and export with
+`otlphttp`. Do not add a `metrics` pipeline that exports to Sentry; OTLP
+metrics are not generally available.
+
 ## Several projects: the `sentry` exporter
 
 OTLP endpoints belong to one project. To route each service to its own
