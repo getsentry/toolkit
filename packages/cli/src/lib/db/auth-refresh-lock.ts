@@ -1,12 +1,12 @@
 /**
- * Cross-process lock around OAuth token refresh.
+ * Cross-process lock around OAuth token refresh, one lock per account.
  *
  * Sentry rotates the refresh token on every refresh and replaces the access
  * token in place, so two processes that refresh the same credential race:
  * Sentry rejects the second with `invalid_grant`, or while the first is still
- * in flight. Refreshing only while holding this lock, and re-reading the
- * stored row once it is held, lets the second process use the first one's
- * tokens instead.
+ * in flight. Refreshing only while holding the account's lock, and checking
+ * the stored row first, lets the second process use the first one's tokens
+ * instead.
  */
 
 import { randomUUID } from "node:crypto";
@@ -20,11 +20,16 @@ import {
   readLockPid,
   removeLockFile,
 } from "../pid-lock.js";
+import { hashIdentity } from "./identity-hash.js";
 import { getConfigDir } from "./index.js";
 
 const log = logger.withTag("auth");
 
-export const AUTH_REFRESH_LOCK_FILENAME = "auth-refresh.lock";
+/** Path of the refresh lock for one stored account. */
+export function authRefreshLockPath(accountId: string): string {
+  const key = hashIdentity("auth-refresh-lock", accountId).slice(0, 16);
+  return join(getConfigDir(), `auth-refresh-${key}.lock`);
+}
 
 /**
  * A lock that its holder has not touched for this long is stale, also when
@@ -81,28 +86,46 @@ function tryAcquire(lockPath: string, owner: string): boolean {
 }
 
 /**
- * Run `fn` while holding the refresh lock.
+ * Refresh one account's tokens while holding its refresh lock.
  *
- * Runs `fn` without the lock when the lock file can't be created (for
+ * `reuse` returns the tokens that another process stored for the account,
+ * or undefined while the account still needs a refresh. While another
+ * process holds the lock, this polls `reuse` rather than queueing for the
+ * lock, so it returns the holder's tokens once they are stored. It calls
+ * `refresh` only when `reuse` finds nothing after it takes the lock.
+ *
+ * Refreshes without the lock when the lock file can't be created (for
  * example, a read-only config directory), or when another process holds it
  * for longer than {@link MAX_WAIT_MS}.
  */
-export async function withAuthRefreshLock<T>(fn: () => Promise<T>): Promise<T> {
-  const lockPath = join(getConfigDir(), AUTH_REFRESH_LOCK_FILENAME);
+export async function withAuthRefreshLock<T>(
+  accountId: string,
+  reuse: () => T | undefined,
+  refresh: () => Promise<T>,
+): Promise<T> {
+  const lockPath = authRefreshLockPath(accountId);
   const owner = `${process.pid}:${randomUUID()}`;
   const deadline = Date.now() + MAX_WAIT_MS;
   let acquired = false;
-  try {
-    for (;;) {
+  for (;;) {
+    try {
       acquired = tryAcquire(lockPath, owner);
-      if (acquired || Date.now() >= deadline) {
-        break;
-      }
-      // oxlint-disable-next-line no-await-in-loop -- polling until the holder releases the lock
-      await sleep(POLL_INTERVAL_MS);
+    } catch (error) {
+      log.debug("Could not take the auth refresh lock", error);
+      break;
     }
-  } catch (error) {
-    log.debug("Could not take the auth refresh lock", error);
+    if (acquired) {
+      break;
+    }
+    const reused = reuse();
+    if (reused !== undefined) {
+      return reused;
+    }
+    if (Date.now() >= deadline) {
+      break;
+    }
+    // oxlint-disable-next-line no-await-in-loop -- polling until the holder stores its tokens
+    await sleep(POLL_INTERVAL_MS);
   }
   if (!acquired) {
     log.debug("Refreshing the auth token without the refresh lock");
@@ -116,7 +139,7 @@ export async function withAuthRefreshLock<T>(fn: () => Promise<T>): Promise<T> {
       }, HEARTBEAT_MS).unref()
     : undefined;
   try {
-    return await fn();
+    return reuse() ?? (await refresh());
   } finally {
     clearInterval(heartbeat);
     // Another process may have taken the lock over; leave its lock alone.

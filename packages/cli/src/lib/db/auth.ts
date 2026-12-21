@@ -1687,18 +1687,18 @@ function getEnvRefreshResult(
 }
 
 /**
- * Refresh `credential` unless another process refreshed it first.
+ * The tokens another process stored when it rotated `credential`, or
+ * undefined while `credential` is still the stored one.
  *
- * Runs under the refresh lock, so a process that refreshed first has already
- * stored its tokens. Sentry rejects the refresh token that process rotated,
- * so return its tokens instead of sending it.
+ * Sentry rejects the refresh token that process rotated, so use its tokens
+ * instead of sending it.
  */
-async function refreshUnlessRotated(
+function rotatedCredentialResult(
   credential: StoredCredentialSnapshot,
-): Promise<RefreshTokenResult> {
+): RefreshTokenResult | undefined {
   const row = getAccountRow(credential.accountId);
   if (rowMatchesCredential(row, credential)) {
-    return await performTokenRefresh(credential);
+    return;
   }
   if (
     !(
@@ -1746,7 +1746,11 @@ async function refreshStoredCredential(
   }
   const pending = (async () => {
     const { withAuthRefreshLock } = await import("./auth-refresh-lock.js");
-    return await withAuthRefreshLock(() => refreshUnlessRotated(credential));
+    return await withAuthRefreshLock(
+      credential.accountId,
+      () => rotatedCredentialResult(credential),
+      () => performTokenRefresh(credential),
+    );
   })();
   refreshPromises.set(key, pending);
   try {

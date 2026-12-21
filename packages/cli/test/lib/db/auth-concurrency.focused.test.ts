@@ -1,5 +1,4 @@
 import { readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   clearAuth,
@@ -9,7 +8,7 @@ import {
   setAuthToken,
 } from "../../../src/lib/db/auth.js";
 import {
-  AUTH_REFRESH_LOCK_FILENAME,
+  authRefreshLockPath,
   STALE_LOCK_MS,
 } from "../../../src/lib/db/auth-refresh-lock.js";
 import { hashIdentity } from "../../../src/lib/db/identity-hash.js";
@@ -17,7 +16,7 @@ import { getDatabase } from "../../../src/lib/db/index.js";
 import { ConfigError } from "../../../src/lib/errors.js";
 import { useEnvSandbox, useTestConfigDir, must } from "../../helpers.js";
 
-const getConfigDir = useTestConfigDir("auth-refresh-cas-");
+useTestConfigDir("auth-refresh-cas-");
 useEnvSandbox([
   "SENTRY_CLIENT_ID",
   "SENTRY_AUTH_TOKEN",
@@ -178,6 +177,13 @@ describe("OAuth refresh compare-and-swap", () => {
   });
 });
 
+function activeLockPath(): string {
+  const row = getDatabase()
+    .query("SELECT account_id FROM accounts WHERE is_active = 1")
+    .get() as { account_id: string };
+  return authRefreshLockPath(row.account_id);
+}
+
 describe("OAuth refresh across processes", () => {
   const host = "https://control.example.com";
   const requests = { count: 0 };
@@ -248,8 +254,36 @@ describe("OAuth refresh across processes", () => {
     expect(requests.count).toBe(0);
   });
 
+  test("another account's refresh lock does not hold up this one", async () => {
+    const otherLock = authRefreshLockPath("other-account");
+    writeFileSync(otherLock, `${process.pid}:other`);
+
+    await expect(refreshToken({ force: true })).resolves.toMatchObject({
+      token: "own-access",
+    });
+    expect(requests.count).toBe(1);
+    expect(readFileSync(otherLock, "utf-8")).toBe(`${process.pid}:other`);
+  });
+
+  test("waits for the holder's tokens instead of taking the lock", async () => {
+    const pinned = must(getCredentialContext(), "the credential context");
+    const lockPath = activeLockPath();
+    writeFileSync(lockPath, `${process.pid}:other`);
+
+    const pending = refreshToken({ force: true, expectedCredential: pinned });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    rotateInOtherProcess("first-refresh");
+
+    await expect(pending).resolves.toMatchObject({
+      token: "other-access",
+      refreshed: true,
+    });
+    expect(requests.count).toBe(0);
+    expect(readFileSync(lockPath, "utf-8")).toBe(`${process.pid}:other`);
+  });
+
   test("takes over a lock left by a crashed process", async () => {
-    const lockPath = join(getConfigDir(), AUTH_REFRESH_LOCK_FILENAME);
+    const lockPath = activeLockPath();
     writeFileSync(lockPath, String(process.ppid));
     const past = (Date.now() - STALE_LOCK_MS - 1000) / 1000;
     utimesSync(lockPath, past, past);
@@ -287,7 +321,7 @@ describe("OAuth refresh across processes", () => {
   test("a slow refresh keeps its lock fresh", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     try {
-      const lockPath = join(getConfigDir(), AUTH_REFRESH_LOCK_FILENAME);
+      const lockPath = activeLockPath();
       const { done, release } = holdRefresh();
       await vi.waitUntil(() => requests.count === 1);
       const past = (Date.now() - STALE_LOCK_MS - 1000) / 1000;
@@ -306,7 +340,7 @@ describe("OAuth refresh across processes", () => {
   });
 
   test("leaves a lock that another process took over", async () => {
-    const lockPath = join(getConfigDir(), AUTH_REFRESH_LOCK_FILENAME);
+    const lockPath = activeLockPath();
     const { done, release } = holdRefresh();
     await vi.waitUntil(() => requests.count === 1);
     writeFileSync(lockPath, `${process.ppid}:other`);
