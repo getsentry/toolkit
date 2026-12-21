@@ -305,6 +305,17 @@ export const LocalProcessSchema = object({
   signal: text("Signal that ended it"),
 });
 
+/** `local session view`: the session, with the processes of its runs. */
+export const LocalSessionViewSchema = object({
+  ...LocalSessionWithUrlsSchema.entries,
+  processes: pipe(
+    optional(array(LocalProcessSchema)),
+    description(
+      "Processes of the session's runs, in start order; missing from an older daemon",
+    ),
+  ),
+});
+
 /** `local session restart`. */
 export const LocalProcessListSchema = object({
   processes: pipe(

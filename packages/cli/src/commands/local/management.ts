@@ -17,6 +17,7 @@ import {
   LocalRetentionSchema,
   LocalSessionListSchema,
   LocalSessionSchema,
+  LocalSessionViewSchema,
   LocalSessionWithUrlsSchema,
   LocalTraceListSchema,
   LocalTraceViewSchema,
@@ -85,6 +86,7 @@ import type {
   LocalOkSchema as LocalOkSchemaSource,
   LocalProcess,
   LocalSessionListSchema as LocalSessionListSchemaSource,
+  LocalSessionViewSchema as LocalSessionViewSchemaSource,
   LocalSessionWithUrlsSchema as LocalSessionWithUrlsSchemaSource,
   LocalTraceListSchema as LocalTraceListSchemaSource,
   LocalTraceViewSchema as LocalTraceViewSchemaSource,
@@ -703,6 +705,12 @@ const SESSION_WITH_URLS_OUTPUT = {
   schema: LocalSessionWithUrlsSchema,
 };
 
+const SESSION_VIEW_OUTPUT = {
+  human: (data: InferOutput<typeof LocalSessionViewSchemaSource>) =>
+    formatLocalControlResult(data),
+  schema: LocalSessionViewSchema,
+};
+
 const sessionCreateCommand = buildCommand({
   docs: { brief: "Create a Local telemetry session" },
   ...CONTROL_COMMAND_DEFAULTS,
@@ -1220,7 +1228,7 @@ function pickProcess(
     throw new ResolutionError(
       `Local process "${name}" in session "${session}"`,
       "not found",
-      sentry`local session restart ${session}`,
+      sentry`local session view ${session}`,
       [
         names.length > 0
           ? `Its processes are ${names.join(", ")}`
@@ -1360,10 +1368,10 @@ export const sessionRoute = buildRouteMap({
     retention: sessionRetentionCommand,
     list: sessionListCommand,
     view: buildSessionCommand(
-      "View a Local telemetry session",
+      "View a Local telemetry session and the processes of its runs",
       "",
       "GET",
-      SESSION_WITH_URLS_OUTPUT,
+      SESSION_VIEW_OUTPUT,
     ),
     close: buildSessionCommand(
       "Close a Local telemetry session",

@@ -476,7 +476,10 @@ export function createLocalControlPlane({
     if (!id) {
       return c.body(null, 404);
     }
-    return c.json(sessionWithUrls(c, sessionStore.resolve(id)));
+    return c.json({
+      ...sessionWithUrls(c, sessionStore.resolve(id)),
+      processes: sessionStore.listProcesses(id),
+    });
   });
 
   app.post(`${CONTROL_PLANE_PREFIX}/sessions`, async (c) => {

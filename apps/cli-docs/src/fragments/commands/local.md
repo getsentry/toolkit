@@ -402,6 +402,8 @@ restart only those; the run and its other processes keep going. The session
 keeps its name and its telemetry; `sentry local session reset` clears that.
 The command returns once each restarted process runs; a process that exits
 before then fails it, and `--timeout` gives up with exit code 124.
+`sentry local session view <session>` lists the processes of the session's
+runs, with each one's state, PID, and restarts.
 
 The restart goes from the command to the daemon, which passes it to the run
 over the run's own session stream, so nothing else listens for it. A daemon
