@@ -85,11 +85,13 @@ import {
   type LocalDaemonSession,
   leasedStreamUrl,
   releaseLocalDaemonSession,
+  reportLocalDaemonProcesses,
   warnMaxEnvelopesIgnoredOnJoin,
 } from "./daemon.js";
 import {
   buildApp,
   consumeSSE,
+  type ConsumeSSEOptions,
   DEFAULT_PORT,
   isLoopbackHost,
   isServerRunning,
@@ -147,6 +149,7 @@ import {
   parseAppFlag,
   SINGLE_COMMAND_NAME,
 } from "./process-names.js";
+import type { LocalProcess } from "../../output-schemas/local.js";
 
 type RunFlags = {
   /** Omitted unless the user passed `--port`; plain runs then use {@link DEFAULT_PORT}. */
@@ -282,7 +285,7 @@ export function shutdownServer(server: Server): Promise<void> {
 }
 
 /** Parse a timeout value, ensuring it's a non-negative integer. */
-function parseTimeout(value: string): number {
+export function parseTimeout(value: string): number {
   const n = Number(value);
   if (!Number.isFinite(n) || n < 0) {
     throw new ValidationError(
@@ -364,6 +367,7 @@ function forwardChildOutput(child: ChildProcess, useJson: boolean): void {
 function attachToExistingServer({
   activeFilters,
   onEnvelope,
+  onProcessCommand,
   showAttributes,
   streamUrl,
   url,
@@ -371,6 +375,7 @@ function attachToExistingServer({
 }: {
   activeFilters: ReadonlySet<FilterValue>;
   onEnvelope?: ((envelope: TraceLinkEnvelope) => void) | undefined;
+  onProcessCommand?: ConsumeSSEOptions["onProcessCommand"];
   showAttributes: boolean;
   streamUrl?: string;
   url: string;
@@ -386,6 +391,7 @@ function attachToExistingServer({
     ...output,
     showAttributes,
     onEnvelope,
+    onProcessCommand,
   })
     .catch((err: unknown) => {
       if (!ac.signal.aborted) {
@@ -778,8 +784,10 @@ export const runCommand = buildCommand({
       "Pass --app once per app, such as --app web='npm run dev'\n" +
       "--app api='python manage.py runserver', to start named apps together\n" +
       "through the shell. Several quoted commands after -- start together too,\n" +
-      "named by position (1, 2, ...). The run ends when the first one exits\n" +
-      "and stops the others.\n\n" +
+      "named by position (1, 2, ...). With --session, 'sentry local session\n" +
+      "restart' restarts them all, or the ones it names. The run ends when a\n" +
+      "process exits on its own and stops the others; a restarted process\n" +
+      "that exits ends it only when no other process is left.\n\n" +
       "Use --json to stream versioned JSON records to stdout for agents,\n" +
       "one per line when piped. Use -A <origin> to let a browser app on a\n" +
       "custom dev origin, such as https://myapp.local, send to the server.\n" +
@@ -815,6 +823,14 @@ export const runCommand = buildCommand({
         description:
           "Start two services and check that a trace crosses them (send a request that does while it waits)",
         run: "local run --verify --timeout 120 --app web='npm run dev' --app api='python manage.py runserver'",
+      },
+      {
+        description:
+          "Name two services in a session, then restart one after a fix",
+        run: [
+          "local run --session app --app api='python manage.py runserver' --app web='npm run dev'",
+          "local session restart app api",
+        ],
       },
       {
         description: "Run your app and open the Sentry Local UI",
@@ -1022,6 +1038,9 @@ export const runCommand = buildCommand({
         logger.debug("Could not release the Local session", error);
       }
     };
+    // `local session restart` reaches this run through its session stream;
+    // the run fills this in once its processes exist.
+    const processControl: { restart?: (name: string) => void } = {};
     const tail = flags.session
       ? await (async () => {
           const session = await createLocalDaemonSession({
@@ -1047,6 +1066,8 @@ export const runCommand = buildCommand({
             return attachToExistingServer({
               activeFilters,
               onEnvelope,
+              onProcessCommand: (command) =>
+                processControl.restart?.(command.name),
               showAttributes: flags.attributes,
               streamUrl: leasedStreamUrl(session),
               url: new URL(session.streamUrl).origin,
@@ -1074,6 +1095,8 @@ export const runCommand = buildCommand({
     // SENTRY_DSN and got none, and whether the app is a Worker.
     let needsDsn = false;
     let worker = false;
+    // Whether the daemon takes this run's process states, for restarts.
+    let reportsProcesses = false;
     // A run inside a capturing run leaves the output to the outer one.
     const captureOutput = flags["capture-output"] && !insideOutputCapture();
     try {
@@ -1084,6 +1107,34 @@ export const runCommand = buildCommand({
       await openLocalUiIfRequested(flags.open, viewerStreamUrl);
 
       spotlightUrl = daemonIngestUrl ?? `${url}/stream`;
+      const named: readonly NamedCommand[] = shellCommands ?? [
+        { name: SINGLE_COMMAND_NAME, command: args.join(" ") },
+      ];
+      // The daemon learns the run's processes, so `local session restart`
+      // can find them. A daemon from before that command refuses this.
+      const reported = daemonSession
+        ? await reportLocalDaemonProcesses(
+            daemonSession,
+            named.map(({ name, command }) => ({
+              name,
+              command,
+              state: "starting",
+              restarts: 0,
+            })),
+          ).catch((error: unknown) => {
+            logger.debug(
+              "Could not report processes to the Local daemon",
+              error,
+            );
+            return "unavailable" as const;
+          })
+        : undefined;
+      if (reported === "unsupported") {
+        logger.warn(
+          `The running Local daemon is older than this CLI, so ${sentry`local session restart`} can't reach this run. Restart it with ${sentry`local daemon restart`}; that ends its open sessions.`,
+        );
+      }
+      reportsProcesses = reported === "reported";
       const baseEnv = buildChildEnv(spotlightUrl, commandSource, this.cwd);
       if (captureOutput) {
         // In JSON mode the app's stdout goes to stderr, which an agent reads.
@@ -1194,62 +1245,221 @@ export const runCommand = buildCommand({
         stderr: prefixLines(process.stderr, prefix),
       };
     };
-    const children: ChildProcess[] = [];
-    const captures: OutputCapture[] = [];
-    const outputs: ProcessOutput[] = [];
-    // The app whose spawn failed, for the error.
-    let failedApp = apps[0];
-    try {
-      for (const [index, app] of apps.entries()) {
-        failedApp = app;
-        const options = {
-          cwd: this.cwd,
-          env: app.env,
-          stdio: childStdio(piped),
-          detached: ownGroup,
-        };
-        const [cmd = "", ...cmdArgs] = app.args;
-        // A shell command runs through the platform shell (`sh -c`, or
-        // `cmd.exe /c` on Windows, which also finds `.cmd` files).
-        const child = app.shell
-          ? spawn(cmd, [], { ...options, shell: true })
-          : spawnUserCommand(cmd, cmdArgs, {
-              ...options,
-              resolveCwd: this.cwd,
-            });
-        children.push(child);
-        const output = outputFor(app.name, index);
-        if (!output) {
-          continue;
-        }
-        outputs.push(output);
-        if (captureOutput) {
-          const capture = createOutputCapture({
+    const procs: RunProcess[] = apps.map((app, index) => ({
+      app,
+      state: "starting",
+      restarts: 0,
+      output: outputFor(app.name, index),
+      capture: captureOutput
+        ? createOutputCapture({
             ingestUrl: spotlightUrl,
             commandLine: app.args.join(" "),
             name: app.name,
-          });
-          capture.attach(child, output);
-          captures.push(capture);
-        } else {
-          child.stdout?.pipe(output.stdout, { end: false });
-          child.stderr?.pipe(output.stderr, { end: false });
-        }
-      }
-    } catch (err) {
-      await Promise.all(children.map((child) => gracefulKill(child, ownGroup)));
-      await tail.cleanup();
-      await releaseSession(true);
-      throw spawnFailureError(failedApp?.args[0] ?? "", err, this.cwd);
-    }
-    const stopApps = () =>
-      Promise.all(children.map((child) => gracefulKill(child, ownGroup)));
+          })
+        : undefined,
+    }));
 
+    // Set once the run ends; a process that exits after that is being
+    // stopped with the rest.
+    let ended = false;
+    // Why the run is stopping its processes, if it is.
     const interruptState = {
       interrupted: false,
       timedOut: false,
       verified: false,
     };
+    let endRun: (outcome: ChildExit | Error) => void = () => {};
+    const runEnded = new Promise<ChildExit>((done, fail) => {
+      endRun = (outcome) => {
+        if (ended) {
+          return;
+        }
+        ended = true;
+        if (outcome instanceof Error) {
+          fail(outcome);
+        } else {
+          done(outcome);
+        }
+      };
+    });
+    // An app that never started leaves no telemetry worth keeping.
+    let spawnFailed = false;
+
+    // Reports go out in order, so the daemon ends with the latest state.
+    let reporting = Promise.resolve();
+    const reportProcesses = () => {
+      if (!(reportsProcesses && daemonSession) || ended) {
+        return;
+      }
+      const session = daemonSession;
+      const snapshot = procs.map(describeProcess);
+      reporting = reporting
+        .then(async () => {
+          await reportLocalDaemonProcesses(session, snapshot);
+        })
+        .catch((error: unknown) =>
+          logger.debug("Could not report processes to the Local daemon", error),
+        );
+    };
+
+    // The run ends when a process exits on its own, as foreman's does. A
+    // process that `local session restart` started is the user's to bring
+    // back, so its exit ends the run only when no other process is left, or
+    // when the run is stopping them all anyway.
+    const onExit = (proc: RunProcess, child: ChildProcess, exit: ChildExit) => {
+      if (proc.child !== child || proc.state !== "running") {
+        return;
+      }
+      proc.state = "exited";
+      proc.exit = exit;
+      reportProcesses();
+      if (
+        proc.restarts === 0 ||
+        interruptState.interrupted ||
+        interruptState.timedOut ||
+        interruptState.verified ||
+        procs.every((p) => p.state === "exited")
+      ) {
+        endRun(exit);
+        return;
+      }
+      if (!ended) {
+        logger.warn(
+          `${bold(proc.app.name)} exited with code ${exit.signal ? signalExitCode(exit.signal) : exit.code}. Restart it with ${sentry`local session restart ${daemonSession?.label ?? ""} ${proc.app.name}`}.`,
+        );
+      }
+    };
+    const onError = (proc: RunProcess, child: ChildProcess, err: Error) => {
+      logger.debug(`Child process error: ${err.message}`);
+      if (proc.child !== child || proc.state !== "running") {
+        return;
+      }
+      proc.state = "exited";
+      reportProcesses();
+      const error = spawnFailureError(proc.app.args[0] ?? "", err, this.cwd);
+      if (proc.restarts === 0) {
+        spawnFailed = true;
+        endRun(error);
+      } else if (procs.every((p) => p.state === "exited")) {
+        endRun(error);
+      } else {
+        logger.warn(error.message);
+      }
+    };
+
+    const start = (proc: RunProcess) => {
+      const { app } = proc;
+      const options = {
+        cwd: this.cwd,
+        env: app.env,
+        stdio: childStdio(piped),
+        detached: ownGroup,
+      };
+      const [cmd = "", ...cmdArgs] = app.args;
+      // A shell command runs through the platform shell (`sh -c`, or
+      // `cmd.exe /c` on Windows, which also finds `.cmd` files).
+      const child = app.shell
+        ? spawn(cmd, [], { ...options, shell: true })
+        : spawnUserCommand(cmd, cmdArgs, {
+            ...options,
+            resolveCwd: this.cwd,
+          });
+      proc.child = child;
+      proc.forwarder = interruptForwarder(child, ownGroup);
+      proc.state = "running";
+      proc.startedAt = Date.now();
+      proc.exit = undefined;
+      if (proc.capture && proc.output) {
+        proc.capture.attach(child, proc.output);
+      } else if (proc.output) {
+        child.stdout?.pipe(proc.output.stdout, { end: false });
+        child.stderr?.pipe(proc.output.stderr, { end: false });
+      }
+      child.on("close", (code, signal) =>
+        onExit(proc, child, { code, signal }),
+      );
+      child.on("error", (err) => onError(proc, child, err));
+      reportProcesses();
+    };
+
+    // Stop one process and start its command again, with the same env,
+    // without ending the run.
+    const restart = async (proc: RunProcess) => {
+      if (ended || proc.state === "restarting") {
+        return;
+      }
+      proc.state = "restarting";
+      reportProcesses();
+      logger.info(`Restarting ${bold(proc.app.name)}…`);
+      if (proc.child) {
+        await gracefulKill(proc.child, ownGroup);
+      }
+      proc.forwarder?.dispose();
+      // oxlint-disable-next-line typescript/no-unnecessary-condition -- the run can end while the stop is awaited; TS keeps the earlier narrowing
+      if (ended) {
+        return;
+      }
+      // A Ctrl-C, --timeout, or --verify stop that came while this process
+      // stopped makes this stop one of the run's exits, not a restart.
+      if (
+        interruptState.interrupted ||
+        interruptState.timedOut ||
+        interruptState.verified
+      ) {
+        const exit = {
+          code: proc.child?.exitCode ?? null,
+          signal: proc.child?.signalCode ?? null,
+        };
+        proc.state = "exited";
+        proc.exit = exit;
+        if (procs.every((p) => p.state === "exited")) {
+          endRun(exit);
+        }
+        return;
+      }
+      proc.restarts += 1;
+      try {
+        start(proc);
+      } catch (err) {
+        proc.state = "exited";
+        reportProcesses();
+        logger.warn(
+          spawnFailureError(proc.app.args[0] ?? "", err, this.cwd).message,
+        );
+      }
+    };
+
+    // The app whose spawn failed, for the error.
+    let failedApp = apps[0];
+    try {
+      for (const proc of procs) {
+        failedApp = proc.app;
+        start(proc);
+      }
+    } catch (err) {
+      ended = true;
+      await Promise.all(
+        procs.flatMap(({ child }) =>
+          child ? [gracefulKill(child, ownGroup)] : [],
+        ),
+      );
+      await tail.cleanup();
+      await releaseSession(true);
+      throw spawnFailureError(failedApp?.args[0] ?? "", err, this.cwd);
+    }
+    processControl.restart = (name) => {
+      const proc = procs.find(({ app }) => app.name === name);
+      if (proc) {
+        void restart(proc);
+      }
+    };
+    const stopApps = () =>
+      Promise.all(
+        procs.flatMap(({ child }) =>
+          child ? [gracefulKill(child, ownGroup)] : [],
+        ),
+      );
+
     verifyState.stop = () => {
       if (interruptState.interrupted || interruptState.timedOut) {
         return;
@@ -1260,18 +1470,17 @@ export const runCommand = buildCommand({
     if (verifyState.link) {
       verifyState.stop();
     }
-    const interrupts = children.map((child) =>
-      interruptForwarder(child, ownGroup),
-    );
     const signalApps = (signal: NodeJS.Signals) => {
-      for (const child of children) {
-        signalApp(child, signal, ownGroup);
+      for (const { child } of procs) {
+        if (child) {
+          signalApp(child, signal, ownGroup);
+        }
       }
     };
     const onSigint = () => {
       interruptState.interrupted = true;
-      for (const forwarder of interrupts) {
-        forwarder.forward();
+      for (const { forwarder } of procs) {
+        forwarder?.forward();
       }
     };
     const onSigterm = () => {
@@ -1309,40 +1518,10 @@ export const runCommand = buildCommand({
     }
 
     let exit: ChildExit;
-    // An app that never started leaves no telemetry worth keeping.
-    let spawnFailed = false;
     try {
-      // The run ends with the first app that exits; the others are stopped.
-      const firstExit = Promise.race(
-        children.map(
-          (child, index) =>
-            new Promise<ChildExit>((done, fail) => {
-              let settled = false;
-              child.on("close", (code, signal) => {
-                if (!settled) {
-                  settled = true;
-                  done({ code, signal });
-                }
-              });
-              child.on("error", (err) => {
-                logger.debug(`Child process error: ${err.message}`);
-                if (!settled) {
-                  settled = true;
-                  spawnFailed = true;
-                  fail(
-                    spawnFailureError(
-                      apps[index]?.args[0] ?? "",
-                      err,
-                      this.cwd,
-                    ),
-                  );
-                }
-              });
-            }),
-        ),
-      );
-      exit = yield* records.until(firstExit);
+      exit = yield* records.until(runEnded);
     } finally {
+      ended = true;
       if (timeoutId !== undefined) {
         clearTimeout(timeoutId);
       }
@@ -1352,7 +1531,7 @@ export const runCommand = buildCommand({
       // second signal reaches the group instead of killing the CLI
       // mid-cleanup.
       if (
-        children.length > 1 ||
+        procs.length > 1 ||
         (ownGroup &&
           (interruptState.interrupted ||
             interruptState.timedOut ||
@@ -1360,28 +1539,27 @@ export const runCommand = buildCommand({
       ) {
         await stopApps();
       }
-      for (const forwarder of interrupts) {
-        forwarder.dispose();
+      for (const { forwarder } of procs) {
+        forwarder?.dispose();
       }
       process.removeListener("SIGINT", onSigint);
       process.removeListener("SIGTERM", onSigterm);
       process.removeListener("SIGHUP", onSighup);
       // The receiver must still be up to take the last lines.
-      await Promise.all(captures.map((capture) => capture.close()));
+      await Promise.all(
+        procs.flatMap(({ capture }) => (capture ? [capture.close()] : [])),
+      );
       // A line a process left open still gets its name.
-      if (apps.length > 1) {
-        for (const output of outputs) {
-          output.stdout.end();
-          output.stderr.end();
+      for (const { output } of procs) {
+        if (apps.length > 1) {
+          output?.stdout.end();
+          output?.stderr.end();
         }
       }
       // An attached or session tail gets the last batch back over the
       // network; give it a moment before the stream is closed, also so a
       // run doesn't say it got nothing while its last events are on the way.
-      if (
-        (captures.length > 0 && useJson) ||
-        !(traceLinks || arrivals.telemetry)
-      ) {
+      if ((captureOutput && useJson) || !(traceLinks || arrivals.telemetry)) {
         await new Promise((resolve) => setTimeout(resolve, TAIL_SETTLE_MS));
       }
       await tail.cleanup();
@@ -1467,8 +1645,38 @@ type AppCommand = {
 /** Where a process's stdout and stderr go when the run reads them. */
 type ProcessOutput = { stdout: Writable; stderr: Writable };
 
+/** One process of a run, across its restarts. */
+type RunProcess = {
+  app: AppCommand;
+  state: LocalProcess["state"];
+  /** The process it runs now; a restart replaces it. */
+  child?: ChildProcess;
+  forwarder?: ReturnType<typeof interruptForwarder>;
+  startedAt?: number;
+  restarts: number;
+  /** How it last ended on its own; a restart's stop doesn't count. */
+  exit?: ChildExit | undefined;
+  output: ProcessOutput | undefined;
+  capture: OutputCapture | undefined;
+};
+
 /** Colors of the names before each line, in command order. */
 const PREFIX_COLORS = [cyan, magenta, yellow, green, blue];
+
+/** A process as the run reports it to the daemon. */
+function describeProcess(proc: RunProcess): LocalProcess {
+  const running = proc.state === "running";
+  return {
+    name: proc.app.name,
+    command: proc.app.args.join(" "),
+    state: proc.state,
+    pid: running ? proc.child?.pid : undefined,
+    startedAt: proc.startedAt,
+    restarts: proc.restarts,
+    exitCode: proc.exit?.code ?? undefined,
+    signal: proc.exit?.signal ?? undefined,
+  };
+}
 
 /** How the wrapped app ended, from the child's `close` event. */
 type ChildExit = {

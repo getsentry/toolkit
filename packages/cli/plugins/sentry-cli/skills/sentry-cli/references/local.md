@@ -395,6 +395,35 @@ Close a Local telemetry session
 | `expiresAt` | number | When a retained session is deleted, epoch milliseconds |
 | `maxEnvelopes` | number | Envelopes it retains at most |
 
+### `sentry local session restart <session process...>`
+
+Restart the processes of a Local session's runs
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `<session process...>` | Session ID or name, then the processes to restart (all when none are named) |
+
+**Flags:**
+- `--timeout <value> - Give up after N seconds and exit 124 (0 = wait as long as it takes; defaults to 30 s)`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `processes` | array | Processes of the session's runs, in start order |
+| `processes[].name` | string | Process name: its --app name, or its position |
+| `processes[].command` | string | Command line it runs |
+| `processes[].state` | string | starting, running, restarting, or exited |
+| `processes[].pid` | number | Process ID while it runs |
+| `processes[].startedAt` | number | When it last started, epoch milliseconds |
+| `processes[].restarts` | number | How often it was restarted |
+| `processes[].exitCode` | number | Exit code once it exited on its own |
+| `processes[].signal` | string | Signal that ended it |
+
 ### `sentry local session reset <session...>`
 
 Clear a Local telemetry session
@@ -557,6 +586,10 @@ sentry local daemon stop
 
 # Start two services and check that a trace crosses them (send a request that does while it waits)
 sentry local run --verify --timeout 120 --app web='npm run dev' --app api='python manage.py runserver'
+
+# Name two services in a session, then restart one after a fix
+sentry local run --session app --app api='python manage.py runserver' --app web='npm run dev'
+sentry local session restart app api
 
 # Run your app and open the Sentry Local UI
 sentry local run --open -- npm run dev

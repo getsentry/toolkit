@@ -107,7 +107,10 @@ export const EXIT = {
   /** `sentry local run --verify` received no events from the SDK */
   VERIFY_FAILED: 64,
 
-  /** `sentry local run --timeout` stopped the app, as GNU `timeout` exits */
+  /**
+   * `sentry local run --timeout` stopped the app, or `local session restart`
+   * gave up, as GNU `timeout` exits
+   */
   RUN_TIMEOUT: 124,
 } as const;
 
