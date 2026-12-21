@@ -46,8 +46,8 @@ export default defineTool({
   name: "update_inbox_items",
   title: "Update Inbox Items",
   experimental: true,
-  includeInSkillDefinitions: false,
-  skills: ["triage"],
+  includeInAccessDefinitions: false,
+  access: ["triage"],
   requiredScopes: ["inbox:write"],
   description:
     "Mark personal Sentry Inbox items read or unread, archive them, or unarchive them. Read-state changes apply to items in the Inbox, not the archive. Archiving preserves read state and history. New activity returns the item to your Inbox.",
@@ -72,6 +72,14 @@ export default defineTool({
     action: actionSchema,
   },
   validateRawInput: validateSelection,
+  undo: {
+    actions: {
+      mark_read: "mark_unread",
+      mark_unread: "mark_read",
+      archive: "unarchive",
+      unarchive: "archive",
+    },
+  },
   annotations: {
     readOnlyHint: false,
     destructiveHint: true,

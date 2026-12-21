@@ -153,10 +153,10 @@ describe.skipIf(!EXPOSE_ALL_TOOLS)("buildServer with EXPOSE_ALL_TOOLS", () => {
       [true, "triage", ["find_inbox_items", "update_inbox_items"]],
       [true, "inspect", ["find_inbox_items"]],
     ] as const)(
-      "lists the tools for experimental=%s and skill=%s",
-      async (experimental, skill, expected) => {
+      "lists the tools for experimental=%s and access=%s",
+      async (experimental, access, expected) => {
         await withClient(
-          { ...context, grantedSkills: new Set([skill]) },
+          { ...context, grantedAccess: new Set([access]) },
           async (client) => {
             const { tools } = await client.listTools();
             expect(
