@@ -36,9 +36,7 @@ export const updateAttributeOutputSchema = z.object({
   datasetsWithoutContext: z
     .array(datasetSchema)
     .optional()
-    .describe(
-      "After a delete, the datasets that had no saved context, so there was nothing to delete in them.",
-    ),
+    .describe("The datasets that had no saved contexts to delete."),
   contexts: z
     .array(
       z.object({
