@@ -27,7 +27,7 @@ export const updateProjectOutputSchema = z.object({
 export default defineTool({
   name: "update_project",
   title: "Update Project",
-  skills: ["project-management"], // Only available in project-management skill
+  access: ["project-management"], // Only available in project-management access
   requiredScopes: ["project:write"],
   description:
     "Rename a Sentry project, change its slug, or change its platform. Returns the updated project. To change which teams can access a project, use add_team_to_project or remove_team_from_project.",

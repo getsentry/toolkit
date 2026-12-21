@@ -100,7 +100,7 @@ function resolveProfileParams(params: {
 export default defineTool({
   name: "get_profile",
   title: "Get Transaction Profile",
-  skills: ["inspect"],
+  access: ["inspect"],
   requiredScopes: ["event:read"],
   requiredCapabilities: ["profiles"],
   hideInExperimentalMode: true, // Replaced by get_sentry_resource in experimental mode

@@ -24,7 +24,7 @@ const DEFAULT_WORKER_PROPS: WorkerProps = {
   accessTokenExpiresAt: Date.now() + 10 * 60 * 1000,
   clientId: "",
   scope: "org:read",
-  grantedSkills: ["inspect", "docs"],
+  grantedAccess: ["inspect", "docs"],
 };
 
 function createOAuthApi() {

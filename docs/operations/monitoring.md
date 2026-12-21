@@ -187,7 +187,7 @@ These are Sentry MCP application attributes that are not part of the MCP semanti
 - `app.constraint.project_slug` - Session project constraint
 - `app.server.mode.experimental` - Whether experimental tools are enabled for this MCP request or stdio session
 - `app.server.distribution` - The program serving the session (values: `cli` for `sentry mcp`, `stdio` for `@sentry/mcp-server`, `cloud` for mcp.sentry.dev)
-- `app.consent.skill.<skill>.granted` - Per-skill boolean attributes for skills granted to the MCP request. Skill ids are normalized with `-` replaced by `_`
+- `app.consent.access.<access>.granted` - Per-access boolean attributes for access granted to the MCP request. Access ids are normalized with `-` replaced by `_`
 - `app.side_quest.<id>` - The state of each side quest a tool call detected; unset when not detected. Ids are stable snake_case. Values:
   - `shown`
   - `capped`: detected but cut by the limit of 3

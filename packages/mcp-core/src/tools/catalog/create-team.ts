@@ -17,7 +17,7 @@ export const createTeamOutputSchema = z.object({
 export default defineTool({
   name: "create_team",
   title: "Create Team",
-  skills: ["project-management"], // Only available in project-management skill
+  access: ["project-management"], // Only available in project-management access
   requiredScopes: ["team:write"],
   description:
     "Create a new team in a Sentry organization. Returns the team's ID, slug, and name.",

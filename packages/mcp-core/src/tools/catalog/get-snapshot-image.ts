@@ -9,7 +9,7 @@ import { fetchSnapshotImage } from "../support/snapshots/handlers";
 export default defineTool({
   name: "get_snapshot_image",
   title: "Get Snapshot Image",
-  skills: ["inspect"],
+  access: ["inspect"],
   requiredScopes: ["project:read"],
   description:
     "Get one image from a preprod snapshot: the current, previous, or diff screenshot, with its metadata. Returns a preview image unless full resolution is requested. Get image file names from get_snapshot or get_latest_base_snapshot.",

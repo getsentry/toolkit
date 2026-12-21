@@ -686,7 +686,7 @@ export async function tokenExchangeCallback(
     rawProps;
 
   // Optional fields (accessTokenExpiresAt, grantedScopes, upstreamScopes,
-  // grantedSkills) come through `baseProps` unchanged.
+  // grantedAccess) come through `baseProps` unchanged.
   const props = {
     ...baseProps,
     id: rawProps.id as string,

@@ -51,7 +51,7 @@ export const getAlertOptionsOutputSchema = z.object({
 export default defineTool({
   name: "get_alert_options",
   title: "Get Alert Options",
-  skills: ["inspect"],
+  access: ["inspect"],
   requiredScopes: ["org:read", "project:read"],
   description: [
     "List what a Sentry Alert (notification workflow) can use: notification actions and integrations (Slack, Teams, email, PagerDuty) with their config schemas, trigger and filter conditions, or monitor and issue-stream sources.",

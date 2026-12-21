@@ -27,7 +27,7 @@ export const findTeamsOutputSchema = z.object({
 export default defineTool({
   name: "find_teams",
   title: "Find Teams",
-  skills: ["inspect", "triage", "project-management"], // Team viewing and management
+  access: ["inspect", "triage", "project-management"], // Team viewing and management
   requiredScopes: ["team:read"],
   description: `List or search teams in a Sentry organization. Returns each team's slug and numeric ID, ${RESULT_LIMIT} per page.`,
   inputSchema: {

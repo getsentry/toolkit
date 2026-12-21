@@ -11,7 +11,7 @@ import {
 export default defineTool({
   name: "link_issue",
   title: "Link Issue",
-  skills: ["triage"],
+  access: ["triage"],
   requiredScopes: ["event:write", "org:read"],
   description:
     "Link an existing external ticket or GitHub pull request to a Sentry issue by URL: Jira, GitHub, GitLab, Bitbucket, Azure DevOps, or an installed Sentry App such as Linear. Adds a reference only; it does not create the ticket or change the issue status (use update_issue).",

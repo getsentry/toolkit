@@ -24,9 +24,9 @@ Start a local Sentry MCP server
 **Flags:**
 - `--org <value> - Limit every call to this organization`
 - `--project <value> - Limit calls to this project`
-- `--skills <value> - Skills to grant, comma-separated (default: active skills; seer is left out on self-hosted)`
-- `--all-skills - Grant every active skill, including seer on self-hosted`
-- `--disable-skills <value> - Skills to remove, comma-separated`
+- `--access <value> - Access to grant, comma-separated (default: all active access; seer is left out on self-hosted)`
+- `--all-access - Grant all active access, including seer on self-hosted`
+- `--disable-access <value> - Access to remove, comma-separated`
 - `--experimental - Enable forward-looking tool variants and experimental features`
 - `--agent-provider <value> - LLM provider for AI-powered search: openai, azure-openai, anthropic, or openrouter`
 - `--openai-base-url <value> - OpenAI API base URL`
@@ -47,11 +47,11 @@ sentry mcp acme/
 # Limit calls to one project
 sentry mcp acme/web
 
-# Grant every skill, including seer on self-hosted
-sentry mcp --all-skills
+# Grant all access, including seer on self-hosted
+sentry mcp --all-access
 
-# Grant only some skills
-sentry mcp --skills inspect,triage
+# Grant only inspect and triage access
+sentry mcp --access inspect,triage
 
 # Pick the LLM provider for AI-powered search
 sentry mcp --agent-provider anthropic

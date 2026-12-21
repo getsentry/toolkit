@@ -12,7 +12,7 @@ harness the user already works in, such as Claude Code, Codex, or Cursor.
 - A change works in every tier 1 harness (Codex, Claude Code, Cursor). Tier 2
   harnesses (OpenCode, Pi, VS Code with Copilot) do not break, and a known
   tier 2 gap is written down in the supported harnesses guide before it ships.
-- A session lists only the tools it can call. Skills, the org or project
+- A session lists only the tools it can call. Access, the org or project
   scope, the server mode, and the distribution (`sentry mcp`,
   `@sentry/mcp-server`, or mcp.sentry.dev) decide that before a tool is
   listed or run, so the agent never picks a tool that fails for access

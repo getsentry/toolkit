@@ -16,10 +16,10 @@ import type { ExportedHandler } from "@cloudflare/workers-types";
 import * as Sentry from "@sentry/cloudflare";
 import { buildServer } from "@sentry/mcp-core/server";
 import {
-  ACTIVE_SKILLS,
-  type Skill,
-  parseSkills,
-} from "@sentry/mcp-core/skills";
+  ACTIVE_ACCESS,
+  type Access,
+  parseAccess,
+} from "@sentry/mcp-core/access";
 import { logWarn } from "@sentry/mcp-core/telem/logging";
 import type { ServerContext } from "@sentry/mcp-core/types";
 import {
@@ -41,7 +41,7 @@ import {
   setRequestTelemetry,
   UPSTREAM_KIND_ATTRIBUTE,
 } from "../oauth/telemetry";
-import type { WorkerProps } from "../types";
+import { grantedAccessOf, type WorkerProps } from "../types";
 import type { Env } from "../types";
 import {
   MCP_RATE_LIMIT_EXCEEDED_MESSAGE,
@@ -66,7 +66,7 @@ type OAuthExecutionContext = ExecutionContext & {
 type OAuthMcpContext = {
   kind: "oauth";
   accessToken: string;
-  grantedSkills: Set<Skill>;
+  grantedAccess: Set<Access>;
   userId: string;
   clientId: string;
   // Copied from the grant props, which may lack these fields; undefined means
@@ -80,13 +80,13 @@ type OAuthMcpContext = {
 type SentryBearerMcpContext = {
   kind: "sentry-bearer";
   accessToken: string;
-  grantedSkills: Set<Skill>;
+  grantedAccess: Set<Access>;
 };
 
 type AuthenticatedMcpContext = OAuthMcpContext | SentryBearerMcpContext;
 
-function getSkillGrantedAttributeName(skill: string): string {
-  return `app.consent.skill.${skill.replaceAll("-", "_")}.granted`;
+function getAccessGrantedAttributeName(access: string): string {
+  return `app.consent.access.${access.replaceAll("-", "_")}.granted`;
 }
 
 function escapeAuthenticateHeaderValue(value: string): string {
@@ -213,30 +213,42 @@ function revokeStaleGrant(
   );
 }
 
-function formatInvalidSkills(invalid: string[], source: string): string {
-  return `${source} provided invalid skills: ${invalid.join(", ")}`;
+function formatInvalidAccess(invalid: string[], source: string): string {
+  return `${source} provided invalid access: ${invalid.join(", ")}`;
+}
+
+/** Returns the first parameter the URL has, so a renamed one still works. */
+function firstParam(url: URL, names: readonly string[]): string | undefined {
+  return names.find((name) => url.searchParams.has(name));
 }
 
 /**
- * Resolves direct-mode skill exposure from URL query parameters.
+ * Resolves direct-mode access exposure from URL query parameters.
  *
- * Direct requests default to all active skills. `skills` replaces that set,
- * while `disable-skills` removes entries from it. Empty or invalid inputs fail
- * before the MCP server is built so direct callers do not silently widen access.
+ * Direct requests default to all active access. `access` replaces that set,
+ * while `disable-access` removes entries from it. `skills` and
+ * `disable-skills`, their names before the rename, still work. Empty or
+ * invalid inputs fail before the MCP server is built so direct callers do
+ * not silently widen access.
  */
-function resolveDirectGrantedSkills(
+function resolveDirectGrantedAccess(
   url: URL,
-): { ok: true; grantedSkills: Set<Skill> } | { ok: false; response: Response } {
-  const skillsParam = url.searchParams.get("skills");
-  const disableSkillsParam = url.searchParams.get("disable-skills");
+):
+  | { ok: true; grantedAccess: Set<Access> }
+  | { ok: false; response: Response } {
+  const accessName = firstParam(url, ["access", "skills"]);
+  const disableAccessName = firstParam(url, [
+    "disable-access",
+    "disable-skills",
+  ]);
 
-  let grantedSkills: Set<Skill>;
-  if (url.searchParams.has("skills")) {
-    const { valid, invalid } = parseSkills(skillsParam);
+  let grantedAccess: Set<Access>;
+  if (accessName) {
+    const { valid, invalid } = parseAccess(url.searchParams.get(accessName));
     if (invalid.length > 0) {
       return {
         ok: false,
-        response: new Response(formatInvalidSkills(invalid, "skills"), {
+        response: new Response(formatInvalidAccess(invalid, accessName), {
           status: 400,
         }),
       };
@@ -244,41 +256,48 @@ function resolveDirectGrantedSkills(
     if (valid.size === 0) {
       return {
         ok: false,
-        response: new Response("skills must include at least one valid skill", {
-          status: 400,
-        }),
+        response: new Response(
+          `${accessName} must include at least one valid access`,
+          { status: 400 },
+        ),
       };
     }
-    grantedSkills = valid;
+    grantedAccess = valid;
   } else {
-    grantedSkills = new Set(ACTIVE_SKILLS);
+    grantedAccess = new Set(ACTIVE_ACCESS);
   }
 
-  if (disableSkillsParam) {
-    const { valid, invalid } = parseSkills(disableSkillsParam);
+  const disableAccessParam = disableAccessName
+    ? url.searchParams.get(disableAccessName)
+    : null;
+  if (disableAccessName && disableAccessParam) {
+    const { valid, invalid } = parseAccess(disableAccessParam);
     if (invalid.length > 0) {
       return {
         ok: false,
-        response: new Response(formatInvalidSkills(invalid, "disable-skills"), {
-          status: 400,
-        }),
+        response: new Response(
+          formatInvalidAccess(invalid, disableAccessName),
+          {
+            status: 400,
+          },
+        ),
       };
     }
-    for (const skill of valid) {
-      grantedSkills.delete(skill);
+    for (const access of valid) {
+      grantedAccess.delete(access);
     }
-    if (grantedSkills.size === 0) {
+    if (grantedAccess.size === 0) {
       return {
         ok: false,
         response: new Response(
-          "disable-skills removed all available skills; at least one skill must remain enabled",
+          `${disableAccessName} removed all available access; at least one access must remain enabled`,
           { status: 400 },
         ),
       };
     }
   }
 
-  return { ok: true, grantedSkills };
+  return { ok: true, grantedAccess };
 }
 
 /**
@@ -293,15 +312,15 @@ export async function handleSentryBearerMcpRequest(
   ctx: ExecutionContext,
   accessToken: string,
 ): Promise<Response> {
-  const skills = resolveDirectGrantedSkills(new URL(request.url));
-  if (!skills.ok) {
-    return skills.response;
+  const access = resolveDirectGrantedAccess(new URL(request.url));
+  if (!access.ok) {
+    return access.response;
   }
 
   return await handleAuthenticatedMcpRequest(request, env, ctx, {
     kind: "sentry-bearer",
     accessToken,
-    grantedSkills: skills.grantedSkills,
+    grantedAccess: access.grantedAccess,
   });
 }
 
@@ -368,11 +387,11 @@ async function handleAuthenticatedMcpRequest(
   }
 
   if (auth.kind === "oauth") {
-    const grantedSkills = [...auth.grantedSkills].sort((a, b) =>
+    const grantedAccess = [...auth.grantedAccess].sort((a, b) =>
       a.localeCompare(b),
     );
-    for (const skill of grantedSkills) {
-      activeSpan?.setAttribute(getSkillGrantedAttributeName(skill), true);
+    for (const access of grantedAccess) {
+      activeSpan?.setAttribute(getAccessGrantedAttributeName(access), true);
     }
   }
 
@@ -486,7 +505,7 @@ async function handleAuthenticatedMcpRequest(
     clientFamily,
     utmSource,
     accessToken: auth.accessToken,
-    grantedSkills: auth.grantedSkills,
+    grantedAccess: auth.grantedAccess,
     constraints,
     sentryHost,
     ...(env.MCP_URL !== undefined && { mcpUrl: env.MCP_URL }),
@@ -559,10 +578,11 @@ const mcpHandler = {
     const lifecycleTelemetry = getOAuthGrantLifecycleTelemetry(rawProps);
     setSentryUserFromRequest(request, userId);
 
-    // Parse and validate granted skills (primary authorization method)
-    // Legacy tokens without grantedSkills are no longer supported
-    if (!rawProps.grantedSkills) {
-      logWarn("Legacy token without grantedSkills detected - revoking grant", {
+    // Parse and validate granted access (primary authorization method)
+    // Legacy tokens without granted access are no longer supported
+    const rawGrantedAccess = grantedAccessOf(rawProps);
+    if (!rawGrantedAccess) {
+      logWarn("Legacy token without grantedAccess detected - revoking grant", {
         loggerScope: ["cloudflare", "mcp-handler"],
         extra: { clientId, userId },
       });
@@ -610,35 +630,35 @@ const mcpHandler = {
       );
     }
 
-    const grantedSkills = rawProps.grantedSkills.map((skill) =>
-      skill === "preprod" ? "inspect" : skill,
+    const grantedAccess = rawGrantedAccess.map((access) =>
+      access === "preprod" ? "inspect" : access,
     );
-    const { valid: validSkills, invalid: invalidSkills } =
-      parseSkills(grantedSkills);
+    const { valid: validAccess, invalid: invalidAccess } =
+      parseAccess(grantedAccess);
 
-    if (invalidSkills.length > 0) {
-      logWarn("Ignoring invalid skills from OAuth provider", {
+    if (invalidAccess.length > 0) {
+      logWarn("Ignoring invalid access from OAuth provider", {
         loggerScope: ["cloudflare", "mcp-handler"],
         extra: {
-          invalidSkills,
+          invalidAccess,
         },
       });
     }
 
-    // Validate that at least one valid skill was granted
-    if (validSkills.size === 0) {
-      logWarn("Authorization rejected: No valid skills in token", {
+    // Validate that at least one valid access was granted
+    if (validAccess.size === 0) {
+      logWarn("Authorization rejected: No valid access in token", {
         loggerScope: ["cloudflare", "mcp-handler"],
         extra: {
           clientId,
           userId: rawProps.id,
-          rawGrantedSkills: rawProps.grantedSkills,
-          rawGrantedSkillsType: typeof rawProps.grantedSkills,
-          rawGrantedSkillsIsArray: Array.isArray(rawProps.grantedSkills),
+          rawGrantedAccess,
+          rawGrantedAccessType: typeof rawGrantedAccess,
+          rawGrantedAccessIsArray: Array.isArray(rawGrantedAccess),
         },
       });
       return new Response(
-        "Authorization failed: No valid skills were granted. Please re-authorize and select at least one permission.",
+        "Authorization failed: No valid access was granted. Please re-authorize and select at least one permission.",
         { status: 400 },
       );
     }
@@ -651,7 +671,7 @@ const mcpHandler = {
       clientId,
       clientName,
       accessToken,
-      grantedSkills: validSkills,
+      grantedAccess: validAccess,
       tokenConstraintOrganizationSlug: rawProps.constraintOrganizationSlug,
       tokenConstraintProjectSlug: rawProps.constraintProjectSlug,
       onUpstreamUnauthorized: () => {

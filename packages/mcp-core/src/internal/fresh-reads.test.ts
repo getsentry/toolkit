@@ -13,7 +13,7 @@ function probeTool() {
     title: "Probe",
     description: "Probe",
     inputSchema: { id: z.string() },
-    skills: ["inspect"],
+    access: ["inspect"],
     requiredScopes: [],
     annotations: {
       readOnlyHint: true,

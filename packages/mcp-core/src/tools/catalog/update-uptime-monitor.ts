@@ -54,7 +54,7 @@ function hasDefinedUpdate(
 export default defineTool({
   name: "update_uptime_monitor",
   title: "Update Uptime Monitor",
-  skills: ["project-management"],
+  access: ["project-management"],
   requiredScopes: ["project:write"],
   description: [
     "Update a Sentry uptime monitor: URL, interval, timeout, HTTP method, headers, body, status, owner, environment, or failure thresholds. Omitted fields other than status stay unchanged.",

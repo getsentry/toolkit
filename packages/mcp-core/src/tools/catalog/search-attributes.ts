@@ -17,7 +17,7 @@ import {
 } from "../support/search-events/search";
 
 export default defineTool({
-  skills: ["inspect"],
+  access: ["inspect"],
   requiredScopes: ["event:read"],
   annotations: SEARCH_EVENTS_ANNOTATIONS,
   onError: (error, params, context) => {

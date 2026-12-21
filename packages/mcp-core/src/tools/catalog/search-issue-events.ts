@@ -29,7 +29,7 @@ import { parseIssueParams } from "../support/search-issue-events/utils";
 export default defineTool({
   name: "search_issue_events",
   title: "Search Issue Events",
-  skills: ["inspect", "triage"], // Available in inspect and triage skills
+  access: ["inspect", "triage"], // Available in inspect and triage access
   requiredScopes: ["event:read"],
   description: `Search and filter the individual events (occurrences) of one Sentry issue, newest first, by environment, release, user, trace, or time. ${EVENT_SEARCH_SYNTAX_POINTER} Use search_issues to search across issues.`,
   inputSchema: {

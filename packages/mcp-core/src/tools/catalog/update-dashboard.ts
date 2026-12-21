@@ -35,7 +35,7 @@ export const updateDashboardOutputSchema = z.object({
 export default defineTool({
   name: "update_dashboard",
   title: "Update Dashboard",
-  skills: ["project-management"],
+  access: ["project-management"],
   requiredScopes: ["org:read"],
   description: (context) =>
     [
