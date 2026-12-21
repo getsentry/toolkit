@@ -22,6 +22,7 @@ generally available. Both setups share the same semantics:
 | Infrastructure sources, transforms, gRPC-only exporters, fan-out | [collector.md](references/collector.md)                                         |
 | Many services that should land in different Sentry projects      | [collector.md](references/collector.md), the `sentry` exporter                  |
 | A Sentry SDK frontend or mobile app calling an OTel backend      | [Frontend to OTel backend](#frontend-to-otel-backend) below                     |
+| Sentry tracing, with libraries that emit spans through the OTel API | The language file: Node, Java, and Rust capture them as Sentry spans    |
 | A managed platform such as Vercel, Cloudflare, or Heroku         | That platform's drain: <https://docs.sentry.io/product/drains/>                 |
 | Questions about attribute names, span ops, or transaction names  | [semantics.md](references/semantics.md)                                         |
 | A choice between a span, an attribute, a log, or a metric        | [signals.md](references/signals.md)                                             |
@@ -82,6 +83,13 @@ the full `/v1/traces` URL instead.
 - **No span events.** Sentry drops them at ingestion. Record the data as span
   attributes, or as a log inside the span. See
   [signals.md](references/signals.md).
+- **One logs pipeline.** With a Sentry SDK, send logs through its logger
+  (turn logs on in its init) or through the OTel logs exporter, not both.
+- **Scrub on the way out.** OTel instrumentation records SQL text, full URLs
+  with query strings, and GenAI prompts. Sentry SDK options such as
+  `send_default_pii` and `before_send` do not touch OTLP data. Drop or redact
+  attributes in the OTel SDK or a Collector processor; Sentry's server-side
+  data scrubbing still applies after that.
 - **Check packages and versions before you add them.** Query the registry
   (`npm view`, `pip index versions`, Maven Central, `go list -m -versions`,
   NuGet, RubyGems, Packagist) and match the versions already in the project.

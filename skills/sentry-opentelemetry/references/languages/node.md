@@ -81,6 +81,17 @@ Sentry.init({
 - To keep traces elsewhere and use Sentry only for errors, drop the Sentry
   exporter and keep `openTelemetryIntegration()`.
 
+## Sentry tracing with OTel API spans
+
+When Sentry owns tracing and a library emits spans through
+`@opentelemetry/api`, such as an ORM or an AI SDK, set
+`enableOpenTelemetrySetup: true`. Sentry registers a tracer provider, context
+manager, and propagator, and those spans become Sentry spans, sampled by
+`tracesSampleRate` and sent without OTLP. Initialize Sentry before the
+library creates spans. Sentry does not replace a provider the app already
+registered; use the setup above for that case.
+
 Docs:
+<https://docs.sentry.io/platforms/javascript/guides/node/opentelemetry/using-opentelemetry-apis/>,
 <https://docs.sentry.io/platforms/javascript/guides/node/configuration/integrations/opentelemetry/>,
 <https://docs.sentry.io/platforms/javascript/guides/node/opentelemetry/custom-setup/>

@@ -46,7 +46,10 @@ spans in the same service rather than mixing releases.
 - **Transactions.** A span is a transaction (a segment) when it has no parent
   or its parent is remote. Its name becomes the transaction name, so keep
   server span names low-cardinality, such as `GET /users/:id`, never a raw
-  URL with IDs.
+  URL with IDs. HTTP server instrumentation names a span after the route
+  only when it knows `http.route`; without the framework's instrumentation
+  (Express, Django, Spring MVC, and so on) every request is named `GET` or
+  `POST` and lands in one transaction.
 - **Span name.** Kept as sent. An empty name falls back to `db`,
   `http.server`, or `http.client` from the attributes.
 - **Op.** Sentry sets `sentry.op` from the first attribute that matches, unless
@@ -73,6 +76,15 @@ spans in the same service rather than mixing releases.
   Sentry assumes 1.0 and does not scale counts up for sampling.
 - **Kind.** Stored as `sentry.kind` (`server`, `client`, `producer`,
   `consumer`, `internal`). It decides `http.server` versus `http.client`.
+
+## GenAI spans
+
+Sentry's AI agent views read the OTel GenAI attributes: `gen_ai.operation.name`
+sets the op, and `gen_ai.conversation.id` groups spans into conversations.
+Instrumentation that uses its own schema, such as OpenInference's `llm.*`
+names, has no entries in Sentry's registry and does not show up there. Prompts
+and outputs in `gen_ai.input.messages` and `gen_ai.output.messages` are
+sensitive; record them only when the user wants them.
 
 ## Retired names
 
