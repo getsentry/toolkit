@@ -1,9 +1,10 @@
 /** Auto-detect the project's development server command from filesystem markers. */
 
-import { existsSync, statSync } from "node:fs";
-import { access, readFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { sentry } from "./app-identity.js";
+import { isRegularFile } from "./fs-utils.js";
 import { logger } from "./logger.js";
 import { whichSync } from "./which.js";
 
@@ -630,7 +631,7 @@ function pyprojectDependencies(contents: string): string[] {
  * the server, queue, logs, and Vite together, or else `php artisan serve`.
  */
 async function tryLaravel(cwd: string): Promise<DetectedCommand | null> {
-  if (!isFile(join(cwd, "artisan"))) {
+  if (!(await isRegularFile(join(cwd, "artisan"), "detectDevCommand"))) {
     return null;
   }
   const composer = await readFile(join(cwd, "composer.json"), "utf-8").catch(
@@ -675,7 +676,10 @@ async function tryRails(
   platform: NodeJS.Platform,
 ): Promise<DetectedCommand | null> {
   if (
-    !(existsSync(join(cwd, "Gemfile")) && isFile(join(cwd, "bin", "rails")))
+    !(
+      existsSync(join(cwd, "Gemfile")) &&
+      (await isRegularFile(join(cwd, "bin", "rails"), "detectDevCommand"))
+    )
   ) {
     return null;
   }
@@ -767,32 +771,20 @@ const CARGO_PACKAGE_RE = /^\s*\[package\]/m;
 /** Matches a Cargo.toml `default-run` key or `[[bin]]` target. */
 const CARGO_BINARY_RE = /^\s*(?:default-run\s*=|\[\[bin\]\])/m;
 
-/** Whether `path` exists and is a regular file. */
-function isFile(path: string): boolean {
-  return statSync(path, { throwIfNoEntry: false })?.isFile() ?? false;
-}
-
 /** Check for go.mod and return `go run .` */
 async function tryGoMod(cwd: string): Promise<DetectedCommand | null> {
-  // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
-  try {
-    await access(join(cwd, "go.mod"));
-    return { args: ["go", "run", "."], source: "go.mod", dsnOnly: true };
-  } catch {
+  if (!(await isRegularFile(join(cwd, "go.mod"), "detectDevCommand"))) {
     return null;
   }
+  return { args: ["go", "run", "."], source: "go.mod", dsnOnly: true };
 }
 
 /** Check for docker-compose.yml or compose.yml. */
 async function tryDockerCompose(cwd: string): Promise<DetectedCommand | null> {
   for (const filename of ["docker-compose.yml", "compose.yml"]) {
-    // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
-    try {
-      // oxlint-disable-next-line no-await-in-loop -- checks candidates in priority order and stops at the first match
-      await access(join(cwd, filename));
+    // oxlint-disable-next-line no-await-in-loop -- checks candidates in priority order and stops at the first match
+    if (await isRegularFile(join(cwd, filename), "detectDevCommand")) {
       return { args: ["docker", "compose", "up"], source: filename };
-    } catch {
-      // File doesn't exist — try next
     }
   }
   return null;
