@@ -31,7 +31,7 @@ With no command, `local run` picks one from the project, in this order:
 7. `Gemfile` with `config.ru`: `bundle exec rackup` (Rack, such as Sinatra). Rack 3 and Sinatra 4 need the `rackup` gem in the `Gemfile`
 8. `Cargo.toml` with a `[package]` and a binary target (`src/main.rs`, `src/bin/`, `[[bin]]`, or `default-run`): `cargo run`
 9. `go.mod`: `go run .`
-10. `docker-compose.yml` or `compose.yml`: `docker compose up`
+10. `compose.yaml`, `compose.yml`, `docker-compose.yml`, or `docker-compose.yaml`: `docker compose up`
 
 A `composer.json` without `artisan`, a `Gemfile` with neither `bin/rails` nor `config.ru`, a Cargo virtual workspace, and a library-only crate have no standard dev server, so pass the command after `--`. A Rails or Rust app runs on the host even when it also has a `compose.yml`; pass `-- docker compose up` to use Compose.
 
