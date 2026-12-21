@@ -406,7 +406,7 @@ Close a Local telemetry session
 | `expiresAt` | number | When a retained session is deleted, epoch milliseconds |
 | `maxEnvelopes` | number | Envelopes it retains at most |
 
-### `sentry local session restart <session process...>`
+### `sentry local session restart <session> [<process>...]`
 
 Restart the processes of a Local session's runs
 
@@ -414,7 +414,7 @@ Restart the processes of a Local session's runs
 
 | Argument | Description |
 |----------|-------------|
-| `<session process...>` | Session ID or name, then the processes to restart (all when none are named) |
+| `<session> [<process>...]` | Session ID or name, then the processes to restart (all when none are named) |
 
 **Flags:**
 - `--timeout <value> - Give up after N seconds and exit 124 (0 = wait as long as it takes; defaults to 30 s)`

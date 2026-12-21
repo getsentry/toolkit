@@ -25,6 +25,7 @@ import {
 import { buildCommand } from "../../lib/command.js";
 import {
   choiceParser,
+  LOCAL_SESSION_TARGET,
   parseLocalSession,
   parseText,
   textParser,
@@ -56,6 +57,11 @@ import {
   type OutputConfig,
 } from "../../lib/formatters/output.js";
 import { buildRouteMap } from "../../lib/route-map.js";
+import {
+  type BoundArguments,
+  boundArguments,
+  type PositionalArg,
+} from "../../lib/positional-parse.js";
 import { joinTextWords, textPositional } from "../../lib/text-positional.js";
 import {
   ensureLocalDaemon,
@@ -1190,30 +1196,21 @@ function listProcesses(session: string): Promise<ProcessList> {
   );
 }
 
-/**
- * Split `session restart` arguments into the session and the process names
- * after it. A session name can hold spaces, so the longest run of leading
- * words that names a session wins.
- */
-async function sessionAndProcesses(
-  parts: string[],
-): Promise<{ session: string; names: string[]; processes: LocalProcess[] }> {
-  const words = parts.map((part) => part.trim()).filter(Boolean);
-  if (words.length === 0) {
+const RESTART_ARGS: readonly PositionalArg[] = [
+  { name: "session" },
+  { name: "process", optional: true, variadic: true },
+];
+
+/** The session, then the names of the processes to restart, if any. */
+function parseRestartArguments(raw: readonly string[]): {
+  session: string;
+  names: string[];
+} {
+  const [session, ...names] = raw.map((word) => word.trim()).filter(Boolean);
+  if (!session) {
     throw new ValidationError("Provide a Local session.", "session.id_missing");
   }
-  for (let end = words.length; ; end -= 1) {
-    const session = words.slice(0, end).join(" ");
-    try {
-      // oxlint-disable-next-line no-await-in-loop -- sequential by design: each shorter prefix only after the longer one was not a session
-      const { processes } = await listProcesses(session);
-      return { session, names: [...new Set(words.slice(end))], processes };
-    } catch (error) {
-      if (end === 1 || !(error instanceof ResolutionError)) {
-        throw error;
-      }
-    }
-  }
+  return { session, names: [...new Set(names)] };
 }
 
 /** The process `name` of the session. */
@@ -1320,18 +1317,24 @@ const sessionRestartCommand = buildCommand({
         optional: true,
       },
     },
-    positional: {
-      kind: "array",
-      parameter: {
-        brief:
-          "Session ID or name, then the processes to restart (all when none are named)",
-        parse: parseLocalSession,
-        placeholder: "session process",
-      },
-    },
+    positional: boundArguments({
+      args: RESTART_ARGS,
+      brief:
+        "Session ID or name, then the processes to restart (all when none are named)",
+      kind: LOCAL_SESSION_TARGET,
+      parse: parseRestartArguments,
+      resolve: (value) => Promise.resolve(value),
+    }),
   },
-  async *func(flags: { readonly timeout?: number }, ...parts: string[]) {
-    const { session, names, processes } = await sessionAndProcesses(parts);
+  async *func(
+    flags: { readonly timeout?: number },
+    args: BoundArguments<
+      ReturnType<typeof parseRestartArguments>,
+      ReturnType<typeof parseRestartArguments>
+    >,
+  ) {
+    const { session, names } = await args.resolved;
+    const { processes } = await listProcesses(session);
     const before =
       names.length > 0
         ? names.map((name) => pickProcess(processes, session, name))
