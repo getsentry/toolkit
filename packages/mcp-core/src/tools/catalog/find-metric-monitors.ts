@@ -24,7 +24,7 @@ export const findMetricMonitorsOutputSchema = z.object({
 export default defineTool({
   name: "find_metric_monitors",
   title: "Find Metric Monitors",
-  skills: ["inspect"],
+  access: ["inspect"],
   requiredScopes: ["org:read", "project:read"],
   description: [
     "Find Sentry Metric Monitors that alert when an error count, latency, log, metric, or crash rate crosses a threshold. Returns monitor IDs, queries, and connected Alerts.",

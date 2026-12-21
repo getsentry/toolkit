@@ -268,7 +268,7 @@ search, schema, and execution helpers. Wrapper/gateway tools such as
 catalog tools that should also be exposed directly through MCP `tools/list`.
 The direct surface stays small because long-tail operations can be discovered
 with `search_sentry_tools` and invoked with `execute_sentry_tool`.
-The same availability filters (skills, constraints, experimental mode, and
+The same availability filters (access, constraints, experimental mode, and
 required capabilities) apply before either direct registration or catalog
 execution.
 

@@ -65,7 +65,7 @@ function toCheck(check: UptimeCheck): z.infer<typeof uptimeCheckOutputSchema> {
 export default defineTool({
   name: "get_uptime_monitor_details",
   title: "Get Uptime Monitor Details",
-  skills: ["inspect"],
+  access: ["inspect"],
   requiredScopes: ["project:read"],
   description: [
     "Get a Sentry uptime monitor: its URL, interval, thresholds, status, and recent HTTP check results (status code, duration, failures). Request bodies are never returned; sensitive headers are redacted.",

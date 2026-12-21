@@ -100,7 +100,7 @@ function formatUnavailableNote(meta: RelationTypeMeta): string {
 export default defineTool({
   name: "find_related_issues",
   title: "Find Related Issues",
-  skills: ["inspect", "triage", "seer"],
+  access: ["inspect", "triage", "seer"],
   requiredScopes: ["event:read"],
   description:
     "Find Sentry issues related to an issue: likely duplicates with a similar stack trace or the same title in the same project, other errors in the same trace, issues Seer found to share a root cause, and the error issues behind a metric alert. Returns each related issue with its status and why it's related. Use it before resolving or ignoring an issue.",

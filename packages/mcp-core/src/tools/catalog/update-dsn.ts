@@ -42,7 +42,7 @@ export const updateDsnOutputSchema = z.object({
 export default defineTool({
   name: "update_dsn",
   title: "Update DSN",
-  skills: ["project-management"], // DSN management is part of project setup
+  access: ["project-management"], // DSN management is part of project setup
   requiredScopes: ["project:write"],
   description:
     "Update a DSN (client key) on a Sentry project: rename it, activate or deactivate it, set or remove its rate limit, or change JavaScript Loader Script options. Returns the settings Sentry saved; tell the user if any requested setting did not change.",
@@ -110,6 +110,7 @@ export default defineTool({
       .optional(),
   },
   outputSchema: updateDsnOutputSchema,
+  undo: "self",
   annotations: {
     readOnlyHint: false,
     destructiveHint: true,

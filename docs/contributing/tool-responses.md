@@ -206,7 +206,7 @@ and "Output Schema".
 ## Metadata Linter
 
 `packages/mcp-core/src/server.metadata.test.ts` builds the server with every
-skill granted, in stable and experimental mode, and checks what a client
+access granted, in stable and experimental mode, and checks what a client
 receives from `initialize` and `tools/list`:
 
 - `serverInfo` keeps `name: "Sentry MCP"` and sets `title`, `description`, an
