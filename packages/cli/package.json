@@ -135,7 +135,7 @@
     "fflate": "^0.8.3",
     "fossilize": "^0.13.1",
     "hono": "catalog:",
-    "http-cache-semantics": "^4.2.0",
+    "http-cache-semantics": "^4.3.0",
     "ignore": "^7.0.5",
     "jpeg-js": "^0.4.4",
     "magicast": "0.2.11",
