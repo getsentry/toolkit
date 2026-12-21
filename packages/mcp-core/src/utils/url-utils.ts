@@ -502,10 +502,14 @@ export function getPreprodSnapshotUrl(
 
 /**
  * Generates a Sentry cron monitor URL.
+ *
+ * The monitor page is keyed by detector ID, which the monitors API does not
+ * return. This path looks the monitor up by slug and redirects to that page.
+ * It needs a project, so without one this links to the cron monitors list.
  * @param host The Sentry host (may include regional subdomain for API access)
  * @param organizationSlug Organization identifier
  * @param monitorSlug Monitor slug
- * @param projectSlug Optional project slug to disambiguate monitors with the same slug
+ * @param projectSlug Slug of the project the monitor belongs to
  * @returns The complete monitor URL
  */
 export function getMonitorUrl(
@@ -515,15 +519,10 @@ export function getMonitorUrl(
   protocol: SentryProtocol = "https",
   projectSlug?: string,
 ): string {
-  const monitorPath = (projectSlug ? [projectSlug, monitorSlug] : [monitorSlug])
-    .map((segment) => encodeURIComponent(segment))
-    .join("/");
-  return getSentryWebBaseUrl(
-    host,
-    organizationSlug,
-    `/crons/${monitorPath}/`,
-    protocol,
-  );
+  const path = projectSlug
+    ? `/alerts/rules/crons/${encodeURIComponent(projectSlug)}/${encodeURIComponent(monitorSlug)}/details/`
+    : "/monitors/crons/";
+  return getSentryWebBaseUrl(host, organizationSlug, path, protocol);
 }
 
 /**
