@@ -15,7 +15,6 @@
 import { accessSync, constants, existsSync, mkdirSync } from "node:fs";
 import { rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { agentSkillBundle } from "@sentry/mcp-core/agentSkillBundle";
 import { SKILL_FILES } from "../generated/skill-content.js";
 import { reportCliError } from "./error-reporting.js";
 
@@ -56,11 +55,15 @@ export function getSkillInstallPath(
 /**
  * The shared skills, each as its name and its files keyed by path relative
  * to the skill directory (`SKILL.md`, `references/...`).
+ *
+ * Loads mcp-core lazily, like the `mcp` command, so code that only builds
+ * the command tree (such as docs generation) does not need mcp-core built.
  */
-export function getSharedSkills(): {
-  name: string;
-  files: ReadonlyMap<string, string>;
-}[] {
+export async function getSharedSkills(): Promise<
+  { name: string; files: ReadonlyMap<string, string> }[]
+> {
+  const { agentSkillBundle } =
+    await import("@sentry/mcp-core/agentSkillBundle");
   return agentSkillBundle.skills.map((skill) => {
     const root = skill.uri.slice(0, -"SKILL.md".length);
     // The generator always lists every file; "dynamic" is for runtime sources.
@@ -196,6 +199,7 @@ export async function installAgentSkills(
     },
   ];
   const results: AgentSkillLocation[] = [];
+  const sharedSkills = await getSharedSkills();
 
   for (const target of installTargets) {
     if (!target.detected) {
@@ -222,7 +226,7 @@ export async function installAgentSkills(
       results.push(location);
     }
 
-    for (const skill of getSharedSkills()) {
+    for (const skill of sharedSkills) {
       // oxlint-disable-next-line no-await-in-loop -- writes the skill files one at a time; a failure stops before the next write
       await writeSkillFiles(
         join(homeDir, target.rootDir, "skills", skill.name, "SKILL.md"),

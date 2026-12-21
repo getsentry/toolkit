@@ -71,8 +71,8 @@ describe("agent-skills", () => {
   });
 
   describe("getSharedSkills", () => {
-    test("lists each shared skill's files relative to its directory", () => {
-      const skill = getSharedSkills().find(
+    test("lists each shared skill's files relative to its directory", async () => {
+      const skill = (await getSharedSkills()).find(
         (s) => s.name === "sentry-opentelemetry",
       );
       expect(skill).toBeDefined();

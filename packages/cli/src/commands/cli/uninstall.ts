@@ -203,7 +203,7 @@ function findSentryConfigFiles(home: string): string[] {
 /**
  * Gather all artifacts to remove.
  */
-function gatherArtifacts(home: string): UninstallArtifact[] {
+async function gatherArtifacts(home: string): Promise<UninstallArtifact[]> {
   const artifacts: UninstallArtifact[] = [];
   const xdgDataHome = process.env["XDG_DATA_HOME"];
 
@@ -225,7 +225,7 @@ function gatherArtifacts(home: string): UninstallArtifact[] {
 
   // 2. Agent skill files
   const agentRoots = [".claude", ".agents"] as const;
-  const sharedSkillNames = getSharedSkills().map((skill) => skill.name);
+  const sharedSkillNames = (await getSharedSkills()).map((skill) => skill.name);
   for (const root of agentRoots) {
     // The sentry-cli skill directory, then each shared skill's directory.
     const skillDirs = [
@@ -501,7 +501,7 @@ export const uninstallCommand = buildDeleteCommand({
     }
 
     // Gather artifacts
-    let artifacts = gatherArtifacts(home);
+    let artifacts = await gatherArtifacts(home);
 
     // Filter out config dir if --keep-config
     if (flags["keep-config"]) {
