@@ -249,7 +249,7 @@ describe("get_uptime_monitor_details", () => {
       expect(output.checks).toEqual([]);
       expect(output.notes).toMatchInlineSnapshot(`
         [
-          "Sentry returned no check details for this range, but its uptime summary counts 46 checks (0 failed) in the same range. The monitor is running checks. Sentry could not list them, so do not report that no checks ran.",
+          "Sentry listed no checks for this range, but its uptime summary counts 46 checks (0 failed) in it. The monitor is running; Sentry couldn't list the individual checks.",
         ]
       `);
       expect(summaryQuery?.get("uptimeDetectorId")).toBe("4509100000001001");

@@ -12862,6 +12862,13 @@
             ],
             "additionalProperties": false
           }
+        },
+        "notes": {
+          "description": "Set when the check list is empty but Sentry's uptime summary counts checks in the same range.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "required": ["monitor", "checks"],

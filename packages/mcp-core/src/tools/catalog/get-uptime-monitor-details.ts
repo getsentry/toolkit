@@ -1,7 +1,7 @@
 import { ApiClientError } from "@sentry/api/client";
 import { z } from "zod";
 import type { SentryApiService } from "../../api-client";
-import type { UptimeCheck } from "../../api-client/types";
+import type { UptimeCheck, UptimeSummary } from "../../api-client/types";
 import { ConfigurationError, UserInputError } from "../../errors";
 import { apiServiceFromContext } from "../../internal/tool-helpers/api";
 import { defineTool } from "../../internal/tool-helpers/define";
@@ -75,23 +75,15 @@ function toCheck(check: UptimeCheck): z.infer<typeof uptimeCheckOutputSchema> {
  * Sentry's checks endpoint returns an empty list both when no checks ran and
  * when its query fails (project_uptime_alert_checks_index.py). The uptime
  * summary counts checks from a separate query, so a non-zero total there
- * tells the two cases apart. A failed lookup leaves the note out: the checks
- * are still the answer, and client errors (such as a self-hosted Sentry
- * without the endpoint) are expected, so only other failures are reported.
+ * tells the two apart. A failed lookup only drops the note; client errors are
+ * expected, such as for a disabled monitor, so only other failures are logged.
  */
-async function getEmptyChecksNotes(
+async function tryGetUptimeMonitorSummary(
   apiService: SentryApiService,
-  params: {
-    organizationSlug: string;
-    uptimeMonitorId: string;
-    statsPeriod: string | undefined;
-    start: string | undefined;
-    end: string | undefined;
-  },
-): Promise<string[] | undefined> {
-  let summary: Awaited<ReturnType<SentryApiService["getUptimeMonitorSummary"]>>;
+  params: Parameters<SentryApiService["getUptimeMonitorSummary"]>[0],
+): Promise<UptimeSummary | null> {
   try {
-    summary = await apiService.getUptimeMonitorSummary(params);
+    return await apiService.getUptimeMonitorSummary(params);
   } catch (error) {
     if (
       !apiService.signal?.aborted &&
@@ -108,14 +100,8 @@ async function getEmptyChecksNotes(
         },
       });
     }
-    return undefined;
+    return null;
   }
-  if (!summary || summary.totalChecks <= 0) {
-    return undefined;
-  }
-  return [
-    `Sentry returned no check details for this range, but its uptime summary counts ${summary.totalChecks} checks (${summary.failedChecks} failed) in the same range. The monitor is running checks. Sentry could not list them, so do not report that no checks ran.`,
-  ];
 }
 
 export default defineTool({
@@ -214,16 +200,16 @@ export default defineTool({
       limit: params.checkLimit,
     });
 
-    const notes =
+    const summary =
       checks.length === 0
-        ? await getEmptyChecksNotes(apiService, {
+        ? await tryGetUptimeMonitorSummary(apiService, {
             organizationSlug,
             uptimeMonitorId: params.uptimeMonitorId,
             statsPeriod,
             start,
             end,
           })
-        : undefined;
+        : null;
 
     const webUrl = apiService.getUptimeMonitorUrl(organizationSlug, monitor.id);
 
@@ -235,7 +221,12 @@ export default defineTool({
         assertion: monitor.assertion ?? null,
       },
       checks: checks.slice(0, params.checkLimit).map(toCheck),
-      ...(notes && { notes }),
+      ...(summary &&
+        summary.totalChecks > 0 && {
+          notes: [
+            `Sentry listed no checks for this range, but its uptime summary counts ${summary.totalChecks} checks (${summary.failedChecks} failed) in it. The monitor is running; Sentry couldn't list the individual checks.`,
+          ],
+        }),
     });
   },
 });
