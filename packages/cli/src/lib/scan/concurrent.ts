@@ -173,7 +173,7 @@ export async function* mapFilesConcurrentStream<TIn, TOut>(
   })();
 
   try {
-    for (;;) {
+    while (true) {
       if (queue.length > 0) {
         // Drain everything already queued before we yield control,
         // so fast consumers don't spin one microtask per result.

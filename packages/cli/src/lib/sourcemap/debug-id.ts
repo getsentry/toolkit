@@ -262,7 +262,7 @@ const DIRECTIVE_RE = /((["'])[^"'\\\n\r]*\2)\s*;/y;
 function readDirectivePrologue(body: string): string {
   let prologue = "";
   let pos = 0;
-  for (;;) {
+  while (true) {
     TRIVIA_RE.lastIndex = pos;
     TRIVIA_RE.exec(body);
     DIRECTIVE_RE.lastIndex = TRIVIA_RE.lastIndex;

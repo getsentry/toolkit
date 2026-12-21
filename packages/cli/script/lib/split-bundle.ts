@@ -216,7 +216,7 @@ async function buildEsmChunks(options: SplitBundleOptions): Promise<{
   const importers = options.lazyRequireImporters;
   const workingDir = buildWorkingDir(options.options);
   const lazyEntries = new Map<string, string>();
-  for (;;) {
+  while (true) {
     const discovered = new Map<string, string>();
     const lazyPoints = Object.fromEntries(
       [...lazyEntries].map(([path, name]) => [

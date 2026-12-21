@@ -107,7 +107,7 @@ export async function withAuthRefreshLock<T>(
   const owner = `${process.pid}:${randomUUID()}`;
   const deadline = Date.now() + MAX_WAIT_MS;
   let acquired = false;
-  for (;;) {
+  while (true) {
     try {
       acquired = tryAcquire(lockPath, owner);
     } catch (error) {
