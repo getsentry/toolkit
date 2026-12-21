@@ -31,6 +31,7 @@ import {
   listOrganizationSentryAppInstallations,
   listOrganizationTraceItemAttributes,
   listOrganizationWorkflows,
+  retrieveApiIndex,
   retrieveOrganizationAiConversation,
 } from "@sentry/api";
 import type { ListOrganizationAiConversationsData } from "@sentry/api";
@@ -1656,6 +1657,18 @@ export class SentryApiService {
       this.target(this.isPublicSaas() ? "sentry.io" : undefined),
       UserSchema,
     );
+  }
+
+  /**
+   * Scopes Sentry grants the request's credential (`GET /api/0/`), or null
+   * when Sentry names none. Unlike `/auth/`, this answers for org auth tokens.
+   */
+  async getAuthScopes(): Promise<string[] | null> {
+    const { data } = await retrieveApiIndex({
+      client: this.sdkClient("/", this.controlHost()),
+      throwOnError: true,
+    });
+    return data.auth?.scopes ?? null;
   }
 
   /**

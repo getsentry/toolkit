@@ -9,6 +9,7 @@ import {
 } from "../../internal/tool-helpers/credential-routing";
 import { structuredResult } from "../../internal/tool-helpers/results";
 import type { ServerContext } from "../../types";
+import { logWarn } from "../../telem/logging";
 import { ALL_ACCESS } from "../../access";
 
 const userSchema = z.object({
@@ -25,6 +26,11 @@ export const whoamiOutputSchema = z.object({
    * that can reach the organization they target.
    */
   accounts: z.array(userSchema).optional(),
+  /**
+   * Scopes Sentry grants `user`'s credential, so an agent can skip tools
+   * that need a scope it lacks. Absent when Sentry does not say.
+   */
+  scopes: z.array(z.string()).optional(),
   sessionConstraints: z
     .object({
       organizationSlug: z.string().optional(),
@@ -60,10 +66,25 @@ async function getUser(
   }
 }
 
+/** The credential's scopes, sorted, or undefined when Sentry doesn't say. */
+async function getScopes(
+  context: ServerContext,
+): Promise<string[] | undefined> {
+  try {
+    const scopes = await apiServiceFromContext(context).getAuthScopes();
+    return scopes ? [...scopes].sort() : undefined;
+  } catch (error) {
+    // The identity call reports auth failures; scopes are extra detail.
+    logWarn(error, { loggerScope: ["tools", "whoami"] });
+    return undefined;
+  }
+}
+
 export default defineTool({
   name: "whoami",
   title: "Who Am I",
-  description: "Identify the authenticated Sentry user: name and email.",
+  description:
+    "Identify the authenticated Sentry user: name, email, and the scopes their token has.",
   inputSchema: {},
   outputSchema: whoamiOutputSchema,
   access: ALL_ACCESS, // Foundational tool - available to all access
@@ -78,14 +99,14 @@ export default defineTool({
     // as they must always query the main API server, not region-specific servers
     // API client will throw ApiClientError/ApiServerError which the MCP server wrapper handles
     const accounts = await listCredentialContexts(context);
-    const users =
+    const [users, scopes] = await Promise.all([
       accounts && accounts.length > 1
-        ? (
-            await mapCredentialContexts(accounts, ({ context }) =>
-              getUser(context),
-            )
-          ).map(({ value }) => value)
-        : [await getUser(context)];
+        ? mapCredentialContexts(accounts, ({ context }) =>
+            getUser(context),
+          ).then((results) => results.map(({ value }) => value))
+        : getUser(context).then((user) => [user]),
+      getScopes(context),
+    ]);
     const [user] = users;
     if (!user) {
       throw new Error("Expected at least one authenticated user.");
@@ -112,6 +133,7 @@ export default defineTool({
     return structuredResult({
       user,
       ...(users.length > 1 ? { accounts: users } : {}),
+      ...(scopes ? { scopes } : {}),
       sessionConstraints,
     });
   },

@@ -406,6 +406,18 @@ export const restHandlers: HttpHandler[] = buildHandlers([
   // User data endpoints - controlOnly: true (only available on sentry.io)
   {
     method: "get",
+    path: "/api/0/",
+    controlOnly: true,
+    fetch: () => {
+      return HttpResponse.json({
+        version: "0",
+        auth: { scopes: ["org:read", "project:read", "event:read"] },
+        user: userFixture,
+      });
+    },
+  },
+  {
+    method: "get",
     path: "/api/0/auth/",
     controlOnly: true,
     fetch: () => {
@@ -2451,6 +2463,7 @@ The page \`/ai/mcp\` does not exist.
  * The following endpoints are configured with `controlOnly: true` to work ONLY
  * with the main host (sentry.io) and will NOT respond to requests from
  * region-specific hosts (us.sentry.io, de.sentry.io):
+ * - `/api/0/` (whoami scopes)
  * - `/api/0/auth/` (whoami endpoint)
  * - `/api/0/users/me/regions/` (find_organizations endpoint)
  *
