@@ -165,7 +165,7 @@ View a decoded Local event
 | `receivedAt` | string | When the receiver accepted it, ISO 8601 |
 | `envelope` | unknown | The decoded envelope: [header, [[item header, payload], …]] |
 
-### `sentry local log list <session...>`
+### `sentry local log list <session> [<process>...]`
 
 List logs in a Local session
 
@@ -173,11 +173,10 @@ List logs in a Local session
 
 | Argument | Description |
 |----------|-------------|
-| `<session...>` | Session ID or name |
+| `<session> [<process>...]` | Session ID or name, then the processes whose logs to list (all when none are named) |
 
 **Flags:**
 - `--level <value> - Only list logs at this level or more severe`
-- `--process <value> - Only list logs this process of a run sent, by its --app name`
 - `-n, --limit <value> - Show only the newest N - (default: "100")`
 
 **JSON Fields** (use `--json --fields` to select specific fields):

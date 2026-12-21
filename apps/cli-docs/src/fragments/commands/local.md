@@ -446,12 +446,14 @@ oldest first, from every process that sent to the session, with or without a
 trace. It shows the newest 100; `--limit <n>` changes that. `--level warn`
 keeps the logs at that level or more severe.
 
-`--process api` keeps the logs that one process of a `sentry local run --session`
-sent, by its `--app` name or its position: the logs of its SDK and, with
-`--capture-output`, the lines it printed. When the listed logs come from more
-than one process, the table shows a `PROCESS` column, and `--json` gives each
-log its `process`. An app you start yourself has no process name, and neither
-has one whose SDK sends to a hard-coded URL.
+Name processes after the session, as in `sentry local log list app api web`, to
+list only the logs that those processes of a `sentry local run --session` sent.
+A process goes by its `--app` name or its position, and its logs are those of
+its SDK and, with `--capture-output`, the lines it printed. Quote a session name
+that has spaces. When the listed logs come from more than one process, the table
+shows a `PROCESS` column, and `--json` gives each log its `process`. An app you
+start yourself has no process name, and neither has one whose SDK sends to a
+hard-coded URL.
 
 `sentry local event list` takes `--type error` (repeatable) to keep one kind
 of event, and it and `sentry local trace list` take `--limit <n>` to keep the

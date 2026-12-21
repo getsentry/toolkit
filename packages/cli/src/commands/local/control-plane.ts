@@ -100,7 +100,7 @@ const INGEST_SUFFIXES = [
 ];
 /**
  * Each process of a run sends to its own path under the session, so
- * `local log list --process` can tell which one wrote a log.
+ * `local log list` can tell which one wrote a log.
  */
 const PROCESS_PATH = `${SESSION_PATH}/process/:process`;
 const SESSION_INGEST_PATHS = [

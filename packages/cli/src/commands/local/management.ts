@@ -59,7 +59,6 @@ import { buildRouteMap } from "../../lib/route-map.js";
 import {
   type BoundArguments,
   boundArguments,
-  type PositionalArg,
 } from "../../lib/positional-parse.js";
 import { joinTextWords, textPositional } from "../../lib/text-positional.js";
 import {
@@ -1045,25 +1044,52 @@ const traceListCommand = buildCommand({
   },
 });
 
+/** A session and the processes of its runs a command is about, if not all. */
+type SessionProcesses = { session: string; names: string[] };
+
+function parseSessionProcesses(raw: readonly string[]): SessionProcesses {
+  const [session, ...names] = raw.map((word) => word.trim()).filter(Boolean);
+  if (!session) {
+    throw new ValidationError("Provide a Local session.", "session.id_missing");
+  }
+  return { session, names: [...new Set(names)] };
+}
+
+/** `<session> [<process>...]`: a session name with spaces needs quotes. */
+const sessionProcessesPositional = (brief: string) =>
+  boundArguments({
+    args: [
+      { name: "session" },
+      { name: "process", optional: true, variadic: true },
+    ],
+    brief,
+    kind: LOCAL_SESSION_TARGET,
+    parse: parseSessionProcesses,
+    resolve: (value) => Promise.resolve(value),
+  });
+
 /** Logs `local log list` shows without `--limit`. */
 const DEFAULT_LOG_LIMIT = 100;
 
 type LogListFlags = {
   readonly limit: number;
   readonly level?: string;
-  readonly process?: string;
 };
 
-/** Why `--process` matched no log: the names that would, if any. */
-function noProcessLogsHint(
-  name: string,
+/** Says which of the named processes sent no log, and which ones did. */
+function missingProcessHint(
+  names: readonly string[],
   logs: InferOutput<typeof LocalLogListSchemaSource>["logs"],
-): string {
-  const names = [
-    ...new Set(logs.flatMap(({ process }) => (process ? [process] : []))),
-  ];
-  return names.length > 0
-    ? `No process named "${name}" sent logs. These did: ${names.join(", ")}.`
+): string | undefined {
+  const senders = new Set(
+    logs.flatMap(({ process }) => (process ? [process] : [])),
+  );
+  const missing = names.filter((name) => !senders.has(name));
+  if (missing.length === 0 || logs.length === 0) {
+    return;
+  }
+  return senders.size > 0
+    ? `No logs from ${missing.join(", ")}. These processes sent logs: ${[...senders].join(", ")}.`
     : `No log in this session names its process. Only the apps of a ${sentry`local run --session`} do, and a daemon from an older CLI doesn't record it.`;
 }
 
@@ -1085,10 +1111,11 @@ const logListCommand = buildCommand({
       "that sent to it, with or without a trace. `local event list` shows a\n" +
       "batch of logs as one row; this shows each log.\n\n" +
       "--level keeps the logs at that level or more severe (warn or\n" +
-      "warning), and drops logs with a level it doesn't know. --process keeps\n" +
-      "the logs one process of a `local run --session` sent, by its --app\n" +
-      "name: those of its SDK, and its output with --capture-output. --limit\n" +
-      "keeps the newest N of them.",
+      "warning), and drops logs with a level it doesn't know. --limit keeps\n" +
+      "the newest N of them.\n\n" +
+      "Name processes of a `local run --session` after the session to list\n" +
+      "only the logs they sent: those of their SDK, and their output with\n" +
+      "--capture-output. Quote a session name that has spaces.",
   },
   parameters: {
     flags: {
@@ -1098,12 +1125,6 @@ const logListCommand = buildCommand({
         brief: "Only list logs at this level or more severe",
         optional: true,
       },
-      process: {
-        kind: "parsed",
-        parse: parseText,
-        brief: "Only list logs this process of a run sent, by its --app name",
-        optional: true,
-      },
       limit: {
         ...LOCAL_LIMIT_FLAG,
         optional: false,
@@ -1111,10 +1132,15 @@ const logListCommand = buildCommand({
       },
     },
     aliases: { n: "limit" },
-    positional: SESSION_REFERENCE_POSITIONAL,
+    positional: sessionProcessesPositional(
+      "Session ID or name, then the processes whose logs to list (all when none are named)",
+    ),
   },
-  async *func(flags: LogListFlags, ...parts: string[]) {
-    const reference = singleReference(parts);
+  async *func(
+    flags: LogListFlags,
+    args: BoundArguments<SessionProcesses, SessionProcesses>,
+  ) {
+    const { session: reference, names } = await args.resolved;
     const { logs } = await controlJson<
       Pick<InferOutput<typeof LocalLogListSchemaSource>, "logs">
     >(
@@ -1133,9 +1159,9 @@ const logListCommand = buildCommand({
     );
     const minimum = flags.level === undefined ? -1 : levelRank(flags.level);
     const sent =
-      flags.process === undefined
+      names.length === 0
         ? logs
-        : logs.filter(({ process }) => process === flags.process);
+        : logs.filter(({ process }) => process && names.includes(process));
     const matching = sent.filter(({ level }) => levelRank(level) >= minimum);
     const shown = matching.slice(-flags.limit);
     yield new CommandOutput({
@@ -1148,14 +1174,13 @@ const logListCommand = buildCommand({
         ]),
       ],
     });
-    if (flags.process !== undefined && logs.length > 0 && sent.length === 0) {
-      return { hint: noProcessLogsHint(flags.process, logs) };
-    }
-    return shown.length < matching.length
-      ? {
-          hint: `Showing the newest ${shown.length} of ${matching.length} logs. Pass --limit to see more.`,
-        }
-      : undefined;
+    const hints = [
+      missingProcessHint(names, logs),
+      shown.length < matching.length
+        ? `Showing the newest ${shown.length} of ${matching.length} logs. Pass --limit to see more.`
+        : undefined,
+    ].filter((hint) => hint !== undefined);
+    return hints.length > 0 ? { hint: hints.join("\n") } : undefined;
   },
 });
 
@@ -1217,23 +1242,6 @@ function listProcesses(session: string): Promise<ProcessList> {
     {},
     { notFound: () => sessionNotFoundError(session) },
   );
-}
-
-const RESTART_ARGS: readonly PositionalArg[] = [
-  { name: "session" },
-  { name: "process", optional: true, variadic: true },
-];
-
-/** The session, then the names of the processes to restart, if any. */
-function parseRestartArguments(raw: readonly string[]): {
-  session: string;
-  names: string[];
-} {
-  const [session, ...names] = raw.map((word) => word.trim()).filter(Boolean);
-  if (!session) {
-    throw new ValidationError("Provide a Local session.", "session.id_missing");
-  }
-  return { session, names: [...new Set(names)] };
 }
 
 /** The process `name` of the session. */
@@ -1340,21 +1348,13 @@ const sessionRestartCommand = buildCommand({
         optional: true,
       },
     },
-    positional: boundArguments({
-      args: RESTART_ARGS,
-      brief:
-        "Session ID or name, then the processes to restart (all when none are named)",
-      kind: LOCAL_SESSION_TARGET,
-      parse: parseRestartArguments,
-      resolve: (value) => Promise.resolve(value),
-    }),
+    positional: sessionProcessesPositional(
+      "Session ID or name, then the processes to restart (all when none are named)",
+    ),
   },
   async *func(
     flags: { readonly timeout?: number },
-    args: BoundArguments<
-      ReturnType<typeof parseRestartArguments>,
-      ReturnType<typeof parseRestartArguments>
-    >,
+    args: BoundArguments<SessionProcesses, SessionProcesses>,
   ) {
     const { session, names } = await args.resolved;
     const { processes } = await listProcesses(session);
