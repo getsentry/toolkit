@@ -19,6 +19,7 @@ import {
   type PreparedRawApiRequest,
   prepareRawApiRequest,
   rawApiRequest,
+  rawForbiddenHint,
 } from "../lib/api-client.js";
 import { buildCommand } from "../lib/command.js";
 import {
@@ -1876,6 +1877,10 @@ export const apiCommand = buildCommand({
       );
       if (hint) {
         log.warn(hint);
+      }
+      const forbiddenHint = rawForbiddenHint(response.status, response.headers);
+      if (forbiddenHint) {
+        log.warn(forbiddenHint);
       }
     }
 

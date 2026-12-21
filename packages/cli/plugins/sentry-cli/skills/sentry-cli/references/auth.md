@@ -226,6 +226,7 @@ View authentication status
 | `host` | string | Server of the active stored account |
 | `accounts` | number | Number of stored accounts |
 | `token` | object | The token in use |
+| `scopes` | array | Scopes the API grants the token |
 | `defaults` | object | Default organization and project |
 | `verification` | object | Result of checking the credentials against the API |
 | `envToken` | object | Token from SENTRY_AUTH_TOKEN or SENTRY_TOKEN, when set |

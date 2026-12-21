@@ -59,6 +59,7 @@ export {
   type DroppedEventsOptions,
   getDroppedEvents,
 } from "./api/dropped-events.js";
+export { getCurrentAuthScopes } from "./api/auth.js";
 export { isNotFoundApiError } from "./api/error-guards.js";
 export {
   type EventCommitters,
@@ -122,6 +123,7 @@ export {
   type PreparedRawApiRequest,
   prepareRawApiRequest,
   rawApiRequest,
+  rawForbiddenHint,
 } from "./api/infrastructure.js";
 export { listAppIssueLinks } from "./api/issue-app-links.js";
 export {
