@@ -76,6 +76,14 @@ describe("linkAppIssue", () => {
       appSlug: undefined,
     },
     {
+      slug: "linear",
+      targetUrl: url,
+      key: "ENG-123",
+      choice: "linear-issue",
+      fields: { issueId: "ENG-123" },
+      appSlug: "linear",
+    },
+    {
       slug: "shortcut",
       targetUrl: "https://app.shortcut.com/example/story/123/fix-the-error",
       key: "123",
@@ -84,7 +92,7 @@ describe("linkAppIssue", () => {
       appSlug: undefined,
     },
   ])(
-    "links through the installed $slug callback with the original URL guard",
+    "links through the installed $slug callback with the original URL guard (issueId field: $fields.issueId)",
     async ({ slug, targetUrl, key, choice, fields, appSlug }) => {
       mockDiscovery({ slug });
       let actions = 0;
