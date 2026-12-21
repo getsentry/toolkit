@@ -47,17 +47,12 @@ Configure OTel instrumentation as usual. Options on `OTLPIntegration()`:
 - `setup_otlp_traces_exporter` (default `True`): set `False` to keep a
   TracerProvider you configure yourself.
 - `collector_url`: send spans to your Collector instead of Sentry.
-- `setup_propagator` (default `False` in SDK 3.x, `True` before): replaces
-  the global propagator with Sentry's. To send both W3C and Sentry headers,
-  set `CompositePropagator([TraceContextTextMapPropagator(), SentryOTLPPropagator()])`
+- `setup_propagator` (default `False`): replaces the global propagator with
+  Sentry's. To send both W3C and Sentry headers, set `CompositePropagator([TraceContextTextMapPropagator(), SentryOTLPPropagator()])`
   yourself.
 - `capture_exceptions` (default `False`): also sends exceptions recorded with
   `span.record_exception` to Sentry as errors.
 
-Gotchas:
-
-- Do not also point an OTel exporter at Sentry, or each span arrives twice.
-- SDK 3.x removed `SentrySpanProcessor`, `SentryPropagator`, and
-  `instrumenter="otel"`. Replace old setups with `OTLPIntegration`.
+Do not also point an OTel exporter at Sentry, or each span arrives twice.
 
 Docs: <https://docs.sentry.io/platforms/python/integrations/otlp/>

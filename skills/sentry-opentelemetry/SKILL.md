@@ -63,8 +63,8 @@ the full `/v1/traces` URL instead.
 ## Rules
 
 - **OTLP over HTTP only.** Sentry has no gRPC endpoint. Set
-  `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`: the Python distro and .NET
-  default to gRPC. A gRPC-only source goes through a Collector.
+  `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`: the Python distro, .NET, and
+  Java's SDK autoconfigure default to gRPC. A gRPC-only source goes through a Collector.
 - **One pipeline owns spans.** Use one TracerProvider and one exporter to
   Sentry. With a Sentry SDK in the same service, leave Sentry tracing off
   (no `traces_sample_rate`, `tracesSampleRate`, or `TracesSampleRate`), or
@@ -72,8 +72,9 @@ the full `/v1/traces` URL instead.
   exception; see its file.
 - **Name the service and environment.** Set `service.name` and
   `deployment.environment.name` as resource attributes. Sentry maps the
-  environment. It does not map `service.version` to a release; set
-  `sentry.release` on spans and logs for that.
+  environment. It does not map `service.version` to a release: set a
+  `sentry.release` span attribute on root spans, from a span processor or
+  a Collector `attributes` processor. As a resource attribute it is ignored.
 - **Use current semantic convention names.** Models write retired names such
   as `http.method` and `db.system` even when they know the new ones. Look
   each name up as [semantics.md](references/semantics.md) describes; do not

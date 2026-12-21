@@ -30,8 +30,6 @@ end
 
 ## With a Sentry SDK
 
-Requires sentry-ruby 6.4.0+:
-
 ```ruby
 # Gemfile
 gem "sentry-ruby"
@@ -57,7 +55,6 @@ end
   Sentry events to OTel spans and sends no spans.
 - Do not set `traces_sample_rate` or `instrumenter`.
 - `collector_url` sends spans to your Collector instead.
-- `setup_propagator` is slated for removal. Configure propagators with the
-  OTel API.
+- Configure propagators with the OTel API.
 
 Docs: <https://docs.sentry.io/platforms/ruby/integrations/otlp/>

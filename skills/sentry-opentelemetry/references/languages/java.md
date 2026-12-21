@@ -16,8 +16,8 @@ java -javaagent:path/to/opentelemetry-javaagent.jar -jar app.jar
 - It captures logs from Logback, Log4j, and `java.util.logging` with trace
   context, with no appender to configure.
 - Without the agent, `opentelemetry-sdk-extension-autoconfigure` reads the
-  same variables, or the system properties such as
-  `-Dotel.exporter.otlp.protocol=http/protobuf`.
+  same variables, or system properties such as `otel.exporter.otlp.protocol`.
+  It defaults to `grpc`, so set `http/protobuf`.
 - Spring Boot apps can use the OpenTelemetry Spring Boot starter instead of
   the agent, with the same `otel.*` properties in `application.properties`.
 
@@ -59,13 +59,11 @@ The other two setups do not export OTLP. `sentry-opentelemetry-agent`
 agentless modules turn OTel spans into Sentry spans and sample with Sentry's
 `traces-sample-rate`. Pick one setup per service.
 
-Gotchas:
-
 - A BOM that manages OTel versions, such as Spring Boot's, can override
   Sentry's OTel dependencies and mix versions. Import
   `io.sentry:sentry-opentelemetry-bom` before it.
 - `sentry-opentelemetry-agent` and the Sentry SDK must be the same version.
-  Since 8.6.0, init throws when they differ.
+  Init throws when they differ.
 - When running Sentry's agent, set `OTEL_TRACES_EXPORTER`,
   `OTEL_METRICS_EXPORTER`, and `OTEL_LOGS_EXPORTER` to `none` unless OTel
   should also export elsewhere.

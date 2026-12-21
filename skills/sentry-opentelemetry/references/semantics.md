@@ -36,7 +36,8 @@ spans in the same service rather than mixing releases.
 | Resource attributes          | Prefixed `resource.`, so `service.name` is `resource.service.name` |
 | Instrumentation scope        | `instrumentation.name`, `instrumentation.version`, and scope attributes under `instrumentation.` |
 | `deployment.environment.name` (resource) | The Sentry environment. The retired `deployment.environment` works too. |
-| `sentry.environment`, `sentry.release` (span or log) | Environment and release                          |
+| `sentry.environment` (span or log) | The Sentry environment                                         |
+| `sentry.release` (span attribute on the root span) | The release. As a resource attribute it is ignored. |
 | `service.version`            | Stored as `resource.service.version`. Not mapped to a release. |
 | `telemetry.sdk.language`     | The platform shown in Sentry                                 |
 
@@ -68,6 +69,8 @@ spans in the same service rather than mixing releases.
   <https://conventions.sentry.dev/names/>.
 - **Status.** Unset and Ok are `ok`, Error is `error`. The status message is
   kept. Leave status unset on success; instrumentation should not set Ok.
+- **Sample rate.** Read from the W3C tracestate `ot=th:` value. Without it,
+  Sentry assumes 1.0 and does not scale counts up for sampling.
 - **Kind.** Stored as `sentry.kind` (`server`, `client`, `producer`,
   `consumer`, `internal`). It decides `http.server` versus `http.client`.
 

@@ -59,13 +59,10 @@ SentrySdk.Init(options =>
 - `TracesSampleRate` and `TracesSampler` have no effect after `UseOtlp()`.
   Sample on the TracerProvider, for example
   `.SetSampler(new ParentBasedSampler(new TraceIdRatioBasedSampler(0.25)))`.
-- Since 7.0.0 the exporter no longer sets `SentryPropagator`. Propagation is
-  OTel's default W3C. To also exchange `sentry-trace` headers with services
+- The exporter sets no propagator, so propagation is OTel's default W3C.
+  To also exchange `sentry-trace` headers with services
   on Sentry tracing, set
   `new CompositeTextMapPropagator([new TraceContextPropagator(), new SentryPropagator()])`
   with `Sdk.SetDefaultTextMapPropagator`.
-- `Sentry.OpenTelemetry`, the older span processor package, is deprecated.
-  Replace it with `Sentry.OpenTelemetry.Exporter`.
-- Requires Sentry 6.5.0+ and OpenTelemetry 1.12.0+.
 
 Docs: <https://docs.sentry.io/platforms/dotnet/tracing/instrumentation/opentelemetry-otlp/>

@@ -45,9 +45,6 @@ otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator(
 
 ## With a Sentry SDK
 
-Requires sentry-go v0.45.0+, Go 1.25+, and `go.opentelemetry.io/otel`
-v1.43.0+:
-
 ```bash
 go get github.com/getsentry/sentry-go \
        github.com/getsentry/sentry-go/otel \
@@ -80,8 +77,6 @@ otel.SetTracerProvider(tp)
   `hub.Client().CaptureException(err, &sentry.EventHint{Context: ctx}, hub.Scope())`.
   Plain `sentry.CaptureException(err)` is not linked.
 - The integration sets no propagator. Set the W3C one as above.
-- `sentryotel.NewSentrySpanProcessor` and `NewSentryPropagator` were removed
-  in v0.47.0. Replace them with this setup.
 - Behind a Collector, drop `sentryotlp` and keep `NewOtelIntegration()`.
 
 Docs: <https://docs.sentry.io/platforms/go/tracing/instrumentation/opentelemetry/>

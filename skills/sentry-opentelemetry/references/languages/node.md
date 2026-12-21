@@ -1,8 +1,6 @@
 # Node.js
 
-Check the major version of the `@opentelemetry/*` packages already installed
-before you copy code. OpenTelemetry JS v2 and v3 differ, for example in where
-`BatchSpanProcessor` comes from and how it takes its exporter.
+These snippets use OpenTelemetry JS v3 and Sentry JavaScript SDK v11.
 
 ## Native OTel
 
@@ -41,25 +39,28 @@ process.on("SIGTERM", () => sdk.shutdown());
 
 ## With a Sentry SDK
 
-Sentry SDK v11. OTel owns spans and exports them over OTLP.
-`openTelemetryIntegration()` sends no spans; it attaches Sentry errors, logs,
-and metrics to the active OTel span. Initialize OTel first:
+OTel owns spans and exports them over OTLP. `openTelemetryIntegration()`
+sends no spans; it attaches Sentry errors, logs, and metrics to the active
+OTel span. Start OTel first:
 
 ```javascript
-// instrument.mjs (OpenTelemetry JS v2)
-import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
-import { BatchSpanProcessor } from "@opentelemetry/sdk-trace-base";
-import { NodeTracerProvider } from "@opentelemetry/sdk-trace-node";
+// instrument.mjs
 import * as Sentry from "@sentry/node";
+import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
+import { NodeSDK } from "@opentelemetry/sdk-node";
+import { BatchSpanProcessor } from "@opentelemetry/sdk-trace";
 
 const dsn = "<dsn>";
 const endpoint = Sentry.getOtlpTracesEndpoint(dsn); // { url, headers }
 if (!endpoint) throw new Error("Could not parse the Sentry DSN");
 
-const provider = new NodeTracerProvider({
-  spanProcessors: [new BatchSpanProcessor(new OTLPTraceExporter(endpoint))],
+const sdk = new NodeSDK({
+  spanProcessors: [
+    new BatchSpanProcessor({ exporter: new OTLPTraceExporter(endpoint) }),
+  ],
+  // Keep the app's instrumentations, sampler, and propagator here.
 });
-provider.register();
+sdk.start();
 
 Sentry.init({
   dsn,
@@ -69,17 +70,13 @@ Sentry.init({
 });
 ```
 
-With OpenTelemetry JS v3 and `NodeSDK`, pass
-`new BatchSpanProcessor({ exporter: new OTLPTraceExporter(endpoint) })` from
-`@opentelemetry/sdk-trace` in `spanProcessors`.
-
 - If the app already has a provider, add the exporter to it. Do not register
   a second provider.
 - Set `enableOpenTelemetrySetup: false` explicitly. It defaults to on in
   `@sentry/nextjs` and `@sentry/sveltekit`.
 - Sampling goes on the OTel provider. Sentry's sample options do not affect
   OTLP spans.
-- The v11 SDK no longer reads `OTEL_SERVICE_NAME` or
+- The Sentry SDK does not read `OTEL_SERVICE_NAME` or
   `OTEL_RESOURCE_ATTRIBUTES`. Set them on the OTel side.
 - To keep traces elsewhere and use Sentry only for errors, drop the Sentry
   exporter and keep `openTelemetryIntegration()`.

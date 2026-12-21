@@ -29,8 +29,6 @@ export OTEL_PHP_AUTOLOAD_ENABLED="true"
 
 ## With a Sentry SDK
 
-Requires sentry/sentry 4.23.0+ and PHP 8.1+:
-
 ```bash
 composer require open-telemetry/sdk open-telemetry/exporter-otlp
 ```
