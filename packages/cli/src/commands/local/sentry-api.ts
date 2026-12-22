@@ -27,6 +27,7 @@ import {
   type MatchQuery,
   matchSearch,
   parseMatchQuery,
+  findComparison,
   hasFilterOn,
   takeFilterValues,
 } from "@sentry/toolkit-core/search-match";
@@ -390,6 +391,17 @@ function search<R extends SearchRecord>(
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return { error: detail(400, message) };
+  }
+  for (const [key, example] of Object.entries(dataset.listFilters ?? {})) {
+    const comparison = findComparison(parsed, key);
+    if (comparison) {
+      return {
+        error: detail(
+          400,
+          `Sentry Local can't compare '${key}', as in '${comparison}'. List the values instead, such as ${example}.`,
+        ),
+      };
+    }
   }
   const selection = selectSessions(
     source,

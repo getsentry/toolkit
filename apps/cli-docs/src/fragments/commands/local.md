@@ -528,5 +528,6 @@ These commands send no stored or environment token to Sentry Local: they send a
 fixed placeholder token, and no `SENTRY_CUSTOM_HEADERS`. `-q` supports filters,
 negation, lists, `has:`, comparisons on numbers, durations, and dates, `AND`,
 `OR` between values of one key, and free text, but not aggregates, `is:`, or
-regular expressions. A command that calls a route Sentry Local does not serve
+regular expressions. List log severities, as in `severity:[warn,error,fatal]`:
+`severity:>=warn` fails. A command that calls a route Sentry Local does not serve
 fails with an error that names the commands it supports.

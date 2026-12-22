@@ -38,6 +38,11 @@ export type SearchDataset<R extends SearchRecord> = {
   ) => LocalAttributeValue | null;
   /** Fields that search values parse as, not as text. */
   readonly searchTypes: SearchFieldTypes;
+  /**
+   * Text fields that look ordered, such as a severity, but can't be
+   * compared, each with a filter to use instead.
+   */
+  readonly listFilters?: Readonly<Record<string, string>>;
   /** Response types of the fields that are not strings. */
   readonly fieldTypes: Readonly<Record<string, string>>;
 };
@@ -211,6 +216,7 @@ export const LOGS: SearchDataset<LocalLogRecord> = {
     numeric: ["timestamp_precise", "severity_number"],
     date: ["timestamp"],
   },
+  listFilters: { severity: "severity:[warn,error,fatal]" },
   fieldTypes: {
     timestamp: "date",
     timestamp_precise: "number",

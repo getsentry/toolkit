@@ -590,6 +590,26 @@ describe("logs", () => {
     ).toBe(undefined);
   });
 
+  test("refuses to compare severities, which would find nothing", async () => {
+    const { run, rows } = await logSession();
+    for (const query of [
+      "severity:>=warn",
+      "!severity:<error",
+      "db.rows:>1 (severity:>info OR severity:fatal)",
+    ]) {
+      expect(run(query), query).toMatchObject({
+        status: 400,
+        body: {
+          detail: expect.stringContaining("severity:[warn,error,fatal]"),
+        },
+      });
+    }
+    expect(messages(rows("severity:[warn,error,fatal]"))).toEqual([
+      "cache cold",
+      "query failed",
+    ]);
+  });
+
   test("refuses aggregates", async () => {
     const { run } = await logSession();
     expect(run("", { field: ["severity", "count()"] })).toMatchObject({
