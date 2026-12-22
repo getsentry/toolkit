@@ -32,7 +32,11 @@ import {
   parseListTargetInput,
   parseOrgProjectInput,
 } from "./arg-parsing.js";
-import { ORG_PROJECT_TARGET, ORG_TARGET } from "./completion-target.js";
+import {
+  type ORG_PROJECT_OR_LOCAL_TARGET,
+  ORG_PROJECT_TARGET,
+  ORG_TARGET,
+} from "./completion-target.js";
 import { ContextError, ValidationError } from "./errors.js";
 import { validateResourceId } from "./input-validation.js";
 import { requireExplicitTarget } from "./mutate-command.js";
@@ -81,7 +85,7 @@ function commandNameOf(context: TargetContext): string {
 
 /**
  * Positional parser for an `[<org>/][<project>]` target with its own
- * resolver. Completes `ORG_PROJECT_TARGET`. In a destructive command
+ * resolver. Completes `ORG_PROJECT_TARGET` by default. In a destructive command
  * an auto-detected target fails `requireExplicitTarget` before `func` runs.
  *
  * The parse has no side effects; the server of a pasted Sentry URL is
@@ -89,15 +93,19 @@ function commandNameOf(context: TargetContext): string {
  *
  * @param resolve - Turns the parsed target into what `target.resolved`
  *   yields
+ * @param kind - What shell completion suggests
  */
 export function orgProjectTarget<R>(
   resolve: (
     parsed: ParsedOrgProject,
     context: TargetResolveContext,
   ) => Promise<R>,
+  kind:
+    | typeof ORG_PROJECT_TARGET
+    | typeof ORG_PROJECT_OR_LOCAL_TARGET = ORG_PROJECT_TARGET,
 ): (this: TargetContext, input?: string) => OrgProjectTarget<R> {
   return boundPositional(
-    ORG_PROJECT_TARGET,
+    kind,
     (raw) => parseOrgProjectInput(raw).parsed,
     async (parsed, context: TargetContext, raw) => {
       const commandName = commandNameOf(context);

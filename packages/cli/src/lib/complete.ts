@@ -339,11 +339,13 @@ const completeDashboards = entityCompleter(
 const COMPLETERS = Object.freeze({
   /** Organization slugs only (e.g. `org`, `org/version`, `org/id`). */
   org: (partial) => completeOrgSlugs(partial),
+  /** `org/` prefixes, `org/project` pairs, and project aliases. */
+  "org/project": (partial) => completeOrgSlashProject(partial),
   /**
-   * `org/` prefixes, `org/project` pairs, and project aliases, or
-   * `@local/<session>` for a partial that starts with `@`.
+   * What `org/project` does, or `@local/<session>` for a partial that starts
+   * with `@`.
    */
-  "org/project": (partial) =>
+  "org/project-or-local": (partial) =>
     partial.startsWith("@")
       ? completeLocalTarget(partial)
       : completeOrgSlashProject(partial),

@@ -8,7 +8,11 @@ import type { SentryContext } from "../../context.js";
 import { listTransactions } from "../../lib/api-client.js";
 import { sentry } from "../../lib/app-identity.js";
 import { validateLimit } from "../../lib/arg-parsing.js";
-import { choiceParser, textParser } from "../../lib/completion-target.js";
+import {
+  choiceParser,
+  textParser,
+  ORG_PROJECT_OR_LOCAL_TARGET,
+} from "../../lib/completion-target.js";
 import {
   advancePaginationState,
   buildPaginationContextKey,
@@ -101,6 +105,7 @@ const traceListTarget = orgProjectTarget(
           context.cwd,
           context.commandName,
         ),
+  ORG_PROJECT_OR_LOCAL_TARGET,
 );
 
 /** Accepted values for the --sort flag */

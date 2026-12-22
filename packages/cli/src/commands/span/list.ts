@@ -22,7 +22,7 @@ import {
 } from "../../lib/arg-parsing.js";
 import {
   choiceParser,
-  ORG_PROJECT_TARGET,
+  ORG_PROJECT_OR_LOCAL_TARGET,
   textParser,
 } from "../../lib/completion-target.js";
 import {
@@ -667,7 +667,7 @@ export const listCommand = buildListCommand("span", {
     positional: boundArguments({
       args: [{ name: "trace-id", prefix: "org/project", optional: true }],
       brief: "[<org>/<project>] or [<org>/<project>/]<trace-id>",
-      kind: ORG_PROJECT_TARGET,
+      kind: ORG_PROJECT_OR_LOCAL_TARGET,
       parse: parseSpanListInput,
       resolve: resolveSpanListTarget,
     }),
