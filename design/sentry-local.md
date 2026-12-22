@@ -160,6 +160,11 @@ account.
 - A process-compose field is never ignored in silence: one that decides what
   starts, or when, is an error until it is supported, and any other one is a
   warning (`sentry-local#process-compose`).
+- A process waits for its `depends_on` and is stopped by its
+  `readiness_probe` as process-compose does it, defaults included, so one
+  file behaves the same in both. When a dependency fails, the processes that
+  wait for it are skipped and the run fails: it never waits for something
+  that can't happen, nor passes with a process missing.
 - Each process of a run has a name: the name of its `--app name=command` or
   its process-compose entry, or else its 1-based position. Two processes of a run never share
   a name. Captured output carries it as `service.name`.
@@ -203,8 +208,8 @@ account.
 - An app that sends a span through both a Sentry SDK and an OpenTelemetry
   exporter shows it once in traces and span lists, but the tail and
   `local event list` show both deliveries.
-- `local run` reads no `depends_on`, probes, restart policies, `replicas`, or
-  templates from a process-compose file.
+- `local run` reads no `process_log_ready` condition, `liveness_probe`,
+  restart policies, `replicas`, or templates from a process-compose file.
 - The daemon's Sentry API does not serve trace-meta, replays, the project
   list, attribute names or values, issues, single events, datasets other
   than spans, or any aggregate.

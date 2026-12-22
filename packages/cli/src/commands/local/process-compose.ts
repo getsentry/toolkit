@@ -12,7 +12,13 @@ import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { parseEnv } from "node:util";
 import { ValidationError } from "../../lib/errors.js";
+import {
+  DEPENDENCY_CONDITIONS,
+  type Dependency,
+  findCycle,
+} from "./process-dependencies.js";
 import type { NamedCommand } from "./process-names.js";
+import type { ReadinessProbe } from "./readiness-probe.js";
 
 /**
  * Its default file names, in its order. It also reads `compose.yml` and
@@ -54,6 +60,7 @@ const PROCESS_FIELDS: FieldRules = {
     "availability",
     "color",
     "command",
+    "depends_on",
     "description",
     "disable_ansi_colors",
     "disable_stderr_color",
@@ -65,12 +72,13 @@ const PROCESS_FIELDS: FieldRules = {
     "is_foreground",
     "is_template_disabled",
     "namespace",
+    "readiness_probe",
     "replicas",
+    "success_exit_codes",
     "vars",
     "working_dir",
   ]),
   errors: [
-    "depends_on",
     "entrypoint",
     "extends",
     "is_daemon",
@@ -246,6 +254,7 @@ class Reader {
       workingDir,
       envFile,
       fields["environment"],
+      JSON.stringify(fields["readiness_probe"]),
     ];
     if (templated.some((value) => String(value).includes("{{"))) {
       this.fail(`${owner}{{ }} templates are not supported yet.`);
@@ -253,9 +262,6 @@ class Reader {
     const cwd = isSet(workingDir)
       ? resolve(this.cwd, String(workingDir))
       : this.cwd;
-    if (!statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) {
-      this.fail(`${owner}working_dir ${cwd} is not a directory.`);
-    }
     const fileEnv = isSet(envFile)
       ? ((await this.dotenv(resolve(cwd, String(envFile)))) ??
         this.fail(`${owner}env_file ${String(envFile)} was not found.`))
@@ -287,6 +293,9 @@ class Reader {
         this.env["COMPOSE_SHELL"] ||
         (process.platform === "win32" ? undefined : "bash"),
       endsRun: this.endsRun(fields["availability"], owner),
+      dependsOn: this.dependencies(fields["depends_on"], owner),
+      readinessProbe: this.probe(fields["readiness_probe"], cwd, owner),
+      successExitCodes: [fields["success_exit_codes"] ?? []].flat().map(Number),
     };
   }
 
@@ -302,6 +311,131 @@ class Reader {
       : sources.find(([, vars]) => vars["SENTRY_DSN"] !== undefined)?.[0];
   }
 
+  /** The entries of a `depends_on`. */
+  dependencies(value: unknown, owner: string): Dependency[] {
+    if (!isSet(value)) {
+      return [];
+    }
+    if (!isMapping(value)) {
+      return this.fail(`${owner}depends_on must map names to conditions.`);
+    }
+    return Object.entries(value).map(([name, fields]) => {
+      const wanted =
+        (isMapping(fields) ? fields["condition"] : undefined) ??
+        "process_started";
+      const condition = DEPENDENCY_CONDITIONS.find((c) => c === wanted);
+      return condition
+        ? { name, condition }
+        : this.fail(
+            `${owner}the depends_on condition ${JSON.stringify(wanted)} is not supported. Use ${DEPENDENCY_CONDITIONS.join(", ")}.`,
+          );
+    });
+  }
+
+  /** A `readiness_probe`, with process-compose's defaults. */
+  probe(
+    value: unknown,
+    cwd: string,
+    owner: string,
+  ): ReadinessProbe | undefined {
+    if (!isSet(value)) {
+      return;
+    }
+    const where = `${owner}readiness_probe`;
+    if (!isMapping(value)) {
+      return this.fail(`${where} must have exec or http_get.`);
+    }
+    // A number below its minimum gives the default.
+    const seconds = (field: string, minimum: number, fallback: number) => {
+      const number = Number(value[field] ?? fallback);
+      return number >= minimum ? number : fallback;
+    };
+    const { exec, http_get: http } = value;
+    let check: ReadinessProbe["check"];
+    if (isMapping(exec) && typeof exec["command"] === "string") {
+      check = {
+        command: exec["command"],
+        cwd: resolve(
+          this.cwd,
+          isSet(exec["working_dir"]) ? String(exec["working_dir"]) : cwd,
+        ),
+      };
+    } else if (isMapping(http)) {
+      const text = (field: string, fallback: string) =>
+        isSet(http[field]) ? String(http[field]) : fallback;
+      const port = text("port", "");
+      const url = `${text("scheme", "http").toLowerCase()}://${text("host", "127.0.0.1")}${port && `:${port}`}${text("path", "/")}`;
+      if (!URL.canParse(url)) {
+        this.fail(`${where} has no valid URL: ${url}`);
+      }
+      const headers = isMapping(http["headers"]) ? http["headers"] : {};
+      check = {
+        url,
+        headers: Object.fromEntries(
+          Object.entries(headers).map(([name, header]) => [
+            name,
+            String(header),
+          ]),
+        ),
+        status: Number(http["status_code"] ?? 200),
+      };
+    } else {
+      return this.fail(`${where} must have exec or http_get.`);
+    }
+    return {
+      check,
+      initialDelaySeconds: seconds("initial_delay_seconds", 0, 0),
+      periodSeconds: seconds("period_seconds", 1, 10),
+      timeoutSeconds: seconds("timeout_seconds", 1, 1),
+      failureThreshold: seconds("failure_threshold", 1, 3),
+    };
+  }
+
+  /** Check dependencies and directories, and drop dependencies not started. */
+  linkDependencies(processes: NamedCommand[], skipped: string[]): void {
+    const byName = new Map(processes.map((process) => [process.name, process]));
+    for (const process of processes) {
+      const { name, cwd = this.cwd, dependsOn = [] } = process;
+      process.dependsOn = dependsOn.filter((dependency) => {
+        const { name: other, condition } = dependency;
+        const target = byName.get(other);
+        if (target) {
+          if (condition === "process_healthy" && !target.readinessProbe) {
+            this.fail(
+              `${name}: it waits for ${other} to be healthy, but ${other} has no readiness_probe.`,
+            );
+          }
+          return true;
+        }
+        if (!skipped.includes(other)) {
+          this.fail(`${name}: depends_on names ${other}, which is not there.`);
+        }
+        this.warn(
+          `${name}: it doesn't wait for ${other}, which isn't started.`,
+        );
+        return false;
+      });
+      // One that waits can run in a directory that another process makes.
+      if (
+        process.dependsOn.length === 0 &&
+        !statSync(cwd, { throwIfNoEntry: false })?.isDirectory()
+      ) {
+        this.fail(`${name}: working_dir ${cwd} is not a directory.`);
+      }
+    }
+    const cycle = findCycle(
+      new Map(
+        processes.map(({ name, dependsOn = [] }) => [
+          name,
+          dependsOn.map((dependency) => dependency.name),
+        ]),
+      ),
+    );
+    if (cycle) {
+      this.fail(`depends_on goes in a circle: ${cycle.join(" → ")}.`);
+    }
+  }
+
   /** Which exits of a process stop the others, from its `availability`. */
   endsRun(availability: unknown, owner: string): NamedCommand["endsRun"] {
     if (!isMapping(availability)) {
@@ -312,6 +446,9 @@ class Reader {
       this.warn(
         `${owner}availability.restart has no effect here, so it is not restarted when it exits.`,
       );
+    }
+    if (availability["exit_on_skipped"] === true) {
+      this.warn(`${owner}availability.exit_on_skipped has no effect here.`);
     }
     if (availability["exit_on_end"] === true) {
       return "always";
@@ -395,5 +532,6 @@ export async function readProcessCompose(
   if (processes.length === 0) {
     reader.fail("it has no process to start.");
   }
+  reader.linkDependencies(processes, skipped);
   return { filename, processes, skipped, warnings: reader.warnings };
 }
