@@ -10,6 +10,7 @@
  * (see {@link localCredentialFor}).
  */
 
+import generatedLocalCommands from "../generated/local-commands.json" with { type: "json" };
 import { sentry } from "./app-identity.js";
 import type { CredentialContext } from "./db/auth.js";
 import { invocationState } from "./env.js";
@@ -22,17 +23,12 @@ import { normalizeHttpOrigin } from "./sentry-urls.js";
  */
 export const LOCAL_ORG = "@local";
 
-/** Commands that read `@local`: the Local daemon serves the routes they call. */
-export const LOCAL_COMMANDS: ReadonlySet<string> = new Set([
-  "trace list",
-  "trace view",
-  "trace logs",
-  "span list",
-  "span view",
-  "log list",
-  "log view",
-  "log tail",
-]);
+/**
+ * Commands that read `@local`, to name in errors. Each one declares it with
+ * `supportsLocal` in `buildCommand`, and `script/generate-local-commands.ts`
+ * collects them, because this module can't load the commands.
+ */
+export const LOCAL_COMMANDS: readonly string[] = generatedLocalCommands;
 
 /** Identity of the local credential, so no response cache entry is shared. */
 export const LOCAL_IDENTITY = "sentry-local";

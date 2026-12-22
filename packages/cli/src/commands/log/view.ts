@@ -462,6 +462,7 @@ function formatLogViewHuman(data: LogViewData): string {
 }
 
 export const viewCommand = buildCommand({
+  supportsLocal: true,
   docs: {
     brief: "View details of one or more log entries",
     fullDescription:
