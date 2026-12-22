@@ -2951,10 +2951,10 @@ processes:
     const migrate = await nodeCommand("migrate", "process.exit(4)");
     const web = await nodeCommand(
       "web",
-      `setTimeout(() => require("node:fs").writeFileSync("../web.json", JSON.stringify({ cwd: require("node:path").basename(process.cwd()), port: process.env.PORT, spotlight: process.env.SENTRY_SPOTLIGHT, rate: process.env.SENTRY_TRACES_SAMPLE_RATE })), 1500);`,
+      `setTimeout(() => require("node:fs").writeFileSync("../web.json", JSON.stringify({ cwd: require("node:path").basename(process.cwd()), port: process.env.PORT, spotlight: process.env.SENTRY_SPOTLIGHT, rate: process.env.SENTRY_TRACES_SAMPLE_RATE, otlp: process.env.OTEL_EXPORTER_OTLP_ENDPOINT })), 1500);`,
     );
     const { error, warnings } = await runFile(`
-environment: ["SENTRY_TRACES_SAMPLE_RATE=0.5", "SENTRY_SPOTLIGHT=1"]
+environment: ["SENTRY_TRACES_SAMPLE_RATE=0.5", "SENTRY_SPOTLIGHT=1", "OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318"]
 processes:
   migrate: {command: ${migrate}}
   web: {command: ${web}, working_dir: web, environment: ["PORT=3000"]}
@@ -2967,6 +2967,8 @@ processes:
       // The run's own URL wins, or its events would go elsewhere.
       spotlight: expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+\/stream$/),
       rate: "0.5",
+      // The app's own collector stays.
+      otlp: "http://collector:4318",
     });
     // The failure that the others outlived is still the run's result.
     expect(error).toMatchObject({ exitCode: 4 });
