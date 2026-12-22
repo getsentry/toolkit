@@ -13,6 +13,8 @@ import {
   type ListOrganizationTraceItemAttributesResponse,
   listOrganizationEvents,
   listOrganizationTraceItemAttributes,
+  type RetrieveOrganizationTraceItemAttributeDetailsQueryDataset,
+  retrieveOrganizationTraceItemAttributeDetails,
   retrieveProjectTraceItem,
 } from "@sentry/api";
 import pLimit from "p-limit";
@@ -45,7 +47,6 @@ import { getSdkClientConfig } from "../sentry-sdk-client.js";
 import { isAllDigits } from "../utils.js";
 
 import {
-  apiRequestToRegion,
   getOrgSdkConfig,
   paginate,
   type PaginatedResponse,
@@ -396,7 +397,9 @@ export type GetTraceItemAttributeDetailsOptions = {
     | TraceItemAttributeDefinition["attributeSource"]["source_type"]
     | undefined;
   /** Datasets to search (default: all) */
-  datasets?: TraceItemAttributeDataset[] | undefined;
+  datasets?:
+    | RetrieveOrganizationTraceItemAttributeDetailsQueryDataset[]
+    | undefined;
   /** Project ID or slug to scope to */
   project: string;
   /** Relative window, e.g. "14d" */
@@ -420,25 +423,23 @@ export async function getTraceItemAttributeDetails(
   orgSlug: string,
   options: GetTraceItemAttributeDetailsOptions,
 ): Promise<TraceItemAttributeDetails | undefined> {
-  const regionUrl = await resolveOrgRegion(orgSlug);
+  const result = await retrieveOrganizationTraceItemAttributeDetails({
+    ...getOrgSdkConfig(),
+    path: { organization_id_or_slug: orgSlug },
+    query: omitUndefined({
+      attributeName: options.attributeName,
+      attributeType: options.attributeType,
+      attributeSource: options.attributeSource,
+      dataset: options.datasets?.length ? options.datasets : undefined,
+      project: [options.project],
+      statsPeriod: options.statsPeriod,
+      start: options.start,
+      end: options.end,
+    }),
+  });
   let data: unknown;
   try {
-    ({ data } = await apiRequestToRegion<unknown>(
-      regionUrl,
-      `/organizations/${encodeURIComponent(orgSlug)}/trace-items/attributes/details/`,
-      {
-        params: {
-          attributeName: options.attributeName,
-          attributeType: options.attributeType,
-          attributeSource: options.attributeSource,
-          dataset: options.datasets?.length ? options.datasets : undefined,
-          project: options.project,
-          statsPeriod: options.statsPeriod,
-          start: options.start,
-          end: options.end,
-        },
-      },
-    ));
+    data = unwrapResult<unknown>(result, "Failed to get attribute details");
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) {
       return;
