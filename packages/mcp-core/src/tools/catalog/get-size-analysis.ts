@@ -52,7 +52,7 @@ export default defineTool({
   title: "Get Size Analysis",
   access: ["inspect"],
   requiredScopes: ["org:read"],
-  description: `Get a mobile app build's size analysis: download and install size, size per component, and potential savings. If Sentry has already compared the build with a base build, also returns the size difference and the ${CHANGE_LIMIT} largest file changes.`,
+  description: `Get a mobile app build's size analysis: download and install size, size per component, and potential savings. If Sentry has already compared the build with a base build, also returns the size difference and the ${CHANGE_LIMIT} largest file changes. To find a build ID by app or version, use find_mobile_builds.`,
   inputSchema: {
     organizationSlug: ParamOrganizationSlug,
     buildId: z.string().trim().min(1).describe("Numeric mobile build ID."),

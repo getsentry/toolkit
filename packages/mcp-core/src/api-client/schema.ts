@@ -2886,3 +2886,32 @@ export const SizeAnalysisSchema = z.object({
     )
     .nullable(),
 });
+
+/** Mobile builds (`/organizations/{org}/builds/`). */
+export const MobileBuildListSchema = z.array(
+  z.object({
+    id: z.string(),
+    project_slug: z.string(),
+    app_info: z.object({
+      app_id: z.string().nullable(),
+      version: z.string().nullable(),
+      build_configuration: z.string().nullish(),
+      date_added: z.string().nullish(),
+    }),
+    // Has size_metrics only once the size analysis has completed.
+    size_info: z
+      .object({
+        state: z.number(),
+        size_metrics: z
+          .array(
+            z.object({
+              metrics_artifact_type: z.number(),
+              install_size_bytes: z.number(),
+              download_size_bytes: z.number(),
+            }),
+          )
+          .optional(),
+      })
+      .nullish(),
+  }),
+);
