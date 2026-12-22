@@ -1,11 +1,22 @@
+import { getActiveSpan, metrics } from "@sentry/core";
 import { eventFixture, sourceMapDebugFixture } from "@sentry/mcp-server-mocks";
-import { assert, describe, expect, it } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 import { EventSchema, SourceMapDebugSchema } from "../api-client/schema";
 import type { SourceMapDebug } from "../api-client/types";
+import { createMemoryTipHistory } from "../test-utils/tip-history";
 import {
   ISSUE_SIDE_QUEST_IDS,
   buildIssueSideQuests,
 } from "./issue-side-quests";
+
+vi.mock("@sentry/core", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@sentry/core")>();
+  return {
+    ...actual,
+    getActiveSpan: vi.fn(),
+    metrics: { ...actual.metrics, count: vi.fn() },
+  };
+});
 
 const session = { experimentalMode: false };
 const files = ["/a.js", "/b.js", "/c.js"];
@@ -47,6 +58,89 @@ describe("buildIssueSideQuests", () => {
     for (const id of ids) {
       expect(id).toMatch(/^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/);
     }
+  });
+
+  it("puts the issue's project on the span only", async () => {
+    const setAttributes = vi.fn();
+    vi.mocked(metrics.count).mockClear();
+    vi.mocked(getActiveSpan).mockReturnValueOnce({
+      setAttributes,
+    } as unknown as ReturnType<typeof getActiveSpan>);
+
+    await buildIssueSideQuests(
+      { event: eventWithFourFiles(), projectId: "42" },
+      session,
+    );
+
+    expect(setAttributes).toHaveBeenCalledWith({
+      "app.side_quests.detected": 1,
+      "app.side_quests.shown": 1,
+      "app.side_quest.js_source_maps": "shown",
+      "app.side_quest.js_source_maps.project_ids": "42",
+    });
+    expect(vi.mocked(metrics.count).mock.calls).toEqual([
+      [
+        "app.side_quest.shown",
+        1,
+        {
+          attributes: { "side_quest.id": "js_source_maps" },
+        },
+      ],
+    ]);
+  });
+
+  it("keeps the projects a detector named", async () => {
+    const setAttributes = vi.fn();
+    vi.mocked(metrics.count).mockClear();
+    vi.mocked(getActiveSpan).mockReturnValueOnce({
+      setAttributes,
+    } as unknown as ReturnType<typeof getActiveSpan>);
+    const event = EventSchema.parse({
+      ...structuredClone(eventFixture),
+      title: "TypeError: Failed to fetch",
+      type: "error",
+      contexts: { browser: { name: "Chrome", type: "browser" } },
+      platform: "javascript",
+      sdk: { name: "sentry.javascript.react", version: "10.0.0" },
+      errors: [],
+      entries: [
+        {
+          type: "exception",
+          data: { values: [{ type: "TypeError", value: "Failed to fetch" }] },
+        },
+      ],
+    });
+    const tracingProject = {
+      id: 7,
+      slug: "web",
+      name: "web",
+      platform: "javascript-react",
+      firstTransactionEvent: false,
+    };
+
+    await buildIssueSideQuests(
+      { event, projectId: "42", tracingProject },
+      { ...session, tipHistory: createMemoryTipHistory().history },
+    );
+
+    const projectIds = Object.fromEntries(
+      vi
+        .mocked(metrics.count)
+        .mock.calls.map(([, , options]) => [
+          options?.attributes?.["side_quest.id"],
+          options?.attributes?.["side_quest.project_ids"],
+        ]),
+    );
+    expect(projectIds).toEqual({
+      missing_user_identity: undefined,
+      network_error_spans_never_sent: "7",
+    });
+    expect(setAttributes).toHaveBeenCalledWith(
+      expect.objectContaining({
+        "app.side_quest.missing_user_identity.project_ids": "42",
+        "app.side_quest.network_error_spans_never_sent.project_ids": "7",
+      }),
+    );
   });
 
   it("lists each file's cause when the causes differ", async () => {

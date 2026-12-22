@@ -329,10 +329,13 @@ function detectNotStored({
     )
     .sort((a, b) => b.quantity - a.quantity);
   const id = PRODUCTS[dataset].notStoredId;
+  const projectIds = [String(project.id)];
   if (!drop) {
     return {
       rank: 0,
       id,
+      projectIds,
+      projectIdsOnSpanOnly: true,
       tip: `This project has sent ${dataset} before, but Sentry received none in the last 24 hours. Tell the user. If they expect recent ${dataset}, check that the app is running and that its Sentry setup still sends ${dataset}.`,
       docs: getSetupDocs(project.platform ?? "", dataset),
     };
@@ -341,6 +344,8 @@ function detectNotStored({
   return {
     rank: 0,
     id,
+    projectIds,
+    projectIdsOnSpanOnly: true,
     tip: `Sentry dropped all the ${dataset} this project sent in the last 24 hours${cause}, so no search can find ${dataset} from that time. ${fix}`,
     next: [
       {

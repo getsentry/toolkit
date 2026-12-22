@@ -45,6 +45,11 @@ export interface SideQuestCandidate extends SideQuest {
   heldOut?: boolean;
   /** The projects the quest is about. Analytics compare their setup across the experiment's halves. */
   projectIds?: string[];
+  /**
+   * Put `projectIds` on the span only, not on the counter metrics. For a quest
+   * with no held-out half, which would add a counter series per project.
+   */
+  projectIdsOnSpanOnly?: boolean;
 }
 
 export interface SideQuestRepeat {
@@ -267,6 +272,11 @@ function recordSideQuests(
       ids?.length ? [[id, ids.join(",")] as const] : [],
     ),
   );
+  const spanOnly = new Set(
+    candidates.flatMap(({ id, projectIdsOnSpanOnly }) =>
+      projectIdsOnSpanOnly ? [id] : [],
+    ),
+  );
   const shown = visible.slice(0, max).map(({ id }) => id);
   const attributes: Record<string, string | number> = {
     "app.side_quests.detected": visible.length + hidden.size,
@@ -280,7 +290,7 @@ function recordSideQuests(
     metrics.count(`app.side_quest.${state}`, 1, {
       attributes: {
         "side_quest.id": id,
-        ...(ids && { "side_quest.project_ids": ids }),
+        ...(ids && !spanOnly.has(id) && { "side_quest.project_ids": ids }),
       },
     });
   };

@@ -270,7 +270,7 @@ describe("buildNotStoredSideQuests", () => {
       {
         dataset,
         organizationSlug: SHOWN_ORG,
-        project: makeProject("app", "python"),
+        project: { ...makeProject("app", "python"), id: 4505 },
         usage: UsageByOutcomeSchema.parse({
           groups: rows.map(([outcome, reason, quantity]) => ({
             by: { outcome, reason },
@@ -337,6 +337,22 @@ describe("buildNotStoredSideQuests", () => {
         },
       ]
     `);
+  });
+
+  it("tags the quest with its project", async () => {
+    const setAttributes = vi.fn();
+    vi.mocked(getActiveSpan).mockReturnValueOnce({
+      setAttributes,
+    } as unknown as ReturnType<typeof getActiveSpan>);
+
+    await buildNotStored("logs");
+
+    expect(setAttributes).toHaveBeenCalledWith({
+      "app.side_quests.detected": 1,
+      "app.side_quests.shown": 1,
+      "app.side_quest.logs_not_stored": "shown",
+      "app.side_quest.logs_not_stored.project_ids": "4505",
+    });
   });
 
   it("returns nothing when any data was accepted", async () => {
