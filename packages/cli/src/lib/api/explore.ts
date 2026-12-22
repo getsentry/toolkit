@@ -31,7 +31,6 @@ import {
   validateResponse,
 } from "./infrastructure.js";
 import { omitUndefined } from "../omit-undefined.js";
-import { projectSearchFilter } from "../search-query.js";
 
 /** Options for querying the Explore/Events endpoint. */
 export type ExploreQueryOptions = {
@@ -274,7 +273,7 @@ export async function queryMetricsMeta(
   const regionUrl = await resolveOrgRegion(orgSlug);
   const query =
     options?.project && options.projectId === undefined
-      ? projectSearchFilter(options.project)
+      ? `project:${options.project}`
       : undefined;
 
   const baseOptions: ExploreQueryOptions = {

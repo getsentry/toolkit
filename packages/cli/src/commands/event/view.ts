@@ -65,7 +65,6 @@ import {
   FRESH_ALIASES,
   FRESH_FLAG,
 } from "../../lib/list-command.js";
-import { targetInHint } from "../../lib/local-server.js";
 import { logger } from "../../lib/logger.js";
 import { serverOf } from "../../lib/org-server.js";
 import {
@@ -635,7 +634,7 @@ async function validateAndRecoverEventId(
     const result = await recoverHexId(rawEventId, "event", recoveryCtx);
     return handleRecoveryResult(result, err, {
       entityType: "event",
-      canonicalCommand: sentry`event view ${targetInHint(`${recoveryCtx.org || "<org>"}/${recoveryCtx.project ?? "<project>"}/<id>`)}`,
+      canonicalCommand: sentry`event view ${recoveryCtx.org || "<org>"}/${recoveryCtx.project ?? "<project>"}/<id>`,
       logTag: "event.view",
     });
   }

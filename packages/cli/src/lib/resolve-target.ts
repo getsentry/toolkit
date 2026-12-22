@@ -91,7 +91,6 @@ import { getWorkTreePrefix, inferRepositoryName } from "./git.js";
 import { canShowSelectPrompt, selectWithFilter } from "./select-prompt.js";
 import { refuseLocal } from "./local-server.js";
 import { serverOf } from "./org-server.js";
-import { projectsSearchFilter } from "./search-query.js";
 import { logger } from "./logger.js";
 import { resolveEffectiveOrg } from "./region.js";
 import { CONFIG_FILENAME, loadSentryCliRc } from "./sentryclirc.js";
@@ -1508,7 +1507,7 @@ export async function resolveProjectScope(
   slugs: readonly string[],
 ): Promise<ProjectScope> {
   if (!serverOf(org).numericProjectIds) {
-    return { projectQuery: projectsSearchFilter(slugs) };
+    return { projectQuery: `project:[${slugs.join(",")}]` };
   }
   return { projectIds: await resolveProjectIdsInOrg(org, slugs) };
 }

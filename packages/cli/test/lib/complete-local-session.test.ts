@@ -109,12 +109,6 @@ describe("getCompletions: Local sessions", () => {
     expect(await values("@local/w", ["replay", "list"])).toEqual([]);
   });
 
-  test("a session that @local/ can only read by its ID, by its ID", async () => {
-    writeLocalSessionSnapshot(process.pid, [session(WEB, "what?")]);
-    const completions = await getCompletions(["trace", "list"], "@local/");
-    expect(completions.map((c) => c.value)).toEqual([`@local/${WEB}`]);
-  });
-
   test("nothing without a running daemon", async () => {
     expect(await getCompletions(["local", "session", "view"], "")).toEqual([]);
     const { pid } = spawnSync(process.execPath, ["-e", ""]);

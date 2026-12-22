@@ -3,7 +3,6 @@ import { detectDevCommand } from "../../lib/dev-script.js";
 import {
   choiceParser,
   parseBindHost,
-  parseText,
   textParser,
 } from "../../lib/completion-target.js";
 import {
@@ -20,6 +19,7 @@ import {
   LOOPBACK_ORIGIN_RE,
 } from "./loopback.js";
 import { mountLocalSentryApi, receiverSource } from "./sentry-api.js";
+import { parseSessionName } from "./session-name.js";
 import {
   ALLOWED_ORIGIN_FLAG,
   createAllowedOrigins,
@@ -43,7 +43,6 @@ import {
 
 import type { Server } from "node:http";
 import { connect } from "node:net";
-import { basename } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { serve } from "@hono/node-server";
 import {
@@ -1624,8 +1623,8 @@ export const serverCommand = buildCommand({
       "allowed-origin": ALLOWED_ORIGIN_FLAG,
       session: {
         kind: "parsed",
-        parse: parseText,
-        brief: "Create a daemon-owned telemetry session with this label",
+        parse: parseSessionName,
+        brief: "Create a daemon-owned telemetry session with this name",
         optional: true,
       },
     },
@@ -1674,7 +1673,7 @@ export const serverCommand = buildCommand({
         maxEnvelopes: flags["max-envelopes"],
         cwd: this.cwd,
         host: flags.host,
-        label: flags.session || basename(this.cwd),
+        label: flags.session,
         port: flags.port,
         reuse: true,
       });

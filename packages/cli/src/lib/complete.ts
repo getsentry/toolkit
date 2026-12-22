@@ -1176,7 +1176,7 @@ async function completeLocalTarget(
   if (!GENERATED.commands[command]?.supportsLocal) {
     return [];
   }
-  const { canNameLocalSession, LOCAL_ORG } = await import("./local-server.js");
+  const { LOCAL_ORG } = await import("./local-server.js");
   const prefix = `${LOCAL_ORG}/`;
   if (!partial.startsWith(prefix)) {
     return prefix.startsWith(partial)
@@ -1184,12 +1184,10 @@ async function completeLocalTarget(
       : [];
   }
   const sessions = await completeLocalSessions(partial.slice(prefix.length));
-  return sessions
-    .filter(({ value }) => canNameLocalSession(value))
-    .map(({ value, description }) => ({
-      value: `${prefix}${value}`,
-      description,
-    }));
+  return sessions.map(({ value, description }) => ({
+    value: `${prefix}${value}`,
+    description,
+  }));
 }
 
 /** Servers of stored accounts, described by the accounts on each. */

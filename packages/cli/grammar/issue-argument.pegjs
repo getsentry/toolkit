@@ -33,10 +33,6 @@
 //   `<id>` is a short ID, its suffix, or a numeric ID
 // @form selector `[<org>/]@<selector>` `@latest` — The top issue in the
 //   organization: `@latest` (most recent) or `@most_frequent`
-// @form local-id `@local/[<session>/]<id>` `@local/my app/123456789` — An
-//   issue of a Sentry Local session, by its numeric ID
-// @form local-session `@local/<session name>` `@local/my app` — Always
-//   fails: it names no issue. Add the issue's ID after a slash
 // @form url `https://<org>.sentry.io/issues/<id>/`
 //   `https://my-org.sentry.io/issues/123456789/` — An issue URL or share link
 //   copied from Sentry
@@ -63,7 +59,6 @@
 
 argument
   = selector
-  / local
   / hash
   / plain
 
@@ -72,17 +67,6 @@ selector
   = o:$[^/]* "/" s:$.+ end &{ return isSelector(s); }
     { return { form: "selector", org: o, selector: s }; }
   / s:$.+ end &{ return isSelector(s); } { return { form: "selector", selector: s }; }
-
-// `@local/...`: a session's name is any text, slashes and spaces included, so
-// only the ID after the last slash counts. Without an ID, text with spaces is
-// a session, not a search. Anything else reads like in any other organization.
-local
-  = "@local/" i:lastNumeric { return { form: "local-id", id: i }; }
-  / "@local/" s:$([^ ]* " " .*) { return { form: "local-session", session: s }; }
-
-lastNumeric
-  = @digits end
-  / [^/]* "/" @lastNumeric
 
 // `[<prefix>]#<fragment>`, split at the first `#`; the caller validates both
 // and parses them again

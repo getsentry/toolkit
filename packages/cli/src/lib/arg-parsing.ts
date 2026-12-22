@@ -7,14 +7,12 @@
  */
 
 import { parse as parseTarget } from "../generated/org-project-target-grammar.js";
-import { parse as parsePastedArgument } from "../generated/pasted-arguments-grammar.js";
 import type { LogSortDirection } from "./api/logs.js";
 import { sentry } from "./app-identity.js";
 import { ContextError, ValidationError, validationError } from "./errors.js";
 import { validateResourceId } from "./input-validation.js";
 import { isGlobFilter } from "./list-filter.js";
-import { checkLocalSession, LOCAL_ORG } from "./local-server.js";
-import { projectSearchFilter } from "./search-query.js";
+import { LOCAL_ORG } from "./local-server.js";
 
 import type { ParsedSentryUrl } from "./sentry-url-parser.js";
 import { applySentryUrlContext, parseSentryUrl } from "./sentry-url-parser.js";
@@ -145,6 +143,9 @@ export function firstNonBlankLine(arg: string): string {
       .find((line) => line.length > 0) ?? ""
   );
 }
+
+/** Splits a string on any run of whitespace. */
+const WHITESPACE_SPLIT_PATTERN = /\s+/;
 
 /**
  * Check if a string looks like a Sentry issue short ID.
@@ -827,7 +828,6 @@ function targetHooks(options: { multi?: boolean }) {
   return {
     multi: options.multi === true,
     checkSlug: validateResourceId,
-    checkSession: checkLocalSession,
     rejectAt: rejectAtSelector,
     invalid: (message: string, field?: string): never => {
       throw new ValidationError(message, field);
@@ -836,8 +836,8 @@ function targetHooks(options: { multi?: boolean }) {
 }
 
 /**
- * Handle the target forms the grammar never sees (omitted, URL), and hand the
- * rest to `parse`.
+ * Handle the target forms the grammar never sees (omitted, URL), and hand
+ * the rest to `parse`.
  */
 function parseTargetInput<T>(
   arg: string | undefined,
@@ -1006,7 +1006,7 @@ export function buildProjectQuery(
   if (!projectFilter) {
     return query;
   }
-  const pf = projectSearchFilter(projectFilter);
+  const pf = `project:${projectFilter}`;
   return query ? `${pf} ${query}` : pf;
 }
 
@@ -1014,12 +1014,15 @@ export function buildProjectQuery(
  * Split a single argument on whitespace into individual entries.
  *
  * Agents sometimes paste multiple IDs as a single whitespace-separated
- * argument (newlines or spaces). `grammar/pasted-arguments.pegjs` splits on
- * any whitespace, but keeps a `@local/<session>` target whole.
+ * argument (newlines or spaces). This utility splits on any whitespace,
+ * trims each token, and discards empty ones.
  *
  * @param arg - Raw argument string, possibly containing whitespace-separated IDs
  * @returns Non-empty trimmed tokens
  */
 export function splitNewlineArg(arg: string): string[] {
-  return parsePastedArgument(arg);
+  return arg
+    .split(WHITESPACE_SPLIT_PATTERN)
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
 }
