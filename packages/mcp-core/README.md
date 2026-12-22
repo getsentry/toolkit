@@ -8,7 +8,7 @@ This package holds the MCP tools and server shared by the hosted service and the
 
 **Note:** Some tools require additional configuration:
 
-- **AI-powered search tools** (the dataset search tools such as `search_errors`/`search_traces`/`search_logs`, and `search_issues`): These tools use a configured LLM provider to translate natural language queries into Sentry's query syntax. Set one provider key, such as `OPENAI_API_KEY` or `OPENROUTER_API_KEY`. Without a provider key, these specific tools will be unavailable, but all other tools will function normally.
+- **Search tools** (the dataset search tools such as `search_errors`/`search_traces`/`search_logs`, and `search_issues`): These tools take Sentry search syntax. A provider key, such as `OPENAI_API_KEY` or `OPENROUTER_API_KEY`, is optional. With one, they also suggest a fix, which they don't run, when Sentry rejects a query or a dataset search matches nothing. Without one, they still search but give no suggestions.
 
 ## Authorization
 
