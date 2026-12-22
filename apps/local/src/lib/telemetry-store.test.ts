@@ -38,6 +38,47 @@ describe("LocalTelemetryStore", () => {
     ]);
   });
 
+  test.each([{ order: ["sdk", "otlp"] }, { order: ["otlp", "sdk"] }])(
+    "shows a span sent by $order once, as the SDK sent it",
+    ({ order }) => {
+      const span = (spanId: string, name: string) => ({
+        trace_id: "8b5b388703a3f3e348332f818621c19b",
+        span_id: spanId,
+        name,
+        start_timestamp: 1,
+        end_timestamp: 2,
+      });
+      const items: Record<string, unknown[]> = {
+        sdk: [
+          { type: "span" },
+          { version: 2, items: [span("38168a8520b573c4", "GET /users")] },
+        ],
+        otlp: [
+          { type: "span", otlp: true },
+          {
+            version: 2,
+            items: [
+              span("38168a8520b573c4", "GET"),
+              span("7921347ed49628ca", "cache.get"),
+            ],
+          },
+        ],
+      };
+      const store = createLocalTelemetryStore();
+      for (const id of order)
+        store.recordEnvelope(
+          item({ id, type: "envelope" }),
+          decodeEnvelope(JSON.stringify([{}, [items[id]]]), id),
+        );
+      const { envelopes, traces } = store.getSnapshot();
+      expect(traces).toHaveLength(2);
+      expect(traces.map((entry) => entry.metadata?.title)).toEqual(
+        expect.arrayContaining(["GET /users", "cache.get"]),
+      );
+      expect(envelopes).toHaveLength(2);
+    },
+  );
+
   test("indexes a bounded session by its observability view", () => {
     const store = createLocalTelemetryStore({ limit: 3 });
 

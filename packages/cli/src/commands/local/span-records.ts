@@ -5,6 +5,7 @@
  */
 
 import type { ParsedReceiverEnvelope } from "./envelope.js";
+import { withoutOtlpCopies } from "./otlp-copies.js";
 import { parseEventTimestamp } from "./timestamp.js";
 
 /** An attribute value the search and detail routes can return. */
@@ -175,12 +176,15 @@ function fromSpan(span: Record<string, unknown>, out: LocalSpanRecord[]): void {
   });
 }
 
-/** Every span in `envelopes`, in arrival order. */
+/**
+ * Every span in `envelopes`, in arrival order. Of a span that an SDK and an
+ * OTLP exporter both sent, only the SDK's copy.
+ */
 export function collectSpanRecords(
   envelopes: readonly ParsedReceiverEnvelope[],
 ): LocalSpanRecord[] {
   const out: LocalSpanRecord[] = [];
-  for (const { envelope } of envelopes) {
+  for (const { envelope } of withoutOtlpCopies(envelopes)) {
     for (const [header, payload] of envelope[1]) {
       if (header.type === "transaction") {
         fromTransaction(payload, out);

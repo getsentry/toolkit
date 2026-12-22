@@ -19,6 +19,7 @@ import type { TraceSpan } from "../../types/index.js";
 import type { InferOutput } from "valibot";
 import type { ParsedReceiverEnvelope } from "./envelope.js";
 import { matchEventIds } from "./event-lookup.js";
+import { withoutOtlpCopies } from "./otlp-copies.js";
 import { parseEventTimestamp } from "./timestamp.js";
 
 /** An error or message event, shown under the span it happened in. */
@@ -261,7 +262,7 @@ function collectTraces(
   envelopes: readonly ParsedReceiverEnvelope[],
 ): Map<string, Collected> {
   const traces = new Map<string, Collected>();
-  for (const { envelope } of envelopes) {
+  for (const { envelope } of withoutOtlpCopies(envelopes)) {
     for (const [header, payload] of envelope[1]) {
       switch (header.type) {
         case "transaction":

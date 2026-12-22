@@ -37,6 +37,7 @@ import {
 } from "./event-lookup.js";
 import { summarizeEnvelope } from "./event-summary.js";
 import type { ParsedReceiverEnvelope } from "./envelope.js";
+import { withoutOtlpCopies } from "./otlp-copies.js";
 import { AMBIGUOUS_TRACE_CODE, findTrace, listTraces } from "./trace-tree.js";
 import { listLogs } from "./log-list.js";
 import {
@@ -941,16 +942,15 @@ export function createLocalControlPlane({
     if (!id) {
       return c.body(null, 404);
     }
-    const events = sessionStore
+    const retained = sessionStore
       .getBuffer(id)
       .read({ all: true })
       .flatMap((container) => {
         const parsed = container.getParsedEnvelope();
-        if (!parsed) {
-          return [];
-        }
-        return [describeEvent(container, parsed)];
-      })
+        return parsed ? [{ ...parsed, container }] : [];
+      });
+    const events = withoutOtlpCopies(retained)
+      .map(({ container, ...parsed }) => describeEvent(container, parsed))
       .reverse();
     return c.json({ events });
   });

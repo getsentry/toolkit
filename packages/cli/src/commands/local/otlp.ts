@@ -12,6 +12,7 @@
 
 import type { Context } from "hono";
 import { otelToSentryLog, otelToSentrySpan } from "./otlp-convert.js";
+import { OTLP_ITEM_HEADER } from "./otlp-copies.js";
 import { normalizeLog, normalizeSpan } from "./otlp-normalize.js";
 import {
   decodeLogsJson,
@@ -84,6 +85,7 @@ function envelopeItem(
   const payload = JSON.stringify({ items });
   return `${JSON.stringify({
     type,
+    [OTLP_ITEM_HEADER]: true,
     item_count: items.length,
     content_type: contentType,
     length: Buffer.byteLength(payload),

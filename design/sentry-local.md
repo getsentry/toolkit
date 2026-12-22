@@ -100,6 +100,10 @@ account.
   once per event ID while it retains that event, so an SDK that sends to both
   Spotlight and a DSN does not show it twice. Replay segments, check-ins, logs,
   and spans are never dropped this way.
+- A span that a Sentry SDK and an OpenTelemetry exporter both sent, with the
+  same trace and span ID, shows once, as the SDK sent it. Every list, trace,
+  and API answer, and the viewer, leaves out the OTLP copy when it reads
+  spans; the envelope stays stored as it arrived (`sentry-local#otlp-copies`).
 - A session name reads from its newest open session, or its newest session
   when none is open. Close, reset, and retention changes refuse a name that
   several open sessions share. A session ID always selects that session.
@@ -186,8 +190,11 @@ account.
 
 ## Gaps
 
-- An app that sends a span through both a Sentry SDK and an OpenTelemetry
-  exporter shows it twice. Spans are never deduplicated, as in Relay.
+- An app whose Sentry SDK and OpenTelemetry SDK each trace on their own shows
+  the same work twice, because each makes its own trace and span IDs. The
+  Node.js SDK does this from version 11, when both are set to trace.
+- A tail prints spans as they arrive, so a span shows twice in it when the
+  OTLP copy arrives before the SDK's.
 - The daemon's Sentry API does not serve trace-meta, replays, the project
   list, attribute names or values, issues, single events, datasets other
   than spans, or any aggregate.

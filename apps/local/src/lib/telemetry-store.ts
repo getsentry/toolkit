@@ -3,6 +3,7 @@ import {
   DEFAULT_MAX_ENVELOPES,
   isValidMaxEnvelopes,
 } from "../../../../packages/cli/src/commands/local/retention-limits.ts";
+import { createOtlpCopyFilter } from "../../../../packages/cli/src/commands/local/otlp-copies.ts";
 import type { LocalFeedItem } from "./spotlight.ts";
 import { isErrorEvent, SDK_REPORT_TYPES } from "./workspace.ts";
 
@@ -67,6 +68,17 @@ function buildSnapshot(
   };
 }
 
+/** `items` without the OTLP copies of spans that an SDK also sent. */
+function withoutOtlpCopies(items: LocalFeedItem[]): LocalFeedItem[] {
+  const filter = createOtlpCopyFilter();
+  for (const { itemHeader = {}, payload } of items)
+    filter.learn(itemHeader, payload);
+  return items.filter(
+    ({ itemHeader = {}, payload }) =>
+      filter.strip(itemHeader, payload) !== undefined,
+  );
+}
+
 /**
  * Session-only, bounded telemetry state shared by the Local workspace views.
  * It intentionally has no browser persistence: restarting a receiver starts a new session.
@@ -103,7 +115,9 @@ export function createLocalTelemetryStore({
       for (const id of envelopeItems.keys())
         if (!retainedIds.has(id)) envelopeItems.delete(id);
       publish(
-        envelopes.flatMap((item) => [...(envelopeItems.get(item.id) ?? [])]),
+        withoutOtlpCopies(
+          envelopes.flatMap((item) => envelopeItems.get(item.id) ?? []),
+        ),
         envelopes,
       );
     },
