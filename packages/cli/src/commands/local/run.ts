@@ -224,10 +224,10 @@ const RUBY_PROJECT_RUNNERS = new Set(["foreman", "overmind"]);
 /** A script in the project's `bin/`, such as Rails' `bin/dev`. */
 const BIN_SCRIPT_RE = /^(?:\.[\\/])?bin[\\/]/;
 
-/** The name of the program a command starts, without its path or extension. */
-function programOf(args: readonly string[]): string {
+/** The name of a program, without its path or extension. */
+function programName(program: string): string {
   return win32
-    .basename(args[0] ?? "")
+    .basename(program)
     .toLowerCase()
     .replace(/\.(exe|cmd|bat)$/, "");
 }
@@ -237,7 +237,7 @@ function programOf(args: readonly string[]): string {
  * with a Gemfile, through a process manager or a `bin/` script.
  */
 function startsRuby(args: readonly string[], rubyProject: boolean): boolean {
-  const program = programOf(args);
+  const program = programName(args[0] ?? "");
   return (
     RUBY_PROGRAMS.has(program) ||
     (rubyProject &&
@@ -258,7 +258,7 @@ export function needsSessionDsn(
 ): boolean {
   return (
     dsnOnlyApp ||
-    DSN_ONLY_PROGRAMS.has(programOf(args)) ||
+    DSN_ONLY_PROGRAMS.has(programName(args[0] ?? "")) ||
     startsRuby(args, rubyProject)
   );
 }
@@ -305,12 +305,7 @@ function takesPlaceholderDsn(argv: readonly string[]): boolean {
   }
   const programs = argv
     .flatMap((arg) => arg.split(/[\s"'`;&|()]+/))
-    .map((word) =>
-      win32
-        .basename(word)
-        .toLowerCase()
-        .replace(/\.(exe|cmd|bat)$/, ""),
-    );
+    .map(programName);
   return (
     programs.some((program) => NODE_PROGRAM_RE.test(program)) &&
     !programs.some((program) => PYTHON_PROGRAM_RE.test(program))
