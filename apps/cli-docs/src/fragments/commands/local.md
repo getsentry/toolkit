@@ -2,7 +2,7 @@
 
 `sentry local` runs a local development server that captures Sentry SDK envelopes from your dev stack and surfaces errors, traces, and logs in real time — right in your terminal. No authentication required.
 
-A bare `sentry local` runs your project's dev command, the one [`sentry local run`](#sentry-local-run) picks, when it finds one. Otherwise it starts the server and tails events, like `sentry local serve`. `sentry local --quiet` always serves.
+A bare `sentry local` runs your project's dev command, the one [`sentry local run`](#sentry-local-run) picks, when it finds one. Otherwise it starts the server and tails events, like `sentry local serve`. `sentry local --quiet` and `sentry local --otlp` always serve.
 
 Most apps don't need a DSN either. If your app has no DSN configured, events flow **only** to the local server — nothing reaches your Sentry organization and no production quota is used. If a DSN *is* set, the SDK sends to both Sentry and the local server. A few features need a DSN to work; see [SDK setup](#sdk-setup).
 
@@ -95,39 +95,17 @@ The run ends when a process exits on its own and stops the others, with that pro
 
 ### Use a process-compose file
 
-In a directory with a `process-compose.yml` or `process-compose.yaml`, `sentry local run` and a bare `sentry local` start its processes, as if each were an `--app` with the same name. [process-compose](https://f1bonacc1.github.io/process-compose/) itself isn't needed.
+In a directory with a `process-compose.yml` or `process-compose.yaml`, `sentry local run` and a bare `sentry local` start its processes, as if each were an `--app` with the same name. [process-compose](https://f1bonacc1.github.io/process-compose/) itself isn't needed. Its docs describe the file: [processes and their dependencies](https://f1bonacc1.github.io/process-compose/launcher/), [readiness probes](https://f1bonacc1.github.io/process-compose/health/), and [variables and `.env`](https://f1bonacc1.github.io/process-compose/configuration/).
 
-```yaml
-# process-compose.yaml
-environment:
-  - LOG_LEVEL=debug
-processes:
-  api:
-    command: python manage.py runserver ${API_PORT:-8000}
-    working_dir: api
-    readiness_probe:
-      http_get:
-        port: 8000
-      period_seconds: 1
-      failure_threshold: 30
-  web:
-    command: npm run dev
-    working_dir: web
-    environment:
-      - PORT=3000
-    depends_on:
-      api:
-        condition: process_healthy
-```
+What is different here:
 
-- **What is read:** each process's `command`, `working_dir`, `environment`, `env_file`, `disabled`, `depends_on`, `readiness_probe`, and `success_exit_codes`, and the project's `environment`. `${NAME}` and `${NAME:-default}` in the file are filled in from `.env` and the environment, and each process gets the variables in `.env`. A variable that is already set keeps its value unless the file sets it.
-- **What stops the run with an error:** fields that decide what starts or when, such as `replicas`, `is_daemon`, `extends`, and `shell`, `{{ }}` templates, and a `process-compose.override.yaml`. Pass commands with `--app` or after `--` to start without the file.
-- **What gives a warning:** any other field that has no effect here, such as `liveness_probe` and `shutdown`. Processes aren't restarted on their own, so `availability.restart: always` and `on_failure` are in this group.
-- **When a process starts:** at once, or when everything in its `depends_on` meets its `condition`: `process_started` (the default), `process_completed`, `process_completed_successfully`, or `process_healthy`, which needs a `readiness_probe` on the other process. `process_log_ready` stops the run with an error. A process that can't start any more, because one it depends on failed, is skipped with a warning, and the run then fails.
-- **What a `readiness_probe` does:** it runs `exec.command` or requests `http_get` every `period_seconds` (10 by default) for as long as the process runs. After `failure_threshold` failures in a row (3 by default) the process is stopped, as in process-compose, so give a slow app a higher threshold or an `initial_delay_seconds`.
-- **When it ends:** a process that exits doesn't stop the others, as in process-compose, unless its `availability` has `exit_on_end: true`, or `restart: exit_on_failure` and it failed. The run ends when all have exited, with the exit code of the first process in the file that failed.
+- **Some fields stop the run with an error**, because they decide what starts or when: `replicas` above 1, `is_daemon`, `extends`, `shell`, the `process_log_ready` condition, `{{ }}` templates, and a `process-compose.override.yaml`. Pass commands with `--app` or after `--` to start without the file.
+- **Other fields that have no effect give a warning**, such as `liveness_probe` and `shutdown`.
+- **Processes are never restarted on their own**, so `availability.restart: always` and `on_failure` only give a warning, and a process that its `readiness_probe` stops stays stopped.
+- **A skipped process fails the run.** A process is skipped when one it depends on failed.
+- **`SENTRY_SPOTLIGHT` always points at the run's own server**, whatever the file sets.
 
-Commands run through `bash -c`, or `cmd.exe /c` on Windows. `COMPOSE_SHELL` picks another shell. `SENTRY_SPOTLIGHT` always points at the run's own server, whatever the file sets.
+Unlike with `--app`, a process that exits doesn't stop the others, unless its `availability` says so. The run ends when all have exited.
 
 ### Run in the background
 
@@ -232,7 +210,11 @@ Sentry.init({
 
 A full origin such as `https://myapp.local:3000` matches only that scheme, host, and port. A bare hostname such as `myapp.local` matches that host on any scheme and port. There are no wildcards, so `myapp.local` doesn't match `api.myapp.local`. Repeat the flag or separate values with commas. A listed origin gets the same access as a `localhost` page: it can send envelopes, read the event stream and single envelopes, clear events, and change retention. `-A` applies only to a server the command starts: it can't be combined with `--session`, and a server already running on the port keeps its own allowed origins.
 
-**OpenTelemetry.** An app instrumented with an OpenTelemetry SDK and its OTLP exporter needs no Sentry SDK. `local run` points the exporter at the receiver or session through `OTEL_EXPORTER_OTLP_ENDPOINT`, and the exporter posts traces to `/v1/traces` and logs to `/v1/logs` under it. Local takes OTLP over HTTP, in protobuf or JSON, and converts it to Sentry spans and logs the way Relay does: each service's entry span becomes a segment, deprecated attribute names get their current names, and spans get an operation such as `http.server` or `db`. gRPC and metrics are not supported, and Local does not listen on the OTLP ports 4317 and 4318. If the app sets its own `OTEL_EXPORTER_OTLP_ENDPOINT`, it keeps it. A signal-specific variable such as `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` also takes precedence over the injected endpoint. If an app sends the same spans through both a Sentry SDK and an OTLP exporter, traces and span lists show each span once. The live tail and `sentry local event list` show what arrived, so they list both copies.
+**OpenTelemetry.** An app instrumented with an OpenTelemetry SDK and its OTLP exporter needs no Sentry SDK. `local run` points the exporter at the receiver or session through `OTEL_EXPORTER_OTLP_ENDPOINT`, and the exporter posts traces to `/v1/traces` and logs to `/v1/logs` under it. Local takes OTLP over HTTP, in protobuf or JSON, and converts it to Sentry spans and logs the way Relay does: each service's entry span becomes a segment, deprecated attribute names get their current names, and spans get an operation such as `http.server` or `db`. gRPC and metrics are not supported. If the app sets its own `OTEL_EXPORTER_OTLP_ENDPOINT`, it keeps it. A signal-specific variable such as `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` also takes precedence over the injected endpoint. If an app sends the same spans through both a Sentry SDK and an OTLP exporter, traces and span lists show each span once. The live tail and `sentry local event list` show what arrived, so they list both copies.
+
+This needs both copies to have the same trace and span IDs, as in version 10 of the Node.js SDK when the exporter is passed to `openTelemetrySpanProcessors`. When the Sentry SDK and OpenTelemetry each trace on their own, their IDs differ and both copies show everywhere. The Node.js SDK does this from version 11. To avoid it, turn tracing off in one of the two, for example by leaving `tracesSampleRate` unset.
+
+For an app that `local run` doesn't start, such as one you run from an IDE, start the server with `sentry local serve --otlp`. It then also listens on port 4318, where OpenTelemetry exporters send over HTTP by default, so the app needs no endpoint. If the app's exporter defaults to gRPC (port 4317), set `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`. The command fails if something else holds 4318, such as an OpenTelemetry Collector, or if a server already runs on the main port. `--otlp` can't be combined with `--session`.
 
 **Not supported yet.** The Next.js edge runtime (`@sentry/vercel-edge`) has no Spotlight support. Edge errors still arrive through the Node.js server, but edge messages and logs do not.
 
