@@ -88,7 +88,7 @@ export default Sentry.withSentry(
 
 An app that uses OpenTelemetry can send its traces and logs here without a Sentry SDK. `sentry local run` sets the endpoint for it. Metrics and gRPC don't work, so if your exporter picks gRPC in code, switch it to HTTP.
 
-To start the app yourself, such as from an IDE, run `sentry local serve --otlp`. It also listens on port 4318, where OpenTelemetry sends by default over HTTP.
+To start the app yourself, such as from an IDE, run `sentry local serve`. It also listens on port 4318, where OpenTelemetry sends by default over HTTP. If something else uses that port, such as an OpenTelemetry Collector, the output shows the URL to set as `OTEL_EXPORTER_OTLP_ENDPOINT` instead. If you run a collector too, start it first.
 
 If your app uses both a Sentry SDK and OpenTelemetry and you see each span twice, turn tracing off in one of them, for example by leaving out `tracesSampleRate`.
 

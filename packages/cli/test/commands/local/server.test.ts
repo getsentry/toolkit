@@ -494,6 +494,9 @@ describe("sentry local serve --open", () => {
       signal.trigger();
       await command;
       expectViewerHint();
+      expect(info.mock.calls.map((c) => String(c[0]))).toContainEqual(
+        expect.stringContaining("OTLP:"),
+      );
     } finally {
       signal.restore();
     }

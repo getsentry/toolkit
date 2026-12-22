@@ -1,4 +1,4 @@
-/** `sentry local serve --otlp`: OTLP/HTTP on port 4318 into the same server. */
+/** `sentry local serve`: OTLP/HTTP on port 4318 into the same server. */
 
 import type { Server } from "node:http";
 import { Hono } from "hono";
@@ -8,12 +8,7 @@ import {
   listenOtlpPort,
 } from "../../../src/commands/local/otlp-port.js";
 import { createLocalRetentionBuffer } from "../../../src/commands/local/retention-buffer.js";
-import {
-  buildApp,
-  serverCommand,
-  tryListen,
-} from "../../../src/commands/local/server.js";
-import type { SentryContext } from "../../../src/context.js";
+import { buildApp, tryListen } from "../../../src/commands/local/server.js";
 import { originalFetch } from "../../helpers.js";
 
 const span = (spanId: string, attributes: Record<string, string> = {}) => ({
@@ -151,46 +146,13 @@ describe("listenOtlpPort", () => {
     await expect(fetch(`${url}/v1/traces`, post(TRACES))).rejects.toThrow();
   });
 
-  test("fails when another process holds the port", async () => {
+  test("leaves the port to another process that holds it", async () => {
     const app = buildApp(createLocalRetentionBuffer(10).buffer);
     const { server } = await listen(app);
     const { port } = await listen(new Hono());
-    await expect(
-      listenOtlpPort(app, server, "127.0.0.1", port),
-    ).rejects.toThrow(`Port ${port} is already in use, so --otlp can't listen`);
-  });
-});
-
-describe("serve --otlp", () => {
-  const serve = async (flags: Record<string, unknown>) => {
-    const func = (await serverCommand.loader()) as unknown as (
-      this: SentryContext,
-      flags: Record<string, unknown>,
-    ) => Promise<void>;
-    await func.call({ cwd: "/work" } as SentryContext, {
-      host: "127.0.0.1",
-      quiet: true,
-      filter: [],
-      format: "human",
-      attributes: false,
-      open: false,
-      otlp: true,
-      ...flags,
-    });
-  };
-
-  test("refuses --session", async () => {
-    await expect(serve({ session: "web" })).rejects.toThrow(
-      "--otlp cannot be used with --session",
+    expect(await listenOtlpPort(app, server, "127.0.0.1", port)).toBe(
+      undefined,
     );
-  });
-
-  test("refuses to attach to a server that is already running", async () => {
-    const { port } = await listen(
-      buildApp(createLocalRetentionBuffer(10).buffer),
-    );
-    await expect(serve({ port })).rejects.toThrow(
-      `A server is already running at http://127.0.0.1:${port}`,
-    );
+    expect(server.listening).toBe(true);
   });
 });
