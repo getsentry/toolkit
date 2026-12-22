@@ -1,4 +1,4 @@
-import { createServer, type RequestListener } from "node:http";
+import { createServer, request, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
 import { describe, expect, test, vi } from "vitest";
 import { startAppPort } from "../../../src/commands/local/app-port.js";
@@ -98,6 +98,39 @@ describe("startAppPort", () => {
         ]);
       },
     );
+  });
+
+  test("forwards to the receiver whatever host the request names", async () => {
+    const urls: (string | undefined)[] = [];
+    const elsewhere = vi.fn<RequestListener>((_req, res) => {
+      res.end();
+    });
+    await withAppPort(elsewhere, async ({ origin: other }) => {
+      await withAppPort(
+        (req, res) => {
+          urls.push(req.url);
+          req.resume();
+          res.end();
+        },
+        async ({ origin }) => {
+          const { host } = new URL(other);
+          // fetch would normalize these. The last one is no valid URL.
+          for (const path of [`//${host}/x`, `${other}/x`, "//"]) {
+            // oxlint-disable-next-line no-await-in-loop -- sends in order
+            await new Promise<void>((done, fail) => {
+              request(origin, { path }, (res) => {
+                res.resume();
+                res.on("end", done);
+              })
+                .on("error", fail)
+                .end();
+            });
+          }
+          expect(urls).toEqual([`//${host}/x`, `${other}/x`, "//"]);
+          expect(elsewhere).not.toHaveBeenCalled();
+        },
+      );
+    });
   });
 
   test("passes a refusal on, and doesn't count it as sent", async () => {

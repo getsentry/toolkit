@@ -10,6 +10,7 @@
 
 import { request } from "node:http";
 import { pipeline } from "node:stream";
+import { urlToHttpOptions } from "node:url";
 import { logger } from "../../lib/logger.js";
 import { ingestReceiverEnvelope } from "./receiver-ingest.js";
 import { createLocalRetentionBuffer } from "./retention-buffer.js";
@@ -70,12 +71,14 @@ export function startAppPort(
   onEnvelope: (envelope: TraceLinkEnvelope) => void,
 ): Promise<number | undefined> {
   const read = envelopeReader(onEnvelope);
+  const receiver = new URL(ingestUrl);
   return listenDuringRun((req, res) => {
-    const target = new URL(req.url ?? "/", ingestUrl);
-    if (INGEST_PATH_RE.test(target.pathname)) {
-      const otlpPath = OTLP_PATH_RE.exec(target.pathname)?.[0] ?? "";
-      target.pathname = new URL(ingestUrl).pathname + otlpPath;
-    }
+    // Only the path comes from the app. Resolving it against the receiver's URL
+    // would let `//host/` pick where the request goes.
+    const [path = "/", ...query] = (req.url ?? "/").split(/(?=\?)/);
+    const isIngest = INGEST_PATH_RE.test(path);
+    const otlpPath = OTLP_PATH_RE.exec(path)?.[0] ?? "";
+    const targetPath = isIngest ? receiver.pathname + otlpPath : path;
     const chunks: Buffer[] = [];
     let size = 0;
     req.on("data", (chunk: Buffer) => {
@@ -84,22 +87,27 @@ export function startAppPort(
       if (size <= MAX_BODY_BYTES) chunks.push(chunk);
     });
     const forwarded = request(
-      target,
-      // A kept-alive connection can close just as it is reused, which would
-      // lose the envelope.
-      { agent: false, headers: req.headers, method: req.method },
+      {
+        ...urlToHttpOptions(receiver),
+        path: targetPath + query.join(""),
+        // A kept-alive connection can close just as it is reused, which would
+        // lose the envelope.
+        agent: false,
+        headers: req.headers,
+        method: req.method,
+      },
       (answer) => {
         const status = answer.statusCode ?? 502;
         res.writeHead(status, answer.headers);
         pipeline(answer, res, (error) => {
           if (error) logger.debug("Could not answer the app", error);
         });
-        if (req.method === "POST" && status === 200) {
+        if (isIngest && req.method === "POST" && status === 200) {
           read({
             body: Buffer.concat(chunks),
             contentType: req.headers["content-type"],
             encoding: req.headers["content-encoding"],
-            receiverUrl: target.href,
+            receiverUrl: ingestUrl + otlpPath,
           }).catch((error: unknown) =>
             logger.debug("Could not read what the app sent", error),
           );
