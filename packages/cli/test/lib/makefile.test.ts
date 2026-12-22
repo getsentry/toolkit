@@ -43,6 +43,8 @@ describe("findMakeTarget: which target", () => {
     "$(COMPOSE_CMD) -f dev.yml up",
     "node src/server.js",
     "npm run build \\\n\t&& npm start",
+    "-npm run dev",
+    "echo $(shell a; b) && npm run dev",
     "docker compose up -d db && ./gradlew bootRun",
   ])("knows a server: %s", (command) => {
     expect(targetOf(`run:\n\t${command}\n`)).toBe("run");
@@ -72,6 +74,13 @@ describe("findMakeTarget: which target", () => {
     expect(targetOf("run: start\nstart: run\n")).toBeUndefined();
   });
 
+  test("reads what it can around lines it doesn't know", () => {
+    const odd = "<<<<<<< HEAD\n$(X\n\"\n\t'\nx = $(y:.c=.o) # z\n";
+    expect(targetOf(`${odd}run:\n\tnpm run dev`)).toBe("run");
+    expect(targetOf(`run:\r\n\tnpm run dev\r\n${odd}`)).toBe("run");
+    expect(targetOf("")).toBeUndefined();
+  });
+
   test("reads no rules from a define", () => {
     expect(
       targetOf("define HELP\ndev: starts it\nendef\nbuild:\n\ttrue\n"),
@@ -86,6 +95,10 @@ describe("findMakeTarget: targets side by side", () => {
     ["$(MAKE) -j", "dev:\n\t$(MAKE) -j api web\n"],
     ["make -j2", "dev: ## Start all\n\t@make -j2 api web\n"],
     ["make -j 2", "dev:\n\tmake -j 2 api web\n"],
+    ["a call whose errors are ignored", "dev:\n\t-@$(MAKE) -j2 api web\n"],
+    ["a call with a comment", "dev:\n\t$(MAKE) -j2 api web # both\n"],
+    ["a line with only a tab", "dev:\n\t$(MAKE) -j2 api web\n\t\n"],
+    ["a call over two lines", "dev:\n\t$(MAKE) -j2 \\\n\t\tapi web\n"],
     ["the number last", "dev:\n\t${MAKE} --no-print-directory api web -j2\n"],
     [
       "a line that prints",
@@ -129,6 +142,11 @@ describe("findMakeTarget: targets side by side", () => {
       "rules for a function's targets",
       "dev:\n\tmake -j api web\n$(addprefix a,$(PI)): install\n",
     ],
+    [
+      "rules for a name with a variable",
+      "dev:\n\tmake -j api web\nw$(EB): install\n",
+    ],
+    ["a static pattern rule", "dev:\n\tmake -j api web\napi web: %: %.stamp\n"],
     ["generated rules", "dev:\n\tmake -j api web\n$(eval $(call app,api))\n"],
     ["a target it doesn't have", "dev:\n\t$(MAKE) -j api worker\n"],
     [
