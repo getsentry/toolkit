@@ -11,9 +11,16 @@ import type { ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { existsSync } from "node:fs";
 import { createServer, type Server } from "node:http";
-import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { run } from "@stricli/core";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -636,14 +643,28 @@ describe("sentry local run", () => {
       }
     });
 
-    test("leaves SENTRY_DSN to a dotenv file that sets it", async () => {
-      await writeFile(
-        join(tmpDir, ".env"),
-        "SENTRY_DSN=https://k@example.invalid/1\n",
-      );
+    test.each([
+      [".env", "SENTRY_DSN"],
+      [".env", "NEXT_PUBLIC_SENTRY_DSN"],
+      ["packages/api/.env", "SENTRY_DSN"],
+    ])("leaves SENTRY_DSN to %s when it sets %s", async (file, variable) => {
+      const path = join(tmpDir, file);
+      await mkdir(dirname(path), { recursive: true });
+      await writeFile(path, `${variable}=https://k@example.invalid/1\n`);
       const { result } = await runInSession([process.execPath, "-e", ""]);
       await result;
       expect(spawnCapture.env?.["SENTRY_DSN"]).toBeUndefined();
+    });
+
+    test("sets no placeholder DSN over a framework-prefixed one", async () => {
+      vi.stubEnv("NEXT_PUBLIC_SENTRY_DSN", "https://k@example.invalid/1");
+      try {
+        const { result } = await runInSession([process.execPath, "-e", ""]);
+        await result;
+        expect(spawnCapture.env?.["SENTRY_DSN"]).toBeUndefined();
+      } finally {
+        vi.unstubAllEnvs();
+      }
     });
 
     test("keeps a SENTRY_DSN the user set", async () => {

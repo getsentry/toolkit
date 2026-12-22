@@ -36,6 +36,7 @@ import {
   terminalSignalsProcess,
 } from "../../lib/child-signals.js";
 import { buildCommand } from "../../lib/command.js";
+import { detectFromEnv } from "../../lib/dsn/env.js";
 import { detectFromAllEnvFiles } from "../../lib/dsn/env-file.js";
 import {
   choiceParser,
@@ -278,12 +279,17 @@ function dotenvWithDsn(cwd: string): string | undefined {
  * A DSN for apps that would otherwise start without one. None when the user
  * set one, in the environment or in a dotenv file that it would override, or
  * uses an HTTP proxy, since SDKs would send the app's telemetry through it.
+ *
+ * A framework-prefixed DSN or one in a monorepo package counts too, although
+ * the app may not use it: code such as `SENTRY_DSN || NEXT_PUBLIC_SENTRY_DSN`
+ * and a package's dotenv loader would take the placeholder over the real DSN.
  */
 async function placeholderDsnFor(cwd: string): Promise<string | undefined> {
   if (
     process.env["SENTRY_DSN"] ||
     process.env["http_proxy"] ||
     process.env["HTTP_PROXY"] ||
+    detectFromEnv() ||
     (await detectFromAllEnvFiles(cwd)).dsns.length > 0
   ) {
     return;

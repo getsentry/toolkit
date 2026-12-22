@@ -47,7 +47,7 @@ Env vars injected into the child process:
 | `SENTRY_RELEASE` | `sentry-cli-local` (unless already set) |
 | `SENTRY_DSN` | A placeholder that sends nothing anywhere (unless already set, in the environment or a `.env` file) |
 
-Some Node.js SDK versions add no trace headers to their requests without a DSN, so an app and the services it calls would show up as separate traces. The placeholder points at `local run` itself, which drops what arrives there. An app behind an `http_proxy` doesn't get it, because its SDK would send through the proxy. Go, Rust, Elixir, and Ruby commands don't get it; see [Daemon-owned sessions](#daemon-owned-sessions) for theirs.
+Some Node.js SDK versions add no trace headers to their requests without a DSN, so an app and the services it calls would show up as separate traces. The placeholder points at `local run` itself, which drops what arrives there. A DSN in a framework variable such as `NEXT_PUBLIC_SENTRY_DSN`, or in the `.env` file of a monorepo package, also counts as set, so the placeholder never replaces it. An app behind an `http_proxy` doesn't get it, because its SDK would send through the proxy. Go, Rust, Elixir, and Ruby commands don't get it; see [Daemon-owned sessions](#daemon-owned-sessions) for theirs.
 
 The `<PREFIX>` variants put the URL where your bundler can inline it into browser code: `PUBLIC_` (SvelteKit, Astro, Qwik), `NEXT_PUBLIC_` (Next.js), `VITE_` (Vite), `NUXT_PUBLIC_` (Nuxt), `REACT_APP_` (Create React App), `VUE_APP_` (Vue CLI), and `GATSBY_` (Gatsby). The browser SDK does not read them on its own yet.
 
