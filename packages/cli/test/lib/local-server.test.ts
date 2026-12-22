@@ -76,7 +76,7 @@ describe("supportsLocal", () => {
     expect(LOCAL_COMMANDS).toContain("trace list");
   });
 
-  test.each(["trace list", "trace ls", "traces", "explore -F id"])(
+  test.each(["trace list", "trace ls", "traces", "issues", "explore -F id"])(
     "accepts @local in `%s`",
     async (command) => {
       const stderr = await stderrOf(...command.split(" "), "@local/web");

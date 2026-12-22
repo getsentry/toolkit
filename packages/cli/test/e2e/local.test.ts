@@ -1,5 +1,6 @@
 /** Real CLI process coverage for daemon discovery, isolated telemetry and leases. */
 import { execFile, spawn, spawnSync } from "node:child_process";
+import { createRequire } from "node:module";
 import { type AddressInfo, createServer } from "node:net";
 import { createServer as createHttpServer } from "node:http";
 import { rmSync } from "node:fs";
@@ -18,6 +19,8 @@ import { promisify } from "node:util";
 import { afterEach, describe, expect, test } from "vitest";
 import { runCli } from "../fixture.js";
 import { at, must, useTestConfigDir } from "../helpers.js";
+
+const sentryNodePath = createRequire(import.meta.url).resolve("@sentry/node");
 
 /** URLs returned by session creation. */
 type Session = {
@@ -937,6 +940,79 @@ describe("Local daemon E2E", () => {
     expect(real.stderr).toContain("Not authenticated");
   }, 90_000);
 
+  test("@local groups the errors an app throws into issues", async () => {
+    const script = join(getConfigDir(), "app.cjs");
+    await writeFile(
+      script,
+      `const Sentry = require(${JSON.stringify(sentryNodePath)});
+      Sentry.init({ dsn: process.env.SENTRY_DSN, spotlight: process.env.SENTRY_SPOTLIGHT });
+      function pay(order) { return order.card.number; }
+      function reserve(id) { throw new RangeError("item " + id + " is out of stock"); }
+      for (const id of [1001, 1002, 1003]) {
+        try { pay({}); } catch (error) { Sentry.captureException(error); }
+        if (id === 1003) continue;
+        try { reserve(id); } catch (error) { Sentry.captureException(error); }
+      }
+      Sentry.flush(5000);`,
+    );
+    const env = {
+      SENTRY_CONFIG_DIR: getConfigDir(),
+      SENTRY_CLI_NO_TELEMETRY: "1",
+      SENTRY_AUTH_TOKEN: "",
+      SENTRY_TOKEN: "",
+      SENTRY_DSN: "",
+    };
+    const captured = await runCli(
+      [
+        "local",
+        "run",
+        "--session",
+        "shop",
+        "--port",
+        String(await availablePort()),
+        "--",
+        process.execPath,
+        script,
+      ],
+      { env },
+    );
+    expect(captured.exitCode, captured.stderr).toBe(0);
+
+    const run = async (...args: string[]) => {
+      const result = await runCli(args, { env });
+      expect(result.exitCode, result.stderr).toBe(0);
+      // Hints go to stderr when stdout is not a terminal.
+      return `${result.stdout}${args.includes("--json") ? "" : result.stderr}`;
+    };
+    const listed = JSON.parse(
+      await run("issue", "list", "@local/shop", "--sort", "freq", "--json"),
+    ) as { data: { id: string; title: string; count: string }[] };
+    expect(listed.data).toMatchObject([
+      { title: expect.stringContaining("TypeError: "), count: "3" },
+      { title: "RangeError: item 1002 is out of stock", count: "2" },
+    ]);
+
+    const table = await run("issue", "list", "@local/shop");
+    const range = at(listed.data, 1);
+    expect(table).toContain(`@local/${range.id}`);
+    expect(table).toContain("can differ from Sentry's");
+    const viewed = await run("issue", "view", `@local/${range.id}`);
+    expect(viewed).toContain("RangeError: item 1002 is out of stock");
+    expect(viewed).toContain(`sentry issue events @local/${range.id}`);
+    expect(viewed).toContain("can differ from Sentry's");
+    // Rows of the details table: a stack frame may have a `/Users/` path.
+    expect(viewed).toMatch(/│ Events\b/);
+    expect(viewed).not.toMatch(/https:\/\/|│ (?:Assignee|Users|Link)\b/);
+    const events = await run("issue", "events", `@local/${range.id}`);
+    expect(events).toContain("item 1001 is out of stock");
+    expect(events).toContain("sentry event view @local/<EVENT_ID>");
+
+    const frequent = await run("issue", "view", "@local/@most_frequent");
+    expect(frequent).toContain("TypeError: ");
+    const latest = await run("event", "view", "@local/shop/@latest");
+    expect(latest).toContain("TypeError: ");
+  }, 90_000);
+
   test("@local never asks Sentry for what Local can't show", async () => {
     await createSession("web", await availablePort());
     const requests: string[] = [];
@@ -959,7 +1035,8 @@ describe("Local daemon E2E", () => {
       });
     try {
       for (const command of [
-        ["issue", "list", "@local/web"],
+        ["issue", "resolve", "@local/123456789012"],
+        ["issue", "explain", "@local/@latest"],
         ["project", "delete", "@local/web", "--yes"],
         ["org", "view", "@local"],
         ["team", "list", "--org", "@local"],
@@ -976,7 +1053,13 @@ describe("Local daemon E2E", () => {
       const anywhere = await run("event", "view", `@local/${id}`);
       expect(anywhere.stderr).toContain("explore @local/<session>");
       const noId = await run("event", "view", "@local/web");
-      expect(noId.stderr).toContain("Sentry Local has no issues");
+      expect(noId.stderr).toContain("found no errors in session 'web'");
+      const noIssue = await run("issue", "view", "@local/123456789012");
+      expect(noIssue.stderr).toContain("not found in Sentry Local");
+      const shortId = await run("issue", "view", "@local/WEB-1");
+      expect(shortId.stderr).toContain("sentry issue list @local/<session>");
+      const noErrors = await run("issue", "view", "@local/@latest");
+      expect(noErrors.stderr).toContain("found no errors");
 
       const noSession = await run("trace", "view", `@local/${id}`, "--web");
       expect(noSession.stderr).toContain("Name it in the target");

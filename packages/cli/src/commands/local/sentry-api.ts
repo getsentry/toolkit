@@ -1,7 +1,7 @@
 /**
  * The Sentry API routes the Local daemon serves, so the CLI's
- * trace, span, log, and event commands and `explore` read a session through
- * organization `@local` (those that declare `supportsLocal`).
+ * issue, event, trace, span, and log commands and `explore` read a session
+ * through organization `@local` (those that declare `supportsLocal`).
  *
  * Each handler is a plain function over a {@link LocalApiSource}: request
  * parameters in, status and body out. {@link mountLocalSentryApi} puts them on
@@ -14,12 +14,15 @@
  */
 
 import type {
+  GetOrganizationIssueResponse,
   GetOrganizationTraceData,
   GetOrganizationTraceResponse,
   GetProjectEventResponse,
   GetProjectResponse,
   ListOrganizationEventsData,
   ListOrganizationEventsResponse,
+  ListOrganizationIssueEventsResponse,
+  ListOrganizationIssuesResponse,
   ListOrganizationTraceLogsData,
   ListOrganizationTraceLogsResponse,
   ResolveOrganizationEventIdResponse,
@@ -45,6 +48,15 @@ import {
   type LocalEventRecord,
   toProjectEvent,
 } from "./event-records.js";
+import {
+  collectIssueEvents,
+  ISSUE_EVENTS,
+  issueId,
+  type LocalIssue,
+  seen,
+  toIssue,
+  toIssueEvent,
+} from "./issue-records.js";
 import { collectLogRecords, type LocalLogRecord } from "./log-list.js";
 import type { ReceiverBuffer } from "./receiver-ingest.js";
 import type { LocalSession, LocalSessionStore } from "./session-store.js";
@@ -99,6 +111,11 @@ const MAX_PER_PAGE = 100;
 
 function detail(status: number, message: string): LocalApiResponse<never> {
   return { status, body: { detail: message } };
+}
+
+/** A 400 in the words that tell the CLI the user's `--query` is wrong. */
+function queryError(message: string): LocalApiResponse<never> {
+  return detail(400, `Error parsing search query: ${message}`);
 }
 
 /** The answer for a route the daemon doesn't serve. */
@@ -368,26 +385,24 @@ function sortRows<R extends SearchRecord>(
 /** An aggregate such as `count()`, which the daemon doesn't compute. */
 const AGGREGATE_RE = /\(.*\)$/;
 
-/**
- * Search the records of a dataset: `query`, `sort` on one field, `per_page`,
- * `cursor`, and `statsPeriod` or `start`/`end`.
- *
- * @param params.traceIds - Read these traces, in every session unless the
- *   query names some, instead of the newest session
- * @returns The page and its Link header, or the error to answer
- */
-function search<R extends SearchRecord>(
+/** Parameters of {@link search}. */
+type SearchRequest = {
+  url: string;
+  query: SearchParams;
+  now?: number | undefined;
+  /**
+   * Read these traces, in every session unless the query names some, instead
+   * of the newest session.
+   */
+  traceIds?: readonly string[];
+};
+
+/** Every record of a dataset that matches `query` and the time range. */
+function findRows<R extends SearchRecord>(
   source: LocalApiSource,
   dataset: SearchDataset<R>,
-  params: {
-    url: string;
-    query: SearchParams;
-    now?: number | undefined;
-    traceIds?: readonly string[];
-  },
-):
-  | { page: SearchRow<R>[]; headers: { Link: string } }
-  | { error: LocalApiResponse<never> } {
+  params: SearchRequest,
+): { rows: SearchRow<R>[] } | { error: LocalApiResponse<never> } {
   const { query, traceIds } = params;
   const now = params.now ?? Date.now();
   const window = timeWindow(query, now);
@@ -398,14 +413,13 @@ function search<R extends SearchRecord>(
     parsed = parseMatchQuery(query.query ?? "", dataset.searchTypes);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    return { error: detail(400, message) };
+    return { error: queryError(message) };
   }
   for (const [key, example] of Object.entries(dataset.listFilters ?? {})) {
     const comparison = findComparison(parsed, key);
     if (comparison) {
       return {
-        error: detail(
-          400,
+        error: queryError(
           `Sentry Local can't compare '${key}', as in '${comparison}'. List the values instead, such as ${example}.`,
         ),
       };
@@ -423,7 +437,7 @@ function search<R extends SearchRecord>(
     // A `project:` filter names a session by its name or its ID.
     const names = [project, session.id];
     return dataset
-      .collect(source.envelopes(session.id))
+      .collect(source.envelopes(session.id), session.id)
       .filter(({ traceId }) => !traceIds || traceIds.includes(traceId ?? ""))
       .map((record) => ({ record, project, names }));
   });
@@ -452,21 +466,40 @@ function search<R extends SearchRecord>(
       )
     );
   });
-  sortRows(rows, dataset, query.sort);
+  return { rows };
+}
 
+/** The page of `items` that `per_page` and `cursor` select, and its Link header. */
+function pageOf<T>(
+  items: readonly T[],
+  { url, query }: Pick<SearchRequest, "url" | "query">,
+): { page: T[]; headers: { Link: string } } {
   const perPage = Math.min(query.per_page ?? DEFAULT_PER_PAGE, MAX_PER_PAGE);
   const offset = cursorOffset(query.cursor);
+  const hasMore = offset + perPage < items.length;
   return {
-    page: rows.slice(offset, offset + perPage),
-    headers: {
-      Link: linkHeader(
-        params.url,
-        offset,
-        perPage,
-        offset + perPage < rows.length,
-      ),
-    },
+    page: items.slice(offset, offset + perPage),
+    headers: { Link: linkHeader(url, offset, perPage, hasMore) },
   };
+}
+
+/**
+ * Search the records of a dataset: `query`, `sort` on one field, `per_page`,
+ * `cursor`, and `statsPeriod` or `start`/`end`.
+ *
+ * @returns The page and its Link header, or the error to answer
+ */
+function search<R extends SearchRecord>(
+  source: LocalApiSource,
+  dataset: SearchDataset<R>,
+  params: SearchRequest,
+):
+  | { page: SearchRow<R>[]; headers: { Link: string } }
+  | { error: LocalApiResponse<never> } {
+  const found = findRows(source, dataset, params);
+  if ("error" in found) return found;
+  sortRows(found.rows, dataset, params.query.sort);
+  return pageOf(found.rows, params);
 }
 
 /** Rows of an event search, with the requested fields. */
@@ -847,6 +880,14 @@ function findEvent(
   );
 }
 
+/** ID of an event's issue. Transactions have none. */
+function groupId(
+  session: LocalApiSession,
+  event: LocalEventRecord,
+): string | undefined {
+  return event.type === "transaction" ? undefined : issueId(session.id, event);
+}
+
 /** One error, message, or transaction of a session. */
 export function getProjectEvent(
   source: LocalApiSource,
@@ -858,7 +899,7 @@ export function getProjectEvent(
   if (!session) return sessionNotFound(params.project);
   const event = findEvent(source, session, params.eventId);
   return event
-    ? { status: 200, body: toProjectEvent(event) }
+    ? { status: 200, body: toProjectEvent(event, groupId(session, event)) }
     : detail(
         404,
         `Event '${params.eventId}' was not found in Local session '${params.project}'.`,
@@ -880,9 +921,9 @@ export function resolveEventId(
       body: {
         organizationSlug: LOCAL_ORG,
         projectSlug: sessionReference(source, session),
-        groupId: "",
+        groupId: groupId(session, event) ?? "",
         eventId: event.id,
-        event: toProjectEvent(event),
+        event: toProjectEvent(event, groupId(session, event)),
       },
     };
   }
@@ -890,6 +931,183 @@ export function resolveEventId(
     404,
     `Event '${params.eventId}' was not found in Sentry Local.`,
   );
+}
+
+// ---------------------------------------------------------------------------
+// GET /organizations/{org}/issues/, /issues/{id}/, /issues/{id}/events/, and
+// /issues/{id}/events/latest/
+// ---------------------------------------------------------------------------
+
+/** An `is:` filter, also negated or in a group. */
+const IS_FILTER_RE = /(?<=^|[\s(!])is:([^\s()]*)/gi;
+
+/**
+ * An issue query with `is:unresolved`, which the CLI's `@latest` sends and
+ * every local issue matches, as a filter that `parseMatchQuery` takes.
+ */
+function readIsFilters(
+  query = "",
+): { query: string } | { error: LocalApiResponse<never> } {
+  const other = [...query.matchAll(IS_FILTER_RE)].find(
+    ([, value]) => value?.toLowerCase() !== "unresolved",
+  );
+  return other
+    ? {
+        error: queryError(
+          `'${other[0]}' is not available: every issue in Sentry Local is unresolved.`,
+        ),
+      }
+    : { query: query.replace(IS_FILTER_RE, "status:unresolved") };
+}
+
+/** An issue a search found, its project, and the events of it that matched. */
+type FoundIssue = SearchRow<LocalIssue> & {
+  readonly events: LocalEventRecord[];
+};
+
+/** What each `sort` orders issues by, highest first. */
+const ISSUE_SORTS: Readonly<Record<string, (found: FoundIssue) => number>> = {
+  date: ({ record }) => seen(record).last,
+  // The CLI's default. Local has no relevance score to rank by.
+  recommended: ({ record }) => seen(record).last,
+  new: ({ record }) => seen(record).first,
+  freq: ({ events }) => events.length,
+};
+
+/**
+ * Issues with an event that matches the query and the time range, and the
+ * number of events that do.
+ */
+export function listIssues(
+  source: LocalApiSource,
+  params: { org: string; url: string; query: SearchParams; now?: number },
+): LocalApiResponse<ListOrganizationIssuesResponse> {
+  const refused = wrongOrg(params.org);
+  if (refused) return refused;
+  const { sort = "date" } = params.query;
+  const rank = ISSUE_SORTS[sort];
+  if (!rank) {
+    return detail(
+      400,
+      `Sort key '${sort}' not supported. Sentry Local sorts issues by date, new, or freq.`,
+    );
+  }
+  const read = readIsFilters(params.query.query);
+  if ("error" in read) return read.error;
+  const query = { ...params.query, ...read };
+  const found = findRows(source, ISSUE_EVENTS, { ...params, query });
+  if ("error" in found) return found.error;
+
+  const byId = new Map<string, FoundIssue>();
+  for (const { record: event, project } of found.rows) {
+    const { issue } = event;
+    const match = byId.get(issue.id) ?? { record: issue, project, events: [] };
+    byId.set(issue.id, match);
+    match.events.push(event);
+  }
+  const issues = [...byId.values()].sort(
+    (a, b) => rank(b) - rank(a) || a.record.id.localeCompare(b.record.id),
+  );
+  const { page, headers } = pageOf(issues, { url: params.url, query });
+  return {
+    status: 200,
+    headers,
+    body: page.map(({ record, project, events }) =>
+      toIssue(record, project, events),
+    ),
+  };
+}
+
+/** An issue by ID, from any session, or the error to answer. */
+function findIssue(
+  source: LocalApiSource,
+  params: { org: string; issueId: string },
+):
+  | { issue: LocalIssue; session: LocalApiSession }
+  | { error: LocalApiResponse<never> } {
+  const refused = wrongOrg(params.org);
+  if (refused) return { error: refused };
+  for (const session of source.sessions()) {
+    const event = collectIssueEvents(
+      source.envelopes(session.id),
+      session.id,
+    ).find(({ issue }) => issue.id === params.issueId);
+    if (event) return { issue: event.issue, session };
+  }
+  return {
+    error: detail(
+      404,
+      `Issue '${params.issueId}' was not found in Sentry Local.`,
+    ),
+  };
+}
+
+/** One issue, with every event the session holds of it. */
+export function getIssue(
+  source: LocalApiSource,
+  params: { org: string; issueId: string },
+): LocalApiResponse<GetOrganizationIssueResponse> {
+  const found = findIssue(source, params);
+  if ("error" in found) return found.error;
+  const { issue, session } = found;
+  return {
+    status: 200,
+    body: {
+      ...toIssue(issue, sessionReference(source, session)),
+      activity: [],
+      seenBy: [],
+      participants: [],
+      userReportCount: 0,
+    } as unknown as GetOrganizationIssueResponse,
+  };
+}
+
+/** The events of an issue, newest first. */
+export function listIssueEvents(
+  source: LocalApiSource,
+  params: {
+    org: string;
+    issueId: string;
+    url: string;
+    query: SearchParams & { full?: boolean };
+    now?: number;
+  },
+): LocalApiResponse<ListOrganizationIssueEventsResponse> {
+  const found = findIssue(source, params);
+  if ("error" in found) return found.error;
+  const { issue, session } = found;
+  const events = search(
+    {
+      ...source,
+      sessions: () => [session],
+      find: (reference) =>
+        source.find(reference)?.id === session.id ? session : undefined,
+    },
+    { ...ERRORS, collect: () => [...issue.events] },
+    params,
+  );
+  if ("error" in events) return events.error;
+  return {
+    status: 200,
+    headers: events.headers,
+    body: events.page.map(({ record }) =>
+      toIssueEvent(record, issue.id, params.query.full ?? false),
+    ),
+  };
+}
+
+/** The newest event of an issue. */
+export function getLatestIssueEvent(
+  source: LocalApiSource,
+  params: { org: string; issueId: string },
+): LocalApiResponse<GetProjectEventResponse> {
+  const found = findIssue(source, params);
+  if ("error" in found) return found.error;
+  const { issue } = found;
+  return {
+    status: 200,
+    body: toProjectEvent(issue.events.at(-1) as LocalEventRecord, issue.id),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -1001,6 +1219,38 @@ export function mountLocalSentryApi(app: Hono, source: LocalApiSource): void {
         eventId: c.req.param("eventId"),
       }),
     ),
+  );
+  const issues = `${API_PREFIX}/organizations/:org/issues`;
+  app.get(`${issues}/`, (c) =>
+    respond(
+      listIssues(source, {
+        org: c.req.param("org"),
+        url: c.req.url,
+        query: {
+          ...searchParams(c.req),
+          per_page: Number(c.req.query("limit") ?? DEFAULT_PER_PAGE),
+          ...omitUndefined({ sort: c.req.query("sort") }),
+        },
+      }),
+    ),
+  );
+  app.get(`${issues}/:issueId/`, (c) =>
+    respond(getIssue(source, c.req.param())),
+  );
+  app.get(`${issues}/:issueId/events/`, (c) =>
+    respond(
+      listIssueEvents(source, {
+        ...c.req.param(),
+        url: c.req.url,
+        query: {
+          ...searchParams(c.req),
+          full: c.req.query("full") === "true",
+        },
+      }),
+    ),
+  );
+  app.get(`${issues}/:issueId/events/latest/`, (c) =>
+    respond(getLatestIssueEvent(source, c.req.param())),
   );
   // GET only: a receiver ingests envelopes at POST /api/<project>/envelope/.
   app.get(`${API_PREFIX}/*`, (c) =>

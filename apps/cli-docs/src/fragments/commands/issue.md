@@ -34,6 +34,13 @@ Full syntax reference: [Sentry Search Docs](https://docs.sentry.io/concepts/sear
 
 Use `@latest` and `@most_frequent` to target issues without knowing their ID.
 
+## Sentry Local
+
+`issue list`, `issue view`, and `issue events` read the errors that Sentry Local
+captured when the organization is `@local`, with no login. Sentry Local groups
+them itself, so its issues can differ from Sentry's: see
+[Issues](./local/#issues).
+
 ## Common mistakes
 
 - **Don't use the issue command name as an issue prefix** — `sentry issue explain issue-1` is parsed as project `issue` + suffix `1`. Use a real project prefix: `sentry issue explain FRONT-1` or a numeric ID: `sentry issue explain 123456789`.

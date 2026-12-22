@@ -136,6 +136,18 @@ account.
 - Nothing on `@local` falls back to Sentry: a missing event is not looked up in
   other organizations, and `--web` opens the viewer on the target's session, or
   fails when the target names none.
+- Issues on `@local` are Local's own grouping of a session's errors and
+  messages: by the SDK's fingerprint, else the exception types and in-app
+  frames without line numbers, else the message without its numbers and IDs.
+  It copies none of Sentry's enhancement rules, and the output says that it
+  can differ from Sentry's.
+- An issue is computed from the events the session still holds, and nothing
+  about it is stored. Its counts and dates cover only those events, every
+  issue is unresolved, and what a session can't know, such as an assignee,
+  stays empty.
+- An issue's ID is a hash of its session and grouping, so it stays the same
+  as events arrive or are evicted. Its short ID is the target to type,
+  `@local/<id>`.
 - Searches on `@local` find what one process of a run sent by `process`, a
   field that Local fills from the process's URL. `service.name` stays what the
   app sent: OpenTelemetry apps name themselves, often `unknown_service`.
@@ -241,8 +253,10 @@ account.
 - The daemon's Sentry API does not serve trace-meta, replays, attachments, the
   project list, attribute names or values, datasets other than errors, spans,
   and logs, or any aggregate, so `explore` needs `--field` on `@local`.
-- Local does not group events into issues, so `issue` commands don't read
-  `@local`, and `event view` needs an event ID.
+- Issue IDs change when the stack trace or message that groups them does, such
+  as when a function is renamed, or a session is created again.
+- Issues can't be sorted by users, and searches don't read an error's user or
+  stack trace, only its tags and main fields.
 - The viewer reads only the SSE stream: the hosted viewer may not read
   `/api/0` on the daemon or a receiver, and the CLI reaches only the
   daemon's, never a receiver's.

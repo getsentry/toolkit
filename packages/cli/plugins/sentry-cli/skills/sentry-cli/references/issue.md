@@ -72,6 +72,9 @@ sentry issue list my-org/
 # Search for a project across organizations
 sentry issue list frontend
 
+# Errors in a Sentry Local session, grouped (no login)
+sentry issue list @local/web
+
 # Show only unresolved issues
 sentry issue list my-org/frontend --query "is:unresolved"
 
@@ -142,6 +145,9 @@ sentry issue events FRONT-ABC
 
 # List events for the most recent issue
 sentry issue events @latest --limit 50
+
+# List the events of an issue in Sentry Local (no login)
+sentry issue events @local/123456789012
 
 # Filter events by search query
 sentry issue events FRONT-ABC --query "browser:Chrome"
@@ -472,6 +478,9 @@ sentry issue view FRONT-ABC
 
 # View the most recent issue
 sentry issue view @latest
+
+# View the most recent issue in Sentry Local (no login)
+sentry issue view @local/@latest
 
 # Find the one issue whose title or message matches the text
 sentry issue view "Network request failed"

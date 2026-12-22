@@ -67,6 +67,7 @@ import {
   paginationHint,
   targetPatternExplanation,
 } from "../../lib/list-command.js";
+import { isLocalOrg, LOCAL_ISSUES_NOTE } from "../../lib/local-server.js";
 import { logger } from "../../lib/logger.js";
 import {
   dispatchOrgScopedList,
@@ -883,6 +884,12 @@ async function resolveOrganizationIssuesScope(
     period: serializeTimeRange(timeRange),
     q: flags.query,
   };
+  if (projects && isLocalOrg(org)) {
+    throw new ValidationError(
+      `Name one Local session, or filter on several: ${sentry`issue list ${org}/ -q "project:[${projects.join(",")}]"`}`,
+      "target",
+    );
+  }
   if (!projects) {
     return {
       org,
@@ -1516,7 +1523,8 @@ async function handleResolvedTargets(
   if (isMultiProject) {
     footerMode = "multi";
   } else if (isSingleProject) {
-    footerMode = "single";
+    // Local has no short ID suffix to use as shorthand.
+    footerMode = isLocalOrg(firstTarget?.org) ? "none" : "single";
   }
 
   let moreHint: string | undefined;
@@ -1677,6 +1685,7 @@ const issueListOutput = {
 // ---------------------------------------------------------------------------
 
 export const listCommand = buildListCommand("issue", {
+  supportsLocal: true,
   docs: {
     brief: "List issues in a project",
     fullDescription:
@@ -1723,6 +1732,10 @@ export const listCommand = buildListCommand("issue", {
       {
         description: "Search for a project across organizations",
         run: "issue list frontend",
+      },
+      {
+        description: "Errors in a Sentry Local session, grouped (no login)",
+        run: "issue list @local/web",
       },
       {
         description: "Show only unresolved issues",
@@ -1915,9 +1928,12 @@ export const listCommand = buildListCommand("issue", {
       },
     })) as IssueListResult;
 
-    const combinedHint = buildCombinedHint(result);
+    const hints = [buildCombinedHint(result)];
+    if (result.displayRows?.some(({ orgSlug }) => isLocalOrg(orgSlug))) {
+      hints.push(LOCAL_ISSUES_NOTE);
+    }
 
     yield new CommandOutput(result);
-    return { hint: combinedHint };
+    return { hint: hints.filter(Boolean).join("\n") || undefined };
   },
 });
