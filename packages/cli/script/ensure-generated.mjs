@@ -29,8 +29,6 @@ const SCHEMA_OUTPUTS = [
 const GRAMMAR_OUTPUTS = [
   "src/generated/org-project-target-grammar.js",
   "src/generated/org-project-target-grammar.d.ts",
-  "src/generated/pasted-arguments-grammar.js",
-  "src/generated/pasted-arguments-grammar.d.ts",
   "src/generated/field-list-grammar.js",
   "src/generated/field-list-grammar.d.ts",
 ];

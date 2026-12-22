@@ -18,7 +18,6 @@ import {
   type ParsedIssueArg,
   parseIssueIdentifier,
 } from "./issue-identifier.js";
-import { targetInHint } from "./local-server.js";
 import { applySentryUrlContext } from "./sentry-url-parser.js";
 import { shellQuote } from "./utils.js";
 
@@ -79,7 +78,7 @@ export function parseIssueArgument(arg: string): IssueArgument {
  * quoted, so the shell passes it as one argument.
  */
 export function issueArgumentInHint({ text, parsed }: IssueArgument): string {
-  return parsed.type === "search" ? shellQuote(text) : targetInHint(text);
+  return parsed.type === "search" ? shellQuote(text) : text;
 }
 
 /** How a command takes several issues. */

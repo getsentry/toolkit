@@ -14,10 +14,9 @@ import generatedLocalCommands from "../generated/local-commands.json" with { typ
 import { sentry } from "./app-identity.js";
 import type { CredentialContext } from "./db/auth.js";
 import { invocationState } from "./env.js";
-import { CliError, ResolutionError, ValidationError } from "./errors.js";
+import { CliError, ResolutionError } from "./errors.js";
 import type { MissingResource, OrgServer } from "./org-server.js";
 import { normalizeHttpOrigin } from "./sentry-urls.js";
-import { shellQuote } from "./utils.js";
 
 /**
  * Organization that selects Sentry Local. Sentry slugs can't contain `@`, so
@@ -44,47 +43,6 @@ export const LOCAL_IDENTITY = "sentry-local";
 
 /** The only token the CLI sends to Sentry Local. */
 const LOCAL_TOKEN = "sentry-local";
-
-/**
- * What a session name can't have to be read as `@local/<name>`: a leading `@`
- * (a selector), characters that end a URL path, or ones a quoted search value
- * can't hold.
- */
-const UNREADABLE_SESSION_RE = /^@|[%?#"\\\p{Cc}]/u;
-
-/** Whether `@local/<name>` reads the session, or only its ID does. */
-export function canNameLocalSession(name: string): boolean {
-  return !UNREADABLE_SESSION_RE.test(name);
-}
-
-/**
- * Check the session of a `@local/<session>` target. `local run --session`
- * takes any text, so it is not checked like a slug.
- *
- * @throws {ValidationError} When only the session's ID can name it
- */
-export function checkLocalSession(session: string): void {
-  const [bad] = UNREADABLE_SESSION_RE.exec(session) ?? [];
-  if (bad !== undefined) {
-    const reason = bad === "@" ? "starts with" : "contains";
-    throw new ValidationError(
-      `Can't select the Sentry Local session '${session}' by name: it ${reason} '${bad}'.\n` +
-        `  Use its ID, from: ${sentry`local session list`}`,
-      "session",
-    );
-  }
-}
-
-/**
- * A target, or a target with an ID, to print in a command. A session name may
- * have spaces or characters the shell reads, so such a `@local` target is
- * quoted.
- */
-export function targetInHint(target: string): string {
-  return isLocalTargetArgument(target) && /[^\p{L}\p{N}_@/.:<>-]/u.test(target)
-    ? shellQuote(target)
-    : target;
-}
 
 /** `<org>/<project>/` in front of an ID. `@local/<id>` names no project. */
 export function targetPrefix(org: string, project = ""): string {
@@ -213,7 +171,7 @@ function missing(org: string, resource: MissingResource): ResolutionError {
       );
     case "event": {
       const { id, project } = resource;
-      const target = targetInHint(`${org}/${project || "<session>"}`);
+      const target = `${org}/${project || "<session>"}`;
       return new ResolutionError(
         `Event '${id}'`,
         project

@@ -40,7 +40,6 @@ import {
   FRESH_ALIASES,
   FRESH_FLAG,
 } from "../../lib/list-command.js";
-import { targetInHint } from "../../lib/local-server.js";
 import { logger } from "../../lib/logger.js";
 import {
   boundArguments,
@@ -85,14 +84,14 @@ function buildViewHint(
   summary: ReturnType<typeof computeTraceSummary>,
 ): string {
   if (projectFilter) {
-    return `Filtered to project '${projectFilter}'. Full trace: ${sentry`trace view ${targetInHint(`${org}/${traceId}`)}`}`;
+    return `Filtered to project '${projectFilter}'. Full trace: ${sentry`trace view ${org}/${traceId}`}`;
   }
   if (summary.projects.length > 1) {
     const projectList = summary.projects.join(", ");
     const firstProject = summary.projects[0];
-    return `This trace spans ${summary.projects.length} projects (${projectList}). Filter: ${sentry`trace view ${targetInHint(`${org}/${firstProject}/${traceId}`)}`}`;
+    return `This trace spans ${summary.projects.length} projects (${projectList}). Filter: ${sentry`trace view ${org}/${firstProject}/${traceId}`}`;
   }
-  return `Tip: Open in browser with '${sentry`trace view --web ${targetInHint(`${org}/${traceId}`)}`}'`;
+  return `Tip: Open in browser with '${sentry`trace view --web ${org}/${traceId}`}'`;
 }
 
 /**
@@ -592,7 +591,7 @@ export const viewCommand = buildCommand({
       throw new ResolutionError(
         `Trace '${traceId}'`,
         "not found",
-        sentry`trace view ${targetInHint(`${org}/${project ?? "<project>"}/${traceId}`)}`,
+        sentry`trace view ${org}/${project ?? "<project>"}/${traceId}`,
         [
           "Check that you are querying the right org/project",
           "The trace may be past your plan's retention window",

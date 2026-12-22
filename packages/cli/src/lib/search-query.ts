@@ -89,21 +89,3 @@ export function sanitizeQuery(
 export function sanitizeIssueQuery(query: string): string {
   return sanitizeQuery(query, { issueSearch: true });
 }
-
-/**
- * `project:<slug>` in a search. A Sentry Local session's name can have spaces
- * and other characters no slug has, so it is quoted.
- */
-export function projectSearchFilter(project: string): string {
-  return projectsSearchFilter([project]);
-}
-
-/** {@link projectSearchFilter} for any of several projects. */
-export function projectsSearchFilter(projects: readonly string[]): string {
-  const [first = "", ...others] = projects.map((project) =>
-    /^[\w.-]+$/.test(project) ? project : `"${project}"`,
-  );
-  return others.length > 0
-    ? `project:[${[first, ...others].join(",")}]`
-    : `project:${first}`;
-}
