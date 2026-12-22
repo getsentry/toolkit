@@ -46,7 +46,7 @@ export const findReleasesOutputSchema = z.object({
 export default defineTool({
   name: "find_releases",
   title: "Find Releases",
-  skills: ["inspect"], // Only available in inspect skill
+  access: ["inspect"], // Only available in inspect access
   requiredScopes: ["project:read"],
   description: `List or search releases (deployed versions) in a Sentry organization or project. Returns each release's dates, new issue count, last commit, and last deploy. Returns at most ${RESULT_LIMIT} releases with no next page; narrow by project or version to see others.`,
   inputSchema: {

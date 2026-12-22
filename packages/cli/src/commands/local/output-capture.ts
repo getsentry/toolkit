@@ -14,7 +14,8 @@
  *
  * As in `spotlight run`, capture stops once a log the app sent itself repeats
  * one of the lines it wrote: the app already logs to Sentry, and capturing
- * would show each of those lines twice.
+ * would show each of those lines twice. Only a log known to come from that
+ * app counts; see {@link OutputCapture.observe}.
  */
 
 import type { ChildProcess } from "node:child_process";
@@ -25,8 +26,6 @@ import { SENTRY_CONTENT_TYPE } from "../../lib/formatters/local.js";
 import { stripAnsi } from "../../lib/formatters/strip-ansi.js";
 import { logger } from "../../lib/logger.js";
 import type { TraceLinkEnvelope } from "./trace-links.js";
-import { parseEventTimestamp } from "./timestamp.js";
-import { envelopeReceivedAt } from "./viewer-protocol.js";
 
 /** SDK name in the header of every envelope of captured output. */
 export const CAPTURED_OUTPUT_SDK_NAME = "sentry.cli.local.output";
@@ -125,68 +124,19 @@ export function logRepeatsLine(body: string, line: string): boolean {
   return body.length >= MIN_REPEATED_LOG_LENGTH && line.includes(body);
 }
 
-/** A log item of an envelope: its body, normalized, and its time in seconds. */
-type SentLog = { body: string; timestamp: number | undefined };
-
-/** The log items of an envelope. */
-function* sentLogs(envelope: TraceLinkEnvelope): Generator<SentLog> {
+/** The normalized body of each log item in an envelope. */
+function* logBodies(envelope: TraceLinkEnvelope): Generator<string> {
   for (const [itemHeader, payload] of envelope[1]) {
     if (itemHeader["type"] !== "log") {
       continue;
     }
     const items = (payload as { items?: unknown } | null)?.items;
     for (const item of Array.isArray(items) ? items : []) {
-      const { body, timestamp } = (item ?? {}) as {
-        body?: unknown;
-        timestamp?: unknown;
-      };
+      const body = (item as { body?: unknown } | null)?.body;
       if (typeof body === "string") {
-        yield {
-          body: normalizeForMatch(body),
-          // Epoch seconds, or an ISO 8601 or decimal string, as sentry-python sends.
-          timestamp: parseEventTimestamp(timestamp),
-        };
+        yield normalizeForMatch(body);
       }
     }
-  }
-}
-
-/**
- * Look at an envelope the receiver got. Each log in it that an app sent
- * itself stops the capture of the app whose recent line it repeats. When
- * several apps wrote such a line, as in a run of two apps, only the one whose
- * line is closest in time to the log stops: one app's log can't silence
- * another app's output. Envelopes the receiver took before `since` (epoch
- * milliseconds) are skipped, since a receiver or session the run attaches to
- * replays what it already holds.
- */
-export function observeLogs(
-  captures: readonly OutputCapture[],
-  envelope: TraceLinkEnvelope,
-  since: number,
-): void {
-  const [header] = envelope;
-  const id = header["__spotlight_envelope_id"];
-  const receivedAt =
-    typeof id === "string" ? envelopeReceivedAt(id) : undefined;
-  if (
-    captures.length === 0 ||
-    isCapturedOutput(header) ||
-    (receivedAt !== undefined && receivedAt < since)
-  ) {
-    return;
-  }
-  for (const log of sentLogs(envelope)) {
-    let closest: OutputCapture | undefined;
-    let closestDistance = Number.POSITIVE_INFINITY;
-    for (const capture of captures) {
-      const distance = capture.repeatDistance(log);
-      if (distance !== undefined && distance < closestDistance) {
-        closest = capture;
-        closestDistance = distance;
-      }
-    }
-    closest?.stop();
   }
 }
 
@@ -261,8 +211,8 @@ export function cleanLine(raw: string): string {
 }
 
 /**
- * Split a byte stream into lines. Multi-byte characters split across chunks
- * stay whole, a partial line waits for the rest, and a line longer than
+ * Split a byte stream into lines, blank ones included. Multi-byte characters
+ * split across chunks stay whole, a partial line waits for the rest, and a line longer than
  * `maxLength` is emitted in pieces so one endless line can't grow the buffer.
  */
 export function createLineSplitter(
@@ -291,8 +241,10 @@ export function createLineSplitter(
     let start = 0;
     let newline = partial.indexOf("\n", start);
     while (newline !== -1) {
-      const rest = emitLong(partial.slice(start, newline));
-      if (rest) {
+      const line = partial.slice(start, newline);
+      const rest = emitLong(line);
+      // A blank line is a line too; only the empty rest of a long line isn't.
+      if (rest || !line) {
         onLine(rest);
       }
       start = newline + 1;
@@ -315,12 +267,13 @@ export function createLineSplitter(
 
 /**
  * Serialize captured lines as one envelope with one `log` item. Attributes
- * follow OpenTelemetry names: `log.iostream` for the stream, and
- * `process.command_line` and `process.pid` for the app.
+ * follow OpenTelemetry names: `log.iostream` for the stream,
+ * `process.command_line` and `process.pid` for the app, and `service.name`
+ * for the name of the run's process that wrote it.
  */
 function buildOutputEnvelope(
   lines: readonly CapturedLine[],
-  app: { commandLine: string; pid?: number | undefined },
+  app: { commandLine: string; name: string; pid?: number | undefined },
 ): string {
   const items = lines.map(({ stream, body, timestamp }) => {
     const { level, severity } = LEVEL_BY_STREAM[stream];
@@ -328,6 +281,7 @@ function buildOutputEnvelope(
       {
         "log.iostream": { value: stream, type: "string" },
         "process.command_line": { value: app.commandLine, type: "string" },
+        "service.name": { value: app.name, type: "string" },
       };
     if (app.pid !== undefined) {
       attributes["process.pid"] = { value: app.pid, type: "integer" };
@@ -365,6 +319,8 @@ type OutputCaptureOptions = {
   ingestUrl: string;
   /** The command the user ran, for `process.command_line`. */
   commandLine: string;
+  /** The run's name for the process, for `service.name`. */
+  name: string;
   /** Sends one envelope; POSTs to `ingestUrl` by default. */
   send?: (body: string) => Promise<void>;
   /** Current time in milliseconds; `Date.now` by default. */
@@ -375,7 +331,8 @@ export type OutputCapture = {
   /**
    * Record each line of the child's stdout and stderr, and pass them through
    * to `destinations` when given. The child must have been spawned with
-   * piped stdout and stderr.
+   * piped stdout and stderr. A restarted process attaches its new child to
+   * the same capture.
    */
   attach: (
     child: ChildProcess,
@@ -384,14 +341,11 @@ export type OutputCapture = {
   /** Record one raw line; `attach` calls it for every line. */
   record: (stream: OutputStream, raw: string) => void;
   /**
-   * How many seconds lie between a log the app may have sent and the
-   * closest of its recent lines that the log repeats, or `undefined` when
-   * it repeats none or the capture has stopped. A log without a time is 0
-   * seconds from any line. See {@link observeLogs}.
+   * Look at an envelope that this app is known to have sent. A log in it that
+   * repeats one of the app's recent lines stops the capture. Never pass an
+   * envelope whose sender is unknown: another app can log the same text.
    */
-  repeatDistance: (log: SentLog) => number | undefined;
-  /** Stop recording: the app sends its output as logs itself. */
-  stop: () => void;
+  observe: (envelope: TraceLinkEnvelope) => void;
   /**
    * Send what is left. Stops early only when a request fails, since the
    * receiver is then gone or stuck.
@@ -403,6 +357,7 @@ export type OutputCapture = {
 export function createOutputCapture({
   ingestUrl,
   commandLine,
+  name,
   send = (body) => postEnvelope(ingestUrl, body),
   now = Date.now,
 }: OutputCaptureOptions): OutputCapture {
@@ -419,9 +374,8 @@ export function createOutputCapture({
   let inFlight: Promise<void> | undefined;
   let sendFailed = false;
   // The latest lines, normalized, oldest first from `next` on, to compare
-  // logs with, and when each was written, in seconds.
+  // logs with.
   const recent: string[] = [];
-  const recentAt: number[] = [];
   let next = 0;
   let stopped = false;
 
@@ -478,7 +432,7 @@ export function createOutputCapture({
       return;
     }
     const batch = takeBatch();
-    inFlight = send(buildOutputEnvelope(batch, { commandLine, pid }))
+    inFlight = send(buildOutputEnvelope(batch, { commandLine, name, pid }))
       .catch((error: unknown) => {
         // While closing, the receiver is gone or stuck: send nothing more.
         closed ||= closing;
@@ -508,13 +462,11 @@ export function createOutputCapture({
     if (!body.trim()) {
       return;
     }
-    const timestamp = now() / 1000;
     recent[next] = normalizeForMatch(body);
-    recentAt[next] = timestamp;
     next = (next + 1) % MAX_RECENT_LINES;
     const bytes =
       Buffer.byteLength(body) + commandLineBytes + ITEM_OVERHEAD_BYTES;
-    pending.push({ stream, body, timestamp, bytes });
+    pending.push({ stream, body, timestamp: now() / 1000, bytes });
     pendingBytes += bytes;
     schedule();
   };
@@ -558,32 +510,20 @@ export function createOutputCapture({
       capture("stderr", child.stderr, destinations?.stderr);
     },
     record,
-    repeatDistance({ body, timestamp }) {
-      if (stopped) {
+    observe(envelope) {
+      if (stopped || isCapturedOutput(envelope[0])) {
         return;
       }
-      let closest: number | undefined;
-      for (const [index, line] of recent.entries()) {
-        if (!logRepeatsLine(body, line)) {
-          continue;
-        }
-        const at = recentAt[index] ?? 0;
-        const distance = timestamp === undefined ? 0 : Math.abs(timestamp - at);
-        if (closest === undefined || distance < closest) {
-          closest = distance;
+      for (const body of logBodies(envelope)) {
+        if (recent.some((line) => logRepeatsLine(body, line))) {
+          // Later lines are dropped, as in `spotlight run`.
+          stopped = true;
+          logger.debug(
+            "The app sends its output to Sentry as logs, so its output is no longer recorded",
+          );
+          return;
         }
       }
-      return closest;
-    },
-    stop() {
-      if (stopped) {
-        return;
-      }
-      // Later lines are dropped, as in `spotlight run`.
-      stopped = true;
-      logger.debug(
-        "The app sends its output to Sentry as logs, so its output is no longer recorded",
-      );
     },
     async close() {
       // Output still buffered in a paused pipe reaches the splitters now.
@@ -602,4 +542,26 @@ export function createOutputCapture({
       clearTimeout(timer);
     },
   };
+}
+
+/**
+ * A stream that writes each line to `destination` after `prefix`, as
+ * foreman and docker compose show the output of several processes. A line
+ * still open when its process restarts continues with the new process's
+ * output.
+ */
+export function prefixLines(destination: Writable, prefix: string): Writable {
+  const splitter = createLineSplitter((line) => {
+    destination.write(`${prefix}${line}\n`);
+  });
+  return new Writable({
+    write(chunk: Buffer, _encoding, done) {
+      splitter.push(chunk);
+      done();
+    },
+    final(done) {
+      splitter.end();
+      done();
+    },
+  });
 }

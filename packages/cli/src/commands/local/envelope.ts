@@ -60,6 +60,9 @@ const receivedTimes = new WeakMap<ReceiverEnvelope, number>();
 /** Duplicate keys of deliveries; see receiverDuplicateKey. */
 const duplicateKeys = new WeakMap<ReceiverEnvelope, string>();
 
+/** The app of a `local run` that sent each delivery, when its URL names one. */
+const senders = new WeakMap<ReceiverEnvelope, string>();
+
 /** Record a delivery's identity and the time it was received. */
 function trackDelivery(container: ReceiverEnvelope, id: string): void {
   identities.set(container, id);
@@ -148,6 +151,16 @@ export function prepareReceiverEnvelope(container: ReceiverEnvelope): string {
 /** Return the delivery UUID independently of sender headers or parse success. */
 export function receiverEnvelopeId(container: ReceiverEnvelope): string {
   return prepareReceiverEnvelope(container);
+}
+
+/**
+ * The app that sent a delivery, from its ingest path; undefined when it came
+ * in on a path that apps share, so its sender is unknown.
+ */
+export function receiverEnvelopeSender(
+  container: ReceiverEnvelope,
+): string | undefined {
+  return senders.get(container);
 }
 
 type FramedItem = { header: ItemHeader; headerBytes: Buffer; bytes: Buffer };
@@ -534,6 +547,8 @@ export function createReceiverEnvelope(input: {
   userAgent?: string | undefined;
   /** What makes a later delivery a copy of this one; see receiverDuplicateKey. */
   duplicateKey?: string | undefined;
+  /** See {@link receiverEnvelopeSender}. */
+  sender?: string | undefined;
 }): ReceiverEnvelope {
   const contentType =
     input.contentType?.split(";")[0]?.trim().toLowerCase() ||
@@ -566,6 +581,7 @@ export function createReceiverEnvelope(input: {
   };
   trackDelivery(container, id);
   if (input.duplicateKey) duplicateKeys.set(container, input.duplicateKey);
+  if (input.sender) senders.set(container, input.sender);
   return container;
 }
 

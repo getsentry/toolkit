@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { defineTool } from "../../internal/tool-helpers/define";
 import { structuredResult } from "../../internal/tool-helpers/results";
-import { ALL_SKILLS } from "../../skills";
+import { ALL_ACCESS } from "../../access";
 import { getServerVersion } from "../../version";
 
 export const getSentryMcpInfoOutputSchema = z.object({
@@ -12,10 +12,10 @@ export default defineTool({
   name: "get_sentry_mcp_info",
   title: "Get Sentry MCP Info",
   description:
-    "Get the version and details of the running Sentry MCP server, e.g. to check compatibility with a skill or integration.",
+    "Get the version and details of the running Sentry MCP server, e.g. to check compatibility with an integration.",
   inputSchema: {},
   outputSchema: getSentryMcpInfoOutputSchema,
-  skills: ALL_SKILLS,
+  access: ALL_ACCESS,
   requiredScopes: [],
   annotations: {
     readOnlyHint: true,

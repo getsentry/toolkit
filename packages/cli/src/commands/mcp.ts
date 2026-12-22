@@ -24,11 +24,11 @@ import {
 import { topLevelBrief } from "../top-level-briefs.js";
 
 /**
- * mcp-core's `ALL_SKILLS`, copied so the command tree does not import
+ * mcp-core's `ALL_ACCESS`, copied so the command tree does not import
  * mcp-core: docs generation and `pnpm run cli` load every command without
  * building it. A test fails if this list drifts.
  */
-export const MCP_SKILL_NAMES = [
+export const MCP_ACCESS_NAMES = [
   "inspect",
   "seer",
   "docs",
@@ -91,9 +91,9 @@ export const mcpCommand = buildCommand({
       "  OPENROUTER_REASONING_EFFORT\n" +
       "                           none|minimal|low|medium|high|xhigh, or empty to omit (default: high)\n" +
       "  EMBEDDED_AGENT_PROVIDER  openai, azure-openai, anthropic, or openrouter\n" +
-      "  MCP_SKILLS               Skills to grant (comma-separated)\n" +
-      "  MCP_DISABLE_SKILLS       Skills to remove (comma-separated)\n\n" +
-      `Available skills: ${MCP_SKILL_NAMES.join(", ")}`,
+      "  MCP_ACCESS               Access to grant (comma-separated)\n" +
+      "  MCP_DISABLE_ACCESS       Access to remove (comma-separated)\n\n" +
+      `Access options: ${MCP_ACCESS_NAMES.join(", ")}`,
     examples: [
       {
         description: "Start the server with the current CLI login",
@@ -108,12 +108,12 @@ export const mcpCommand = buildCommand({
         run: "mcp acme/web",
       },
       {
-        description: "Grant every skill, including seer on self-hosted",
-        run: "mcp --all-skills",
+        description: "Grant all access, including seer on self-hosted",
+        run: "mcp --all-access",
       },
       {
-        description: "Grant only some skills",
-        run: "mcp --skills inspect,triage",
+        description: "Grant only inspect and triage access",
+        run: "mcp --access inspect,triage",
       },
       {
         description: "Pick the LLM provider for AI-powered search",
@@ -155,13 +155,16 @@ export const mcpCommand = buildCommand({
       },
       "organization-slug": deprecatedStringFlag("--org"),
       "project-slug": deprecatedStringFlag("--project"),
-      skills: stringFlag(
-        "Skills to grant, comma-separated (default: active skills; seer is left out on self-hosted)",
+      access: stringFlag(
+        "Access to grant, comma-separated (default: all active access; seer is left out on self-hosted)",
       ),
-      "all-skills": booleanFlag(
-        "Grant every active skill, including seer on self-hosted",
+      "all-access": booleanFlag(
+        "Grant all active access, including seer on self-hosted",
       ),
-      "disable-skills": stringFlag("Skills to remove, comma-separated"),
+      "disable-access": stringFlag("Access to remove, comma-separated"),
+      skills: deprecatedStringFlag("--access"),
+      "all-skills": deprecatedBooleanFlag("--all-access"),
+      "disable-skills": deprecatedStringFlag("--disable-access"),
       experimental: booleanFlag(
         "Enable forward-looking tool variants and experimental features",
       ),

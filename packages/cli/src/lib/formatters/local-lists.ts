@@ -230,3 +230,37 @@ export function formatLocalEnvelopeList(data: Record<string, unknown>): string {
   }
   return formatTable(envelopes, ENVELOPE_COLUMNS, { truncate: true });
 }
+
+/** One `local session restart` entry. */
+type LocalProcessListEntry = {
+  readonly name: string;
+  readonly command: string;
+  readonly state: string;
+  readonly pid?: number;
+  readonly restarts: number;
+  readonly exitCode?: number;
+};
+
+const PROCESS_COLUMNS: Column<LocalProcessListEntry>[] = [
+  { header: "NAME", value: ({ name }) => cell(name), shrinkable: false },
+  {
+    header: "STATE",
+    value: ({ state, exitCode }) =>
+      exitCode === undefined ? state : `${state} (${exitCode})`,
+  },
+  {
+    header: "PID",
+    value: ({ pid }) => (pid === undefined ? MISSING : String(pid)),
+  },
+  { header: "RESTARTS", value: ({ restarts }) => String(restarts) },
+  { header: "COMMAND", value: ({ command }) => cell(command) },
+];
+
+/** Format a session's processes as a table. */
+export function formatLocalProcessList(data: Record<string, unknown>): string {
+  const processes = listOf<LocalProcessListEntry>(data, "processes");
+  if (processes.length === 0) {
+    return "No processes found.";
+  }
+  return formatTable(processes, PROCESS_COLUMNS, { truncate: true });
+}

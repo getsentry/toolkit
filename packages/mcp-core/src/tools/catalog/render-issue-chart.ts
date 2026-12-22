@@ -86,10 +86,10 @@ function issueInterval(range: TimeRange): string {
 }
 
 export default defineTool({
-  includeInSkillDefinitions: false,
+  includeInAccessDefinitions: false,
   name: "render_issue_chart",
   title: "Render Issue Chart",
-  skills: ["inspect", "triage", "seer"],
+  access: ["inspect", "triage", "seer"],
   requiredScopes: ["event:read"],
   description:
     "Chart a Sentry issue's events and affected users over time, like the graph on the issue page, or its events split by one attribute such as release into the 5 values with the most events. Returns every bucket of each series and annotations in the range (external events, not telemetry, that could change how much data Sentry receives, such as releases), and MCP Apps hosts show it as an interactive chart.",

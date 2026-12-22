@@ -8,7 +8,10 @@ import type { InferOutput } from "valibot";
 import type { SentryContext } from "../../context.js";
 import { AuthStatusOutputSchema } from "../../generated/output-schemas/auth.js";
 import type { AuthStatusOutputSchema as AuthStatusOutputSchemaSource } from "../../output-schemas/auth.js";
-import { listOrganizationsUncached } from "../../lib/api-client.js";
+import {
+  getCurrentAuthScopes,
+  listOrganizationsUncached,
+} from "../../lib/api-client.js";
 import { sentry } from "../../lib/app-identity.js";
 import { buildCommand } from "../../lib/command.js";
 import {
@@ -39,7 +42,10 @@ import {
   FRESH_ALIASES,
   FRESH_FLAG,
 } from "../../lib/list-command.js";
+import { logger } from "../../lib/logger.js";
 import { classifySentryToken } from "../../lib/token-type.js";
+
+const log = logger.withTag("auth");
 
 type StatusFlags = {
   readonly "show-token": boolean;
@@ -114,6 +120,21 @@ async function verifyCredentials(): Promise<AuthStatusData["verification"]> {
       success: false,
       error: stringifyUnknown(err),
     };
+  }
+}
+
+/**
+ * Read the scopes the API grants the active token, so a missing scope shows
+ * before a command fails with a 403. Undefined when the API doesn't say.
+ */
+async function collectScopes(): Promise<string[] | undefined> {
+  try {
+    const scopes = await getCurrentAuthScopes();
+    return scopes ? [...scopes].sort() : undefined;
+  } catch (error) {
+    // verifyCredentials reports why the API rejected the token.
+    log.debug(`Could not read token scopes: ${stringifyUnknown(error)}`);
+    return;
   }
 }
 
@@ -212,6 +233,11 @@ export const statusCommand = buildCommand({
       ? await collectEnvToken(fromEnv)
       : undefined;
 
+    const [scopes, verification] = await Promise.all([
+      collectScopes(),
+      verifyCredentials(),
+    ]);
+
     const data: AuthStatusData = {
       authenticated: true,
       source: auth?.source ?? "oauth",
@@ -220,8 +246,9 @@ export const statusCommand = buildCommand({
       host: fromEnv ? undefined : getActiveAuthHost(),
       accounts: fromEnv ? undefined : listAccounts().length,
       token: collectTokenInfo(auth, flags["show-token"]),
+      scopes,
       defaults: collectDefaults(),
-      verification: await verifyCredentials(),
+      verification,
       envToken: envTokenData,
     };
 

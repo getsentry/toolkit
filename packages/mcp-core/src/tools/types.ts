@@ -6,7 +6,7 @@ import type {
 } from "@modelcontextprotocol/server";
 import type { z } from "zod";
 import type { Scope } from "../permissions";
-import type { Skill } from "../skills";
+import type { Access } from "../access";
 import type {
   Distribution,
   ProjectCapabilities,
@@ -143,6 +143,20 @@ export function isToolInDistribution(
   );
 }
 
+/**
+ * How an agent reverses a tool's write:
+ * - `{ tool }`: another tool undoes it, such as unlink_issue for link_issue.
+ * - `"self"`: calling the tool again with the old values undoes it.
+ * - `{ actions }`: for a tool with an `action` enum, the action that undoes
+ *   each action, such as `{ archive: "unarchive" }`.
+ * - `{ irreversible }`: why no tool can undo it.
+ */
+export type ToolUndo =
+  | "self"
+  | { tool: string }
+  | { actions: Readonly<Record<string, string>> }
+  | { irreversible: string };
+
 export interface ToolConfig<
   TSchema extends Record<string, z.ZodType> = Record<string, z.ZodType>,
   TOutputSchema extends ToolOutputSchema | undefined =
@@ -157,8 +171,8 @@ export interface ToolConfig<
   validateRawInput?: (
     params: Readonly<Record<string, unknown>>,
   ) => string | undefined;
-  skills: Skill[]; // Which skill categories this tool belongs to
-  includeInSkillDefinitions?: boolean; // Whether generated skill prompts advertise this tool
+  access: Access[]; // Which access categories this tool belongs to
+  includeInAccessDefinitions?: boolean; // Whether generated access prompts advertise this tool
   requiredScopes: Scope[]; // LEGACY: Which API scopes needed (deprecated, for backward compatibility)
   experimental?: boolean; // Mark tool as experimental (only shown in experimental mode)
   hideInExperimentalMode?: boolean; // Hide tool when experimental mode is active (for tools replaced by unified tools)
@@ -191,6 +205,11 @@ export interface ToolConfig<
     idempotentHint?: boolean;
     openWorldHint: boolean;
   };
+  /**
+   * How an agent reverses this tool's write. Every tool with
+   * `readOnlyHint: false` declares one (tools/tool-contract.test.ts).
+   */
+  undo?: ToolUndo;
   /**
    * MCP `_meta` sent with the tool in tools/list, for keys that hosts read,
    * such as `ui.resourceUri` (MCP Apps). Every key must be listed in

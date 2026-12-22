@@ -19,6 +19,14 @@ export type LocalSessionEvent = {
  */
 export const LOCAL_OVERSIZED_EVENT = "sentry.local.oversized";
 
+/**
+ * A command for the run that holds a lease, such as restarting one of its
+ * processes. Only a stream opened with the run's lease gets it. Data:
+ * `{ action: "restart", name }`.
+ */
+export const LOCAL_PROCESS_COMMAND_EVENT = "sentry.local.process-command";
+export type LocalProcessCommand = { action: "restart"; name: string };
+
 const UUID_V7_RE =
   /^([\da-f]{8})-([\da-f]{4})-7[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i;
 

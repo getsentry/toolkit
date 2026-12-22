@@ -18,8 +18,8 @@ import {
   MAX_PENDING_LINES,
   MAX_RECENT_LINES,
   normalizeForMatch,
-  observeLogs,
   outputCaptureEnv,
+  prefixLines,
   tailShowsEnvelope,
 } from "../../../src/commands/local/output-capture.js";
 import { logger } from "../../../src/lib/logger.js";
@@ -65,6 +65,13 @@ describe("createLineSplitter", () => {
     expect(lines).toEqual(["héllo wörld", "second"]);
   });
 
+  test("keeps blank lines, but not the empty rest of a long line", () => {
+    const lines: string[] = [];
+    const splitter = createLineSplitter((line) => lines.push(line), 4);
+    splitter.push("one\n\nabcd\n\n");
+    expect(lines).toEqual(["one", "", "abcd", ""]);
+  });
+
   test("splits a line longer than the limit, with or without a newline", () => {
     const lines: string[] = [];
     const splitter = createLineSplitter((line) => lines.push(line), 4);
@@ -86,6 +93,7 @@ describe("createOutputCapture", () => {
     const capture = createOutputCapture({
       ingestUrl: "http://localhost:8969/stream",
       commandLine: "npm run dev",
+      name: "web",
       send: async (body) => {
         sent.push(body);
       },
@@ -115,6 +123,7 @@ describe("createOutputCapture", () => {
         attributes: {
           "log.iostream": { value: "stdout", type: "string" },
           "process.command_line": { value: "npm run dev", type: "string" },
+          "service.name": { value: "web", type: "string" },
         },
       },
       expect.objectContaining({
@@ -134,6 +143,7 @@ describe("createOutputCapture", () => {
     const capture = createOutputCapture({
       ingestUrl: "http://localhost:8969/stream",
       commandLine: "app",
+      name: "1",
       send,
     });
     capture.record("stdout", "one");
@@ -157,6 +167,7 @@ describe("createOutputCapture", () => {
     const capture = createOutputCapture({
       ingestUrl: "http://localhost:8969/stream",
       commandLine: "app",
+      name: "1",
       send,
     });
     for (let i = 0; i < MAX_BATCH_LINES * 2 + 1; i++) {
@@ -184,6 +195,7 @@ describe("createOutputCapture", () => {
     const capture = createOutputCapture({
       ingestUrl: "http://localhost:8969/stream",
       commandLine: "app",
+      name: "1",
       send: async (body) => {
         sent.push(body);
       },
@@ -210,6 +222,7 @@ describe("createOutputCapture", () => {
     const capture = createOutputCapture({
       ingestUrl: "http://localhost:8969/stream",
       commandLine: "app",
+      name: "1",
       send: async (body) => {
         sent.push(body);
         await blocked;
@@ -250,6 +263,7 @@ describe("createOutputCapture", () => {
     const capture = createOutputCapture({
       ingestUrl: "http://localhost:8969/stream",
       commandLine: "app",
+      name: "1",
       send: async (body) => {
         active += 1;
         maxActive = Math.max(maxActive, active);
@@ -285,6 +299,7 @@ describe("createOutputCapture", () => {
     const capture = createOutputCapture({
       ingestUrl: "http://localhost:8969/stream",
       commandLine: "app",
+      name: "1",
       send,
     });
     for (let i = 0; i < MAX_BATCH_LINES * 5; i++) {
@@ -294,7 +309,7 @@ describe("createOutputCapture", () => {
     expect(send).toHaveBeenCalledOnce();
   });
 
-  describe("observeLogs", () => {
+  describe("observe", () => {
     /** An envelope of log items with these bodies, from `sdk`. */
     const logEnvelope = (bodies: string[], sdk = "sentry.python") =>
       [
@@ -302,13 +317,7 @@ describe("createOutputCapture", () => {
         [[{ type: "log" }, { items: bodies.map((body) => ({ body })) }]],
       ] as const;
 
-    /** Show one capture an envelope, as `local run` does. */
-    const observe = (
-      capture: ReturnType<typeof createOutputCapture>,
-      envelope: Parameters<typeof observeLogs>[1],
-    ) => observeLogs([capture], envelope, 0);
-
-    /** The bodies a capture sends for `lines`, with `observeLogs` called between. */
+    /** The bodies a capture sends for `lines`, with `observe` called between. */
     async function sentBodies(
       steps: ((capture: ReturnType<typeof createOutputCapture>) => void)[],
     ): Promise<string[]> {
@@ -316,6 +325,7 @@ describe("createOutputCapture", () => {
       const capture = createOutputCapture({
         ingestUrl: "http://localhost:8969/stream",
         commandLine: "app",
+        name: "1",
         send: async (body) => {
           sent.push(body);
         },
@@ -332,7 +342,7 @@ describe("createOutputCapture", () => {
     test("stops the capture once a log the app sent repeats one of its lines", async () => {
       const bodies = await sentBodies([
         (c) => c.record("stdout", "INFO:app:server started on 8000"),
-        (c) => observe(c, logEnvelope(["server started on 8000"])),
+        (c) => c.observe(logEnvelope(["server started on 8000"])),
         (c) => c.record("stdout", "INFO:app:request handled"),
       ]);
       // Lines already recorded are still sent; later ones aren't recorded.
@@ -358,7 +368,7 @@ describe("createOutputCapture", () => {
     ])("matches %s", async (_name, line, body) => {
       const bodies = await sentBodies([
         (c) => c.record("stdout", line),
-        (c) => observe(c, logEnvelope([body])),
+        (c) => c.observe(logEnvelope([body])),
         (c) => c.record("stdout", "INFO:app:request handled"),
       ]);
       expect(bodies).toHaveLength(1);
@@ -381,127 +391,10 @@ describe("createOutputCapture", () => {
     ])("keeps capturing after %s", async (_name, envelope) => {
       const bodies = await sentBodies([
         (c) => c.record("stdout", "server started on 8000"),
-        (c) => observe(c, envelope),
+        (c) => c.observe(envelope),
         (c) => c.record("stdout", "next line"),
       ]);
       expect(bodies).toEqual(["server started on 8000", "next line"]);
-    });
-
-    /** Two captures, as in a run of two apps, with lines at given seconds. */
-    function twoApps() {
-      let time = 0;
-      const make = () =>
-        createOutputCapture({
-          ingestUrl: "http://localhost:8969/stream",
-          commandLine: "app",
-          send: async () => {},
-          now: () => time * 1000,
-        });
-      const at = (seconds: number) => {
-        time = seconds;
-      };
-      return { web: make(), worker: make(), at };
-    }
-
-    test("stops only the app whose repeated line is closest in time to the log", async () => {
-      const { web, worker, at } = twoApps();
-      at(100);
-      web.record("stdout", "listening on port 3000");
-      at(160);
-      worker.record("stdout", "INFO listening on port 3000");
-      observeLogs(
-        [web, worker],
-        [
-          { sdk: { name: "sentry.python" } },
-          [
-            [
-              { type: "log" },
-              {
-                items: [{ body: "listening on port 3000", timestamp: 160.01 }],
-              },
-            ],
-          ],
-        ],
-        0,
-      );
-      const log = { body: "listening on port 3000", timestamp: 160 };
-      expect(worker.repeatDistance(log)).toBeUndefined();
-      expect(web.repeatDistance(log)).toBe(60);
-      await Promise.all([web.close(), worker.close()]);
-    });
-
-    test.each([
-      ["an ISO 8601 string", "1970-01-01T00:02:40.010000Z"],
-      ["a decimal string", "160.01"],
-    ])("reads a log time sent as %s", async (_name, timestamp) => {
-      const { web, worker, at } = twoApps();
-      at(100);
-      web.record("stdout", "listening on port 3000");
-      at(160);
-      worker.record("stdout", "INFO listening on port 3000");
-      observeLogs(
-        [web, worker],
-        [
-          { sdk: { name: "sentry.python" } },
-          [
-            [
-              { type: "log" },
-              { items: [{ body: "listening on port 3000", timestamp }] },
-            ],
-          ],
-        ],
-        0,
-      );
-      const log = { body: "listening on port 3000", timestamp: 160 };
-      expect(worker.repeatDistance(log)).toBeUndefined();
-      expect(web.repeatDistance(log)).toBe(60);
-      await Promise.all([web.close(), worker.close()]);
-    });
-
-    test("ignores logs the receiver took before the run started", async () => {
-      const bodies = await sentBodies([
-        (c) => c.record("stdout", "server started on 8000"),
-        (c) =>
-          observeLogs(
-            [c],
-            [
-              {
-                sdk: { name: "sentry.python" },
-                // A UUIDv7 from 1 ms after the epoch.
-                __spotlight_envelope_id: "00000000-0001-7000-8000-000000000000",
-              },
-              [
-                [
-                  { type: "log" },
-                  { items: [{ body: "server started on 8000" }] },
-                ],
-              ],
-            ],
-            Date.now(),
-          ),
-        (c) => c.record("stdout", "next line"),
-      ]);
-      expect(bodies).toEqual(["server started on 8000", "next line"]);
-    });
-
-    test("a log without a time stops the app that repeated it", async () => {
-      const { web, worker } = twoApps();
-      web.record("stdout", "web is ready to serve");
-      worker.record("stdout", "worker polling queue");
-      observeLogs([web, worker], logEnvelope(["worker polling queue"]), 0);
-      expect(
-        worker.repeatDistance({
-          body: "worker polling queue",
-          timestamp: undefined,
-        }),
-      ).toBeUndefined();
-      expect(
-        web.repeatDistance({
-          body: "web is ready to serve",
-          timestamp: undefined,
-        }),
-      ).toBe(0);
-      await Promise.all([web.close(), worker.close()]);
     });
 
     test("compares logs with the latest lines only", async () => {
@@ -513,7 +406,7 @@ describe("createOutputCapture", () => {
             c.record("stdout", `filler ${i}`);
           }
         },
-        (c) => observe(c, logEnvelope(["the very first line"])),
+        (c) => c.observe(logEnvelope(["the very first line"])),
         (c) => c.record("stdout", "still captured"),
       ]);
       expect(bodies.at(-1)).toBe("still captured");
@@ -565,5 +458,18 @@ describe("tailShowsEnvelope", () => {
     expect(tailShowsEnvelope(captured, true)).toBe(true);
     process.env[CAPTURING_OUTPUT_ENV] = "1";
     expect(tailShowsEnvelope(captured, true)).toBe(false);
+  });
+});
+
+describe("prefixLines", () => {
+  test("puts the prefix before every line, also one split across chunks", async () => {
+    const destination = new PassThrough();
+    const lines: string[] = [];
+    destination.on("data", (chunk: Buffer) => lines.push(chunk.toString()));
+    const prefixed = prefixLines(destination, "api | ");
+    prefixed.write("ready on");
+    prefixed.write(" 3000\nGET /");
+    await new Promise<void>((resolve) => prefixed.end("health\n", resolve));
+    expect(lines.join("")).toBe("api | ready on 3000\napi | GET /health\n");
   });
 });

@@ -1,6 +1,14 @@
 import { replayEnvelopes, defaultFixtures } from "../scripts/replay.ts";
 import { EventSource as NodeEventSource } from "eventsource";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  onTestFinished,
+  test,
+  vi,
+} from "vitest";
 import {
   act,
   cleanup,
@@ -202,10 +210,31 @@ async function openLatestReceiver() {
 }
 
 function viewButton(name: string): HTMLButtonElement {
-  if (!screen.queryByRole("button", { name })) {
-    fireEvent.click(screen.getByRole("button", { name: "Diagnostics" }));
+  const button = screen.queryByRole<HTMLButtonElement>("button", { name });
+  if (button) {
+    return button;
   }
+  fireEvent.click(screen.getByRole("button", { name: "Diagnostics" }));
   return screen.getByRole<HTMLButtonElement>("button", { name });
+}
+
+/**
+ * Open the viewer on a receiver that holds one item of every kind. Teardown is
+ * left to `afterEach` and `onTestFinished`: a test that times out keeps running,
+ * so a `cleanup()` in its own `finally` would unmount the next test's viewer.
+ */
+async function renderMixedSession() {
+  const { server, port } = await startReceiver();
+  onTestFinished(() => stopReceiver(server));
+  renderViewer(port);
+  await screen.findByText("Connected to local receiver");
+  await sendEnvelope(port, "GET /trace");
+  await sendEnvelope(port, "GET /error", { type: "event", level: "error" });
+  await sendEnvelope(port, "GET /logs", { type: "log" });
+  await sendEnvelope(port, "GET /feedback", { type: "user_report" });
+  await sendEnvelope(port, "GET /profile", { type: "profile" });
+  await sendEnvelope(port, "GET /sdk", { type: "client_report" });
+  await sendEnvelope(port, "GET /ai", { operation: "ai.generate" });
 }
 
 function captureAction(name: string): HTMLButtonElement {
@@ -880,47 +909,34 @@ describe("local receiver to viewer integration", () => {
     }
   });
 
-  test("renders every Explorer view from a receiver-backed telemetry session", async () => {
-    const { server, port } = await startReceiver();
+  // One test per view: finding a sidebar button by role is slow in jsdom, and
+  // all views in one test came close to the time limit on Windows.
+  test.each([
+    ["events", /^View transaction:/],
+    ["errors", /^View event:/],
+    ["logs", /^View log:/],
+    ["feedback", /^View user report:/],
+    ["envelopes", /^View envelope:/],
+    ["profiles", /^View profile:/],
+    ["sdks", /^View client report:/],
+    ["ai", /^View transaction:/],
+  ])(
+    "renders the %s view from a receiver-backed telemetry session",
+    async (view, event) => {
+      await renderMixedSession();
+      fireEvent.click(viewButton(`Open ${view} view`));
+      expect((await screen.findAllByLabelText(event)).length).toBeGreaterThan(
+        0,
+      );
+    },
+  );
 
-    try {
-      renderViewer(port);
-      await screen.findByText("Connected to local receiver");
-      await sendEnvelope(port, "GET /trace");
-      await sendEnvelope(port, "GET /error", { type: "event", level: "error" });
-      await sendEnvelope(port, "GET /logs", { type: "log" });
-      await sendEnvelope(port, "GET /feedback", { type: "user_report" });
-      await sendEnvelope(port, "GET /profile", { type: "profile" });
-      await sendEnvelope(port, "GET /sdk", { type: "client_report" });
-      await sendEnvelope(port, "GET /ai", { operation: "ai.generate" });
-
-      const explorerViews = [
-        ["Open events view", /^View transaction:/],
-        ["Open errors view", /^View event:/],
-        ["Open logs view", /^View log:/],
-        ["Open feedback view", /^View user report:/],
-        ["Open envelopes view", /^View envelope:/],
-        ["Open profiles view", /^View profile:/],
-        ["Open sdks view", /^View client report:/],
-        ["Open ai view", /^View transaction:/],
-      ] as const;
-
-      for (const [view, event] of explorerViews) {
-        fireEvent.click(viewButton(view));
-        // oxlint-disable-next-line no-await-in-loop -- each click changes the view the next lookup reads
-        expect((await screen.findAllByLabelText(event)).length).toBeGreaterThan(
-          0,
-        );
-      }
-
-      fireEvent.click(screen.getByRole("button", { name: "Open traces view" }));
-      expect(
-        await screen.findByRole("region", { name: "Trace waterfall" }),
-      ).not.toBeNull();
-    } finally {
-      cleanup();
-      await stopReceiver(server);
-    }
+  test("renders the traces view from a receiver-backed telemetry session", async () => {
+    await renderMixedSession();
+    fireEvent.click(viewButton("Open traces view"));
+    expect(
+      await screen.findByRole("region", { name: "Trace waterfall" }),
+    ).not.toBeNull();
   });
 
   test("a custom receiver shows under Recent receivers after a reload and reconnects from there", async () => {

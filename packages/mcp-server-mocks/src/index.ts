@@ -406,6 +406,18 @@ export const restHandlers: HttpHandler[] = buildHandlers([
   // User data endpoints - controlOnly: true (only available on sentry.io)
   {
     method: "get",
+    path: "/api/0/",
+    controlOnly: true,
+    fetch: () => {
+      return HttpResponse.json({
+        version: "0",
+        auth: { scopes: ["org:read", "project:read", "event:read"] },
+        user: userFixture,
+      });
+    },
+  },
+  {
+    method: "get",
     path: "/api/0/auth/",
     controlOnly: true,
     fetch: () => {
@@ -1194,6 +1206,26 @@ export const restHandlers: HttpHandler[] = buildHandlers([
     method: "get",
     path: "/api/0/projects/sentry-mcp-evals/cloudflare-mcp/uptime/4509100000001001/checks/",
     fetch: () => HttpResponse.json(uptimeChecksFixture),
+  },
+  {
+    method: "get",
+    path: "/api/0/organizations/sentry-mcp-evals/uptime-summary/",
+    fetch: ({ request }) => {
+      const id = new URL(request.url).searchParams.get("uptimeDetectorId");
+      return HttpResponse.json(
+        id === "4509100000001001"
+          ? {
+              [id]: {
+                totalChecks: 1440,
+                failedChecks: 3,
+                downtimeChecks: 0,
+                missedWindowChecks: 0,
+                avgDurationUs: 142000,
+              },
+            }
+          : {},
+      );
+    },
   },
   {
     method: "post",
@@ -2451,6 +2483,7 @@ The page \`/ai/mcp\` does not exist.
  * The following endpoints are configured with `controlOnly: true` to work ONLY
  * with the main host (sentry.io) and will NOT respond to requests from
  * region-specific hosts (us.sentry.io, de.sentry.io):
+ * - `/api/0/` (whoami scopes)
  * - `/api/0/auth/` (whoami endpoint)
  * - `/api/0/users/me/regions/` (find_organizations endpoint)
  *

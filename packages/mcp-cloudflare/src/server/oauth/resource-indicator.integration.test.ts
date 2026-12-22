@@ -86,7 +86,7 @@ async function authorize(resource: string) {
       refreshToken: "upstream-refresh-token",
       accessTokenExpiresAt: Date.now() + 60 * 60 * 1000,
       scope: "org:read",
-      grantedSkills: ["inspect"],
+      grantedAccess: ["inspect"],
       constraintOrganizationSlug: scope?.organizationSlug ?? null,
       constraintProjectSlug: scope?.projectSlug ?? null,
     } satisfies WorkerProps,

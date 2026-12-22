@@ -702,15 +702,37 @@ describe("resolveFromDsn", () => {
       sourcePath: "/test/.env",
     });
     mockGetCachedProject.mockReturnValue(undefined);
+    mockListOrganizationsUncached.mockResolvedValue([
+      { id: "123", slug: "acme", name: "Acme" },
+    ]);
 
     const result = await resolveFromDsn("/test");
 
-    // No getProject discovery call — the numeric IDs from the DSN are used
-    // directly (the API accepts them as org/project identifiers).
+    // No getProject discovery call: the org ID maps to a slug through the
+    // org list, and the DSN's project ID is used directly.
     expect(mockGetProject).not.toHaveBeenCalled();
-    expect(result?.org).toBe("123");
+    expect(result?.org).toBe("acme");
     expect(result?.project).toBe("456");
     expect(result?.projectId).toBe(456);
+  });
+
+  test("drops a DSN whose org is none of the user's", async () => {
+    mockDetectDsn.mockResolvedValue({
+      raw: "https://abc@o123.ingest.sentry.io/456",
+      protocol: "https",
+      publicKey: "abc",
+      host: "o123.ingest.sentry.io",
+      projectId: "456",
+      orgId: "123",
+      source: "env",
+    });
+    mockGetCachedProject.mockReturnValue(undefined);
+    mockGetOrgByNumericId.mockReturnValue(undefined);
+    mockListOrganizationsUncached.mockResolvedValue([
+      { id: "999", slug: "other", name: "Other" },
+    ]);
+
+    expect(await resolveFromDsn("/test")).toBeNull();
   });
 
   test("enriches org slug from the local regions cache without an API call", async () => {
@@ -786,6 +808,7 @@ describe("resolveOrgAndProject", () => {
     expect(result).not.toBeNull();
     expect(result?.org).toBe("default-org");
     expect(result?.project).toBe("default-project");
+    expect(result?.detectedFrom).toContain("saved defaults");
     expect(mockGetDefaultOrganization).toHaveBeenCalled();
     expect(mockGetDefaultProject).toHaveBeenCalled();
   });
@@ -944,6 +967,7 @@ describe("resolveAllTargets", () => {
     expect(result.targets).toHaveLength(1);
     expect(at(result.targets, 0).org).toBe("default-org");
     expect(at(result.targets, 0).project).toBe("default-project");
+    expect(at(result.targets, 0).detectedFrom).toContain("saved defaults");
   });
 
   test("resolves multiple DSNs in monorepo", async () => {
@@ -1298,11 +1322,14 @@ describe("resolveAllTargets", () => {
       fingerprint: "",
     });
     mockGetCachedProject.mockReturnValue(undefined);
+    mockListOrganizationsUncached.mockResolvedValue([
+      { id: "123", slug: "acme", name: "Acme" },
+    ]);
 
     const result = await resolveAllTargets({ cwd: "/test" });
 
     expect(result.targets).toHaveLength(1);
-    expect(at(result.targets, 0).org).toBe("123");
+    expect(at(result.targets, 0).org).toBe("acme");
     expect(at(result.targets, 0).project).toBe("456");
     // The DSN already identifies the target — no discovery API call.
     expect(mockGetProject).not.toHaveBeenCalled();

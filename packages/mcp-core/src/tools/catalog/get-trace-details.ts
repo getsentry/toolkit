@@ -65,7 +65,7 @@ interface SpanExpansionCandidate {
 export default defineTool({
   name: "get_trace_details",
   title: "Get Trace Details",
-  skills: ["inspect"], // Only available in inspect skill
+  access: ["inspect"], // Only available in inspect access
   requiredScopes: ["event:read"],
   requiredCapabilities: ["traces"],
   description:

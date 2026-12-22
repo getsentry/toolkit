@@ -61,7 +61,7 @@ export const getLatestBaseSnapshotOutputSchema = z.object({
 export default defineTool({
   name: "get_latest_base_snapshot",
   title: "Get Latest Base Snapshot",
-  skills: ["inspect"],
+  access: ["inspect"],
   requiredScopes: ["project:read"],
   description:
     "Get an app's latest UI screenshots (baseline or golden images) from preprod snapshots, such as the current screens, dark mode variants, or the baseline behind a visual regression. Returns each image's file name, display name, and description, grouped. For a snapshot comparison by ID, use get_snapshot.",
