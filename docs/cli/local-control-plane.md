@@ -502,7 +502,8 @@ are malformed remain available for raw inspection and byte-exact download throug
 their receiver IDs. An event item that is not JSON shows as `invalid`, not as an error.
 Receivers drop `http.client` spans and breadcrumbs for requests to their own
 loopback `/_local/` and `/stream` routes on the same port, which SDKs record for
-their own deliveries, and do not retain an envelope that has nothing else left.
+their own deliveries, and to the placeholder DSN of `local run` on any port.
+They do not retain an envelope that has nothing else left.
 Clearing a capture invalidates pending admissions, and closing a session drains
 accepted work before its final stream event.
 

@@ -10,11 +10,10 @@ import { createServer } from "node:http";
 import { logger } from "../../lib/logger.js";
 
 /**
- * Another spelling of 127.0.0.1. The Python SDK takes every request to its
- * DSN's hostname for one to Sentry and leaves it out of the trace, so
- * `localhost` or `127.0.0.1` would hide calls to the user's own services.
+ * Path of the placeholder DSN. The Python SDK records its sends to a DSN with
+ * a port as requests of the app, and receivers drop those by this path.
  */
-const PLACEHOLDER_HOST = "127.1";
+export const PLACEHOLDER_DSN_PATH = "/_local/placeholder";
 
 /**
  * Start a loopback endpoint that accepts envelopes and drops them, since
@@ -43,7 +42,7 @@ export function startPlaceholderDsn(): Promise<string | undefined> {
     server.listen(0, "127.0.0.1", () => {
       const address = server.address();
       const port = typeof address === "object" && address ? address.port : 0;
-      resolve(`http://local@${PLACEHOLDER_HOST}:${port}/0`);
+      resolve(`http://local@127.0.0.1:${port}${PLACEHOLDER_DSN_PATH}/0`);
     });
   });
 }

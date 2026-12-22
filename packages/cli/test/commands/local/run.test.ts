@@ -622,11 +622,13 @@ describe("sentry local run", () => {
       const { result } = await runInSession([process.execPath, "-e", ""]);
       await result;
       const placeholder = spawnCapture.env?.["SENTRY_DSN"];
-      expect(placeholder).toMatch(/^http:\/\/local@127\.1:\d+\/0$/);
+      expect(placeholder).toMatch(
+        /^http:\/\/local@127\.0\.0\.1:\d+\/_local\/placeholder\/0$/,
+      );
 
       const { host, username } = new URL(placeholder!);
       const res = await originalFetch()(
-        `http://${host}/api/0/envelope/?sentry_key=${username}`,
+        `http://${host}/_local/placeholder/api/0/envelope/?sentry_key=${username}`,
         { method: "POST", body: "{}\n" },
       );
       expect(res.status).toBe(200);
