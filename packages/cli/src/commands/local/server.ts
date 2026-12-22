@@ -338,7 +338,17 @@ function isHostedUiStreamRequest(request: {
 }
 
 /** The receiver's ingest paths, which take `POST`. */
-const INGEST_PATH_RE = /^\/(?:stream|api\/[^/]+\/envelope\/?)$/;
+const INGEST_PATH_RE =
+  /^\/(?:stream(?:\/app\/[^/]+(?:\/stream)?)?|api\/[^/]+\/envelope\/?)$/;
+
+/**
+ * The ingest path for one app of a `local run`. SDK envelopes don't say which
+ * process sent them, and SDKs keep a URL's path (Node.js drops its query), so
+ * the path is what tells the run's apps apart.
+ */
+export function appIngestPath(app: string): string {
+  return `/stream/app/${encodeURIComponent(app)}`;
+}
 
 /** An SDK sending an envelope, or a browser's preflight for one. */
 function isIngestRequest(request: {
@@ -639,6 +649,7 @@ export function buildApp(
       contentType,
       receiverUrl: c.req.url,
       userAgent,
+      sender: c.req.param("app"),
     });
 
     reportIngestStatus(buffer, result);
@@ -646,6 +657,9 @@ export function buildApp(
   };
 
   app.post("/stream", ingest);
+  app.post("/stream/app/:app", ingest);
+  // PHP's Spotlight transport adds `/stream` to the URL.
+  app.post("/stream/app/:app/stream", ingest);
   app.post("/api/:projectId/envelope/", ingest);
   app.post("/api/:projectId/envelope", ingest);
 

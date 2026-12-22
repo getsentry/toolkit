@@ -48,6 +48,9 @@ Env vars injected into the child process:
 | `<PREFIX>SENTRY_SPOTLIGHT` | `http://localhost:<port>/stream` |
 | `SENTRY_TRACES_SAMPLE_RATE` | `1` (unless already set) |
 | `SENTRY_RELEASE` | `sentry-cli-local` (unless already set) |
+| `SENTRY_DSN` | A placeholder that sends nothing anywhere (unless already set, in the environment or a `.env` file) |
+
+Some Node.js SDK versions add no trace headers to their requests without a DSN, so an app and the services it calls would show up as separate traces. The placeholder points at `local run` itself, which drops what arrives there. A DSN in a framework variable such as `NEXT_PUBLIC_SENTRY_DSN`, or in the `.env` file of a monorepo package, also counts as set, so the placeholder never replaces it. An app behind an `http_proxy` doesn't get it, because its SDK would send through the proxy. Go, Rust, Elixir, and Ruby commands, and compiled binaries started by their path, don't get it; see [Daemon-owned sessions](#daemon-owned-sessions) for theirs.
 
 The `<PREFIX>` variants put the URL where your bundler can inline it into browser code: `PUBLIC_` (SvelteKit, Astro, Qwik), `NEXT_PUBLIC_` (Next.js), `VITE_` (Vite), `NUXT_PUBLIC_` (Nuxt), `REACT_APP_` (Create React App), `VUE_APP_` (Vue CLI), and `GATSBY_` (Gatsby). The browser SDK does not read them on its own yet.
 
@@ -55,13 +58,15 @@ When `local run` sees `wrangler dev` and a `wrangler.json`, `wrangler.jsonc`, or
 
 ### App output as logs
 
-With `--capture-output`, `local run` records each line your app writes to standard output or standard error as a Sentry log, so the viewer shows the app's output next to its errors and traces, and `--json` adds a `log` record for each line. Your terminal still shows the output, and the terminal tail doesn't print these logs again. It's off by default, because the app loses its terminal (see below).
+`local run` records each line your app writes to standard output or standard error as a Sentry log, as `spotlight run` does, so the viewer shows the app's output next to its errors and traces, and `--json` gets a `log` record for each line. Your terminal still shows the output, and the terminal tail doesn't print these logs again. The app loses its terminal (see below); pass `--no-capture-output` to leave it the terminal and record only what the SDK sends.
 
 - A line from standard output is an `info` log and a line from standard error an `error` log, as in `spotlight run`, so the viewer's Errors view lists standard error lines too. Each log has the attributes `log.iostream` (`stdout` or `stderr`), `process.command_line`, and `process.pid`.
 - The log keeps the text a terminal shows: ANSI color codes are removed, and a line redrawn with a carriage return, like a progress bar, keeps its last state. Blank lines are skipped, and lines longer than 8,192 characters are split.
-- Lines go to the receiver at most once a second, up to 200 lines per batch, so captured output adds at most one envelope per second toward `--max-envelopes`. A steady stream still fills the default 500 in about 8 minutes and pushes out older errors and traces, so raise `--max-envelopes` for a chatty app. When the app writes faster than that, the oldest waiting lines are dropped, and `local run` warns once.
+- Lines go to the receiver in batches of up to 1,000, one envelope at a time: a full batch goes as soon as the previous one is in, and a partial batch after a second. Each envelope counts toward `--max-envelopes`, so a quiet app adds at most one a second, and a chatty one one per 1,000 lines. A steady stream still fills the default 500 and pushes out older errors and traces, so raise `--max-envelopes` for a chatty app.
+- No line is dropped. When 2,000 lines are waiting to be sent, `local run` stops reading the app's output until half of them are in, so an app that writes faster than the receiver takes waits on its writes, as it would on a slow terminal, and the terminal shows its output later too. When the app exits, the run sends every line still waiting before it ends.
 - To read the output, `local run` gets it through a pipe instead of handing the app your terminal. So that Python output isn't held back until exit and color stays on, it sets `PYTHONUNBUFFERED=1` and, when standard output is a terminal, `FORCE_COLOR=1`, unless you set them or `NO_COLOR`. Other runtimes, such as Ruby or C programs, may hold output back until they exit, and tools that check for a terminal change their output or turn off interactive prompts. Lines written to standard output and standard error at nearly the same time can show in a different order than they would on a terminal.
-- If your SDK already sends console or `logging` output as logs, such as with `consoleLoggingIntegration` or Python's `enable_logs`, each line arrives twice.
+- If your SDK already sends console or `logging` output as logs, such as with `consoleLoggingIntegration` or Python's `enable_logs`, `local run` stops recording the app's output once one of those logs repeats a line the app wrote: a log body of 8 or more characters found in one of the app's latest 10,000 lines. Both are compared without ANSI escapes and other control characters, with runs of whitespace as one space, so a colored line or a logger's prefix, like `INFO:root:`, still matches. The lines recorded before that arrive twice. Only the app that sent the log stops: a run that starts its own receiver gives each app its own `SENTRY_SPOTLIGHT` path (`/stream/app/<name>`) to tell them apart. When the sender isn't known, recording goes on, so those lines arrive twice. That is the case in a session, with a receiver that was already running, and for SDKs that don't send to that path, such as Ruby's.
+- After that point, as with `spotlight run`, the app's lines that its SDK doesn't log are lost from the logs, such as a crash's stack trace printed to standard error or output from a library that doesn't use the logger. Without `--json`, the terminal still shows them. With `--json`, they reach neither standard output nor the terminal, only the logs the SDK sends; pass `--no-capture-output` to keep them on the terminal instead.
 - A `sentry local` command that your app starts, such as a `local run` in its `dev` script, leaves the output alone, since the outer run already records it.
 
 `--verify` never records output, since a log from the app's own output would count as its first event.
@@ -82,7 +87,7 @@ Pass `--app name=command` once per app to start them together, as in `sentry loc
 
 Two or more quoted commands after `--`, as in `sentry local run -- 'npm run dev' 'python manage.py runserver'`, start together the same way. A run is read this way only when every argument after `--` contains a space; anything else is one command and its arguments, as before. Pass commands with `--app` or after `--`, not both.
 
-Each command is a process with a name. An `--app` takes the name before its first `=`, which has letters, digits, `_`, and `-`, so `--app api='FOO=1 python app.py'` runs `FOO=1 python app.py` as `api`. A command after `--` is named by its position, `1`, `2`, and so on, and a single command is `1`. One `--app` is a named shell command too. With `--capture-output` or `--json`, which read the apps' output anyway, each line starts with its process's name, and captured lines carry it as the `service.name` attribute. Otherwise each app keeps the terminal and its lines show as they are.
+Each command is a process with a name. An `--app` takes the name before its first `=`, which has letters, digits, `_`, and `-`, so `--app api='FOO=1 python app.py'` runs `FOO=1 python app.py` as `api`. A command after `--` is named by its position, `1`, `2`, and so on, and a single command is `1`. One `--app` is a named shell command too. With several, each line on the terminal starts with its process's name, and recorded lines carry the name as the `service.name` attribute. With `--no-capture-output`, each app keeps the terminal and its lines show as they are.
 
 The run ends when a process exits on its own and stops the others, with that process's exit code. A process that `sentry local session restart` started is the exception: when it exits, the run keeps going so you can fix it and restart it again, and it ends only when no process is left running.
 
@@ -117,7 +122,7 @@ On Laravel, uncomment this line in `config/sentry.php`:
 
 **Go and Rust.** Their SDKs have no Spotlight support. With `--session`, `local run` hands them the session's DSN; see [Daemon-owned sessions](#daemon-owned-sessions). Without it, point the DSN at the local server's regular Sentry ingest path, and pin the port so the two match: set `SENTRY_DSN=http://key@localhost:8970/0` and run `sentry local run --port 8970`. Without `--port`, a run moves to a free port when the Local daemon holds 8969, and the daemon drops DSN-style posts, so events would vanish without an error. Everything the SDK sends then goes to the local server, so leave your real DSN out while you do this.
 
-When a run ends and nothing reached Sentry Local, `local run` says so and names the likely cause, such as an SDK that ignores `SENTRY_SPOTLIGHT`, with a link to these docs. When a coding agent runs it, it also prints numbered steps to debug the setup until events arrive, such as rerunning with `--verify`. Housekeeping such as SDK sessions and client reports, and the run's own `--capture-output` lines, don't count.
+When a run ends and nothing reached Sentry Local, `local run` says so and names the likely cause, such as an SDK that ignores `SENTRY_SPOTLIGHT`, with a link to these docs. When a coding agent runs it, it also prints numbered steps to debug the setup until events arrive, such as rerunning with `--verify`. Housekeeping such as SDK sessions and client reports, and the lines `local run` records from the app's output, don't count.
 
 **Browser apps** (Next.js, Vite, and other bundlers). Pass the prefixed variable to the Spotlight integration in your client config:
 
@@ -151,7 +156,7 @@ export default Sentry.withSentry(
 
 While `local run` is active, `tunnel` sends Worker events only to the local server, even with a real DSN.
 
-**Features that need a DSN.** Without one, the browser SDK drops session replays and does not add trace headers to its requests, so browser and server traces do not link. The Python SDK drops logs still buffered when the process exits. To get these, set a placeholder DSN such as `https://local@localhost/0` while you run under `local run`. In the browser, send through `tunnel` instead of the integration, so nothing goes to the placeholder and nothing arrives twice:
+**Features that need a DSN.** Without one, the browser SDK drops session replays and does not add trace headers to its requests, so browser and server traces do not link. `local run` gives servers a placeholder DSN, but can't set the browser's. Set one such as `https://local@localhost/0` there while you run under `local run`, and send through `tunnel` instead of the integration, so nothing goes to the placeholder and nothing arrives twice:
 
 ```ts
 Sentry.init({
@@ -279,10 +284,14 @@ epoch seconds, even when the SDK sends ISO 8601 strings. Strings never contain
 ANSI color codes, so colored log output from tools like werkzeug or uvicorn
 comes through as plain text. Transaction records add `failed_span_count` when any of their spans failed. Log records list only custom attributes, like the tail; add `-a` to also
 get the attributes the SDK adds (except `sentry.*`). `level` is the value the
-SDK sent, so logs use `warn` and events use `warning`. In `local run --json`, the wrapped app's standard output is also forwarded to standard error,
-leaving standard output exclusively for JSON records. Each line of the
-app's output is also a `log` record there, with `log.iostream` in its
-`attributes` (see [App output as logs](#app-output-as-logs)).
+SDK sent, so logs use `warn` and events use `warning`.
+
+In `local run --json`, the wrapped app's output doesn't reach the terminal,
+leaving standard output exclusively for JSON records: each line the app
+writes is a `log` record, with `log.iostream` in its `attributes` (see
+[App output as logs](#app-output-as-logs)). With `--no-capture-output`, and
+in a `--verify` run of one app, the app's output goes to standard error
+instead.
 
 ## Agent-debugging fixture
 
@@ -384,8 +393,8 @@ How an SDK reaches a session depends on its Spotlight support:
   such as a compiled Go or Rust binary, take `dsn` from
   `sentry local session create <name> --json` and start the app with it as
   `SENTRY_DSN`, either on its own or under `local run --session <name>`, which
-  joins that session. `local run --session` leaves `SENTRY_DSN` alone for
-  Node.js and Python, which would otherwise send every event twice.
+  joins that session. Node.js and Python get the placeholder DSN
+  instead, since they would send every event to the session twice.
 - **Deno**: `@sentry/deno` doesn't read `SENTRY_DSN`, so pass it the `dsn`
   from `sentry local session view <name> --json`. An app that uses
   `npm:@sentry/node` reads `SENTRY_SPOTLIGHT` like Node.js.

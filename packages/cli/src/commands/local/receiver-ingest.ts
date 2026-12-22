@@ -17,6 +17,7 @@ export {
   prepareReceiverEnvelope,
   receiverEnvelopeId,
   receiverEnvelopeReceivedAt,
+  receiverEnvelopeSender,
   type ReceiverBuffer,
   type ReceiverEnvelope,
 } from "./envelope.js";
@@ -186,6 +187,8 @@ export function ingestReceiverEnvelope(
     /** URL the delivery was posted to, which identifies the receiver's own routes. */
     receiverUrl?: string;
     userAgent?: string | undefined;
+    /** The app of a `local run` that the ingest path names. */
+    sender?: string | undefined;
     /**
      * Capture had stopped by the time the body finished arriving. The size
      * limits still apply first, so a late oversized delivery reports 413.
@@ -256,6 +259,7 @@ export function ingestReceiverEnvelope(
           contentType: CONTENT_TYPE,
           userAgent: input.userAgent,
           duplicateKey,
+          sender: input.sender,
         }),
       );
       return accepted;
