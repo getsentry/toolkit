@@ -26,7 +26,12 @@ export const LOCAL_ORG = "@local";
 export const LOCAL_COMMANDS: ReadonlySet<string> = new Set([
   "trace list",
   "trace view",
+  "trace logs",
   "span list",
+  "span view",
+  "log list",
+  "log view",
+  "log tail",
 ]);
 
 /** Identity of the local credential, so no response cache entry is shared. */
@@ -38,6 +43,19 @@ const LOCAL_TOKEN = "sentry-local";
 /** Whether an organization slug selects Sentry Local. */
 export function isLocalOrg(org: string | undefined): boolean {
   return org === LOCAL_ORG;
+}
+
+/** `<org>/<project>/` in front of an ID. `@local/<id>` names no project. */
+export function targetPrefix(org: string, project = ""): string {
+  return project ? `${org}/${project}/` : `${org}/`;
+}
+
+/**
+ * {@link targetPrefix} for a hint that leaves the target out because the CLI
+ * detects it. It never detects Sentry Local, so only `@local` gets one.
+ */
+export function localTargetPrefix(org: string, project = ""): string {
+  return isLocalOrg(org) ? targetPrefix(org, project) : "";
 }
 
 /**

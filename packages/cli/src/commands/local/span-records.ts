@@ -60,8 +60,10 @@ function plainAttributes(value: unknown): Record<string, LocalAttributeValue> {
   return attributes;
 }
 
-/** Values of span v2 typed attributes (`{ key: { type, value } }`). */
-function typedAttributes(value: unknown): Record<string, LocalAttributeValue> {
+/** Values of span v2 and log typed attributes (`{ key: { type, value } }`). */
+export function typedAttributes(
+  value: unknown,
+): Record<string, LocalAttributeValue> {
   const attributes: Record<string, LocalAttributeValue> = {};
   for (const [key, entry] of Object.entries(record(value))) {
     const inner = record(entry)["value"];

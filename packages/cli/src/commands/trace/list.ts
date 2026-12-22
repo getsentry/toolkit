@@ -31,18 +31,14 @@ import {
   paginationHint,
   TARGET_PATTERN_NOTE,
 } from "../../lib/list-command.js";
-import { isLocalOrg } from "../../lib/local-server.js";
+import { localTargetPrefix } from "../../lib/local-server.js";
 import type { ListEnvelope } from "../../lib/org-list.js";
 import { withProgress } from "../../lib/polling.js";
-import {
-  type ResolvedProjectBoundTarget,
-  resolveLogProjectId,
-  resolveProjectBoundTarget,
-} from "../../lib/resolve-target.js";
+import { resolveLogProjectId } from "../../lib/resolve-target.js";
 import { sanitizeQuery } from "../../lib/search-query.js";
 import {
-  orgProjectTarget,
   type ProjectBoundTarget,
+  projectBoundTarget,
 } from "../../lib/target-positional.js";
 import {
   appendPeriodHint,
@@ -86,22 +82,6 @@ type TraceListResult = {
   /** Project slug for display and hints; empty for `@local/` */
   project: string;
 };
-
-/**
- * The command's target. `@local/` names no project: Sentry Local then reads its
- * newest open session, or the sessions that `--query` names. The CLI can't
- * list sessions as projects, so the project stays empty.
- */
-const traceListTarget = orgProjectTarget(
-  async (parsed, context): Promise<ResolvedProjectBoundTarget> =>
-    parsed.type === "org-all" && isLocalOrg(parsed.org)
-      ? { org: parsed.org, project: "" }
-      : await resolveProjectBoundTarget(
-          parsed,
-          context.cwd,
-          context.commandName,
-        ),
-);
 
 /** Accepted values for the --sort flag */
 const VALID_SORT_VALUES: SortValue[] = ["date", "duration"];
@@ -270,7 +250,7 @@ export const listCommand = buildListCommand("trace", {
         {
           placeholder: "org/project",
           brief: PROJECT_TARGET_BRIEF,
-          parse: traceListTarget,
+          parse: projectBoundTarget,
           optional: true,
         },
       ],
@@ -316,9 +296,7 @@ export const listCommand = buildListCommand("trace", {
     // Resolve slug → numeric ID so the Events query scopes via the `project`
     // param. `project:<slug>` only matches actively-selected projects and can
     // otherwise 400 with "not actively selected" (#1317).
-    const projectId = project
-      ? await resolveLogProjectId(org, project)
-      : undefined;
+    const projectId = await resolveLogProjectId(org, project);
     // Build context key and resolve cursor for pagination
     const contextKey = buildPaginationContextKey("trace", `${org}/${project}`, {
       sort: flags.sort,
@@ -367,9 +345,7 @@ export const listCommand = buildListCommand("trace", {
     if (traces.length === 0 && nav) {
       hint = `No traces on this page. ${nav}`;
     } else if (traces.length > 0) {
-      const viewCommand = isLocalOrg(org)
-        ? sentry`trace view @local/<TRACE_ID>`
-        : sentry`trace view <TRACE_ID>`;
+      const viewCommand = sentry`trace view ${localTargetPrefix(org)}<TRACE_ID>`;
       const countText = `Showing ${traces.length} trace${traces.length === 1 ? "" : "s"}.`;
       hint = nav
         ? `${countText} ${nav}`

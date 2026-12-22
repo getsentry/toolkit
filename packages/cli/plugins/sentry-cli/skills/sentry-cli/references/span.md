@@ -78,6 +78,9 @@ sentry span list cli-server abc123def456abc123def456abc12345
 
 # Fetch the next page of a trace
 sentry span list abc123def456abc123def456abc12345 -c next
+
+# List DB spans from the Sentry Local session 'web', with no login
+sentry span list @local/web -q "op:db"
 ```
 
 ### `sentry span view [<org>/<project>/]<trace-id> <span-id...>`
@@ -132,6 +135,9 @@ sentry span view abc123def456abc123def456abc12345 a1b2c3d4e5f67890 b2c3d4e5f6789
 
 # Specify the organization and project explicitly
 sentry span view my-org/backend/abc123def456abc123def456abc12345 a1b2c3d4e5f67890
+
+# View a span that Sentry Local captured, with no login
+sentry span view @local/abc123def456abc123def456abc12345 a1b2c3d4e5f67890
 ```
 
 All commands also support `--json`, `--fields`, `--help`, `--log-level`, and `--verbose` flags.

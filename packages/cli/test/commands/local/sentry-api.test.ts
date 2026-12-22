@@ -6,6 +6,7 @@
 
 import {
   vListOrganizationEventsResponse,
+  vListOrganizationTraceLogsResponse,
   vRetrieveProjectTraceItemResponse,
 } from "@sentry/api/valibot";
 import { safeParse } from "valibot";
@@ -19,9 +20,13 @@ import {
   getTrace,
   getTraceItem,
   listEvents,
+  listTraceLogs,
   sessionStoreSource,
 } from "../../../src/commands/local/sentry-api.js";
-import { TransactionsResponseSchema } from "../../../src/types/sentry.js";
+import {
+  DetailedLogsResponseSchema,
+  TransactionsResponseSchema,
+} from "../../../src/types/sentry.js";
 
 const CONTROL_TOKEN = "control-token";
 const TRACE_ID = "aaaaaaaa000000000000000000000001";
@@ -92,6 +97,34 @@ const users = envelope("transaction", {
       data: { "http.response.status_code": 200 },
     },
   },
+});
+
+/** Two logs of the checkout trace, then one that names no trace. */
+const logs = envelope("log", {
+  items: [
+    {
+      trace_id: TRACE_ID,
+      span_id: "a000000000000002",
+      timestamp: T0 + 0.02,
+      level: "error",
+      severity_number: 17,
+      body: "query failed",
+      attributes: {
+        "db.rows": { type: "integer", value: 500 },
+        "code.line.number": { type: "integer", value: 42 },
+        "sentry.environment": { type: "string", value: "dev" },
+        "sentry.sdk.name": { type: "string", value: "sentry.python" },
+      },
+    },
+    {
+      trace_id: TRACE_ID,
+      timestamp: T0 + 0.02,
+      level: "info",
+      body: "retrying",
+      attributes: { "db.rows": { type: "integer", value: 99 } },
+    },
+    { timestamp: T0 + 1, level: "warn", body: "cache cold" },
+  ],
 });
 
 async function sessionWith(...bodies: string[]) {
@@ -308,7 +341,7 @@ describe("listEvents", () => {
     expect(names("carts")).toEqual(["POST /checkout"]);
     expect(
       names("is_transaction:true", { sort: "-span.duration", per_page: 2 }),
-    ).toEqual(["POST /checkout", "charge card"]);
+    ).toEqual(["POST /checkout", "GET /users"]);
     expect(
       run("is_transaction:true", { per_page: 2 }).headers?.["Link"],
     ).toContain('rel="next"; results="true"; cursor="0:2:0"');
@@ -341,12 +374,149 @@ describe("listEvents", () => {
       listEvents(source, {
         ...base,
         org: "@local",
-        query: { ...TRACE_LIST, dataset: "logs" },
+        query: { ...TRACE_LIST, dataset: "errors" },
       }),
     ).toMatchObject({ status: 400 });
     expect(
       listEvents(source, { ...base, org: "acme", query: TRACE_LIST }),
     ).toMatchObject({ status: 404 });
+  });
+});
+
+describe("logs", () => {
+  const LOG_VIEW = {
+    dataset: "logs" as const,
+    field: [
+      "sentry.item_id",
+      "trace",
+      "severity",
+      "timestamp",
+      "timestamp_precise",
+      "message",
+      "project",
+      "environment",
+      "release",
+      "sdk.name",
+      "span_id",
+      "code.line.number",
+    ],
+  };
+  const URL = "http://localhost:8969/api/0/organizations/@local/events/";
+
+  async function logSession() {
+    const { plane, source } = await sessionWith(checkout, logs);
+    const run = (query: string, extra: Record<string, unknown> = {}) =>
+      listEvents(source, {
+        org: "@local",
+        url: URL,
+        now: NOW,
+        query: { ...LOG_VIEW, query, ...extra },
+      });
+    const rows = (query: string, extra?: Record<string, unknown>) =>
+      (run(query, extra).body as { data: Record<string, unknown>[] }).data;
+    return { plane, source, run, rows };
+  }
+  const messages = (rows: Record<string, unknown>[]) =>
+    rows.map((row) => row["message"]);
+
+  test("searches logs by severity, text, attributes, and trace", async () => {
+    const { rows } = await logSession();
+    // Newest first. Logs of the same time keep the order they were sent in.
+    const all = ["cache cold", "retrying", "query failed"];
+    expect(messages(rows("project:web"))).toEqual(all);
+    expect(messages(rows("", { sort: "timestamp" }))).toEqual(all.toReversed());
+    expect(messages(rows("severity:error"))).toEqual(["query failed"]);
+    expect(messages(rows("cold"))).toEqual(["cache cold"]);
+    expect(messages(rows("db.rows:>100"))).toEqual(["query failed"]);
+    expect(messages(rows(`trace:${TRACE_ID}`))).toEqual([
+      "retrying",
+      "query failed",
+    ]);
+    const precise = rows("severity:error")[0]?.["timestamp_precise"];
+    expect(messages(rows(`timestamp_precise:>${String(precise)}`))).toEqual([
+      "cache cold",
+    ]);
+  });
+
+  test("gives a log an ID that finds it again, with its attributes", async () => {
+    const { plane, source, run, rows } = await logSession();
+    const ids = rows("").map((row) => row["sentry.item_id"]);
+    expect(new Set(ids).size).toBe(3);
+    const id = String(rows("severity:error")[0]?.["sentry.item_id"]);
+    expect(id).toMatch(/^[0-9a-f]{12}8[0-9a-f]{19}$/);
+
+    // `log view @local/<log-id>` reads every session, not only the newest.
+    await ingest(plane, "newer", []);
+    const viewed = run(`sentry.item_id:[${id}]`, { project: ["-1"] });
+    expect(viewed.body).toMatchObject({
+      data: [
+        {
+          message: "query failed",
+          project: "web",
+          environment: "dev",
+          release: null,
+          "sdk.name": "sentry.python",
+          "code.line.number": "42",
+        },
+      ],
+    });
+    expect(safeParse(DetailedLogsResponseSchema, viewed.body).success).toBe(
+      true,
+    );
+    expect(
+      getTraceItem(source, {
+        org: "@local",
+        itemId: id,
+        traceId: TRACE_ID,
+        itemType: "logs",
+      }),
+    ).toMatchObject({
+      status: 200,
+      body: {
+        itemId: id,
+        attributes: expect.arrayContaining([
+          { name: "severity", type: "str", value: "error" },
+          { name: "db.rows", type: "int", value: 500 },
+        ]),
+      },
+    });
+  });
+
+  test("lists a trace's logs from every session, or the one the query names", async () => {
+    const { plane, source } = await logSession();
+    await ingest(plane, "worker", [
+      envelope("log", {
+        items: [{ trace_id: TRACE_ID, timestamp: T0 + 2, body: "charged" }],
+      }),
+    ]);
+    const run = (query?: string) =>
+      listTraceLogs(source, {
+        org: "@local",
+        url: URL,
+        now: NOW,
+        query: {
+          traceId: [TRACE_ID.toUpperCase()],
+          sort: ["-timestamp"],
+          ...(query && { query }),
+        },
+      });
+    const list = (query?: string) =>
+      messages((run(query).body as { data: Record<string, unknown>[] }).data);
+    expect(list()).toEqual(["charged", "retrying", "query failed"]);
+    expect(list("project:web severity:error")).toEqual(["query failed"]);
+    expect(list("project:worker")).toEqual(["charged"]);
+    expect(
+      safeParse(vListOrganizationTraceLogsResponse, run().body).issues,
+    ).toBe(undefined);
+  });
+
+  test("refuses aggregates", async () => {
+    const { run } = await logSession();
+    expect(run("", { field: ["severity", "count()"] })).toMatchObject({
+      status: 400,
+      body: { detail: expect.stringContaining("count()") },
+    });
+    expect(run("", { sort: "-count()" }).status).toBe(400);
   });
 });
 

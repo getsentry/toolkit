@@ -162,6 +162,9 @@ sentry trace logs --json abc123def456abc123def456abc12345
 
 # Logs for a trace in an explicit organization
 sentry trace logs my-org/abc123def456abc123def456abc12345
+
+# View the logs of a trace that Sentry Local captured, with no login
+sentry trace logs @local/abc123def456abc123def456abc12345
 ```
 
 All commands also support `--json`, `--fields`, `--help`, `--log-level`, and `--verbose` flags.

@@ -32,7 +32,7 @@ account.
   `sentry local event`, `sentry local trace`, and `sentry local envelope`
   commands that query a session.
 - The organization `@local` in the regular CLI, as in
-  `sentry trace list @local/<session>` and `sentry trace view @local/<trace-id>`,
+  `sentry log list @local/<session>` and `sentry trace view @local/<trace-id>`,
   which reads the daemon through a Sentry-compatible API under `/api/0/`.
 - `sentry local session restart`, which restarts the processes of a
   session's runs, or only the named ones.
@@ -102,9 +102,15 @@ account.
   fixed placeholder token. It never sends a stored or environment token, a
   refreshed token, or `SENTRY_CUSTOM_HEADERS`, because any local process can
   listen on the daemon's port.
-- The daemon's Sentry API answers only the routes and fields that
-  `trace list` and `trace view` send, with the shapes Sentry returns. Any other
-  route under `/api/0/` is a 404 that names the route.
+- The daemon's Sentry API answers only the routes and fields that the `trace`,
+  `span`, and `log` commands send, with the shapes Sentry returns. Any other
+  route under `/api/0/` is a 404 that names the route and those commands.
+- SDKs send logs without an ID. The daemon derives one from the log's envelope
+  and its place in it, so an ID from `log list` opens the same log in
+  `log view` for as long as the envelope is retained.
+- `log tail` on `@local` tells new logs by ID, not by time: each process
+  sends its logs in batches, so a log may arrive after newer ones of another
+  process.
 - A receiver that `local serve` or `local run` starts without `--session`
   serves the same routes for its buffer, as the one project `default`, on
   whatever interface it listens on, like its stream.
@@ -169,9 +175,10 @@ account.
 
 - The daemon's Sentry API does not serve trace-meta, replays, the project
   list, attribute names or values, issues, single events, datasets other
-  than spans, or any aggregate.
+  than spans and logs, or any aggregate.
   `trace view` skips its replay lookup, and other commands on `@local` fail.
 - The viewer reads only the SSE stream: the hosted viewer may not read
   `/api/0` on the daemon or a receiver, and the CLI reaches only the
   daemon's, never a receiver's.
-- `trace view --web` on `@local` opens a hosted URL, which has no such trace.
+- `--web` on `@local`, as in `trace view --web`, opens a hosted URL, which has
+  no such data.
