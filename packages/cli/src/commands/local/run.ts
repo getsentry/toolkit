@@ -22,7 +22,6 @@ import {
   spawn,
 } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { open } from "node:fs/promises";
 import type { Server } from "node:http";
 import type { Writable } from "node:stream";
 import { basename, join, resolve, win32 } from "node:path";
@@ -88,6 +87,7 @@ import {
   createLocalDaemonSession,
   type LocalDaemonSession,
   leasedStreamUrl,
+  processSessionUrls,
   releaseLocalDaemonSession,
   reportLocalDaemonProcesses,
   warnMaxEnvelopesIgnoredOnJoin,
@@ -278,41 +278,36 @@ function dotenvWithDsn(cwd: string): string | undefined {
   });
 }
 
-/** Whether the file at `path` is a script, as opposed to a compiled binary. */
-async function isScript(path: string): Promise<boolean> {
-  if (/\.(?:cmd|bat)$/i.test(path)) {
-    return true;
-  }
-  try {
-    const file = await open(path);
-    try {
-      const { buffer } = await file.read(Buffer.alloc(2), 0, 2, 0);
-      return buffer.toString("latin1") === "#!";
-    } finally {
-      await file.close();
-    }
-  } catch (error) {
-    logger.debug(`Could not read ${path}`, error);
-    return false;
-  }
-}
+/** Node.js, its package managers, and dev servers and runners that start it. */
+const NODE_PROGRAM_RE =
+  /^(?:node|nodejs|bun|bunx|npm|npx|pnpm|pnpx|yarn|corepack|tsx|ts-node|nodemon|next|nuxt|nuxi|vite|astro|remix|react-router|nest|turbo|nx)$/;
+
+/** Python, its package managers, and servers that start a Python app. */
+const PYTHON_PROGRAM_RE =
+  /^(?:python[\d.]*|py|uv|uvx|poetry|pdm|pipenv|hatch|rye|flask|django-admin|fastapi|uvicorn|gunicorn|hypercorn|daphne|granian|celery)$/;
 
 /**
- * Whether an app may get the placeholder DSN. Not when its SDK takes only a
- * DSN, since the placeholder drops what it gets. A command given by its path
- * can be a compiled Go or Rust binary, but also a Node.js or Python launcher
- * such as `./node_modules/.bin/next`, which is a script.
+ * Whether an app may get the placeholder DSN: only when its command names a
+ * Node.js program. Without a DSN, the Python SDK sends everything to
+ * Spotlight, but with one it follows the app's own sample rates, so the
+ * placeholder would lose events. A command that names both gets none.
  */
-async function takesPlaceholderDsn(
-  argv: readonly string[],
-  cwd: string,
-  dsnOnlyApp: boolean,
-): Promise<boolean> {
-  const rubyProject = existsSync(join(cwd, "Gemfile"));
-  if (needsSessionDsn(argv, { dsnOnlyApp, rubyProject })) {
+function takesPlaceholderDsn(argv: readonly string[]): boolean {
+  if (needsSessionDsn(argv)) {
     return false;
   }
-  return !likelyDsnOnly(argv) || (await isScript(resolve(cwd, argv[0] ?? "")));
+  const programs = argv
+    .flatMap((arg) => arg.split(/[\s"'`;&|()]+/))
+    .map((word) =>
+      win32
+        .basename(word)
+        .toLowerCase()
+        .replace(/\.(exe|cmd|bat)$/, ""),
+    );
+  return (
+    programs.some((program) => NODE_PROGRAM_RE.test(program)) &&
+    !programs.some((program) => PYTHON_PROGRAM_RE.test(program))
+  );
 }
 
 /**
@@ -772,6 +767,13 @@ function buildChildEnv(
     SENTRY_TRACES_SAMPLE_RATE: process.env["SENTRY_TRACES_SAMPLE_RATE"] ?? "1",
     SENTRY_RELEASE: process.env["SENTRY_RELEASE"] ?? "sentry-cli-local",
   };
+  // OpenTelemetry exporters append `/v1/traces` and `/v1/logs` to the
+  // endpoint. Local serves OTLP over HTTP only, so the protocol goes with
+  // the endpoint; an app's own collector setup stays untouched.
+  if (process.env["OTEL_EXPORTER_OTLP_ENDPOINT"] === undefined) {
+    env["OTEL_EXPORTER_OTLP_ENDPOINT"] = spotlightUrl;
+    env["OTEL_EXPORTER_OTLP_PROTOCOL"] ??= "http/protobuf";
+  }
   if (isPackageJsonSource(commandSource)) {
     env = augmentPathForNode(env, cwd);
   }
@@ -828,9 +830,13 @@ export const runCommand = buildCommand({
       "automatically and shut down when the child process exits.\n\n" +
       "The child process inherits all current env vars plus\n" +
       "SENTRY_SPOTLIGHT, the same URL under framework client prefixes\n" +
-      "(NEXT_PUBLIC_, VITE_, etc.), and SENTRY_TRACES_SAMPLE_RATE=1. An app\n" +
-      "with no SENTRY_DSN also gets a placeholder one that sends nothing\n" +
-      "anywhere, so its traces link to the services it calls.\n\n" +
+      "(NEXT_PUBLIC_, VITE_, etc.), and SENTRY_TRACES_SAMPLE_RATE=1. A\n" +
+      "Node.js app with no SENTRY_DSN also gets a placeholder one that sends\n" +
+      "nothing anywhere, so its traces link to the services it calls.\n" +
+      "Unless OTEL_EXPORTER_OTLP_ENDPOINT is set, it also gets that URL as\n" +
+      "OTEL_EXPORTER_OTLP_ENDPOINT, and OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf\n" +
+      "unless that is set, so OpenTelemetry exporters send traces and logs\n" +
+      "over OTLP/HTTP. Local takes protobuf and JSON, not gRPC or metrics.\n\n" +
       "What your SDK needs:\n" +
       "  - Node.js, Python, and Ruby servers read SENTRY_SPOTLIGHT on their own.\n" +
       "  - PHP needs 'spotlight' => getenv('SENTRY_SPOTLIGHT') in its options.\n" +
@@ -847,7 +853,7 @@ export const runCommand = buildCommand({
       "  - Cloudflare Workers (wrangler dev) need\n" +
       "    tunnel: env.SENTRY_SPOTLIGHT and a DSN (a placeholder works).\n" +
       "  - Without a DSN, browser replays are dropped and browser-to-server\n" +
-      "    traces do not link.\n" +
+      "    traces do not link. Python also drops logs buffered at exit.\n" +
       "  - The Next.js edge runtime sends no messages or logs here; its\n" +
       "    errors still arrive through the Node.js server.\n" +
       "Full setup for each SDK:\n" +
@@ -1072,7 +1078,6 @@ export const runCommand = buildCommand({
     let daemonSessionId: string | undefined;
     let daemonIngestUrl: string | undefined;
     let daemonStreamUrl: string | undefined;
-    let daemonDsn: string | undefined;
 
     const useJson = flags.json;
     const records = createRecordStream<LocalObservation>();
@@ -1148,7 +1153,6 @@ export const runCommand = buildCommand({
           warnMaxEnvelopesIgnoredOnJoin(session, flags["max-envelopes"]);
           daemonSession = session;
           daemonSessionId = session.id;
-          daemonDsn = session.dsn;
           daemonIngestUrl = session.ingestUrl;
           daemonStreamUrl = session.streamUrl;
           try {
@@ -1194,6 +1198,25 @@ export const runCommand = buildCommand({
       await openLocalUiIfRequested(flags.open, viewerStreamUrl);
 
       spotlightUrl = daemonIngestUrl ?? `${url}/stream`;
+      // Each app gets its own ingest URL. In a session it names the process
+      // for `local log list`. Here it lets a log an app sends stop the capture
+      // of its output and no other app's, so captured lines don't take it. An
+      // existing receiver may be too old for it, so there the sender stays
+      // unknown.
+      const urlsFor = (name: string) => {
+        if (daemonSession) {
+          const { ingestUrl, dsn } = processSessionUrls(daemonSession, name);
+          return { ingestUrl, captureUrl: ingestUrl, dsn };
+        }
+        return {
+          ingestUrl:
+            captureOutput && tail.ownsReceiver
+              ? `${url}${appIngestPath(name)}`
+              : spotlightUrl,
+          captureUrl: spotlightUrl,
+          dsn: undefined,
+        };
+      };
       const named: readonly NamedCommand[] = shellCommands ?? [
         { name: SINGLE_COMMAND_NAME, command: args.join(" ") },
       ];
@@ -1222,15 +1245,8 @@ export const runCommand = buildCommand({
         );
       }
       reportsProcesses = reported === "reported";
-      // Each app gets its own ingest URL, so a log it sends can stop the
-      // capture of its output and no other app's. An existing receiver may be
-      // too old to take the path, so there the sender stays unknown.
-      const ingestUrlFor = (name: string) =>
-        captureOutput && tail.ownsReceiver
-          ? `${url}${appIngestPath(name)}`
-          : spotlightUrl;
-      const envFor = (name: string) => {
-        const env = buildChildEnv(ingestUrlFor(name), commandSource, this.cwd);
+      const envFor = (ingestUrl: string) => {
+        const env = buildChildEnv(ingestUrl, commandSource, this.cwd);
         return captureOutput
           ? {
               ...env,
@@ -1241,42 +1257,46 @@ export const runCommand = buildCommand({
       };
       const rubyProject = existsSync(join(this.cwd, "Gemfile"));
       // Only when the user set no DSN and the app reaches sessions only that way.
-      const sessionDsnFor = (argv: string[]) =>
-        daemonDsn &&
+      const sessionDsnFor = (argv: string[], dsn: string | undefined) =>
+        dsn &&
         !process.env["SENTRY_DSN"] &&
         needsSessionDsn(argv, { dsnOnlyApp, rubyProject })
-          ? daemonDsn
+          ? dsn
           : undefined;
       if (shellCommands) {
         apps = shellCommands.map(({ name, command }) => {
-          const childDsn = sessionDsnFor(command.trim().split(/\s+/));
-          const baseEnv = envFor(name);
+          const { ingestUrl, captureUrl, dsn } = urlsFor(name);
+          const env = envFor(ingestUrl);
+          const childDsn = sessionDsnFor(command.trim().split(/\s+/), dsn);
           return {
             name,
             args: [command],
             shell: true,
-            env: childDsn ? { ...baseEnv, SENTRY_DSN: childDsn } : baseEnv,
+            env: childDsn ? { ...env, SENTRY_DSN: childDsn } : env,
+            captureUrl,
             childDsn,
           };
         });
       } else {
+        const { ingestUrl, captureUrl, dsn } = urlsFor(SINGLE_COMMAND_NAME);
         const wrangler = await injectWranglerSpotlightBinding(
           args,
-          ingestUrlFor(SINGLE_COMMAND_NAME),
+          ingestUrl,
           this.cwd,
         );
         if (wrangler.injected) {
           logger.info(wranglerInjectedMessage());
           worker = true;
         }
-        const childDsn = sessionDsnFor(args);
-        const baseEnv = envFor(SINGLE_COMMAND_NAME);
+        const env = envFor(ingestUrl);
+        const childDsn = sessionDsnFor(args, dsn);
         apps = [
           {
             name: SINGLE_COMMAND_NAME,
             args: wrangler.args,
             shell: false,
-            env: childDsn ? { ...baseEnv, SENTRY_DSN: childDsn } : baseEnv,
+            env: childDsn ? { ...env, SENTRY_DSN: childDsn } : env,
+            captureUrl,
             childDsn,
           },
         ];
@@ -1293,18 +1313,13 @@ export const runCommand = buildCommand({
       needsDsn = apps.some(
         (app) => !app.childDsn && likelyDsnOnly(argvOf(app)),
       );
-      const takesPlaceholder = await Promise.all(
-        apps.map((app) =>
-          takesPlaceholderDsn(argvOf(app), this.cwd, dsnOnlyApp),
-        ),
+      const nodeApps = apps.filter(
+        (app) => !app.childDsn && !dsnOnlyApp && takesPlaceholderDsn(app.args),
       );
-      const spotlightApps = apps.filter((_, index) => takesPlaceholder[index]);
       const placeholderDsn =
-        spotlightApps.length > 0
-          ? await placeholderDsnFor(this.cwd)
-          : undefined;
+        nodeApps.length > 0 ? await placeholderDsnFor(this.cwd) : undefined;
       if (placeholderDsn) {
-        for (const app of spotlightApps) {
+        for (const app of nodeApps) {
           app.env = { ...app.env, SENTRY_DSN: placeholderDsn };
         }
       }
@@ -1365,7 +1380,7 @@ export const runCommand = buildCommand({
       output: outputFor(app.name, index),
       capture: captureOutput
         ? createOutputCapture({
-            ingestUrl: spotlightUrl,
+            ingestUrl: app.captureUrl,
             commandLine: app.args.join(" "),
             name: app.name,
           })
@@ -1756,6 +1771,8 @@ type AppCommand = {
   /** Whether `args` is one command line for the platform shell. */
   shell: boolean;
   env: Record<string, string | undefined>;
+  /** Where its captured output goes. */
+  captureUrl: string;
   /** The session DSN the app gets as SENTRY_DSN, if any. */
   childDsn: string | undefined;
 };
@@ -2109,10 +2126,10 @@ async function* runWithVerify(
   };
 
   const childEnv = buildChildEnv(spotlightUrl, commandSource, cwd);
-  const argv = shell ? (args[0] ?? "").trim().split(/\s+/) : args;
-  const placeholderDsn = (await takesPlaceholderDsn(argv, cwd, dsnOnlyApp))
-    ? await placeholderDsnFor(cwd)
-    : undefined;
+  const placeholderDsn =
+    !dsnOnlyApp && takesPlaceholderDsn(args)
+      ? await placeholderDsnFor(cwd)
+      : undefined;
   if (placeholderDsn) {
     childEnv["SENTRY_DSN"] = placeholderDsn;
   }

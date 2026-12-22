@@ -48,9 +48,11 @@ Env vars injected into the child process:
 | `<PREFIX>SENTRY_SPOTLIGHT` | `http://localhost:<port>/stream` |
 | `SENTRY_TRACES_SAMPLE_RATE` | `1` (unless already set) |
 | `SENTRY_RELEASE` | `sentry-cli-local` (unless already set) |
-| `SENTRY_DSN` | A placeholder that sends nothing anywhere (unless already set, in the environment or a `.env` file) |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | `http://localhost:<port>/stream` (unless already set) |
+| `OTEL_EXPORTER_OTLP_PROTOCOL` | `http/protobuf` (only with the endpoint above, unless already set) |
+| `SENTRY_DSN` | For Node.js commands, a placeholder that sends nothing anywhere (unless already set, in the environment or a `.env` file) |
 
-Some Node.js SDK versions add no trace headers to their requests without a DSN, so an app and the services it calls would show up as separate traces. The placeholder points at `local run` itself, which drops what arrives there. A DSN in a framework variable such as `NEXT_PUBLIC_SENTRY_DSN`, or in the `.env` file of a monorepo package, also counts as set, so the placeholder never replaces it. An app behind an `http_proxy` doesn't get it, because its SDK would send through the proxy. Go, Rust, Elixir, and Ruby commands, and compiled binaries started by their path, don't get it; see [Daemon-owned sessions](#daemon-owned-sessions) for theirs.
+Some Node.js SDK versions add no trace headers to their requests without a DSN, so an app and the services it calls would show up as separate traces. The placeholder points at `local run` itself, which drops what arrives there. A DSN in a framework variable such as `NEXT_PUBLIC_SENTRY_DSN`, or in the `.env` file of a monorepo package, also counts as set, so the placeholder never replaces it. An app behind an `http_proxy` doesn't get it, because its SDK would send through the proxy. Only commands that name a Node.js program, such as `npm run dev` or `node server.js`, get it. Python doesn't, because without a DSN its SDK sends everything to the local server, and with one it follows your sample rates. A command that starts both, such as `concurrently "npm run web" "python api.py"`, doesn't either; start them with one `--app` each instead.
 
 The `<PREFIX>` variants put the URL where your bundler can inline it into browser code: `PUBLIC_` (SvelteKit, Astro, Qwik), `NEXT_PUBLIC_` (Next.js), `VITE_` (Vite), `NUXT_PUBLIC_` (Nuxt), `REACT_APP_` (Create React App), `VUE_APP_` (Vue CLI), and `GATSBY_` (Gatsby). The browser SDK does not read them on its own yet.
 
@@ -156,7 +158,7 @@ export default Sentry.withSentry(
 
 While `local run` is active, `tunnel` sends Worker events only to the local server, even with a real DSN.
 
-**Features that need a DSN.** Without one, the browser SDK drops session replays and does not add trace headers to its requests, so browser and server traces do not link. `local run` gives servers a placeholder DSN, but can't set the browser's. Set one such as `https://local@localhost/0` there while you run under `local run`, and send through `tunnel` instead of the integration, so nothing goes to the placeholder and nothing arrives twice:
+**Features that need a DSN.** Without one, the browser SDK drops session replays and does not add trace headers to its requests, so browser and server traces do not link. The Python SDK drops logs still buffered when the process exits; setting a DSN keeps them, but then your sample rates apply. `local run` gives Node.js servers a placeholder DSN, but can't set the browser's. Set one such as `https://local@localhost/0` there while you run under `local run`, and send through `tunnel` instead of the integration, so nothing goes to the placeholder and nothing arrives twice:
 
 ```ts
 Sentry.init({
@@ -165,7 +167,7 @@ Sentry.init({
 });
 ```
 
-If an SDK sends to both Spotlight and a DSN on the same receiver, Local keeps the first copy of each error, transaction, and feedback, matched by event ID. Logs and spans carry no event ID, so they still show twice.
+If an SDK sends to both Spotlight and a DSN on the same receiver, Local keeps the first copy of each error, transaction, and feedback, matched by event ID. Logs carry no event ID, so they still show twice. Spans show once in traces and span lists, matched by trace and span ID, but twice in the live tail and `sentry local event list`.
 
 If your backend runs on a different origin than the page, even just another port, also add it to `tracePropagationTargets`. By default the browser SDK adds trace headers only to same-origin requests, so without it browser and server traces still do not link. The backend's CORS settings must allow the `sentry-trace` and `baggage` headers:
 
@@ -181,6 +183,8 @@ Sentry.init({
 **Custom dev origins.** The local server accepts browser requests from `localhost`, `127.0.0.1`, and `[::1]` on any port, and from the hosted viewer. A browser app served from another origin, such as `https://myapp.local` or a tunnel, needs `--allowed-origin` (`-A`), as in `sentry local run -A https://myapp.local -- npm run dev`. On a loopback `--host`, the server reads and controls only through a loopback address such as `http://localhost:8969`; SDKs can still send events to it under any hostname, such as `host.docker.internal` from a container.
 
 A full origin such as `https://myapp.local:3000` matches only that scheme, host, and port. A bare hostname such as `myapp.local` matches that host on any scheme and port. There are no wildcards, so `myapp.local` doesn't match `api.myapp.local`. Repeat the flag or separate values with commas. A listed origin gets the same access as a `localhost` page: it can send envelopes, read the event stream and single envelopes, clear events, and change retention. `-A` applies only to a server the command starts: it can't be combined with `--session`, and a server already running on the port keeps its own allowed origins.
+
+**OpenTelemetry.** An app instrumented with an OpenTelemetry SDK and its OTLP exporter needs no Sentry SDK. `local run` points the exporter at the receiver or session through `OTEL_EXPORTER_OTLP_ENDPOINT`, and the exporter posts traces to `/v1/traces` and logs to `/v1/logs` under it. Local takes OTLP over HTTP, in protobuf or JSON, and converts it to Sentry spans and logs the way Relay does: each service's entry span becomes a segment, deprecated attribute names get their current names, and spans get an operation such as `http.server` or `db`. gRPC and metrics are not supported, and Local does not listen on the OTLP ports 4317 and 4318. If the app sets its own `OTEL_EXPORTER_OTLP_ENDPOINT`, it keeps it. A signal-specific variable such as `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` also takes precedence over the injected endpoint. If an app sends the same spans through both a Sentry SDK and an OTLP exporter, traces and span lists show each span once. The live tail and `sentry local event list` show what arrived, so they list both copies.
 
 **Not supported yet.** The Next.js edge runtime (`@sentry/vercel-edge`) has no Spotlight support. Edge errors still arrive through the Node.js server, but edge messages and logs do not.
 
@@ -200,6 +204,8 @@ Chrome asks before a public site like local.sentry.dev can reach localhost. If t
 |--------|---------------------------------|----------------------------------------------------|
 | `POST` | `/stream`                       | Envelope ingest                                    |
 | `POST` | `/api/{projectId}/envelope/`    | Sentry SDK ingest path                             |
+| `POST` | `/stream/v1/traces`             | OTLP/HTTP traces (protobuf or JSON)                |
+| `POST` | `/stream/v1/logs`               | OTLP/HTTP logs (protobuf or JSON)                  |
 | `GET`  | `/stream`                       | Server-Sent Events feed of incoming envelopes      |
 | `GET`  | `/health`                       | Liveness check (returns `OK`)                      |
 | `GET`  | `/`                             | Redirects a browser to the hosted viewer           |
@@ -393,11 +399,15 @@ How an SDK reaches a session depends on its Spotlight support:
   such as a compiled Go or Rust binary, take `dsn` from
   `sentry local session create <name> --json` and start the app with it as
   `SENTRY_DSN`, either on its own or under `local run --session <name>`, which
-  joins that session. Node.js and Python get the placeholder DSN
-  instead, since they would send every event to the session twice.
+  joins that session. Node.js gets the placeholder DSN instead, and Python
+  gets none, since both would send every event to the session twice.
 - **Deno**: `@sentry/deno` doesn't read `SENTRY_DSN`, so pass it the `dsn`
   from `sentry local session view <name> --json`. An app that uses
   `npm:@sentry/node` reads `SENTRY_SPOTLIGHT` like Node.js.
+- **OpenTelemetry exporters** send OTLP/HTTP to
+  `http://localhost:8969/stream/<id>/v1/traces` and `/v1/logs`. `local run
+  --session` sets `OTEL_EXPORTER_OTLP_ENDPOINT` to the app's own URL under the
+  session, which exporters append those paths to, unless it is already set.
 
   Ruby uses only the host and port from `SENTRY_SPOTLIGHT` and posts to
   `/stream`, so the session path is lost. Set
@@ -458,9 +468,22 @@ oldest first, from every process that sent to the session, with or without a
 trace. It shows the newest 100; `--limit <n>` changes that. `--level warn`
 keeps the logs at that level or more severe.
 
+Name processes after the session, as in `sentry local log list app api web`, to
+list only the logs that those processes of a `sentry local run --session` sent.
+A process goes by its `--app` name or its position, and its logs are those of
+its SDK and, with `--capture-output`, the lines it printed. Quote a session name
+that has spaces. When the listed logs come from more than one process, the table
+shows a `PROCESS` column, and `--json` gives each log its `process`. An app you
+start yourself has no process name, and neither has one whose SDK sends to a
+hard-coded URL.
+
 `sentry local event list` takes `--type error` (repeatable) to keep one kind
 of event, and it and `sentry local trace list` take `--limit <n>` to keep the
-newest N.
+newest N. Both also take process names after the session, as `log list` does:
+`sentry local event list app api` lists the events `api` sent, and
+`sentry local trace list app api` the traces it took part in, whole. The
+event table shows a `PROCESS` column when the events come from more than one, and
+`--json` gives each event its `process` and each trace its `processes`.
 
 `sentry local session list`, `sentry local event list`,
 `sentry local trace list`, `sentry local log list`, and
@@ -486,6 +509,7 @@ returns the decoded envelope.
 `event view`, `event list`, and `explore` read a session when the organization
 is `@local`, with no login:
 
+<!-- allow-commands: shows @local across commands, not local usage -->
 ```bash
 sentry log list @local/web -q "severity:error"
 sentry span list @local/web -q "op:db duration:>100ms"
@@ -501,6 +525,9 @@ The project is a session name or ID. With no project, as in `@local/`, a list
 reads the newest open session, or the sessions that `project:` filters in `-q`
 name. A trace, log, issue, or event ID with no session, as in
 `@local/<trace-id>`, is looked up in every session. SDKs send no log ID, so Sentry Local gives each log one.
+
+`-q "service.name:api"` keeps what process `api` of a
+`sentry local run --session` sent, unless the app sets its own `service.name`.
 
 These commands send no stored or environment token to Sentry Local: they send a
 fixed placeholder token, and no `SENTRY_CUSTOM_HEADERS`. `-q` supports filters,

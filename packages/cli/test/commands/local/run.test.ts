@@ -350,6 +350,34 @@ describe("sentry local run", () => {
     );
   });
 
+  test("points OpenTelemetry exporters at the receiver unless the app has an endpoint", async () => {
+    const func = (await runCommand.loader()) as unknown as RunFunc;
+    const envOf = async () => {
+      const out = join(tmpDir, "otel-env.json");
+      await func.call(
+        makeContext(),
+        { port: 0, host: "127.0.0.1", verify: false, timeout: 0 },
+        process.execPath,
+        "-e",
+        `require("node:fs").writeFileSync(${JSON.stringify(out)}, JSON.stringify({ endpoint: process.env.OTEL_EXPORTER_OTLP_ENDPOINT, protocol: process.env.OTEL_EXPORTER_OTLP_PROTOCOL }))`,
+      );
+      return JSON.parse(await readFile(out, "utf8")) as Record<string, string>;
+    };
+
+    vi.stubEnv("OTEL_EXPORTER_OTLP_PROTOCOL", undefined);
+    vi.stubEnv("OTEL_EXPORTER_OTLP_ENDPOINT", undefined);
+    try {
+      expect(await envOf()).toEqual({
+        endpoint: expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+\/stream$/),
+        protocol: "http/protobuf",
+      });
+      vi.stubEnv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://collector:4317");
+      expect(await envOf()).toEqual({ endpoint: "http://collector:4317" });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   test("opens the development UI with the bound receiver stream", async () => {
     const openBrowserMock = vi.mocked(openBrowser);
     openBrowserMock.mockClear();
@@ -540,6 +568,7 @@ describe("sentry local run", () => {
       if (originalDsn === undefined) delete process.env["SENTRY_DSN"];
       else process.env["SENTRY_DSN"] = originalDsn;
       vi.restoreAllMocks();
+      vi.unstubAllEnvs();
     });
 
     /** Run `args` with a mocked daemon session; returns the daemon spies. */
@@ -547,6 +576,7 @@ describe("sentry local run", () => {
       args: string[],
       reused = false,
       flags: Record<string, unknown> = {},
+      processUrls = false,
     ) {
       const create = vi
         .spyOn(daemon, "createLocalDaemonSession")
@@ -559,6 +589,7 @@ describe("sentry local run", () => {
           dsn,
           reused,
           leaseId: "lease-1",
+          processUrls,
         });
       const release = vi
         .spyOn(daemon, "releaseLocalDaemonSession")
@@ -635,7 +666,7 @@ describe("sentry local run", () => {
       expect(spawnCapture.env?.["SENTRY_SPOTLIGHT"]).toBe(base);
     });
 
-    test("gives Spotlight SDKs a placeholder DSN, as the session's would send twice", async () => {
+    test("gives a Node.js app a placeholder DSN, as the session's would send twice", async () => {
       const { result } = await runInSession([process.execPath, "-e", ""]);
       await result;
       const placeholder = spawnCapture.env?.["SENTRY_DSN"];
@@ -651,7 +682,7 @@ describe("sentry local run", () => {
       expect(res.status).toBe(200);
     });
 
-    test("leaves a compiled binary without a DSN, but not a script", async () => {
+    test("leaves a compiled binary without a DSN, but not a Node.js launcher", async () => {
       const binary = join(tmpDir, "server");
       await writeFile(binary, "\x7fELF");
       await chmod(binary, 0o755);
@@ -663,6 +694,29 @@ describe("sentry local run", () => {
       await result;
       expect(spawnCapture.env?.["SENTRY_DSN"]).toMatch(/^http:\/\/local@/);
     });
+
+    test.each([
+      { program: "python3.12", args: ["app.py"], placeholder: false },
+      { program: "uvicorn", args: ["app:app"], placeholder: false },
+      { program: "make", args: ["dev"], placeholder: false },
+      { program: "npm", args: ["run", "dev"], placeholder: true },
+      {
+        program: "npx",
+        args: ["concurrently", "npm run web", "python api.py"],
+        placeholder: false,
+      },
+    ])(
+      "$program $args gets a placeholder DSN: $placeholder",
+      async ({ program, args, placeholder }) => {
+        const { result } = await runInSession([
+          await fakeProgram(program),
+          ...args,
+        ]);
+        await result;
+        expect(spawnCapture.env?.["SENTRY_SPOTLIGHT"]).toBe(base);
+        expect(Boolean(spawnCapture.env?.["SENTRY_DSN"])).toBe(placeholder);
+      },
+    );
 
     test("sets no placeholder DSN when SDKs would reach it through a proxy", async () => {
       vi.stubEnv("http_proxy", "http://proxy.invalid:3128");
@@ -787,8 +841,9 @@ describe("sentry local run", () => {
       }
 
       test.skipIf(process.platform === "win32")(
-        "restarts one process without ending the run, and keeps going when it exits",
+        "sends each process to its own URL, restarts one without ending the run, and keeps going when it exits",
         async () => {
+          vi.stubEnv("OTEL_EXPORTER_OTLP_ENDPOINT", undefined);
           const { reports, stream } = fakeDaemonProcesses();
           const starts = join(tmpDir, "api-starts");
           const api = join(tmpDir, "api.cjs");
@@ -796,19 +851,24 @@ describe("sentry local run", () => {
           await writeFile(
             api,
             `const fs = require("node:fs");
-fs.appendFileSync(${JSON.stringify(starts)}, process.env.SENTRY_SPOTLIGHT + "\\n");
+fs.appendFileSync(${JSON.stringify(starts)}, process.env.SENTRY_SPOTLIGHT + " " + process.env.OTEL_EXPORTER_OTLP_ENDPOINT + "\\n");
 if (fs.readFileSync(${JSON.stringify(starts)}, "utf8").split("\\n").length > 2) setTimeout(() => process.exit(5), 100);
 else setInterval(() => {}, 1000);
 `,
           );
-          const { result } = await runInSession([], false, {
-            app: [
-              parseAppFlag(`api="${process.execPath}" "${api}"`),
-              parseAppFlag(
-                `web="${process.execPath}" -e "setTimeout(() => process.exit(7), 4000)"`,
-              ),
-            ],
-          });
+          const { result } = await runInSession(
+            [],
+            false,
+            {
+              app: [
+                parseAppFlag(`api="${process.execPath}" "${api}"`),
+                parseAppFlag(
+                  `web="${process.execPath}" -e "setTimeout(() => process.exit(7), 4000)"`,
+                ),
+              ],
+            },
+            true,
+          );
           const lines = (count: number) =>
             vi.waitFor(
               async () => {
@@ -820,7 +880,10 @@ else setInterval(() => {}, 1000);
               },
               { timeout: 5000 },
             );
-          expect(await lines(1)).toEqual([base]);
+          // SDKs and OpenTelemetry exporters get the same URL.
+          expect(await lines(1)).toEqual([
+            `${base}/process/api ${base}/process/api`,
+          ]);
           stream.restart?.("api");
           await lines(2);
           // The restarted api exits with 5, but the run ends only with web.
@@ -837,6 +900,38 @@ else setInterval(() => {}, 1000);
           );
         },
         20_000,
+      );
+
+      test.each([
+        [true, `${base}/process/api`],
+        [false, base],
+      ])(
+        "sends captured output where the app sends (daemon takes process URLs: %s)",
+        async (processUrls, url) => {
+          fakeDaemonProcesses();
+          const posted: string[] = [];
+          vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+            posted.push(
+              input instanceof Request ? input.url : input.toString(),
+            );
+            return Promise.resolve(new Response(null, { status: 200 }));
+          });
+          const { result } = await runInSession(
+            [],
+            false,
+            {
+              "capture-output": true,
+              app: [
+                parseAppFlag(
+                  `api="${process.execPath}" -e "console.log('api up')"`,
+                ),
+              ],
+            },
+            processUrls,
+          );
+          await result;
+          expect(new Set(posted)).toEqual(new Set([url]));
+        },
       );
 
       test.skipIf(process.platform === "win32")(

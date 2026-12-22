@@ -970,6 +970,11 @@ async function tryEventFallbacks(
     logger.debug("Same-org event lookup failed", sameOrgError);
   }
 
+  // The other organizations are Sentry's, which has no events of Local.
+  if (isLocalOrg(org)) {
+    return null;
+  }
+
   // Cross-org fallback: the event may exist in a different organization.
   // Exclude the org when the same-org search completed (returned null) OR
   // when it was rate-limited — either way, re-querying it immediately is futile.
@@ -1035,17 +1040,16 @@ export async function fetchEventWithContext(
     return { org, project, event };
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) {
-      // The fallbacks search the organizations of the stored accounts
+      const fallback = await tryEventFallbacks(org, project, eventId);
+      if (fallback) {
+        return fallback;
+      }
       if (isLocalOrg(org)) {
         throw new ResolutionError(
           `Event '${eventId}'`,
           `not found in ${org}/${project}`,
           localEventsCommand(`${org}/${project}`),
         );
-      }
-      const fallback = await tryEventFallbacks(org, project, eventId);
-      if (fallback) {
-        return fallback;
       }
 
       const suggestions = [

@@ -17,7 +17,7 @@ import {
   exceptionValueText,
 } from "./exception-values.js";
 import { hostedEvent, messageText, tagPairs } from "./hosted-event.js";
-import type { LocalAttributeValue } from "./span-records.js";
+import { type LocalAttributeValue, processAttributes } from "./span-records.js";
 import { parseEventTimestamp } from "./timestamp.js";
 
 /** One event a session holds. */
@@ -54,7 +54,7 @@ function canonicalId(id: string): string {
 export function collectEventRecords(
   envelopes: readonly ParsedReceiverEnvelope[],
 ): LocalEventRecord[] {
-  return envelopes.flatMap(({ envelope: [header, items] }) => {
+  return envelopes.flatMap(({ envelope: [header, items], process }) => {
     const envelopeId = header.__spotlight_envelope_id;
     const arrived =
       (decodeUuidV7Timestamp(envelopeId)?.createdAt.getTime() ?? 0) / 1000;
@@ -98,6 +98,7 @@ export function collectEventRecords(
           platform: text(payload["platform"]),
           sdkName: text(record(payload["sdk"])["name"]),
           attributes: {
+            ...processAttributes(process),
             ...omitUndefined({
               environment: text(payload["environment"]),
               release: text(payload["release"]),
