@@ -954,7 +954,9 @@ describe("Local daemon E2E", () => {
     expect(viewed).toContain("RangeError: item 1002 is out of stock");
     expect(viewed).toContain(`sentry issue events @local/${range.id}`);
     expect(viewed).toContain("can differ from Sentry's");
-    expect(viewed).not.toMatch(/https:\/\/|Assignee|Users/);
+    // Rows of the details table: a stack frame may have a `/Users/` path.
+    expect(viewed).toMatch(/│ Events\b/);
+    expect(viewed).not.toMatch(/https:\/\/|│ (?:Assignee|Users|Link)\b/);
     const events = await run("issue", "events", `@local/${range.id}`);
     expect(events).toContain("item 1001 is out of stock");
     expect(events).toContain("sentry event view @local/<EVENT_ID>");
