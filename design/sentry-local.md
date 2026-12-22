@@ -182,6 +182,12 @@ account.
   processes a run reports belong to its lease and go when it does, and
   `local session view` lists them. A restart keeps the session's name and
   telemetry.
+- `--detach` and `--wait` start the same run in a background process, always
+  in a session, and return once the processes it reports have started or are
+  ready. Ready means what process-compose's `readiness_probe` says; there is
+  no other setting for it. The run stops when its session closes or the
+  daemon stops, because nothing could reach it after that
+  (`sentry-local#run-detach`).
 - With one command and no `--session`, `--verify` succeeds only when the app
   sends an event (`sentry-local#verify-receives`,
   `sentry-local#verify-no-event`).

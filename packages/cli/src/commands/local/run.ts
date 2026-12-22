@@ -74,6 +74,7 @@ import {
   type FormatValue,
   printLocalViewerHint,
   commandArg,
+  LOCAL_EVENT_SCHEMA_VERSION,
   sanitize,
 } from "../../lib/formatters/local.js";
 import { logger } from "../../lib/logger.js";
@@ -163,6 +164,14 @@ import {
   SINGLE_COMMAND_NAME,
 } from "./process-names.js";
 import { startProbe } from "./readiness-probe.js";
+import {
+  DETACHED_RUN_TYPE,
+  startDetachedRun,
+  takeDetachedMarker,
+  validateDetach,
+} from "./detached-run.js";
+import { formatLocalProcessList } from "../../lib/formatters/local-lists.js";
+import { CommandOutput } from "../../lib/formatters/output.js";
 import type { LocalProcess } from "../../output-schemas/local.js";
 
 type RunFlags = {
@@ -185,6 +194,8 @@ type RunFlags = {
   readonly "allowed-origin"?: readonly string[];
   /** `--app name=command` values, one per process. */
   readonly app?: readonly NamedCommand[];
+  readonly detach: boolean;
+  readonly wait: boolean;
 };
 
 /**
@@ -448,10 +459,13 @@ function attachToExistingServer({
   streamUrl,
   url,
   output,
+  onStoppedEarly,
 }: {
   activeFilters: ReadonlySet<FilterValue>;
   onEnvelope?: ((envelope: TraceLinkEnvelope) => void) | undefined;
   onProcessCommand?: ConsumeSSEOptions["onProcessCommand"];
+  /** Called when the tail ends before the run, as when its session closes. */
+  onStoppedEarly?: (() => void) | undefined;
   showAttributes: boolean;
   streamUrl?: string;
   url: string;
@@ -479,6 +493,7 @@ function attachToExistingServer({
     .finally(() => {
       // The run aborts the tail when it ends; anything else stopped it early.
       stoppedEarly = !ac.signal.aborted;
+      if (stoppedEarly) onStoppedEarly?.();
     });
 
   return {
@@ -933,6 +948,12 @@ export const runCommand = buildCommand({
       "process-compose.yaml, if it has one, in the order its depends_on and\n" +
       "readiness_probe give, and ends when all have exited.\n" +
       "Otherwise it detects one dev command.\n\n" +
+      "Use --detach to leave the run in the background and get the prompt\n" +
+      "back once its processes have started, or --wait to get it back once\n" +
+      "they are ready: each runs and passes its readiness_probe, if it has\n" +
+      "one, or has exited with success. Both run in a session, named after\n" +
+      "the directory without --session. 'sentry local session close' stops\n" +
+      "the run, and 'sentry local log list' shows its output.\n\n" +
       "Use --json to stream versioned JSON records to stdout for agents,\n" +
       "one per line when piped. The app's output then reaches no terminal:\n" +
       "each line is a log record. Use -A <origin> to let a browser app on a\n" +
@@ -979,6 +1000,15 @@ export const runCommand = buildCommand({
         ],
       },
       {
+        description:
+          "Start the project's processes in the background, wait until they are ready, then read their logs and stop them",
+        run: [
+          "local run --wait --timeout 60 --session app",
+          "local log list app",
+          "local session close app",
+        ],
+      },
+      {
         description: "Run your app and open the Sentry Local UI",
         run: "local run --open -- npm run dev",
       },
@@ -993,7 +1023,11 @@ export const runCommand = buildCommand({
       },
     ],
   },
-  output: LOCAL_TAIL_OUTPUT,
+  output: {
+    ...LOCAL_TAIL_OUTPUT,
+    human: (record: LocalObservation) =>
+      record.type === DETACHED_RUN_TYPE ? formatLocalProcessList(record) : "",
+  },
   parameters: {
     positional: {
       kind: "array",
@@ -1034,7 +1068,7 @@ export const runCommand = buildCommand({
         kind: "parsed",
         parse: textParser(parseTimeout),
         brief:
-          "Stop the child after N seconds and exit 124 (0 = no timeout; defaults to 30 s in --verify mode, which exits 64)",
+          "Stop the child after N seconds and exit 124 (0 = no timeout; defaults to 30 s in --verify mode, which exits 64). With --detach or --wait, stop waiting and leave the run going",
         default: "0",
       },
       format: LOCAL_FORMAT_FLAG,
@@ -1073,6 +1107,19 @@ export const runCommand = buildCommand({
           "Capture into the open daemon session with this label, or create one",
         optional: true,
       },
+      detach: {
+        kind: "boolean",
+        brief:
+          "Leave the run in the background once its processes have started",
+        default: false,
+      },
+      // oxlint-disable-next-line sentry-cli/use-shared-upload-flags -- waits for the app's processes, not for an upload
+      wait: {
+        kind: "boolean",
+        brief:
+          "Like --detach, but return only once every process is ready, by its readiness_probe if it has one",
+        default: false,
+      },
     },
     aliases: {
       p: "port",
@@ -1083,6 +1130,8 @@ export const runCommand = buildCommand({
       a: "attributes",
       o: "open",
       A: "allowed-origin",
+      d: "detach",
+      w: "wait",
     },
   },
   auth: false,
@@ -1095,13 +1144,53 @@ export const runCommand = buildCommand({
     if (flags.open && flags.verify) {
       throw new ValidationError("--open cannot be used with --verify.", "open");
     }
-    validateAllowedOriginsScope(flags["allowed-origin"], flags.session);
+    // Set in the background process that `--detach` starts.
+    const inBackground = takeDetachedMarker();
+    const detach = flags.detach || flags.wait;
+    if (detach) {
+      validateDetach(flags);
+    }
+    validateAllowedOriginsScope(
+      flags["allowed-origin"],
+      detach ? "" : flags.session,
+    );
     validateOpenHost(flags.open, flags.host);
     validateSessionHost(flags.session, flags.host);
 
     const stripped = rawArgs[0] === "--" ? rawArgs.slice(1) : rawArgs;
     const { args, commandSource, dsnOnlyApp, shellCommands } =
       await resolveCommands(flags.app ?? [], stripped, this.cwd);
+    if (detach) {
+      const { interrupted, session, processes } = await startDetachedRun({
+        apps: flags.app ?? [],
+        command: stripped,
+        expected: shellCommands ?? [{ name: SINGLE_COMMAND_NAME }],
+        label: flags.session || basename(this.cwd) || "local",
+        cwd: this.cwd,
+        host: flags.host,
+        port: flags.port,
+        maxEnvelopes: flags["max-envelopes"],
+        wait: flags.wait,
+        timeoutS: flags.timeout,
+      });
+      if (interrupted) {
+        this.process.exitCode = signalExitCode(interrupted);
+        return;
+      }
+      yield new CommandOutput<LocalObservation>({
+        schema_version: LOCAL_EVENT_SCHEMA_VERSION,
+        type: DETACHED_RUN_TYPE,
+        session: { id: session.id, label: session.label },
+        processes,
+      });
+      const reference = commandArg(session.label);
+      logger.info(
+        `Running in the background in session ${bold(session.label)}. Read its logs with ${sentry`local log list ${reference}`} and stop it with ${sentry`local session close ${reference}`}.`,
+      );
+      printLocalViewerHint(session.streamUrl, flags.json);
+      await openLocalUiIfRequested(flags.open, session.streamUrl);
+      return;
+    }
     // One app, such as one --app, verifies by its first telemetry;
     // only several apps can link a trace across services.
     const single = shellCommands?.length === 1 ? shellCommands[0] : undefined;
@@ -1144,7 +1233,9 @@ export const runCommand = buildCommand({
       stop?: () => void;
     } = {};
     // A run inside a capturing run leaves the output to the outer one.
-    const captureOutput = flags["capture-output"] && !insideOutputCapture();
+    // A background run has no terminal, so nothing else shows its output.
+    const captureOutput =
+      flags["capture-output"] && (inBackground || !insideOutputCapture());
     // By sender, for the apps whose ingest path tells them apart.
     const captures = new Map<string, OutputCapture>();
     const onEnvelope = (envelope: TraceLinkEnvelope, sender?: string) => {
@@ -1182,7 +1273,10 @@ export const runCommand = buildCommand({
     };
     // `local session restart` reaches this run through its session stream;
     // the run fills this in once its processes exist.
-    const processControl: { restart?: (name: string) => void } = {};
+    const processControl: {
+      restart?: (name: string) => void;
+      stop?: () => void;
+    } = {};
     const tail = flags.session
       ? await (async () => {
           const session = await createLocalDaemonSession({
@@ -1209,6 +1303,11 @@ export const runCommand = buildCommand({
               onEnvelope,
               onProcessCommand: (command) =>
                 processControl.restart?.(command.name),
+              // Closing the session is how a user stops a background run, and
+              // without the daemon nothing could reach it any more.
+              onStoppedEarly: inBackground
+                ? () => processControl.stop?.()
+                : undefined,
               showAttributes: flags.attributes,
               streamUrl: leasedStreamUrl(session),
               url: new URL(session.streamUrl).origin,
@@ -1240,6 +1339,7 @@ export const runCommand = buildCommand({
     let worker = false;
     // Whether the daemon takes this run's process states, for restarts.
     let reportsProcesses = false;
+    const runPid = inBackground ? process.pid : undefined;
     try {
       url = tail.url;
       const viewerStreamUrl = daemonStreamUrl ?? url;
@@ -1280,6 +1380,7 @@ export const runCommand = buildCommand({
               command,
               state: "starting",
               restarts: 0,
+              runPid,
             })),
           ).catch((error: unknown) => {
             logger.debug(
@@ -1289,6 +1390,11 @@ export const runCommand = buildCommand({
             return "unavailable" as const;
           })
         : undefined;
+      if (inBackground && reported !== "reported") {
+        throw new CliError(
+          `The Local daemon doesn't take this run's processes, so it can't run in the background. Restart the daemon with ${sentry`local daemon restart`}; that ends its open sessions.`,
+        );
+      }
       if (reported === "unsupported") {
         logger.warn(
           `The running Local daemon is older than this CLI, so ${sentry`local session restart`} can't reach this run. Restart it with ${sentry`local daemon restart`}; that ends its open sessions.`,
@@ -1443,7 +1549,7 @@ export const runCommand = buildCommand({
       name: string,
       index: number,
     ): ProcessOutput | undefined => {
-      if (!piped || (useJson && captureOutput)) {
+      if (!piped || inBackground || (useJson && captureOutput)) {
         return;
       }
       // oxlint-disable-next-line sentry-cli/no-process-stdout-in-commands -- the app's own stdout, passed through
@@ -1510,7 +1616,10 @@ export const runCommand = buildCommand({
         return;
       }
       const session = daemonSession;
-      const snapshot = procs.map(describeProcess);
+      const snapshot = procs.map((proc) => ({
+        ...describeProcess(proc),
+        runPid,
+      }));
       reporting = reporting
         .then(async () => {
           await reportLocalDaemonProcesses(session, snapshot);
@@ -1638,7 +1747,10 @@ export const runCommand = buildCommand({
           if (failure === undefined && !proc.ready) {
             logger.info(`${bold(name)} is ready`);
           }
-          proc.ready = failure === undefined;
+          if (proc.ready !== (failure === undefined)) {
+            proc.ready = failure === undefined;
+            reportProcesses();
+          }
           startDue();
         },
         onGiveUp: (failure) => {
@@ -1772,6 +1884,14 @@ export const runCommand = buildCommand({
           child ? [gracefulKill(child, ownGroup)] : [],
         ),
       );
+
+    processControl.stop = () => {
+      interruptState.interrupted = true;
+      void stopApps();
+    };
+    if (inBackground && tail.stoppedEarly?.()) {
+      processControl.stop();
+    }
 
     verifyState.stop = () => {
       if (interruptState.interrupted || interruptState.timedOut) {
@@ -2012,6 +2132,9 @@ function describeProcess(proc: RunProcess): LocalProcess {
     restarts: proc.restarts,
     exitCode: proc.exit?.code ?? undefined,
     signal: proc.exit?.signal ?? undefined,
+    ready: running
+      ? !proc.app.named?.readinessProbe || proc.ready === true
+      : proc.state === "exited" && !processFailed(proc),
   };
 }
 

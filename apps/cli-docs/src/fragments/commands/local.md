@@ -129,6 +129,18 @@ processes:
 
 Commands run through `bash -c`, or `cmd.exe /c` on Windows. `COMPOSE_SHELL` picks another shell. `SENTRY_SPOTLIGHT` always points at the run's own server, whatever the file sets.
 
+### Run in the background
+
+`sentry local run --detach` (`-d`) leaves the run in the background and gives the prompt back once its processes have started. `--wait` (`-w`) does the same, but returns only once every process is ready. That suits scripts and coding agents, which then don't have to guess when the app is up. `sentry local log list <session>` shows the apps' output, `sentry local session view <session>` the state of each process, and `sentry local session close <session>` stops them.
+
+- **When a process is ready:** it runs and its `readiness_probe` passes, or it has exited with success, as a migration does. A process with no `readiness_probe` is ready as soon as it runs.
+- **Where it runs:** in the session `--session` names, or one named after the directory. A second background run of the same processes in that session is refused.
+- **What a failure does:** a process that fails before then fails the command. With a process-compose file the other processes keep running, as they do in the foreground.
+- **What `--timeout` does:** it ends only the wait, with exit code 124, and leaves the run going. Ctrl-C while waiting stops the run.
+- **What stops it:** closing its session, or stopping the daemon.
+
+`--verify` and `--no-capture-output` don't work with either flag.
+
 ### Check that a trace crosses services
 
 With several commands, or with `--session <name>`, `--verify` checks that your services are connected instead of waiting for the first event: it exits 0 once a trace arrives in which one service continued another's, such as an API request whose parent span is the browser's `fetch`, and stops the apps. A transaction or segment span counts when its parent span arrived from another segment. Start the services together, as in the examples above, and send a request that crosses them.

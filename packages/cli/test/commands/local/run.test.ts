@@ -423,6 +423,30 @@ describe("sentry local run", () => {
     });
   });
 
+  test.each([
+    { flags: { verify: true }, field: "detach" },
+    { flags: { "capture-output": false }, field: "detach" },
+    { flags: { host: "0.0.0.0" }, field: "host" },
+  ])("--wait rejects $flags", async ({ flags, field }) => {
+    const func = (await runCommand.loader()) as unknown as RunFunc;
+    await expect(
+      func.call(
+        makeContext(),
+        {
+          host: "localhost",
+          verify: false,
+          timeout: 0,
+          filter: [],
+          format: "human",
+          "capture-output": true,
+          wait: true,
+          ...flags,
+        },
+        "true",
+      ),
+    ).rejects.toMatchObject({ field });
+  });
+
   test("rejects a non-loopback --open host before starting a receiver", async () => {
     const func = (await runCommand.loader()) as unknown as RunFunc;
 

@@ -263,14 +263,23 @@ type LocalProcessListEntry = {
   readonly pid?: number;
   readonly restarts: number;
   readonly exitCode?: number;
+  readonly ready?: boolean;
 };
+
+/** Its state, with the exit code or that its readiness check fails. */
+function describeState(process: LocalProcessListEntry): string {
+  const { state, exitCode, ready } = process;
+  if (exitCode !== undefined) return `${state} (${exitCode})`;
+  return state === "running" && ready === false
+    ? `${state} (not ready)`
+    : state;
+}
 
 const PROCESS_COLUMNS: Column<LocalProcessListEntry>[] = [
   { header: "NAME", value: ({ name }) => cell(name), shrinkable: false },
   {
     header: "STATE",
-    value: ({ state, exitCode }) =>
-      exitCode === undefined ? state : `${state} (${exitCode})`,
+    value: describeState,
   },
   {
     header: "PID",

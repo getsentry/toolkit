@@ -68,6 +68,10 @@ const INTERNAL_ENV_VARS = new Map<string, string>([
     "set by `local run` for the app whose output it records, not a user setting",
   ],
   [
+    "SENTRY_LOCAL_DETACHED",
+    "set by `local run --detach` for its background process, not a user setting",
+  ],
+  [
     "SENTRY_SCAN_DISABLE_WORKERS",
     "internal scanner performance tuning, not user-facing",
   ],

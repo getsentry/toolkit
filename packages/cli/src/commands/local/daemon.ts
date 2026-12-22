@@ -195,20 +195,27 @@ function isSameDaemonState(a: LocalDaemonState, b: LocalDaemonState): boolean {
   );
 }
 
-/** Arguments for re-executing this CLI as a native binary or Node entrypoint. */
-export function buildLocalDaemonArgs(host: string, port: number): string[] {
+/**
+ * Arguments that make `process.execPath` run this CLI again with `args`, as a
+ * native binary or a Node entrypoint.
+ */
+export function selfArgs(args: readonly string[]): string[] {
   const prefix: string[] = [];
   if (!isSea()) {
     const entrypoint = process.argv[1];
     if (!entrypoint) {
       throw new Error(
-        "Could not determine the Sentry CLI entrypoint for Local daemon startup.",
+        "Could not determine the Sentry CLI entrypoint to start it in the background.",
       );
     }
     prefix.push(...process.execArgv, entrypoint);
   }
-  return [
-    ...prefix,
+  return [...prefix, ...args];
+}
+
+/** Arguments that start the daemon in the foreground of a new process. */
+export function buildLocalDaemonArgs(host: string, port: number): string[] {
+  return selfArgs([
     "local",
     "daemon",
     "start",
@@ -217,7 +224,7 @@ export function buildLocalDaemonArgs(host: string, port: number): string[] {
     host,
     "--port",
     String(port),
-  ];
+  ]);
 }
 
 /** Serialize ownership creation, stale recovery and release across processes. */
@@ -341,7 +348,7 @@ export async function claimDaemonOwnership(
 }
 
 /** A failed probe is not proof that a live process has relinquished ownership. */
-function isProcessRunning(pid: number): boolean {
+export function isProcessRunning(pid: number): boolean {
   if (!Number.isInteger(pid) || pid <= 0) return false;
   try {
     process.kill(pid, 0);
