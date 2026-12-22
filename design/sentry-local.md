@@ -63,13 +63,14 @@ account.
   `local run` gives it to the app as `OTEL_EXPORTER_OTLP_ENDPOINT`, with
   `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`, unless the app already sets an
   endpoint. Local serves no gRPC and no metrics (`sentry-local#otlp-ingest`).
-- `local serve --otlp` also takes `/v1/traces` and `/v1/logs` on port 4318,
-  where OpenTelemetry exporters send by default, for apps that `local run`
-  didn't start. It is off by default because the port belongs to a real
-  collector. It feeds the server that the command starts, on the same host
-  and with the same Host and Origin checks. The daemon never listens there,
-  since the port carries no session. A taken port is an error, never another
-  port, which the app would not find (`sentry-local#otlp-port`).
+- `local serve` also takes `/v1/traces` and `/v1/logs` on port 4318, where
+  OpenTelemetry exporters send by default, for apps that `local run` didn't
+  start. It feeds the server that the command starts, on the same host and
+  with the same Host and Origin checks. The port belongs to a real collector,
+  so when it isn't free, `serve` says so and starts without it, and never
+  tries another port, which the app would not find. `local run` and the
+  daemon never listen there: `run` gives its apps an endpoint, and the port
+  carries no session (`sentry-local#otlp-port`).
 - Local turns OTLP spans and logs into Sentry spans and logs as Relay does,
   from Relay's own test cases: each service's entry span (no parent, or a
   remote one) is a segment, deprecated attributes get the names

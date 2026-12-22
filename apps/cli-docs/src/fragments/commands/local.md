@@ -2,7 +2,7 @@
 
 `sentry local` runs a local development server that captures Sentry SDK envelopes from your dev stack and surfaces errors, traces, and logs in real time — right in your terminal. No authentication required.
 
-A bare `sentry local` runs your project's dev command, the one [`sentry local run`](#sentry-local-run) picks, when it finds one. Otherwise it starts the server and tails events, like `sentry local serve`. `sentry local --quiet` and `sentry local --otlp` always serve.
+A bare `sentry local` runs your project's dev command, the one [`sentry local run`](#sentry-local-run) picks, when it finds one. Otherwise it starts the server and tails events, like `sentry local serve`. `sentry local --quiet` always serves.
 
 Most apps don't need a DSN either. If your app has no DSN configured, events flow **only** to the local server — nothing reaches your Sentry organization and no production quota is used. If a DSN *is* set, the SDK sends to both Sentry and the local server. A few features need a DSN to work; see [SDK setup](#sdk-setup).
 
@@ -202,7 +202,7 @@ A full origin such as `https://myapp.local:3000` matches only that scheme, host,
 
 This needs both copies to have the same trace and span IDs, as in version 10 of the Node.js SDK when the exporter is passed to `openTelemetrySpanProcessors`. When the Sentry SDK and OpenTelemetry each trace on their own, their IDs differ and both copies show everywhere. The Node.js SDK does this from version 11. To avoid it, turn tracing off in one of the two, for example by leaving `tracesSampleRate` unset.
 
-For an app that `local run` doesn't start, such as one you run from an IDE, start the server with `sentry local serve --otlp`. It then also listens on port 4318, where OpenTelemetry exporters send over HTTP by default, so the app needs no endpoint. If the app's exporter defaults to gRPC (port 4317), set `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`. The command fails if something else holds 4318, such as an OpenTelemetry Collector, or if a server already runs on the main port. `--otlp` can't be combined with `--session`.
+For an app that `local run` doesn't start, such as one you run from an IDE, start the server with `sentry local serve`. When port 4318 is free, it listens there too. OpenTelemetry exporters send over HTTP to that port by default, so the app needs no endpoint. If the app's exporter defaults to gRPC (port 4317), set `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`. If something else holds 4318, such as an OpenTelemetry Collector, the server starts without it and says so. Then set `OTEL_EXPORTER_OTLP_ENDPOINT` to the server's `/stream` URL. To run a collector next to Local, start the collector first. `serve --session` doesn't listen on 4318.
 
 **Not supported yet.** The Next.js edge runtime (`@sentry/vercel-edge`) has no Spotlight support. Edge errors still arrive through the Node.js server, but edge messages and logs do not.
 
