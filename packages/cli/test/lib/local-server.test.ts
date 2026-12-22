@@ -7,7 +7,6 @@ import { app, routes } from "../../src/app.js";
 import type { SentryContext } from "../../src/context.js";
 import { getConfigDir } from "../../src/lib/db/index.js";
 import {
-  hasSpacedLocalSession,
   LOCAL_COMMANDS,
   resetLocalServerForTesting,
   setLocalServerLocator,
@@ -113,30 +112,6 @@ describe("supportsLocal", () => {
       REFUSED,
     );
   });
-});
-
-test("hasSpacedLocalSession tells a session name from several pasted IDs", () => {
-  const hex = "ab".repeat(16);
-  for (const arg of [
-    "@local/my app",
-    "@local/my app/12",
-    "@local/2 apps/12",
-    "@local/build 12",
-    `@local/my app/${hex}`,
-    "@local/my app/@latest",
-  ]) {
-    expect(hasSpacedLocalSession(arg), arg).toBe(true);
-  }
-  for (const arg of [
-    "@local/web",
-    "@local/1 2",
-    "@local/1 @local/2",
-    "@local/web/1\n@local/web/2",
-    `@local/web ${hex}`,
-    "acme/my app",
-  ]) {
-    expect(hasSpacedLocalSession(arg), arg).toBe(false);
-  }
 });
 
 test("targetInHint quotes a @local target only when the shell needs it", () => {

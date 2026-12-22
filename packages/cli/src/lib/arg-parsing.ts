@@ -7,16 +7,13 @@
  */
 
 import { parse as parseTarget } from "../generated/org-project-target-grammar.js";
+import { parse as parsePastedArgument } from "../generated/pasted-arguments-grammar.js";
 import type { LogSortDirection } from "./api/logs.js";
 import { sentry } from "./app-identity.js";
 import { ContextError, ValidationError, validationError } from "./errors.js";
 import { validateResourceId } from "./input-validation.js";
 import { isGlobFilter } from "./list-filter.js";
-import {
-  hasSpacedLocalSession,
-  LOCAL_ORG,
-  localSessionOf,
-} from "./local-server.js";
+import { checkLocalSession, LOCAL_ORG } from "./local-server.js";
 import { projectSearchFilter } from "./search-query.js";
 
 import type { ParsedSentryUrl } from "./sentry-url-parser.js";
@@ -148,9 +145,6 @@ export function firstNonBlankLine(arg: string): string {
       .find((line) => line.length > 0) ?? ""
   );
 }
-
-/** Splits a string on any run of whitespace. */
-const WHITESPACE_SPLIT_PATTERN = /\s+/;
 
 /**
  * Check if a string looks like a Sentry issue short ID.
@@ -758,7 +752,7 @@ export function parseOrgProjectInput(
   arg: string | undefined,
   options: { multi?: boolean } = {},
 ): OrgProjectInput {
-  return parseTargetInput(arg, options, (text) =>
+  return parseTargetInput(arg, (text) =>
     parseTarget(text, targetHooks(options)),
   );
 }
@@ -808,7 +802,7 @@ export function parseListTargetInput(
   options: ListTargetOptions = {},
 ): ListTargetInput {
   const hooks = targetHooks(options);
-  const { parsed, baseUrl } = parseTargetInput(arg, options, (text) =>
+  const { parsed, baseUrl } = parseTargetInput(arg, (text) =>
     options.names
       ? parseTarget(text, { ...hooks, isNameFilter: isGlobFilter })
       : parseTarget(text, hooks),
@@ -833,6 +827,7 @@ function targetHooks(options: { multi?: boolean }) {
   return {
     multi: options.multi === true,
     checkSlug: validateResourceId,
+    checkSession: checkLocalSession,
     rejectAt: rejectAtSelector,
     invalid: (message: string, field?: string): never => {
       throw new ValidationError(message, field);
@@ -841,12 +836,11 @@ function targetHooks(options: { multi?: boolean }) {
 }
 
 /**
- * Handle the target forms the grammar never sees (omitted, URL, a Sentry Local
- * session), and hand the rest to `parse`.
+ * Handle the target forms the grammar never sees (omitted, URL), and hand the
+ * rest to `parse`.
  */
 function parseTargetInput<T>(
   arg: string | undefined,
-  { multi = false }: { multi?: boolean },
   parse: (text: string) => T,
 ): { readonly parsed: T | ParsedOrgProject; readonly baseUrl?: string } {
   // Keep only the first non-blank line: agents often pass targets with
@@ -863,13 +857,6 @@ function parseTargetInput<T>(
       parsed: orgProjectFromUrl(urlParsed),
       baseUrl: urlParsed.baseUrl,
     };
-  }
-
-  // A list of sessions goes on, to the command that takes several projects
-  const isList = multi && /^[^ ]*,[^ ]*$/.test(trimmed);
-  const session = isList ? undefined : localSessionOf(trimmed);
-  if (session) {
-    return { parsed: { type: "explicit", org: LOCAL_ORG, project: session } };
   }
 
   return { parsed: parse(trimmed) };
@@ -1027,18 +1014,12 @@ export function buildProjectQuery(
  * Split a single argument on whitespace into individual entries.
  *
  * Agents sometimes paste multiple IDs as a single whitespace-separated
- * argument (newlines or spaces). This utility splits on any whitespace,
- * trims each token, and discards empty ones.
+ * argument (newlines or spaces). `grammar/pasted-arguments.pegjs` splits on
+ * any whitespace, but keeps a `@local/<session>` target whole.
  *
  * @param arg - Raw argument string, possibly containing whitespace-separated IDs
  * @returns Non-empty trimmed tokens
  */
 export function splitNewlineArg(arg: string): string[] {
-  if (hasSpacedLocalSession(arg)) {
-    return [arg.trim()];
-  }
-  return arg
-    .split(WHITESPACE_SPLIT_PATTERN)
-    .map((s) => s.trim())
-    .filter((s) => s.length > 0);
+  return parsePastedArgument(arg);
 }

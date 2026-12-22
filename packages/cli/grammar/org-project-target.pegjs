@@ -7,8 +7,8 @@
 // `parseOrgProjectArg()` (src/lib/arg-parsing.ts) runs this parser after it
 // keeps the first non-blank line and handles the omitted and URL forms. The
 // grammar owns the structure; character-level checks go through the
-// `checkSlug`, `rejectAt`, `invalid`, and `isNameFilter` hooks in `options`,
-// so its errors and glob syntax match the rest of the CLI.
+// `checkSlug`, `checkSession`, `rejectAt`, `invalid`, and `isNameFilter` hooks
+// in `options`, so its errors and glob syntax match the rest of the CLI.
 //
 // The target syntax tables in the docs are generated from the `@form` lines
 // here (script/generate-docs-sections.ts). Every `target` alternative needs
@@ -23,8 +23,14 @@
 //   project in the URL, or the whole organization when it names no project
 
 {
-  const { multi = false, isNameFilter, checkSlug, rejectAt, invalid } =
-    options;
+  const {
+    multi = false,
+    isNameFilter,
+    checkSlug,
+    checkSession,
+    rejectAt,
+    invalid,
+  } = options;
 
   // List commands pass `isNameFilter`: a target it accepts (a glob, which no
   // slug can be) filters names instead of naming a project.
@@ -96,9 +102,15 @@
 // rejected as an organization slug before it is parsed as a project (covered
 // by "@latest throws with redirect to issue view" in arg-parsing.test.ts).
 target
+  // A session's name is any text, slashes, spaces, and commas included. Only
+  // commands that accept several projects read `@local/a,b` as two sessions.
+  // @form `@local/<session>` — A session of Sentry Local, by its name or ID
+  //   (commands that read Sentry Local)
+  = "@local/" !(&{ return multi; } sessionList) " "* s:$.+
+    { checkSession(s); return { type: "explicit", org: "@local", project: s }; }
   // @form `<org>/<glob>` — Entities in that organization whose names match
   //   the glob, e.g. `<org>/web-*` (list commands that filter by name)
-  = o:org "/" g:rest &{ return isFilter(g); } { return nameFilter(g, orgSlug(o)); }
+  / o:org "/" g:rest &{ return isFilter(g); } { return nameFilter(g, orgSlug(o)); }
   // @form `<glob>` — Entities whose names match the glob, in the
   //   auto-detected organization (list commands that filter by name)
   // @form `/<glob>` — Same as `<glob>`
@@ -141,3 +153,6 @@ name = $([^ ]* " " .*)
 
 // The rest of the input when it has a comma: a project list.
 list = $([^,]* "," .*)
+
+// The rest of the input when it is a list of sessions rather than one name.
+sessionList = [^ ,]* "," [^ ]* !.
