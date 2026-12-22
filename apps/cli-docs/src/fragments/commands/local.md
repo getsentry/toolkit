@@ -130,6 +130,20 @@ If your project has a `process-compose.yaml`, `sentry local run` starts its proc
 
 Crashed processes aren't restarted. If the file uses something `sentry local run` can't do, it tells you and, when that changes what starts, stops. To start without the file, pass a command after `--` or use `--app`.
 
+## Run in the background
+
+`sentry local run --detach` (`-d`) starts your app and gives you the prompt back. `sentry local run --wait` (`-w`) does the same once your app is ready, so a script or coding agent knows when to go on. The app runs in a [session](#sessions), named after the directory unless you pass `--session <name>`:
+
+- **See its output**: `sentry local log list <name>`.
+- **See what runs**: `sentry local session view <name>`.
+- **Stop it**: `sentry local session close <name>`.
+
+An app is ready when its `readiness_probe` in the [process-compose file](#use-a-process-compose-file) passes, or when it has exited with success, as a migration does. Without a probe, it's ready as soon as it runs, so `--wait` can miss a crash right after the start.
+
+`--wait` fails when an app fails before it's ready. Add `--timeout <seconds>` to stop waiting after that long, with exit code 124. The app keeps running.
+
+If the run itself gets killed, as with `kill -9`, your apps keep running. `sentry local session close` then tells you how to stop them. On Windows it can't find them, so stop them yourself.
+
 ## Stop after a set time
 
 `sentry local run --timeout <seconds> -- <command>` stops your app after that many seconds and exits 124.
