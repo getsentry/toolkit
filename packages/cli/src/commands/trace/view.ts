@@ -484,6 +484,7 @@ function fetchTraceSpanDetails(
 }
 
 export const viewCommand = buildCommand({
+  supportsLocal: true,
   docs: {
     brief: "View details of a specific trace",
     fullDescription:

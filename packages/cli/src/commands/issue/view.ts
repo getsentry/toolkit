@@ -332,6 +332,7 @@ async function openIssuesInBrowser(
 }
 
 export const viewCommand = buildCommand({
+  supportsLocal: true,
   docs: {
     brief: "View details of one or more issues",
     fullDescription:

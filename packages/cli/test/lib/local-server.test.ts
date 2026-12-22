@@ -1,71 +1,114 @@
 /** Which commands read organization `@local`, and how the others refuse it. */
 
-import { afterEach, describe, expect, test } from "vitest";
-import { routes } from "../../src/app.js";
+import { homedir } from "node:os";
+import { run } from "@stricli/core";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { app, routes } from "../../src/app.js";
+import type { SentryContext } from "../../src/context.js";
+import { getConfigDir } from "../../src/lib/db/index.js";
 import {
-  enterCommand,
   LOCAL_COMMANDS,
   resetLocalServerForTesting,
+  setLocalServerLocator,
 } from "../../src/lib/local-server.js";
+import {
+  extractCommandCompletions,
+  type RouteMap,
+} from "../../src/lib/introspect.js";
+import { useTestConfigDir } from "../helpers.js";
 
-afterEach(resetLocalServerForTesting);
+useTestConfigDir("local-server-");
 
-/** The command that a path as typed runs. */
-function commandAt(path: string): unknown {
-  let target: unknown = routes;
-  for (const word of path.split(" ")) {
-    target = (target as typeof routes).getRoutingTargetForInput(word);
-  }
-  const group = target as Partial<typeof routes> | undefined;
-  return group?.getDefaultCommand?.() ?? target;
-}
+const fetchMock = vi.fn(() => Promise.reject(new Error("unexpected request")));
 
-function accepts(command: string, target = "@local/web"): boolean {
-  try {
-    enterCommand(command, [target]);
+beforeEach(() => {
+  setLocalServerLocator(async () => undefined);
+  fetchMock.mockClear();
+  vi.stubGlobal("fetch", fetchMock);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  resetLocalServerForTesting();
+});
+
+/** Run a command line and return what it writes to stderr. */
+async function stderrOf(...args: string[]): Promise<string> {
+  let stderr = "";
+  const write = (text: string) => {
+    stderr += text;
     return true;
-  } catch {
-    return false;
+  };
+  const base: SentryContext = {
+    process: Object.create(process, {
+      stdout: { value: { write: () => true } },
+      stderr: { value: { write } },
+    }) as NodeJS.Process,
+    env: process.env,
+    cwd: process.cwd(),
+    homeDir: homedir(),
+    configDir: getConfigDir(),
+    stdout: { write: () => true },
+    stderr: { write },
+    stdin: process.stdin,
+  };
+  try {
+    await run(app, args, {
+      ...base,
+      forCommand: ({ prefix }) => ({ ...base, commandPrefix: prefix }),
+    });
+  } catch (error) {
+    // Errors that `sentry` handles after the command, such as a missing login
+    stderr += String(error);
   }
+  return stderr;
 }
 
-describe("enterCommand", () => {
-  test("accepts @local in each supported command, however it is typed", () => {
-    for (const command of LOCAL_COMMANDS) {
-      expect(commandAt(command), command).toBeDefined();
-      expect(accepts(command), command).toBe(true);
-    }
-    for (const [typed, command] of [
-      ["traces", "trace list"],
-      ["trace ls", "trace list"],
-      ["trace", "trace view"],
-      ["log show", "log view"],
-      ["event", "event view"],
-      ["events", "event list"],
-    ] as const) {
-      expect(commandAt(typed), typed).toBe(commandAt(command));
-      expect(accepts(typed), typed).toBe(true);
-    }
+const REFUSED = "is not available on Sentry Local";
+
+describe("supportsLocal", () => {
+  test("generates the list that errors name", () => {
+    // On failure, run `pnpm run generate`.
+    const commands = extractCommandCompletions(routes as unknown as RouteMap);
+    expect(LOCAL_COMMANDS).toEqual(
+      Object.keys(commands).filter((path) => commands[path]?.supportsLocal),
+    );
+    expect(LOCAL_COMMANDS).toContain("trace list");
   });
 
-  test("refuses it in every other command, naming the supported ones", () => {
-    for (const target of [
-      "@local",
-      "@local/",
-      "@local/web",
-      "@local/@latest",
-    ]) {
-      expect(accepts("issue resolve", target), target).toBe(false);
-    }
-    expect(() => enterCommand("issue explain", ["@local/1"])).toThrow(
-      /'sentry issue explain' is not available on Sentry Local.*trace list, trace view.*explore/s,
+  test.each(["trace list", "trace ls", "traces", "issues", "explore -F id"])(
+    "accepts @local in `%s`",
+    async (command) => {
+      const stderr = await stderrOf(...command.split(" "), "@local/web");
+      expect(stderr).toContain("Sentry Local isn't running");
+    },
+  );
+
+  test.each(["@local", "@local/", "@local/web", "@local/@latest"])(
+    "refuses %s in a command that doesn't declare it",
+    async (target) => {
+      expect(await stderrOf("project", "view", target)).toMatch(
+        /'sentry project view' is not available on Sentry Local.*trace list.*trace view/s,
+      );
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
+
+  test("refuses @local as --org", async () => {
+    expect(await stderrOf("project", "list", "--org", "@local")).toContain(
+      REFUSED,
     );
   });
 
-  test("leaves other arguments alone", () => {
-    expect(accepts("issue resolve", "local/web")).toBe(true);
-    expect(accepts("issue resolve", "@latest")).toBe(true);
-    // The version of an npm package in the scope `@local`.
-    expect(accepts("release view", "@local/web@1.0.0")).toBe(true);
+  test("reports a malformed @local target of a supported command", async () => {
+    expect(await stderrOf("trace", "list", "@local")).toMatch(
+      /Failed to parse "@local".*@local\/<session>/s,
+    );
+  });
+
+  test("leaves the version of an npm package in the scope @local alone", async () => {
+    expect(await stderrOf("release", "view", "@local/web@1.0.0")).not.toContain(
+      REFUSED,
+    );
   });
 });

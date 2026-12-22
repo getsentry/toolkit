@@ -10,6 +10,7 @@
  * (see {@link localCredentialFor}).
  */
 
+import generatedLocalCommands from "../generated/local-commands.json" with { type: "json" };
 import { sentry } from "./app-identity.js";
 import type { CredentialContext } from "./db/auth.js";
 import { invocationState } from "./env.js";
@@ -22,23 +23,12 @@ import { normalizeHttpOrigin } from "./sentry-urls.js";
  */
 export const LOCAL_ORG = "@local";
 
-/** Commands that read `@local`: the Local daemon serves the routes they call. */
-export const LOCAL_COMMANDS: ReadonlySet<string> = new Set([
-  "trace list",
-  "trace view",
-  "trace logs",
-  "span list",
-  "span view",
-  "log list",
-  "log view",
-  "log tail",
-  "issue list",
-  "issue view",
-  "issue events",
-  "event view",
-  "event list",
-  "explore",
-]);
+/**
+ * Commands that read `@local`, to name in errors. Each one declares it with
+ * `supportsLocal` in `buildCommand`, and `script/generate-local-commands.ts`
+ * collects them, because this module can't load the commands.
+ */
+export const LOCAL_COMMANDS: readonly string[] = generatedLocalCommands;
 
 /**
  * Plain fields to suggest in each dataset that `@local` serves, because it
@@ -49,23 +39,6 @@ export const LOCAL_EXAMPLE_FIELDS = {
   spans: ["span.op", "span.description", "span.duration"],
   logs: ["timestamp", "severity", "message"],
 } as const;
-
-/** Other ways to type a command, from the CLI's route aliases. */
-function spellings(command: string): string[] {
-  const [group = "", verb] = command.split(" ");
-  switch (verb) {
-    case "list":
-      return [command, `${group} ls`, `${group}s`];
-    case "view":
-      return [command, `${group} show`, group];
-    default:
-      return [command];
-  }
-}
-
-const LOCAL_SPELLINGS: ReadonlySet<string> = new Set(
-  [...LOCAL_COMMANDS].flatMap(spellings),
-);
 
 /** Identity of the local credential, so no response cache entry is shared. */
 export const LOCAL_IDENTITY = "sentry-local";
@@ -107,9 +80,9 @@ export const LOCAL_ISSUES_NOTE =
 const state = invocationState<{
   /** Origin of the daemon it resolved. */
   origin: string | undefined;
-  /** The running command, as typed after the program name. */
-  command: string | undefined;
-}>(() => ({ origin: undefined, command: undefined }));
+  /** The running command, as typed, when it doesn't read `@local`. */
+  refusing: string | undefined;
+}>(() => ({ origin: undefined, refusing: undefined }));
 
 /**
  * A `@local` argument, but not the npm package version `@local/<name>@1.0.0`,
@@ -117,38 +90,26 @@ const state = invocationState<{
  */
 const LOCAL_ARGUMENT_RE = /^@local(?:\/(?![^/@]+@)|$)/;
 
-/**
- * Whether `raw`, an argument that takes an organization, names `@local` in a
- * command that doesn't read it.
- *
- * @param command - Command path as typed, without the program name
- */
-export function isRefusedLocalArgument(
-  command: string | undefined,
-  raw: unknown,
-): boolean {
-  return (
-    command !== undefined &&
-    !LOCAL_SPELLINGS.has(command) &&
-    typeof raw === "string" &&
-    LOCAL_ARGUMENT_RE.test(raw)
-  );
+/** Whether `raw`, an argument that takes an organization, names `@local`. */
+export function namesLocal(raw: unknown): boolean {
+  return typeof raw === "string" && LOCAL_ARGUMENT_RE.test(raw);
 }
 
 /**
- * Remember the running command, and refuse it when one of `targets` names
- * `@local` and the command doesn't read it.
+ * Remember whether the running command reads `@local`, and refuse it when it
+ * doesn't and one of `targets` names `@local`.
  *
- * @param command - Command path as typed, without the program name
+ * @param refusing - Command path as typed, without the program name, or
+ *   `undefined` for a command that declares `supportsLocal`
  * @param targets - Raw arguments that take an organization
- * @throws {CliError} When the command isn't one of {@link LOCAL_COMMANDS}
+ * @throws {CliError} When the command doesn't declare `supportsLocal`
  */
 export function enterCommand(
-  command: string | undefined,
+  refusing: string | undefined,
   targets: readonly unknown[],
 ): void {
-  state().command = command;
-  if (targets.some((raw) => isRefusedLocalArgument(command, raw))) {
+  state().refusing = refusing;
+  if (targets.some(namesLocal)) {
     assertLocalCommand();
   }
 }
@@ -157,16 +118,16 @@ export function enterCommand(
  * Refuse organization `@local` in a command that doesn't read it, before any
  * request.
  *
- * @throws {CliError} When the command isn't one of {@link LOCAL_COMMANDS}
+ * @throws {CliError} When the command doesn't declare `supportsLocal`
  */
 export function assertLocalCommand(): void {
-  const { command } = state();
-  if (command === undefined || LOCAL_SPELLINGS.has(command)) {
+  const { refusing } = state();
+  if (refusing === undefined) {
     return;
   }
   throw new CliError(
-    `'${sentry`${command}`}' is not available on Sentry Local (organization '${LOCAL_ORG}').\n\n` +
-      `Commands that read '${LOCAL_ORG}': ${[...LOCAL_COMMANDS].join(", ")}.`,
+    `'${sentry`${refusing}`}' is not available on Sentry Local (organization '${LOCAL_ORG}').\n\n` +
+      `Commands that read '${LOCAL_ORG}': ${LOCAL_COMMANDS.join(", ")}.`,
   );
 }
 
@@ -235,5 +196,5 @@ export function localCredentialFor(url: string): CredentialContext {
 /** @internal Test-only. */
 export function resetLocalServerForTesting(): void {
   state().origin = undefined;
-  state().command = undefined;
+  state().refusing = undefined;
 }

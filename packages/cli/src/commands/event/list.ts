@@ -79,6 +79,7 @@ function prevPageHint(
 // ---------------------------------------------------------------------------
 
 export const listCommand = buildListCommand("event", {
+  supportsLocal: true,
   docs: {
     brief: "List events for an issue",
     fullDescription:

@@ -312,8 +312,7 @@ async function completeIssues(
   { command }: CompleterContext,
 ): Promise<Completion[]> {
   const isLocal = partial.startsWith("@local/");
-  const { LOCAL_COMMANDS } = await import("./local-server.js");
-  if (isLocal && !LOCAL_COMMANDS.has(command)) {
+  if (isLocal && !GENERATED.commands[command]?.supportsLocal) {
     return [];
   }
   // A session goes before an event ID, but selects no issue.
@@ -1174,10 +1173,10 @@ async function completeLocalTarget(
   partial: string,
   command: string,
 ): Promise<Completion[]> {
-  const { LOCAL_COMMANDS, LOCAL_ORG } = await import("./local-server.js");
-  if (!LOCAL_COMMANDS.has(command)) {
+  if (!GENERATED.commands[command]?.supportsLocal) {
     return [];
   }
+  const { LOCAL_ORG } = await import("./local-server.js");
   const prefix = `${LOCAL_ORG}/`;
   if (!partial.startsWith(prefix)) {
     return prefix.startsWith(partial)

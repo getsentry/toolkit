@@ -289,6 +289,7 @@ function writeFollowBanner(
 }
 
 export const tailCommand = buildCommand({
+  supportsLocal: true,
   streams: true,
   docs: {
     brief: "Stream new logs from a project or trace",

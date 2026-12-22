@@ -1685,6 +1685,7 @@ const issueListOutput = {
 // ---------------------------------------------------------------------------
 
 export const listCommand = buildListCommand("issue", {
+  supportsLocal: true,
   docs: {
     brief: "List issues in a project",
     fullDescription:
