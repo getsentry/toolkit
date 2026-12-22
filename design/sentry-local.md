@@ -193,8 +193,9 @@ account.
 - An app whose Sentry SDK and OpenTelemetry SDK each trace on their own shows
   the same work twice, because each makes its own trace and span IDs. The
   Node.js SDK does this from version 11, when both are set to trace.
-- A tail prints spans as they arrive, so a span shows twice in it when the
-  OTLP copy arrives before the SDK's.
+- The live output of `local run` and `local serve` prints each span as it
+  arrives, so it can show both copies of a span that an SDK and an
+  OpenTelemetry exporter sent.
 - The daemon's Sentry API does not serve trace-meta, replays, the project
   list, attribute names or values, issues, single events, datasets other
   than spans, or any aggregate.

@@ -7,10 +7,7 @@
 
 import { describe, expect, test } from "vitest";
 import { createLocalControlPlane } from "../../../src/commands/local/control-plane.js";
-import {
-  createOtlpCopyTracker,
-  withoutOtlpCopies,
-} from "../../../src/commands/local/otlp-copies.js";
+import { withoutOtlpCopies } from "../../../src/commands/local/otlp-copies.js";
 
 const TRACE = "8b5b388703a3f3e348332f818621c19b";
 const ROOT = "38168a8520b573c4";
@@ -164,15 +161,4 @@ test("streamed SDK spans count too, and two SDK copies both stay", () => {
     { envelope: [{}, [item(false, ROOT)]] },
   ] as { envelope: [Record<string, unknown>, ReturnType<typeof item>[]] }[];
   expect(withoutOtlpCopies(entries)).toEqual(entries.slice(1));
-});
-
-test("a tail leaves out copies of spans it already printed", () => {
-  const tail = createOtlpCopyTracker();
-  expect(tail([{}, [item(true, OTLP_ONLY)]])).toBeDefined();
-  expect(tail([{}, [item(false, ROOT, CHILD)]])).toBeDefined();
-  expect(tail([{}, [item(true, ROOT, CHILD)]])).toBeUndefined();
-  expect(tail([{}, [item(true, ROOT, OTLP_ONLY)]])).toEqual([
-    {},
-    [item(true, OTLP_ONLY)],
-  ]);
 });

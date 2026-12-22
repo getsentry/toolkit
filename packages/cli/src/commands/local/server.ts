@@ -105,12 +105,6 @@ import {
   validateMaxEnvelopes,
 } from "./retention-buffer.js";
 import { LOCAL_RETENTION_EVENT } from "./retention-limits.js";
-import type { ParsedReceiverEnvelope } from "./envelope.js";
-import {
-  createOtlpCopyTracker,
-  type OtlpCopyTracker,
-  stripContainerCopies,
-} from "./otlp-copies.js";
 import { tailShowsContainer, tailShowsEnvelope } from "./output-capture.js";
 import type { TraceLinkEnvelope } from "./trace-links.js";
 import { createRecordStream } from "../../lib/record-stream.js";
@@ -1152,10 +1146,7 @@ async function consumeSSEWithWarning(
   let retryDelay = SSE_INITIAL_RETRY_MS;
   let hasConnectedBefore = false;
   // Reconnects resume the same tail, so a replay already shown stays shown.
-  const seen: TailMemory = {
-    replays: createReplayTracker(),
-    otlpCopies: createOtlpCopyTracker(),
-  };
+  const replays = createReplayTracker();
 
   while (!signal.aborted) {
     // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
@@ -1168,7 +1159,7 @@ async function consumeSSEWithWarning(
       useJson,
       onRecord,
       showAttributes,
-      seen,
+      replays,
       onEnvelope,
       onProcessCommand,
       lastEventId,
@@ -1269,9 +1260,6 @@ async function attemptSSEConnection(
   }
 }
 
-/** What one tail has received, so it prints nothing twice. */
-type TailMemory = { replays: ReplayTracker; otlpCopies: OtlpCopyTracker };
-
 /** Options for a single SSE connection attempt. */
 type ConsumeSSEOnceOptions = {
   url: string;
@@ -1282,7 +1270,8 @@ type ConsumeSSEOnceOptions = {
   useJson: boolean;
   onRecord: ConsumeSSEOptions["onRecord"];
   showAttributes: boolean;
-  seen: TailMemory;
+  /** The replays this tail has printed, kept across reconnects. */
+  replays: ReplayTracker;
   onEnvelope: ConsumeSSEOptions["onEnvelope"];
   onProcessCommand: ConsumeSSEOptions["onProcessCommand"];
   lastEventId: string | undefined;
@@ -1311,7 +1300,7 @@ async function consumeSSEOnce(
     useJson,
     onRecord,
     showAttributes,
-    seen,
+    replays,
     onEnvelope,
     onProcessCommand,
     lastEventId,
@@ -1378,7 +1367,7 @@ async function consumeSSEOnce(
           activeFilters,
           { useJson, onRecord },
           showAttributes,
-          seen,
+          replays,
         );
       }
     }
@@ -1448,21 +1437,20 @@ function processSSEEvent(
   activeFilters: ReadonlySet<FilterValue>,
   output: JsonOutput,
   showAttributes: boolean,
-  { replays, otlpCopies }: TailMemory,
+  replays: ReplayTracker,
 ): void {
   const { useJson } = output;
   try {
-    const envelope = otlpCopies(
-      JSON.parse(data) as ParsedReceiverEnvelope["envelope"],
-    );
-    if (!envelope) {
-      return;
-    }
+    const envelope = JSON.parse(data) as [
+      Record<string, unknown>,
+      [{ type?: string }, unknown][],
+    ];
     const [header, items] = envelope;
     if (!tailShowsEnvelope(header, useJson)) {
       return;
     }
-    for (const [itemHeader, payload] of items) {
+    for (const [itemHeader, itemPayload] of items) {
+      const payload = itemPayload as Record<string, unknown>;
       if (!isItemIncluded(itemHeader.type, activeFilters, payload)) {
         continue;
       }
@@ -1768,11 +1756,9 @@ export const serverCommand = buildCommand({
 
     if (!flags.quiet) {
       const replays = createReplayTracker();
-      const otlpCopies = createOtlpCopyTracker();
-      buffer.subscribe((received) => {
+      buffer.subscribe((container) => {
         try {
-          const container = stripContainerCopies(otlpCopies, received);
-          if (!container || !tailShowsContainer(container, useJson)) {
+          if (!tailShowsContainer(container, useJson)) {
             return;
           }
           const lines = useJson

@@ -5,7 +5,8 @@
  *
  * Copies are left out when spans are read, not when they arrive: the two can
  * arrive in either order, and one OTLP batch can mix copies with spans that
- * only OTLP sent.
+ * only OTLP sent. For the same reason the live output shows both: it prints
+ * each span as it arrives.
  *
  * Browser-safe and dependency-free: the CLI and the Local viewer share it.
  */
@@ -16,9 +17,6 @@
  * on the spans it shares with the exporter.
  */
 export const OTLP_ITEM_HEADER = "otlp";
-
-/** How many SDK spans a tail remembers, oldest dropped first. */
-const MAX_TAIL_SPANS = 10_000;
 
 type Fields = Record<string, unknown>;
 
@@ -46,27 +44,20 @@ function spanKey(span: unknown, traceId?: unknown): string {
   return `${String(ownTraceId)}:${String(spanId)}`.toLowerCase();
 }
 
-/** Create a filter that remembers up to `limit` SDK spans. */
-export function createOtlpCopyFilter(limit = Infinity): OtlpCopyFilter {
+/** Create an {@link OtlpCopyFilter} that has learned no spans yet. */
+export function createOtlpCopyFilter(): OtlpCopyFilter {
   const sdkSpans = new Set<string>();
-  const add = (key: string) => {
-    sdkSpans.add(key);
-    if (sdkSpans.size > limit) {
-      const [oldest] = sdkSpans;
-      sdkSpans.delete(oldest as string);
-    }
-  };
   return {
     learn(header, payload) {
       const fields = record(payload);
       if (header["type"] === "transaction") {
         const root = record(record(fields["contexts"])["trace"]);
-        add(spanKey(root));
+        sdkSpans.add(spanKey(root));
         for (const span of list(fields["spans"]))
-          add(spanKey(span, root["trace_id"]));
+          sdkSpans.add(spanKey(span, root["trace_id"]));
       } else if (header["type"] === "span" && !header[OTLP_ITEM_HEADER]) {
         for (const span of list(fields["items"] ?? [payload]))
-          add(spanKey(span));
+          sdkSpans.add(spanKey(span));
       }
     },
     strip(header, payload) {
@@ -87,18 +78,6 @@ type Envelope<H extends Fields> = [
   [header: Fields & { type?: string }, payload: Fields][],
 ];
 
-/** `envelope` without the copies `filter` knows; undefined when none is left. */
-function stripEnvelope<H extends Fields>(
-  filter: OtlpCopyFilter,
-  [header, items]: Envelope<H>,
-): Envelope<H> | undefined {
-  const kept = items.flatMap(([itemHeader, payload]): Envelope<H>[1] => {
-    const rest = filter.strip(itemHeader, payload);
-    return rest ? [[itemHeader, rest]] : [];
-  });
-  return kept.length || !items.length ? [header, kept] : undefined;
-}
-
 /** `entries` without the OTLP copies of spans an SDK sent in any of them. */
 export function withoutOtlpCopies<
   H extends Fields,
@@ -108,42 +87,13 @@ export function withoutOtlpCopies<
   for (const { envelope } of entries)
     for (const [header, payload] of envelope[1]) filter.learn(header, payload);
   return entries.flatMap((entry) => {
-    const envelope = stripEnvelope(filter, entry.envelope);
-    return envelope ? [{ ...entry, envelope }] : [];
+    const [envelopeHeader, items] = entry.envelope;
+    const kept = items.flatMap(([header, payload]): typeof items => {
+      const rest = filter.strip(header, payload);
+      return rest ? [[header, rest]] : [];
+    });
+    if (items.length && !kept.length) return [];
+    const envelope: Envelope<H> = [envelopeHeader, kept];
+    return [{ ...entry, envelope }];
   });
-}
-
-/**
- * Create the filter of one tail, which leaves out of each envelope the OTLP
- * copies of spans an SDK sent earlier; undefined when nothing is left to
- * print. A copy that arrived before the SDK's span is already printed.
- */
-export function createOtlpCopyTracker() {
-  const filter = createOtlpCopyFilter(MAX_TAIL_SPANS);
-  return <H extends Fields>(envelope: Envelope<H>): Envelope<H> | undefined => {
-    for (const [header, payload] of envelope[1]) filter.learn(header, payload);
-    return stripEnvelope(filter, envelope);
-  };
-}
-
-/** See {@link createOtlpCopyTracker}. */
-export type OtlpCopyTracker = ReturnType<typeof createOtlpCopyTracker>;
-
-/**
- * A buffered envelope as a tail prints it, by `tracker`; undefined when it
- * holds only copies. One that didn't parse is unchanged.
- */
-export function stripContainerCopies<
-  H extends Fields,
-  C extends { getParsedEnvelope: () => { envelope: Envelope<H> } | null },
->(tracker: OtlpCopyTracker, container: C): C | undefined {
-  const parsed = container.getParsedEnvelope();
-  if (!parsed) return container;
-  const envelope = tracker(parsed.envelope);
-  return (
-    envelope && {
-      ...container,
-      getParsedEnvelope: () => ({ ...parsed, envelope }),
-    }
-  );
 }

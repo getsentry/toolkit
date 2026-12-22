@@ -150,7 +150,6 @@ import {
   prefixLines,
   tailShowsContainer,
 } from "./output-capture.js";
-import { createOtlpCopyTracker, stripContainerCopies } from "./otlp-copies.js";
 import {
   checkAppNames,
   type NamedCommand,
@@ -510,17 +509,15 @@ async function startBackgroundServer({
   const url = formatLocalServerUrl(host, boundPort);
 
   const replays = createReplayTracker();
-  const otlpCopies = createOtlpCopyTracker();
-  const subscriptionId = buffer.subscribe((received) => {
+  const subscriptionId = buffer.subscribe((container) => {
     try {
       if (onEnvelope) {
-        const parsed = received.getParsedEnvelope();
+        const parsed = container.getParsedEnvelope();
         if (parsed) {
-          onEnvelope(parsed.envelope, receiverEnvelopeSender(received));
+          onEnvelope(parsed.envelope, receiverEnvelopeSender(container));
         }
       }
-      const container = stripContainerCopies(otlpCopies, received);
-      if (!container || !tailShowsContainer(container, useJson)) {
+      if (!tailShowsContainer(container, useJson)) {
         return;
       }
       const formatLines = useJson
