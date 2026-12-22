@@ -86,3 +86,9 @@ by one dataset may be unsupported by another.
 | `<org>/` | All projects in org (no project filter) |
 | `<project>` | Searches for project across all accessible orgs |
 | (omitted) | Auto-detect from DSN/config |
+
+## Sentry Local
+
+`@local` as the organization reads errors, spans, and logs that Sentry Local
+captured, with no login. It computes no aggregates, so pass a plain `--field`
+for each column: see [Query a session](./local/#query-a-session-with-local).

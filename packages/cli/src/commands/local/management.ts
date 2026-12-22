@@ -69,6 +69,7 @@ import {
   runLocalDaemonForeground,
   waitForLocalDaemonShutdown,
 } from "./daemon.js";
+import { describeLeftovers, leftoversOf } from "./leftover-apps.js";
 import {
   AMBIGUOUS_EVENT_CODE,
   EVENT_ID_PREFIX_MIN_LENGTH,
@@ -78,6 +79,7 @@ import { DEFAULT_PORT, parsePort } from "./server.js";
 import { levelRank } from "./event-summary.js";
 import { AMBIGUOUS_TRACE_CODE } from "./trace-tree.js";
 import { logger } from "../../lib/logger.js";
+import { isProcessRunning } from "../../lib/process-utils.js";
 import type {
   LocalDaemonPublicState,
   LocalDaemonStatusSchema as LocalDaemonStatusSchemaSource,
@@ -1289,6 +1291,10 @@ const RESTART_POLL_MS = 200;
 /** How long `session restart` waits when --timeout is not set, in seconds. */
 const DEFAULT_RESTART_TIMEOUT_S = 30;
 
+/** Longer than a run gives its processes to stop before it kills them. */
+const STOP_RUNS_TIMEOUT_MS = 10_000;
+const STOP_RUNS_POLL_MS = 50;
+
 function listProcesses(session: string): Promise<ProcessList> {
   return controlJson<ProcessList>(
     `/sessions/${encodeURIComponent(session)}/processes`,
@@ -1441,6 +1447,57 @@ const sessionRestartCommand = buildCommand({
   },
 });
 
+/** Wait until the background runs `pids` have stopped their processes. */
+async function waitForRunsToStop(pids: ReadonlySet<number>): Promise<void> {
+  const deadline = Date.now() + STOP_RUNS_TIMEOUT_MS;
+  while ([...pids].some(isProcessRunning)) {
+    if (Date.now() >= deadline) {
+      logger.warn("The session's background run is still stopping.");
+      return;
+    }
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
+    await new Promise((resolve) => setTimeout(resolve, STOP_RUNS_POLL_MS));
+  }
+}
+
+const sessionCloseCommand = buildCommand({
+  ...CONTROL_COMMAND_DEFAULTS,
+  docs: {
+    brief: "Close a Local telemetry session",
+    fullDescription:
+      "Close a session. Its telemetry stays readable for three hours.\n\n" +
+      "This also stops the processes that 'sentry local run --detach' started\n" +
+      "in it, and returns once they have stopped. A run in a terminal keeps\n" +
+      "its processes going.",
+  },
+  output: {
+    human: (data: LocalSession) => formatLocalControlResult(data),
+    schema: LocalSessionSchema,
+  },
+  parameters: { flags: {}, positional: SESSION_REFERENCE_POSITIONAL },
+  async *func(_flags, ...parts: string[]) {
+    const reference = singleReference(parts);
+    const path = `/sessions/${encodeURIComponent(reference)}`;
+    const notFound = () => sessionNotFoundError(reference);
+    const { processes = [] } = await controlJson<
+      InferOutput<typeof LocalSessionViewSchemaSource>
+    >(path, {}, { notFound });
+    const closed = await controlJson<LocalSession>(
+      `${path}/close`,
+      { method: "POST" },
+      { notFound },
+    );
+    await waitForRunsToStop(
+      new Set(processes.flatMap(({ runPid }) => runPid ?? [])),
+    );
+    const leftovers = leftoversOf(processes);
+    if (leftovers.length > 0) {
+      logger.warn(describeLeftovers(leftovers));
+    }
+    yield new CommandOutput(closed);
+  },
+});
+
 export const sessionRoute = buildRouteMap({
   routes: {
     create: sessionCreateCommand,
@@ -1452,15 +1509,7 @@ export const sessionRoute = buildRouteMap({
       "GET",
       SESSION_VIEW_OUTPUT,
     ),
-    close: buildSessionCommand(
-      "Close a Local telemetry session",
-      "/close",
-      "POST",
-      {
-        human: (data: LocalSession) => formatLocalControlResult(data),
-        schema: LocalSessionSchema,
-      },
-    ),
+    close: sessionCloseCommand,
     restart: sessionRestartCommand,
     reset: buildSessionCommand(
       "Clear a Local telemetry session",

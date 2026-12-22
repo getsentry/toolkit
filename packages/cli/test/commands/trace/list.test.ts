@@ -313,7 +313,9 @@ describe("listCommand.func", () => {
     listTransactionsSpy = vi.spyOn(apiClient, "listTransactions");
     findProjectsBySlugSpy = vi.spyOn(apiClient, "findProjectsBySlug");
     resolveOrgAndProjectSpy = vi.spyOn(resolveTarget, "resolveOrgAndProject");
-    vi.spyOn(resolveTarget, "resolveLogProjectId").mockResolvedValue(4242);
+    vi.spyOn(resolveTarget, "resolveLogProjectId").mockImplementation(
+      async (_org, project) => (project ? 4242 : undefined),
+    );
     resolveCursorSpy = vi.spyOn(paginationDb, "resolveCursor").mockReturnValue({
       cursor: undefined,
       direction: "next" as const,

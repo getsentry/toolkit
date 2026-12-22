@@ -47,6 +47,7 @@ import {
   parseIssueArgument,
 } from "../../lib/issue-arguments.js";
 import { expandToFullShortId, isShortSuffix } from "../../lib/issue-id.js";
+import { isLocalOrg, LOCAL_ORG } from "../../lib/local-server.js";
 import { logger } from "../../lib/logger.js";
 import { poll } from "../../lib/polling.js";
 import { resolveEffectiveOrg } from "../../lib/region.js";
@@ -614,13 +615,17 @@ export async function findSelectorIssue(
   org: string,
   project?: string,
 ): Promise<SentryIssue> {
-  const projects = project
-    ? await resolveProjectIdsInOrg(org, [project])
-    : undefined;
+  // A Local session has no numeric ID to select it by.
+  const local = isLocalOrg(org);
+  const projects =
+    project && !local
+      ? await resolveProjectIdsInOrg(org, [project])
+      : undefined;
 
   // Fetch just the top issue with the appropriate sort.
   // Collapse all non-essential fields since we only need the issue identity.
-  const { data: issues } = await listIssuesPaginated(org, "", {
+  const slug = local && project ? project : "";
+  const { data: issues } = await listIssuesPaginated(org, slug, {
     sort: SELECTOR_SORT_MAP[selector],
     perPage: 1,
     query: "is:unresolved",
@@ -629,6 +634,14 @@ export async function findSelectorIssue(
   });
 
   const issue = issues[0];
+  if (!issue && local) {
+    throw new ResolutionError(
+      `Selector '${selector}'`,
+      `found no errors in ${project ? `session '${project}'` : "the newest session"}`,
+      sentry`issue list ${LOCAL_ORG}/<session>`,
+      [],
+    );
+  }
   if (!issue) {
     throw new ResolutionError(
       `Selector '${selector}'`,
@@ -891,6 +904,18 @@ async function resolveNumericIssue(
   }
 }
 
+/** The error for an issue argument on `@local` that names none. */
+function localIssueNotFound(argument: string): ResolutionError {
+  return new ResolutionError(
+    `Issue '${argument}'`,
+    "not found in Sentry Local",
+    sentry`issue list ${LOCAL_ORG}/<session>`,
+    [
+      `Name an issue by the ID in that list, or the newest session's latest one: ${LOCAL_ORG}/@latest`,
+    ],
+  );
+}
+
 /** An issue argument, parsed unless the command's positional parsed it. */
 function issueArgumentOf(issueArg: string | IssueArgument): IssueArgument {
   return typeof issueArg === "string" ? parseIssueArgument(issueArg) : issueArg;
@@ -936,6 +961,13 @@ export async function resolveIssue(
     trailingArgs,
   };
 
+  if (
+    (parsed.type === "explicit" || parsed.type === "explicit-org-suffix") &&
+    isLocalOrg(parsed.org)
+  ) {
+    throw localIssueNotFound(text);
+  }
+
   let result: ResolvedIssueResult;
 
   switch (parsed.type) {
@@ -964,6 +996,9 @@ export async function resolveIssue(
         result = { org, issue };
       } catch (err) {
         if (err instanceof ApiError && err.status === 404) {
+          if (isLocalOrg(org)) {
+            throw localIssueNotFound(text);
+          }
           throw new ResolutionError(
             `Issue ${parsed.numericId}`,
             "not found",

@@ -89,6 +89,11 @@ import { saveRepositoryLinks } from "./repository-link.js";
 import { fuzzyMatch } from "./fuzzy.js";
 import { getWorkTreePrefix, inferRepositoryName } from "./git.js";
 import { canShowSelectPrompt, selectWithFilter } from "./select-prompt.js";
+import {
+  assertLocalCommand,
+  isLocalOrg,
+  isLocalTargetArgument,
+} from "./local-server.js";
 import { logger } from "./logger.js";
 import { resolveEffectiveOrg } from "./region.js";
 import { CONFIG_FILENAME, loadSentryCliRc } from "./sentryclirc.js";
@@ -889,6 +894,12 @@ export function resolveFromEnvVars(): {
   detectedFrom: string;
 } | null {
   const rawProject = getEnv()["SENTRY_PROJECT"]?.trim();
+  if (
+    isLocalOrg(getEnv()["SENTRY_ORG"]?.trim()) ||
+    isLocalTargetArgument(rawProject)
+  ) {
+    assertLocalCommand();
+  }
 
   // SENTRY_PROJECT=org/project combo takes priority.
   // If the value contains a slash it is always treated as combo notation;
@@ -1302,6 +1313,13 @@ export async function fetchProjectId(
       projectResult.error instanceof ApiError &&
       projectResult.error.status === 404
     ) {
+      if (isLocalOrg(org)) {
+        throw new ResolutionError(
+          `Local session '${project}'`,
+          "not found",
+          sentry`local session list`,
+        );
+      }
       const similar = await findSimilarProjects(org, project);
       throw new ResolutionError(
         `Project '${project}'`,
@@ -1493,6 +1511,7 @@ export async function resolveProjectIdsInOrg(
  * pass a numeric ID.
  *
  * Behaviour:
+ * - Empty slug, from `@local/` → `undefined`: there is no project to scope by.
  * - Numeric slug → returned as-is (already an ID).
  * - Slug that resolves → its numeric ID.
  * - Transient resolution failure → `undefined`, so the caller falls back to
@@ -1508,6 +1527,9 @@ export async function resolveLogProjectId(
   org: string,
   project: string,
 ): Promise<number | undefined> {
+  if (!project) {
+    return;
+  }
   if (isAllDigits(project)) {
     return Number(project);
   }
@@ -2654,6 +2676,7 @@ export type ResolveProjectBoundTargetOptions = {
  * - explicit `<org>/<project>` → use directly
  * - project-search `<project>` → find project across all orgs
  * - auto-detect → use DSN detection or config defaults
+ * - org-all `@local/` → an empty project
  * - org-all `<org>/` → throw ContextError asking for a specific project
  *
  * @param parsed - Parsed org/project argument
@@ -2678,6 +2701,11 @@ export async function resolveProjectBoundTarget(
     }
 
     case "org-all":
+      // Sentry Local reads its newest open session, or the sessions that
+      // `--query` names. The CLI can't list sessions, so the project is empty.
+      if (isLocalOrg(parsed.org)) {
+        return withTelemetryContext({ org: parsed.org, project: "" });
+      }
       throw new ContextError(
         "Project",
         sentry`${commandName} ${parsed.org}/<project>`,

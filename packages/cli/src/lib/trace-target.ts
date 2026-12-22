@@ -28,6 +28,7 @@ import {
   parseIdArgument,
   parseIdArguments,
 } from "./id-arguments.js";
+import { isLocalOrg } from "./local-server.js";
 import { logger } from "./logger.js";
 import {
   guideOrgProjectFailure,
@@ -395,7 +396,8 @@ export async function resolveTraceOrgOptionalProject(
  * Resolve a parsed trace target to org + project.
  *
  * For commands like `span list` and `span view` that require both
- * org and project for API calls.
+ * org and project for API calls. `@local/<trace-id>` resolves to an empty
+ * project.
  *
  * @throws {ContextError} If org-scoped without project
  * @throws {ContextError} If auto-detection fails
@@ -425,6 +427,11 @@ export async function resolveTraceOrgProject(
       );
 
     case "org-scoped":
+      // Sentry Local looks a trace up in every session.
+      if (isLocalOrg(parsed.org)) {
+        setOrgProjectContext([parsed.org], []);
+        return { traceId: parsed.traceId, org: parsed.org, project: "" };
+      }
       throw new ContextError("Specific project", usageHint, [
         `Use: ${usageHint.replace(USAGE_TARGET_RE, `${parsed.org}/<project>/${parsed.traceId}`)}`,
         `List projects: ${sentry`project list ${parsed.org}/`}`,

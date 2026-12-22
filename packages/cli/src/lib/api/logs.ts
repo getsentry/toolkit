@@ -162,7 +162,8 @@ type ListLogsOptions = {
  * Uses the Explore/Events API with dataset=logs.
  *
  * @param orgSlug - Organization slug
- * @param projectSlug - Project slug or numeric ID
+ * @param projectSlug - Project slug or numeric ID. Empty sends no project,
+ *   for `log list @local/`
  * @param options - Query options (query, limit, statsPeriod)
  * @returns Array of log entries
  */
@@ -180,7 +181,9 @@ export async function listLogs(
   // ID — that filter requires the project to be actively selected, otherwise
   // the API returns empty results even when the project has logs.
   const projectFilter =
-    numericProjectId === undefined ? `project:${projectSlug}` : "";
+    numericProjectId === undefined && projectSlug
+      ? `project:${projectSlug}`
+      : "";
   const timestampFilter = options.afterTimestamp
     ? `timestamp_precise:>${options.afterTimestamp}`
     : "";

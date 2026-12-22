@@ -290,7 +290,7 @@ function decode(
   return [{ ...header, __spotlight_envelope_id: id }, items];
 }
 
-/** What `local serve --otlp` serves on the OTLP port. */
+/** What `local serve` serves on the OTLP port. */
 const OTLP_PORT_PATHS = ["/v1/traces", "/v1/logs"];
 
 function effectivePort(url: URL): string {

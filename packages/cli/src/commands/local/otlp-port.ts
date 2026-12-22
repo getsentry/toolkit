@@ -1,11 +1,11 @@
 /**
- * `sentry local serve --otlp`: the receiver's OTLP/HTTP routes on port 4318
+ * `sentry local serve` serves the receiver's OTLP/HTTP routes on port 4318
  * too, where OpenTelemetry exporters send when nothing sets their endpoint.
  */
 
 import type { Server } from "node:http";
 import { Hono } from "hono";
-import { PORT_IN_USE_FIELD, ValidationError } from "../../lib/errors.js";
+import { logger } from "../../lib/logger.js";
 import { probeLocalHealth, tryListen } from "./server.js";
 import { formatLocalServerUrl } from "./ui.js";
 
@@ -28,24 +28,19 @@ export function buildOtlpPortApp(receiver: Hono): Hono {
 
 /**
  * Listen for OTLP on `host`, at `port`, until `server` closes, and return the
- * URL. Never falls back to another port: an exporter with the default
- * endpoint would not find it.
+ * URL, or undefined when the port isn't free. A real collector keeps the
+ * port, and no other port is tried: an exporter with the default endpoint
+ * would not find it.
  */
 export async function listenOtlpPort(
   receiver: Hono,
   server: Server,
   host: string,
   port = OTLP_HTTP_PORT,
-): Promise<string> {
+): Promise<string | undefined> {
   const url = formatLocalServerUrl(host, port);
-  const inUse = new ValidationError(
-    `Port ${port} is already in use, so --otlp can't listen on it. Stop what holds it, such as an OpenTelemetry Collector, or leave out --otlp and set OTEL_EXPORTER_OTLP_ENDPOINT in your app to this server's /stream URL.`,
-    PORT_IN_USE_FIELD,
-  );
   // A bind can succeed next to a listener on another address of this host.
-  if ((await probeLocalHealth(url, 2000)) !== "none") {
-    throw inUse;
-  }
+  if ((await probeLocalHealth(url, 2000)) !== "none") return undefined;
   try {
     const app = buildOtlpPortApp(receiver);
     const { server: otlp } = await tryListen(app, port, host, { retries: 0 });
@@ -55,6 +50,7 @@ export async function listenOtlpPort(
     });
     return url;
   } catch (error) {
-    throw error instanceof ValidationError ? inUse : error;
+    logger.debug(`Could not listen on ${url}`, error);
+    return undefined;
   }
 }

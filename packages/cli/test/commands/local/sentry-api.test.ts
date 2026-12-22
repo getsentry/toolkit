@@ -5,7 +5,14 @@
  */
 
 import {
+  vGetOrganizationIssueEventResponse,
+  vGetOrganizationIssueResponse,
+  vGetProjectEventResponse,
   vListOrganizationEventsResponse,
+  vListOrganizationIssueEventsResponse,
+  vListOrganizationIssuesResponse,
+  vListOrganizationTraceLogsResponse,
+  vResolveOrganizationEventIdResponse,
   vRetrieveProjectTraceItemResponse,
 } from "@sentry/api/valibot";
 import { safeParse } from "valibot";
@@ -15,18 +22,39 @@ import { createLocalRetentionBuffer } from "../../../src/commands/local/retentio
 import { buildApp } from "../../../src/commands/local/server.js";
 import { createLocalSessionStore } from "../../../src/commands/local/session-store.js";
 import {
+  getIssue,
+  getLatestIssueEvent,
   getProject,
+  getProjectEvent,
   getTrace,
   getTraceItem,
   listEvents,
+  listIssueEvents,
+  listIssues,
+  listTraceLogs,
+  resolveEventId,
   sessionStoreSource,
 } from "../../../src/commands/local/sentry-api.js";
-import { TransactionsResponseSchema } from "../../../src/types/sentry.js";
+import {
+  DetailedLogsResponseSchema,
+  TransactionsResponseSchema,
+} from "../../../src/types/sentry.js";
+import { at } from "../../helpers.js";
 
 const CONTROL_TOKEN = "control-token";
 const TRACE_ID = "aaaaaaaa000000000000000000000001";
 const NOW = 1_700_000_100_000;
 const T0 = NOW / 1000 - 60;
+
+/** What makes `body` differ from an `@sentry/api` response schema, if anything. */
+function schemaIssues(
+  schema: Parameters<typeof safeParse>[0],
+  body: unknown,
+): string[] | undefined {
+  return safeParse(schema, body).issues?.map(
+    (issue) => `${issue.path?.map((p) => p.key).join(".")}: ${issue.message}`,
+  );
+}
 
 /** An envelope with one item, as an SDK sends it. */
 function envelope(type: string, payload: Record<string, unknown>): string {
@@ -94,6 +122,78 @@ const users = envelope("transaction", {
   },
 });
 
+/** Two logs of the checkout trace, then one that names no trace. */
+const logs = envelope("log", {
+  items: [
+    {
+      trace_id: TRACE_ID,
+      span_id: "a000000000000002",
+      timestamp: T0 + 0.02,
+      level: "error",
+      severity_number: 17,
+      body: "query failed",
+      attributes: {
+        "db.rows": { type: "integer", value: 500 },
+        "code.line.number": { type: "integer", value: 42 },
+        "sentry.environment": { type: "string", value: "dev" },
+        "sentry.sdk.name": { type: "string", value: "sentry.python" },
+      },
+    },
+    {
+      trace_id: TRACE_ID,
+      timestamp: T0 + 0.02,
+      level: "info",
+      body: "retrying",
+      attributes: { "db.rows": { type: "integer", value: 99 } },
+    },
+    { timestamp: T0 + 1, level: "warn", body: "cache cold" },
+  ],
+});
+
+const ERROR_ID = "E".repeat(32);
+
+const failure = envelope("event", {
+  event_id: ERROR_ID,
+  timestamp: T0 + 0.3,
+  platform: "python",
+  level: "fatal",
+  environment: "dev",
+  release: "shop@1.0.0",
+  transaction: "POST /checkout",
+  sdk: { name: "sentry.python", version: "2.0.0" },
+  tags: [["region", "eu"]],
+  user: { id: 7 },
+  extra: { cart: [1, 2] },
+  contexts: { trace: { trace_id: TRACE_ID, span_id: "a000000000000002" } },
+  exception: {
+    values: [
+      {
+        type: "KeyError",
+        value: "card",
+        stacktrace: {
+          frames: [
+            {
+              filename: "pay.py",
+              function: "pay",
+              lineno: 2,
+              pre_context: ["def pay(order):"],
+              context_line: "    order['card']",
+              in_app: true,
+            },
+          ],
+        },
+      },
+    ],
+  },
+});
+
+const notice = envelope("event", {
+  event_id: "f".repeat(32),
+  timestamp: T0 + 5,
+  level: "warning",
+  message: "cache cold",
+});
+
 async function sessionWith(...bodies: string[]) {
   const plane = createLocalControlPlane({ controlToken: CONTROL_TOKEN });
   await ingest(plane, "web", bodies);
@@ -105,6 +205,7 @@ async function ingest(
   plane: ReturnType<typeof createLocalControlPlane>,
   label: string,
   bodies: readonly string[],
+  processName?: string,
 ) {
   const created = await plane.app.request("/_local/v1/sessions", {
     method: "POST",
@@ -112,6 +213,20 @@ async function ingest(
     body: JSON.stringify({ label, cwd: `/${label}` }),
   });
   const { ingestUrl } = (await created.json()) as { ingestUrl: string };
+  await send(
+    plane,
+    processName ? `${ingestUrl}/process/${processName}` : ingestUrl,
+    bodies,
+  );
+  return ingestUrl;
+}
+
+/** Send envelopes to a session, in order. */
+async function send(
+  plane: ReturnType<typeof createLocalControlPlane>,
+  ingestUrl: string,
+  bodies: readonly string[],
+) {
   for (const body of bodies) {
     // oxlint-disable-next-line no-await-in-loop -- envelopes arrive in order
     const response = await plane.app.request(ingestUrl, {
@@ -406,7 +521,7 @@ describe("listEvents", () => {
     expect(names("carts")).toEqual(["POST /checkout"]);
     expect(
       names("is_transaction:true", { sort: "-span.duration", per_page: 2 }),
-    ).toEqual(["POST /checkout", "charge card"]);
+    ).toEqual(["POST /checkout", "GET /users"]);
     expect(
       run("is_transaction:true", { per_page: 2 }).headers?.["Link"],
     ).toContain('rel="next"; results="true"; cursor="0:2:0"');
@@ -439,12 +554,554 @@ describe("listEvents", () => {
       listEvents(source, {
         ...base,
         org: "@local",
-        query: { ...TRACE_LIST, dataset: "logs" },
+        query: { ...TRACE_LIST, dataset: "tracemetrics" },
       }),
     ).toMatchObject({ status: 400 });
     expect(
       listEvents(source, { ...base, org: "acme", query: TRACE_LIST }),
     ).toMatchObject({ status: 404 });
+  });
+});
+
+test("finds spans, logs, and errors by the process that sent them", async () => {
+  const { plane, source } = await sessionWith(users);
+  const named = envelope("log", {
+    items: [
+      {
+        timestamp: T0,
+        body: "named by the app",
+        attributes: { "service.name": { type: "string", value: "billing" } },
+      },
+    ],
+  });
+  const error = envelope("event", { message: "boom", timestamp: T0 });
+  await ingest(plane, "shop", [checkout, logs, named, error], "api");
+  const count = (dataset: "spans" | "logs" | "errors", query: string) =>
+    (
+      listEvents(source, {
+        org: "@local",
+        url: "http://localhost:8969/api/0/organizations/@local/events/",
+        now: NOW,
+        query: { dataset, field: ["trace"], query, project: ["-1"] },
+      }).body as { data: unknown[] }
+    ).data.length;
+  expect(count("spans", "process:api")).toBe(2);
+  expect(count("spans", "!has:process")).toBe(1);
+  // Whatever the app calls itself, which stays what it sent.
+  expect(count("logs", "process:api")).toBe(4);
+  expect(count("logs", "service.name:billing")).toBe(1);
+  expect(count("logs", "service.name:api")).toBe(0);
+  expect(count("errors", "process:api")).toBe(1);
+});
+
+describe("logs", () => {
+  const LOG_VIEW = {
+    dataset: "logs" as const,
+    field: [
+      "sentry.item_id",
+      "trace",
+      "severity",
+      "timestamp",
+      "timestamp_precise",
+      "message",
+      "project",
+      "environment",
+      "release",
+      "sdk.name",
+      "span_id",
+      "code.line.number",
+    ],
+  };
+  const URL = "http://localhost:8969/api/0/organizations/@local/events/";
+
+  async function logSession() {
+    const { plane, source } = await sessionWith(checkout, logs);
+    const run = (query: string, extra: Record<string, unknown> = {}) =>
+      listEvents(source, {
+        org: "@local",
+        url: URL,
+        now: NOW,
+        query: { ...LOG_VIEW, query, ...extra },
+      });
+    const rows = (query: string, extra?: Record<string, unknown>) =>
+      (run(query, extra).body as { data: Record<string, unknown>[] }).data;
+    return { plane, source, run, rows };
+  }
+  const messages = (rows: Record<string, unknown>[]) =>
+    rows.map((row) => row["message"]);
+
+  test("searches logs by severity, text, attributes, and trace", async () => {
+    const { rows } = await logSession();
+    // Newest first. Logs of the same time keep the order they were sent in.
+    const all = ["cache cold", "retrying", "query failed"];
+    expect(messages(rows("project:web"))).toEqual(all);
+    expect(messages(rows("", { sort: "timestamp" }))).toEqual(all.toReversed());
+    expect(messages(rows("severity:error"))).toEqual(["query failed"]);
+    expect(messages(rows("cold"))).toEqual(["cache cold"]);
+    expect(messages(rows("db.rows:>100"))).toEqual(["query failed"]);
+    expect(messages(rows(`trace:${TRACE_ID}`))).toEqual([
+      "retrying",
+      "query failed",
+    ]);
+    const precise = rows("severity:error")[0]?.["timestamp_precise"];
+    expect(messages(rows(`timestamp_precise:>${String(precise)}`))).toEqual([
+      "cache cold",
+    ]);
+  });
+
+  test("gives a log an ID that finds it again, with its attributes", async () => {
+    const { plane, source, run, rows } = await logSession();
+    const ids = rows("").map((row) => row["sentry.item_id"]);
+    expect(new Set(ids).size).toBe(3);
+    const id = String(rows("severity:error")[0]?.["sentry.item_id"]);
+    expect(id).toMatch(/^[0-9a-f]{12}8[0-9a-f]{19}$/);
+
+    // `log view @local/<log-id>` reads every session, not only the newest.
+    await ingest(plane, "newer", []);
+    const viewed = run(`sentry.item_id:[${id}]`, { project: ["-1"] });
+    expect(viewed.body).toMatchObject({
+      data: [
+        {
+          message: "query failed",
+          project: "web",
+          environment: "dev",
+          release: null,
+          "sdk.name": "sentry.python",
+          "code.line.number": "42",
+        },
+      ],
+    });
+    expect(safeParse(DetailedLogsResponseSchema, viewed.body).success).toBe(
+      true,
+    );
+    expect(
+      getTraceItem(source, {
+        org: "@local",
+        itemId: id,
+        traceId: TRACE_ID,
+        itemType: "logs",
+      }),
+    ).toMatchObject({
+      status: 200,
+      body: {
+        itemId: id,
+        attributes: expect.arrayContaining([
+          { name: "severity", type: "str", value: "error" },
+          { name: "db.rows", type: "int", value: 500 },
+        ]),
+      },
+    });
+  });
+
+  test("lists a trace's logs from every session, or the one the query names", async () => {
+    const { plane, source } = await logSession();
+    await ingest(plane, "worker", [
+      envelope("log", {
+        items: [{ trace_id: TRACE_ID, timestamp: T0 + 2, body: "charged" }],
+      }),
+    ]);
+    const run = (query?: string) =>
+      listTraceLogs(source, {
+        org: "@local",
+        url: URL,
+        now: NOW,
+        query: {
+          traceId: [TRACE_ID.toUpperCase()],
+          sort: ["-timestamp"],
+          ...(query && { query }),
+        },
+      });
+    const list = (query?: string) =>
+      messages((run(query).body as { data: Record<string, unknown>[] }).data);
+    expect(list()).toEqual(["charged", "retrying", "query failed"]);
+    expect(list("project:web severity:error")).toEqual(["query failed"]);
+    expect(list("project:worker")).toEqual(["charged"]);
+    expect(
+      safeParse(vListOrganizationTraceLogsResponse, run().body).issues,
+    ).toBe(undefined);
+  });
+
+  test("refuses to compare severities, which would find nothing", async () => {
+    const { run, rows } = await logSession();
+    for (const query of [
+      "severity:>=warn",
+      "!severity:<error",
+      "db.rows:>1 (severity:>info OR severity:fatal)",
+    ]) {
+      expect(run(query), query).toMatchObject({
+        status: 400,
+        body: {
+          detail: expect.stringContaining("severity:[warn,error,fatal]"),
+        },
+      });
+    }
+    expect(messages(rows("severity:[warn,error,fatal]"))).toEqual([
+      "cache cold",
+      "query failed",
+    ]);
+  });
+
+  test("refuses aggregates", async () => {
+    const { run } = await logSession();
+    expect(run("", { field: ["severity", "count()"] })).toMatchObject({
+      status: 400,
+      body: { detail: expect.stringContaining("count()") },
+    });
+    expect(run("", { sort: "-count()" }).status).toBe(400);
+  });
+});
+
+describe("events", () => {
+  test("searches errors and messages by their plain fields", async () => {
+    const { source } = await sessionWith(checkout, failure, notice);
+    const search = (query: string, field = ["id", "title"]) =>
+      listEvents(source, {
+        org: "@local",
+        url: "http://localhost:8969/api/0/organizations/@local/events/",
+        now: NOW,
+        query: { dataset: "errors", field, query, sort: "-timestamp" },
+      });
+    const error = { id: "e".repeat(32), title: "KeyError: card" };
+    const message = { id: "f".repeat(32), title: "cache cold" };
+    // The transaction is not an error.
+    expect(search("project:web").body).toMatchObject({
+      data: [message, error],
+    });
+    for (const query of [
+      "error.type:KeyError",
+      "level:fatal",
+      "environment:dev region:eu",
+      `trace:${TRACE_ID}`,
+      "card",
+    ]) {
+      expect(search(query).body, query).toMatchObject({ data: [error] });
+    }
+    expect(search("cold").body).toMatchObject({ data: [message] });
+    expect(search("level:>=warning")).toMatchObject({
+      status: 400,
+      body: { detail: expect.stringContaining("level:[warning,error,fatal]") },
+    });
+    expect(search("", ["title", "count()"])).toMatchObject({
+      status: 400,
+      body: { detail: expect.stringContaining("such as id, title") },
+    });
+  });
+
+  test("returns an event in the shape Sentry does", async () => {
+    const { source } = await sessionWith(checkout, failure);
+    const params = { org: "@local", project: "web" };
+    const found = getProjectEvent(source, { ...params, eventId: ERROR_ID });
+    expect(found).toMatchObject({
+      status: 200,
+      body: {
+        eventID: "e".repeat(32),
+        type: "error",
+        title: "KeyError: card",
+        culprit: "POST /checkout",
+        dateCreated: new Date((T0 + 0.3) * 1000).toISOString(),
+        groupID: expect.stringMatching(/^\d{12}$/),
+        context: { cart: [1, 2] },
+        contexts: { trace: { trace_id: TRACE_ID } },
+        entries: [
+          {
+            type: "exception",
+            data: {
+              values: [
+                {
+                  type: "KeyError",
+                  stacktrace: {
+                    frames: [
+                      {
+                        lineNo: 2,
+                        context: [
+                          [1, "def pay(order):"],
+                          [2, "    order['card']"],
+                        ],
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    });
+    expect(
+      (found.body as { tags: { key: string; value: string }[] }).tags,
+    ).toEqual(
+      expect.arrayContaining([
+        { key: "level", value: "fatal" },
+        { key: "environment", value: "dev" },
+        { key: "region", value: "eu" },
+      ]),
+    );
+    expect(
+      getProjectEvent(source, { ...params, eventId: "0".repeat(32) }).status,
+    ).toBe(404);
+  });
+
+  test("finds the session that holds an event", async () => {
+    const { plane, source } = await sessionWith(failure);
+    await ingest(plane, "api", [notice]);
+    expect(
+      resolveEventId(source, { org: "@local", eventId: ERROR_ID }),
+    ).toMatchObject({
+      status: 200,
+      body: { organizationSlug: "@local", projectSlug: "web" },
+    });
+    expect(
+      resolveEventId(source, { org: "@local", eventId: "0".repeat(32) }).status,
+    ).toBe(404);
+  });
+});
+
+describe("issues", () => {
+  const params = { org: "@local", url: "http://localhost/", now: NOW };
+
+  /** A `KeyError` from one place, or a `TypeError` from another. */
+  function crash(
+    kind: "KeyError" | "TypeError",
+    second: number,
+    extra: Record<string, unknown> = {},
+  ) {
+    return envelope("event", {
+      event_id: `${kind === "KeyError" ? "a" : "b"}${second}`.padEnd(32, "0"),
+      timestamp: T0 + second,
+      platform: "python",
+      exception: {
+        values: [
+          {
+            type: kind,
+            value: `order ${second}`,
+            mechanism: { type: "wsgi", handled: false },
+            stacktrace: {
+              frames: [
+                {
+                  filename: "pay.py",
+                  function: kind,
+                  lineno: second,
+                  in_app: true,
+                },
+              ],
+            },
+          },
+        ],
+      },
+      ...extra,
+    });
+  }
+
+  /** Two sessions: `api` with a crash, then `web` with three issues. */
+  async function captured() {
+    const plane = createLocalControlPlane({ controlToken: CONTROL_TOKEN });
+    await ingest(plane, "api", [crash("KeyError", 50)]);
+    await ingest(plane, "web", [
+      crash("KeyError", 1, { user: { id: 7 }, environment: "dev" }),
+      crash("TypeError", 2),
+      crash("KeyError", 3, { user: { id: 7 } }),
+      crash("KeyError", 4, { user: { id: 8 }, environment: "ci" }),
+      notice,
+      checkout,
+      logs,
+    ]);
+    const source = sessionStoreSource(plane.sessionStore);
+    const list = (query: Parameters<typeof listIssues>[1]["query"] = {}) => {
+      const { status, body, headers } = listIssues(source, {
+        ...params,
+        query,
+      });
+      const issues = (Array.isArray(body) ? body : []).map(
+        ({ id, title, count, userCount }) => ({ id, title, count, userCount }),
+      );
+      return { status, body, headers, issues };
+    };
+    return { plane, source, list };
+  }
+
+  test("groups the newest session's errors and messages", async () => {
+    const { list } = await captured();
+    const { body, issues } = list();
+    expect(issues).toMatchObject([
+      { title: "cache cold", count: "1", userCount: undefined },
+      { title: "KeyError: order 4", count: "3", userCount: 2 },
+      { title: "TypeError: order 2", count: "1", userCount: undefined },
+    ]);
+    expect(at(body as unknown[], 1)).toMatchObject({
+      shortId: `@local/${issues[1]?.id}`,
+      status: "unresolved",
+      level: "error",
+      isUnhandled: true,
+      assignedTo: null,
+      priority: null,
+      project: { slug: "web" },
+      firstSeen: new Date((T0 + 1) * 1000).toISOString(),
+      lastSeen: new Date((T0 + 4) * 1000).toISOString(),
+    });
+  });
+
+  test("keeps an issue's ID as events arrive, and apart from other sessions", async () => {
+    const plane = createLocalControlPlane({ controlToken: CONTROL_TOKEN });
+    const source = sessionStoreSource(plane.sessionStore);
+    const ingestUrl = await ingest(plane, "web", [crash("KeyError", 1)]);
+    const ids = (project: string) => {
+      const { body } = listIssues(source, {
+        ...params,
+        query: { query: `project:${project}` },
+      });
+      return (body as { id: string; count: string }[]).map((issue) => [
+        issue.count,
+        issue.id,
+      ]);
+    };
+    const before = ids("web");
+    await send(plane, ingestUrl, [
+      crash("KeyError", 9),
+      crash("KeyError", 0.5),
+    ]);
+    expect(ids("web")).toEqual([["3", before[0]?.[1]]]);
+    await ingest(plane, "api", [crash("KeyError", 1)]);
+    expect(ids("api")[0]?.[1]).not.toBe(before[0]?.[1]);
+  });
+
+  test("searches events, and counts the ones that match", async () => {
+    const { list } = await captured();
+    for (const [query, expected] of [
+      ["environment:dev", ["1 KeyError: order 4"]],
+      ["order", ["3 KeyError: order 4", "1 TypeError: order 2"]],
+      ["error.type:KeyError timesSeen:>2", ["3 KeyError: order 4"]],
+      ["timesSeen:>3", []],
+      ["is:unresolved level:warning", ["1 cache cold"]],
+      ["!is:unresolved", []],
+      ["status:[resolved,ignored]", []],
+      [
+        "project:[api,web] KeyError",
+        ["1 KeyError: order 50", "3 KeyError: order 4"],
+      ],
+      [
+        "age:-1h !level:warning",
+        ["3 KeyError: order 4", "1 TypeError: order 2"],
+      ],
+      ["age:+1h", []],
+    ] as const) {
+      expect(
+        list({ query }).issues.map(({ count, title }) => `${count} ${title}`),
+        query,
+      ).toEqual(expected);
+    }
+    const inWindow = list({
+      query: "KeyError",
+      start: new Date((T0 + 2) * 1000).toISOString(),
+      end: new Date((T0 + 3) * 1000).toISOString(),
+    });
+    expect(inWindow.issues).toMatchObject([{ count: "1" }]);
+  });
+
+  test("sorts by last seen, first seen, and count, in pages", async () => {
+    const { list } = await captured();
+    const titles = (sort: string) =>
+      list({ sort }).issues.map(({ title }) => title?.split(":")[0]);
+    const byDate = ["cache cold", "KeyError", "TypeError"];
+    expect(titles("date")).toEqual(byDate);
+    expect(titles("recommended")).toEqual(byDate);
+    expect(titles("new")).toEqual(["cache cold", "TypeError", "KeyError"]);
+    expect(titles("freq")[0]).toBe("KeyError");
+
+    const first = list({ per_page: 2 });
+    expect(first.issues).toHaveLength(2);
+    expect(first.headers?.["Link"]).toContain(
+      'rel="next"; results="true"; cursor="0:2:0"',
+    );
+    expect(list({ per_page: 2, cursor: "0:2:0" }).issues).toMatchObject([
+      { title: "TypeError: order 2" },
+    ]);
+  });
+
+  test("refuses other states and sorts", async () => {
+    const { list } = await captured();
+    for (const query of ["is:resolved", "level:error (is:ignored OR a:b)"]) {
+      expect(list({ query })).toMatchObject({
+        status: 400,
+        body: {
+          detail: expect.stringMatching(
+            /^Error parsing search query: 'is:\w+' is not available: every issue in Sentry Local is unresolved/,
+          ),
+        },
+      });
+    }
+    expect(list({ query: "level:>=warning" })).toMatchObject({
+      status: 400,
+      body: { detail: expect.stringContaining("level:[warning,error,fatal]") },
+    });
+    expect(list({ sort: "user" })).toMatchObject({
+      status: 400,
+      body: { detail: expect.stringContaining("date, new, or freq") },
+    });
+  });
+
+  test("finds an issue in any session, with its events and the latest", async () => {
+    const { source, list } = await captured();
+    const id = list({ query: "project:api" }).issues[0]?.id ?? "";
+    expect(getIssue(source, { org: "@local", issueId: id })).toMatchObject({
+      status: 200,
+      body: { title: "KeyError: order 50", count: "1" },
+    });
+
+    const web = list({ query: "KeyError" }).issues[0]?.id ?? "";
+    const events = (query: Parameters<typeof listIssueEvents>[1]["query"]) =>
+      listIssueEvents(source, { ...params, issueId: web, query }).body as {
+        title: string;
+        groupID: string;
+        entries?: unknown[];
+      }[];
+    expect(events({}).map(({ title }) => title)).toEqual([
+      "KeyError: order 4",
+      "KeyError: order 3",
+      "KeyError: order 1",
+    ]);
+    expect(events({ query: "environment:dev" })).toMatchObject([
+      { title: "KeyError: order 1", groupID: web },
+    ]);
+    expect(events({ per_page: 1 })[0]).not.toHaveProperty("entries");
+    expect(events({ per_page: 1, full: true })[0]?.entries).toHaveLength(1);
+    expect(
+      getLatestIssueEvent(source, { org: "@local", issueId: web }),
+    ).toMatchObject({ body: { title: "KeyError: order 4", groupID: web } });
+
+    const missing = { org: "@local", issueId: "123" };
+    expect(getIssue(source, missing).status).toBe(404);
+    expect(getLatestIssueEvent(source, missing).status).toBe(404);
+    expect(
+      listIssueEvents(source, { ...params, ...missing, query: {} }).status,
+    ).toBe(404);
+  });
+
+  test("match the @sentry/api response schemas, over HTTP", async () => {
+    const { plane } = await captured();
+    const get = async (path: string) => {
+      const response = await plane.app.request(
+        `http://localhost:8969/api/0/organizations/%40local/issues/${path}`,
+      );
+      expect(response.status, path).toBe(200);
+      return (await response.json()) as unknown;
+    };
+    const issues = await get("?limit=100&sort=freq&project=-1");
+    const [{ id } = { id: "" }] = issues as { id: string }[];
+    // An issue has no page of its own to link to.
+    expect(
+      schemaIssues(vGetOrganizationIssueResponse, await get(`${id}/`)),
+    ).toEqual([expect.stringMatching(/^permalink: Invalid URL/)]);
+    for (const [schema, body] of [
+      [vListOrganizationIssuesResponse, issues],
+      [vListOrganizationIssueEventsResponse, await get(`${id}/events/`)],
+      [
+        vListOrganizationIssueEventsResponse,
+        await get(`${id}/events/?full=true&per_page=1`),
+      ],
+      [vGetOrganizationIssueEventResponse, await get(`${id}/events/latest/`)],
+    ] as const) {
+      expect(schemaIssues(schema, body)).toBeUndefined();
+    }
   });
 });
 
@@ -559,12 +1216,16 @@ describe("response shapes", () => {
   // vGetOrganizationTraceResponse is `array(unknown)`, so the trace route
   // relies on its GetOrganizationTraceResponse return type instead.
   test("match the @sentry/api response schemas", async () => {
-    const { source } = await sessionWith(checkout, worker, users);
-    const issues = (schema: Parameters<typeof safeParse>[0], body: unknown) =>
-      safeParse(schema, body).issues?.map(
-        (issue) =>
-          `${issue.path?.map((p) => p.key).join(".")}: ${issue.message}`,
-      );
+    const bareId = "1".repeat(32);
+    const bare = envelope("transaction", { event_id: bareId, contexts: {} });
+    const { source } = await sessionWith(
+      checkout,
+      worker,
+      users,
+      failure,
+      notice,
+      bare,
+    );
     const events = listEvents(source, {
       org: "@local",
       url: "http://localhost/",
@@ -572,7 +1233,7 @@ describe("response shapes", () => {
       query: TRACE_LIST,
     });
     expect(
-      issues(vListOrganizationEventsResponse, events.body),
+      schemaIssues(vListOrganizationEventsResponse, events.body),
     ).toBeUndefined();
     const item = getTraceItem(source, {
       org: "@local",
@@ -581,8 +1242,22 @@ describe("response shapes", () => {
       itemType: "spans",
     });
     expect(
-      issues(vRetrieveProjectTraceItemResponse, item.body),
+      schemaIssues(vRetrieveProjectTraceItemResponse, item.body),
     ).toBeUndefined();
+    for (const eventId of [ERROR_ID, "f".repeat(32), bareId]) {
+      const event = getProjectEvent(source, {
+        org: "@local",
+        project: "web",
+        eventId,
+      });
+      expect(
+        schemaIssues(vGetProjectEventResponse, event.body),
+      ).toBeUndefined();
+      const resolved = resolveEventId(source, { org: "@local", eventId });
+      expect(
+        schemaIssues(vResolveOrganizationEventIdResponse, resolved.body),
+      ).toBeUndefined();
+    }
   });
 });
 
@@ -598,16 +1273,24 @@ describe("HTTP", () => {
       "http://localhost:8969/api/0/projects/%40local/web/",
     );
     expect(encoded.status).toBe(200);
+    const event = await plane.app.request(
+      "http://localhost:8969/api/0/projects/%40local/web/events/e1/",
+    );
+    expect(await event.json()).toMatchObject({ title: "POST /checkout" });
+    const located = await plane.app.request(
+      "http://localhost:8969/api/0/organizations/%40local/eventids/e1/",
+    );
+    expect(await located.json()).toMatchObject({ projectSlug: "web" });
     const real = await plane.app.request(
       "http://localhost:8969/api/0/projects/local/web/",
     );
     expect(real.status).toBe(404);
-    const issues = await plane.app.request(
-      "http://localhost:8969/api/0/organizations/@local/issues/",
+    const replays = await plane.app.request(
+      "http://localhost:8969/api/0/organizations/@local/replays/",
     );
-    expect(issues.status).toBe(404);
-    expect(((await issues.json()) as { detail: string }).detail).toContain(
-      "Sentry Local does not serve GET /api/0/organizations/@local/issues/",
+    expect(replays.status).toBe(404);
+    expect(((await replays.json()) as { detail: string }).detail).toContain(
+      "Sentry Local does not serve GET /api/0/organizations/@local/replays/",
     );
     const foreign = await plane.app.request(
       "http://attacker.example:8969/api/0/projects/@local/web/",

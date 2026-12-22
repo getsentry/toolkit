@@ -27,6 +27,12 @@ import {
   FRESH_ALIASES,
   FRESH_FLAG,
 } from "../../lib/list-command.js";
+import {
+  isLocalOrg,
+  LOCAL_ISSUES_NOTE,
+  LOCAL_ORG,
+} from "../../lib/local-server.js";
+import { openLocalViewer } from "../../lib/local-viewer.js";
 import { logger } from "../../lib/logger.js";
 import { resolveEffectiveOrg } from "../../lib/region.js";
 import {
@@ -308,14 +314,7 @@ async function openIssuesInBrowser(
 
   const issues = await mapIssueArgsConcurrently(
     argsToOpen,
-    async (issueArg) => {
-      const { issue } = await resolveIssue({
-        issueArg,
-        cwd,
-        command: "view",
-      });
-      return issue;
-    },
+    async (issueArg) => await resolveIssue({ issueArg, cwd, command: "view" }),
     (issueArg, reason) => {
       log.warn(
         `Failed to open issue ${issueArg.text}: ${stringifyUnknown(reason)}`,
@@ -323,13 +322,17 @@ async function openIssuesInBrowser(
     },
   );
 
-  for (const issue of issues) {
+  for (const { org, issue } of issues) {
     // oxlint-disable-next-line no-await-in-loop -- opens browser tabs one at a time, in order
-    await openInBrowser(issue.permalink, "issue");
+    if (!(await openLocalViewer(org, issue.project?.slug))) {
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await openInBrowser(issue.permalink, "issue");
+    }
   }
 }
 
 export const viewCommand = buildCommand({
+  supportsLocal: true,
   docs: {
     brief: "View details of one or more issues",
     fullDescription:
@@ -352,6 +355,10 @@ export const viewCommand = buildCommand({
       {
         description: "View the most recent issue",
         run: "issue view @latest",
+      },
+      {
+        description: "View the most recent issue in Sentry Local (no login)",
+        run: "issue view @local/@latest",
       },
       {
         description:
@@ -460,6 +467,12 @@ export const viewCommand = buildCommand({
       issues: views,
       requestedCount: issueArgs.length,
     });
+    const local = views.find(({ org }) => isLocalOrg(org));
+    if (local) {
+      return {
+        hint: `Tip: Use '${sentry`issue events ${LOCAL_ORG}/${local.issue.id}`}' to list its events.\n${LOCAL_ISSUES_NOTE}`,
+      };
+    }
     return {
       hint: `Tip: Use '${sentry`issue explain ${primaryArg}`}' for AI root cause analysis`,
     };

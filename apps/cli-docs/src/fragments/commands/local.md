@@ -88,7 +88,7 @@ export default Sentry.withSentry(
 
 An app that uses OpenTelemetry can send its traces and logs here without a Sentry SDK. `sentry local run` sets the endpoint for it. Metrics and gRPC don't work, so if your exporter picks gRPC in code, switch it to HTTP.
 
-To start the app yourself, such as from an IDE, run `sentry local serve --otlp`. It also listens on port 4318, where OpenTelemetry sends by default over HTTP.
+To start the app yourself, such as from an IDE, run `sentry local serve`. It also listens on port 4318, where OpenTelemetry sends by default over HTTP. If something else uses that port, such as an OpenTelemetry Collector, the output shows the URL to set as `OTEL_EXPORTER_OTLP_ENDPOINT` instead. If you run a collector too, start it first.
 
 If your app uses both a Sentry SDK and OpenTelemetry and you see each span twice, turn tracing off in one of them, for example by leaving out `tracesSampleRate`.
 
@@ -129,6 +129,20 @@ Give each app a name and a command: `sentry local run --app web='npm run dev' --
 If your project has a `process-compose.yaml`, `sentry local run` starts its processes in the order the file sets. You don't need to install [process-compose](https://f1bonacc1.github.io/process-compose/). The run ends when all of them have exited, unless the file says otherwise.
 
 Crashed processes aren't restarted. If the file uses something `sentry local run` can't do, it tells you and, when that changes what starts, stops. To start without the file, pass a command after `--` or use `--app`.
+
+## Run in the background
+
+`sentry local run --detach` (`-d`) starts your app and gives you the prompt back. `sentry local run --wait` (`-w`) does the same once your app is ready, so a script or coding agent knows when to go on. The app runs in a [session](#sessions), named after the directory unless you pass `--session <name>`:
+
+- **See its output**: `sentry local log list <name>`.
+- **See what runs**: `sentry local session view <name>`.
+- **Stop it**: `sentry local session close <name>`.
+
+An app is ready when its `readiness_probe` in the [process-compose file](#use-a-process-compose-file) passes, or when it has exited with success, as a migration does. Without a probe, it's ready as soon as it runs, so `--wait` can miss a crash right after the start.
+
+`--wait` fails when an app fails before it's ready. Add `--timeout <seconds>` to stop waiting after that long, with exit code 124. The app keeps running.
+
+If the run itself gets killed, as with `kill -9`, your apps keep running. `sentry local session close` then tells you how to stop them. On Windows it can't find them, so stop them yourself.
 
 ## Stop after a set time
 
@@ -179,6 +193,8 @@ By default, events are gone when `sentry local run` exits. Name a session to kee
 | `sentry local trace view web <trace-id>` | One trace as a tree of spans |
 | `sentry local log list web` | Log lines. `--level warn` hides less severe ones |
 
+You can leave out `--session` and put the name first: `sentry local run web -- npm run dev`, or before `--app`. The word is part of the command instead when no `--` follows, as in `sentry local run npm start`, when an option comes after `--`, as in `sentry local run serve -- --port 3000`, or when it isn't a plain name, as in `sentry local run ./dev.sh -- build`.
+
 To see only some of your apps, name them after the session, as in `sentry local log list web api`. This works for `event list`, `trace list`, and `log list`.
 
 Add `--json` to any of them. You can shorten event and trace IDs to their first 8 characters.
@@ -190,6 +206,64 @@ Runs that use the same name at the same time share a session, so you can start s
 - **How long events stay**: three hours after the session closes. A session keeps its latest 500 envelopes (an envelope is one batch of data from an SDK); `--max-envelopes` changes that.
 
 A background process, the daemon, holds the sessions. It starts and stops on its own, so you rarely need `sentry local daemon start`. `sentry local daemon stop` and `sentry local daemon restart` delete all sessions.
+
+### Query a session with `@local`
+
+`sentry trace list`, `trace view`, `trace logs`, `span list`, `span view`,
+`log list`, `log view`, `log tail`, `issue list`, `issue view`, `issue events`,
+`event view`, `event list`, and `explore` read a session when the organization
+is `@local`, with no login:
+
+<!-- allow-commands: shows @local across commands, not local usage -->
+```bash
+sentry log list @local/web -q "severity:error"
+sentry span list @local/web -q "op:db duration:>100ms"
+sentry trace view @local/<trace-id>
+sentry log tail @local/
+sentry issue list @local/web
+sentry issue view @local/<issue-id>
+sentry explore @local/web -F id -F title -F timestamp
+sentry event view @local/<event-id>
+```
+
+The project is a session name or ID. With no project, as in `@local/`, a list
+reads the newest open session, or the sessions that `project:` filters in `-q`
+name. A trace, log, issue, or event ID with no session, as in
+`@local/<trace-id>`, is looked up in every session. SDKs send no log ID, so Sentry Local gives each log one.
+
+`-q "process:api"` keeps what process `api` of a
+`sentry local run --session` sent.
+
+These commands send no stored or environment token to Sentry Local: they send a
+fixed placeholder token, and no `SENTRY_CUSTOM_HEADERS`. `-q` supports filters,
+negation, lists, `has:`, comparisons on numbers, durations, and dates, `AND`,
+`OR` between values of one key, and free text, but not aggregates, regular
+expressions, or, except on issues, `is:`. List log severities and error levels, as in
+`severity:[warn,error,fatal]`: `severity:>=warn` fails. `explore` reads
+the errors, spans, and logs datasets, and needs a plain `--field` for each column, because its default ones count events.
+
+`--web` opens the session in the Sentry Local viewer. Every other command, such
+as `issue resolve` or `issue explain`, fails on `@local` with an error that names
+the ones above.
+
+#### Issues
+
+Sentry Local groups the errors and messages of a session itself, so its issues
+can differ from the ones Sentry makes of the same events. It groups by the first
+of these that an event has:
+
+1. The `fingerprint` the SDK sent. `{{ default }}` in it stands for the grouping
+   below.
+2. The exception types, and the module or file and the function of each in-app
+   frame. Line numbers don't count, so an edit keeps the issue. Without in-app
+   frames, all frames count; without frames, the exception message does.
+3. The message template, or the message without its numbers, IDs, and URLs.
+
+An issue's ID, as in `@local/123456789012`, stays the same while the session
+exists. `@local/@latest` and `@local/@most_frequent` select an issue of the
+newest open session. Event counts and first and last seen cover only the events
+the session still holds. Every issue is unresolved: `is:unresolved` matches them
+all, and other `is:` values fail. `--sort` takes `date`, `new`, and `freq`.
 
 ## Port already in use
 

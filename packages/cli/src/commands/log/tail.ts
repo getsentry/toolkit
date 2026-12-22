@@ -17,17 +17,20 @@ import {
   toSearchQueryError,
   ValidationError,
 } from "../../lib/errors.js";
+import { getLogId } from "../../lib/formatters/log.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
 import {
   LIST_MAX_LIMIT,
   LIST_MIN_LIMIT,
   TARGET_PATTERN_NOTE,
 } from "../../lib/list-command.js";
+import { isLocalOrg } from "../../lib/local-server.js";
 import { logger } from "../../lib/logger.js";
 import { abortableSleep, parsePollInterval } from "../../lib/polling.js";
 import { resolveLogProjectId } from "../../lib/resolve-target.js";
 import { sanitizeQuery } from "../../lib/search-query.js";
 import { getUpdateNotification } from "../../lib/version-check.js";
+import type { SentryLog, TraceLog } from "../../types/index.js";
 import { SentryLogSchema } from "../../generated/output-schemas/log.js";
 import { reportCliError } from "../../lib/error-reporting.js";
 import {
@@ -56,6 +59,7 @@ const DEFAULT_POLL_INTERVAL = 2;
  * opens with recent context instead of a blank screen.
  */
 const BACKFILL_PERIOD = "1m";
+const BACKFILL_MS = 60_000;
 
 /**
  * Window of each poll. `afterTimestamp` already filters to logs newer than
@@ -63,6 +67,30 @@ const BACKFILL_PERIOD = "1m";
  * interval so logs that arrive late from ingestion still show up.
  */
 const POLL_PERIOD = "10m";
+
+/**
+ * How to tell the new logs of Sentry Local. A log is there as soon as its
+ * process sends the batch it is in, and processes send on their own
+ * schedules, so a log may arrive after newer ones. The last timestamp would
+ * skip it: new logs are told by their IDs instead.
+ */
+function newLogsById<T extends LogLike>(): Pick<
+  FollowGeneratorConfig<T>,
+  "extractNew" | "onInitialLogs"
+> {
+  // Polls look back further than the first fetch, which left older logs out.
+  const start = (Date.now() - BACKFILL_MS) * 1_000_000;
+  const seen = new Set<string>();
+  const extractNew = (logs: T[]) => {
+    const unseen = logs.filter(
+      (log) =>
+        (log.timestamp_precise ?? start) >= start && !seen.has(getLogId(log)),
+    );
+    for (const log of unseen) seen.add(getLogId(log));
+    return unseen;
+  };
+  return { extractNew, onInitialLogs: extractNew };
+}
 
 /** Parse --limit, delegating range validation to the shared utility. */
 function parseLimit(value: string): number {
@@ -261,6 +289,7 @@ function writeFollowBanner(
 }
 
 export const tailCommand = buildCommand({
+  supportsLocal: true,
   streams: true,
   docs: {
     brief: "Stream new logs from a project or trace",
@@ -284,6 +313,11 @@ export const tailCommand = buildCommand({
       {
         description: "Stream the logs of a trace",
         run: "log tail abc123def456abc123def456abc12345",
+      },
+      {
+        description:
+          "Stream the logs of the Sentry Local session 'web', with no login",
+        run: "log tail @local/web",
       },
       {
         description: "Stream JSONL for another tool",
@@ -390,6 +424,7 @@ export const tailCommand = buildCommand({
             }
           }
         },
+        ...(isLocalOrg(org) && newLogsById<TraceLog>()),
       });
 
       yield* yieldLogItems(generator, { traceId });
@@ -412,7 +447,7 @@ export const tailCommand = buildCommand({
           query: flags.query,
           limit: flags.limit,
           statsPeriod,
-          afterTimestamp,
+          afterTimestamp: isLocalOrg(org) ? undefined : afterTimestamp,
           extraFields: flags.fields,
           projectId,
         }).catch((error: unknown): never => {
@@ -421,6 +456,7 @@ export const tailCommand = buildCommand({
           throw toSearchQueryError(error, flags.query);
         }),
       extractNew: (logs) => logs,
+      ...(isLocalOrg(org) && newLogsById<SentryLog>()),
     });
 
     yield* yieldLogItems(generator, { extraFields: flags.fields });

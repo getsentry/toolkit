@@ -13,6 +13,8 @@ import {
   validateLimit,
 } from "../../lib/arg-parsing.js";
 import { openInBrowser } from "../../lib/browser.js";
+import { localTargetPrefix } from "../../lib/local-server.js";
+import { openLocalViewer } from "../../lib/local-viewer.js";
 import { buildCommand } from "../../lib/command.js";
 import { ORG_PROJECT_TARGET, textParser } from "../../lib/completion-target.js";
 import { toSearchQueryError } from "../../lib/errors.js";
@@ -148,6 +150,7 @@ async function resolveTraceLogsTarget(
 }
 
 export const logsCommand = buildCommand({
+  supportsLocal: true,
   docs: {
     brief: "View logs associated with a trace",
     fullDescription:
@@ -183,6 +186,11 @@ export const logsCommand = buildCommand({
       {
         description: "Logs for a trace in an explicit organization",
         run: "trace logs my-org/abc123def456abc123def456abc12345",
+      },
+      {
+        description:
+          "View the logs of a trace that Sentry Local captured, with no login",
+        run: "trace logs @local/abc123def456abc123def456abc12345",
       },
     ],
   },
@@ -257,7 +265,9 @@ export const logsCommand = buildCommand({
     const { traceId, org, projectFilter } = await target.resolved;
 
     if (flags.web) {
-      await openInBrowser(buildTraceUrl(org, traceId), "trace");
+      if (!(await openLocalViewer(org, projectFilter))) {
+        await openInBrowser(buildTraceUrl(org, traceId), "trace");
+      }
       return;
     }
 
@@ -285,7 +295,7 @@ export const logsCommand = buildCommand({
 
     const emptyMessage =
       `No logs found for trace ${traceId} in the last ${formatTimeRangeFlag(flags.period)}.\n\n` +
-      `Try a longer period: ${sentry`trace logs --period 30d ${traceId}`}`;
+      `Try a longer period: ${sentry`trace logs --period 30d ${localTargetPrefix(org, projectFilter)}${traceId}`}`;
 
     yield new CommandOutput({
       logs,

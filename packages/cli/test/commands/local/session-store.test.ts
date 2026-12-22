@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { createReceiverEnvelope } from "../../../src/commands/local/receiver-ingest.js";
 import { describe, expect, test, vi } from "vitest";
 import {
@@ -207,6 +208,35 @@ describe("LocalSessionStore", () => {
 
     expect(store.resolve(run.session.id).state).toBe("open");
     expect(store.resolve(killed.session.id).state).toBe("retained");
+  });
+
+  test("lists the apps that a killed run left until they end or the session closes", () => {
+    let now = 1000;
+    const store = createLocalSessionStore({ now: () => now });
+    const gone = spawnSync(process.execPath, ["--version"]).pid;
+    const killedRun = (label: string, pid: number) => {
+      const { session, leaseId } = store.acquire({ label, cwd: "/work" });
+      store.setProcesses(session.id, leaseId, [
+        {
+          name: "app",
+          command: "node app.js",
+          state: "running",
+          restarts: 0,
+          pid,
+          runPid: gone,
+        },
+      ]);
+    };
+    killedRun("left", process.pid);
+    killedRun("ended", gone);
+    now += LEASE_GRACE_MS;
+    store.pruneExpired();
+
+    expect(store.resolve("ended").state).toBe("retained");
+    expect(store.resolve("left").state).toBe("open");
+    expect(store.listProcesses("left")).toMatchObject([{ pid: process.pid }]);
+    store.close("left");
+    expect(store.listProcesses("left")).toEqual([]);
   });
 
   test("removes a run's session that closes without telemetry when asked to", () => {

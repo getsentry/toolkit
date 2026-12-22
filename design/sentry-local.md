@@ -33,7 +33,7 @@ account.
   `sentry local event`, `sentry local trace`, and `sentry local envelope`
   commands that query a session.
 - The organization `@local` in the regular CLI, as in
-  `sentry trace list @local/<session>` and `sentry trace view @local/<trace-id>`,
+  `sentry log list @local/<session>` and `sentry trace view @local/<trace-id>`,
   which reads the daemon through a Sentry-compatible API under `/api/0/`.
 - `sentry local session restart`, which restarts the processes of a
   session's runs, or only the named ones.
@@ -63,13 +63,14 @@ account.
   `local run` gives it to the app as `OTEL_EXPORTER_OTLP_ENDPOINT`, with
   `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`, unless the app already sets an
   endpoint. Local serves no gRPC and no metrics (`sentry-local#otlp-ingest`).
-- `local serve --otlp` also takes `/v1/traces` and `/v1/logs` on port 4318,
-  where OpenTelemetry exporters send by default, for apps that `local run`
-  didn't start. It is off by default because the port belongs to a real
-  collector. It feeds the server that the command starts, on the same host
-  and with the same Host and Origin checks. The daemon never listens there,
-  since the port carries no session. A taken port is an error, never another
-  port, which the app would not find (`sentry-local#otlp-port`).
+- `local serve` also takes `/v1/traces` and `/v1/logs` on port 4318, where
+  OpenTelemetry exporters send by default, for apps that `local run` didn't
+  start. It feeds the server that the command starts, on the same host and
+  with the same Host and Origin checks. The port belongs to a real collector,
+  so when it isn't free, `serve` says so and starts without it, and never
+  tries another port, which the app would not find. `local run` and the
+  daemon never listen there: `run` gives its apps an endpoint, and the port
+  carries no session (`sentry-local#otlp-port`).
 - Local turns OTLP spans and logs into Sentry spans and logs as Relay does,
   from Relay's own test cases: each service's entry span (no parent, or a
   remote one) is a segment, deprecated attributes get the names
@@ -103,6 +104,10 @@ account.
 - `local run --session <name>` joins the open session with that name, and
   creates one only when none is open, so runs at the same time share one
   session. A run holds the session only while it runs, even when it is killed.
+- One word before `--`, or with `--app`, is short for `--session` on
+  `local run`. A word on its own, before an option as in
+  `serve -- --port 3000`, or with other characters than a session name has, as
+  in `./dev.sh -- build`, stays the command.
 - A session or receiver stores and shows an error, transaction, or feedback
   once per event ID while it retains that event, so an SDK that sends to both
   Spotlight and a DSN does not show it twice. Replay segments, check-ins, logs,
@@ -125,9 +130,37 @@ account.
   fixed placeholder token. It never sends a stored or environment token, a
   refreshed token, or `SENTRY_CUSTOM_HEADERS`, because any local process can
   listen on the daemon's port.
-- The daemon's Sentry API answers only the routes and fields that
-  `trace list` and `trace view` send, with the shapes Sentry returns. Any other
-  route under `/api/0/` is a 404 that names the route.
+- The daemon's Sentry API answers only the routes and fields that the commands
+  reading `@local` send, with the shapes Sentry returns. Any other route under
+  `/api/0/` is a 404 that names the route and those commands.
+- A command that reads `@local` declares `supportsLocal`. Completion
+  offers `@local/` for them, and any other command given `@local` stops with an
+  error that names them, before it sends a request
+  (`sentry-local#local-refused`).
+- Nothing on `@local` falls back to Sentry: a missing event is not looked up in
+  other organizations, and `--web` opens the viewer on the target's session, or
+  fails when the target names none.
+- Issues on `@local` are Local's own grouping of a session's errors and
+  messages: by the SDK's fingerprint, else the exception types and in-app
+  frames without line numbers, else the message without its numbers and IDs.
+  It copies none of Sentry's enhancement rules, and the output says that it
+  can differ from Sentry's.
+- An issue is computed from the events the session still holds, and nothing
+  about it is stored. Its counts and dates cover only those events, every
+  issue is unresolved, and what a session can't know, such as an assignee,
+  stays empty.
+- An issue's ID is a hash of its session and grouping, so it stays the same
+  as events arrive or are evicted. Its short ID is the target to type,
+  `@local/<id>`.
+- Searches on `@local` find what one process of a run sent by `process`, a
+  field that Local fills from the process's URL. `service.name` stays what the
+  app sent: OpenTelemetry apps name themselves, often `unknown_service`.
+- SDKs send logs without an ID. The daemon derives one from the log's envelope
+  and its place in it, so an ID from `log list` opens the same log in
+  `log view` for as long as the envelope is retained.
+- `log tail` on `@local` tells new logs by ID, not by time: each process
+  sends its logs in batches, so a log may arrive after newer ones of another
+  process.
 - A receiver that `local serve` or `local run` starts without `--session`
   serves the same routes for its buffer, as the one project `default`, on
   whatever interface it listens on, like its stream.
@@ -166,7 +199,8 @@ account.
 - A Makefile is read, never run, to find what to start: `make -n` runs its
   `$(shell ...)` calls. Targets that make would run side by side become
   processes only when that changes nothing else, and make still resolves what
-  each one needs. In doubt, the run starts one `make`.
+  each one needs. What several of them need is made once, by a process that
+  the others depend on. In doubt, the run starts one `make`.
 - A process-compose field is never ignored in silence: one that decides what
   starts, or when, is an error until it is supported, and any other one is a
   warning (`sentry-local#process-compose`).
@@ -194,6 +228,18 @@ account.
   processes a run reports belong to its lease and go when it does, and
   `local session view` lists them. A restart keeps the session's name and
   telemetry.
+- `--detach` and `--wait` start the same run in a background process, always
+  in a session, and return once the processes it reports have started or are
+  ready. Ready means what process-compose's `readiness_probe` says; there is
+  no other setting for it. The run stops when its session closes or the
+  daemon stops, because nothing could reach it after that
+  (`sentry-local#run-detach`).
+- When a background run is killed, its apps keep running. `session close`
+  names them, and a new `--detach` or `--wait` in that session is refused.
+  Nothing stops them automatically, because a PID can belong to another
+  process by then (`sentry-local#killed-run`). Gap: on Windows such an app
+  isn't found, because the shell above it dies with the run, so a new
+  `--wait` can take the old app for its own.
 - With one command and no `--session`, `--verify` succeeds only when the app
   sends an event (`sentry-local#verify-receives`,
   `sentry-local#verify-no-event`).
@@ -224,11 +270,14 @@ account.
   of the two avoids it.
 - `local run` reads no `process_log_ready` condition, `liveness_probe`,
   restart policies, `replicas`, or templates from a process-compose file.
-- The daemon's Sentry API does not serve trace-meta, replays, the project
-  list, attribute names or values, issues, single events, datasets other
-  than spans, or any aggregate.
-  `trace view` skips its replay lookup, and other commands on `@local` fail.
+- The daemon's Sentry API does not serve trace-meta, replays, attachments, the
+  project list, attribute names or values, datasets other than errors, spans,
+  and logs, or any aggregate, so `explore` needs `--field` on `@local`.
+- Issue IDs change when the stack trace or message that groups them does, such
+  as when a function is renamed, or a session is created again.
+- Issues can't be sorted by users, and searches don't read an error's user or
+  stack trace, only its tags and main fields.
 - The viewer reads only the SSE stream: the hosted viewer may not read
   `/api/0` on the daemon or a receiver, and the CLI reaches only the
   daemon's, never a receiver's.
-- `trace view --web` on `@local` opens a hosted URL, which has no such trace.
+- `--web` opens a session in the viewer, not the trace, log, or event itself.

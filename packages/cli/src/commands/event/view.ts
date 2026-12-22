@@ -66,6 +66,8 @@ import {
   FRESH_ALIASES,
   FRESH_FLAG,
 } from "../../lib/list-command.js";
+import { isLocalOrg } from "../../lib/local-server.js";
+import { openLocalViewer } from "../../lib/local-viewer.js";
 import { logger } from "../../lib/logger.js";
 import {
   type BoundArguments,
@@ -786,7 +788,9 @@ export async function resolveOrgAllTarget(
     throw new ResolutionError(
       `Event ${eventId} in organization "${org}"`,
       "not found",
-      sentry`event view ${org}/<project> ${eventId}`,
+      isLocalOrg(org)
+        ? localEventsCommand(`${org}/<session>`)
+        : sentry`event view ${org}/<project> ${eventId}`,
     );
   }
   return {
@@ -966,6 +970,11 @@ async function tryEventFallbacks(
     logger.debug("Same-org event lookup failed", sameOrgError);
   }
 
+  // The other organizations are Sentry's, which has no events of Local.
+  if (isLocalOrg(org)) {
+    return null;
+  }
+
   // Cross-org fallback: the event may exist in a different organization.
   // Exclude the org when the same-org search completed (returned null) OR
   // when it was rate-limited — either way, re-querying it immediately is futile.
@@ -993,6 +1002,11 @@ async function tryEventFallbacks(
   }
 
   return null;
+}
+
+/** Lists the events of a `@local` target, to pick an ID from. */
+function localEventsCommand(target: string): string {
+  return sentry`explore ${target} -F id -F title -F timestamp`;
 }
 
 /**
@@ -1029,6 +1043,13 @@ export async function fetchEventWithContext(
       const fallback = await tryEventFallbacks(org, project, eventId);
       if (fallback) {
         return fallback;
+      }
+      if (isLocalOrg(org)) {
+        throw new ResolutionError(
+          `Event '${eventId}'`,
+          `not found in ${org}/${project}`,
+          localEventsCommand(`${org}/${project}`),
+        );
       }
 
       const suggestions = [
@@ -1241,6 +1262,18 @@ async function resolveIssueShortcut(
     options;
   const log = logger.withTag("event.view");
 
+  if (issueShortId && "org" in parsed && isLocalOrg(parsed.org)) {
+    const target =
+      parsed.type === ProjectSpecificationType.Explicit
+        ? `${parsed.org}/${parsed.project}`
+        : `${parsed.org}/`;
+    throw new ValidationError(
+      "Issues in Sentry Local have no short IDs like Sentry's, so 'event view' needs an event ID or a numeric issue ID.\n\n" +
+        `List events with: ${localEventsCommand(target)}`,
+      "event-id",
+    );
+  }
+
   if (selector) {
     return await resolveSelectorEvent(parsed, selector, cwd, spans);
   }
@@ -1414,6 +1447,7 @@ export async function fetchMultipleEvents(
 }
 
 export const viewCommand = buildCommand({
+  supportsLocal: true,
   docs: {
     brief: "View details of one or more events",
     fullDescription:
@@ -1491,6 +1525,10 @@ export const viewCommand = buildCommand({
         description:
           "View several events, finding the project across organizations",
         run: "event view my-project abc123def456abc123def456abc12345 def456abc123def456abc123def45678",
+      },
+      {
+        description: "View an event that Sentry Local captured, with no login",
+        run: "event view @local/abc123def456abc123def456abc12345",
       },
     ],
   },
@@ -1602,7 +1640,9 @@ export const viewCommand = buildCommand({
           "--web only opens the first event; extra event IDs are ignored.",
         );
       }
-      await openInBrowser(buildEventSearchUrl(target.org, eventId), "event");
+      if (!(await openLocalViewer(target.org, target.project))) {
+        await openInBrowser(buildEventSearchUrl(target.org, eventId), "event");
+      }
       return;
     }
 

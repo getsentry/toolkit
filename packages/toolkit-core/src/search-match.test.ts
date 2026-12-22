@@ -3,6 +3,7 @@ import {
   matchSearch,
   parseMatchQuery,
   type SearchFieldValue,
+  findComparison,
   hasFilterOn,
   takeFilterValues,
 } from "./search-match.js";
@@ -101,6 +102,19 @@ describe("matchSearch with several values", () => {
     expect(matchSearch(parseMatchQuery(query), () => ["web", "id-1"])).toBe(
       expected,
     );
+  });
+});
+
+describe("findComparison", () => {
+  it.each([
+    ["severity:>=warn", "severity:>=warn"],
+    ["a:1 (b:2 OR !severity:<error)", "!severity:<error"],
+    ["severity:warn", undefined],
+    ["severity:!=warn", "severity:!=warn"],
+    ['severity:">=warn"', undefined],
+    ["severity:[warn,error] other:>warn", undefined],
+  ])("%s", (query, expected) => {
+    expect(findComparison(parseMatchQuery(query), "severity")).toBe(expected);
   });
 });
 

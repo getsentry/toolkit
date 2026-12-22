@@ -10,6 +10,7 @@ import type {
   TraceItemAttribute,
 } from "../../types/index.js";
 import { stringifyUnknown } from "../errors.js";
+import { isLocalOrg } from "../local-server.js";
 import { buildTraceUrl } from "../sentry-web-urls.js";
 import {
   colorTag,
@@ -406,7 +407,9 @@ export function formatLogDetails(
     if (log.span_id) {
       traceRows.push(["Span ID", `\`${log.span_id}\``]);
     }
-    traceRows.push(["Link", buildTraceUrl(orgSlug, log.trace)]);
+    if (!isLocalOrg(orgSlug)) {
+      traceRows.push(["Link", buildTraceUrl(orgSlug, log.trace)]);
+    }
     lines.push("");
     lines.push(mdKvTable(traceRows, "Trace"));
   }
