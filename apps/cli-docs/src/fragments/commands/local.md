@@ -2,7 +2,7 @@
 
 `sentry local` runs a local development server that captures Sentry SDK envelopes from your dev stack and surfaces errors, traces, and logs in real time — right in your terminal. No authentication required.
 
-A bare `sentry local` runs your project's dev command, the one [`sentry local run`](#sentry-local-run) picks, when it finds one. Otherwise it starts the server and tails events, like `sentry local serve`. `sentry local --quiet` always serves.
+A bare `sentry local` runs your project's dev command, the one [`sentry local run`](#sentry-local-run) picks, when it finds one. Otherwise it starts the server and tails events, like `sentry local serve`. `sentry local --quiet` and `sentry local --otlp` always serve.
 
 Most apps don't need a DSN either. If your app has no DSN configured, events flow **only** to the local server — nothing reaches your Sentry organization and no production quota is used. If a DSN *is* set, the SDK sends to both Sentry and the local server. A few features need a DSN to work; see [SDK setup](#sdk-setup).
 
@@ -184,7 +184,15 @@ Sentry.init({
 
 A full origin such as `https://myapp.local:3000` matches only that scheme, host, and port. A bare hostname such as `myapp.local` matches that host on any scheme and port. There are no wildcards, so `myapp.local` doesn't match `api.myapp.local`. Repeat the flag or separate values with commas. A listed origin gets the same access as a `localhost` page: it can send envelopes, read the event stream and single envelopes, clear events, and change retention. `-A` applies only to a server the command starts: it can't be combined with `--session`, and a server already running on the port keeps its own allowed origins.
 
-**OpenTelemetry.** An app instrumented with an OpenTelemetry SDK and its OTLP exporter needs no Sentry SDK. `local run` points the exporter at the receiver or session through `OTEL_EXPORTER_OTLP_ENDPOINT`, and the exporter posts traces to `/v1/traces` and logs to `/v1/logs` under it. Local takes OTLP over HTTP, in protobuf or JSON, and converts it to Sentry spans and logs the way Relay does: each service's entry span becomes a segment, deprecated attribute names get their current names, and spans get an operation such as `http.server` or `db`. gRPC and metrics are not supported, and Local does not listen on the OTLP ports 4317 and 4318. If the app sets its own `OTEL_EXPORTER_OTLP_ENDPOINT`, it keeps it. A signal-specific variable such as `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` also takes precedence over the injected endpoint. An app that sends through both a Sentry SDK and an OTLP exporter shows its spans twice.
+**OpenTelemetry.** An app instrumented with an OpenTelemetry SDK and its OTLP exporter needs no Sentry SDK. `local run` points the exporter at the receiver or session through `OTEL_EXPORTER_OTLP_ENDPOINT`, and the exporter posts traces to `/v1/traces` and logs to `/v1/logs` under it. Local takes OTLP over HTTP, in protobuf or JSON, and converts it to Sentry spans and logs the way Relay does: each service's entry span becomes a segment, deprecated attribute names get their current names, and spans get an operation such as `http.server` or `db`. gRPC and metrics are not supported. If the app sets its own `OTEL_EXPORTER_OTLP_ENDPOINT`, it keeps it. A signal-specific variable such as `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` also takes precedence over the injected endpoint. An app that sends through both a Sentry SDK and an OTLP exporter shows its spans twice.
+
+For an app that `local run` doesn't start, such as one you run from an IDE, start the server with `--otlp`:
+
+```bash
+sentry local serve --otlp
+```
+
+It then also listens on port 4318, where OpenTelemetry exporters send over HTTP by default, so the app needs no endpoint. If the app's exporter defaults to gRPC (port 4317), set `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`. The command fails if something else holds 4318, such as an OpenTelemetry Collector, or if a server already runs on the main port. `--otlp` can't be combined with `--session`.
 
 **Not supported yet.** The Next.js edge runtime (`@sentry/vercel-edge`) has no Spotlight support. Edge errors still arrive through the Node.js server, but edge messages and logs do not.
 
