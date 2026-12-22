@@ -1,7 +1,8 @@
 /**
  * Names for the processes of a `sentry local run`.
  *
- * `--app web='npm run dev'` names its process `web`. Quoted commands after
+ * `--app web='npm run dev'` names its process `web`, and a process-compose
+ * file names each of its own (see `process-compose.ts`). Quoted commands after
  * `--` take their position, `1`, `2`, ..., so they keep their names across
  * runs of the same command line. `local session restart` finds a
  * process by this name, the daemon takes a process's envelopes on a URL that
@@ -20,8 +21,24 @@ const APP_FLAG_RE = /^([A-Za-z0-9_-]+)=\s*(\S[\s\S]*)$/;
 /** The name of a run's only command when it has no `--app` name. */
 export const SINGLE_COMMAND_NAME = "1";
 
-/** One process of a run: its name and its shell command line. */
-export type NamedCommand = { name: string; command: string };
+/**
+ * One process of a run: its name and its shell command line. A
+ * process-compose file also sets the optional fields; `--app` leaves them out.
+ */
+export type NamedCommand = {
+  name: string;
+  command: string;
+  /** Where it runs, when not in the run's directory. */
+  cwd?: string;
+  /** Its own env vars, over the ones the CLI has. */
+  env?: Record<string, string>;
+  /** The dotenv file its `SENTRY_DSN` comes from, which a session's DSN beats. */
+  dsnFile?: string | undefined;
+  /** The shell that runs it, when not the platform's. */
+  shell?: string | undefined;
+  /** Which of its exits stop the other processes. Defaults to `always`. */
+  endsRun?: "always" | "failure" | "never" | undefined;
+};
 
 /** Parse one `--app name=command` value. */
 export function parseAppFlag(value: string): NamedCommand {
