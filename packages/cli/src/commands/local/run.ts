@@ -30,7 +30,6 @@ import type { Hono } from "hono";
 import type { SentryContext } from "../../context.js";
 import { sentry } from "../../lib/app-identity.js";
 import {
-  appIsRunning,
   signalApp,
   startsOwnProcessGroup,
   terminalSignalsProcess,
@@ -163,6 +162,7 @@ import {
   SINGLE_COMMAND_NAME,
 } from "./process-names.js";
 import { startProbe } from "./readiness-probe.js";
+import { gracefulKill } from "./stop-app.js";
 import type { LocalProcess } from "../../output-schemas/local.js";
 
 type RunFlags = {
@@ -2185,90 +2185,6 @@ function reportTraceVerification({
       ? `Process exited before a trace linked two services: ${note}`
       : `Verification timed out after ${timeout}s: ${note}`,
   );
-}
-
-/** Grace period before escalating SIGTERM to SIGKILL. */
-const KILL_GRACE_MS = 5000;
-
-/** How often to check whether the app's process group has exited. */
-const GROUP_POLL_MS = 50;
-
-/**
- * Send SIGTERM, wait up to {@link KILL_GRACE_MS}, then SIGKILL if still alive.
- * With its own process group the whole group is signalled, so a wrapper that
- * exited early does not leave the app it started running.
- */
-async function gracefulKill(
-  child: ChildProcess,
-  ownGroup: boolean,
-): Promise<void> {
-  if (ownGroup) {
-    await stopProcessGroup(child);
-    return;
-  }
-  // No pid means the spawn failed: there is nothing to kill, and `close` may
-  // never fire, so waiting for it would hang.
-  if (child.exitCode !== null || child.pid === undefined) {
-    return;
-  }
-  try {
-    child.kill("SIGTERM");
-  } catch (error) {
-    logger.debug("Child already exited during graceful kill", error);
-    return;
-  }
-  let graceTimer: ReturnType<typeof setTimeout> | undefined;
-  const exited = await Promise.race([
-    new Promise<true>((r) => child.on("close", () => r(true))),
-    new Promise<false>((r) => {
-      graceTimer = setTimeout(() => r(false), KILL_GRACE_MS);
-    }),
-  ]);
-  clearTimeout(graceTimer);
-  // oxlint-disable-next-line typescript/no-unnecessary-condition -- exitCode changes while awaiting; TS keeps the earlier narrowing
-  if (!exited && child.exitCode === null) {
-    try {
-      child.kill("SIGKILL");
-    } catch (error) {
-      logger.debug("Child already exited during graceful kill", error);
-      return;
-    }
-    // Only await close if the child hasn't exited yet — avoids hanging
-    // if close fired between SIGKILL and listener attachment.
-    // oxlint-disable-next-line typescript/no-unnecessary-condition -- exitCode changes while awaiting; TS keeps the earlier narrowing
-    if (child.exitCode === null) {
-      await new Promise<void>((r) => child.on("close", () => r()));
-    }
-  }
-}
-
-/** SIGTERM the app's process group, then SIGKILL whatever is left after the grace period. */
-async function stopProcessGroup(child: ChildProcess): Promise<void> {
-  const pid = child.pid;
-  if (pid === undefined || !appIsRunning(pid)) {
-    return;
-  }
-  signalApp(child, "SIGTERM", true);
-  if (!(await waitForAppExit(pid, KILL_GRACE_MS))) {
-    signalApp(child, "SIGKILL", true);
-    await waitForAppExit(pid, KILL_GRACE_MS);
-  }
-  if (child.exitCode === null && child.signalCode === null) {
-    await new Promise<void>((r) => child.once("close", () => r()));
-  }
-}
-
-/** Wait until no process is left in the group `pid`, up to `ms`. */
-async function waitForAppExit(pid: number, ms: number): Promise<boolean> {
-  const deadline = Date.now() + ms;
-  while (appIsRunning(pid)) {
-    if (Date.now() >= deadline) {
-      return false;
-    }
-    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
-    await new Promise((r) => setTimeout(r, GROUP_POLL_MS));
-  }
-  return true;
 }
 
 /**
