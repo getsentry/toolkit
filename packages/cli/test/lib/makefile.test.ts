@@ -92,6 +92,11 @@ describe("findMakeTarget: targets side by side", () => {
       'dev:\n\t@echo "$(BLUE)Go; go"\n\t$(MAKE) -j api web\n',
     ],
     ["prerequisites", ".PHONY: dev\ndev: api web # both\n"],
+    ["a comment right after the colon", "dev:# all\n\t$(MAKE) -j api web\n"],
+    [
+      "a file named with a variable",
+      "dev:\n\t$(MAKE) -j api web\n$(BIN)/air: go.mod\n\ttrue\n",
+    ],
     ["a .env include", "-include .env\ndev:\n\t$(MAKE) -j api web\n"],
     [
       "prerequisites of their own",
@@ -116,6 +121,15 @@ describe("findMakeTarget: targets side by side", () => {
     ["a variable for the target", "dev: PORT=1\ndev:\n\t$(MAKE) -j api web\n"],
     ["a name from a variable", "dev:\n\t$(MAKE) -j api $(WEB)\n"],
     ["a need from a variable", "dev:\n\tmake -j api web\napi: $(DEPS)\n"],
+    [
+      "rules for a variable's targets",
+      "dev:\n\tmake -j api web\n$(APPS): install\n",
+    ],
+    [
+      "rules for a function's targets",
+      "dev:\n\tmake -j api web\n$(addprefix a,$(PI)): install\n",
+    ],
+    ["generated rules", "dev:\n\tmake -j api web\n$(eval $(call app,api))\n"],
     ["a target it doesn't have", "dev:\n\t$(MAKE) -j api worker\n"],
     [
       "a shared need",

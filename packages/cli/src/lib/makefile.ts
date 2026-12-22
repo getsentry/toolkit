@@ -28,8 +28,8 @@ type Rule = {
 
 type Makefile = {
   rules: Map<string, Rule>;
-  /** Whether it includes files that can change its rules. */
-  hasIncludes: boolean;
+  /** Whether rules can come from an included file or a variable. */
+  hasHiddenRules: boolean;
 };
 
 /** Captures a rule's targets and what follows the colon, but no `dev := 1`. */
@@ -38,9 +38,15 @@ const RULE_RE = /^([^\s:#=][^:#=]*)::?(?!:*=)(.*)$/;
 /** Matches an include, except of a `.env` file, which only sets variables. */
 const INCLUDE_RE = /^\s*[-s]?include\s+(?!\.env\S*\s*$)/;
 
+/**
+ * Matches a line such as `$(APPS): install` or `$(eval ...)`, which can add to
+ * any rule. Not `$(BIN)/tool: go.mod`, which names a file, or `$(info ...)`.
+ */
+const VARIABLE_RULE_RE = /^\s*\$[({](?!(?:info|warning|error)\s|\w+[)}]\/)/;
+
 function parseMakefile(source: string): Makefile {
   const rules: Makefile["rules"] = new Map();
-  let hasIncludes = false;
+  let hasHiddenRules = false;
   let current: Rule[] = [];
   let conditionals = 0;
   const lines = source
@@ -56,13 +62,13 @@ function parseMakefile(source: string): Makefile {
       }
       continue;
     }
-    const text = line.replace(/(^|\s)#.*$/, "");
+    const text = line.replace(/(?<!\\)#.*$/, "");
     if (/^\s*if(?:n?eq|n?def)\b/.test(text)) {
       conditionals += 1;
     } else if (/^\s*endif\b/.test(text)) {
       conditionals -= 1;
-    } else if (INCLUDE_RE.test(text)) {
-      hasIncludes = true;
+    } else if (INCLUDE_RE.test(text) || VARIABLE_RULE_RE.test(text)) {
+      hasHiddenRules = true;
     }
     const [, targets, rest = ""] = RULE_RE.exec(text) ?? [];
     if (!targets) {
@@ -87,7 +93,7 @@ function parseMakefile(source: string): Makefile {
       return rule;
     });
   }
-  return { rules, hasIncludes };
+  return { rules, hasHiddenRules };
 }
 
 function words(text: string): string[] {
@@ -209,9 +215,9 @@ function parallelTargets(
   makefile: Makefile,
   target: string,
 ): string[] | undefined {
-  const { rules, hasIncludes } = makefile;
+  const { rules, hasHiddenRules } = makefile;
   const rule = rules.get(target);
-  if (!rule || rule.unclear || hasIncludes || rules.has(".NOTPARALLEL")) {
+  if (!rule || rule.unclear || hasHiddenRules || rules.has(".NOTPARALLEL")) {
     return;
   }
   const recipe = rule.recipe.filter((line) => !ECHO_RE.test(line));
