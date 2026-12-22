@@ -44,6 +44,8 @@ describe("update_project", () => {
           name: "New name",
           slug: null,
           platform: null,
+          subjectPrefix: null,
+          subjectTemplate: null,
           regionUrl: null,
         },
         context,
@@ -82,6 +84,8 @@ describe("update_project", () => {
         name: "New Project Name",
         slug: null,
         platform: "python",
+        subjectPrefix: null,
+        subjectTemplate: null,
         regionUrl: null,
       },
       context,
@@ -98,6 +102,92 @@ describe("update_project", () => {
         },
       }
     `);
+  });
+
+  it("updates subjectPrefix without sending other fields", async () => {
+    let updateBody: unknown;
+    mswServer.use(
+      http.put(
+        "https://sentry.io/api/0/projects/sentry-mcp-evals/cloudflare-mcp/",
+        async ({ request }) => {
+          updateBody = await request.json();
+          return HttpResponse.json({
+            id: 4509109104082945,
+            slug: "cloudflare-mcp",
+            name: "cloudflare-mcp",
+            platform: "node",
+            subjectPrefix: "[PROD]",
+          });
+        },
+      ),
+    );
+
+    const params = prepareToolParams({
+      tool: updateProject,
+      params: {
+        organizationSlug: "sentry-mcp-evals",
+        projectSlug: "cloudflare-mcp",
+        subjectPrefix: "[PROD]",
+      },
+      context,
+    }) as Parameters<typeof updateProject.handler>[0];
+
+    const result = await updateProject.handler(params, context);
+
+    expect(updateBody).toEqual({ subjectPrefix: "[PROD]" });
+    assertStructuredOnlyResult(result);
+    expect(getStructuredContent(result)).toEqual({
+      project: {
+        id: "4509109104082945",
+        slug: "cloudflare-mcp",
+        name: "cloudflare-mcp",
+        platform: "node",
+        subjectPrefix: "[PROD]",
+      },
+    });
+  });
+
+  it("allows clearing subjectPrefix with an empty string", async () => {
+    let updateBody: unknown;
+    mswServer.use(
+      http.put(
+        "https://sentry.io/api/0/projects/sentry-mcp-evals/cloudflare-mcp/",
+        async ({ request }) => {
+          updateBody = await request.json();
+          return HttpResponse.json({
+            id: 4509109104082945,
+            slug: "cloudflare-mcp",
+            name: "cloudflare-mcp",
+            platform: "node",
+            subjectPrefix: "",
+          });
+        },
+      ),
+    );
+
+    const params = prepareToolParams({
+      tool: updateProject,
+      params: {
+        organizationSlug: "sentry-mcp-evals",
+        projectSlug: "cloudflare-mcp",
+        subjectPrefix: "",
+      },
+      context,
+    }) as Parameters<typeof updateProject.handler>[0];
+
+    const result = await updateProject.handler(params, context);
+
+    expect(updateBody).toEqual({ subjectPrefix: "" });
+    assertStructuredOnlyResult(result);
+    expect(getStructuredContent(result)).toEqual({
+      project: {
+        id: "4509109104082945",
+        slug: "cloudflare-mcp",
+        name: "cloudflare-mcp",
+        platform: "node",
+        subjectPrefix: "",
+      },
+    });
   });
 
   it("sends Sentry's platform ID when the agent passes a rejected alias", async () => {
@@ -184,6 +274,8 @@ describe("update_project", () => {
           name: null,
           slug: null,
           platform: null,
+          subjectPrefix: null,
+          subjectTemplate: null,
           regionUrl: null,
         },
         context,
@@ -198,6 +290,8 @@ describe("update_project", () => {
           name: null,
           slug: null,
           platform: null,
+          subjectPrefix: null,
+          subjectTemplate: null,
           regionUrl: null,
         },
         context,
@@ -214,6 +308,8 @@ describe("update_project", () => {
           name: null,
           slug: "new-project-slug",
           platform: null,
+          subjectPrefix: null,
+          subjectTemplate: null,
           regionUrl: null,
         },
         {
@@ -234,6 +330,8 @@ describe("update_project", () => {
           name: null,
           slug: "new-project-slug",
           platform: null,
+          subjectPrefix: null,
+          subjectTemplate: null,
           regionUrl: null,
         },
         {
