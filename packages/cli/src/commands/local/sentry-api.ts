@@ -1,6 +1,6 @@
 /**
  * The Sentry API routes the Local daemon serves, so `sentry trace list` and
- * `sentry trace view` read a session through organization `local`
+ * `sentry trace view` read a session through organization `@local`
  * (`lib/local-server.ts`).
  *
  * Each handler is a plain function over a {@link LocalApiSource}: request
@@ -116,7 +116,7 @@ function detail(status: number, message: string): LocalApiResponse<never> {
 export function notServed(method: string, path: string): LocalApiResponse {
   return detail(
     404,
-    `Sentry Local does not serve ${method} ${path}. Organization 'local' supports only trace list and trace view.`,
+    `Sentry Local does not serve ${method} ${path}. Organization '@local' supports only trace list and trace view.`,
   );
 }
 
@@ -126,7 +126,7 @@ function wrongOrg(org: string): LocalApiResponse<never> | undefined {
     : detail(404, `Sentry Local only serves organization '${LOCAL_ORG}'.`);
 }
 
-/** What the routes read of a session: a project of organization `local`. */
+/** What the routes read of a session: a project of organization `@local`. */
 export type LocalApiSession = Pick<
   LocalSession,
   "id" | "label" | "createdAt" | "state"
@@ -408,7 +408,7 @@ function findSessions(
   references: readonly string[],
   rest: MatchQuery,
 ): SessionSelection {
-  // Keyed by ID: `trace list local/web -q project:web` names `web` twice.
+  // Keyed by ID: `trace list @local/web -q project:web` names `web` twice.
   const sessions = new Map<string, LocalApiSession>();
   for (const reference of references) {
     const session = source.find(reference);

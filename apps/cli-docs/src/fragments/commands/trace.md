@@ -16,9 +16,9 @@ such as `spans.additional_attributes.spans.foo`.
 
 ## Sentry Local
 
-The organization `local` reads traces that [`sentry local`](./local/) captured
+The organization `@local` reads traces that [`sentry local`](./local/) captured
 into a session, with no login. Its projects are session names or IDs, and with
-no project, `trace list local/` reads the newest open session, or the sessions
+no project, `trace list @local/` reads the newest open session, or the sessions
 that `project:` filters in `-q` name. `trace view` searches every session.
 Start one with `sentry local run --session <name>`.
 

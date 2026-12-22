@@ -1,5 +1,5 @@
 /**
- * Organization `local` reads from the Sentry Local daemon, on a loopback
+ * Organization `@local` reads from the Sentry Local daemon, on a loopback
  * port any local process can listen on. The transport must send it only the
  * dummy token: never a stored or environment token, never
  * `SENTRY_CUSTOM_HEADERS`, and not after a 401 either. The worst case is
@@ -37,12 +37,17 @@ describe("Sentry Local gets only the dummy token", () => {
 
   const originalFetch = globalThis.fetch;
   let seen: Headers[];
+  let origins: string[];
   let status: number;
 
   beforeEach(async () => {
     seen = [];
+    origins = [];
     status = 200;
     globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      origins.push(
+        new URL(input instanceof Request ? input.url : String(input)).origin,
+      );
       seen.push(
         new Headers(
           init?.headers ??
@@ -76,17 +81,38 @@ describe("Sentry Local gets only the dummy token", () => {
     resetLocalServerForTesting();
   });
 
-  test("requests for organization local carry the dummy token", async () => {
-    const project = await getProject("local", "web");
+  test("requests for organization @local carry the dummy token", async () => {
+    const project = await getProject("@local", "web");
     expect(project.slug).toBe("web");
     expect(seen).toHaveLength(1);
     expect(seen[0]?.get("authorization")).toBe("Bearer sentry-local");
     expect(seen[0]?.get("x-iap-token")).toBeNull();
   });
 
+  test("a real organization named local gets the real token, not the dummy", async () => {
+    const server = "https://sentry.example.com";
+    process.env["SENTRY_URL"] = server;
+    await resetHostScopingState();
+    captureEnvTokenHost();
+    resetAuthenticatedFetch();
+
+    await getProject("@local", "web");
+    await getProject("local", "web");
+    expect(origins[0]).toBe(`http://127.0.0.1:${port}`);
+    expect(origins.slice(1).length).toBeGreaterThan(0);
+    for (const [index, origin] of origins.entries()) {
+      const local = index === 0;
+      expect(origin).toBe(local ? `http://127.0.0.1:${port}` : server);
+      expect(seen[index]?.get("authorization")).toBe(
+        `Bearer ${local ? "sentry-local" : REAL_TOKEN}`,
+      );
+      expect(seen[index]?.get("x-iap-token")).toBe(local ? null : "secret");
+    }
+  });
+
   test("a 401 never retries with a real token", async () => {
     status = 401;
-    await expect(getProject("local", "web")).rejects.toThrow();
+    await expect(getProject("@local", "web")).rejects.toThrow();
     expect(seen.length).toBeGreaterThan(0);
     for (const headers of seen) {
       expect(headers.get("authorization")).toBe("Bearer sentry-local");
