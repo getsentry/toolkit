@@ -35,9 +35,11 @@ const WITHOUT_SENTRY_CREDENTIAL = [
   "lib/games/leaderboard-api.ts",
   // Objectstore uploads, with the pre-signed token Sentry issues for them.
   "lib/objectstore.ts",
-  // Local servers: Sentry Local and the React Native bundler.
+  // Local servers: Sentry Local, the React Native bundler, and the user's app,
+  // which its readiness probe checks.
   "commands/local/daemon.ts",
   "commands/local/output-capture.ts",
+  "commands/local/readiness-probe.ts",
   "commands/local/server.ts",
   "commands/sourcemap/react-native/xcode.ts",
   // `sentry wizard`: example code it writes into the user's project.

@@ -12,12 +12,14 @@
 export const MAX_SERVER_INSTRUCTIONS_LENGTH = 1_500;
 
 const OVERVIEW =
-  "Use Sentry tools for questions about the user's production apps or Sentry account: errors, crashes, issues, stack traces, traces, spans, slow requests, logs, metrics, replays, profiles, releases, monitors, alert rules, and Sentry SDK setup and docs.";
+  "Use Sentry tools for the user's production apps (errors, crashes, issues, traces, slow requests, logs, metrics, replays, profiles, releases, monitors, alerts), their Sentry account, and adding Sentry or error monitoring to an app.";
 
 // Agents plan a setup before they install the SDK, so nothing in the package can
 // tell them this. Without it they write errors-only setups with tracing at rate 0.
 const SDK_SETUP_RULE =
-  "When you plan or write a spec for a Sentry SDK setup, a standard setup is errors, tracing and logs together: each has its own included quota, and Sentry links them so an error shows its request and the logs around it. Leave tracing or logs out only when the user says so.";
+  "Set up errors, tracing, and logs together unless told otherwise; each has its own included quota.";
+
+const listFormat = new Intl.ListFormat("en", { type: "conjunction" });
 
 const EVENT_SEARCH_TOOL_NAMES = [
   "search_errors",
@@ -41,29 +43,48 @@ export function buildServerInstructions(
   }
 
   const rules: string[] = [];
+  // A new account has no projects, so every search comes back empty. Without
+  // this the agent reports "no errors" instead of offering the setup.
+  if (toolNames.has("find_projects")) {
+    const existingUser = toolNames.has("search_issues")
+      ? " Has projects: offer to review top issues with search_issues."
+      : "";
+    rules.push(
+      `User is new, unsure what to do, or getting empty results: call find_projects. No projects: offer to set up their app.${existingUser}`,
+    );
+  }
+  if (toolNames.has("search_docs") && toolNames.has("search_errors")) {
+    const projectSteps = [
+      toolNames.has("find_dsns") && "reuse the app's project (find_dsns)",
+      toolNames.has("create_project") && "offer to create one (create_project)",
+    ].filter(Boolean);
+    rules.push(
+      `App setup: ${projectSteps.join(" or ") || "ask the user for the project's DSN"}, install the SDK per search_docs, then confirm a test error with search_errors. No code access: give the user the steps.`,
+    );
+  }
+  rules.push(SDK_SETUP_RULE);
   if (toolNames.has("get_sentry_resource")) {
     rules.push(
-      "For a Sentry URL or an issue, event, trace, or replay ID, call get_sentry_resource first.",
+      "Sentry URL, or issue, event, trace, or replay ID: call get_sentry_resource first.",
     );
   }
   if (toolNames.has("find_organizations")) {
     rules.push(
-      "Do not look up the organization first; tools default to it when the user has one. Read `org/project` notation as the organization and project slugs. If a tool asks for organizationSlug, call find_organizations and pass the slug and regionUrl it returns.",
+      "Don't look up the org first; tools default to the user's only org. If a tool asks for one, call find_organizations. `org/project` means org and project slugs.",
     );
   }
   const eventSearchTools = EVENT_SEARCH_TOOL_NAMES.filter((name) =>
     toolNames.has(name),
   );
+  const eventSearchRule = `${listFormat.format(eventSearchTools)} find events, counts, and aggregates.`;
   if (toolNames.has("search_issues")) {
     rules.push(
       eventSearchTools.length > 0
-        ? `search_issues finds grouped problems ("what's broken", "top issues"); ${eventSearchTools.join(", ")} find individual events, counts, and aggregates.`
-        : `search_issues finds grouped problems ("what's broken", "top issues").`,
+        ? `search_issues finds grouped problems ("what's broken"); ${eventSearchRule}`
+        : `search_issues finds grouped problems ("what's broken").`,
     );
   } else if (eventSearchTools.length > 0) {
-    rules.push(
-      `${eventSearchTools.join(", ")} find individual events, counts, and aggregates.`,
-    );
+    rules.push(eventSearchRule);
   }
   if (toolNames.has("find_inbox_items")) {
     rules.push(
@@ -78,8 +99,6 @@ export function buildServerInstructions(
       "For a Sentry task no listed tool covers, find the tool with search_sentry_tools and run it with execute_sentry_tool.",
     );
   }
-
-  rules.push(SDK_SETUP_RULE);
 
   return [OVERVIEW, ...rules.map((rule) => `- ${rule}`)].join("\n");
 }
