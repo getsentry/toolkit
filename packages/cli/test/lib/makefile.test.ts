@@ -89,7 +89,7 @@ describe("findMakeTarget: which target", () => {
 });
 
 describe("findMakeTarget: targets side by side", () => {
-  const parallelOf = (makefile: string) => findMakeTarget(makefile)?.parallel;
+  const processesOf = (makefile: string) => findMakeTarget(makefile)?.processes;
 
   test.each([
     ["$(MAKE) -j", "dev:\n\t$(MAKE) -j api web\n"],
@@ -116,14 +116,75 @@ describe("findMakeTarget: targets side by side", () => {
       "dev:\n\t$(MAKE) -j api web\napi: venv\nweb: node_modules\n",
     ],
   ])("splits %s", (_name, makefile) => {
-    expect(parallelOf(makefile + SERVERS)).toEqual(["api", "web"]);
+    expect(processesOf(makefile + SERVERS)).toEqual([
+      { name: "api", command: "make api" },
+      { name: "web", command: "make web" },
+    ]);
+  });
+
+  test.each([
+    {
+      name: "a shared need",
+      makefile:
+        "dev:\n\tmake -j api web\napi: deps\nweb: deps\ndeps:\n\ttrue\n",
+      setup: ["deps", "make deps"],
+      api: "make -o deps api",
+      web: "make -o deps web",
+    },
+    {
+      name: "a shared need of prerequisites",
+      makefile: "dev: api web\napi: deps\nweb: deps\ndeps:\n\ttrue\n",
+      setup: ["deps", "make deps"],
+      api: "make -o deps api",
+      web: "make -o deps web",
+    },
+    {
+      name: "a setup step",
+      makefile: "dev: deps\n\tmake -j api web\ndeps:\n\ttrue\n",
+      setup: ["deps", "make deps"],
+      api: "make api",
+      web: "make web",
+    },
+    {
+      name: "several of them, and what they need",
+      makefile:
+        "dev: env\n\tmake -j api web\napi: db venv own\nweb: venv db\ndb venv: tools\nenv tools own:\n\ttrue\n",
+      setup: ["setup", "make env db venv"],
+      api: "make -o db -o tools -o venv api",
+      web: "make -o venv -o tools -o db web",
+    },
+    {
+      name: "a shared file in a directory",
+      makefile:
+        "dev:\n\tmake -j api web\napi web: ui/node_modules\nui/node_modules: package.json\n\ttrue\n",
+      setup: ["setup", "make ui/node_modules"],
+      api: "make -o ui/node_modules api",
+      web: "make -o ui/node_modules web",
+    },
+  ])("makes $name first", ({ makefile, setup, api, web }) => {
+    const [name, command] = setup;
+    expect(processesOf(makefile + SERVERS)).toEqual([
+      { name, command },
+      { name: "api", command: api, after: name },
+      { name: "web", command: web, after: name },
+    ]);
+  });
+
+  test("shares a file that no rule makes", () => {
+    const makefile = "dev:\n\tmake -j api web\napi web: .env\n";
+    expect(processesOf(makefile + SERVERS)).toHaveLength(2);
   });
 
   test.each([
     ["no -j", "dev:\n\t$(MAKE) api web\n"],
     ["fewer jobs than targets", "dev:\n\t$(MAKE) -j1 api web\n"],
     ["one target", "dev:\n\t$(MAKE) -j api\n"],
-    ["a setup step", "dev: install\n\t$(MAKE) -j api web\n"],
+    ["a setup step that is a server", "dev: api\n\t$(MAKE) -j api web\n"],
+    [
+      "a setup step that leaves a command running",
+      "dev: db\n\t$(MAKE) -j api web\ndb:\n\tpostgres &\n",
+    ],
+    ["a setup step from a variable", "dev: $(DEPS)\n\tmake -j api web\n"],
     ["another command", "dev:\n\tnpm ci\n\t$(MAKE) -j api web\n"],
     ["a line that prints to a file", "dev:\n\techo x > y\n\tmake -j api web\n"],
     [
@@ -150,8 +211,8 @@ describe("findMakeTarget: targets side by side", () => {
     ["generated rules", "dev:\n\tmake -j api web\n$(eval $(call app,api))\n"],
     ["a target it doesn't have", "dev:\n\t$(MAKE) -j api worker\n"],
     [
-      "a shared need",
-      "dev:\n\tmake -j api web\napi: deps\nweb: ui\nui: deps\n",
+      "a file that needs what is shared",
+      "dev:\n\tmake -j api web\napi: deps\nweb: ui\nui: deps\ndeps:\n\ttrue\n",
     ],
     ["a target that needs the other", "dev:\n\tmake -j api web\nweb: api\n"],
     ["an include", "include common.mk\ndev:\n\t$(MAKE) -j api web\n"],
@@ -163,6 +224,6 @@ describe("findMakeTarget: targets side by side", () => {
     ["a second recipe", "dev:\n\tmake -j api web\ndev:\n\ttrue\n"],
   ])("does not split %s", (_name, makefile) => {
     const found = findMakeTarget(makefile + SERVERS);
-    expect(found).toEqual({ target: "dev", parallel: undefined });
+    expect(found).toEqual({ target: "dev", processes: undefined });
   });
 });
