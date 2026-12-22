@@ -138,6 +138,7 @@ async function ingest(
   plane: ReturnType<typeof createLocalControlPlane>,
   label: string,
   bodies: readonly string[],
+  processName?: string,
 ) {
   const created = await plane.app.request("/_local/v1/sessions", {
     method: "POST",
@@ -147,11 +148,14 @@ async function ingest(
   const { ingestUrl } = (await created.json()) as { ingestUrl: string };
   for (const body of bodies) {
     // oxlint-disable-next-line no-await-in-loop -- envelopes arrive in order
-    const response = await plane.app.request(ingestUrl, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-sentry-envelope" },
-      body,
-    });
+    const response = await plane.app.request(
+      processName ? `${ingestUrl}/process/${processName}` : ingestUrl,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/x-sentry-envelope" },
+        body,
+      },
+    );
     expect(response.status).toBe(200);
   }
 }
@@ -303,6 +307,53 @@ describe("listEvents", () => {
     expect(names(`(project:${api} OR project:web)`)).toEqual(both);
   });
 
+  test("lists a span sent by both an SDK and an OTLP exporter once", async () => {
+    // The OTLP copy of the checkout transaction's root span.
+    const otlpCopy = envelope("span", {
+      items: [
+        {
+          trace_id: TRACE_ID,
+          span_id: "a000000000000001",
+          is_segment: true,
+          name: "POST /checkout",
+          start_timestamp: T0,
+          end_timestamp: T0 + 0.4,
+          status: "error",
+          attributes: { "service.name": { type: "string", value: "shop" } },
+        },
+      ],
+    });
+    for (const bodies of [
+      [checkout, otlpCopy],
+      [otlpCopy, checkout],
+    ]) {
+      // oxlint-disable-next-line no-await-in-loop -- one session per order
+      const { source } = await sessionWith(...bodies);
+      const { body } = listEvents(source, {
+        org: "@local",
+        url: "http://localhost:8969/api/0/organizations/@local/events/",
+        now: NOW,
+        query: {
+          ...TRACE_LIST,
+          field: ["id", "transaction", "region", "service.name"],
+          query: "is_transaction:true",
+        },
+      });
+      // One row, with what each copy alone knows.
+      expect(body).toMatchObject({
+        data: [
+          {
+            id: "a000000000000001",
+            transaction: "POST /checkout",
+            region: "eu",
+            "service.name": "shop",
+          },
+        ],
+      });
+      expect((body as { data: unknown[] }).data).toHaveLength(1);
+    }
+  });
+
   test("evaluates the query, sort, and page", async () => {
     const { source } = await sessionWith(checkout, worker, users);
     const run = (query: string, extra: Record<string, unknown> = {}) =>
@@ -381,6 +432,33 @@ describe("listEvents", () => {
       listEvents(source, { ...base, org: "acme", query: TRACE_LIST }),
     ).toMatchObject({ status: 404 });
   });
+});
+
+test("finds spans and logs by the process that sent them", async () => {
+  const { plane, source } = await sessionWith(users);
+  const named = envelope("log", {
+    items: [
+      {
+        timestamp: T0,
+        body: "named by the app",
+        attributes: { "service.name": { type: "string", value: "billing" } },
+      },
+    ],
+  });
+  await ingest(plane, "shop", [checkout, logs, named], "api");
+  const count = (dataset: "spans" | "logs", query: string) =>
+    (
+      listEvents(source, {
+        org: "@local",
+        url: "http://localhost:8969/api/0/organizations/@local/events/",
+        now: NOW,
+        query: { dataset, field: ["trace"], query, project: ["-1"] },
+      }).body as { data: unknown[] }
+    ).data.length;
+  expect(count("spans", "service.name:api")).toBe(2);
+  expect(count("spans", "!has:service.name")).toBe(1);
+  expect(count("logs", "service.name:api")).toBe(3);
+  expect(count("logs", "service.name:billing")).toBe(1);
 });
 
 describe("logs", () => {

@@ -6,13 +6,19 @@
 
 import { decodeUuidV7Timestamp } from "../../lib/hex-id.js";
 import type { ParsedReceiverEnvelope } from "./envelope.js";
-import { type LocalAttributeValue, typedAttributes } from "./span-records.js";
+import {
+  type LocalAttributeValue,
+  processAttributes,
+  typedAttributes,
+} from "./span-records.js";
 import { type LocalTraceLog, logEntries, readLog } from "./trace-tree.js";
 
 /** One `local log list` entry. */
 export type LocalLog = LocalTraceLog & {
   traceId?: string;
   spanId?: string;
+  /** Name of the run's process that sent it. */
+  process?: string;
 };
 
 /** One log with its attributes, for search. */
@@ -24,6 +30,8 @@ export type LocalLogRecord = LocalTraceLog & {
   /** Seconds since the epoch: `timestamp`, or when a log without one arrived. */
   readonly time: number;
   readonly severityNumber: number | undefined;
+  /** Name of the run's process that sent it. */
+  readonly process: string | undefined;
   readonly attributes: Readonly<Record<string, LocalAttributeValue>>;
 };
 
@@ -42,7 +50,7 @@ function logId(envelopeId: string, index: number): string {
 export function collectLogRecords(
   envelopes: readonly ParsedReceiverEnvelope[],
 ): LocalLogRecord[] {
-  return envelopes.flatMap(({ envelope: [header, items] }) => {
+  return envelopes.flatMap(({ envelope: [header, items], process }) => {
     const envelopeId = header.__spotlight_envelope_id;
     const arrived =
       (decodeUuidV7Timestamp(envelopeId)?.createdAt.getTime() ?? 0) / 1000;
@@ -60,7 +68,11 @@ export function collectLogRecords(
           time: log.timestamp ?? arrived,
           severityNumber:
             typeof severityNumber === "number" ? severityNumber : undefined,
-          attributes: typedAttributes(entry["attributes"]),
+          process,
+          attributes: {
+            ...processAttributes(process),
+            ...typedAttributes(entry["attributes"]),
+          },
         };
       });
   });
@@ -75,12 +87,13 @@ export function listLogs(
   envelopes: readonly ParsedReceiverEnvelope[],
 ): LocalLog[] {
   const logs = collectLogRecords(envelopes).map(
-    ({ level, body, timestamp, traceId, spanId }): LocalLog => ({
+    ({ level, body, timestamp, traceId, spanId, process }): LocalLog => ({
       body,
       ...(level && { level }),
       ...(timestamp !== undefined && { timestamp }),
       ...(traceId && { traceId }),
       ...(spanId && { spanId }),
+      ...(process && { process }),
     }),
   );
   let last = Number.NEGATIVE_INFINITY;

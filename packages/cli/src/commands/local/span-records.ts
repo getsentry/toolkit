@@ -72,6 +72,16 @@ export function typedAttributes(
   return attributes;
 }
 
+/**
+ * The attribute that finds what a process of a `local run` sent, by the name
+ * that captured output also carries. A `service.name` of the app's own wins.
+ */
+export function processAttributes(
+  process: string | undefined,
+): Record<string, LocalAttributeValue> {
+  return process ? { "service.name": process } : {};
+}
+
 function traceIdOf(value: unknown): string | undefined {
   return typeof value === "string" && TRACE_ID_RE.test(value)
     ? value.toLowerCase()
@@ -177,12 +187,33 @@ function fromSpan(span: Record<string, unknown>, out: LocalSpanRecord[]): void {
   });
 }
 
-/** Every span in `envelopes`, in arrival order. */
+/** `later`, with what only `earlier` has filled in. */
+function mergeRecords(
+  earlier: LocalSpanRecord,
+  later: LocalSpanRecord,
+): LocalSpanRecord {
+  const defined = Object.fromEntries(
+    Object.entries(later).filter(([, value]) => value !== undefined),
+  );
+  return {
+    ...earlier,
+    ...defined,
+    isTransaction: earlier.isTransaction || later.isTransaction,
+    attributes: { ...earlier.attributes, ...later.attributes },
+  };
+}
+
+/**
+ * Every span in `envelopes` once, in order of first arrival. An app that
+ * sends through both a Sentry SDK and an OTLP exporter, or to both Spotlight
+ * and a DSN, delivers the same span twice; the copies become one record.
+ */
 export function collectSpanRecords(
   envelopes: readonly ParsedReceiverEnvelope[],
 ): LocalSpanRecord[] {
-  const out: LocalSpanRecord[] = [];
-  for (const { envelope } of envelopes) {
+  const spans = new Map<string, LocalSpanRecord>();
+  for (const { envelope, process } of envelopes) {
+    const out: LocalSpanRecord[] = [];
     for (const [header, payload] of envelope[1]) {
       if (header.type === "transaction") {
         fromTransaction(payload, out);
@@ -195,6 +226,15 @@ export function collectSpanRecords(
         }
       }
     }
+    for (const sent of out) {
+      const span = {
+        ...sent,
+        attributes: { ...processAttributes(process), ...sent.attributes },
+      };
+      const key = `${span.traceId}:${span.spanId}`;
+      const earlier = spans.get(key);
+      spans.set(key, earlier ? mergeRecords(earlier, span) : span);
+    }
   }
-  return out;
+  return [...spans.values()];
 }

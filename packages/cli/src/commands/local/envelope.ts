@@ -13,6 +13,8 @@ export type ParsedReceiverEnvelope = {
     Record<string, unknown> & { __spotlight_envelope_id: string },
     [ItemHeader, Record<string, unknown>][],
   ];
+  /** Name of the run's process that sent it, when it used the process's URL. */
+  process?: string;
 };
 /** Lazily decoded delivery with byte-exact raw access and stable identity. */
 export type ReceiverEnvelope = {
@@ -550,8 +552,8 @@ export function createReceiverEnvelope(input: {
   userAgent?: string | undefined;
   /** What makes a later delivery a copy of this one; see receiverDuplicateKey. */
   duplicateKey?: string | undefined;
-  /** See {@link receiverEnvelopeSender}. */
-  sender?: string | undefined;
+  /** Name of the run's process that sent it; see {@link receiverEnvelopeSender}. */
+  process?: string | undefined;
 }): ReceiverEnvelope {
   const contentType =
     input.contentType?.split(";")[0]?.trim().toLowerCase() ||
@@ -567,7 +569,12 @@ export function createReceiverEnvelope(input: {
         attempted = true;
         try {
           const envelope = decode(input.body, id, input.userAgent);
-          if (envelope) parsed = { envelope };
+          if (envelope) {
+            parsed = {
+              envelope,
+              ...(input.process && { process: input.process }),
+            };
+          }
         } catch {
           // Malformed input remains available byte-for-byte in raw retention.
           logger.debug("Local receiver retained an undecodable envelope.");
@@ -584,7 +591,7 @@ export function createReceiverEnvelope(input: {
   };
   trackDelivery(container, id);
   if (input.duplicateKey) duplicateKeys.set(container, input.duplicateKey);
-  if (input.sender) senders.set(container, input.sender);
+  if (input.process) senders.set(container, input.process);
   return container;
 }
 
