@@ -95,6 +95,16 @@ describe("supportsLocal", () => {
     },
   );
 
+  test.each(["event", "trace"])(
+    "says that Local isn't running for `%s view --web`",
+    async (command) => {
+      const target = `@local/web/${"ab".repeat(16)}`;
+      expect(await stderrOf(command, "view", "--web", target)).toContain(
+        "Sentry Local isn't running",
+      );
+    },
+  );
+
   test("refuses @local as --org", async () => {
     expect(await stderrOf("project", "list", "--org", "@local")).toContain(
       REFUSED,
