@@ -2978,10 +2978,8 @@ processes:
   }, 30_000);
 
   test("starts a process once the ones it depends on are ready or done", async () => {
-    const log = join(tmpDir, "order.log");
     const note = (text: string) =>
-      `require("node:fs").appendFileSync(${JSON.stringify(log)}, ${JSON.stringify(`${text}\n`)});`;
-    const ready = join(tmpDir, "ready");
+      `require("node:fs").appendFileSync("order.log", "${text}\\n");`;
     const web = await nodeCommand("web", note("web"));
     const setup = await nodeCommand(
       "setup",
@@ -2989,12 +2987,12 @@ processes:
     );
     const api = await nodeCommand(
       "api",
-      `setTimeout(() => { ${note("api ready")} require("node:fs").writeFileSync(${JSON.stringify(ready)}, ""); }, 600);
+      `setTimeout(() => { ${note("api ready")} require("node:fs").writeFileSync("ready", ""); }, 600);
 setTimeout(() => {}, 5000);`,
     );
     const check = await nodeCommand(
       "check",
-      `process.exit(require("node:fs").existsSync(${JSON.stringify(ready)}) ? 0 : 1);`,
+      `process.exit(require("node:fs").existsSync("ready") ? 0 : 1);`,
     );
     const { error, warnings } = await runFile(`
 processes:
@@ -3013,11 +3011,9 @@ processes:
       failure_threshold: 20
 `);
     expect(error).toBeUndefined();
-    expect((await readFile(log, "utf8")).trim().split("\n")).toEqual([
-      "setup",
-      "api ready",
-      "web",
-    ]);
+    expect(
+      (await readFile(join(tmpDir, "order.log"), "utf8")).trim().split("\n"),
+    ).toEqual(["setup", "api ready", "web"]);
     expect(warnings.filter((line) => line.includes("start"))).toEqual([]);
   }, 30_000);
 
@@ -3026,7 +3022,7 @@ processes:
     const setup = await nodeCommand("setup", "process.exit(4)");
     const web = await nodeCommand(
       "web",
-      `require("node:fs").writeFileSync(${JSON.stringify(started)}, "");`,
+      `require("node:fs").writeFileSync("started", "");`,
     );
     const { error, warnings } = await runFile(`
 processes:
