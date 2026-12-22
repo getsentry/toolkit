@@ -855,6 +855,50 @@ describe("local log list", () => {
     expect(hints.join("")).toContain("Showing the newest 1 of 2 logs.");
   });
 
+  test("keeps the named process's logs from an OpenTelemetry exporter", async () => {
+    const session = plane.sessionStore.create({ label: "otel", cwd: "/o" });
+    const send = async (name: string, body: string) => {
+      const response = await plane.app.request(
+        `/stream/${session.id}/process/${name}/v1/logs`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            resourceLogs: [
+              {
+                scopeLogs: [
+                  {
+                    logRecords: [
+                      {
+                        timeUnixNano: "1700000000000000000",
+                        severityNumber: 9,
+                        body: { stringValue: body },
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          }),
+        },
+      );
+      expect(response.status).toBe(200);
+    };
+    await send("api", "api otlp");
+    await send("web", "web otlp");
+
+    const api = JSON.parse(
+      await runList(logRoute, { json: true }, ["otel", "api"]),
+    ) as { logs: unknown[] };
+    expect(api.logs).toEqual([
+      expect.objectContaining({
+        level: "info",
+        body: "api otlp",
+        process: "api",
+      }),
+    ]);
+  });
+
   test("keeps TRACE prefixes unique among traces that have no logs", async () => {
     const session = plane.sessionStore.create({
       label: "logtraces",
