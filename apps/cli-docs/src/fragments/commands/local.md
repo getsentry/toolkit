@@ -95,39 +95,17 @@ The run ends when a process exits on its own and stops the others, with that pro
 
 ### Use a process-compose file
 
-In a directory with a `process-compose.yml` or `process-compose.yaml`, `sentry local run` and a bare `sentry local` start its processes, as if each were an `--app` with the same name. [process-compose](https://f1bonacc1.github.io/process-compose/) itself isn't needed.
+In a directory with a `process-compose.yml` or `process-compose.yaml`, `sentry local run` and a bare `sentry local` start its processes, as if each were an `--app` with the same name. [process-compose](https://f1bonacc1.github.io/process-compose/) itself isn't needed. Its docs describe the file: [processes and their dependencies](https://f1bonacc1.github.io/process-compose/launcher/), [readiness probes](https://f1bonacc1.github.io/process-compose/health/), and [variables and `.env`](https://f1bonacc1.github.io/process-compose/configuration/).
 
-```yaml
-# process-compose.yaml
-environment:
-  - LOG_LEVEL=debug
-processes:
-  api:
-    command: python manage.py runserver ${API_PORT:-8000}
-    working_dir: api
-    readiness_probe:
-      http_get:
-        port: 8000
-      period_seconds: 1
-      failure_threshold: 30
-  web:
-    command: npm run dev
-    working_dir: web
-    environment:
-      - PORT=3000
-    depends_on:
-      api:
-        condition: process_healthy
-```
+What is different here:
 
-- **What is read:** each process's `command`, `working_dir`, `environment`, `env_file`, `disabled`, `depends_on`, `readiness_probe`, and `success_exit_codes`, and the project's `environment`. `${NAME}` and `${NAME:-default}` in the file are filled in from `.env` and the environment, and each process gets the variables in `.env`. A variable that is already set keeps its value unless the file sets it.
-- **What stops the run with an error:** fields that decide what starts or when, such as `replicas`, `is_daemon`, `extends`, and `shell`, `{{ }}` templates, and a `process-compose.override.yaml`. Pass commands with `--app` or after `--` to start without the file.
-- **What gives a warning:** any other field that has no effect here, such as `liveness_probe` and `shutdown`. Processes aren't restarted on their own, so `availability.restart: always` and `on_failure` are in this group.
-- **When a process starts:** at once, or when everything in its `depends_on` meets its `condition`: `process_started` (the default), `process_completed`, `process_completed_successfully`, or `process_healthy`, which needs a `readiness_probe` on the other process. `process_log_ready` stops the run with an error. A process that can't start any more, because one it depends on failed, is skipped with a warning, and the run then fails.
-- **What a `readiness_probe` does:** it runs `exec.command` or requests `http_get` every `period_seconds` (10 by default) for as long as the process runs. After `failure_threshold` failures in a row (3 by default) the process is stopped, as in process-compose, so give a slow app a higher threshold or an `initial_delay_seconds`.
-- **When it ends:** a process that exits doesn't stop the others, as in process-compose, unless its `availability` has `exit_on_end: true`, or `restart: exit_on_failure` and it failed. The run ends when all have exited, with the exit code of the first process in the file that failed.
+- **Some fields stop the run with an error**, because they decide what starts or when: `replicas` above 1, `is_daemon`, `extends`, `shell`, the `process_log_ready` condition, `{{ }}` templates, and a `process-compose.override.yaml`. Pass commands with `--app` or after `--` to start without the file.
+- **Other fields that have no effect give a warning**, such as `liveness_probe` and `shutdown`.
+- **Processes are never restarted on their own**, so `availability.restart: always` and `on_failure` only give a warning, and a process that its `readiness_probe` stops stays stopped.
+- **A skipped process fails the run.** A process is skipped when one it depends on failed.
+- **`SENTRY_SPOTLIGHT` always points at the run's own server**, whatever the file sets.
 
-Commands run through `bash -c`, or `cmd.exe /c` on Windows. `COMPOSE_SHELL` picks another shell. `SENTRY_SPOTLIGHT` always points at the run's own server, whatever the file sets.
+Unlike with `--app`, a process that exits doesn't stop the others, unless its `availability` says so. The run ends when all have exited.
 
 ### Check that a trace crosses services
 
