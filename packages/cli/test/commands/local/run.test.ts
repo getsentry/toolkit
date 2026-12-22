@@ -134,6 +134,7 @@ type RunFunc = (
     session?: string;
     "capture-output"?: boolean;
     app?: { name: string; command: string }[];
+    wait?: boolean;
   },
   ...args: string[]
 ) => Promise<void>;
