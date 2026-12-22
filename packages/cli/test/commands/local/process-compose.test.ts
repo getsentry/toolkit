@@ -61,6 +61,8 @@ processes:
         },
         shell,
         endsRun: "never",
+        dependsOn: [],
+        successExitCodes: [],
       },
       {
         name: "api",
@@ -74,6 +76,8 @@ processes:
         },
         shell,
         endsRun: "never",
+        dependsOn: [],
+        successExitCodes: [],
       },
     ]);
     expect(warnings).toEqual([]);
@@ -187,6 +191,92 @@ processes:
     expect(warnings).toEqual([]);
   });
 
+  test("reads depends_on, in the file's order", async () => {
+    const { processes, warnings } = await read(`
+processes:
+  web:
+    command: x
+    working_dir: made-by-setup
+    depends_on:
+      setup: {condition: process_completed_successfully}
+      api: {condition: process_healthy}
+      db:
+  api: {command: x, readiness_probe: {exec: {command: check}}}
+  setup: {command: x, success_exit_codes: [2, 3]}
+  db: {command: x}
+`);
+    expect(warnings).toEqual([]);
+    expect(processes[0]).toMatchObject({
+      cwd: join(dir, "made-by-setup"),
+      dependsOn: [
+        { name: "setup", condition: "process_completed_successfully" },
+        { name: "api", condition: "process_healthy" },
+        { name: "db", condition: "process_started" },
+      ],
+    });
+    expect(processes[2]?.successExitCodes).toEqual([2, 3]);
+  });
+
+  test("does not wait for a process that isn't started", async () => {
+    const { processes, warnings } = await read(
+      "processes: {web: {command: x, depends_on: {db: {}}}, db: {command: x, disabled: true}}",
+    );
+    expect(processes[0]?.dependsOn).toEqual([]);
+    expect(warnings).toEqual([expect.stringContaining("doesn't wait for db")]);
+  });
+
+  test("fails when a process waits for one with no readiness_probe", async () => {
+    await expect(
+      read(
+        "processes: {web: {command: x, depends_on: {api: {condition: process_healthy}}}, api: {command: x}}",
+      ),
+    ).rejects.toThrow("api has no readiness_probe");
+  });
+
+  describe("readiness_probe", () => {
+    const probeOf = async (probe: string) =>
+      (await read(`processes: {api: {command: x, readiness_probe: ${probe}}}`))
+        .processes[0]?.readinessProbe;
+
+    test("has process-compose's defaults", async () => {
+      expect(await probeOf("{http_get: {port: 8000}}")).toEqual({
+        check: { url: "http://127.0.0.1:8000/", headers: {}, status: 200 },
+        initialDelaySeconds: 0,
+        periodSeconds: 10,
+        timeoutSeconds: 1,
+        failureThreshold: 3,
+      });
+    });
+
+    test("reads every field", async () => {
+      expect(
+        await probeOf(
+          '{http_get: {host: localhost, scheme: HTTPS, path: /up, port: "8443", status_code: 204, headers: {X-A: 1}}, initial_delay_seconds: 2, period_seconds: 3, timeout_seconds: 4, failure_threshold: 5}',
+        ),
+      ).toEqual({
+        check: {
+          url: "https://localhost:8443/up",
+          headers: { "X-A": "1" },
+          status: 204,
+        },
+        initialDelaySeconds: 2,
+        periodSeconds: 3,
+        timeoutSeconds: 4,
+        failureThreshold: 5,
+      });
+    });
+
+    test("runs a command in the process's directory, or its own", async () => {
+      expect((await probeOf("{exec: {command: check}}"))?.check).toEqual({
+        command: "check",
+        cwd: dir,
+      });
+      expect(
+        (await probeOf("{exec: {command: check, working_dir: sub}}"))?.check,
+      ).toEqual({ command: "check", cwd: join(dir, "sub") });
+    });
+  });
+
   test("does not start disabled and foreground processes", async () => {
     const { processes, skipped } = await read(`
 processes:
@@ -212,19 +302,40 @@ processes:
     x-owner: me
     is_tty: false
     depends_on: {}
-    readiness_probe: {http_get: {port: 80}}
+    liveness_probe: {http_get: {port: 80}}
     comand: typo
     availability: {restart: always}
 `);
     expect(warnings).toEqual([
       "process-compose.yaml: ordered_shutdown has no effect here.",
-      "process-compose.yaml: api: readiness_probe, comand has no effect here.",
+      "process-compose.yaml: api: liveness_probe, comand has no effect here.",
       expect.stringContaining("api: availability.restart has no effect here"),
     ]);
   });
 
   test.each([
-    ["depends_on", "{command: x, depends_on: {b: {}}}", "api: depends_on is"],
+    ["a missing dependency", "{command: x, depends_on: {b: {}}}", "names b"],
+    [
+      "a list of dependencies",
+      "{command: x, depends_on: [b]}",
+      "must map names",
+    ],
+    [
+      "another condition",
+      "{command: x, depends_on: {b: {condition: process_log_ready}}}",
+      'condition "process_log_ready" is not supported',
+    ],
+    ["itself", "{command: x, depends_on: {api: {}}}", "circle: api → api"],
+    [
+      "an empty probe",
+      "{command: x, readiness_probe: {period_seconds: 1}}",
+      "must have exec or http_get",
+    ],
+    [
+      "a probe's URL",
+      "{command: x, readiness_probe: {http_get: {port: no}}}",
+      "no valid URL",
+    ],
     ["entrypoint", "{entrypoint: [x]}", "api: entrypoint is"],
     ["replicas", "{command: x, replicas: 2}", "api: replicas above 1"],
     ["a template", '{command: "x {{.A}}"}', "api: {{ }} templates"],

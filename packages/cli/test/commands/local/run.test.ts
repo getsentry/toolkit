@@ -2977,6 +2977,93 @@ processes:
     );
   }, 30_000);
 
+  test("starts a process once the ones it depends on are ready or done", async () => {
+    const log = join(tmpDir, "order.log");
+    const note = (text: string) =>
+      `require("node:fs").appendFileSync(${JSON.stringify(log)}, ${JSON.stringify(`${text}\n`)});`;
+    const ready = join(tmpDir, "ready");
+    const web = await nodeCommand("web", note("web"));
+    const setup = await nodeCommand(
+      "setup",
+      `setTimeout(() => { ${note("setup")} process.exit(2); }, 300);`,
+    );
+    const api = await nodeCommand(
+      "api",
+      `setTimeout(() => { ${note("api ready")} require("node:fs").writeFileSync(${JSON.stringify(ready)}, ""); }, 600);
+setTimeout(() => {}, 5000);`,
+    );
+    const check = await nodeCommand(
+      "check",
+      `process.exit(require("node:fs").existsSync(${JSON.stringify(ready)}) ? 0 : 1);`,
+    );
+    const { error, warnings } = await runFile(`
+processes:
+  web:
+    command: ${web}
+    depends_on:
+      setup: {condition: process_completed_successfully}
+      api: {condition: process_healthy}
+  setup: {command: ${setup}, success_exit_codes: [2]}
+  api:
+    command: ${api}
+    readiness_probe:
+      exec: {command: ${check}}
+      period_seconds: 1
+      timeout_seconds: 5
+      failure_threshold: 20
+`);
+    expect(error).toBeUndefined();
+    expect((await readFile(log, "utf8")).trim().split("\n")).toEqual([
+      "setup",
+      "api ready",
+      "web",
+    ]);
+    expect(warnings.filter((line) => line.includes("start"))).toEqual([]);
+  }, 30_000);
+
+  test("skips what can't start any more, and fails", async () => {
+    const started = join(tmpDir, "started");
+    const setup = await nodeCommand("setup", "process.exit(4)");
+    const web = await nodeCommand(
+      "web",
+      `require("node:fs").writeFileSync(${JSON.stringify(started)}, "");`,
+    );
+    const { error, warnings } = await runFile(`
+processes:
+  last: {command: ${web}, depends_on: {web: {}}}
+  web: {command: ${web}, depends_on: {setup: {condition: process_completed_successfully}}}
+  setup: {command: ${setup}}
+`);
+    // The exit code of what failed, not of what was skipped for it.
+    expect(error).toMatchObject({ exitCode: 4 });
+    expect(existsSync(started)).toBe(false);
+    expect(warnings).toEqual([
+      expect.stringContaining("exited with code 4"),
+      expect.stringMatching(/web.* won't start: setup did not complete/),
+      expect.stringMatching(/last.* won't start: web did not start/),
+    ]);
+  }, 30_000);
+
+  test("stops a process whose readiness_probe keeps failing", async () => {
+    const api = await nodeCommand("api", "setInterval(() => {}, 1000);");
+    const web = await nodeCommand("web", "");
+    const check = await nodeCommand("check", "process.exit(1)");
+    const { error, warnings } = await runFile(`
+processes:
+  api:
+    command: ${api}
+    readiness_probe: {exec: {command: ${check}}, period_seconds: 1, timeout_seconds: 5, failure_threshold: 2}
+  web: {command: ${web}, depends_on: {api: {condition: process_healthy}}}
+`);
+    expect(error).toBeInstanceOf(CliError);
+    expect(warnings).toContainEqual(
+      expect.stringMatching(/Stopping .*api.*failed 2 times in a row/),
+    );
+    expect(warnings).toContainEqual(
+      expect.stringMatching(/web.* won't start: api ended before it was ready/),
+    );
+  }, 30_000);
+
   test("ends when a process with exit_on_failure fails", async () => {
     const idle = await nodeCommand("idle", "setInterval(() => {}, 1000);");
     const api = await nodeCommand("api", "process.exit(3)");
