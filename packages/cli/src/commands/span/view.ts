@@ -364,6 +364,7 @@ function jsonTransformSpanView(
 }
 
 export const viewCommand = buildCommand({
+  supportsLocal: true,
   docs: {
     brief: "View details of specific spans",
     fullDescription:

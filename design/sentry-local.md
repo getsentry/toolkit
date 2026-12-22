@@ -121,7 +121,7 @@ account.
 - The daemon's Sentry API answers only the routes and fields that the commands
   reading `@local` send, with the shapes Sentry returns. Any other route under
   `/api/0/` is a 404 that names the route and those commands.
-- One list, `LOCAL_COMMANDS`, says which commands read `@local`. Completion
+- A command that reads `@local` declares `supportsLocal`. Completion
   offers `@local/` for them, and any other command given `@local` stops with an
   error that names them, before it sends a request
   (`sentry-local#local-refused`).

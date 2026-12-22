@@ -150,6 +150,7 @@ async function resolveTraceLogsTarget(
 }
 
 export const logsCommand = buildCommand({
+  supportsLocal: true,
   docs: {
     brief: "View logs associated with a trace",
     fullDescription:

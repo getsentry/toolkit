@@ -1171,10 +1171,10 @@ async function completeLocalTarget(
   partial: string,
   command: string,
 ): Promise<Completion[]> {
-  const { LOCAL_COMMANDS, LOCAL_ORG } = await import("./local-server.js");
-  if (!LOCAL_COMMANDS.has(command)) {
+  if (!GENERATED.commands[command]?.supportsLocal) {
     return [];
   }
+  const { LOCAL_ORG } = await import("./local-server.js");
   const prefix = `${LOCAL_ORG}/`;
   if (!partial.startsWith(prefix)) {
     return prefix.startsWith(partial)
