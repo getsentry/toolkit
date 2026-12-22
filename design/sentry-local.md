@@ -192,7 +192,8 @@ account.
 ## Gaps
 
 - An app that sends a span through both a Sentry SDK and an OpenTelemetry
-  exporter shows it twice. Spans are never deduplicated, as in Relay.
+  exporter shows it once in traces and span lists, but the tail and
+  `local event list` show both deliveries.
 - The daemon's Sentry API does not serve trace-meta, replays, the project
   list, attribute names or values, issues, single events, datasets other
   than spans, or any aggregate.
