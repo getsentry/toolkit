@@ -44,6 +44,7 @@ import {
   writeLocalSessionSnapshot,
 } from "./session-snapshot.js";
 import { createLocalSessionStore, type LocalSession } from "./session-store.js";
+import type { LocalProcess } from "../../output-schemas/local.js";
 
 export const LOCAL_DAEMON_STATE_FILENAME = "local-control-plane.json";
 export const LOCAL_DAEMON_PROTOCOL_VERSION = 1;
@@ -914,4 +915,32 @@ export async function releaseLocalDaemonSession(
     },
   );
   await response.body?.cancel();
+}
+
+/**
+ * Tell the daemon what the processes of this run are doing, so
+ * `local session restart` can find them. `unsupported` is a daemon from
+ * before `local session restart` (HTTP 404), and `unavailable` a run with no lease or
+ * a request that failed otherwise.
+ */
+export async function reportLocalDaemonProcesses(
+  session: Pick<LocalDaemonSession, "id" | "leaseId">,
+  processes: readonly LocalProcess[],
+): Promise<"reported" | "unsupported" | "unavailable"> {
+  const state = await getRunningLocalDaemon();
+  if (!(state && session.leaseId)) {
+    return "unavailable";
+  }
+  const response = await requestLocalDaemon(
+    state,
+    `/sessions/${encodeURIComponent(session.id)}/processes`,
+    {
+      body: JSON.stringify({ leaseId: session.leaseId, processes }),
+      headers: { "Content-Type": "application/json" },
+      method: "POST",
+    },
+  );
+  await response.body?.cancel();
+  if (response.ok) return "reported";
+  return response.status === 404 ? "unsupported" : "unavailable";
 }

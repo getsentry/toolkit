@@ -2,6 +2,8 @@
 
 `sentry local` runs a local development server that captures Sentry SDK envelopes from your dev stack and surfaces errors, traces, and logs in real time — right in your terminal. No authentication required.
 
+A bare `sentry local` runs your project's dev command, the one [`sentry local run`](#sentry-local-run) picks, when it finds one. Otherwise it starts the server and tails events, like `sentry local serve`. `sentry local --quiet` always serves.
+
 Most apps don't need a DSN either. If your app has no DSN configured, events flow **only** to the local server — nothing reaches your Sentry organization and no production quota is used. If a DSN *is* set, the SDK sends to both Sentry and the local server. A few features need a DSN to work; see [SDK setup](#sdk-setup).
 
 If a Local or Spotlight server is already running on the port, the command attaches as an SSE consumer instead of starting a duplicate. It never attaches to any other process on the port, because events sent there would be lost.
@@ -29,7 +31,7 @@ With no command, `local run` picks one from the project, in this order:
 7. `Gemfile` with `config.ru`: `bundle exec rackup` (Rack, such as Sinatra). Rack 3 and Sinatra 4 need the `rackup` gem in the `Gemfile`
 8. `Cargo.toml` with a `[package]` and a binary target (`src/main.rs`, `src/bin/`, `[[bin]]`, or `default-run`): `cargo run`
 9. `go.mod`: `go run .`
-10. `docker-compose.yml` or `compose.yml`: `docker compose up`
+10. `compose.yaml`, `compose.yml`, `docker-compose.yml`, or `docker-compose.yaml`: `docker compose up`
 
 A `composer.json` without `artisan`, a `Gemfile` with neither `bin/rails` nor `config.ru`, a Cargo virtual workspace, and a library-only crate have no standard dev server, so pass the command after `--`. A Rails or Rust app runs on the host even when it also has a `compose.yml`; pass `-- docker compose up` to use Compose.
 
@@ -75,7 +77,13 @@ A Cloudflare Worker sends nothing until it handles a request, so send one to it 
 
 ### Start several apps
 
-Pass two or more quoted commands to start them together, as in `sentry local run -- 'npm run dev' 'python manage.py runserver'`. Each runs through the shell (`sh -c`, or `cmd.exe /c` on Windows), so `cd web && npm run dev` works, and each gets the same variables and sends to the same local server. The run ends when the first command exits and stops the others, with that command's exit code. A run is read this way only when every argument after `--` contains a space; anything else is one command and its arguments, as before. Wrangler's `--var` is added only to a single command.
+Pass `--app name=command` once per app to start them together, as in `sentry local run --app web='npm run dev' --app api='python manage.py runserver'`. Each runs through the shell (`sh -c`, or `cmd.exe /c` on Windows), so `cd web && npm run dev` works, and each gets the same variables and sends to the same local server. Wrangler's `--var` is added only to a single command.
+
+Two or more quoted commands after `--`, as in `sentry local run -- 'npm run dev' 'python manage.py runserver'`, start together the same way. A run is read this way only when every argument after `--` contains a space; anything else is one command and its arguments, as before. Pass commands with `--app` or after `--`, not both.
+
+Each command is a process with a name. An `--app` takes the name before its first `=`, which has letters, digits, `_`, and `-`, so `--app api='FOO=1 python app.py'` runs `FOO=1 python app.py` as `api`. A command after `--` is named by its position, `1`, `2`, and so on, and a single command is `1`. One `--app` is a named shell command too. With `--capture-output` or `--json`, which read the apps' output anyway, each line starts with its process's name, and captured lines carry it as the `service.name` attribute. Otherwise each app keeps the terminal and its lines show as they are.
+
+The run ends when a process exits on its own and stops the others, with that process's exit code. A process that `sentry local session restart` started is the exception: when it exits, the run keeps going so you can fix it and restart it again, and it ends only when no process is left running.
 
 ### Check that a trace crosses services
 
@@ -395,6 +403,24 @@ How an SDK reaches a session depends on its Spotlight support:
 
 The daemon removes the `dsn` from each envelope header it captures into a
 session, because that DSN only points back at the session.
+
+### Restart a session's processes
+
+In a session, `sentry local session restart <session>` stops every process of
+a running `sentry local run --session`, each with every process its command
+started, and starts their commands again with the same environment. Name
+processes after the session, as in `sentry local session restart app api`, to
+restart only those; the run and its other processes keep going. The session
+keeps its name and its telemetry; `sentry local session reset` clears that.
+The command returns once each restarted process runs; a process that exits
+before then fails it, and `--timeout` gives up with exit code 124.
+`sentry local session view <session>` lists the processes of the session's
+runs, with each one's state, PID, and restarts.
+
+The restart goes from the command to the daemon, which passes it to the run
+over the run's own session stream, so nothing else listens for it. A daemon
+started by an older CLI can't take it: the run warns that
+`local session restart` can't reach it until you restart the daemon.
 
 ### Traces
 

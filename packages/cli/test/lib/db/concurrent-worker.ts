@@ -158,7 +158,7 @@ async function readWrite(): Promise<WorkerResult> {
 function claimEnvelopes(): WorkerResult {
   const store = createEnvelopeStore();
   const claimed: unknown[] = [];
-  for (;;) {
+  while (true) {
     const batch = store.claim(3);
     if (batch.length === 0) {
       break;

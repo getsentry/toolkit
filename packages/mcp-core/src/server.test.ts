@@ -3230,6 +3230,11 @@ describe("buildServer", () => {
 
       expect(payload).toMatchInlineSnapshot(`
         {
+          "scopes": [
+            "event:read",
+            "org:read",
+            "project:read",
+          ],
           "sessionConstraints": null,
           "user": {
             "email": "test@example.com",

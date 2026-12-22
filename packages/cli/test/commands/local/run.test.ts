@@ -25,6 +25,10 @@ import {
   splitAppCommands,
 } from "../../../src/commands/local/run.js";
 import {
+  checkAppNames,
+  parseAppFlag,
+} from "../../../src/commands/local/process-names.js";
+import {
   buildApp,
   DEFAULT_PORT,
   tryListen,
@@ -122,6 +126,7 @@ type RunFunc = (
     open?: boolean;
     session?: string;
     "capture-output"?: boolean;
+    app?: { name: string; command: string }[];
   },
   ...args: string[]
 ) => Promise<void>;
@@ -699,6 +704,114 @@ describe("sentry local run", () => {
       ]);
       release.mockRejectedValue(new Error("daemon went away"));
       await expect(result).rejects.toBeInstanceOf(CliError);
+    });
+
+    describe("and named processes", () => {
+      /**
+       * Take the run's process reports and its session stream, as the
+       * daemon would; returns the reports and a way to send a restart.
+       */
+      function fakeDaemonProcesses() {
+        const reports: unknown[][] = [];
+        vi.spyOn(daemon, "reportLocalDaemonProcesses").mockImplementation(
+          (_session, processes) => {
+            reports.push([...processes]);
+            return Promise.resolve("reported");
+          },
+        );
+        const stream: { restart?: (name: string) => void } = {};
+        vi.spyOn(serverModule, "consumeSSE").mockImplementation(
+          async ({ onProcessCommand, signal }) => {
+            stream.restart = (name) =>
+              onProcessCommand?.({ action: "restart", name });
+            await new Promise((resolve) =>
+              signal.addEventListener("abort", resolve, { once: true }),
+            );
+          },
+        );
+        return { reports, stream };
+      }
+
+      test.skipIf(process.platform === "win32")(
+        "restarts one process without ending the run, and keeps going when it exits",
+        async () => {
+          const { reports, stream } = fakeDaemonProcesses();
+          const starts = join(tmpDir, "api-starts");
+          const api = join(tmpDir, "api.cjs");
+          // The first start keeps running; the restarted one exits with 5.
+          await writeFile(
+            api,
+            `const fs = require("node:fs");
+fs.appendFileSync(${JSON.stringify(starts)}, process.env.SENTRY_SPOTLIGHT + "\\n");
+if (fs.readFileSync(${JSON.stringify(starts)}, "utf8").split("\\n").length > 2) setTimeout(() => process.exit(5), 100);
+else setInterval(() => {}, 1000);
+`,
+          );
+          const { result } = await runInSession([], false, {
+            app: [
+              parseAppFlag(`api="${process.execPath}" "${api}"`),
+              parseAppFlag(
+                `web="${process.execPath}" -e "setTimeout(() => process.exit(7), 4000)"`,
+              ),
+            ],
+          });
+          const lines = (count: number) =>
+            vi.waitFor(
+              async () => {
+                const started = existsSync(starts)
+                  ? (await readFile(starts, "utf8")).split("\n").filter(Boolean)
+                  : [];
+                expect(started).toHaveLength(count);
+                return started;
+              },
+              { timeout: 5000 },
+            );
+          expect(await lines(1)).toEqual([base]);
+          stream.restart?.("api");
+          await lines(2);
+          // The restarted api exits with 5, but the run ends only with web.
+          await expect(result).rejects.toMatchObject({ exitCode: 7 });
+          const apiReports = reports.map((report) =>
+            report.find((p) => (p as { name: string }).name === "api"),
+          );
+          expect(apiReports).toContainEqual(
+            expect.objectContaining({
+              state: "exited",
+              restarts: 1,
+              exitCode: 5,
+            }),
+          );
+        },
+        20_000,
+      );
+
+      test.skipIf(process.platform === "win32")(
+        "does not start a process again when --timeout stops the run while it restarts",
+        async () => {
+          const { stream } = fakeDaemonProcesses();
+          const starts = join(tmpDir, "slow-starts");
+          const api = join(tmpDir, "slow.cjs");
+          // It takes 2 s to stop, so the 1 s --timeout lands mid-restart.
+          await writeFile(
+            api,
+            `require("node:fs").appendFileSync(${JSON.stringify(starts)}, "start\\n");
+process.on("SIGTERM", () => setTimeout(() => process.exit(0), 2000));
+setInterval(() => {}, 1000);
+`,
+          );
+          const { result } = await runInSession([], false, {
+            timeout: 1,
+            app: [parseAppFlag(`api="${process.execPath}" "${api}"`)],
+          });
+          await vi.waitFor(() => expect(existsSync(starts)).toBe(true), {
+            timeout: 5000,
+          });
+          stream.restart?.("api");
+          await result.catch(() => undefined);
+          expect(await readFile(starts, "utf8")).toBe("start\n");
+        },
+        20_000,
+      );
     });
 
     describe("and --verify", () => {
@@ -1862,7 +1975,7 @@ setInterval(() => {}, 1000);
           type: "log",
           level: "info",
           message: "ready on 3000",
-          attributes: { "log.iostream": "stdout" },
+          attributes: { "log.iostream": "stdout", "service.name": "1" },
         }),
       ]);
       expect(stderr.join("")).toContain("ready on 3000\n");
@@ -2159,7 +2272,7 @@ describe("sentry local run with several commands", () => {
    * A script that sends one transaction to SENTRY_SPOTLIGHT, then keeps
    * running until it is stopped; returns its shell command.
    */
-  async function app(name: string, payload: object): Promise<string> {
+  async function appCommand(name: string, payload: object): Promise<string> {
     const script = join(tmpDir, `${name}.cjs`);
     const body = transactionEnvelope(name, payload);
     await writeFile(
@@ -2183,7 +2296,8 @@ setInterval(() => {}, 1000);
       },
     ],
   };
-  const browser = () => app("sentry.javascript.react", browserTransaction);
+  const browser = () =>
+    appCommand("sentry.javascript.react", browserTransaction);
 
   const apiTransaction = (parentSpanId?: string) => ({
     transaction: "GET /api/cart",
@@ -2196,7 +2310,7 @@ setInterval(() => {}, 1000);
     },
   });
   const api = (parentSpanId?: string) =>
-    app("sentry.python", apiTransaction(parentSpanId));
+    appCommand("sentry.python", apiTransaction(parentSpanId));
 
   test("--verify passes once one app continues another's trace, and stops them all", async () => {
     const info = vi.spyOn(logger, "info").mockImplementation(() => {});
@@ -2214,6 +2328,36 @@ setInterval(() => {}, 1000);
       );
     } finally {
       info.mockRestore();
+    }
+  }, 30_000);
+
+  test("--verify with one --app passes on its first telemetry", async () => {
+    vi.spyOn(logger, "info").mockImplementation(() => {});
+    const context = makeParsedRunContext();
+    try {
+      // One app can't link a trace across services, so its first
+      // transaction is enough, as for any single command. Goes through flag
+      // parsing, as a user's --app does.
+      await run(
+        app,
+        [
+          "local",
+          "run",
+          "--host",
+          "127.0.0.1",
+          "--port",
+          "0",
+          "--verify",
+          "--timeout",
+          "5",
+          "--app",
+          `api=${await api()}`,
+        ],
+        context,
+      );
+      expect(context.process.exitCode ?? 0).toBe(0);
+    } finally {
+      vi.restoreAllMocks();
     }
   }, 30_000);
 
@@ -2339,10 +2483,13 @@ setInterval(() => {}, 1000);
 });
 
 describe("splitAppCommands", () => {
-  test("reads two or more arguments with spaces as shell commands", () => {
+  test("reads two or more arguments with spaces as shell commands named by position", () => {
     expect(
       splitAppCommands(["npm run dev", "python manage.py runserver"]),
-    ).toEqual(["npm run dev", "python manage.py runserver"]);
+    ).toEqual([
+      { name: "1", command: "npm run dev" },
+      { name: "2", command: "python manage.py runserver" },
+    ]);
   });
 
   test.each([
@@ -2351,6 +2498,55 @@ describe("splitAppCommands", () => {
     [["npm run dev"]],
   ])("keeps %j as one command's argv", (args) => {
     expect(splitAppCommands(args)).toBeUndefined();
+  });
+});
+
+describe("--app", () => {
+  test("splits a name from its command at the first =", () => {
+    expect(parseAppFlag("web=npm run dev")).toEqual({
+      name: "web",
+      command: "npm run dev",
+    });
+    expect(parseAppFlag("api=FOO=1 python manage.py runserver")).toEqual({
+      name: "api",
+      command: "FOO=1 python manage.py runserver",
+    });
+  });
+
+  test.each([
+    ["npm run dev"],
+    ["web="],
+    ["=npm run dev"],
+    ["my app=npm start"],
+  ])("refuses %j, which has no name or no command", (value) => {
+    expect(() => parseAppFlag(value)).toThrow("Write --app as name=command");
+  });
+
+  test("refuses two apps with one name", () => {
+    expect(() =>
+      checkAppNames([
+        parseAppFlag("web=npm run dev"),
+        parseAppFlag("web=npm start"),
+      ]),
+    ).toThrow('Two --app commands are named "web"');
+  });
+
+  test("refuses commands after -- as well", async () => {
+    const func = (await runCommand.loader()) as unknown as RunFunc;
+    await expect(
+      func.call(
+        makeContext(),
+        {
+          port: 0,
+          host: "127.0.0.1",
+          verify: false,
+          timeout: 0,
+          app: [parseAppFlag("web=npm run dev")],
+        },
+        "--",
+        "npm start",
+      ),
+    ).rejects.toThrow("Pass commands with --app or after --, not both.");
   });
 });
 

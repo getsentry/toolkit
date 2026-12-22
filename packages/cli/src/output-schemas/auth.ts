@@ -129,6 +129,10 @@ export const AuthStatusOutputSchema = object({
     ),
     description("The token in use"),
   ),
+  scopes: pipe(
+    optional(array(string())),
+    description("Scopes the API grants the token"),
+  ),
   defaults: pipe(
     optional(
       object({
