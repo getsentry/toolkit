@@ -5,8 +5,12 @@
  */
 
 import {
+  vGetOrganizationIssueEventResponse,
+  vGetOrganizationIssueResponse,
   vGetProjectEventResponse,
   vListOrganizationEventsResponse,
+  vListOrganizationIssueEventsResponse,
+  vListOrganizationIssuesResponse,
   vListOrganizationTraceLogsResponse,
   vResolveOrganizationEventIdResponse,
   vRetrieveProjectTraceItemResponse,
@@ -18,11 +22,15 @@ import { createLocalRetentionBuffer } from "../../../src/commands/local/retentio
 import { buildApp } from "../../../src/commands/local/server.js";
 import { createLocalSessionStore } from "../../../src/commands/local/session-store.js";
 import {
+  getIssue,
+  getLatestIssueEvent,
   getProject,
   getProjectEvent,
   getTrace,
   getTraceItem,
   listEvents,
+  listIssueEvents,
+  listIssues,
   listTraceLogs,
   resolveEventId,
   sessionStoreSource,
@@ -31,11 +39,22 @@ import {
   DetailedLogsResponseSchema,
   TransactionsResponseSchema,
 } from "../../../src/types/sentry.js";
+import { at } from "../../helpers.js";
 
 const CONTROL_TOKEN = "control-token";
 const TRACE_ID = "aaaaaaaa000000000000000000000001";
 const NOW = 1_700_000_100_000;
 const T0 = NOW / 1000 - 60;
+
+/** What makes `body` differ from an `@sentry/api` response schema, if anything. */
+function schemaIssues(
+  schema: Parameters<typeof safeParse>[0],
+  body: unknown,
+): string[] | undefined {
+  return safeParse(schema, body).issues?.map(
+    (issue) => `${issue.path?.map((p) => p.key).join(".")}: ${issue.message}`,
+  );
+}
 
 /** An envelope with one item, as an SDK sends it. */
 function envelope(type: string, payload: Record<string, unknown>): string {
@@ -193,6 +212,16 @@ async function ingest(
     body: JSON.stringify({ label, cwd: `/${label}` }),
   });
   const { ingestUrl } = (await created.json()) as { ingestUrl: string };
+  await send(plane, ingestUrl, bodies);
+  return ingestUrl;
+}
+
+/** Send envelopes to a session, in order. */
+async function send(
+  plane: ReturnType<typeof createLocalControlPlane>,
+  ingestUrl: string,
+  bodies: readonly string[],
+) {
   for (const body of bodies) {
     // oxlint-disable-next-line no-await-in-loop -- envelopes arrive in order
     const response = await plane.app.request(ingestUrl, {
@@ -612,7 +641,7 @@ describe("events", () => {
         title: "KeyError: card",
         culprit: "POST /checkout",
         dateCreated: new Date((T0 + 0.3) * 1000).toISOString(),
-        groupID: null,
+        groupID: expect.stringMatching(/^\d{12}$/),
         context: { cart: [1, 2] },
         contexts: { trace: { trace_id: TRACE_ID } },
         entries: [
@@ -666,6 +695,251 @@ describe("events", () => {
     expect(
       resolveEventId(source, { org: "@local", eventId: "0".repeat(32) }).status,
     ).toBe(404);
+  });
+});
+
+describe("issues", () => {
+  const params = { org: "@local", url: "http://localhost/", now: NOW };
+
+  /** A `KeyError` from one place, or a `TypeError` from another. */
+  function crash(
+    kind: "KeyError" | "TypeError",
+    second: number,
+    extra: Record<string, unknown> = {},
+  ) {
+    return envelope("event", {
+      event_id: `${kind === "KeyError" ? "a" : "b"}${second}`.padEnd(32, "0"),
+      timestamp: T0 + second,
+      platform: "python",
+      exception: {
+        values: [
+          {
+            type: kind,
+            value: `order ${second}`,
+            mechanism: { type: "wsgi", handled: false },
+            stacktrace: {
+              frames: [
+                {
+                  filename: "pay.py",
+                  function: kind,
+                  lineno: second,
+                  in_app: true,
+                },
+              ],
+            },
+          },
+        ],
+      },
+      ...extra,
+    });
+  }
+
+  /** Two sessions: `api` with a crash, then `web` with three issues. */
+  async function captured() {
+    const plane = createLocalControlPlane({ controlToken: CONTROL_TOKEN });
+    await ingest(plane, "api", [crash("KeyError", 50)]);
+    await ingest(plane, "web", [
+      crash("KeyError", 1, { user: { id: 7 }, environment: "dev" }),
+      crash("TypeError", 2),
+      crash("KeyError", 3, { user: { id: 7 } }),
+      crash("KeyError", 4, { user: { id: 8 }, environment: "ci" }),
+      notice,
+      checkout,
+      logs,
+    ]);
+    const source = sessionStoreSource(plane.sessionStore);
+    const list = (query: Parameters<typeof listIssues>[1]["query"] = {}) => {
+      const { status, body, headers } = listIssues(source, {
+        ...params,
+        query,
+      });
+      const issues = (Array.isArray(body) ? body : []).map(
+        ({ id, title, count, userCount }) => ({ id, title, count, userCount }),
+      );
+      return { status, body, headers, issues };
+    };
+    return { plane, source, list };
+  }
+
+  test("groups the newest session's errors and messages", async () => {
+    const { list } = await captured();
+    const { body, issues } = list();
+    expect(issues).toMatchObject([
+      { title: "cache cold", count: "1", userCount: undefined },
+      { title: "KeyError: order 4", count: "3", userCount: 2 },
+      { title: "TypeError: order 2", count: "1", userCount: undefined },
+    ]);
+    expect(at(body as unknown[], 1)).toMatchObject({
+      shortId: `@local/${issues[1]?.id}`,
+      status: "unresolved",
+      level: "error",
+      isUnhandled: true,
+      assignedTo: null,
+      priority: null,
+      project: { slug: "web" },
+      firstSeen: new Date((T0 + 1) * 1000).toISOString(),
+      lastSeen: new Date((T0 + 4) * 1000).toISOString(),
+    });
+  });
+
+  test("keeps an issue's ID as events arrive, and apart from other sessions", async () => {
+    const plane = createLocalControlPlane({ controlToken: CONTROL_TOKEN });
+    const source = sessionStoreSource(plane.sessionStore);
+    const ingestUrl = await ingest(plane, "web", [crash("KeyError", 1)]);
+    const ids = (project: string) => {
+      const { body } = listIssues(source, {
+        ...params,
+        query: { query: `project:${project}` },
+      });
+      return (body as { id: string; count: string }[]).map((issue) => [
+        issue.count,
+        issue.id,
+      ]);
+    };
+    const before = ids("web");
+    await send(plane, ingestUrl, [
+      crash("KeyError", 9),
+      crash("KeyError", 0.5),
+    ]);
+    expect(ids("web")).toEqual([["3", before[0]?.[1]]]);
+    await ingest(plane, "api", [crash("KeyError", 1)]);
+    expect(ids("api")[0]?.[1]).not.toBe(before[0]?.[1]);
+  });
+
+  test("searches events, and counts the ones that match", async () => {
+    const { list } = await captured();
+    for (const [query, expected] of [
+      ["environment:dev", ["1 KeyError: order 4"]],
+      ["order", ["3 KeyError: order 4", "1 TypeError: order 2"]],
+      ["error.type:KeyError timesSeen:>2", ["3 KeyError: order 4"]],
+      ["timesSeen:>3", []],
+      ["is:unresolved level:warning", ["1 cache cold"]],
+      ["!is:unresolved", []],
+      ["status:[resolved,ignored]", []],
+      [
+        "project:[api,web] KeyError",
+        ["1 KeyError: order 50", "3 KeyError: order 4"],
+      ],
+      [
+        "age:-1h !level:warning",
+        ["3 KeyError: order 4", "1 TypeError: order 2"],
+      ],
+      ["age:+1h", []],
+    ] as const) {
+      expect(
+        list({ query }).issues.map(({ count, title }) => `${count} ${title}`),
+        query,
+      ).toEqual(expected);
+    }
+    const inWindow = list({
+      query: "KeyError",
+      start: new Date((T0 + 2) * 1000).toISOString(),
+      end: new Date((T0 + 3) * 1000).toISOString(),
+    });
+    expect(inWindow.issues).toMatchObject([{ count: "1" }]);
+  });
+
+  test("sorts by last seen, first seen, and count, in pages", async () => {
+    const { list } = await captured();
+    const titles = (sort: string) =>
+      list({ sort }).issues.map(({ title }) => title?.split(":")[0]);
+    const byDate = ["cache cold", "KeyError", "TypeError"];
+    expect(titles("date")).toEqual(byDate);
+    expect(titles("recommended")).toEqual(byDate);
+    expect(titles("new")).toEqual(["cache cold", "TypeError", "KeyError"]);
+    expect(titles("freq")[0]).toBe("KeyError");
+
+    const first = list({ per_page: 2 });
+    expect(first.issues).toHaveLength(2);
+    expect(first.headers?.["Link"]).toContain(
+      'rel="next"; results="true"; cursor="0:2:0"',
+    );
+    expect(list({ per_page: 2, cursor: "0:2:0" }).issues).toMatchObject([
+      { title: "TypeError: order 2" },
+    ]);
+  });
+
+  test("refuses other states and sorts", async () => {
+    const { list } = await captured();
+    for (const query of ["is:resolved", "level:error (is:ignored OR a:b)"]) {
+      expect(list({ query })).toMatchObject({
+        status: 400,
+        body: {
+          detail: expect.stringMatching(
+            /^Error parsing search query: 'is:\w+' is not available: every issue in Sentry Local is unresolved/,
+          ),
+        },
+      });
+    }
+    expect(list({ sort: "user" })).toMatchObject({
+      status: 400,
+      body: { detail: expect.stringContaining("date, new, or freq") },
+    });
+  });
+
+  test("finds an issue in any session, with its events and the latest", async () => {
+    const { source, list } = await captured();
+    const id = list({ query: "project:api" }).issues[0]?.id ?? "";
+    expect(getIssue(source, { org: "@local", issueId: id })).toMatchObject({
+      status: 200,
+      body: { title: "KeyError: order 50", count: "1" },
+    });
+
+    const web = list({ query: "KeyError" }).issues[0]?.id ?? "";
+    const events = (query: Parameters<typeof listIssueEvents>[1]["query"]) =>
+      listIssueEvents(source, { ...params, issueId: web, query }).body as {
+        title: string;
+        groupID: string;
+        entries?: unknown[];
+      }[];
+    expect(events({}).map(({ title }) => title)).toEqual([
+      "KeyError: order 4",
+      "KeyError: order 3",
+      "KeyError: order 1",
+    ]);
+    expect(events({ query: "environment:dev" })).toMatchObject([
+      { title: "KeyError: order 1", groupID: web },
+    ]);
+    expect(events({ per_page: 1 })[0]).not.toHaveProperty("entries");
+    expect(events({ per_page: 1, full: true })[0]?.entries).toHaveLength(1);
+    expect(
+      getLatestIssueEvent(source, { org: "@local", issueId: web }),
+    ).toMatchObject({ body: { title: "KeyError: order 4", groupID: web } });
+
+    const missing = { org: "@local", issueId: "123" };
+    expect(getIssue(source, missing).status).toBe(404);
+    expect(getLatestIssueEvent(source, missing).status).toBe(404);
+    expect(
+      listIssueEvents(source, { ...params, ...missing, query: {} }).status,
+    ).toBe(404);
+  });
+
+  test("match the @sentry/api response schemas, over HTTP", async () => {
+    const { plane } = await captured();
+    const get = async (path: string) => {
+      const response = await plane.app.request(
+        `http://localhost:8969/api/0/organizations/%40local/issues/${path}`,
+      );
+      expect(response.status, path).toBe(200);
+      return (await response.json()) as unknown;
+    };
+    const issues = await get("?limit=100&sort=freq&project=-1");
+    const [{ id } = { id: "" }] = issues as { id: string }[];
+    // An issue has no page of its own to link to.
+    expect(
+      schemaIssues(vGetOrganizationIssueResponse, await get(`${id}/`)),
+    ).toEqual([expect.stringMatching(/^permalink: Invalid URL/)]);
+    for (const [schema, body] of [
+      [vListOrganizationIssuesResponse, issues],
+      [vListOrganizationIssueEventsResponse, await get(`${id}/events/`)],
+      [
+        vListOrganizationIssueEventsResponse,
+        await get(`${id}/events/?full=true&per_page=1`),
+      ],
+      [vGetOrganizationIssueEventResponse, await get(`${id}/events/latest/`)],
+    ] as const) {
+      expect(schemaIssues(schema, body)).toBeUndefined();
+    }
   });
 });
 
@@ -790,11 +1064,6 @@ describe("response shapes", () => {
       notice,
       bare,
     );
-    const issues = (schema: Parameters<typeof safeParse>[0], body: unknown) =>
-      safeParse(schema, body).issues?.map(
-        (issue) =>
-          `${issue.path?.map((p) => p.key).join(".")}: ${issue.message}`,
-      );
     const events = listEvents(source, {
       org: "@local",
       url: "http://localhost/",
@@ -802,7 +1071,7 @@ describe("response shapes", () => {
       query: TRACE_LIST,
     });
     expect(
-      issues(vListOrganizationEventsResponse, events.body),
+      schemaIssues(vListOrganizationEventsResponse, events.body),
     ).toBeUndefined();
     const item = getTraceItem(source, {
       org: "@local",
@@ -811,7 +1080,7 @@ describe("response shapes", () => {
       itemType: "spans",
     });
     expect(
-      issues(vRetrieveProjectTraceItemResponse, item.body),
+      schemaIssues(vRetrieveProjectTraceItemResponse, item.body),
     ).toBeUndefined();
     for (const eventId of [ERROR_ID, "f".repeat(32), bareId]) {
       const event = getProjectEvent(source, {
@@ -819,10 +1088,12 @@ describe("response shapes", () => {
         project: "web",
         eventId,
       });
-      expect(issues(vGetProjectEventResponse, event.body)).toBeUndefined();
+      expect(
+        schemaIssues(vGetProjectEventResponse, event.body),
+      ).toBeUndefined();
       const resolved = resolveEventId(source, { org: "@local", eventId });
       expect(
-        issues(vResolveOrganizationEventIdResponse, resolved.body),
+        schemaIssues(vResolveOrganizationEventIdResponse, resolved.body),
       ).toBeUndefined();
     }
   });
@@ -852,12 +1123,12 @@ describe("HTTP", () => {
       "http://localhost:8969/api/0/projects/local/web/",
     );
     expect(real.status).toBe(404);
-    const issues = await plane.app.request(
-      "http://localhost:8969/api/0/organizations/@local/issues/",
+    const replays = await plane.app.request(
+      "http://localhost:8969/api/0/organizations/@local/replays/",
     );
-    expect(issues.status).toBe(404);
-    expect(((await issues.json()) as { detail: string }).detail).toContain(
-      "Sentry Local does not serve GET /api/0/organizations/@local/issues/",
+    expect(replays.status).toBe(404);
+    expect(((await replays.json()) as { detail: string }).detail).toContain(
+      "Sentry Local does not serve GET /api/0/organizations/@local/replays/",
     );
     const foreign = await plane.app.request(
       "http://attacker.example:8969/api/0/projects/@local/web/",

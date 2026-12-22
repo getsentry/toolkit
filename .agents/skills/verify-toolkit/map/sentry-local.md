@@ -17,8 +17,9 @@ its events queryable after the app exits, and stopping the daemon ends every ses
 - `event-list-summary` Each `local event list --json` entry has `envelopeId`, `eventId`, `itemTypes`, and `type`, and an SDK error also has `level` and its message as `title`. Proof: `drive`.
 - `missing-session-exit` A query for a session that does not exist exits 23, names the session, and suggests `sentry local session list`, with and without `--json`. Proof: `drive`.
 - `stop-clears` After `local daemon stop`, a new daemon has none of the old sessions. Proof: `drive`.
-- `local-organization` `trace list|view|logs`, `span list|view`, `log list|view`, `event view`, and `explore` read captured telemetry through the organization `@local` with no login, a trace, log, or event ID without a session is found in any session, and `local/<project>` is a real organization that needs one. Proof: `test` with `pnpm --filter sentry exec vitest run test/e2e/local.test.ts -t "@local reads"`.
-- `local-refused` Another command given `@local`, such as `issue list`, fails with an error that names the commands that read it, and neither it nor `event view` of a missing event sends a request to Sentry. Proof: `test` with `pnpm --filter sentry exec vitest run test/e2e/local.test.ts -t "@local never"`.
+- `local-organization` `trace list|view|logs`, `span list|view`, `log list|view`, `event view`, and `explore` read captured telemetry through the organization `@local` with no login, a trace, log, issue, or event ID without a session is found in any session, and `local/<project>` is a real organization that needs one. Proof: `test` with `pnpm --filter sentry exec vitest run test/e2e/local.test.ts -t "@local reads"`.
+- `local-issues` `issue list|view|events` on `@local` group the errors an app throws into issues, with their event counts and an `@local/<id>` that opens each one, and say that the grouping can differ from Sentry's. Proof: `test` with `pnpm --filter sentry exec vitest run test/e2e/local.test.ts -t "@local groups"`.
+- `local-refused` Another command given `@local`, such as `issue resolve`, fails with an error that names the commands that read it, and neither it nor `event view` of a missing event sends a request to Sentry. Proof: `test` with `pnpm --filter sentry exec vitest run test/e2e/local.test.ts -t "@local never"`.
 
 ## How to get to it
 

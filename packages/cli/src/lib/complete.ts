@@ -311,17 +311,20 @@ async function completeIssues(
   partial: string,
   { command }: CompleterContext,
 ): Promise<Completion[]> {
-  const local = partial.startsWith("@")
-    ? await completeLocalTarget(partial, command)
-    : [];
-  // Sentry Local has sessions, but no issues to select
-  if (partial.startsWith("@local/")) {
-    return local;
+  const isLocal = partial.startsWith("@local/");
+  const { LOCAL_COMMANDS } = await import("./local-server.js");
+  if (isLocal && !LOCAL_COMMANDS.has(command)) {
+    return [];
   }
+  // A session goes before an event ID, but selects no issue.
+  const local =
+    partial.startsWith("@") && (!isLocal || command === "event view")
+      ? await completeLocalTarget(partial, command)
+      : [];
   const slash = partial.indexOf("/");
   const prefix = partial.slice(0, slash + 1);
   const rest = partial.slice(slash + 1);
-  if (!rest.startsWith("@")) {
+  if (!(rest.startsWith("@") || isLocal)) {
     return await completeCachedIssues(partial);
   }
   if (rest.includes("/")) {

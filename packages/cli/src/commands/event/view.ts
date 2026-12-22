@@ -1258,17 +1258,13 @@ async function resolveIssueShortcut(
     options;
   const log = logger.withTag("event.view");
 
-  if (
-    (selector || issueId || issueShortId) &&
-    "org" in parsed &&
-    isLocalOrg(parsed.org)
-  ) {
+  if (issueShortId && "org" in parsed && isLocalOrg(parsed.org)) {
     const target =
       parsed.type === ProjectSpecificationType.Explicit
         ? `${parsed.org}/${parsed.project}`
         : `${parsed.org}/`;
     throw new ValidationError(
-      "Sentry Local has no issues, so 'event view' needs an event ID.\n\n" +
+      "Issues in Sentry Local have no short IDs like Sentry's, so 'event view' needs an event ID or a numeric issue ID.\n\n" +
         `List events with: ${localEventsCommand(target)}`,
       "event-id",
     );

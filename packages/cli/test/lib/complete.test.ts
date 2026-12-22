@@ -605,9 +605,9 @@ describe("getCompletions: issues", () => {
   });
 
   test.each([
-    { command: ["issue", "view"], local: [] },
+    { command: ["issue", "resolve"], local: [] },
     {
-      command: ["event", "view"],
+      command: ["issue", "view"],
       local: [{ value: "@local/", description: "Sentry Local" }],
     },
   ])(

@@ -41,6 +41,7 @@ describe("enterCommand", () => {
       ["trace", "trace view"],
       ["log show", "log view"],
       ["event", "event view"],
+      ["events", "event list"],
     ] as const) {
       expect(commandAt(typed), typed).toBe(commandAt(command));
       expect(accepts(typed), typed).toBe(true);
@@ -54,18 +55,16 @@ describe("enterCommand", () => {
       "@local/web",
       "@local/@latest",
     ]) {
-      expect(accepts("issue view", target), target).toBe(false);
+      expect(accepts("issue resolve", target), target).toBe(false);
     }
-    // The plural of `event` lists an issue's events.
-    expect(accepts("events")).toBe(false);
-    expect(() => enterCommand("issue list", ["@local/web"])).toThrow(
-      /'sentry issue list' is not available on Sentry Local.*trace list, trace view.*explore/s,
+    expect(() => enterCommand("issue explain", ["@local/1"])).toThrow(
+      /'sentry issue explain' is not available on Sentry Local.*trace list, trace view.*explore/s,
     );
   });
 
   test("leaves other arguments alone", () => {
-    expect(accepts("issue view", "local/web")).toBe(true);
-    expect(accepts("issue view", "@latest")).toBe(true);
+    expect(accepts("issue resolve", "local/web")).toBe(true);
+    expect(accepts("issue resolve", "@latest")).toBe(true);
     // The version of an npm package in the scope `@local`.
     expect(accepts("release view", "@local/web@1.0.0")).toBe(true);
   });

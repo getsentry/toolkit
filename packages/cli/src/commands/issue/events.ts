@@ -16,6 +16,7 @@ import {
 import { toSearchQueryError } from "../../lib/errors.js";
 import { CommandOutput, listOf } from "../../lib/formatters/output.js";
 import { buildListCommand, paginationHint } from "../../lib/list-command.js";
+import { localTargetPrefix } from "../../lib/local-server.js";
 import { withProgress } from "../../lib/polling.js";
 import {
   serializeTimeRange,
@@ -83,6 +84,10 @@ export const eventsCommand = buildListCommand("issue", {
       {
         description: "List events for the most recent issue",
         run: "issue events @latest --limit 50",
+      },
+      {
+        description: "List the events of an issue in Sentry Local (no login)",
+        run: "issue events @local/123456789012",
       },
       {
         description: "Filter events by search query",
@@ -173,7 +178,7 @@ export const eventsCommand = buildListCommand("issue", {
       const countText = `Showing ${events.length} event${events.length === 1 ? "" : "s"}.`;
       hint = nav
         ? `${countText} ${nav}`
-        : `${countText} Use '${sentry`event view <EVENT_ID>`}' to view full event details.`;
+        : `${countText} Use '${sentry`event view ${localTargetPrefix(org)}<EVENT_ID>`}' to view full event details.`;
     }
 
     yield new CommandOutput({

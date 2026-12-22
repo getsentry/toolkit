@@ -25,7 +25,10 @@ export type SearchRecord = {
 
 /** How event search reads one dataset. */
 export type SearchDataset<R extends SearchRecord> = {
-  readonly collect: (envelopes: readonly ParsedReceiverEnvelope[]) => R[];
+  readonly collect: (
+    envelopes: readonly ParsedReceiverEnvelope[],
+    sessionId: string,
+  ) => R[];
   readonly id: (record: R) => string;
   /** When it happened, in milliseconds since the epoch. */
   readonly time: (record: R) => number;

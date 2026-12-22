@@ -1301,6 +1301,13 @@ export async function fetchProjectId(
       projectResult.error instanceof ApiError &&
       projectResult.error.status === 404
     ) {
+      if (isLocalOrg(org)) {
+        throw new ResolutionError(
+          `Local session '${project}'`,
+          "not found",
+          sentry`local session list`,
+        );
+      }
       const similar = await findSimilarProjects(org, project);
       throw new ResolutionError(
         `Project '${project}'`,

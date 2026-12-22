@@ -115,11 +115,14 @@ export function collectEventRecords(
 }
 
 /**
- * An event as Sentry returns it. What only Sentry's processing adds, such as
- * an issue, stays empty.
+ * An event as Sentry returns it. What only Sentry's processing adds stays
+ * empty.
+ *
+ * @param groupId - ID of its issue; a transaction has none
  */
 export function toProjectEvent(
   event: LocalEventRecord,
+  groupId?: string,
 ): GetProjectEventResponse {
   const { payload } = event;
   const hosted = hostedEvent(
@@ -137,7 +140,7 @@ export function toProjectEvent(
     eventID: event.id,
     // A session ID is not numeric, as a project ID must be.
     projectID: "0",
-    groupID: null,
+    groupID: groupId ?? null,
     type: event.type,
     title: event.title,
     message: event.message ?? "",

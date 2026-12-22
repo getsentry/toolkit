@@ -32,7 +32,11 @@ export const LOCAL_COMMANDS: ReadonlySet<string> = new Set([
   "log list",
   "log view",
   "log tail",
+  "issue list",
+  "issue view",
+  "issue events",
   "event view",
+  "event list",
   "explore",
 ]);
 
@@ -60,7 +64,7 @@ export const LOCAL_IDENTITY = "sentry-local";
 const LOCAL_TOKEN = "sentry-local";
 
 /** Whether an organization slug selects Sentry Local. */
-export function isLocalOrg(org: string | undefined): boolean {
+export function isLocalOrg(org: string | null | undefined): boolean {
   return org === LOCAL_ORG;
 }
 
@@ -84,6 +88,10 @@ export function localTargetPrefix(org: string, project = ""): string {
 export function isLocalTargetArgument(raw: unknown): boolean {
   return typeof raw === "string" && raw.startsWith(`${LOCAL_ORG}/`);
 }
+
+/** What to know about the issues of `@local`, for the hint of commands that show them. */
+export const LOCAL_ISSUES_NOTE =
+  "Sentry Local groups events itself, so its issues can differ from Sentry's. Counts and dates cover only the events the session still holds.";
 
 /** What this invocation knows of Sentry Local. */
 const state = invocationState<{
