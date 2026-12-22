@@ -852,9 +852,9 @@ Sentry for local development
 - `sentry local daemon restart` — Restart the Local control-plane daemon
 - `sentry local envelope list <session...>` — List retained envelopes for a Local session
 - `sentry local envelope view <session envelope...>` — View a raw Local envelope
-- `sentry local event list <session...>` — List decoded events for a Local session
+- `sentry local event list <session> [<process>...]` — List decoded events for a Local session
 - `sentry local event view <session event...>` — View a decoded Local event
-- `sentry local log list <session...>` — List logs in a Local session
+- `sentry local log list <session> [<process>...]` — List logs in a Local session
 - `sentry local serve` — Start the local dev server and tail events
 - `sentry local session create <name...>` — Create a Local telemetry session
 - `sentry local session retention <session...>` — View or change session envelope retention
@@ -863,7 +863,7 @@ Sentry for local development
 - `sentry local session close <session...>` — Close a Local telemetry session
 - `sentry local session restart <session> [<process>...]` — Restart the processes of a Local session's runs
 - `sentry local session reset <session...>` — Clear a Local telemetry session
-- `sentry local trace list <session...>` — List traces in a Local session
+- `sentry local trace list <session> [<process>...]` — List traces in a Local session
 - `sentry local trace view <session trace-id...>` — View a Local trace as a span tree
 - `sentry local run <command...>` — Run a command with the local dev server enabled
 

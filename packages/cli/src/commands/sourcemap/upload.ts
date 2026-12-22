@@ -3,8 +3,8 @@
  *
  * Upload sourcemaps to Sentry using debug-ID-based matching.
  * The target is an optional first argument (`upload-target.ts`); without it,
- * org/project are resolved via the standard cascade (env vars, config
- * defaults, DSN auto-detection).
+ * org/project are resolved via the standard cascade (env vars, DSN
+ * auto-detection, config defaults).
  */
 
 import { stat } from "node:fs/promises";

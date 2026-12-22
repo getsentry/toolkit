@@ -17,7 +17,8 @@ account.
 - Telemetry stays on the machine and is temporary. It lives in memory, is
   reachable only over loopback unless the user binds a receiver to another
   interface, and ends when the daemon stops.
-- Existing Sentry SDK Spotlight transports work unchanged.
+- Existing Sentry SDK Spotlight transports work unchanged, and an app
+  instrumented only with OpenTelemetry shows its traces and logs too.
 
 ## Entry points
 
@@ -56,6 +57,20 @@ account.
 - Each session has one URL, `http://localhost:8969/stream/<id>`: SDKs post
   envelopes to it and viewers read its stream. The daemon's own `/stream`
   sends its session list and updates it as sessions start and close.
+- OpenTelemetry exporters send traces and logs over OTLP/HTTP, in protobuf
+  or JSON, to `/v1/traces` and `/v1/logs` under a session URL, under one of
+  its process URLs, or under a receiver's `/stream`. That is the same base URL as `SENTRY_SPOTLIGHT`, so
+  `local run` gives it to the app as `OTEL_EXPORTER_OTLP_ENDPOINT`, with
+  `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`, unless the app already sets an
+  endpoint. Local serves no gRPC, no metrics, and no OTLP ports (4317, 4318),
+  which carry no session and belong to a real collector
+  (`sentry-local#otlp-ingest`).
+- Local turns OTLP spans and logs into Sentry spans and logs as Relay does,
+  from Relay's own test cases: each service's entry span (no parent, or a
+  remote one) is a segment, deprecated attributes get the names
+  `sentry-conventions` gives them, spans get a `sentry.op`, and a span with
+  no name gets one from the conventions' name templates. It does not
+  scrub, group, or price them, since nothing leaves the machine.
 - The daemon starts on port 8969. When something that is not a Local daemon
   holds 8969, such as an older Spotlight or a plain `local serve`, and the user
   passed no `--port`, it starts on a free port and says so. Commands find the
@@ -74,9 +89,10 @@ account.
   `sentry-local#stop-clears`).
 - Each session or receiver keeps its most recent envelopes, 500 by default,
   and a user can set the limit from 1 to 50,000.
-- `local run` gives an app with no DSN a placeholder one, so its SDK works as
-  it does with a DSN, such as linking traces across services. What the app
-  sends to it is dropped on the machine. A DSN the user set is never replaced.
+- `local run` gives a Node.js app with no DSN a placeholder one, so its SDK
+  links traces across services. What the app sends to it is dropped on the
+  machine. A DSN the user set is never replaced. Python apps get none, because
+  with a DSN their SDK follows the app's sample rates and Local loses events.
 - `local run --session <name>` joins the open session with that name, and
   creates one only when none is open, so runs at the same time share one
   session. A run holds the session only while it runs, even when it is killed.
@@ -136,6 +152,11 @@ account.
 - Each process of a run has a name: the name of its `--app name=command`, or
   else its 1-based position. Two processes of a run never share
   a name. Captured output carries it as `service.name`.
+- In a session, each process sends to its own URL under the session's, so
+  `local log list <session> <process>` covers SDK logs and captured output
+  alike. `local event list` and `local trace list` take process names the same
+  way; a trace belongs to every process that sent part of it. The session's
+  own URL still takes envelopes, with no process name.
 - A run ends when one of its processes exits on its own, and stops the
   others. A process that `local session restart` started does not end the
   run when it exits, unless no other process is left running, so a crash can
@@ -167,6 +188,9 @@ account.
 
 ## Gaps
 
+- An app that sends a span through both a Sentry SDK and an OpenTelemetry
+  exporter shows it once in traces and span lists, but the tail and
+  `local event list` show both deliveries.
 - The daemon's Sentry API does not serve trace-meta, replays, the project
   list, attribute names or values, issues, single events, datasets other
   than spans, or any aggregate.
