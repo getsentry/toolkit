@@ -859,12 +859,17 @@ async function resolveCommands(
   }
   // --verify wants a trace across several processes, but only the first
   // telemetry of one, so there make starts them all, as `make dev` would.
-  if (detected.makeTargets && !verify) {
-    const processes = detected.makeTargets.map((name) => ({
-      name,
-      command: `make ${name}`,
-      endsRun: "never" as const,
-    }));
+  if (detected.makeProcesses && !verify) {
+    const processes = detected.makeProcesses.map(
+      ({ name, command, after }): NamedCommand => ({
+        name,
+        command,
+        endsRun: "never",
+        dependsOn: after
+          ? [{ name: after, condition: "process_completed_successfully" }]
+          : [],
+      }),
+    );
     logger.info(
       `Detected ${detected.source}: ${processes.map(({ command }) => command).join(", ")}`,
     );

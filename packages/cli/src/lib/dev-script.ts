@@ -5,7 +5,7 @@ import { access, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { sentry } from "./app-identity.js";
 import { logger } from "./logger.js";
-import { findMakeTarget } from "./makefile.js";
+import { findMakeTarget, type MakeProcess } from "./makefile.js";
 import { whichSync } from "./which.js";
 
 export type DetectedCommand = {
@@ -21,10 +21,10 @@ export type DetectedCommand = {
    */
   dsnOnly?: true;
   /**
-   * Makefile targets that `args` runs side by side. Running each with its own
-   * `make <target>` does the same.
+   * Processes that do the same as `args`, a Makefile target that runs others
+   * side by side.
    */
-  makeTargets?: string[];
+  makeProcesses?: MakeProcess[];
 };
 
 /** Ordered list of npm script names to look for in package.json. */
@@ -840,7 +840,7 @@ async function tryMakefile(
       ? {
           args: ["make", found.target],
           source: `Makefile ${found.target} target`,
-          ...(found.parallel && { makeTargets: found.parallel }),
+          ...(found.processes && { makeProcesses: found.processes }),
         }
       : null;
   } catch (error) {
