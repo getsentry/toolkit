@@ -135,6 +135,7 @@ type RunFunc = (
     session?: string;
     "capture-output"?: boolean;
     app?: { name: string; command: string }[];
+    wait?: boolean;
   },
   ...args: string[]
 ) => Promise<void>;
@@ -423,6 +424,30 @@ describe("sentry local run", () => {
       field: "open",
       message: "--open cannot be used with --verify.",
     });
+  });
+
+  test.each([
+    { flags: { verify: true }, field: "detach" },
+    { flags: { "capture-output": false }, field: "detach" },
+    { flags: { host: "0.0.0.0" }, field: "host" },
+  ])("--wait rejects $flags", async ({ flags, field }) => {
+    const func = (await runCommand.loader()) as unknown as RunFunc;
+    await expect(
+      func.call(
+        makeContext(),
+        {
+          host: "localhost",
+          verify: false,
+          timeout: 0,
+          filter: [],
+          format: "human",
+          "capture-output": true,
+          wait: true,
+          ...flags,
+        },
+        "true",
+      ),
+    ).rejects.toMatchObject({ field });
   });
 
   test("rejects a non-loopback --open host before starting a receiver", async () => {
@@ -2972,7 +2997,10 @@ setInterval(() => {}, 1000);
 // Windows runners have no make.
 describe.skipIf(!whichSync("make"))("sentry local run with a Makefile", () => {
   /** Run with no command, and return the start messages and the error. */
-  async function runMakefile(flags: Partial<Parameters<RunFunc>[0]> = {}) {
+  async function runMakefile(
+    flags: Partial<Parameters<RunFunc>[0]> = {},
+    needs = { web: "", deps: "" },
+  ) {
     // A test run started by make would find no Makefile.
     vi.stubEnv("MAKELEVEL", undefined);
     await writeFile(
@@ -2982,12 +3010,12 @@ describe.skipIf(!whichSync("make"))("sentry local run with a Makefile", () => {
 \t@$(MAKE) -j2 api web
 
 deps:
-\t@echo deps >> log
+\t@echo deps >> log${needs.deps}
 
 api: deps
 \t@echo api >> log; exit 3
 
-web:
+web:${needs.web}
 \t@sleep 1; echo web >> log
 `,
     );
@@ -3022,6 +3050,22 @@ web:
     expect(await readFile(join(tmpDir, "log"), "utf8")).toBe(
       "deps\napi\nweb\n",
     );
+  }, 30_000);
+
+  test("makes what two targets need once, before both", async () => {
+    const { infos } = await runMakefile({}, { web: " deps", deps: "" });
+    expect(infos).toContain(
+      "Detected Makefile dev target: make deps, make -o deps api, make -o deps web",
+    );
+    expect(await readFile(join(tmpDir, "log"), "utf8")).toBe(
+      "deps\napi\nweb\n",
+    );
+  }, 30_000);
+
+  test("starts neither target when what both need fails", async () => {
+    const { error } = await runMakefile({}, { web: " deps", deps: "; exit 1" });
+    expect(error).toMatchObject({ exitCode: 2 });
+    expect(await readFile(join(tmpDir, "log"), "utf8")).toBe("deps\n");
   }, 30_000);
 
   test("starts one make with --verify", async () => {

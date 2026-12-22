@@ -10,7 +10,7 @@ import { ValidationError } from "../../lib/errors.js";
 import { slugify } from "../../lib/utils.js";
 
 /** Dots and capitals too, which no slug has, but directory names do. */
-const SESSION_NAME_RE = /^\w[\w.-]*$/;
+export const SESSION_NAME_RE = /^\w[\w.-]*$/;
 
 /**
  * Check the name of a new session.

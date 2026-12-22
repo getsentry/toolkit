@@ -979,7 +979,10 @@ describe("detectDevCommand: Makefile", () => {
     expect(await detectDevCommand(tmpDir, { env: {} })).toEqual({
       args: ["make", "run"],
       source: "Makefile run target",
-      makeTargets: ["api", "web"],
+      makeProcesses: [
+        { name: "api", command: "make api" },
+        { name: "web", command: "make web" },
+      ],
     });
   });
 
