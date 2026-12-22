@@ -11,9 +11,16 @@ import type { ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { existsSync } from "node:fs";
 import { createServer, type Server } from "node:http";
-import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { run } from "@stricli/core";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -604,6 +611,23 @@ describe("sentry local run", () => {
       );
     });
 
+    test.each([
+      [{}, undefined],
+      [{ port: 9100 }, 9100],
+    ])(
+      "passes the daemon only a port the user chose (flags %o)",
+      async (flags, port) => {
+        const { create, result } = await runInSession(
+          [process.execPath, "-e", ""],
+          false,
+          flags,
+        );
+        await result;
+        // Without a port, the daemon may move off a held 8969.
+        expect(create.mock.calls[0]?.[0].port).toBe(port);
+      },
+    );
+
     test("gives an app without Spotlight support the session DSN", async () => {
       const { result } = await runInSession([await fakeProgram("go"), "run"]);
       await result;
@@ -611,10 +635,68 @@ describe("sentry local run", () => {
       expect(spawnCapture.env?.["SENTRY_SPOTLIGHT"]).toBe(base);
     });
 
-    test("keeps SENTRY_DSN unset for Spotlight SDKs, which would send twice", async () => {
+    test("gives Spotlight SDKs a placeholder DSN, as the session's would send twice", async () => {
+      const { result } = await runInSession([process.execPath, "-e", ""]);
+      await result;
+      const placeholder = spawnCapture.env?.["SENTRY_DSN"];
+      expect(placeholder).toMatch(
+        /^http:\/\/local@127\.0\.0\.1:\d+\/_local\/placeholder\/0$/,
+      );
+
+      const { host, username } = new URL(placeholder!);
+      const res = await originalFetch()(
+        `http://${host}/_local/placeholder/api/0/envelope/?sentry_key=${username}`,
+        { method: "POST", body: "{}\n" },
+      );
+      expect(res.status).toBe(200);
+    });
+
+    test("leaves a compiled binary without a DSN, but not a script", async () => {
+      const binary = join(tmpDir, "server");
+      await writeFile(binary, "\x7fELF");
+      await chmod(binary, 0o755);
+      await (await runInSession([binary])).result.catch(() => {});
+      expect(spawnCapture.env).toBeDefined();
+      expect(spawnCapture.env?.["SENTRY_DSN"]).toBeUndefined();
+
+      const { result } = await runInSession([await fakeProgram("next")]);
+      await result;
+      expect(spawnCapture.env?.["SENTRY_DSN"]).toMatch(/^http:\/\/local@/);
+    });
+
+    test("sets no placeholder DSN when SDKs would reach it through a proxy", async () => {
+      vi.stubEnv("http_proxy", "http://proxy.invalid:3128");
+      try {
+        const { result } = await runInSession([process.execPath, "-e", ""]);
+        await result;
+        expect(spawnCapture.env?.["SENTRY_DSN"]).toBeUndefined();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
+    test.each([
+      [".env", "SENTRY_DSN"],
+      [".env", "NEXT_PUBLIC_SENTRY_DSN"],
+      ["packages/api/.env", "SENTRY_DSN"],
+    ])("leaves SENTRY_DSN to %s when it sets %s", async (file, variable) => {
+      const path = join(tmpDir, file);
+      await mkdir(dirname(path), { recursive: true });
+      await writeFile(path, `${variable}=https://k@example.invalid/1\n`);
       const { result } = await runInSession([process.execPath, "-e", ""]);
       await result;
       expect(spawnCapture.env?.["SENTRY_DSN"]).toBeUndefined();
+    });
+
+    test("sets no placeholder DSN over a framework-prefixed one", async () => {
+      vi.stubEnv("NEXT_PUBLIC_SENTRY_DSN", "https://k@example.invalid/1");
+      try {
+        const { result } = await runInSession([process.execPath, "-e", ""]);
+        await result;
+        expect(spawnCapture.env?.["SENTRY_DSN"]).toBeUndefined();
+      } finally {
+        vi.unstubAllEnvs();
+      }
     });
 
     test("keeps a SENTRY_DSN the user set", async () => {
@@ -1548,6 +1630,24 @@ setInterval(() => {}, 1000);
     }
   });
 
+  test("--verify sets no placeholder DSN for a detected DSN-only app", async () => {
+    await mkdir(join(tmpDir, "bin"));
+    await writeFile(join(tmpDir, "Gemfile"), 'gem "rails"\n');
+    await writeFile(join(tmpDir, "bin", "rails"), "");
+    await writeFile(join(tmpDir, "bin", "dev"), "#!/bin/sh\nexit 0\n");
+    const func = (await runCommand.loader()) as unknown as RunFunc;
+    await expect(
+      func.call(makeContext(), {
+        port: 0,
+        host: "127.0.0.1",
+        verify: true,
+        timeout: 0,
+      }),
+    ).rejects.toBeInstanceOf(VerifyFailedError);
+    expect(spawnCapture.env?.["SENTRY_SPOTLIGHT"]).toBeDefined();
+    expect(spawnCapture.env?.["SENTRY_DSN"]).toBeUndefined();
+  });
+
   test("--verify with --timeout throws on timeout", async () => {
     const func = (await runCommand.loader()) as unknown as RunFunc;
     const ctx = makeContext();
@@ -1895,7 +1995,7 @@ setInterval(() => {}, 1000);
       expect(spawnCapture.env?.[CAPTURING_OUTPUT_ENV]).toBe("1");
     });
 
-    test("adds the logs to the JSON tail and keeps the app's lines off stdout", async () => {
+    test("adds the logs to the JSON tail and keeps the app's lines off the terminal", async () => {
       const savedFetch = globalThis.fetch;
       globalThis.fetch = originalFetch();
       const stdout: string[] = [];
@@ -1950,11 +2050,216 @@ setInterval(() => {}, 1000);
           attributes: { "log.iostream": "stdout", "service.name": "1" },
         }),
       ]);
-      expect(stderr.join("")).toContain("ready on 3000\n");
+      expect(stderr.join("")).not.toContain("ready on 3000");
+    });
+
+    test("stops recording the app's lines once its SDK sends them as logs", async () => {
+      const savedFetch = globalThis.fetch;
+      globalThis.fetch = originalFetch();
+      const ctx = makeContext();
+      // The app prints a line, sends it as a log the way an SDK with console
+      // logging does, then prints another line.
+      const app = `
+const line = ["server", "started", "on", "3000"].join(" ");
+console.log(line);
+const envelope = [
+  {},
+  { type: "log", item_count: 1, content_type: "application/vnd.sentry.items.log+json" },
+  { items: [{ timestamp: Date.now() / 1000, level: "info", body: line, attributes: {} }] },
+].map((part) => JSON.stringify(part)).join("\\n") + "\\n";
+fetch(process.env.SENTRY_SPOTLIGHT, {
+  method: "POST",
+  headers: { "Content-Type": "application/x-sentry-envelope" },
+  body: envelope,
+}).then(() => setTimeout(() => {
+  console.log(["after", "the", "log"].join(" "));
+  setTimeout(() => {}, 1500);
+}, 300));
+`;
+      const stderrSpy = vi
+        .spyOn(process.stderr, "write")
+        .mockImplementation(() => true);
+      try {
+        const func = (await runCommand.loader()) as unknown as RunFunc;
+        await func.call(
+          ctx,
+          {
+            port: 0,
+            host: "127.0.0.1",
+            verify: false,
+            timeout: 0,
+            format: "json",
+            "capture-output": true,
+          },
+          process.execPath,
+          "-e",
+          app,
+        );
+      } finally {
+        stderrSpy.mockRestore();
+        globalThis.fetch = savedFetch;
+      }
+
+      const messages = ctx.stdout.write.mock.calls
+        .map(([chunk]) => String(chunk))
+        .join("")
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line) as Record<string, unknown>)
+        .filter((record) => record["type"] === "log")
+        .map((record) => record["message"]);
+      expect(messages).toContain("server started on 3000");
+      expect(messages).not.toContain("after the log");
+    });
+
+    /** What a test app does `delay` ms after it starts. */
+    type AppStep = { action: "log" | "print"; text: string; delay: number };
+    /** Send `text` as a log, as an SDK does, without printing it. */
+    const sendLog = (text: string, delay: number): AppStep => ({
+      action: "log",
+      text,
+      delay,
+    });
+    const print = (text: string, delay: number): AppStep => ({
+      action: "print",
+      text,
+      delay,
+    });
+    /** A test app: takes its steps from the JSON file in its first argument. */
+    const STEPS_APP = `
+import { readFileSync } from "node:fs";
+const sendLog = (body) => fetch(process.env.SENTRY_SPOTLIGHT, {
+  method: "POST",
+  headers: { "Content-Type": "application/x-sentry-envelope" },
+  body: [
+    { sdk: { name: "sentry.javascript.node" } },
+    { type: "log", item_count: 1, content_type: "application/vnd.sentry.items.log+json" },
+    { items: [{ timestamp: Date.now() / 1000, level: "info", body, attributes: {} }] },
+  ].map((part) => JSON.stringify(part)).join("\\n") + "\\n",
+});
+for (const { action, text, delay } of JSON.parse(readFileSync(process.argv[2], "utf8"))) {
+  setTimeout(() => (action === "log" ? sendLog(text) : console.log(text)), delay);
+}
+setTimeout(() => {}, 3000);
+`;
+
+    /** The lines each named app wrote, as `local run --json` recorded them. */
+    async function recordedLines(
+      apps: Record<string, AppStep[]>,
+      port = 0,
+    ): Promise<{ app: unknown; line: unknown }[]> {
+      const dir = await mkdtemp(join(TEST_TMP_DIR, "local-run-apps-"));
+      const script = join(dir, "app.mjs");
+      await writeFile(script, STEPS_APP);
+      const savedFetch = globalThis.fetch;
+      globalThis.fetch = originalFetch();
+      const ctx = makeContext();
+      const stderrSpy = vi
+        .spyOn(process.stderr, "write")
+        .mockImplementation(() => true);
+      try {
+        const func = (await runCommand.loader()) as unknown as RunFunc;
+        await func.call(ctx, {
+          port,
+          host: "127.0.0.1",
+          verify: false,
+          timeout: 0,
+          format: "json",
+          "capture-output": true,
+          app: await Promise.all(
+            Object.entries(apps).map(async ([name, steps]) => {
+              const file = join(dir, `${name}.json`);
+              await writeFile(file, JSON.stringify(steps));
+              return {
+                name,
+                command: `"${process.execPath}" "${script}" "${file}"`,
+              };
+            }),
+          ),
+        });
+      } finally {
+        stderrSpy.mockRestore();
+        globalThis.fetch = savedFetch;
+        await rm(dir, { recursive: true, force: true });
+      }
+      return ctx.stdout.write.mock.calls
+        .map(([chunk]) => String(chunk))
+        .join("")
+        .trim()
+        .split("\n")
+        .map(
+          (line) =>
+            JSON.parse(line) as {
+              message?: string;
+              attributes?: Record<string, unknown>;
+            },
+        )
+        .filter((record) => record.attributes?.["log.iostream"])
+        .map((record) => ({
+          app: record.attributes?.["service.name"],
+          line: record.message,
+        }));
+    }
+
+    test("keeps recording an app when another app logs the same text", async () => {
+      const lines = await recordedLines({
+        plain: [print("shared startup marker", 0), print("plain tail", 1500)],
+        // Never prints what it logs.
+        logging: [sendLog("shared startup marker", 700)],
+      });
+      expect(lines).toEqual([
+        { app: "plain", line: "shared startup marker" },
+        { app: "plain", line: "plain tail" },
+      ]);
+    });
+
+    test("stops recording only the app that logs its own lines", async () => {
+      const lines = await recordedLines({
+        plain: [print("shared startup marker", 0), print("plain tail", 1500)],
+        logging: [
+          print("shared startup marker", 0),
+          sendLog("shared startup marker", 700),
+          print("logging tail", 1500),
+        ],
+      });
+      expect(lines).toHaveLength(3);
+      expect(lines).toEqual(
+        expect.arrayContaining([
+          { app: "plain", line: "shared startup marker" },
+          { app: "logging", line: "shared startup marker" },
+          { app: "plain", line: "plain tail" },
+        ]),
+      );
+    });
+
+    test("keeps recording when an existing receiver can't tell who sent a log", async () => {
+      const { server, port } = await tryListen(
+        buildApp(createLocalRetentionBuffer().buffer),
+        0,
+        "127.0.0.1",
+      );
+      try {
+        const lines = await recordedLines(
+          {
+            app: [
+              print("shared startup marker", 0),
+              sendLog("shared startup marker", 700),
+              print("app tail", 1500),
+            ],
+          },
+          port,
+        );
+        expect(lines).toEqual([
+          { app: "app", line: "shared startup marker" },
+          { app: "app", line: "app tail" },
+        ]);
+      } finally {
+        await shutdownServer(server);
+      }
     });
 
     test.each([
-      ["the default", {}, false],
+      ["--no-capture-output", { "capture-output": false }, false],
       ["a run inside a capturing run", { "capture-output": true }, true],
     ] as const)(
       "leaves the terminal to the app with %s",

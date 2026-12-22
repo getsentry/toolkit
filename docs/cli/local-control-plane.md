@@ -65,10 +65,13 @@ Ruby tool (`go`, `cargo`, `mix`, `iex`, `elixir`, `ruby`, `bundle`, `rails`,
 starts through `foreman`, `overmind`, or a `bin/` script. It warns when a
 `.env`, `.env.local`, or `.env.development` file also sets `SENTRY_DSN`, since
 dotenv loaders that keep existing variables then use the session DSN. Other
-commands get only `SENTRY_SPOTLIGHT`: the Node.js and Python SDKs read both
+commands never get the session DSN: the Node.js and Python SDKs read both
 variables and would send every event twice, and so does a Deno app that uses
-`npm:@sentry/node`. Compiled Go and Rust binaries, and `@sentry/deno`, which
-never reads `SENTRY_DSN`, take `dsn` from `local session view <name> --json`
+`npm:@sentry/node`. When no DSN is set, they get a placeholder one that points
+at the run itself, which drops what arrives there, because some Node.js SDK
+versions send no trace headers without a DSN. They get none when `http_proxy`
+is set, since the SDK would send through the proxy. Compiled Go and Rust
+binaries, and `@sentry/deno`, which never reads `SENTRY_DSN`, take `dsn` from `local session view <name> --json`
 by hand. Those SDKs copy
 the DSN into each envelope header, so the daemon drops the header's `dsn` key
 before it stores or streams a session envelope.
@@ -187,9 +190,12 @@ process dies during that critical section, startup preserves the guard and repor
 its path; confirm the owning process has stopped before removing the guard and
 retrying.
 Startup waits through the listener retry window and preserves active startup locks.
-If a server that is not a Local daemon, such as a foreground `local serve` or a
-`local run` without `--session`, already answers on the port, startup fails right
-away and asks you to stop it or pass `--port`.
+If a server that is not a Local daemon, such as an older Spotlight, a foreground
+`local serve`, or a `local run` without `--session`, already holds port 8969, the
+daemon starts on a free port instead and prints which one. Commands find it
+through the discovery file, and session URLs and DSNs carry that port. With an
+explicit `--port` that such a server holds, startup fails right away and asks
+you to stop it or pass another `--port`.
 Concurrent foreground and managed starts join the same daemon: session creation
 waits for a live foreground owner to publish authenticated discovery, even if a
 competing child exits before that owner finishes binding.
@@ -499,7 +505,8 @@ are malformed remain available for raw inspection and byte-exact download throug
 their receiver IDs. An event item that is not JSON shows as `invalid`, not as an error.
 Receivers drop `http.client` spans and breadcrumbs for requests to their own
 loopback `/_local/` and `/stream` routes on the same port, which SDKs record for
-their own deliveries, and do not retain an envelope that has nothing else left.
+their own deliveries, and to the placeholder DSN of `local run` on any port.
+They do not retain an envelope that has nothing else left.
 Clearing a capture invalidates pending admissions, and closing a session drains
 accepted work before its final stream event.
 

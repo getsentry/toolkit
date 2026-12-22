@@ -75,7 +75,7 @@ import {
   EVENT_ID_PREFIX_MIN_LENGTH,
 } from "./event-lookup.js";
 import { parseTimeout } from "./run.js";
-import { parsePort } from "./server.js";
+import { DEFAULT_PORT, parsePort } from "./server.js";
 import { levelRank } from "./event-summary.js";
 import { AMBIGUOUS_TRACE_CODE } from "./trace-tree.js";
 import { logger } from "../../lib/logger.js";
@@ -113,13 +113,13 @@ import {
 type DaemonFlags = {
   readonly foreground: boolean;
   readonly host: string;
-  readonly port: number;
+  readonly port?: number;
 };
 type SessionFlags = {
   readonly "max-envelopes": number;
   readonly clientId?: string;
   readonly host: string;
-  readonly port: number;
+  readonly port?: number;
 };
 type ControlResult = Record<string, unknown>;
 
@@ -161,8 +161,8 @@ const DAEMON_CONNECTION_FLAGS = {
   port: {
     kind: "parsed",
     parse: textParser(parsePort),
-    brief: "Control-plane port",
-    default: "8969",
+    brief: `Control-plane port (default: ${DEFAULT_PORT}, or a free port if it is taken)`,
+    optional: true,
   },
 } as const;
 

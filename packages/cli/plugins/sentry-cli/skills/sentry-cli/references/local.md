@@ -18,7 +18,7 @@ Start the Local control-plane daemon
 **Flags:**
 - `--foreground - Run in the foreground`
 - `--host <value> - Loopback host - (default: "localhost")`
-- `--port <value> - Control-plane port - (default: "8969")`
+- `--port <value> - Control-plane port (default: 8969, or a free port if it is taken)`
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
@@ -198,7 +198,7 @@ List logs in a Local session
 Start the local dev server and tail events
 
 **Flags:**
-- `-p, --port <value> - Port to listen on - (default: "8969")`
+- `-p, --port <value> - Port to listen on (default: 8969)`
 - `-H, --host <value> - Hostname to bind to - (default: "localhost")`
 - `-q, --quiet - Suppress per-envelope tail output`
 - `-f, --filter <value>... - Only show items of this type (repeatable: error, transaction, log, ai)`
@@ -283,7 +283,7 @@ Create a Local telemetry session
 **Flags:**
 - `--clientId <value> - Idempotency key for retried agent session creation`
 - `--host <value> - Loopback host - (default: "localhost")`
-- `--port <value> - Control-plane port - (default: "8969")`
+- `--port <value> - Control-plane port (default: 8969, or a free port if it is taken)`
 - `--max-envelopes <value> - Maximum envelopes retained by this receiver or session - (default: "500")`
 
 **JSON Fields** (use `--json --fields` to select specific fields):
@@ -536,7 +536,7 @@ Run a command with the local dev server enabled
 - `-a, --attributes - Also show SDK attributes, under each transaction, span and log or in JSON`
 - `-o, --open - Open Sentry Local UI in the browser`
 - `--max-envelopes <value> - Maximum envelopes retained by this receiver or session`
-- `--capture-output - Record the app's stdout and stderr as logs (the app loses its terminal)`
+- `--capture-output - Record the app's stdout and stderr as logs; --no-capture-output leaves the app its terminal`
 - `-A, --allowed-origin <value>... - Also let browser pages from this origin or hostname reach the receiver (repeatable)`
 - `--app <value>... - Start a named app through the shell, as in --app web='npm run dev' (repeatable)`
 - `--session <value> - Capture into the open daemon session with this label, or create one`

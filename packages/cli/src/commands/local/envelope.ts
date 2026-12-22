@@ -3,6 +3,7 @@ import { uuidv7 } from "uuidv7";
 import { logger } from "../../lib/logger.js";
 import { envelopeLookupId } from "./event-lookup.js";
 import { isLoopbackHost } from "./loopback.js";
+import { PLACEHOLDER_DSN_PATH } from "./placeholder-dsn.js";
 
 type ItemHeader = Record<string, unknown> & { type?: string };
 /** JSON-safe envelope tuple exposed to Local stream consumers. */
@@ -59,6 +60,9 @@ const identities = new WeakMap<ReceiverEnvelope, string>();
 const receivedTimes = new WeakMap<ReceiverEnvelope, number>();
 /** Duplicate keys of deliveries; see receiverDuplicateKey. */
 const duplicateKeys = new WeakMap<ReceiverEnvelope, string>();
+
+/** The app of a `local run` that sent each delivery, when its URL names one. */
+const senders = new WeakMap<ReceiverEnvelope, string>();
 
 /** Record a delivery's identity and the time it was received. */
 function trackDelivery(container: ReceiverEnvelope, id: string): void {
@@ -148,6 +152,16 @@ export function prepareReceiverEnvelope(container: ReceiverEnvelope): string {
 /** Return the delivery UUID independently of sender headers or parse success. */
 export function receiverEnvelopeId(container: ReceiverEnvelope): string {
   return prepareReceiverEnvelope(container);
+}
+
+/**
+ * The app that sent a delivery, from its ingest path; undefined when it came
+ * in on a path that apps share, so its sender is unknown.
+ */
+export function receiverEnvelopeSender(
+  container: ReceiverEnvelope,
+): string | undefined {
+  return senders.get(container);
 }
 
 type FramedItem = { header: ItemHeader; headerBytes: Buffer; bytes: Buffer };
@@ -292,7 +306,8 @@ function effectivePort(url: URL): string {
 }
 
 /**
- * Match URLs of this receiver's own ingest and stream routes. The port comes
+ * Match URLs of this receiver's own ingest and stream routes, and of the
+ * placeholder DSN, which `local run` serves on a port of its own. The port comes
  * from the request URL (its Host header), which is direct on Local's
  * loopback-only listeners; a port-stripping proxy would make it match `:80`.
  */
@@ -304,8 +319,9 @@ function ownRouteMatcher(receiverUrl: string): (value: unknown) => boolean {
     const candidate = value.slice(value.lastIndexOf(" ") + 1);
     if (!URL.canParse(candidate)) return false;
     const url = new URL(candidate);
+    if (!isLoopbackHost(url.hostname)) return false;
+    if (url.pathname.startsWith(`${PLACEHOLDER_DSN_PATH}/`)) return true;
     return (
-      isLoopbackHost(url.hostname) &&
       effectivePort(url) === port &&
       (url.pathname === "/stream" ||
         url.pathname.startsWith("/stream/") ||
@@ -398,7 +414,7 @@ function withoutOwnRequests(
  * Browser and Python SDKs instrument their own POSTs to Local, and each
  * resulting span is delivered by another instrumented POST. Remove http.client
  * spans and breadcrumbs that target this receiver's loopback `/_local/`,
- * `/stream`, or `/stream/<id>` routes. Returns the body unchanged when none match, and null when
+ * `/stream`, or `/stream/<id>` routes, or the placeholder DSN. Returns the body unchanged when none match, and null when
  * nothing else remains.
  */
 export function withoutOwnDeliveries(
@@ -534,6 +550,8 @@ export function createReceiverEnvelope(input: {
   userAgent?: string | undefined;
   /** What makes a later delivery a copy of this one; see receiverDuplicateKey. */
   duplicateKey?: string | undefined;
+  /** See {@link receiverEnvelopeSender}. */
+  sender?: string | undefined;
 }): ReceiverEnvelope {
   const contentType =
     input.contentType?.split(";")[0]?.trim().toLowerCase() ||
@@ -566,6 +584,7 @@ export function createReceiverEnvelope(input: {
   };
   trackDelivery(container, id);
   if (input.duplicateKey) duplicateKeys.set(container, input.duplicateKey);
+  if (input.sender) senders.set(container, input.sender);
   return container;
 }
 

@@ -1372,13 +1372,16 @@ export type CredentialContext = Readonly<{
   token: string;
   host: string;
   identity: string;
-  source: AuthSource;
+  /** `local`: the dummy credential of Sentry Local (`lib/local-server.ts`). */
+  source: AuthSource | "local";
   refreshable: boolean;
   expiresAt?: number;
   issuedAt?: number;
 }>;
 
-function envCredentialContext(): CredentialContext | undefined {
+function envCredentialContext():
+  | (CredentialContext & { source: AuthSource })
+  | undefined {
   const token = getEnvToken();
   if (!token) {
     return;

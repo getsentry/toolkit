@@ -31,6 +31,9 @@ account.
 - `--session <name>` on `run` and `serve`, and the `sentry local session`,
   `sentry local event`, `sentry local trace`, and `sentry local envelope`
   commands that query a session.
+- The organization `local` in the regular CLI, as in
+  `sentry trace list local/<session>` and `sentry trace view local/<trace-id>`,
+  which reads the daemon through a Sentry-compatible API under `/api/0/`.
 - `sentry local session restart`, which restarts the processes of a
   session's runs, or only the named ones.
 - `sentry local daemon start|status|stop|restart`.
@@ -53,6 +56,11 @@ account.
 - Each session has one URL, `http://localhost:8969/stream/<id>`: SDKs post
   envelopes to it and viewers read its stream. The daemon's own `/stream`
   sends its session list and updates it as sessions start and close.
+- The daemon starts on port 8969. When something that is not a Local daemon
+  holds 8969, such as an older Spotlight or a plain `local serve`, and the user
+  passed no `--port`, it starts on a free port and says so. Commands find the
+  daemon through its discovery file, never by its port, and session URLs carry
+  the port it got. A `--port` that is taken fails with an error.
 - Session URLs carry no key. Any process on the machine can read or send to a
   session; browser pages can reach the daemon only from loopback origins and
   the hosted viewer.
@@ -66,6 +74,9 @@ account.
   `sentry-local#stop-clears`).
 - Each session or receiver keeps its most recent envelopes, 500 by default,
   and a user can set the limit from 1 to 50,000.
+- `local run` gives an app with no DSN a placeholder one, so its SDK works as
+  it does with a DSN, such as linking traces across services. What the app
+  sends to it is dropped on the machine. A DSN the user set is never replaced.
 - `local run --session <name>` joins the open session with that name, and
   creates one only when none is open, so runs at the same time share one
   session. A run holds the session only while it runs, even when it is killed.
@@ -82,11 +93,41 @@ account.
 - A missing or evicted session, event, trace, or envelope is a not-found error that
   names what is missing and the list command to run
   (`sentry-local#missing-session-exit`).
-- `local run` leaves the app the terminal by default. With
-  `--capture-output`, it records each line the app writes to stdout or
-  stderr as a log in its session or receiver, and still passes the output to
-  the terminal. Human tails don't print those logs, so no line shows twice.
-  Captured output adds at most one envelope per second.
+- The organization `local` is a built-in Sentry server: the daemon, found
+  through its state file, never a host from the environment or a flag. Its
+  projects are sessions, by name or ID, and with no project it reads the
+  newest open session, or every session that a `project:` filter in the query
+  can match.
+- A command on organization `local` needs no login, and sends the daemon a
+  fixed placeholder token. It never sends a stored or environment token, a
+  refreshed token, or `SENTRY_CUSTOM_HEADERS`, because any local process can
+  listen on the daemon's port.
+- The daemon's Sentry API answers only the routes and fields that
+  `trace list` and `trace view` send, with the shapes Sentry returns. Any other
+  route under `/api/0/` is a 404 that names the route.
+- A receiver that `local serve` or `local run` starts without `--session`
+  serves the same routes for its buffer, as the one project `default`, on
+  whatever interface it listens on, like its stream.
+- `local run` records each line the app writes to stdout or stderr as a log
+  in its session or receiver, as `spotlight run` does, and still passes the
+  output to the terminal; `--no-capture-output` leaves the app the terminal.
+  Human tails don't print those logs, so no line shows twice. With `--json`,
+  the output reaches no terminal, and its lines are the log records.
+- Captured output never drops a line: when 2,000 lines wait to be sent,
+  `local run` pauses the app's stdout and stderr pipes until half are sent,
+  and the exit wait sends the rest. Full batches of 1,000 lines go
+  back-to-back and partial ones once a second, so captured output adds an
+  envelope per second or per 1,000 lines, whichever comes first.
+- Once a log the app sent itself repeats a line it wrote, `local run` stops
+  recording its output, so an app that already logs to Sentry doesn't log
+  each line twice. The match is a substring of at least 8 characters, after
+  removing escapes and control characters and collapsing whitespace. Only
+  a log known to come from that app counts, since another app can log the
+  same text: a run that starts its own receiver gives each app its own
+  ingest path (`/stream/app/<name>`). With an unknown sender, as in a session
+  or an existing receiver, recording goes on, because a duplicate line is
+  better than a lost one. Lines after that point are dropped, as in
+  `spotlight run`, including ones the SDK doesn't log.
 - A `sentry local` command started by a capturing run neither records nor
   prints captured output, so output never loops back into itself.
 - `local run` with two or more quoted commands starts them together, all
@@ -126,4 +167,13 @@ account.
 
 ## Gaps
 
-None.
+- The daemon's Sentry API does not serve trace-meta, replays, the project
+  list, attribute names or values, issues, single events, datasets other
+  than spans, or any aggregate.
+  `trace view` skips its replay lookup, and other commands on `local` fail.
+- A real Sentry organization with the slug `local` is not reachable from the
+  CLI, because `local` is not a reserved slug in Sentry.
+- The viewer reads only the SSE stream: the hosted viewer may not read
+  `/api/0` on the daemon or a receiver, and the CLI reaches only the
+  daemon's, never a receiver's.
+- `trace view --web` on `local` opens a hosted URL, which has no such trace.

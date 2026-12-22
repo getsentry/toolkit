@@ -19,6 +19,7 @@ import {
   isLoopbackHost,
   LOOPBACK_ORIGIN_RE,
 } from "./loopback.js";
+import { mountLocalSentryApi, receiverSource } from "./sentry-api.js";
 import {
   ALLOWED_ORIGIN_FLAG,
   createAllowedOrigins,
@@ -224,7 +225,8 @@ export function parseFilter(value: string): FilterValue {
 }
 
 type LocalFlags = {
-  readonly port: number;
+  /** Omitted unless the user passed `--port`; serve then uses {@link DEFAULT_PORT}. */
+  readonly port?: number;
   readonly host: string;
   readonly quiet: boolean;
   readonly filter: FilterValue[];
@@ -266,8 +268,6 @@ export async function runsDetectedCommand(
   ) => Promise<void>;
   await run.call(context, {
     ...flags,
-    // `--port` defaults here; `run` picks its own port when it is left out
-    port: flags.port === DEFAULT_PORT ? undefined : flags.port,
     verify: false,
     timeout: 0,
     "capture-output": false,
@@ -338,7 +338,17 @@ function isHostedUiStreamRequest(request: {
 }
 
 /** The receiver's ingest paths, which take `POST`. */
-const INGEST_PATH_RE = /^\/(?:stream|api\/[^/]+\/envelope\/?)$/;
+const INGEST_PATH_RE =
+  /^\/(?:stream(?:\/app\/[^/]+(?:\/stream)?)?|api\/[^/]+\/envelope\/?)$/;
+
+/**
+ * The ingest path for one app of a `local run`. SDK envelopes don't say which
+ * process sent them, and SDKs keep a URL's path (Node.js drops its query), so
+ * the path is what tells the run's apps apart.
+ */
+export function appIngestPath(app: string): string {
+  return `/stream/app/${encodeURIComponent(app)}`;
+}
 
 /** An SDK sending an envelope, or a browser's preflight for one. */
 function isIngestRequest(request: {
@@ -639,6 +649,7 @@ export function buildApp(
       contentType,
       receiverUrl: c.req.url,
       userAgent,
+      sender: c.req.param("app"),
     });
 
     reportIngestStatus(buffer, result);
@@ -646,6 +657,9 @@ export function buildApp(
   };
 
   app.post("/stream", ingest);
+  app.post("/stream/app/:app", ingest);
+  // PHP's Spotlight transport adds `/stream` to the URL.
+  app.post("/stream/app/:app/stream", ingest);
   app.post("/api/:projectId/envelope/", ingest);
   app.post("/api/:projectId/envelope", ingest);
 
@@ -700,6 +714,10 @@ export function buildApp(
       });
     });
   });
+
+  // The Sentry API of organization `local`, served like `/stream` on whatever
+  // interface the receiver listens on.
+  mountLocalSentryApi(app, receiverSource(buffer));
 
   return app;
 }
@@ -1543,8 +1561,8 @@ export const serverCommand = buildCommand({
       port: {
         kind: "parsed",
         parse: textParser(parsePort),
-        brief: "Port to listen on",
-        default: String(DEFAULT_PORT),
+        brief: `Port to listen on (default: ${DEFAULT_PORT})`,
+        optional: true,
       },
       host: {
         kind: "parsed",
@@ -1615,7 +1633,8 @@ export const serverCommand = buildCommand({
     validateSessionHost(flags.session, flags.host);
     validateAllowedOriginsScope(flags["allowed-origin"], flags.session);
     const activeFilters = new Set(flags.filter);
-    const url = formatLocalServerUrl(flags.host, flags.port);
+    const port = flags.port ?? DEFAULT_PORT;
+    const url = formatLocalServerUrl(flags.host, port);
 
     if (flags.session) {
       const {
@@ -1749,11 +1768,7 @@ export const serverCommand = buildCommand({
       allowedOrigins: flags["allowed-origin"],
     });
 
-    const { server, port: boundPort } = await tryListen(
-      app,
-      flags.port,
-      flags.host,
-    );
+    const { server, port: boundPort } = await tryListen(app, port, flags.host);
 
     const listenUrl = formatLocalServerUrl(flags.host, boundPort);
     logger.info("Sentry Local Dev Server");

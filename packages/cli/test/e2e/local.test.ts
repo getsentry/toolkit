@@ -151,6 +151,22 @@ async function createSession(
   return JSON.parse(result.stdout) as Session;
 }
 
+/** The lines the app wrote, from the log records of a `local run --json` stream. */
+function appLines(stdout: string): string[] {
+  return stdout
+    .split("\n")
+    .filter((line) => line.startsWith("{"))
+    .map((line) => JSON.parse(line) as Record<string, unknown>)
+    .filter(
+      (record) =>
+        record["type"] === "log" &&
+        (record["attributes"] as Record<string, unknown> | undefined)?.[
+          "log.iostream"
+        ] !== undefined,
+    )
+    .map((record) => String(record["message"]));
+}
+
 async function ingest(session: Session, eventId: string, message: string) {
   const response = await fetch(session.ingestUrl, {
     method: "POST",
@@ -755,6 +771,58 @@ describe("Local daemon E2E", () => {
     }
   }, 30_000);
 
+  test("trace list local/ reads the newest session, or those --query names", async () => {
+    const port = await availablePort();
+    const now = Date.now() / 1000;
+    for (const [index, label] of ["api", "web"].entries()) {
+      // oxlint-disable-next-line no-await-in-loop -- `web` must be the newest session
+      const session = await createSession(label, port);
+      // oxlint-disable-next-line no-await-in-loop -- sends to the session just created
+      const response = await fetch(session.ingestUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-sentry-envelope" },
+        body: [
+          {},
+          { type: "transaction" },
+          {
+            event_id: String(index).repeat(32),
+            transaction: `GET /${label}`,
+            start_timestamp: now - 10 + index,
+            timestamp: now - 9 + index,
+            contexts: {
+              trace: {
+                trace_id: String(index + 1).repeat(32),
+                span_id: String(index + 1).repeat(16),
+              },
+            },
+          },
+        ]
+          .map((value) => JSON.stringify(value))
+          .join("\n"),
+      });
+      expect(response.status).toBe(200);
+    }
+    const list = async (...args: string[]) => {
+      const result = await runCli(["trace", "list", ...args, "--json"], {
+        env: {
+          SENTRY_CONFIG_DIR: getConfigDir(),
+          SENTRY_CLI_NO_TELEMETRY: "1",
+          SENTRY_AUTH_TOKEN: "",
+          SENTRY_TOKEN: "",
+        },
+      });
+      expect(result.exitCode, result.stderr).toBe(0);
+      return (
+        JSON.parse(result.stdout) as { data: { transaction: string }[] }
+      ).data.map((trace) => trace.transaction);
+    };
+    expect(await list("local/")).toEqual(["GET /web"]);
+    expect(await list("local/api")).toEqual(["GET /api"]);
+    expect(
+      await list("local/", "--query", "project:api OR project:web"),
+    ).toEqual(["GET /web", "GET /api"]);
+  }, 30_000);
+
   test("views telemetry using quoted and split multi-word session names", async () => {
     const session = await createSession("My App", await availablePort());
     const eventId = "d".repeat(32);
@@ -827,7 +895,8 @@ describe("Local daemon E2E", () => {
       },
     );
     expect(result.exitCode, result.stderr).toBe(0);
-    expect(result.stderr).toContain("app completed");
+    expect(appLines(result.stdout)).toContain("app completed");
+    expect(result.stderr).not.toContain("app completed");
     expect(result.stdout).toContain("wrapped app");
     const listed = await cli("session", "list");
     expect(JSON.parse(listed.stdout)).toMatchObject({
@@ -1054,8 +1123,10 @@ setInterval(() => {}, 1000);
       },
     );
     expect(result.exitCode, result.stderr).toBe(0);
-    const eventId = result.stderr.match(/SDK_EVENT:([a-f0-9]{32})/)?.[1];
-    expect(eventId, result.stderr).toBeDefined();
+    const eventId = appLines(result.stdout)
+      .map((line) => line.match(/^SDK_EVENT:([a-f0-9]{32})$/)?.[1])
+      .find(Boolean);
+    expect(eventId, result.stdout).toBeDefined();
     expect(result.stdout).toContain("Local real SDK event");
     expect(result.stderr).toContain("configured for session");
     expect(result.stderr).toContain("session view");
@@ -1865,6 +1936,8 @@ setInterval(() => {}, 1000);
             "--port",
             String(receiver.port),
             ...(explicit ? ["--max-envelopes", "1000"] : []),
+            // Captured output would add envelopes to the retained ones.
+            "--no-capture-output",
             "--",
             process.execPath,
             script,
