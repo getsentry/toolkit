@@ -339,8 +339,14 @@ const completeDashboards = entityCompleter(
 const COMPLETERS = Object.freeze({
   /** Organization slugs only (e.g. `org`, `org/version`, `org/id`). */
   org: (partial) => completeOrgSlugs(partial),
-  /** `org/` prefixes, `org/project` pairs, and project aliases. */
-  "org/project": (partial) => completeOrgSlashProject(partial),
+  /**
+   * `org/` prefixes, `org/project` pairs, and project aliases, or
+   * `@local/<session>` for a partial that starts with `@`.
+   */
+  "org/project": (partial) =>
+    partial.startsWith("@")
+      ? completeLocalTarget(partial)
+      : completeOrgSlashProject(partial),
   /**
    * What `org/project` does plus cached issue short IDs, or magic selectors
    * (`@latest`, `org/@latest`) for a partial that starts one.
@@ -1139,6 +1145,22 @@ async function completeLocalSessions(partial: string): Promise<Completion[]> {
     value,
     description,
   })).filter(({ value }) => value.startsWith(partial));
+}
+
+/** `@local/`, then the running Local daemon's sessions after it. */
+async function completeLocalTarget(partial: string): Promise<Completion[]> {
+  const { LOCAL_ORG } = await import("./local-server.js");
+  const prefix = `${LOCAL_ORG}/`;
+  if (!partial.startsWith(prefix)) {
+    return prefix.startsWith(partial)
+      ? [{ value: prefix, description: "Sentry Local" }]
+      : [];
+  }
+  const sessions = await completeLocalSessions(partial.slice(prefix.length));
+  return sessions.map(({ value, description }) => ({
+    value: `${prefix}${value}`,
+    description,
+  }));
 }
 
 /** Servers of stored accounts, described by the accounts on each. */

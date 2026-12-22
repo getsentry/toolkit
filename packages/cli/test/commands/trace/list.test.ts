@@ -427,7 +427,7 @@ describe("listCommand.func", () => {
     expect(output).toContain("-c next");
   });
 
-  test("sends no project for local/ and names the session it read", async () => {
+  test("sends no project for @local/ and names the session it read", async () => {
     listTransactionsSpy.mockResolvedValue({
       data: sampleTraces.map((trace) => ({ ...trace, project: "web" })),
       nextCursor: "0:2:0",
@@ -438,17 +438,17 @@ describe("listCommand.func", () => {
     await func.call(
       context,
       { limit: 2, sort: "date", json: false, period: parsePeriod("7d") },
-      "local/",
+      "@local/",
     );
 
     expect(listTransactionsSpy).toHaveBeenCalledWith(
-      "local",
+      "@local",
       "",
       expect.objectContaining({ projectId: undefined }),
     );
     const output = stdoutWrite.mock.calls.map((c) => c[0]).join("");
-    expect(output).toContain("Recent traces in local/web:");
-    expect(output).toContain("sentry trace list local/ -c next");
+    expect(output).toContain("Recent traces in @local/web:");
+    expect(output).toContain("sentry trace list @local/ -c next");
   });
 
   test("still needs a project for other organizations", async () => {
@@ -471,11 +471,11 @@ describe("listCommand.func", () => {
     await func.call(
       context,
       { limit: 100, sort: "date", json: false, period: parsePeriod("7d") },
-      "local/web",
+      "@local/web",
     );
 
     const output = stdoutWrite.mock.calls.map((c) => c[0]).join("");
-    expect(output).toContain("sentry trace view local/<TRACE_ID>");
+    expect(output).toContain("sentry trace view @local/<TRACE_ID>");
   });
 
   test("shows trace view tip when no nextCursor", async () => {

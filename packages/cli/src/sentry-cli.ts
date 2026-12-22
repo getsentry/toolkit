@@ -21,7 +21,7 @@ export const SENTRY_CLI: CliEntry = {
       import("./lib/local-server.js"),
       import("./commands/local/server-url.js"),
     ]);
-    // Organization `local` reads the Local daemon, which only this CLI finds.
+    // Organization `@local` reads the Local daemon, which only this CLI finds.
     setLocalServerLocator(runningDaemonUrl);
     return await loadAppForArgs(args);
   },

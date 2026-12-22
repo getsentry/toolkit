@@ -423,7 +423,7 @@ host is.
 
 ### Sentry Local Is Never Trusted
 
-The organization `local` routes to the Sentry Local daemon on a loopback
+The organization `@local` routes to the Sentry Local daemon on a loopback
 port, which any process on the machine can listen on. The daemon's address
 comes from its state file, never from the environment, a flag, or a file in
 the working tree. Requests to it carry a fixed placeholder token and no

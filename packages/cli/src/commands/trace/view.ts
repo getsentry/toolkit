@@ -515,7 +515,7 @@ export const viewCommand = buildCommand({
       },
       {
         description: "View a trace that Sentry Local captured, with no login",
-        run: "trace view local/abc123def456abc123def456abc12345",
+        run: "trace view @local/abc123def456abc123def456abc12345",
       },
       {
         description:
