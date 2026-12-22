@@ -19,7 +19,7 @@ import { sentry } from "../../lib/app-identity.js";
 import { looksLikeIssueShortId, spansFlag } from "../../lib/arg-parsing.js";
 import { openInBrowser } from "../../lib/browser.js";
 import { buildCommand } from "../../lib/command.js";
-import { ORG_PROJECT_OR_LOCAL_TARGET } from "../../lib/completion-target.js";
+import { ORG_PROJECT_TARGET } from "../../lib/completion-target.js";
 import {
   ContextError,
   ResolutionError,
@@ -546,7 +546,7 @@ export const viewCommand = buildCommand({
       args: ARGS,
       brief:
         "[<org>/<project>/]<trace-id> - Target (optional) and trace ID (required)",
-      kind: ORG_PROJECT_OR_LOCAL_TARGET,
+      kind: ORG_PROJECT_TARGET,
       parse: parseTraceViewInput,
       resolve: resolveTraceViewInput,
     }),

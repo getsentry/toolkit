@@ -155,6 +155,8 @@ const GENERATED = generatedTargets as {
 
 /** What a completer reads besides the partial. */
 type CompleterContext = {
+  /** The command's path, such as `trace list`. */
+  command: string;
   /** Positionals before the word being completed, flags removed. */
   positionals: string[];
   /**
@@ -233,7 +235,8 @@ function remainingFlagNames(
  */
 function findSlot(words: string[]): CompletionSlot | undefined {
   for (let length = 1; length <= words.length; length++) {
-    const command = GENERATED.commands[words.slice(0, length).join(" ")];
+    const path = words.slice(0, length).join(" ");
+    const command = GENERATED.commands[path];
     if (!command) {
       continue;
     }
@@ -258,6 +261,7 @@ function findSlot(words: string[]): CompletionSlot | undefined {
     const flagNames = remainingFlagNames(command, words.slice(length));
     if (flag !== undefined) {
       return {
+        command: path,
         kind: command.flags[flag] ?? null,
         positionals,
         flagValues,
@@ -275,6 +279,7 @@ function findSlot(words: string[]): CompletionSlot | undefined {
         ? undefined
         : command.choices?.[index];
     return {
+      command: path,
       kind: command.positionals[index] ?? null,
       positionals,
       flagValues,
@@ -343,17 +348,9 @@ const COMPLETERS = Object.freeze({
    * `org/` prefixes, `org/project` pairs, and project aliases, or
    * `@local/<session>` for a partial that starts with `@`.
    */
-  "org/project": (partial) =>
+  "org/project": (partial, { command }) =>
     partial.startsWith("@")
-      ? completeLocalTarget(partial)
-      : completeOrgSlashProject(partial),
-  /**
-   * What `org/project` does, or `@local/<session>` for a partial that starts
-   * with `@`.
-   */
-  "org/project-or-local": (partial) =>
-    partial.startsWith("@")
-      ? completeLocalTarget(partial)
+      ? completeLocalTarget(partial, command)
       : completeOrgSlashProject(partial),
   /**
    * What `org/project` does plus cached issue short IDs, or magic selectors
@@ -1155,9 +1152,18 @@ async function completeLocalSessions(partial: string): Promise<Completion[]> {
   })).filter(({ value }) => value.startsWith(partial));
 }
 
-/** `@local/`, then the running Local daemon's sessions after it. */
-async function completeLocalTarget(partial: string): Promise<Completion[]> {
-  const { LOCAL_ORG } = await import("./local-server.js");
+/**
+ * `@local/`, then the running Local daemon's sessions after it, for a command
+ * that reads them.
+ */
+async function completeLocalTarget(
+  partial: string,
+  command: string,
+): Promise<Completion[]> {
+  const { LOCAL_COMMANDS, LOCAL_ORG } = await import("./local-server.js");
+  if (!LOCAL_COMMANDS.has(command)) {
+    return [];
+  }
   const prefix = `${LOCAL_ORG}/`;
   if (!partial.startsWith(prefix)) {
     return prefix.startsWith(partial)

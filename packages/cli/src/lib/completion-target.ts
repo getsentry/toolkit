@@ -50,13 +50,6 @@ export const ORG_TARGET = "org" satisfies CompletionTarget;
 /** `org/` prefixes, `org/project` pairs, and project aliases. */
 export const ORG_PROJECT_TARGET = "org/project" satisfies CompletionTarget;
 
-/**
- * {@link ORG_PROJECT_TARGET} plus Sentry Local sessions, for commands whose
- * API routes the Local daemon serves (`commands/local/sentry-api.ts`).
- */
-export const ORG_PROJECT_OR_LOCAL_TARGET =
-  "org/project-or-local" satisfies CompletionTarget;
-
 /** {@link ORG_PROJECT_TARGET} plus cached issue short IDs and magic selectors. */
 export const ISSUE_TARGET = "issue" satisfies CompletionTarget;
 
