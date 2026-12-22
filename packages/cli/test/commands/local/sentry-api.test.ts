@@ -534,11 +534,13 @@ test("finds spans, logs, and errors by the process that sent them", async () => 
         query: { dataset, field: ["trace"], query, project: ["-1"] },
       }).body as { data: unknown[] }
     ).data.length;
-  expect(count("spans", "service.name:api")).toBe(2);
-  expect(count("spans", "!has:service.name")).toBe(1);
-  expect(count("logs", "service.name:api")).toBe(3);
+  expect(count("spans", "process:api")).toBe(2);
+  expect(count("spans", "!has:process")).toBe(1);
+  // Whatever the app calls itself, which stays what it sent.
+  expect(count("logs", "process:api")).toBe(4);
   expect(count("logs", "service.name:billing")).toBe(1);
-  expect(count("errors", "service.name:api")).toBe(1);
+  expect(count("logs", "service.name:api")).toBe(0);
+  expect(count("errors", "process:api")).toBe(1);
 });
 
 describe("logs", () => {

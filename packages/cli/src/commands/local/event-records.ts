@@ -17,7 +17,7 @@ import {
   exceptionValueText,
 } from "./exception-values.js";
 import { hostedEvent, messageText, tagPairs } from "./hosted-event.js";
-import { type LocalAttributeValue, processAttributes } from "./span-records.js";
+import type { LocalAttributeValue } from "./span-records.js";
 import { parseEventTimestamp } from "./timestamp.js";
 
 /** One event a session holds. */
@@ -40,6 +40,8 @@ export type LocalEventRecord = {
   readonly transaction: string | undefined;
   readonly platform: string | undefined;
   readonly sdkName: string | undefined;
+  /** Name of the run's process that sent it. */
+  readonly process: string | undefined;
   /** Tags, with the event fields Sentry also stores as tags. */
   readonly attributes: Readonly<Record<string, LocalAttributeValue>>;
   readonly payload: Record<string, unknown>;
@@ -97,8 +99,8 @@ export function collectEventRecords(
           transaction,
           platform: text(payload["platform"]),
           sdkName: text(record(payload["sdk"])["name"]),
+          process,
           attributes: {
-            ...processAttributes(process),
             ...omitUndefined({
               environment: text(payload["environment"]),
               release: text(payload["release"]),

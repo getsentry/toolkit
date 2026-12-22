@@ -140,8 +140,9 @@ account.
 - An issue's ID is a hash of its session and grouping, so it stays the same
   as events arrive or are evicted. Its short ID is the target to type,
   `@local/<id>`.
-- What a named process of a run sent has that name as `service.name` in
-  searches on `@local`, like captured output, unless the app sent its own.
+- Searches on `@local` find what one process of a run sent by `process`, a
+  field that Local fills from the process's URL. `service.name` stays what the
+  app sent: OpenTelemetry apps name themselves, often `unknown_service`.
 - SDKs send logs without an ID. The daemon derives one from the log's envelope
   and its place in it, so an ID from `log list` opens the same log in
   `log view` for as long as the envelope is retained.

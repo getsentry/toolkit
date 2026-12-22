@@ -8,6 +8,7 @@ import type {
   SearchFieldTypes,
   SearchFieldValue,
 } from "@sentry/toolkit-core/search-match";
+import { LOCAL_EXAMPLE_FIELDS } from "../../lib/local-server.js";
 import type { ParsedReceiverEnvelope } from "./envelope.js";
 import { collectEventRecords, type LocalEventRecord } from "./event-records.js";
 import { collectLogRecords, type LocalLogRecord } from "./log-list.js";
@@ -114,6 +115,8 @@ export function spanField(
       return span.platform;
     case "sdk.name":
       return span.sdkName;
+    case "process":
+      return span.process;
     default:
       return attributeField(span, key);
   }
@@ -157,7 +160,7 @@ export const SPANS: SearchDataset<LocalSpanRecord> = {
     timestamp: "date",
     is_transaction: "boolean",
   },
-  exampleFields: ["span.op", "span.description", "span.duration"],
+  exampleFields: LOCAL_EXAMPLE_FIELDS.spans,
 };
 
 /** Search value of a log record's field: dates in milliseconds. */
@@ -187,6 +190,8 @@ function logField(
       return Math.round(log.time * 1e9);
     case "project":
       return project;
+    case "process":
+      return log.process;
     case "sdk.name":
     case "sdk.version":
       return log.attributes[`sentry.${key}`];
@@ -219,7 +224,7 @@ export const LOGS: SearchDataset<LocalLogRecord> = {
     timestamp_precise: "number",
     severity_number: "number",
   },
-  exampleFields: ["timestamp", "severity", "message"],
+  exampleFields: LOCAL_EXAMPLE_FIELDS.logs,
 };
 
 /** Search value of an error's field: dates in milliseconds. */
@@ -260,6 +265,8 @@ function errorField(
       return event.platform;
     case "sdk.name":
       return event.sdkName;
+    case "process":
+      return event.process;
     default:
       return event.attributes[key];
   }
@@ -278,5 +285,5 @@ export const ERRORS: SearchDataset<LocalEventRecord> = {
       : (errorField(event, project, key) ?? null),
   searchTypes: { date: ["timestamp"] },
   fieldTypes: { timestamp: "date" },
-  exampleFields: ["id", "title", "timestamp"],
+  exampleFields: LOCAL_EXAMPLE_FIELDS.errors,
 };

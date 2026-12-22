@@ -289,6 +289,31 @@ describe("sentry explore", () => {
     );
   });
 
+  describe("aggregates on Sentry Local", () => {
+    test.each([
+      [{}, "-F 'id' -F 'title' -F 'timestamp'"],
+      [
+        { dataset: "spans", query: "process:web" },
+        "--dataset spans --query='process:web' -F 'span.op' -F 'span.description' -F 'span.duration'",
+      ],
+      [{ field: ["title", "count()"], sort: "-count()" }, "-F 'title'"],
+      [{ field: ["title"], sort: "-count()" }, "-F 'title'"],
+    ])("suggests plain fields for %j", async (flags, suggested) => {
+      resolveTargetSpy.mockResolvedValue({ org: "@local", project: "web" });
+      const { context } = createContext();
+
+      const refused = await func
+        .call(context, { ...DEFAULT_FLAGS, ...flags }, "@local/web")
+        .catch((error: unknown) => error);
+
+      expect(refused).toBeInstanceOf(ValidationError);
+      expect((refused as Error).message.split("\n").at(-1)).toBe(
+        `  sentry explore '@local/web' ${suggested}`,
+      );
+      expect(queryEventsSpy).not.toHaveBeenCalled();
+    });
+  });
+
   describe("target resolution", () => {
     test("`<org>/` uses org without project filter", async () => {
       resolveTargetSpy.mockResolvedValue({ org: "my-org" });
