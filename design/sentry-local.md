@@ -71,6 +71,8 @@ account.
   `sentry-conventions` gives them, spans get a `sentry.op`, and a span with
   no name gets one from the conventions' name templates. It does not
   scrub, group, or price them, since nothing leaves the machine.
+- When a Sentry SDK and OTLP sent the same span, traces and span lists show
+  the SDK's values, whichever copy arrived last.
 - The daemon starts on port 8969. When something that is not a Local daemon
   holds 8969, such as an older Spotlight or a plain `local serve`, and the user
   passed no `--port`, it starts on a free port and says so. Commands find the
