@@ -13,6 +13,7 @@ import { describe, expect, test } from "vitest";
 import { createLocalControlPlane } from "../../../src/commands/local/control-plane.js";
 import { createLocalRetentionBuffer } from "../../../src/commands/local/retention-buffer.js";
 import { buildApp } from "../../../src/commands/local/server.js";
+import { createLocalSessionStore } from "../../../src/commands/local/session-store.js";
 import {
   getProject,
   getTrace,
@@ -343,7 +344,14 @@ describe("getTrace", () => {
   });
 
   test("names the session by ID once a newer one reuses its name", async () => {
-    const { plane, source } = await sessionWith(checkout);
+    // A clock that moves on, so the second session is always the newer one.
+    let now = NOW;
+    const plane = createLocalControlPlane({
+      controlToken: CONTROL_TOKEN,
+      sessionStore: createLocalSessionStore({ now: () => now++ }),
+    });
+    const source = sessionStoreSource(plane.sessionStore);
+    await ingest(plane, "web", [checkout]);
     const [older] = source.sessions();
     const project = () => {
       const { body } = getTrace(source, {
