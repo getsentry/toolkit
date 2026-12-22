@@ -105,8 +105,8 @@ It also differs from `spotlight run` in these ways:
 - **Detection order.** With no command, Spotlight looked for a Compose file
   before `package.json`. `sentry local run` checks Laravel and Rails, then
   `package.json`, then Python, Ruby, Rust, and Go projects, and Compose last;
-  see [the full list](/commands/local/#sentry-local-run). Pass the command
-  after `--` to skip detection.
+  see [Get started](/commands/local/#get-started). Pass the command after
+  `--` to skip detection.
 
 ## SDK setup
 
@@ -126,7 +126,7 @@ Change your setup when:
 - **You use `--session`.** The SDK must keep the path of the session's URL
   when it sends. Node.js and Python do. Ruby keeps only the host and port,
   so `local run --session` sets `SENTRY_DSN` for it; see
-  [Daemon-owned sessions](/commands/local/#daemon-owned-sessions).
+  [Sessions](/commands/local/#sessions).
 - **Your page isn't served from `localhost`.** See
   [Browser origins](#browser-origins).
 - **Your app runs in Docker Compose.** See [Docker](#docker).
@@ -173,7 +173,7 @@ returns one event with its raw envelope, and accepts the short ID that
 sentry local run --json -f error -f transaction -f log -f ai -- npm run dev
 ```
 
-See [Daemon-owned sessions](/commands/local/#daemon-owned-sessions) for how
+See [Sessions](/commands/local/#sessions) for how
 long sessions keep their events.
 
 ## Docker
