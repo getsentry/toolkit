@@ -1072,7 +1072,7 @@ export function createLocalControlPlane({
     return c.json(envelope);
   });
 
-  // Sentry API routes for organization `local`. Read-only, like a session's
+  // Sentry API routes for organization `@local`. Read-only, like a session's
   // stream, so they need no control token.
   mountLocalSentryApi(app, sessionStoreSource(sessionStore));
 

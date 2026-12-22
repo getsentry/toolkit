@@ -106,10 +106,12 @@ async function runWith(words: string[]): Promise<boolean> {
 }
 
 describe("command auth guard", () => {
-  test("a local/... target needs no login in any position", async () => {
-    expect(await runWith(["local/web"])).toBe(true);
-    expect(await runWith(["abc123", "local/web"])).toBe(true);
+  test("a @local/... target needs no login in any position", async () => {
+    expect(await runWith(["@local/web"])).toBe(true);
+    expect(await runWith(["abc123", "@local/web"])).toBe(true);
     expect(await runWith(["abc123", "acme/web"])).toBe(false);
+    // A real organization can be named `local`.
+    expect(await runWith(["local/web"])).toBe(false);
   });
 
   test("a logged-out active account still lets the target select a usable stored account", async () => {

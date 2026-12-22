@@ -78,6 +78,17 @@ describe("getCompletions: Local sessions", () => {
     );
   });
 
+  test("@local/ and its sessions as an org/project target", async () => {
+    writeSessions();
+    const values = async (partial: string) =>
+      (await getCompletions(["trace", "list"], partial)).map((c) => c.value);
+    expect(await values("@")).toEqual(["@local/"]);
+    expect(await values("@local/w")).toEqual(["@local/web"]);
+    expect(await values("@local/")).toContain(`@local/${API}`);
+    expect(await values("@latest")).toEqual([]);
+    expect(await values("local/")).toEqual([]);
+  });
+
   test("nothing without a running daemon", async () => {
     expect(await getCompletions(["local", "session", "view"], "")).toEqual([]);
     const { pid } = spawnSync(process.execPath, ["-e", ""]);

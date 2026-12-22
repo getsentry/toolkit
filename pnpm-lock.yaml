@@ -763,8 +763,8 @@ importers:
         specifier: ^1.0.1
         version: 1.0.1(react@19.2.8)
       '@sentry/symbolic':
-        specifier: 14.0.0-alpha.9
-        version: 14.0.0-alpha.9
+        specifier: 14.0.0-alpha.10
+        version: 14.0.0-alpha.10
       '@sentry/toolkit-core':
         specifier: workspace:*
         version: link:../toolkit-core
@@ -4724,8 +4724,8 @@ packages:
     peerDependencies:
       '@astrojs/starlight': '>=0.39.0'
 
-  '@sentry/symbolic@14.0.0-alpha.9':
-    resolution: {integrity: sha512-llHh3P+VrYGzii49MdH3BC3h7Wx/hOVHxMkqZlI4MbfbgRetfUPgj8CMAj1C6b4Dsb1vg6eYsyTuFSuG9I3sxA==}
+  '@sentry/symbolic@14.0.0-alpha.10':
+    resolution: {integrity: sha512-IfGYOYrZXlqgd6QdPMHbjtgd81yTAMC5POkYdrxDaqSKzWp40j9ujVLvkz7a6pIotrMg+VqrL9rzDh3++1gznA==}
 
   '@sentry/vite-plugin@11.29.0':
     resolution: {integrity: sha512-OnDzCAoLw1viNuJrD8zsd/Cc1/fKc9qQgSQlpX5LQAUM07NcTLO4jo/k44DBNE4cR+Eq7q7RuSfXFjarNhIB6A==}
@@ -11786,7 +11786,7 @@ snapshots:
       marked: 18.0.13
       ultrahtml: 1.7.0
 
-  '@sentry/symbolic@14.0.0-alpha.9': {}
+  '@sentry/symbolic@14.0.0-alpha.10': {}
 
   '@sentry/vite-plugin@11.29.0(rollup@4.62.4)':
     dependencies:

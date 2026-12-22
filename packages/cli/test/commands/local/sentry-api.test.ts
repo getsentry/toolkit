@@ -1,5 +1,5 @@
 /**
- * The Sentry API routes the Local daemon serves for organization `local`.
+ * The Sentry API routes the Local daemon serves for organization `@local`.
  * Envelopes arrive over the real ingest path; the handlers are called
  * directly, and once through HTTP for the mount and the Link header.
  */
@@ -141,8 +141,8 @@ describe("listEvents", () => {
   test("lists transactions of the named session, newest first", async () => {
     const { source } = await sessionWith(checkout, worker, users);
     const result = listEvents(source, {
-      org: "local",
-      url: "http://localhost:8969/api/0/organizations/local/events/",
+      org: "@local",
+      url: "http://localhost:8969/api/0/organizations/@local/events/",
       now: NOW,
       query: { ...TRACE_LIST, query: "is_transaction:true project:web" },
     });
@@ -176,8 +176,8 @@ describe("listEvents", () => {
     });
     const { source } = await sessionWith(bare);
     const result = listEvents(source, {
-      org: "local",
-      url: "http://localhost:8969/api/0/organizations/local/events/",
+      org: "@local",
+      url: "http://localhost:8969/api/0/organizations/@local/events/",
       now: NOW,
       query: { ...TRACE_LIST, query: "is_transaction:true" },
     });
@@ -195,8 +195,8 @@ describe("listEvents", () => {
     await ingest(plane, "456", [worker]);
     const run = (project: string[]) =>
       listEvents(source, {
-        org: "local",
-        url: "http://localhost:8969/api/0/organizations/local/events/",
+        org: "@local",
+        url: "http://localhost:8969/api/0/organizations/@local/events/",
         now: NOW,
         query: { ...TRACE_LIST, query: "is_transaction:true", project },
       });
@@ -209,10 +209,10 @@ describe("listEvents", () => {
   test("reads a session named twice once", async () => {
     const { source } = await sessionWith(checkout, users);
     const result = listEvents(source, {
-      org: "local",
-      url: "http://localhost:8969/api/0/organizations/local/events/",
+      org: "@local",
+      url: "http://localhost:8969/api/0/organizations/@local/events/",
       now: NOW,
-      // `trace list local/web -q project:web` sends the project twice.
+      // `trace list @local/web -q project:web` sends the project twice.
       query: {
         ...TRACE_LIST,
         query: "is_transaction:true project:web project:web",
@@ -238,8 +238,8 @@ describe("listEvents", () => {
     const names = (query: string) =>
       (
         listEvents(source, {
-          org: "local",
-          url: "http://localhost:8969/api/0/organizations/local/events/",
+          org: "@local",
+          url: "http://localhost:8969/api/0/organizations/@local/events/",
           now: NOW,
           query: { ...TRACE_LIST, query: `is_transaction:true ${query}` },
         }).body as unknown as { data: { transaction: string }[] }
@@ -274,8 +274,8 @@ describe("listEvents", () => {
     const { source } = await sessionWith(checkout, worker, users);
     const run = (query: string, extra: Record<string, unknown> = {}) =>
       listEvents(source, {
-        org: "local",
-        url: "http://localhost:8969/api/0/organizations/local/events/",
+        org: "@local",
+        url: "http://localhost:8969/api/0/organizations/@local/events/",
         now: NOW,
         query: { ...TRACE_LIST, query, ...extra },
       });
@@ -326,21 +326,21 @@ describe("listEvents", () => {
     expect(
       listEvents(source, {
         ...base,
-        org: "local",
+        org: "@local",
         query: { ...TRACE_LIST, query: "project:nope" },
       }),
     ).toMatchObject({ status: 404 });
     expect(
       listEvents(source, {
         ...base,
-        org: "local",
+        org: "@local",
         query: { ...TRACE_LIST, query: "count():>1" },
       }),
     ).toMatchObject({ status: 400 });
     expect(
       listEvents(source, {
         ...base,
-        org: "local",
+        org: "@local",
         query: { ...TRACE_LIST, dataset: "logs" },
       }),
     ).toMatchObject({ status: 400 });
@@ -354,7 +354,7 @@ describe("getTrace", () => {
   test("joins the spans of every process into one tree", async () => {
     const { source } = await sessionWith(checkout, worker, users);
     const result = getTrace(source, {
-      org: "local",
+      org: "@local",
       traceId: TRACE_ID,
       query: { additional_attributes: ["db.system"] },
     });
@@ -400,7 +400,7 @@ describe("getTrace", () => {
     const [older] = source.sessions();
     const project = () => {
       const { body } = getTrace(source, {
-        org: "local",
+        org: "@local",
         traceId: TRACE_ID,
         query: {},
       });
@@ -417,7 +417,7 @@ describe("getTrace", () => {
     const { source } = await sessionWith(checkout);
     expect(
       getTrace(source, {
-        org: "local",
+        org: "@local",
         traceId: "dddddddd000000000000000000000000",
         query: {},
       }),
@@ -430,7 +430,7 @@ describe("getTraceItem and getProject", () => {
     const { source } = await sessionWith(checkout);
     expect(
       getTraceItem(source, {
-        org: "local",
+        org: "@local",
         itemId: "a000000000000002",
         traceId: TRACE_ID,
         itemType: "spans",
@@ -446,14 +446,14 @@ describe("getTraceItem and getProject", () => {
         ]),
       },
     });
-    const project = getProject(source, { org: "local", project: "web" });
+    const project = getProject(source, { org: "@local", project: "web" });
     expect(project).toMatchObject({
       status: 200,
       body: { slug: "web", name: "web" },
     });
-    expect(getProject(source, { org: "local", project: "nope" })).toMatchObject(
-      { status: 404 },
-    );
+    expect(
+      getProject(source, { org: "@local", project: "nope" }),
+    ).toMatchObject({ status: 404 });
   });
 });
 
@@ -468,7 +468,7 @@ describe("response shapes", () => {
           `${issue.path?.map((p) => p.key).join(".")}: ${issue.message}`,
       );
     const events = listEvents(source, {
-      org: "local",
+      org: "@local",
       url: "http://localhost/",
       now: NOW,
       query: TRACE_LIST,
@@ -477,7 +477,7 @@ describe("response shapes", () => {
       issues(vListOrganizationEventsResponse, events.body),
     ).toBeUndefined();
     const item = getTraceItem(source, {
-      org: "local",
+      org: "@local",
       itemId: "a000000000000002",
       traceId: TRACE_ID,
       itemType: "spans",
@@ -492,18 +492,27 @@ describe("HTTP", () => {
   test("serves the routes under /api/0 and refuses the rest", async () => {
     const { plane } = await sessionWith(checkout);
     const project = await plane.app.request(
-      "http://localhost:8969/api/0/projects/local/web/",
+      "http://localhost:8969/api/0/projects/@local/web/",
     );
     expect(project.status).toBe(200);
+    // The generated client encodes the organization; a hand-written path may not.
+    const encoded = await plane.app.request(
+      "http://localhost:8969/api/0/projects/%40local/web/",
+    );
+    expect(encoded.status).toBe(200);
+    const real = await plane.app.request(
+      "http://localhost:8969/api/0/projects/local/web/",
+    );
+    expect(real.status).toBe(404);
     const issues = await plane.app.request(
-      "http://localhost:8969/api/0/organizations/local/issues/",
+      "http://localhost:8969/api/0/organizations/@local/issues/",
     );
     expect(issues.status).toBe(404);
     expect(((await issues.json()) as { detail: string }).detail).toContain(
-      "Sentry Local does not serve GET /api/0/organizations/local/issues/",
+      "Sentry Local does not serve GET /api/0/organizations/@local/issues/",
     );
     const foreign = await plane.app.request(
-      "http://attacker.example:8969/api/0/projects/local/web/",
+      "http://attacker.example:8969/api/0/projects/@local/web/",
     );
     expect(foreign.status).toBe(403);
   });
@@ -521,25 +530,25 @@ describe("plain receiver", () => {
     expect(ingest.status).toBe(200);
 
     const project = await app.request(
-      "http://localhost:8969/api/0/projects/local/default/",
+      "http://localhost:8969/api/0/projects/@local/default/",
     );
     expect(await project.json()).toMatchObject({ slug: "default" });
     const trace = await app.request(
-      `http://localhost:8969/api/0/organizations/local/trace/${TRACE_ID}/`,
+      `http://localhost:8969/api/0/organizations/@local/trace/${TRACE_ID}/`,
     );
     expect(await trace.json()).toMatchObject([
       { event_id: "a000000000000001", project_slug: "default" },
     ]);
 
     const hosted = await app.request(
-      "http://localhost:8969/api/0/projects/local/default/",
+      "http://localhost:8969/api/0/projects/@local/default/",
       { headers: { Origin: "https://local.sentry.dev" } },
     );
     expect(hosted.status).toBe(403);
 
     // On loopback, reads must be addressed to loopback, like `/stream`.
     const foreign = await app.request(
-      "http://localhost:8969/api/0/projects/local/default/",
+      "http://localhost:8969/api/0/projects/@local/default/",
       { headers: { Host: "other.example:8969" } },
     );
     expect(foreign.status).toBe(403);
@@ -547,7 +556,7 @@ describe("plain receiver", () => {
     // Bound beyond loopback (`--host 0.0.0.0`), it still serves them.
     const exposed = buildApp(buffer, { uiActions: false });
     const remote = await exposed.request(
-      "http://192.168.1.5:8969/api/0/projects/local/default/",
+      "http://192.168.1.5:8969/api/0/projects/@local/default/",
     );
     expect(remote.status).toBe(200);
     expect(await remote.json()).toMatchObject({ slug: "default" });

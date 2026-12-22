@@ -574,7 +574,7 @@ describe("viewCommand.func", () => {
     await func.call(
       context,
       { json: false, web: false, spans: 100 },
-      "local/aaaa1111bbbb2222cccc3333dddd4444",
+      "@local/aaaa1111bbbb2222cccc3333dddd4444",
     );
 
     const output = stdoutWrite.mock.calls.map((c) => c[0]).join("");
@@ -594,7 +594,7 @@ describe("viewCommand.func", () => {
     await func.call(
       context,
       { json: false, web: false, spans: 100 },
-      "local/web",
+      "@local/web",
       "aaaa1111bbbb2222cccc3333dddd4444",
     );
 

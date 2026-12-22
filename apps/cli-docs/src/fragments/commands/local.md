@@ -50,9 +50,9 @@ Env vars injected into the child process:
 | `SENTRY_RELEASE` | `sentry-cli-local` (unless already set) |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | `http://localhost:<port>/stream` (unless already set) |
 | `OTEL_EXPORTER_OTLP_PROTOCOL` | `http/protobuf` (only with the endpoint above, unless already set) |
-| `SENTRY_DSN` | A placeholder that sends nothing anywhere (unless already set, in the environment or a `.env` file) |
+| `SENTRY_DSN` | For Node.js commands, a placeholder that sends nothing anywhere (unless already set, in the environment or a `.env` file) |
 
-Some Node.js SDK versions add no trace headers to their requests without a DSN, so an app and the services it calls would show up as separate traces. The placeholder points at `local run` itself, which drops what arrives there. A DSN in a framework variable such as `NEXT_PUBLIC_SENTRY_DSN`, or in the `.env` file of a monorepo package, also counts as set, so the placeholder never replaces it. An app behind an `http_proxy` doesn't get it, because its SDK would send through the proxy. Go, Rust, Elixir, and Ruby commands, and compiled binaries started by their path, don't get it; see [Daemon-owned sessions](#daemon-owned-sessions) for theirs.
+Some Node.js SDK versions add no trace headers to their requests without a DSN, so an app and the services it calls would show up as separate traces. The placeholder points at `local run` itself, which drops what arrives there. A DSN in a framework variable such as `NEXT_PUBLIC_SENTRY_DSN`, or in the `.env` file of a monorepo package, also counts as set, so the placeholder never replaces it. An app behind an `http_proxy` doesn't get it, because its SDK would send through the proxy. Only commands that name a Node.js program, such as `npm run dev` or `node server.js`, get it. Python doesn't, because without a DSN its SDK sends everything to the local server, and with one it follows your sample rates. A command that starts both, such as `concurrently "npm run web" "python api.py"`, doesn't either; start them with one `--app` each instead.
 
 The `<PREFIX>` variants put the URL where your bundler can inline it into browser code: `PUBLIC_` (SvelteKit, Astro, Qwik), `NEXT_PUBLIC_` (Next.js), `VITE_` (Vite), `NUXT_PUBLIC_` (Nuxt), `REACT_APP_` (Create React App), `VUE_APP_` (Vue CLI), and `GATSBY_` (Gatsby). The browser SDK does not read them on its own yet.
 
@@ -158,7 +158,7 @@ export default Sentry.withSentry(
 
 While `local run` is active, `tunnel` sends Worker events only to the local server, even with a real DSN.
 
-**Features that need a DSN.** Without one, the browser SDK drops session replays and does not add trace headers to its requests, so browser and server traces do not link. `local run` gives servers a placeholder DSN, but can't set the browser's. Set one such as `https://local@localhost/0` there while you run under `local run`, and send through `tunnel` instead of the integration, so nothing goes to the placeholder and nothing arrives twice:
+**Features that need a DSN.** Without one, the browser SDK drops session replays and does not add trace headers to its requests, so browser and server traces do not link. The Python SDK drops logs still buffered when the process exits; setting a DSN keeps them, but then your sample rates apply. `local run` gives Node.js servers a placeholder DSN, but can't set the browser's. Set one such as `https://local@localhost/0` there while you run under `local run`, and send through `tunnel` instead of the integration, so nothing goes to the placeholder and nothing arrives twice:
 
 ```ts
 Sentry.init({
@@ -399,8 +399,8 @@ How an SDK reaches a session depends on its Spotlight support:
   such as a compiled Go or Rust binary, take `dsn` from
   `sentry local session create <name> --json` and start the app with it as
   `SENTRY_DSN`, either on its own or under `local run --session <name>`, which
-  joins that session. Node.js and Python get the placeholder DSN
-  instead, since they would send every event to the session twice.
+  joins that session. Node.js gets the placeholder DSN instead, and Python
+  gets none, since both would send every event to the session twice.
 - **Deno**: `@sentry/deno` doesn't read `SENTRY_DSN`, so pass it the `dsn`
   from `sentry local session view <name> --json`. An app that uses
   `npm:@sentry/node` reads `SENTRY_SPOTLIGHT` like Node.js.
