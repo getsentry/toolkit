@@ -62,9 +62,14 @@ account.
   its process URLs, or under a receiver's `/stream`. That is the same base URL as `SENTRY_SPOTLIGHT`, so
   `local run` gives it to the app as `OTEL_EXPORTER_OTLP_ENDPOINT`, with
   `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`, unless the app already sets an
-  endpoint. Local serves no gRPC, no metrics, and no OTLP ports (4317, 4318),
-  which carry no session and belong to a real collector
-  (`sentry-local#otlp-ingest`).
+  endpoint. Local serves no gRPC and no metrics (`sentry-local#otlp-ingest`).
+- `local serve --otlp` also takes `/v1/traces` and `/v1/logs` on port 4318,
+  where OpenTelemetry exporters send by default, for apps that `local run`
+  didn't start. It is off by default because the port belongs to a real
+  collector. It feeds the server that the command starts, on the same host
+  and with the same Host and Origin checks. The daemon never listens there,
+  since the port carries no session. A taken port is an error, never another
+  port, which the app would not find (`sentry-local#otlp-port`).
 - Local turns OTLP spans and logs into Sentry spans and logs as Relay does,
   from Relay's own test cases: each service's entry span (no parent, or a
   remote one) is a segment, deprecated attributes get the names
@@ -171,6 +176,10 @@ account.
   names, before it looks for one dev command. The file only fills in the
   same named processes that `--app` gives; nothing writes one, and the
   process-compose binary is never needed.
+- A Makefile is read, never run, to find what to start: `make -n` runs its
+  `$(shell ...)` calls. Targets that make would run side by side become
+  processes only when that changes nothing else, and make still resolves what
+  each one needs. In doubt, the run starts one `make`.
 - A process-compose field is never ignored in silence: one that decides what
   starts, or when, is an error until it is supported, and any other one is a
   warning (`sentry-local#process-compose`).
@@ -222,6 +231,10 @@ account.
 - An app that sends a span through both a Sentry SDK and an OpenTelemetry
   exporter shows it once in traces and span lists, but the tail and
   `local event list` show both deliveries.
+- When the Sentry SDK and OpenTelemetry each trace on their own, as with
+  `@sentry/node` 11, the two copies have different trace and span IDs, so
+  nothing can match them and both show everywhere. Turning tracing off in one
+  of the two avoids it.
 - `local run` reads no `process_log_ready` condition, `liveness_probe`,
   restart policies, `replicas`, or templates from a process-compose file.
 - The daemon's Sentry API does not serve trace-meta, replays, attachments, the
