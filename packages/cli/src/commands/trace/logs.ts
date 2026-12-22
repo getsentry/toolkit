@@ -14,6 +14,7 @@ import {
 } from "../../lib/arg-parsing.js";
 import { openInBrowser } from "../../lib/browser.js";
 import { localTargetPrefix } from "../../lib/local-server.js";
+import { openLocalViewer } from "../../lib/local-viewer.js";
 import { buildCommand } from "../../lib/command.js";
 import { ORG_PROJECT_TARGET, textParser } from "../../lib/completion-target.js";
 import { toSearchQueryError } from "../../lib/errors.js";
@@ -263,7 +264,9 @@ export const logsCommand = buildCommand({
     const { traceId, org, projectFilter } = await target.resolved;
 
     if (flags.web) {
-      await openInBrowser(buildTraceUrl(org, traceId), "trace");
+      if (!(await openLocalViewer(org, projectFilter))) {
+        await openInBrowser(buildTraceUrl(org, traceId), "trace");
+      }
       return;
     }
 

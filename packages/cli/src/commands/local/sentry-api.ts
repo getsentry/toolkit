@@ -1,7 +1,7 @@
 /**
  * The Sentry API routes the Local daemon serves, so the CLI's
- * trace, span, and log commands read a session through organization `@local`
- * (`LOCAL_COMMANDS` in `lib/local-server.ts`).
+ * trace, span, log, and event commands and `explore` read a session through
+ * organization `@local` (`LOCAL_COMMANDS` in `lib/local-server.ts`).
  *
  * Each handler is a plain function over a {@link LocalApiSource}: request
  * parameters in, status and body out. {@link mountLocalSentryApi} puts them on
@@ -16,11 +16,13 @@
 import type {
   GetOrganizationTraceData,
   GetOrganizationTraceResponse,
+  GetProjectEventResponse,
   GetProjectResponse,
   ListOrganizationEventsData,
   ListOrganizationEventsResponse,
   ListOrganizationTraceLogsData,
   ListOrganizationTraceLogsResponse,
+  ResolveOrganizationEventIdResponse,
   RetrieveProjectTraceItemResponse,
 } from "@sentry/api";
 import {
@@ -37,10 +39,16 @@ import { tryParseTimestamp } from "../../lib/time-range.js";
 import { LOCAL_COMMANDS, LOCAL_ORG } from "../../lib/local-server.js";
 import { logger } from "../../lib/logger.js";
 import type { ParsedReceiverEnvelope } from "./envelope.js";
+import {
+  collectEventRecords,
+  type LocalEventRecord,
+  toProjectEvent,
+} from "./event-records.js";
 import { collectLogRecords, type LocalLogRecord } from "./log-list.js";
 import type { ReceiverBuffer } from "./receiver-ingest.js";
 import type { LocalSession, LocalSessionStore } from "./session-store.js";
 import {
+  ERRORS,
   LOGS,
   numericKeys,
   type SearchDataset,
@@ -462,7 +470,7 @@ function eventRows<R extends SearchRecord>(
   if (aggregate) {
     return detail(
       400,
-      `Sentry Local does not compute aggregates such as '${aggregate}'.`,
+      `Sentry Local does not compute aggregates such as '${aggregate}'. Ask for plain fields, such as ${dataset.exampleFields.join(", ")}.`,
     );
   }
   const found = search(source, dataset, params);
@@ -489,8 +497,8 @@ function eventRows<R extends SearchRecord>(
 
 /**
  * Event search over spans, as `trace list` (`is_transaction:true`) and
- * `span list` send it, or logs, as `log list`, `log tail`, and `log view`
- * do. Other datasets are not served.
+ * `span list` send it, logs, as `log list`, `log tail`, and `log view` do, or
+ * errors, as `explore` does. Other datasets are not served.
  */
 export function listEvents(
   source: LocalApiSource,
@@ -503,10 +511,12 @@ export function listEvents(
       return eventRows(source, SPANS, params);
     case "logs":
       return eventRows(source, LOGS, params);
+    case "errors":
+      return eventRows(source, ERRORS, params);
     default:
       return detail(
         400,
-        `Sentry Local only searches datasets 'spans' and 'logs', not '${params.query.dataset}'.`,
+        `Sentry Local only searches datasets 'errors', 'spans', and 'logs', not '${params.query.dataset}'.`,
       );
   }
 }
@@ -810,6 +820,67 @@ export function getTraceItem(
 }
 
 // ---------------------------------------------------------------------------
+// GET /projects/{org}/{project}/events/{eventId}/
+// GET /organizations/{org}/eventids/{eventId}/
+// ---------------------------------------------------------------------------
+
+/** An event in a session, by its full ID in lower case. */
+function findEvent(
+  source: LocalApiSource,
+  session: LocalApiSession,
+  eventId: string,
+): LocalEventRecord | undefined {
+  return collectEventRecords(source.envelopes(session.id)).find(
+    ({ id }) => id === eventId.toLowerCase(),
+  );
+}
+
+/** One error, message, or transaction of a session. */
+export function getProjectEvent(
+  source: LocalApiSource,
+  params: { org: string; project: string; eventId: string },
+): LocalApiResponse<GetProjectEventResponse> {
+  const refused = wrongOrg(params.org);
+  if (refused) return refused;
+  const session = source.find(params.project);
+  if (!session) return sessionNotFound(params.project);
+  const event = findEvent(source, session, params.eventId);
+  return event
+    ? { status: 200, body: toProjectEvent(event) }
+    : detail(
+        404,
+        `Event '${params.eventId}' was not found in Local session '${params.project}'.`,
+      );
+}
+
+/** The session that holds an event, and the event. */
+export function resolveEventId(
+  source: LocalApiSource,
+  params: { org: string; eventId: string },
+): LocalApiResponse<ResolveOrganizationEventIdResponse> {
+  const refused = wrongOrg(params.org);
+  if (refused) return refused;
+  for (const session of source.sessions()) {
+    const event = findEvent(source, session, params.eventId);
+    if (!event) continue;
+    return {
+      status: 200,
+      body: {
+        organizationSlug: LOCAL_ORG,
+        projectSlug: sessionReference(source, session),
+        groupId: "",
+        eventId: event.id,
+        event: toProjectEvent(event),
+      },
+    };
+  }
+  return detail(
+    404,
+    `Event '${params.eventId}' was not found in Sentry Local.`,
+  );
+}
+
+// ---------------------------------------------------------------------------
 // HTTP
 // ---------------------------------------------------------------------------
 
@@ -899,6 +970,23 @@ export function mountLocalSentryApi(app: Hono, source: LocalApiSource): void {
         itemId: c.req.param("itemId"),
         traceId: c.req.query("trace_id") ?? "",
         itemType: c.req.query("item_type") ?? "",
+      }),
+    ),
+  );
+  app.get(`${API_PREFIX}/projects/:org/:project/events/:eventId/`, (c) =>
+    respond(
+      getProjectEvent(source, {
+        org: c.req.param("org"),
+        project: c.req.param("project"),
+        eventId: c.req.param("eventId"),
+      }),
+    ),
+  );
+  app.get(`${API_PREFIX}/organizations/:org/eventids/:eventId/`, (c) =>
+    respond(
+      resolveEventId(source, {
+        org: c.req.param("org"),
+        eventId: c.req.param("eventId"),
       }),
     ),
   );

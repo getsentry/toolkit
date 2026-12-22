@@ -9,6 +9,7 @@ import type {
   SearchFieldValue,
 } from "@sentry/toolkit-core/search-match";
 import type { ParsedReceiverEnvelope } from "./envelope.js";
+import { collectEventRecords, type LocalEventRecord } from "./event-records.js";
 import { collectLogRecords, type LocalLogRecord } from "./log-list.js";
 import {
   collectSpanRecords,
@@ -40,6 +41,8 @@ export type SearchDataset<R extends SearchRecord> = {
   readonly searchTypes: SearchFieldTypes;
   /** Response types of the fields that are not strings. */
   readonly fieldTypes: Readonly<Record<string, string>>;
+  /** Fields to name when a request asks for ones that are not served. */
+  readonly exampleFields: readonly string[];
 };
 
 /** Deprecated search names some SDKs still send, mapped to their attribute. */
@@ -151,6 +154,7 @@ export const SPANS: SearchDataset<LocalSpanRecord> = {
     timestamp: "date",
     is_transaction: "boolean",
   },
+  exampleFields: ["span.op", "span.description", "span.duration"],
 };
 
 /** Search value of a log record's field: dates in milliseconds. */
@@ -212,4 +216,64 @@ export const LOGS: SearchDataset<LocalLogRecord> = {
     timestamp_precise: "number",
     severity_number: "number",
   },
+  exampleFields: ["timestamp", "severity", "message"],
+};
+
+/** Search value of an error's field: dates in milliseconds. */
+function errorField(
+  event: LocalEventRecord,
+  project: string,
+  key: string,
+): SearchFieldValue {
+  switch (key) {
+    case "id":
+      return event.id;
+    case "title":
+      return event.title;
+    case "message":
+      // Free text searches this; an exception has no message of its own.
+      return event.message ?? event.title;
+    case "level":
+      return event.level;
+    case "event.type":
+      return event.type;
+    case "error.type":
+      return event.errorType;
+    case "error.value":
+      return event.errorValue;
+    case "timestamp":
+      return event.time * 1000;
+    case "trace":
+      return event.traceId;
+    case "trace.span":
+      return event.spanId;
+    case "transaction":
+    case "culprit":
+      return event.transaction;
+    case "project":
+    case "project.name":
+      return project;
+    case "platform":
+      return event.platform;
+    case "sdk.name":
+      return event.sdkName;
+    default:
+      return event.attributes[key];
+  }
+}
+
+/** The `dataset=errors` search: errors and messages, not transactions. */
+export const ERRORS: SearchDataset<LocalEventRecord> = {
+  collect: (envelopes) =>
+    collectEventRecords(envelopes).filter(({ type }) => type !== "transaction"),
+  id: (event) => event.id,
+  time: (event) => event.time * 1000,
+  field: errorField,
+  row: (event, project, key) =>
+    key === "timestamp"
+      ? new Date(event.time * 1000).toISOString()
+      : (errorField(event, project, key) ?? null),
+  searchTypes: { date: ["timestamp"] },
+  fieldTypes: { timestamp: "date" },
+  exampleFields: ["id", "title", "timestamp"],
 };

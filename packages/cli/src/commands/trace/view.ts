@@ -43,6 +43,7 @@ import {
   FRESH_FLAG,
 } from "../../lib/list-command.js";
 import { isLocalOrg } from "../../lib/local-server.js";
+import { openLocalViewer } from "../../lib/local-viewer.js";
 import { logger } from "../../lib/logger.js";
 import {
   boundArguments,
@@ -575,7 +576,9 @@ export const viewCommand = buildCommand({
     const { traceId, org, project, projectFilter } = await target.resolved;
 
     if (flags.web) {
-      await openInBrowser(buildTraceUrl(org, traceId), "trace");
+      if (!(await openLocalViewer(org, project))) {
+        await openInBrowser(buildTraceUrl(org, traceId), "trace");
+      }
       return;
     }
 

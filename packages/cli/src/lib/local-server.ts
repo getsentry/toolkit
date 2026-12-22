@@ -32,7 +32,26 @@ export const LOCAL_COMMANDS: ReadonlySet<string> = new Set([
   "log list",
   "log view",
   "log tail",
+  "event view",
+  "explore",
 ]);
+
+/** Other ways to type a command, from the CLI's route aliases. */
+function spellings(command: string): string[] {
+  const [group = "", verb] = command.split(" ");
+  switch (verb) {
+    case "list":
+      return [command, `${group} ls`, `${group}s`];
+    case "view":
+      return [command, `${group} show`, group];
+    default:
+      return [command];
+  }
+}
+
+const LOCAL_SPELLINGS: ReadonlySet<string> = new Set(
+  [...LOCAL_COMMANDS].flatMap(spellings),
+);
 
 /** Identity of the local credential, so no response cache entry is shared. */
 export const LOCAL_IDENTITY = "sentry-local";
@@ -66,10 +85,72 @@ export function isLocalTargetArgument(raw: unknown): boolean {
   return typeof raw === "string" && raw.startsWith(`${LOCAL_ORG}/`);
 }
 
-/** Origin of the daemon this invocation resolved, if any. */
-const state = invocationState<{ origin: string | undefined }>(() => ({
-  origin: undefined,
-}));
+/** What this invocation knows of Sentry Local. */
+const state = invocationState<{
+  /** Origin of the daemon it resolved. */
+  origin: string | undefined;
+  /** The running command, as typed after the program name. */
+  command: string | undefined;
+}>(() => ({ origin: undefined, command: undefined }));
+
+/**
+ * A `@local` argument, but not the npm package version `@local/<name>@1.0.0`,
+ * which is a valid release version.
+ */
+const LOCAL_ARGUMENT_RE = /^@local(?:\/(?![^/@]+@)|$)/;
+
+/**
+ * Whether `raw`, an argument that takes an organization, names `@local` in a
+ * command that doesn't read it.
+ *
+ * @param command - Command path as typed, without the program name
+ */
+export function isRefusedLocalArgument(
+  command: string | undefined,
+  raw: unknown,
+): boolean {
+  return (
+    command !== undefined &&
+    !LOCAL_SPELLINGS.has(command) &&
+    typeof raw === "string" &&
+    LOCAL_ARGUMENT_RE.test(raw)
+  );
+}
+
+/**
+ * Remember the running command, and refuse it when one of `targets` names
+ * `@local` and the command doesn't read it.
+ *
+ * @param command - Command path as typed, without the program name
+ * @param targets - Raw arguments that take an organization
+ * @throws {CliError} When the command isn't one of {@link LOCAL_COMMANDS}
+ */
+export function enterCommand(
+  command: string | undefined,
+  targets: readonly unknown[],
+): void {
+  state().command = command;
+  if (targets.some((raw) => isRefusedLocalArgument(command, raw))) {
+    assertLocalCommand();
+  }
+}
+
+/**
+ * Refuse organization `@local` in a command that doesn't read it, before any
+ * request.
+ *
+ * @throws {CliError} When the command isn't one of {@link LOCAL_COMMANDS}
+ */
+export function assertLocalCommand(): void {
+  const { command } = state();
+  if (command === undefined || LOCAL_SPELLINGS.has(command)) {
+    return;
+  }
+  throw new CliError(
+    `'${sentry`${command}`}' is not available on Sentry Local (organization '${LOCAL_ORG}').\n\n` +
+      `Commands that read '${LOCAL_ORG}': ${[...LOCAL_COMMANDS].join(", ")}.`,
+  );
+}
 
 /** Finds the running daemon's base URL; the CLI registers it (`sentry-cli.ts`). */
 type LocalServerLocator = () => Promise<string | undefined>;
@@ -89,10 +170,11 @@ export function setLocalServerLocator(locate: LocalServerLocator): void {
  * The running daemon's base URL, which the transport then treats as Sentry
  * Local. Discovery only accepts a loopback host.
  *
- * @throws {CliError} When organization `@local` is not available or no
- *   daemon is running
+ * @throws {CliError} When organization `@local` is not available, the command
+ *   doesn't read it, or no daemon is running
  */
 export async function resolveLocalServerUrl(): Promise<string> {
+  assertLocalCommand();
   if (!locator) {
     throw new CliError(
       "Organization '@local' is only available in the Sentry CLI.",
@@ -135,4 +217,5 @@ export function localCredentialFor(url: string): CredentialContext {
 /** @internal Test-only. */
 export function resetLocalServerForTesting(): void {
   state().origin = undefined;
+  state().command = undefined;
 }

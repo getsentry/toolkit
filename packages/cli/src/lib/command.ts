@@ -82,11 +82,13 @@ import {
   parseLogLevel,
   setLogLevel,
 } from "./logger.js";
-import { isLocalTargetArgument } from "./local-server.js";
+import { enterCommand, isLocalTargetArgument } from "./local-server.js";
 import {
   applyBoundPositionals,
   argumentsUsage,
   checkDestructive,
+  commandPath,
+  orgArguments,
   rawPositional,
 } from "./positional-parse.js";
 import { setArgsContext, setFlagContext, withTracing } from "./telemetry.js";
@@ -827,6 +829,13 @@ export function buildCommand<
     flags: Record<string, unknown>,
     ...positionalArgs: unknown[]
   ) {
+    // Before the arguments are parsed: a command that doesn't read `@local`
+    // may not accept it as a target either, and fails with one clear error
+    enterCommand(commandPath(this), [
+      ...orgArguments(positionalArgs, existingParams["positional"]),
+      flags["org"],
+    ]);
+
     // Callers that skip Stricli's scanner (SDK invoke, tests) pass raw
     // strings, and omitted optional positionals are undefined; give bound
     // positionals the value Stricli would. `boundArguments` positionals are

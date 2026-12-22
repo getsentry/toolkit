@@ -26,4 +26,4 @@ With `sentry log tail --json`, each log entry is output as a separate JSON objec
 ## Sentry Local
 
 `@local` as the organization reads logs that Sentry Local captured, with no
-login: see [Query a session](./local/#query-a-session-with-trace-span-and-log).
+login: see [Query a session](./local/#query-a-session-with-local).

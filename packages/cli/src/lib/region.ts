@@ -15,7 +15,11 @@ import {
 import { getOrgByNumericId, getOrgRegion, setOrgRegion } from "./db/regions.js";
 import { stripDsnOrgPrefix } from "./dsn/index.js";
 import { AuthError, withAuthGuard } from "./errors.js";
-import { isLocalOrg, resolveLocalServerUrl } from "./local-server.js";
+import {
+  assertLocalCommand,
+  isLocalOrg,
+  resolveLocalServerUrl,
+} from "./local-server.js";
 import { logger } from "./logger.js";
 import {
   getApiBaseUrl,
@@ -116,6 +120,7 @@ const NUMERIC_ORG_ID = /^\d+$/;
  */
 export function useAccountForOrg(orgSlug: string): void {
   if (isLocalOrg(orgSlug)) {
+    assertLocalCommand();
     return;
   }
   const numericId = stripDsnOrgPrefix(orgSlug);

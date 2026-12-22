@@ -146,6 +146,9 @@ sentry event view my-org/my-project abc123def456abc123def456abc12345
 
 # View several events, finding the project across organizations
 sentry event view my-project abc123def456abc123def456abc12345 def456abc123def456abc123def45678
+
+# View an event that Sentry Local captured, with no login
+sentry event view @local/abc123def456abc123def456abc12345
 ```
 
 ### `sentry event list <issue>`

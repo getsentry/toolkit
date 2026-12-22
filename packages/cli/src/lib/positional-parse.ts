@@ -36,8 +36,10 @@ import { ArgumentParseError } from "@stricli/core";
 import type { SentryContext } from "../context.js";
 import {
   type CompletionTarget,
+  getCompletionTarget,
   withCompletionTarget,
 } from "./completion-target.js";
+import { isRefusedLocalArgument } from "./local-server.js";
 
 /** Destructive-command checks of {@link boundPositional} values. */
 const destructiveChecks = new WeakMap<object, () => void>();
@@ -162,6 +164,16 @@ export class BoundPositional<T, R, RAW = string | undefined> {
 }
 
 /**
+ * The running command's path without the program name, such as `trace list`,
+ * from its context. Only tests run a command without one.
+ */
+export function commandPath(context: unknown): string | undefined {
+  const prefix = (context as { commandPrefix?: readonly string[] } | undefined)
+    ?.commandPrefix;
+  return prefix?.slice(1).join(" ");
+}
+
+/**
  * Build a positional parser that hands the command a {@link BoundPositional}.
  *
  * @param kind - Shell completion kind for the positional
@@ -179,6 +191,11 @@ export function boundPositional<T, R, C>(
   checkDestructive?: (value: T, context: C) => void,
 ): (this: C, input?: string) => BoundPositional<T, R> {
   const parser = withCompletionTarget(kind, function (this: C, input?: string) {
+    if (isRefusedLocalArgument(commandPath(this), input)) {
+      // Unparsed, so `buildCommand` refuses it before `func` runs, and it
+      // doesn't fail here as a malformed argument
+      return input as unknown as BoundPositional<T, R>;
+    }
     const value = new BoundPositional(input, parse(input), (parsed: T) =>
       resolve(parsed, this, input),
     );
@@ -399,6 +416,30 @@ export function applyBoundPositionals(
     return parse && (typeof arg === "string" || missing)
       ? parse.call(context, arg)
       : arg;
+  });
+}
+
+/** Completion kinds of positionals that can name an organization. */
+const ORG_KINDS: ReadonlySet<CompletionTarget | undefined> = new Set([
+  "org",
+  "org/project",
+  "issue",
+  "dashboard",
+  "project-spec",
+] as const);
+
+/** What the user typed for the positionals that can name an organization. */
+export function orgArguments(
+  args: readonly unknown[],
+  positional: unknown,
+): unknown[] {
+  const def = positional as PositionalDef | undefined;
+  return args.flatMap((arg, index) => {
+    const parse =
+      def?.kind === "array"
+        ? def.parameter.parse
+        : def?.parameters[index]?.parse;
+    return ORG_KINDS.has(getCompletionTarget(parse)) ? rawPositional(arg) : [];
   });
 }
 

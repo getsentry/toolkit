@@ -844,6 +844,10 @@ export const exploreCommand = buildListCommand("explore", {
         description: "Pipe JSON to jq",
         run: "explore my-org/cli -F title -F \"count()\" --json | jq '.data[:5]'",
       },
+      {
+        description: "List errors that Sentry Local captured, with no login",
+        run: "explore @local/web -F id -F title -F timestamp",
+      },
     ],
   },
   output: {

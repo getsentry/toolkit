@@ -71,3 +71,8 @@ Event IDs can be found:
 1. In the Sentry UI when viewing an issue's events
 2. In the output of `sentry issue view` commands
 3. In error reports sent to Sentry (as `event_id`)
+
+## Sentry Local
+
+`event view @local/<event-id>` shows an event that Sentry Local captured, with
+no login: see [Query a session](./local/#query-a-session-with-local).

@@ -102,9 +102,16 @@ account.
   fixed placeholder token. It never sends a stored or environment token, a
   refreshed token, or `SENTRY_CUSTOM_HEADERS`, because any local process can
   listen on the daemon's port.
-- The daemon's Sentry API answers only the routes and fields that the `trace`,
-  `span`, and `log` commands send, with the shapes Sentry returns. Any other
-  route under `/api/0/` is a 404 that names the route and those commands.
+- The daemon's Sentry API answers only the routes and fields that the commands
+  reading `@local` send, with the shapes Sentry returns. Any other route under
+  `/api/0/` is a 404 that names the route and those commands.
+- One list, `LOCAL_COMMANDS`, says which commands read `@local`. Completion
+  offers `@local/` for them, and any other command given `@local` stops with an
+  error that names them, before it sends a request
+  (`sentry-local#local-refused`).
+- Nothing on `@local` falls back to Sentry: a missing event is not looked up in
+  other organizations, and `--web` opens the viewer on the target's session, or
+  fails when the target names none.
 - SDKs send logs without an ID. The daemon derives one from the log's envelope
   and its place in it, so an ID from `log list` opens the same log in
   `log view` for as long as the envelope is retained.
@@ -173,12 +180,12 @@ account.
 
 ## Gaps
 
-- The daemon's Sentry API does not serve trace-meta, replays, the project
-  list, attribute names or values, issues, single events, datasets other
-  than spans and logs, or any aggregate.
-  `trace view` skips its replay lookup, and other commands on `@local` fail.
+- The daemon's Sentry API does not serve trace-meta, replays, attachments, the
+  project list, attribute names or values, datasets other than errors, spans,
+  and logs, or any aggregate, so `explore` needs `--field` on `@local`.
+- Local does not group events into issues, so `issue` commands don't read
+  `@local`, and `event view` needs an event ID.
 - The viewer reads only the SSE stream: the hosted viewer may not read
   `/api/0` on the daemon or a receiver, and the CLI reaches only the
   daemon's, never a receiver's.
-- `--web` on `@local`, as in `trace view --web`, opens a hosted URL, which has
-  no such data.
+- `--web` opens a session in the viewer, not the trace, log, or event itself.

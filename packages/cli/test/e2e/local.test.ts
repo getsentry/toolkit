@@ -1,6 +1,6 @@
 /** Real CLI process coverage for daemon discovery, isolated telemetry and leases. */
 import { execFile, spawn, spawnSync } from "node:child_process";
-import { createServer } from "node:net";
+import { type AddressInfo, createServer } from "node:net";
 import { createServer as createHttpServer } from "node:http";
 import { rmSync } from "node:fs";
 import {
@@ -774,9 +774,11 @@ describe("Local daemon E2E", () => {
   test("@local reads the newest session, the one named, or those --query names", async () => {
     const port = await availablePort();
     const now = Date.now() / 1000;
+    const sessions: Awaited<ReturnType<typeof createSession>>[] = [];
     for (const [index, label] of ["api", "web"].entries()) {
       // oxlint-disable-next-line no-await-in-loop -- `web` must be the newest session
       const session = await createSession(label, port);
+      sessions.push(session);
       // oxlint-disable-next-line no-await-in-loop -- sends to the session just created
       const response = await fetch(session.ingestUrl, {
         method: "POST",
@@ -865,10 +867,77 @@ describe("Local daemon E2E", () => {
       expect(result.stdout).not.toContain("https://");
     }
 
+    const eventId = "e".repeat(32);
+    await ingest(at(sessions, 0), eventId, "error of api");
+    const errors = await rows(
+      "explore",
+      "@local/api",
+      "-F",
+      "id",
+      "-F",
+      "title",
+    );
+    expect(errors).toEqual([{ id: eventId, title: "error of api" }]);
+    for (const target of [`@local/${eventId}`, `@local/api/${eventId}`]) {
+      // oxlint-disable-next-line no-await-in-loop -- CLI runs share one config directory and daemon
+      const viewed = await run("event", "view", target);
+      expect(viewed.exitCode, viewed.stderr).toBe(0);
+      expect(viewed.stdout).toContain(eventId);
+    }
+
     // `local` is a real organization, so it needs a login.
     const real = await run("trace", "list", "local/web");
     expect(real.exitCode).not.toBe(0);
     expect(real.stderr).toContain("Not authenticated");
+  }, 90_000);
+
+  test("@local never asks Sentry for what Local can't show", async () => {
+    await createSession("web", await availablePort());
+    const requests: string[] = [];
+    const sentry = createHttpServer((req, res) => {
+      requests.push(req.url ?? "");
+      res.writeHead(404).end("{}");
+    });
+    await new Promise<void>((resolve) =>
+      sentry.listen(0, "127.0.0.1", resolve),
+    );
+    const { port } = sentry.address() as AddressInfo;
+    const run = (...args: string[]) =>
+      runCli(args, {
+        env: {
+          SENTRY_CONFIG_DIR: getConfigDir(),
+          SENTRY_CLI_NO_TELEMETRY: "1",
+          SENTRY_AUTH_TOKEN: "real-token",
+          SENTRY_URL: `http://127.0.0.1:${port}`,
+        },
+      });
+    try {
+      for (const command of [
+        ["issue", "list", "@local/web"],
+        ["project", "delete", "@local/web", "--yes"],
+        ["org", "view", "@local"],
+        ["team", "list", "--org", "@local"],
+        ["api", "organizations/@local/issues/"],
+      ]) {
+        // oxlint-disable-next-line no-await-in-loop -- CLI runs share one config directory and daemon
+        const refused = await run(...command);
+        expect(refused.exitCode, command.join(" ")).not.toBe(0);
+        expect(refused.stderr).toContain("is not available on Sentry Local");
+      }
+      const id = "ab".repeat(16);
+      const missing = await run("event", "view", `@local/web/${id}`);
+      expect(missing.stderr).toContain("not found in @local/web");
+      const anywhere = await run("event", "view", `@local/${id}`);
+      expect(anywhere.stderr).toContain("explore @local/<session>");
+      const noId = await run("event", "view", "@local/web");
+      expect(noId.stderr).toContain("Sentry Local has no issues");
+
+      const noSession = await run("trace", "view", `@local/${id}`, "--web");
+      expect(noSession.stderr).toContain("Name it in the target");
+      expect(requests).toEqual([]);
+    } finally {
+      sentry.close();
+    }
   }, 90_000);
 
   test("views telemetry using quoted and split multi-word session names", async () => {
