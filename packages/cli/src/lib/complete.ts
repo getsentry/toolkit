@@ -307,7 +307,17 @@ const completeCachedIssues = entityCompleter("issue", completeOrgSlashProject);
  * after `org/`, which is no target to extend; otherwise
  * {@link completeCachedIssues}.
  */
-async function completeIssues(partial: string): Promise<Completion[]> {
+async function completeIssues(
+  partial: string,
+  { command }: CompleterContext,
+): Promise<Completion[]> {
+  const local = partial.startsWith("@")
+    ? await completeLocalTarget(partial, command)
+    : [];
+  // Sentry Local has sessions, but no issues to select
+  if (partial.startsWith("@local/")) {
+    return local;
+  }
   const slash = partial.indexOf("/");
   const prefix = partial.slice(0, slash + 1);
   const rest = partial.slice(slash + 1);
@@ -318,12 +328,13 @@ async function completeIssues(partial: string): Promise<Completion[]> {
     return [];
   }
   const { ISSUE_SELECTORS } = await import("./arg-parsing.js");
-  return Object.entries(ISSUE_SELECTORS)
+  const selectors = Object.entries(ISSUE_SELECTORS)
     .filter(([selector]) => selector.startsWith(rest.toLowerCase()))
     .map(([selector, picks]) => ({
       value: `${prefix}${selector}`,
       description: picks,
     }));
+  return [...selectors, ...local];
 }
 
 /**
@@ -356,7 +367,7 @@ const COMPLETERS = Object.freeze({
    * What `org/project` does plus cached issue short IDs, or magic selectors
    * (`@latest`, `org/@latest`) for a partial that starts one.
    */
-  issue: (partial) => completeIssues(partial),
+  issue: completeIssues,
   /**
    * `org/` prefixes and cached dashboards (`org/<id>`), in the first word
    * only: in `<org/project> <id-or-title>`, the org of the second word is

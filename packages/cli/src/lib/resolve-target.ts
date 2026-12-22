@@ -89,7 +89,11 @@ import { saveRepositoryLinks } from "./repository-link.js";
 import { fuzzyMatch } from "./fuzzy.js";
 import { getWorkTreePrefix, inferRepositoryName } from "./git.js";
 import { canShowSelectPrompt, selectWithFilter } from "./select-prompt.js";
-import { isLocalOrg } from "./local-server.js";
+import {
+  assertLocalCommand,
+  isLocalOrg,
+  isLocalTargetArgument,
+} from "./local-server.js";
 import { logger } from "./logger.js";
 import { resolveEffectiveOrg } from "./region.js";
 import { CONFIG_FILENAME, loadSentryCliRc } from "./sentryclirc.js";
@@ -890,6 +894,12 @@ export function resolveFromEnvVars(): {
   detectedFrom: string;
 } | null {
   const rawProject = getEnv()["SENTRY_PROJECT"]?.trim();
+  if (
+    isLocalOrg(getEnv()["SENTRY_ORG"]?.trim()) ||
+    isLocalTargetArgument(rawProject)
+  ) {
+    assertLocalCommand();
+  }
 
   // SENTRY_PROJECT=org/project combo takes priority.
   // If the value contains a slash it is always treated as combo notation;

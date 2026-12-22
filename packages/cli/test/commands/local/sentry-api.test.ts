@@ -5,8 +5,10 @@
  */
 
 import {
+  vGetProjectEventResponse,
   vListOrganizationEventsResponse,
   vListOrganizationTraceLogsResponse,
+  vResolveOrganizationEventIdResponse,
   vRetrieveProjectTraceItemResponse,
 } from "@sentry/api/valibot";
 import { safeParse } from "valibot";
@@ -17,10 +19,12 @@ import { buildApp } from "../../../src/commands/local/server.js";
 import { createLocalSessionStore } from "../../../src/commands/local/session-store.js";
 import {
   getProject,
+  getProjectEvent,
   getTrace,
   getTraceItem,
   listEvents,
   listTraceLogs,
+  resolveEventId,
   sessionStoreSource,
 } from "../../../src/commands/local/sentry-api.js";
 import {
@@ -125,6 +129,50 @@ const logs = envelope("log", {
     },
     { timestamp: T0 + 1, level: "warn", body: "cache cold" },
   ],
+});
+
+const ERROR_ID = "E".repeat(32);
+
+const failure = envelope("event", {
+  event_id: ERROR_ID,
+  timestamp: T0 + 0.3,
+  platform: "python",
+  level: "fatal",
+  environment: "dev",
+  release: "shop@1.0.0",
+  transaction: "POST /checkout",
+  sdk: { name: "sentry.python", version: "2.0.0" },
+  tags: [["region", "eu"]],
+  user: { id: 7 },
+  extra: { cart: [1, 2] },
+  contexts: { trace: { trace_id: TRACE_ID, span_id: "a000000000000002" } },
+  exception: {
+    values: [
+      {
+        type: "KeyError",
+        value: "card",
+        stacktrace: {
+          frames: [
+            {
+              filename: "pay.py",
+              function: "pay",
+              lineno: 2,
+              pre_context: ["def pay(order):"],
+              context_line: "    order['card']",
+              in_app: true,
+            },
+          ],
+        },
+      },
+    ],
+  },
+});
+
+const notice = envelope("event", {
+  event_id: "f".repeat(32),
+  timestamp: T0 + 5,
+  level: "warning",
+  message: "cache cold",
 });
 
 async function sessionWith(...bodies: string[]) {
@@ -476,7 +524,7 @@ describe("listEvents", () => {
       listEvents(source, {
         ...base,
         org: "@local",
-        query: { ...TRACE_LIST, dataset: "errors" },
+        query: { ...TRACE_LIST, dataset: "tracemetrics" },
       }),
     ).toMatchObject({ status: 400 });
     expect(
@@ -485,7 +533,7 @@ describe("listEvents", () => {
   });
 });
 
-test("finds spans and logs by the process that sent them", async () => {
+test("finds spans, logs, and errors by the process that sent them", async () => {
   const { plane, source } = await sessionWith(users);
   const named = envelope("log", {
     items: [
@@ -496,8 +544,9 @@ test("finds spans and logs by the process that sent them", async () => {
       },
     ],
   });
-  await ingest(plane, "shop", [checkout, logs, named], "api");
-  const count = (dataset: "spans" | "logs", query: string) =>
+  const error = envelope("event", { message: "boom", timestamp: T0 });
+  await ingest(plane, "shop", [checkout, logs, named, error], "api");
+  const count = (dataset: "spans" | "logs" | "errors", query: string) =>
     (
       listEvents(source, {
         org: "@local",
@@ -512,6 +561,7 @@ test("finds spans and logs by the process that sent them", async () => {
   expect(count("logs", "process:api")).toBe(4);
   expect(count("logs", "service.name:billing")).toBe(1);
   expect(count("logs", "service.name:api")).toBe(0);
+  expect(count("errors", "process:api")).toBe(1);
 });
 
 describe("logs", () => {
@@ -671,6 +721,111 @@ describe("logs", () => {
   });
 });
 
+describe("events", () => {
+  test("searches errors and messages by their plain fields", async () => {
+    const { source } = await sessionWith(checkout, failure, notice);
+    const search = (query: string, field = ["id", "title"]) =>
+      listEvents(source, {
+        org: "@local",
+        url: "http://localhost:8969/api/0/organizations/@local/events/",
+        now: NOW,
+        query: { dataset: "errors", field, query, sort: "-timestamp" },
+      });
+    const error = { id: "e".repeat(32), title: "KeyError: card" };
+    const message = { id: "f".repeat(32), title: "cache cold" };
+    // The transaction is not an error.
+    expect(search("project:web").body).toMatchObject({
+      data: [message, error],
+    });
+    for (const query of [
+      "error.type:KeyError",
+      "level:fatal",
+      "environment:dev region:eu",
+      `trace:${TRACE_ID}`,
+      "card",
+    ]) {
+      expect(search(query).body, query).toMatchObject({ data: [error] });
+    }
+    expect(search("cold").body).toMatchObject({ data: [message] });
+    expect(search("level:>=warning")).toMatchObject({
+      status: 400,
+      body: { detail: expect.stringContaining("level:[warning,error,fatal]") },
+    });
+    expect(search("", ["title", "count()"])).toMatchObject({
+      status: 400,
+      body: { detail: expect.stringContaining("such as id, title") },
+    });
+  });
+
+  test("returns an event in the shape Sentry does", async () => {
+    const { source } = await sessionWith(checkout, failure);
+    const params = { org: "@local", project: "web" };
+    const found = getProjectEvent(source, { ...params, eventId: ERROR_ID });
+    expect(found).toMatchObject({
+      status: 200,
+      body: {
+        eventID: "e".repeat(32),
+        type: "error",
+        title: "KeyError: card",
+        culprit: "POST /checkout",
+        dateCreated: new Date((T0 + 0.3) * 1000).toISOString(),
+        groupID: null,
+        context: { cart: [1, 2] },
+        contexts: { trace: { trace_id: TRACE_ID } },
+        entries: [
+          {
+            type: "exception",
+            data: {
+              values: [
+                {
+                  type: "KeyError",
+                  stacktrace: {
+                    frames: [
+                      {
+                        lineNo: 2,
+                        context: [
+                          [1, "def pay(order):"],
+                          [2, "    order['card']"],
+                        ],
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    });
+    expect(
+      (found.body as { tags: { key: string; value: string }[] }).tags,
+    ).toEqual(
+      expect.arrayContaining([
+        { key: "level", value: "fatal" },
+        { key: "environment", value: "dev" },
+        { key: "region", value: "eu" },
+      ]),
+    );
+    expect(
+      getProjectEvent(source, { ...params, eventId: "0".repeat(32) }).status,
+    ).toBe(404);
+  });
+
+  test("finds the session that holds an event", async () => {
+    const { plane, source } = await sessionWith(failure);
+    await ingest(plane, "api", [notice]);
+    expect(
+      resolveEventId(source, { org: "@local", eventId: ERROR_ID }),
+    ).toMatchObject({
+      status: 200,
+      body: { organizationSlug: "@local", projectSlug: "web" },
+    });
+    expect(
+      resolveEventId(source, { org: "@local", eventId: "0".repeat(32) }).status,
+    ).toBe(404);
+  });
+});
+
 describe("getTrace", () => {
   test("joins the spans of every process into one tree", async () => {
     const { source } = await sessionWith(checkout, worker, users);
@@ -782,7 +937,16 @@ describe("response shapes", () => {
   // vGetOrganizationTraceResponse is `array(unknown)`, so the trace route
   // relies on its GetOrganizationTraceResponse return type instead.
   test("match the @sentry/api response schemas", async () => {
-    const { source } = await sessionWith(checkout, worker, users);
+    const bareId = "1".repeat(32);
+    const bare = envelope("transaction", { event_id: bareId, contexts: {} });
+    const { source } = await sessionWith(
+      checkout,
+      worker,
+      users,
+      failure,
+      notice,
+      bare,
+    );
     const issues = (schema: Parameters<typeof safeParse>[0], body: unknown) =>
       safeParse(schema, body).issues?.map(
         (issue) =>
@@ -806,6 +970,18 @@ describe("response shapes", () => {
     expect(
       issues(vRetrieveProjectTraceItemResponse, item.body),
     ).toBeUndefined();
+    for (const eventId of [ERROR_ID, "f".repeat(32), bareId]) {
+      const event = getProjectEvent(source, {
+        org: "@local",
+        project: "web",
+        eventId,
+      });
+      expect(issues(vGetProjectEventResponse, event.body)).toBeUndefined();
+      const resolved = resolveEventId(source, { org: "@local", eventId });
+      expect(
+        issues(vResolveOrganizationEventIdResponse, resolved.body),
+      ).toBeUndefined();
+    }
   });
 });
 
@@ -821,6 +997,14 @@ describe("HTTP", () => {
       "http://localhost:8969/api/0/projects/%40local/web/",
     );
     expect(encoded.status).toBe(200);
+    const event = await plane.app.request(
+      "http://localhost:8969/api/0/projects/%40local/web/events/e1/",
+    );
+    expect(await event.json()).toMatchObject({ title: "POST /checkout" });
+    const located = await plane.app.request(
+      "http://localhost:8969/api/0/organizations/%40local/eventids/e1/",
+    );
+    expect(await located.json()).toMatchObject({ projectSlug: "web" });
     const real = await plane.app.request(
       "http://localhost:8969/api/0/projects/local/web/",
     );

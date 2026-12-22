@@ -191,11 +191,11 @@ Runs that use the same name at the same time share a session, so you can start s
 
 A background process, the daemon, holds the sessions. It starts and stops on its own, so you rarely need `sentry local daemon start`. `sentry local daemon stop` and `sentry local daemon restart` delete all sessions.
 
-### Query a session with trace, span, and log
+### Query a session with `@local`
 
 `sentry trace list`, `trace view`, `trace logs`, `span list`, `span view`,
-`log list`, `log view`, and `log tail` read a session when the organization is
-`@local`, with no login:
+`log list`, `log view`, `log tail`, `event view`, and `explore` read a session
+when the organization is `@local`, with no login:
 
 <!-- allow-commands: shows @local across commands, not local usage -->
 ```bash
@@ -203,23 +203,30 @@ sentry log list @local/web -q "severity:error"
 sentry span list @local/web -q "op:db duration:>100ms"
 sentry trace view @local/<trace-id>
 sentry log tail @local/
+sentry explore @local/web -F id -F title -F timestamp
+sentry event view @local/<event-id>
 ```
 
 The project is a session name or ID. With no project, as in `@local/`, a list
 reads the newest open session, or the sessions that `project:` filters in `-q`
-name. A trace or log ID with no session, as in `@local/<trace-id>`, is looked
+name. A trace, log, or event ID with no session, as in `@local/<trace-id>`, is looked
 up in every session. SDKs send no log ID, so Sentry Local gives each log one.
 
-`-q "process:api"` keeps the spans and logs that process `api` of a
+`-q "process:api"` keeps what process `api` of a
 `sentry local run --session` sent.
 
 These commands send no stored or environment token to Sentry Local: they send a
 fixed placeholder token, and no `SENTRY_CUSTOM_HEADERS`. `-q` supports filters,
 negation, lists, `has:`, comparisons on numbers, durations, and dates, `AND`,
 `OR` between values of one key, and free text, but not aggregates, `is:`, or
-regular expressions. List log severities, as in `severity:[warn,error,fatal]`:
-`severity:>=warn` fails. A command that calls a route Sentry Local does not serve
-fails with an error that names the commands it supports.
+regular expressions. List log severities and error levels, as in
+`severity:[warn,error,fatal]`: `severity:>=warn` fails. `explore` reads
+the errors, spans, and logs datasets, and needs a plain `--field` for each column, because its default ones count events.
+
+`--web` opens the session in the Sentry Local viewer. Sentry Local does not
+group events into issues, so `event view` needs an event ID, and `issue list`
+and every other command fails on `@local` with an error that names the ones
+above.
 
 ## Port already in use
 

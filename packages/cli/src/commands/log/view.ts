@@ -41,6 +41,7 @@ import {
   FRESH_FLAG,
 } from "../../lib/list-command.js";
 import { isLocalOrg, targetPrefix } from "../../lib/local-server.js";
+import { openLocalViewer } from "../../lib/local-viewer.js";
 import { logger } from "../../lib/logger.js";
 import { prompt } from "../../lib/prompt.js";
 import {
@@ -532,7 +533,9 @@ export const viewCommand = buildCommand({
     const { logIds, ...target } = await args.resolved;
 
     if (flags.web) {
-      await handleWebOpen(target.org, logIds);
+      if (!(await openLocalViewer(target.org, target.project))) {
+        await handleWebOpen(target.org, logIds);
+      }
       return;
     }
 
