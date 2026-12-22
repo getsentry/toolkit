@@ -63,6 +63,10 @@
       "types": "./src/search-query.ts",
       "default": "./src/search-query.ts"
     },
+    "./search-match": {
+      "types": "./src/search-match.ts",
+      "default": "./src/search-match.ts"
+    },
     "./sentry-host": {
       "types": "./src/sentry-host.ts",
       "default": "./src/sentry-host.ts"

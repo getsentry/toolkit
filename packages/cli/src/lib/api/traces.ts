@@ -660,7 +660,9 @@ async function fetchTransactionsPage(
     options.projectId,
   );
   const projectFilter =
-    numericProjectId === undefined ? `project:${projectSlug}` : "";
+    numericProjectId === undefined && projectSlug
+      ? `project:${projectSlug}`
+      : "";
   const fullQuery = ["is_transaction:true", projectFilter, options.query]
     .filter(Boolean)
     .join(" ");
@@ -711,6 +713,7 @@ async function fetchTransactionsPage(
  * Handles project slug vs numeric ID automatically:
  * - Numeric IDs (or `options.projectId`) are passed as the `project` parameter
  * - Slugs fall back to `project:{slug}` in the query string when no ID is known
+ * - An empty slug sends no project, for `trace list local/`
  *
  * When `limit` exceeds {@link API_MAX_PER_PAGE}, transparently fetches multiple
  * pages using cursor-based pagination (bounded by {@link MAX_PAGINATION_PAGES}).

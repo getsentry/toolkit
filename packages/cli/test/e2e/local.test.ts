@@ -771,6 +771,58 @@ describe("Local daemon E2E", () => {
     }
   }, 30_000);
 
+  test("trace list local/ reads the newest session, or those --query names", async () => {
+    const port = await availablePort();
+    const now = Date.now() / 1000;
+    for (const [index, label] of ["api", "web"].entries()) {
+      // oxlint-disable-next-line no-await-in-loop -- `web` must be the newest session
+      const session = await createSession(label, port);
+      // oxlint-disable-next-line no-await-in-loop -- sends to the session just created
+      const response = await fetch(session.ingestUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-sentry-envelope" },
+        body: [
+          {},
+          { type: "transaction" },
+          {
+            event_id: String(index).repeat(32),
+            transaction: `GET /${label}`,
+            start_timestamp: now - 10 + index,
+            timestamp: now - 9 + index,
+            contexts: {
+              trace: {
+                trace_id: String(index + 1).repeat(32),
+                span_id: String(index + 1).repeat(16),
+              },
+            },
+          },
+        ]
+          .map((value) => JSON.stringify(value))
+          .join("\n"),
+      });
+      expect(response.status).toBe(200);
+    }
+    const list = async (...args: string[]) => {
+      const result = await runCli(["trace", "list", ...args, "--json"], {
+        env: {
+          SENTRY_CONFIG_DIR: getConfigDir(),
+          SENTRY_CLI_NO_TELEMETRY: "1",
+          SENTRY_AUTH_TOKEN: "",
+          SENTRY_TOKEN: "",
+        },
+      });
+      expect(result.exitCode, result.stderr).toBe(0);
+      return (
+        JSON.parse(result.stdout) as { data: { transaction: string }[] }
+      ).data.map((trace) => trace.transaction);
+    };
+    expect(await list("local/")).toEqual(["GET /web"]);
+    expect(await list("local/api")).toEqual(["GET /api"]);
+    expect(
+      await list("local/", "--query", "project:api OR project:web"),
+    ).toEqual(["GET /web", "GET /api"]);
+  }, 30_000);
+
   test("views telemetry using quoted and split multi-word session names", async () => {
     const session = await createSession("My App", await availablePort());
     const eventId = "d".repeat(32);
