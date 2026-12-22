@@ -97,7 +97,9 @@ account.
   a name. Captured output carries it as `service.name`.
 - In a session, each process sends to its own URL under the session's, so
   `local log list <session> <process>` covers SDK logs and captured output
-  alike. The session's own URL still takes envelopes, with no process name.
+  alike. `local event list` and `local trace list` take process names the same
+  way; a trace belongs to every process that sent part of it. The session's
+  own URL still takes envelopes, with no process name.
 - A run ends when one of its processes exits on its own, and stops the
   others. A process that `local session restart` started does not end the
   run when it exits, unless no other process is left running, so a crash can

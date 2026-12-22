@@ -206,6 +206,9 @@ export const LocalEventSummarySchema = object({
   timestamp: text("When the SDK recorded it, ISO 8601"),
   traceId: text("Trace ID, when the item or envelope header has one"),
   count: count("Logs in a log batch, or spans in a span batch"),
+  process: text(
+    "Process of a `local run --session` that sent it: its --app name, or its position",
+  ),
   receivedAt: text("When the receiver accepted it, ISO 8601"),
 });
 
@@ -256,6 +259,12 @@ export const LocalTraceSummarySchema = object({
   failedSpanCount: pipe(number(), description("Spans with a failed status")),
   errorCount: pipe(number(), description("Error and message events")),
   logCount: pipe(number(), description("Logs")),
+  processes: pipe(
+    optional(array(string())),
+    description(
+      "Processes of a `local run --session` that sent some of it, by --app name or position",
+    ),
+  ),
 });
 
 /** `local trace list`. */
