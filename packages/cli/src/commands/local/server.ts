@@ -225,7 +225,8 @@ export function parseFilter(value: string): FilterValue {
 }
 
 type LocalFlags = {
-  readonly port: number;
+  /** Omitted unless the user passed `--port`; serve then uses {@link DEFAULT_PORT}. */
+  readonly port?: number;
   readonly host: string;
   readonly quiet: boolean;
   readonly filter: FilterValue[];
@@ -267,8 +268,6 @@ export async function runsDetectedCommand(
   ) => Promise<void>;
   await run.call(context, {
     ...flags,
-    // `--port` defaults here; `run` picks its own port when it is left out
-    port: flags.port === DEFAULT_PORT ? undefined : flags.port,
     verify: false,
     timeout: 0,
     "capture-output": false,
@@ -1548,8 +1547,8 @@ export const serverCommand = buildCommand({
       port: {
         kind: "parsed",
         parse: textParser(parsePort),
-        brief: "Port to listen on",
-        default: String(DEFAULT_PORT),
+        brief: `Port to listen on (default: ${DEFAULT_PORT})`,
+        optional: true,
       },
       host: {
         kind: "parsed",
@@ -1620,7 +1619,8 @@ export const serverCommand = buildCommand({
     validateSessionHost(flags.session, flags.host);
     validateAllowedOriginsScope(flags["allowed-origin"], flags.session);
     const activeFilters = new Set(flags.filter);
-    const url = formatLocalServerUrl(flags.host, flags.port);
+    const port = flags.port ?? DEFAULT_PORT;
+    const url = formatLocalServerUrl(flags.host, port);
 
     if (flags.session) {
       const {
@@ -1754,11 +1754,7 @@ export const serverCommand = buildCommand({
       allowedOrigins: flags["allowed-origin"],
     });
 
-    const { server, port: boundPort } = await tryListen(
-      app,
-      flags.port,
-      flags.host,
-    );
+    const { server, port: boundPort } = await tryListen(app, port, flags.host);
 
     const listenUrl = formatLocalServerUrl(flags.host, boundPort);
     logger.info("Sentry Local Dev Server");

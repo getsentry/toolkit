@@ -187,9 +187,12 @@ process dies during that critical section, startup preserves the guard and repor
 its path; confirm the owning process has stopped before removing the guard and
 retrying.
 Startup waits through the listener retry window and preserves active startup locks.
-If a server that is not a Local daemon, such as a foreground `local serve` or a
-`local run` without `--session`, already answers on the port, startup fails right
-away and asks you to stop it or pass `--port`.
+If a server that is not a Local daemon, such as an older Spotlight, a foreground
+`local serve`, or a `local run` without `--session`, already holds port 8969, the
+daemon starts on a free port instead and prints which one. Commands find it
+through the discovery file, and session URLs and DSNs carry that port. With an
+explicit `--port` that such a server holds, startup fails right away and asks
+you to stop it or pass another `--port`.
 Concurrent foreground and managed starts join the same daemon: session creation
 waits for a live foreground owner to publish authenticated discovery, even if a
 competing child exits before that owner finishes binding.

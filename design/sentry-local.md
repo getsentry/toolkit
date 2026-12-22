@@ -56,6 +56,11 @@ account.
 - Each session has one URL, `http://localhost:8969/stream/<id>`: SDKs post
   envelopes to it and viewers read its stream. The daemon's own `/stream`
   sends its session list and updates it as sessions start and close.
+- The daemon starts on port 8969. When something that is not a Local daemon
+  holds 8969, such as an older Spotlight or a plain `local serve`, and the user
+  passed no `--port`, it starts on a free port and says so. Commands find the
+  daemon through its discovery file, never by its port, and session URLs carry
+  the port it got. A `--port` that is taken fails with an error.
 - Session URLs carry no key. Any process on the machine can read or send to a
   session; browser pages can reach the daemon only from loopback origins and
   the hosted viewer.
