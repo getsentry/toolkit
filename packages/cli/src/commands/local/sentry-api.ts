@@ -1,7 +1,7 @@
 /**
  * The Sentry API routes the Local daemon serves, so the CLI's
- * issue, event, trace, span, and log commands and `explore` read a session through
- * organization `@local` (`LOCAL_COMMANDS` in `lib/local-server.ts`).
+ * issue, event, trace, span, and log commands and `explore` read a session
+ * through organization `@local` (those that declare `supportsLocal`).
  *
  * Each handler is a plain function over a {@link LocalApiSource}: request
  * parameters in, status and body out. {@link mountLocalSentryApi} puts them on
@@ -123,7 +123,7 @@ function queryError(message: string): LocalApiResponse<never> {
 export function notServed(method: string, path: string): LocalApiResponse {
   return detail(
     404,
-    `Sentry Local does not serve ${method} ${path}. Commands that read '${LOCAL_ORG}': ${[...LOCAL_COMMANDS].join(", ")}.`,
+    `Sentry Local does not serve ${method} ${path}. Commands that read '${LOCAL_ORG}': ${LOCAL_COMMANDS.join(", ")}.`,
   );
 }
 

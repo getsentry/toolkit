@@ -198,6 +198,7 @@ async function executeTraceSingleFetch(
 export const listCommand = buildListCommand(
   "log",
   {
+    supportsLocal: true,
     docs: {
       brief: "List logs from a project",
       fullDescription:

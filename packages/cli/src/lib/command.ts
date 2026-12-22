@@ -87,7 +87,6 @@ import {
   applyBoundPositionals,
   argumentsUsage,
   checkDestructive,
-  commandPath,
   orgArguments,
   rawPositional,
 } from "./positional-parse.js";
@@ -255,6 +254,13 @@ type LocalCommandBuilderArguments<
    * commands.
    */
   readonly streams?: true | { readonly flag: string };
+  /**
+   * Whether the command reads organization `@local`: the Sentry Local daemon
+   * serves every route it calls (see `local-server.ts`). Any other command
+   * refuses it before it sends a request, and shell completion offers
+   * `@local/<session>` only for these.
+   */
+  readonly supportsLocal?: true;
 };
 
 // ---------------------------------------------------------------------------
@@ -547,6 +553,16 @@ const GLOBAL_FLAG_DEFAULTS: Record<string, unknown> = {
 const ALWAYS_STRIP = new Set([LOG_LEVEL_KEY]);
 
 /**
+ * The running command's path without the program name, such as `trace list`,
+ * from its context. Only tests run a command without one.
+ */
+function commandPath(context: unknown): string | undefined {
+  const prefix = (context as { commandPrefix?: readonly string[] } | undefined)
+    ?.commandPrefix;
+  return prefix?.slice(1).join(" ");
+}
+
+/**
  * Merge global flags into a command's existing flags.
  *
  * For each global flag, if the command doesn't already define it, the
@@ -831,7 +847,7 @@ export function buildCommand<
   ) {
     // Before the arguments are parsed: a command that doesn't read `@local`
     // may not accept it as a target either, and fails with one clear error
-    enterCommand(commandPath(this), [
+    enterCommand(builderArgs.supportsLocal ? undefined : commandPath(this), [
       ...orgArguments(positionalArgs, existingParams["positional"]),
       flags["org"],
     ]);
@@ -1073,6 +1089,9 @@ export function buildCommand<
   }
   if (builderArgs.destructive) {
     (cmd as unknown as Record<string, unknown>)["__destructive"] = true;
+  }
+  if (builderArgs.supportsLocal) {
+    (cmd as unknown as Record<string, unknown>)["__supportsLocal"] = true;
   }
   if (builderArgs.streams) {
     (cmd as unknown as Record<string, unknown>)["__streams"] =

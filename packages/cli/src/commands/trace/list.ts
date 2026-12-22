@@ -205,6 +205,7 @@ function jsonTransformTraceList(
 }
 
 export const listCommand = buildListCommand("trace", {
+  supportsLocal: true,
   docs: {
     brief: "List recent traces in a project",
     fullDescription:

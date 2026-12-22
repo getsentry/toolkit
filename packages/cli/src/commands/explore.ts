@@ -742,6 +742,7 @@ function buildResultHint(rowCount: number, nav: string): string | undefined {
 // ---------------------------------------------------------------------------
 
 export const exploreCommand = buildListCommand("explore", {
+  supportsLocal: true,
   docs: {
     brief: topLevelBrief("explore"),
     fullDescription:
