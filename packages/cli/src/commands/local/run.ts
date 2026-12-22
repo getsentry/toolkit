@@ -168,7 +168,6 @@ import {
   takeDetachedMarker,
   validateDetach,
 } from "./detached-run.js";
-import { readStartId } from "./leftover-apps.js";
 import { gracefulKill } from "./stop-app.js";
 import type { LocalProcess } from "../../output-schemas/local.js";
 
@@ -1528,10 +1527,9 @@ export const runCommand = buildCommand({
     // A shell command's app runs under the shell, which passes no signal on,
     // and several apps can't all hold the terminal's foreground, so each gets
     // its own group to stop, also on a terminal.
-    const ownGroup =
-      shellCommands || inBackground
-        ? process.platform !== "win32"
-        : startsOwnProcessGroup();
+    const ownGroup = shellCommands
+      ? process.platform !== "win32"
+      : startsOwnProcessGroup();
     const piped = useJson || captureOutput;
     // Where `stdio: "inherit"` would have sent the app's output, or nowhere
     // when --json records it as logs instead. Several processes get their
@@ -1613,7 +1611,6 @@ export const runCommand = buildCommand({
       const snapshot = procs.map((proc) => ({
         ...describeProcess(proc),
         runPid,
-        startId: proc.startId,
       }));
       reporting = reporting
         .then(async () => {
@@ -1697,7 +1694,6 @@ export const runCommand = buildCommand({
         // It has no console to share, so each app would open a window.
         windowsHide: inBackground,
       };
-      const startedAt = Date.now();
       const [cmd = "", ...cmdArgs] = app.args;
       // A shell command runs through the platform shell (`sh -c`, or
       // `cmd.exe /c` on Windows, which also finds `.cmd` files).
@@ -1715,8 +1711,7 @@ export const runCommand = buildCommand({
       proc.child = child;
       proc.forwarder = interruptForwarder(child, ownGroup);
       proc.state = "running";
-      proc.startedAt = startedAt;
-      proc.startId = inBackground ? readStartId(child.pid) : undefined;
+      proc.startedAt = Date.now();
       proc.exit = undefined;
       if (proc.capture) {
         proc.capture.attach(child, proc.output);
@@ -1974,15 +1969,6 @@ export const runCommand = buildCommand({
       ) {
         await stopApps();
       }
-      if (inBackground && daemonSession) {
-        // Their PIDs are free for other processes now.
-        const session = daemonSession;
-        await reporting
-          .then(() => reportLocalDaemonProcesses(session, []))
-          .catch((error: unknown) =>
-            logger.debug("Could not report the end of the run", error),
-          );
-      }
       for (const { forwarder } of procs) {
         forwarder?.dispose();
       }
@@ -2115,7 +2101,6 @@ type RunProcess = {
   child?: ChildProcess;
   forwarder?: ReturnType<typeof interruptForwarder>;
   startedAt?: number;
-  startId?: string | undefined;
   restarts: number;
   /** How it last ended on its own; a restart's stop doesn't count. */
   exit?: ChildExit | undefined;
@@ -2136,7 +2121,7 @@ function describeProcess(proc: RunProcess): LocalProcess {
     name: proc.app.name,
     command: proc.app.args.join(" "),
     state: proc.state,
-    pid: running || proc.state === "restarting" ? proc.child?.pid : undefined,
+    pid: running ? proc.child?.pid : undefined,
     startedAt: proc.startedAt,
     restarts: proc.restarts,
     exitCode: proc.exit?.code ?? undefined,

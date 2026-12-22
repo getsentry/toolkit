@@ -33,7 +33,7 @@ import type {
   LocalSessionViewSchema,
 } from "../../output-schemas/local.js";
 import { ensureLocalDaemon, requestLocalDaemon, selfArgs } from "./daemon.js";
-import { describeLeftovers, leftoversOf } from "./leftover-apps.js";
+import { describeLeftovers, leftoversOf, lostItsRun } from "./leftover-apps.js";
 import type { NamedCommand } from "./process-names.js";
 import { isLoopbackHost } from "./server.js";
 import { openLocalUiIfRequested } from "./ui.js";
@@ -158,11 +158,13 @@ function refuseSecondRun(
   session: SessionView | undefined,
   names: readonly string[],
 ): void {
-  // One of these could hold a port, and answer in place of the new app.
-  const leftovers = leftoversOf(session?.processes);
-  if (leftovers.length > 0) throw new CliError(describeLeftovers(leftovers));
   if (session?.state !== "open") return;
-  const running = (session.processes ?? [])
+  const { processes = [] } = session;
+  // One of these could hold a port, and answer in place of the new app.
+  const leftovers = leftoversOf(processes);
+  if (leftovers.length > 0) throw new CliError(describeLeftovers(leftovers));
+  const running = processes
+    .filter((process) => !lostItsRun(process))
     .map(({ name }) => name)
     .filter((name) => names.includes(name));
   if (running.length === 0) return;

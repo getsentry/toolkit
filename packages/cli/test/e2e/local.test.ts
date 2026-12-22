@@ -370,6 +370,52 @@ describe("Local daemon E2E", () => {
     ).toHaveLength(1);
   }, 30_000);
 
+  test("session restart ends the old app, not only its shell", async () => {
+    const port = await availablePort();
+    const url = `http://127.0.0.1:${port}`;
+    const script = join(getConfigDir(), "app.cjs");
+    // It answers with its own PID, and a request to /stop ends it.
+    await writeFile(
+      script,
+      `require("http").createServer((q, r) => r.end(String(process.pid), () => q.url === "/stop" && process.exit())).listen(${port}, "127.0.0.1")`,
+    );
+    const pid = async () => {
+      const response = await fetch(url).catch(() => undefined);
+      return response && Number(await response.text());
+    };
+    const run = runCli(
+      [
+        "local",
+        "run",
+        "--session",
+        "tree",
+        "--port",
+        String(await availablePort()),
+        "--app",
+        `api="${process.execPath}" "${script}"`,
+      ],
+      {
+        env: {
+          SENTRY_CONFIG_DIR: getConfigDir(),
+          SENTRY_CLI_NO_TELEMETRY: "1",
+          SENTRY_AUTH_TOKEN: "",
+          SENTRY_TOKEN: "",
+        },
+      },
+    );
+    await expect.poll(pid, { timeout: 30_000 }).toBeTypeOf("number");
+    const old = must(await pid());
+
+    const restarted = await cli("session", "restart", "tree", "api");
+    expect(restarted.exitCode, restarted.stderr).toBe(0);
+    expect(() => process.kill(old, 0)).toThrow("ESRCH");
+    await expect.poll(pid, { timeout: 30_000 }).toBeTypeOf("number");
+    expect(await pid()).not.toBe(old);
+
+    await fetch(`${url}/stop`);
+    expect((await run).exitCode).toBe(0);
+  }, 90_000);
+
   describe("run --detach and --wait", () => {
     /** Run `local run --json` in a new directory with these process-compose processes. */
     async function detach(
@@ -477,47 +523,57 @@ describe("Local daemon E2E", () => {
       expect(isAlive(running)).toBe(false);
     }, 90_000);
 
-    test("a restart ends the old app, not only its shell", async () => {
-      const { app, pid } = await server();
-      const { exitCode, stderr } = await detach({ api: app }, "-w");
-      expect(exitCode, stderr).toBe(0);
-      const old = await pid();
-      const restarted = await cli("session", "restart", "project", "api");
-      expect(restarted.exitCode, restarted.stderr).toBe(0);
-      expect(isAlive(old)).toBe(false);
-      await expect
-        .poll(() => pid().catch(() => undefined), { timeout: 15_000 })
-        .toBeTypeOf("number");
-      expect(await pid()).not.toBe(old);
-      await cli("session", "close", "project");
-    }, 90_000);
+    // Not on Windows: the shell dies with its run there, so its PID doesn't
+    // lead to the app that is left.
+    test.skipIf(process.platform === "win32")(
+      "a killed run leaves its apps, which close names and a new run refuses",
+      async () => {
+        const { app, pid } = await server();
+        const { record, stderr } = await detach({ api: app }, "-w");
+        const [api] = must(record, stderr).processes;
+        const running = must(api?.pid);
+        try {
+          process.kill(must(api).runPid, "SIGKILL");
+          await expectGone(must(api).runPid);
 
-    test("the apps of a killed run are stopped when its session closes", async () => {
-      const { app, pid } = await server();
-      const { record, stderr } = await detach({ api: app }, "-w");
-      const [api] = must(record, stderr).processes;
-      const running = await pid();
-      process.kill(must(api).runPid, "SIGKILL");
-      const closed = await cli("session", "close", "project");
-      expect(closed.exitCode, closed.stderr).toBe(0);
-      expect(closed.stderr).not.toContain("Left running");
-      await expectGone(running);
-    }, 90_000);
+          const next = await detach({ api: app }, "-w");
+          expect(next.exitCode).toBe(1);
+          expect(next.stderr).toContain(`Still running: api (PID ${running})`);
 
-    test("a new run after a killed one waits for its own app", async () => {
-      const { app, pid } = await server();
-      const { record, stderr } = await detach({ api: app }, "-w");
-      const [api] = must(record, stderr).processes;
-      const old = await pid();
-      process.kill(must(api).runPid, "SIGKILL");
-      await expectGone(must(api).runPid);
+          const closed = await cli("session", "close", "project");
+          expect(closed.exitCode, closed.stderr).toBe(0);
+          expect(closed.stderr).toContain(
+            `Still running: api (PID ${running})`,
+          );
+          expect(closed.stderr).toContain(`kill -- -${running}`);
+          expect(await pid()).toBeTypeOf("number");
+          expect(await pidsOf("project")).toEqual([]);
+        } finally {
+          process.kill(-running, "SIGKILL");
+        }
+      },
+      90_000,
+    );
 
-      const next = await detach({ api: app }, "-w");
-      expect(next.exitCode, next.stderr).toBe(0);
-      expect(isAlive(old)).toBe(false);
-      expect(await pid()).not.toBe(old);
-      await cli("session", "close", "project");
-    }, 90_000);
+    test.skipIf(process.platform === "win32")(
+      "a new run starts once the apps of a killed one are gone",
+      async () => {
+        const { app, pid } = await server();
+        const { record, stderr } = await detach({ api: app }, "-w");
+        const [api] = must(record, stderr).processes;
+        const old = await pid();
+        process.kill(must(api).runPid, "SIGKILL");
+        process.kill(-must(api?.pid), "SIGKILL");
+        await expectGone(must(api).runPid);
+        await expectGone(old);
+
+        const next = await detach({ api: app }, "-w");
+        expect(next.exitCode, next.stderr).toBe(0);
+        expect(await pid()).not.toBe(old);
+        await cli("session", "close", "project");
+      },
+      90_000,
+    );
 
     test("a failed process fails the command, and the rest runs until the daemon stops", async () => {
       const { exitCode, stderr } = await detach(

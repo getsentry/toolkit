@@ -197,10 +197,12 @@ account.
   no other setting for it. The run stops when its session closes or the
   daemon stops, because nothing could reach it after that
   (`sentry-local#run-detach`).
-- The daemon stops the apps of a background run that was killed. It checks
-  first that each PID is still the app the run started, by its start time:
-  leaving an app running is better than ending someone else's process
-  (`sentry-local#killed-run`).
+- When a background run is killed, its apps keep running. `session close`
+  names them, and a new `--detach` or `--wait` in that session is refused.
+  Nothing stops them automatically, because a PID can belong to another
+  process by then (`sentry-local#killed-run`). Gap: on Windows such an app
+  isn't found, because the shell above it dies with the run, so a new
+  `--wait` can take the old app for its own.
 - With one command and no `--session`, `--verify` succeeds only when the app
   sends an event (`sentry-local#verify-receives`,
   `sentry-local#verify-no-event`).

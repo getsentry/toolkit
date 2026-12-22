@@ -1,9 +1,8 @@
 /** Stop an app that a run started, with everything it started itself. */
 
 import { type ChildProcess, execFile } from "node:child_process";
-import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
-import { appIsRunning, signalProcessGroup } from "../../lib/child-signals.js";
+import { appIsRunning, signalApp } from "../../lib/child-signals.js";
 import { logger } from "../../lib/logger.js";
 
 /** Grace period before escalating SIGTERM to SIGKILL. */
@@ -15,29 +14,20 @@ const GROUP_POLL_MS = 50;
 /**
  * Send SIGTERM, wait up to {@link KILL_GRACE_MS}, then SIGKILL if still alive.
  * With its own process group the whole group is signalled, so a wrapper that
- * exited early does not leave the app it started running. Windows can't ask
- * an app to stop, so there its process tree is ended at once.
+ * exited early does not leave the app it started running. Windows has no
+ * groups and no SIGTERM, so there the app's process tree is ended at once.
  */
 export async function gracefulKill(
   child: ChildProcess,
   ownGroup: boolean,
 ): Promise<void> {
+  if (ownGroup) {
+    await stopProcessGroup(child);
+    return;
+  }
   // No pid means the spawn failed: there is nothing to kill, and `close` may
   // never fire, so waiting for it would hang.
-  if (child.pid === undefined) {
-    return;
-  }
-  if (ownGroup) {
-    if (!appIsRunning(child.pid)) {
-      return;
-    }
-    await stopProcessGroup(child.pid);
-    if (child.exitCode === null && child.signalCode === null) {
-      await new Promise<void>((r) => child.once("close", () => r()));
-    }
-    return;
-  }
-  if (child.exitCode !== null) {
+  if (child.exitCode !== null || child.pid === undefined) {
     return;
   }
   const closed = new Promise<true>((r) => child.once("close", () => r(true)));
@@ -49,10 +39,14 @@ export async function gracefulKill(
     logger.debug("Child already exited during graceful kill", error);
     return;
   }
+  let graceTimer: ReturnType<typeof setTimeout> | undefined;
   const exited = await Promise.race([
     closed,
-    sleep(KILL_GRACE_MS, false, { ref: false }),
+    new Promise<false>((r) => {
+      graceTimer = setTimeout(() => r(false), KILL_GRACE_MS);
+    }),
   ]);
+  clearTimeout(graceTimer);
   // oxlint-disable-next-line typescript/no-unnecessary-condition -- exitCode changes while awaiting; TS keeps the earlier narrowing
   if (!exited && child.exitCode === null) {
     try {
@@ -65,17 +59,8 @@ export async function gracefulKill(
   }
 }
 
-/** SIGTERM the process group `pid`, then SIGKILL what is left after the grace period. */
-export async function stopProcessGroup(pid: number): Promise<void> {
-  signalProcessGroup(pid, "SIGTERM");
-  if (!(await waitForAppExit(pid, KILL_GRACE_MS))) {
-    signalProcessGroup(pid, "SIGKILL");
-    await waitForAppExit(pid, KILL_GRACE_MS);
-  }
-}
-
 /** End a Windows process and all it started. Returns whether that worked. */
-export async function endProcessTree(pid: number): Promise<boolean> {
+async function endProcessTree(pid: number): Promise<boolean> {
   try {
     await promisify(execFile)("taskkill", ["/T", "/F", "/PID", String(pid)], {
       windowsHide: true,
@@ -87,6 +72,22 @@ export async function endProcessTree(pid: number): Promise<boolean> {
   }
 }
 
+/** SIGTERM the app's process group, then SIGKILL whatever is left after the grace period. */
+async function stopProcessGroup(child: ChildProcess): Promise<void> {
+  const pid = child.pid;
+  if (pid === undefined || !appIsRunning(pid)) {
+    return;
+  }
+  signalApp(child, "SIGTERM", true);
+  if (!(await waitForAppExit(pid, KILL_GRACE_MS))) {
+    signalApp(child, "SIGKILL", true);
+    await waitForAppExit(pid, KILL_GRACE_MS);
+  }
+  if (child.exitCode === null && child.signalCode === null) {
+    await new Promise<void>((r) => child.once("close", () => r()));
+  }
+}
+
 /** Wait until no process is left in the group `pid`, up to `ms`. */
 async function waitForAppExit(pid: number, ms: number): Promise<boolean> {
   const deadline = Date.now() + ms;
@@ -95,7 +96,7 @@ async function waitForAppExit(pid: number, ms: number): Promise<boolean> {
       return false;
     }
     // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
-    await sleep(GROUP_POLL_MS);
+    await new Promise((r) => setTimeout(r, GROUP_POLL_MS));
   }
   return true;
 }

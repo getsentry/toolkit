@@ -69,7 +69,7 @@ import {
   runLocalDaemonForeground,
   waitForLocalDaemonShutdown,
 } from "./daemon.js";
-import { describeLeftovers, isAlive, leftoversOf } from "./leftover-apps.js";
+import { describeLeftovers, leftoversOf } from "./leftover-apps.js";
 import {
   AMBIGUOUS_EVENT_CODE,
   EVENT_ID_PREFIX_MIN_LENGTH,
@@ -79,6 +79,7 @@ import { DEFAULT_PORT, parsePort } from "./server.js";
 import { levelRank } from "./event-summary.js";
 import { AMBIGUOUS_TRACE_CODE } from "./trace-tree.js";
 import { logger } from "../../lib/logger.js";
+import { isProcessRunning } from "../../lib/process-utils.js";
 import type {
   LocalDaemonPublicState,
   LocalDaemonStatusSchema as LocalDaemonStatusSchemaSource,
@@ -1449,7 +1450,7 @@ const sessionRestartCommand = buildCommand({
 /** Wait until the background runs `pids` have stopped their processes. */
 async function waitForRunsToStop(pids: ReadonlySet<number>): Promise<void> {
   const deadline = Date.now() + STOP_RUNS_TIMEOUT_MS;
-  while ([...pids].some(isAlive)) {
+  while ([...pids].some(isProcessRunning)) {
     if (Date.now() >= deadline) {
       logger.warn("The session's background run is still stopping.");
       return;
@@ -1478,13 +1479,9 @@ const sessionCloseCommand = buildCommand({
     const reference = singleReference(parts);
     const path = `/sessions/${encodeURIComponent(reference)}`;
     const notFound = () => sessionNotFoundError(reference);
-    const view = () =>
-      controlJson<InferOutput<typeof LocalSessionViewSchemaSource>>(
-        path,
-        {},
-        { notFound },
-      );
-    const { processes = [] } = await view();
+    const { processes = [] } = await controlJson<
+      InferOutput<typeof LocalSessionViewSchemaSource>
+    >(path, {}, { notFound });
     const closed = await controlJson<LocalSession>(
       `${path}/close`,
       { method: "POST" },
@@ -1493,7 +1490,7 @@ const sessionCloseCommand = buildCommand({
     await waitForRunsToStop(
       new Set(processes.flatMap(({ runPid }) => runPid ?? [])),
     );
-    const leftovers = leftoversOf((await view()).processes);
+    const leftovers = leftoversOf(processes);
     if (leftovers.length > 0) {
       logger.warn(describeLeftovers(leftovers));
     }

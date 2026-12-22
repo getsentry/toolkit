@@ -307,7 +307,7 @@ export const LocalProcessSchema = object({
     picklist(["starting", "running", "restarting", "exited"]),
     description("starting, running, restarting, or exited"),
   ),
-  pid: count("Process ID until it has ended"),
+  pid: count("Process ID while it runs"),
   startedAt: count("When it last started, epoch milliseconds"),
   restarts: pipe(number(), description("How often it was restarted")),
   exitCode: count("Exit code once it exited on its own"),

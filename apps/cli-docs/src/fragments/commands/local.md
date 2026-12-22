@@ -117,7 +117,7 @@ Unlike with `--app`, a process that exits doesn't stop the others, unless its `a
 - **Where it runs:** in the session `--session` names, or one named after the directory. A second background run of the same processes in that session is refused.
 - **What a failure does:** `--wait` fails when a process fails or exits before its `readiness_probe` passes, or when an `--app` process exits and so ends the run. With a process-compose file the other processes keep running, as they do in the foreground. With no `readiness_probe`, an app that crashes right after it starts can still count as ready.
 - **What `--timeout` does:** it ends only the wait, with exit code 124, and leaves the run going. Ctrl-C while waiting stops the run.
-- **What stops it:** closing its session, or stopping the daemon. If the run itself is killed, the daemon stops its apps. One that it can't confirm as the run's own, because its process ID may belong to another process by now, is left running, and `session close` prints its ID.
+- **What stops it:** closing its session, or stopping the daemon. If the run itself is killed, as with `kill -9`, its apps keep running. `sentry local session close` then prints their process IDs and how to stop them, and until that close a new background run in the session is refused. On Windows such an app isn't found, so stop it yourself.
 
 `--verify` and `--no-capture-output` don't work with either flag.
 

@@ -499,13 +499,11 @@ export function createLocalControlPlane({
     };
   };
 
-  app.get(`${CONTROL_PLANE_PREFIX}/sessions/:id`, async (c) => {
+  app.get(`${CONTROL_PLANE_PREFIX}/sessions/:id`, (c) => {
     const id = routeSessionId(c);
     if (!id) {
       return c.body(null, 404);
     }
-    // So that the list has no process that is about to be stopped.
-    await sessionStore.cleanUpKilledRuns(id);
     return c.json({
       ...sessionWithUrls(c, sessionStore.resolve(id)),
       processes: sessionStore.listProcesses(id),
@@ -884,12 +882,11 @@ export function createLocalControlPlane({
     },
   );
 
-  app.post(`${CONTROL_PLANE_PREFIX}/sessions/:id/close`, async (c) => {
+  app.post(`${CONTROL_PLANE_PREFIX}/sessions/:id/close`, (c) => {
     const id = routeSessionId(c, "write");
     if (!id) {
       return c.body(null, 404);
     }
-    await sessionStore.cleanUpKilledRuns(id);
     return c.json(sessionStore.close(id));
   });
 

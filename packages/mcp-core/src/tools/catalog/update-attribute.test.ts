@@ -29,7 +29,6 @@ const params: UpdateAttributeParams = {
   organizationSlug: "sentry-mcp-evals",
   regionUrl: null,
   projectSlug: "cloudflare-mcp",
-  delete: false,
   datasets: ["spans"],
   attributeKey: "custom.tier",
   attributeType: "string",
@@ -263,11 +262,6 @@ describe("update_attribute", () => {
   describe("rejected before calling Sentry", () => {
     it.each<[string, Record<string, unknown>, string]>([
       [
-        "a delete",
-        { delete: true },
-        "update_attribute does not support context deletion yet.",
-      ],
-      [
         "an array attribute",
         { attributeType: "array" },
         "Sentry can't store context for array attributes.",
@@ -326,7 +320,6 @@ describe("update_attribute", () => {
         organizationSlug: "sentry-mcp-evals",
         regionUrl: null,
         projectSlug: "cloudflare-mcp",
-        delete: false,
         datasets: ["spans"],
         attributeKey: "custom.tier",
         attributeType: "string",
