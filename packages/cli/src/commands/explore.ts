@@ -89,7 +89,7 @@ import {
   parseReplayEnvironmentFilter,
 } from "../lib/replay-search.js";
 import { resolveLogProjectId } from "../lib/resolve-target.js";
-import { sanitizeQuery } from "../lib/search-query.js";
+import { projectSearchFilter, sanitizeQuery } from "../lib/search-query.js";
 import { shellQuote } from "../lib/utils.js";
 import {
   type OrgOptionalTarget,
@@ -549,7 +549,9 @@ function resolveEventsQuery(
   const userQuery = sanitizeQuery(query, { allowBoolean: true });
   const legacyTransactions = LEGACY_TRANSACTION_DATASETS.has(dataset);
   const scope = [
-    project && projectId === undefined ? `project:${project}` : undefined,
+    project && projectId === undefined
+      ? projectSearchFilter(project)
+      : undefined,
     buildEnvironmentQuery(environment),
     legacyTransactions ? IS_TRANSACTION_FILTER : undefined,
   ]

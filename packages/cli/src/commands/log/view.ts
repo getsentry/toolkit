@@ -40,7 +40,11 @@ import {
   FRESH_ALIASES,
   FRESH_FLAG,
 } from "../../lib/list-command.js";
-import { isLocalOrg, targetPrefix } from "../../lib/local-server.js";
+import {
+  isLocalOrg,
+  targetInHint,
+  targetPrefix,
+} from "../../lib/local-server.js";
 import { openLocalViewer } from "../../lib/local-viewer.js";
 import { logger } from "../../lib/logger.js";
 import { prompt } from "../../lib/prompt.js";
@@ -146,7 +150,7 @@ async function validateAndRecoverLogId(
     });
     return handleRecoveryResult(result, err, {
       entityType: "log",
-      canonicalCommand: sentry`log view ${targetPrefix(target.org, target.project)}<id>`,
+      canonicalCommand: sentry`log view ${targetInHint(`${targetPrefix(target.org, target.project)}<id>`)}`,
       logTag: "log.view",
     });
   }
@@ -392,7 +396,7 @@ function throwNotFoundError(
     throw new ResolutionError(
       `Log '${id}'`,
       `not found in ${org}/${project}`,
-      sentry`log view ${targetPrefix(org, project)}${id}`,
+      sentry`log view ${targetInHint(`${targetPrefix(org, project)}${id}`)}`,
       suggestions,
     );
   }

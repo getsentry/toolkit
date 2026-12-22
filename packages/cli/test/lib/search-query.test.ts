@@ -14,12 +14,18 @@ import { describe, expect, test } from "vitest";
 import { ValidationError } from "../../src/lib/errors.js";
 import {
   __testing,
+  projectSearchFilter,
   sanitizeIssueQuery,
   sanitizeQuery,
   unscopedCountFilterKeys,
 } from "../../src/lib/search-query.js";
 
 const { normalizeQuery, parseSearchNodes, transformUnquoted } = __testing;
+
+test("projectSearchFilter quotes only what is no slug", () => {
+  expect(projectSearchFilter("my_app-2")).toBe("project:my_app-2");
+  expect(projectSearchFilter("a OR b")).toBe('project:"a OR b"');
+});
 
 // ---------------------------------------------------------------------------
 // Passthrough (no operators)

@@ -44,6 +44,7 @@ import {
 } from "./infrastructure.js";
 import { omitUndefined } from "../omit-undefined.js";
 import { rethrow } from "../rethrow.js";
+import { projectSearchFilter } from "../search-query.js";
 
 const TRAILING_SLASH_RE = /\/$/;
 
@@ -212,7 +213,9 @@ export async function listIssuesPaginated(
   // search-query fallback for callers that have not resolved project identity.
   const projects = options.projects?.length ? [...options.projects] : undefined;
   const projectFilter =
-    projects === undefined && projectSlug ? `project:${projectSlug}` : "";
+    projects === undefined && projectSlug
+      ? projectSearchFilter(projectSlug)
+      : "";
   const fullQuery = [projectFilter, options.query].filter(Boolean).join(" ");
 
   const config = getOrgSdkConfig();

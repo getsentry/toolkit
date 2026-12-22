@@ -34,6 +34,7 @@ import {
 } from "./infrastructure.js";
 import { getTraceItemDetail } from "./traces.js";
 import { omitUndefined } from "../omit-undefined.js";
+import { projectSearchFilter } from "../search-query.js";
 
 /** Sort direction for log queries: newest-first or oldest-first. */
 export type LogSortDirection = "newest" | "oldest";
@@ -182,7 +183,7 @@ export async function listLogs(
   // the API returns empty results even when the project has logs.
   const projectFilter =
     numericProjectId === undefined && projectSlug
-      ? `project:${projectSlug}`
+      ? projectSearchFilter(projectSlug)
       : "";
   const timestampFilter = options.afterTimestamp
     ? `timestamp_precise:>${options.afterTimestamp}`
@@ -326,7 +327,9 @@ async function getLogsBatch(
   // Scope by numeric ID when available; otherwise fall back to the
   // `project:<slug>` filter (which only matches actively-selected projects).
   const projectFilter =
-    numericProjectId === undefined ? `project:${projectSlug} ` : "";
+    numericProjectId === undefined
+      ? `${projectSearchFilter(projectSlug)} `
+      : "";
 
   const fields = extraFields?.length
     ? [

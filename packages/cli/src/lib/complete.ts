@@ -1174,7 +1174,8 @@ async function completeLocalTarget(
   partial: string,
   command: string,
 ): Promise<Completion[]> {
-  const { LOCAL_COMMANDS, LOCAL_ORG } = await import("./local-server.js");
+  const { canNameLocalSession, LOCAL_COMMANDS, LOCAL_ORG } =
+    await import("./local-server.js");
   if (!LOCAL_COMMANDS.has(command)) {
     return [];
   }
@@ -1185,10 +1186,12 @@ async function completeLocalTarget(
       : [];
   }
   const sessions = await completeLocalSessions(partial.slice(prefix.length));
-  return sessions.map(({ value, description }) => ({
-    value: `${prefix}${value}`,
-    description,
-  }));
+  return sessions
+    .filter(({ value }) => canNameLocalSession(value))
+    .map(({ value, description }) => ({
+      value: `${prefix}${value}`,
+      description,
+    }));
 }
 
 /** Servers of stored accounts, described by the accounts on each. */

@@ -66,7 +66,7 @@ import {
   FRESH_ALIASES,
   FRESH_FLAG,
 } from "../../lib/list-command.js";
-import { isLocalOrg } from "../../lib/local-server.js";
+import { isLocalOrg, targetInHint } from "../../lib/local-server.js";
 import { openLocalViewer } from "../../lib/local-viewer.js";
 import { logger } from "../../lib/logger.js";
 import {
@@ -636,7 +636,7 @@ async function validateAndRecoverEventId(
     const result = await recoverHexId(rawEventId, "event", recoveryCtx);
     return handleRecoveryResult(result, err, {
       entityType: "event",
-      canonicalCommand: sentry`event view ${recoveryCtx.org || "<org>"}/${recoveryCtx.project ?? "<project>"}/<id>`,
+      canonicalCommand: sentry`event view ${targetInHint(`${recoveryCtx.org || "<org>"}/${recoveryCtx.project ?? "<project>"}/<id>`)}`,
       logTag: "event.view",
     });
   }
@@ -1006,7 +1006,7 @@ async function tryEventFallbacks(
 
 /** Lists the events of a `@local` target, to pick an ID from. */
 function localEventsCommand(target: string): string {
-  return sentry`explore ${target} -F id -F title -F timestamp`;
+  return sentry`explore ${targetInHint(target)} -F id -F title -F timestamp`;
 }
 
 /**

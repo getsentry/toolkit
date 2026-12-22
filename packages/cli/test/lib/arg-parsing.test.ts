@@ -388,6 +388,49 @@ describe("parseOrgProjectArg", () => {
         expect(() => parseOrgProjectArg(target)).toThrow("starts with '@'");
       }
     });
+
+    test("@local reads any session name that a request can carry", () => {
+      for (const name of [
+        "my app",
+        "api/web",
+        "a:b",
+        "café",
+        "x@1.0",
+        "a, b",
+      ]) {
+        for (const multi of [false, true]) {
+          expect(parseOrgProjectArg(`@local/${name}`, { multi }), name).toEqual(
+            {
+              type: "explicit",
+              org: "@local",
+              project: name,
+            },
+          );
+        }
+      }
+      for (const name of [
+        "what?",
+        "a#b",
+        "a%20b",
+        'say "hi"',
+        "a\\b",
+        "@latest",
+      ]) {
+        expect(() => parseOrgProjectArg(`@local/${name}`), name).toThrow(
+          /^Can't select the Sentry Local session .*\n {2}Use its ID, from: sentry local session list$/,
+        );
+      }
+    });
+
+    test("a space still makes a display name in any other organization", () => {
+      expect(parseOrgProjectArg("acme/my app")).toMatchObject({
+        type: "project-search",
+        org: "acme",
+      });
+      expect(() => parseOrgProjectArg("acme/what?")).toThrow(
+        "Invalid project slug",
+      );
+    });
   });
 });
 

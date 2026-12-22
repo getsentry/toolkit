@@ -42,7 +42,7 @@ import {
   FRESH_ALIASES,
   FRESH_FLAG,
 } from "../../lib/list-command.js";
-import { isLocalOrg } from "../../lib/local-server.js";
+import { isLocalOrg, targetInHint } from "../../lib/local-server.js";
 import { openLocalViewer } from "../../lib/local-viewer.js";
 import { logger } from "../../lib/logger.js";
 import {
@@ -100,7 +100,7 @@ function buildViewHint(
   if (summary.projects.length > 1) {
     const projectList = summary.projects.join(", ");
     const firstProject = summary.projects[0];
-    return `This trace spans ${summary.projects.length} projects (${projectList}). Filter: ${sentry`trace view ${org}/${firstProject}/${traceId}`}`;
+    return `This trace spans ${summary.projects.length} projects (${projectList}). Filter: ${sentry`trace view ${targetInHint(`${org}/${firstProject}/${traceId}`)}`}`;
   }
   return `Tip: Open in browser with '${sentry`trace view --web ${traceId}`}'`;
 }
@@ -603,7 +603,7 @@ export const viewCommand = buildCommand({
       throw new ResolutionError(
         `Trace '${traceId}'`,
         "not found",
-        sentry`trace view ${org}/${project ?? "<project>"}/${traceId}`,
+        sentry`trace view ${targetInHint(`${org}/${project ?? "<project>"}/${traceId}`)}`,
         [
           "Check that you are querying the right org/project",
           "The trace may be past your plan's retention window",

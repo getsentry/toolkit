@@ -13,8 +13,9 @@
 import { sentry } from "./app-identity.js";
 import type { CredentialContext } from "./db/auth.js";
 import { invocationState } from "./env.js";
-import { CliError } from "./errors.js";
+import { CliError, ValidationError } from "./errors.js";
 import { normalizeHttpOrigin } from "./sentry-urls.js";
+import { shellQuote } from "./utils.js";
 
 /**
  * Organization that selects Sentry Local. Sentry slugs can't contain `@`, so
@@ -76,6 +77,73 @@ const LOCAL_TOKEN = "sentry-local";
 /** Whether an organization slug selects Sentry Local. */
 export function isLocalOrg(org: string | null | undefined): boolean {
   return org === LOCAL_ORG;
+}
+
+/**
+ * What a session name can't have to be read as `@local/<name>`: a leading `@`
+ * (a selector), characters that end a URL path, or ones a quoted search value
+ * can't hold.
+ */
+const UNREADABLE_SESSION_RE = /^@|[%?#"\\\p{Cc}]/u;
+
+/** Whether `@local/<name>` reads the session, or only its ID does. */
+export function canNameLocalSession(name: string): boolean {
+  return !UNREADABLE_SESSION_RE.test(name);
+}
+
+/**
+ * The session of a `@local/<session>` target. `local run --session` takes any
+ * text, so it is not checked like a slug.
+ *
+ * @returns `undefined` for any other target, and for `@local/`
+ * @throws {ValidationError} When only the session's ID can name it
+ */
+export function localSessionOf(target: string): string | undefined {
+  if (!isLocalTargetArgument(target)) {
+    return;
+  }
+  const session = target.slice(LOCAL_ORG.length + 1).trim();
+  const [bad] = UNREADABLE_SESSION_RE.exec(session) ?? [];
+  if (bad !== undefined) {
+    const reason = bad === "@" ? "starts with" : "contains";
+    throw new ValidationError(
+      `Can't select the Sentry Local session '${session}' by name: it ${reason} '${bad}'.\n` +
+        `  Use its ID, from: ${sentry`local session list`}`,
+      "session",
+    );
+  }
+  return session || undefined;
+}
+
+/**
+ * An argument that names several IDs: it ends in a hex ID, or starts and ends
+ * with a numeric one (`@local/1 2`, but not the session `@local/build 12`).
+ */
+const SEVERAL_IDS_RE = /\s[\da-f-]{32,36}$|^\S+\/\d+\s(?:.*\s)?\d+$/i;
+
+/**
+ * Whether an argument is one `@local/<session>` target, maybe with an ID in
+ * its path, whose session name has spaces, rather than several pasted IDs.
+ */
+export function hasSpacedLocalSession(arg: string): boolean {
+  const text = arg.trim();
+  return (
+    isLocalTargetArgument(text) &&
+    /^\S+ .*$/.test(text) &&
+    !text.includes(` ${LOCAL_ORG}/`) &&
+    !SEVERAL_IDS_RE.test(text)
+  );
+}
+
+/**
+ * A target, or a target with an ID, to print in a command. A session name may
+ * have spaces or characters the shell reads, so such a `@local` target is
+ * quoted.
+ */
+export function targetInHint(target: string): string {
+  return isLocalTargetArgument(target) && /[^\p{L}\p{N}_@/.:<>-]/u.test(target)
+    ? shellQuote(target)
+    : target;
 }
 
 /** `<org>/<project>/` in front of an ID. `@local/<id>` names no project. */

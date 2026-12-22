@@ -12,7 +12,13 @@ import { sentry } from "./app-identity.js";
 import { ContextError, ValidationError, validationError } from "./errors.js";
 import { validateResourceId } from "./input-validation.js";
 import { isGlobFilter } from "./list-filter.js";
-import { isLocalOrg } from "./local-server.js";
+import {
+  hasSpacedLocalSession,
+  isLocalOrg,
+  LOCAL_ORG,
+  localSessionOf,
+} from "./local-server.js";
+import { projectSearchFilter } from "./search-query.js";
 
 import type { ParsedSentryUrl } from "./sentry-url-parser.js";
 import { applySentryUrlContext, parseSentryUrl } from "./sentry-url-parser.js";
@@ -753,7 +759,7 @@ export function parseOrgProjectInput(
   arg: string | undefined,
   options: { multi?: boolean } = {},
 ): OrgProjectInput {
-  return parseTargetInput(arg, (text) =>
+  return parseTargetInput(arg, options, (text) =>
     parseTarget(text, targetHooks(options)),
   );
 }
@@ -803,7 +809,7 @@ export function parseListTargetInput(
   options: ListTargetOptions = {},
 ): ListTargetInput {
   const hooks = targetHooks(options);
-  const { parsed, baseUrl } = parseTargetInput(arg, (text) =>
+  const { parsed, baseUrl } = parseTargetInput(arg, options, (text) =>
     options.names
       ? parseTarget(text, { ...hooks, isNameFilter: isGlobFilter })
       : parseTarget(text, hooks),
@@ -836,11 +842,12 @@ function targetHooks(options: { multi?: boolean }) {
 }
 
 /**
- * Handle the target forms the grammar never sees (omitted, URL), and hand
- * the rest to `parse`.
+ * Handle the target forms the grammar never sees (omitted, URL, a Sentry Local
+ * session), and hand the rest to `parse`.
  */
 function parseTargetInput<T>(
   arg: string | undefined,
+  { multi = false }: { multi?: boolean },
   parse: (text: string) => T,
 ): { readonly parsed: T | ParsedOrgProject; readonly baseUrl?: string } {
   // Keep only the first non-blank line: agents often pass targets with
@@ -857,6 +864,13 @@ function parseTargetInput<T>(
       parsed: orgProjectFromUrl(urlParsed),
       baseUrl: urlParsed.baseUrl,
     };
+  }
+
+  // A list of sessions goes on, to the command that takes several projects
+  const isList = multi && /^[^ ]*,[^ ]*$/.test(trimmed);
+  const session = isList ? undefined : localSessionOf(trimmed);
+  if (session) {
+    return { parsed: { type: "explicit", org: LOCAL_ORG, project: session } };
   }
 
   return { parsed: parse(trimmed) };
@@ -1006,7 +1020,7 @@ export function buildProjectQuery(
   if (!projectFilter) {
     return query;
   }
-  const pf = `project:${projectFilter}`;
+  const pf = projectSearchFilter(projectFilter);
   return query ? `${pf} ${query}` : pf;
 }
 
@@ -1021,6 +1035,9 @@ export function buildProjectQuery(
  * @returns Non-empty trimmed tokens
  */
 export function splitNewlineArg(arg: string): string[] {
+  if (hasSpacedLocalSession(arg)) {
+    return [arg.trim()];
+  }
   return arg
     .split(WHITESPACE_SPLIT_PATTERN)
     .map((s) => s.trim())

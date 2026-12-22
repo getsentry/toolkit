@@ -56,6 +56,7 @@ import {
   validateResponse,
 } from "./infrastructure.js";
 import { omitUndefined } from "../omit-undefined.js";
+import { projectSearchFilter } from "../search-query.js";
 
 const log = logger.withTag("api.traces");
 
@@ -661,7 +662,7 @@ async function fetchTransactionsPage(
   );
   const projectFilter =
     numericProjectId === undefined && projectSlug
-      ? `project:${projectSlug}`
+      ? projectSearchFilter(projectSlug)
       : "";
   const fullQuery = ["is_transaction:true", projectFilter, options.query]
     .filter(Boolean)
@@ -805,7 +806,7 @@ async function fetchSpansPage(
   const projectFilter =
     options.allProjects || numericProjectId !== undefined || !projectSlug
       ? ""
-      : `project:${projectSlug}`;
+      : projectSearchFilter(projectSlug);
   const fullQuery = [projectFilter, options.query].filter(Boolean).join(" ");
 
   const fields = options.extraFields?.length

@@ -28,7 +28,7 @@ import {
   parseIdArgument,
   parseIdArguments,
 } from "./id-arguments.js";
-import { isLocalOrg } from "./local-server.js";
+import { isLocalOrg, targetInHint } from "./local-server.js";
 import { logger } from "./logger.js";
 import {
   guideOrgProjectFailure,
@@ -301,7 +301,7 @@ async function recoverTraceId(
   const result = await recoverHexId(rawTraceId, "trace", ctx);
   return handleRecoveryResult(result, failure, {
     entityType: "trace",
-    canonicalCommand: sentry`trace view ${ctx.org || "<org>"}/${ctx.project ?? "<project>"}/<id>`,
+    canonicalCommand: sentry`trace view ${targetInHint(`${ctx.org || "<org>"}/${ctx.project ?? "<project>"}/<id>`)}`,
     logTag: "trace-target",
   });
 }

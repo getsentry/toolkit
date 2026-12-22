@@ -53,6 +53,15 @@ describe("parseIssueArgument", () => {
       { type: "explicit-org-numeric", org: "acme", numericId: "123" },
     ],
     [
+      "@local/my app/123",
+      { type: "explicit-org-numeric", org: "@local", numericId: "123" },
+    ],
+    [
+      "@local/my app",
+      { type: "explicit-org-suffix", org: "@local", suffix: "my app" },
+    ],
+    ["acme/my app", { type: "search", query: "acme/my app" }],
+    [
       "acme/CLI-G",
       { type: "explicit", org: "acme", project: "cli", suffix: "G" },
     ],

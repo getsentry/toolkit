@@ -521,9 +521,12 @@ sentry explore @local/web -F id -F title -F timestamp
 sentry event view @local/<event-id>
 ```
 
-The project is a session name or ID. With no project, as in `@local/`, a list
-reads the newest open session, or the sessions that `project:` filters in `-q`
-name. A trace, log, issue, or event ID with no session, as in
+The project is a session name or ID. Quote a name with spaces, as in
+`"@local/my app"`. A name that starts with `@` or contains `%`, `?`, `#`, `"`,
+or `\` needs the session's ID, which `sentry local session list` shows.
+
+With no project, as in `@local/`, a list reads the newest open session, or the
+sessions that `project:` filters in `-q` name. A trace, log, issue, or event ID with no session, as in
 `@local/<trace-id>`, is looked up in every session. SDKs send no log ID, so Sentry Local gives each log one.
 
 `-q "process:api"` keeps what process `api` of a
