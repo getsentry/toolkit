@@ -5,7 +5,7 @@
     "description": "Read-only access to core Sentry data: issues, events, traces, replays, releases, saved Explore queries, cron monitors, uptime monitors, metric monitors, profiles, documentation, and project metadata",
     "defaultEnabled": true,
     "order": 1,
-    "toolCount": 54,
+    "toolCount": 55,
     "tools": [
       {
         "name": "find_alert_rules",
@@ -179,8 +179,13 @@
       },
       {
         "name": "get_sentry_resource",
-        "description": "Fetch a Sentry resource by URL or ID: issues, events, traces, spans, agent conversations, replays, monitors, alerts, metric alerts, dashboards, preprod snapshots, and snapshot images. Start here for any Sentry URL or issue, event, trace, or replay ID; the type is detected from the URL. To list agent conversations, use search_agent_conversations.",
+        "description": "Fetch a Sentry resource by URL or ID: issues, events, traces, spans, agent conversations, replays, monitors, alerts, metric alerts, dashboards, preprod snapshots, mobile build size analyses, and snapshot images. Start here for any Sentry URL or issue, event, trace, or replay ID; the type is detected from the URL. To list agent conversations, use search_agent_conversations.",
         "requiredScopes": ["event:read", "project:read"]
+      },
+      {
+        "name": "get_size_analysis",
+        "description": "Get a mobile app build's size analysis: download and install size, size per component, and potential savings. If Sentry has already compared the build with a base build, also returns the size difference and the 20 largest file changes.",
+        "requiredScopes": ["org:read"]
       },
       {
         "name": "get_snapshot",

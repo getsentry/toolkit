@@ -1011,6 +1011,67 @@ describe("get_sentry_resource", () => {
       ]);
     });
 
+    it("fetches a size analysis by comparison URL", async () => {
+      mswServer.use(
+        http.get(
+          "https://sentry.io/api/0/organizations/sentry/preprodartifacts/2017110/size-analysis/",
+          ({ request }) => {
+            expect(
+              new URL(request.url).searchParams.get("baseArtifactId"),
+            ).toBe("1892387");
+            return HttpResponse.json({
+              buildId: "2017110",
+              state: "COMPLETED",
+              appInfo: { appId: "com.example.app", version: "5.84.0" },
+              errorMessage: null,
+              downloadSize: 173_300_000,
+              installSize: 435_600_000,
+              insights: null,
+              appComponents: null,
+              baseBuildId: null,
+              comparisons: null,
+            });
+          },
+        ),
+      );
+
+      const result = await callHandler({
+        url: "https://sentry.sentry.io/preprod/size/compare/2017110/1892387/",
+      });
+
+      expect(getStructuredContent(result)).toMatchObject({
+        buildId: "2017110",
+        downloadSizeBytes: 173_300_000,
+      });
+    });
+
+    it("rejects a size analysis URL when get_size_analysis is not available", async () => {
+      await expect(
+        getSentryResource.handler(
+          { url: "https://sentry.sentry.io/preprod/size/2017110/" },
+          {
+            ...baseContext,
+            availableToolNames: new Set(["get_sentry_resource"]),
+          },
+        ),
+      ).rejects.toThrow("Size analysis resources require inspect access");
+    });
+
+    it("rejects a size analysis URL in a project-scoped session", async () => {
+      await expect(
+        getSentryResource.handler(
+          { url: "https://sentry.sentry.io/preprod/size/2017110/" },
+          {
+            ...baseContext,
+            constraints: {
+              organizationSlug: "sentry",
+              projectSlug: "ios-app",
+            },
+          },
+        ),
+      ).rejects.toThrow("not available in a project-scoped session");
+    });
+
     it("fetches snapshot image by snapshot URL selectedSnapshot query", async () => {
       const validPng = encodePng({
         width: 1,

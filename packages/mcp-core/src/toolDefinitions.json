@@ -13126,7 +13126,7 @@
   {
     "name": "get_sentry_resource",
     "title": "Get Sentry Resource",
-    "description": "Fetch a Sentry resource by URL or ID: issues, events, traces, spans, agent conversations, replays, monitors, alerts, metric alerts, dashboards, preprod snapshots, and snapshot images. Start here for any Sentry URL or issue, event, trace, or replay ID; the type is detected from the URL. To list agent conversations, use search_agent_conversations.",
+    "description": "Fetch a Sentry resource by URL or ID: issues, events, traces, spans, agent conversations, replays, monitors, alerts, metric alerts, dashboards, preprod snapshots, mobile build size analyses, and snapshot images. Start here for any Sentry URL or issue, event, trace, or replay ID; the type is detected from the URL. To list agent conversations, use search_agent_conversations.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -13188,6 +13188,199 @@
     },
     "requiredScopes": ["event:read", "project:read"],
     "access": ["inspect", "triage", "seer"],
+    "surface": "direct"
+  },
+  {
+    "name": "get_size_analysis",
+    "title": "Get Size Analysis",
+    "description": "Get a mobile app build's size analysis: download and install size, size per component, and potential savings. If Sentry has already compared the build with a base build, also returns the size difference and the 20 largest file changes.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "organizationSlug": {
+          "type": "string",
+          "description": "The organization slug, from `find_organizations`. In `org/project` notation, the part before the slash."
+        },
+        "buildId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Numeric mobile build ID."
+        },
+        "baseBuildId": {
+          "default": null,
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "description": "Build to compare with, if Sentry has already compared the two. Omit for the build's own base."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "regionUrl": {
+          "default": null,
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "The organization's region URL from `find_organizations`, e.g. `https://us.sentry.io`. Omit for self-hosted Sentry."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fresh": {
+          "description": "Bypass cached reads.",
+          "type": "boolean"
+        }
+      },
+      "required": ["organizationSlug", "buildId"]
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "buildId": {
+          "type": "string"
+        },
+        "appId": {
+          "type": ["string", "null"]
+        },
+        "version": {
+          "type": ["string", "null"]
+        },
+        "state": {
+          "type": "string"
+        },
+        "errorMessage": {
+          "type": ["string", "null"]
+        },
+        "downloadSizeBytes": {
+          "type": ["number", "null"]
+        },
+        "installSizeBytes": {
+          "type": ["number", "null"]
+        },
+        "components": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "downloadSizeBytes": {
+                "type": "number"
+              },
+              "installSizeBytes": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "type",
+              "name",
+              "downloadSizeBytes",
+              "installSizeBytes"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "insights": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string"
+              },
+              "potentialSavingsBytes": {
+                "type": "number"
+              }
+            },
+            "required": ["type", "potentialSavingsBytes"],
+            "additionalProperties": false
+          }
+        },
+        "baseBuildId": {
+          "type": ["string", "null"]
+        },
+        "comparisons": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string"
+              },
+              "name": {
+                "type": ["string", "null"]
+              },
+              "state": {
+                "type": "string"
+              },
+              "downloadDiffBytes": {
+                "type": ["number", "null"]
+              },
+              "installDiffBytes": {
+                "type": ["number", "null"]
+              },
+              "totalChanges": {
+                "type": ["number", "null"]
+              },
+              "largestChanges": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string"
+                    },
+                    "change": {
+                      "type": "string"
+                    },
+                    "sizeDiffBytes": {
+                      "type": "number"
+                    }
+                  },
+                  "required": ["path", "change", "sizeDiffBytes"],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "type",
+              "name",
+              "state",
+              "downloadDiffBytes",
+              "installDiffBytes",
+              "totalChanges",
+              "largestChanges"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "buildId",
+        "appId",
+        "version",
+        "state",
+        "errorMessage",
+        "downloadSizeBytes",
+        "installSizeBytes",
+        "components",
+        "insights",
+        "baseBuildId",
+        "comparisons"
+      ],
+      "additionalProperties": false
+    },
+    "requiredScopes": ["org:read"],
+    "access": ["inspect"],
     "surface": "direct"
   },
   {

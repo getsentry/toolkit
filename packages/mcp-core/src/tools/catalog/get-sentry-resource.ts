@@ -31,6 +31,7 @@ import getProfileDetails from "./get-profile-details";
 import getReplayDetails from "./get-replay-details";
 import getSnapshot from "./get-snapshot";
 import getSnapshotImage from "./get-snapshot-image";
+import getSizeAnalysis from "./get-size-analysis";
 import getSpanDetails from "./get-span-details";
 import getTraceDetails from "./get-trace-details";
 
@@ -56,6 +57,7 @@ export type ResolvedResourceType =
   | RecognizedType
   | "profile"
   | "span"
+  | "size_analysis"
   | "metric_alert"
   | "alert";
 
@@ -85,6 +87,9 @@ export interface ResolvedResourceParams {
   // Snapshot params
   snapshotId?: string;
   selectedSnapshot?: string | undefined;
+  // Size analysis params
+  buildId?: string;
+  baseBuildId?: string | undefined;
   // Dashboard params
   dashboardIdOrTitle?: string;
   // Metric alert params
@@ -443,6 +448,17 @@ function resolveFromParsedUrl(
         selectedSnapshot: parsed.selectedSnapshot,
       };
 
+    case "size_analysis":
+      if (!parsed.buildId) {
+        throw new UserInputError("Could not extract build ID from URL.");
+      }
+      return {
+        type: "size_analysis",
+        organizationSlug,
+        buildId: parsed.buildId,
+        baseBuildId: parsed.baseBuildId,
+      };
+
     case "dashboard":
       if (!parsed.dashboardId) {
         throw new UserInputError("Could not extract dashboard ID from URL.");
@@ -565,6 +581,9 @@ export default defineTool({
         ? ["dashboards"]
         : []),
       "preprod snapshots",
+      ...(isToolAvailable("get_size_analysis", availableToolNames)
+        ? ["mobile build size analyses"]
+        : []),
     ];
     const conversationLine = isToolAvailable(
       "search_agent_conversations",
@@ -841,6 +860,27 @@ export default defineTool({
             organizationSlug: resolved.organizationSlug,
             snapshotId: requireResolved(resolved.snapshotId, "snapshotId"),
             showUnmodified: false,
+            regionUrl: context.constraints.regionUrl ?? null,
+          },
+          context,
+        );
+
+      case "size_analysis":
+        if (context.constraints.projectSlug) {
+          throw new UserInputError(
+            "Size analysis is not available in a project-scoped session. Use an organization-wide session instead.",
+          );
+        }
+        assertCatalogToolAvailable(
+          context,
+          "get_size_analysis",
+          "Size analysis",
+        );
+        return await getSizeAnalysis.handler(
+          {
+            organizationSlug: resolved.organizationSlug,
+            buildId: requireResolved(resolved.buildId, "buildId"),
+            baseBuildId: resolved.baseBuildId ?? null,
             regionUrl: context.constraints.regionUrl ?? null,
           },
           context,

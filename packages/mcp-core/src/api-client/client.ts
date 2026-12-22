@@ -9,6 +9,7 @@ import {
   getOrganizationIssueAutofixState,
   getOrganizationIssueEvent,
   getOrganizationIssueTag,
+  getOrganizationPreprodArtifactSizeAnalysis,
   listOrganizationInbox,
   listOrganizationInboxCount,
   listOrganizationIssueEvents,
@@ -242,6 +243,7 @@ import {
   UserReportListSchema,
   UserSchema,
   UsageByOutcomeSchema,
+  SizeAnalysisSchema,
 } from "./schema";
 import type {
   AgenticOnboardingRun,
@@ -319,6 +321,7 @@ import type {
   User,
   UserReportList,
   UsageByOutcome,
+  SizeAnalysis,
 } from "./types";
 
 // TODO: this is shared - so ideally, for safety, it uses @sentry/core, but currently
@@ -5785,5 +5788,29 @@ export class SentryApiService {
     compactMetadata?: boolean;
   }): Promise<unknown> {
     return await getLatestBaseSnapshot(this.target(), omitUndefined(params));
+  }
+
+  /** Size analysis of a mobile build, compared with `baseBuildId` if given. */
+  async getSizeAnalysis({
+    organizationSlug,
+    buildId,
+    baseBuildId,
+  }: {
+    organizationSlug: string;
+    buildId: string;
+    baseBuildId?: string | undefined;
+  }): Promise<SizeAnalysis> {
+    const { data } = await getOrganizationPreprodArtifactSizeAnalysis({
+      client: this.sdkClient(
+        apiPath`/organizations/${organizationSlug}/preprodartifacts/${buildId}/size-analysis/`,
+      ),
+      path: {
+        organization_id_or_slug: organizationSlug,
+        artifact_id: buildId,
+      },
+      query: omitUndefined({ baseArtifactId: baseBuildId }),
+      throwOnError: true,
+    });
+    return SizeAnalysisSchema.parse(data);
   }
 }
