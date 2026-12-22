@@ -18,7 +18,8 @@ Your app needs a Sentry SDK. `sentry local run` tells it where to send events th
 
 | Your app | What to do |
 |----------|------------|
-| Node.js, Python | Nothing |
+| Node.js | Nothing |
+| Python | Nothing. Without a DSN, logs written just before the app exits can get lost |
 | Ruby | Nothing with `sentry-ruby` 5.20 or later |
 | PHP | Set the [`spotlight` option](#php) |
 | Go, Rust, Elixir | Add `--session <name>` to `sentry local run` |
@@ -92,7 +93,7 @@ export default Sentry.withSentry(
 | `<PREFIX>SENTRY_SPOTLIGHT` | The URL for browser code. Prefixes: `PUBLIC_`, `NEXT_PUBLIC_`, `VITE_`, `NUXT_PUBLIC_`, `REACT_APP_`, `VUE_APP_`, `GATSBY_` |
 | `SENTRY_TRACES_SAMPLE_RATE` | `1`, unless you set it |
 | `SENTRY_RELEASE` | `sentry-cli-local`, unless you set it |
-| `SENTRY_DSN` | A placeholder that sends nothing to Sentry, unless you set a DSN. Go, Rust, Elixir, and Ruby apps get none, or the session's DSN with `--session` |
+| `SENTRY_DSN` | For Node.js commands, a placeholder that sends nothing to Sentry. For Go, Rust, Elixir, and Ruby with `--session`, the session's DSN. A DSN you set is kept |
 
 ### Check your setup
 

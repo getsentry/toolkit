@@ -62,10 +62,10 @@ sentry trace list my-org/backend -c next
 sentry trace list backend
 
 # List slow traces from the Sentry Local session 'web', with no login
-sentry trace list local/web -q "span.duration:>100ms"
+sentry trace list @local/web -q "span.duration:>100ms"
 
 # List traces from the newest open Sentry Local session
-sentry trace list local/
+sentry trace list @local/
 ```
 
 ### `sentry trace view [<org>/<project>/]<trace-id>`
@@ -106,7 +106,7 @@ sentry trace view abc123def456abc123def456abc12345 -w
 sentry trace view cli-server abc123def456abc123def456abc12345
 
 # View a trace that Sentry Local captured, with no login
-sentry trace view local/abc123def456abc123def456abc12345
+sentry trace view @local/abc123def456abc123def456abc12345
 
 # Select the trace ID and an attribute across the whole span tree
 sentry trace view abc123def456abc123def456abc12345 --json --fields traceId,http.method

@@ -83,12 +83,12 @@ type TraceListResult = {
   nextCursor?: string | null | undefined;
   /** Org slug (used by human formatter for display and next-page hint) */
   org: string;
-  /** Project slug for display and hints; empty for `local/` */
+  /** Project slug for display and hints; empty for `@local/` */
   project: string;
 };
 
 /**
- * The command's target. `local/` names no project: Sentry Local then reads its
+ * The command's target. `@local/` names no project: Sentry Local then reads its
  * newest open session, or the sessions that `--query` names. The CLI can't
  * list sessions as projects, so the project stays empty.
  */
@@ -181,7 +181,7 @@ function formatTraceListHuman(result: TraceListResult): string {
     return hasMore ? "No traces on this page." : "No traces found.";
   }
 
-  // `local/` names no session, so say which ones the traces are from.
+  // `@local/` names no session, so say which ones the traces are from.
   const shown =
     project || [...new Set(traces.map((t) => t.project))].join(", ");
   return `Recent traces in ${org}/${shown}:\n\n${formatTraceTable(traces)}`;
@@ -250,11 +250,11 @@ export const listCommand = buildListCommand("trace", {
       {
         description:
           "List slow traces from the Sentry Local session 'web', with no login",
-        run: 'trace list local/web -q "span.duration:>100ms"',
+        run: 'trace list @local/web -q "span.duration:>100ms"',
       },
       {
         description: "List traces from the newest open Sentry Local session",
-        run: "trace list local/",
+        run: "trace list @local/",
       },
     ],
   },
@@ -368,7 +368,7 @@ export const listCommand = buildListCommand("trace", {
       hint = `No traces on this page. ${nav}`;
     } else if (traces.length > 0) {
       const viewCommand = isLocalOrg(org)
-        ? sentry`trace view local/<TRACE_ID>`
+        ? sentry`trace view @local/<TRACE_ID>`
         : sentry`trace view <TRACE_ID>`;
       const countText = `Showing ${traces.length} trace${traces.length === 1 ? "" : "s"}.`;
       hint = nav

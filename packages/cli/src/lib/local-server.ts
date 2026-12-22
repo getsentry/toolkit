@@ -1,9 +1,9 @@
 /**
- * The built-in `local` organization: Sentry API commands read from the
- * Sentry Local daemon when their organization is `local`, with no login.
+ * The built-in `@local` organization: Sentry API commands read from the
+ * Sentry Local daemon when their organization is `@local`, with no login.
  *
  * The daemon serves the Sentry API routes those commands call (see
- * `commands/local/sentry-api.ts`), and the project of a `local/<project>`
+ * `commands/local/sentry-api.ts`), and the project of a `@local/<project>`
  * target is a session name or ID. Requests to the daemon carry a dummy
  * token: any process can listen on the daemon's loopback port, so the
  * transport never sends a real credential there, whatever account is active
@@ -16,8 +16,11 @@ import { invocationState } from "./env.js";
 import { CliError } from "./errors.js";
 import { normalizeHttpOrigin } from "./sentry-urls.js";
 
-/** Organization slug that selects Sentry Local. */
-export const LOCAL_ORG = "local";
+/**
+ * Organization that selects Sentry Local. Sentry slugs can't contain `@`, so
+ * no real organization, such as one named `local`, is hidden by it.
+ */
+export const LOCAL_ORG = "@local";
 
 /** Identity of the local credential, so no response cache entry is shared. */
 export const LOCAL_IDENTITY = "sentry-local";
@@ -31,7 +34,7 @@ export function isLocalOrg(org: string | undefined): boolean {
 }
 
 /**
- * Whether a raw positional argument names a `local/...` target, so a
+ * Whether a raw positional argument names a `@local/...` target, so a
  * command can run without a login.
  */
 export function isLocalTargetArgument(raw: unknown): boolean {
@@ -51,7 +54,7 @@ let locator: LocalServerLocator | undefined;
 /**
  * Register how to find the running daemon. Only the `sentry` CLI does, so the
  * daemon's modules stay out of the MCP server bundle, where organization
- * `local` is not available.
+ * `@local` is not available.
  */
 export function setLocalServerLocator(locate: LocalServerLocator): void {
   locator = locate;
@@ -61,19 +64,19 @@ export function setLocalServerLocator(locate: LocalServerLocator): void {
  * The running daemon's base URL, which the transport then treats as Sentry
  * Local. Discovery only accepts a loopback host.
  *
- * @throws {CliError} When organization `local` is not available or no
+ * @throws {CliError} When organization `@local` is not available or no
  *   daemon is running
  */
 export async function resolveLocalServerUrl(): Promise<string> {
   if (!locator) {
     throw new CliError(
-      "Organization 'local' is only available in the Sentry CLI.",
+      "Organization '@local' is only available in the Sentry CLI.",
     );
   }
   const url = await locator();
   if (!url) {
     throw new CliError(
-      "Sentry Local isn't running, so organization 'local' has no data.\n\n" +
+      "Sentry Local isn't running, so organization '@local' has no data.\n\n" +
         "Capture telemetry into a session first:\n" +
         `  ${sentry`local run --session <name> -- <command>`}`,
     );

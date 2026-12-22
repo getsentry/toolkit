@@ -17,6 +17,7 @@ its events queryable after the app exits, and stopping the daemon ends every ses
 - `event-list-summary` Each `local event list --json` entry has `envelopeId`, `eventId`, `itemTypes`, and `type`, and an SDK error also has `level` and its message as `title`. Proof: `drive`.
 - `missing-session-exit` A query for a session that does not exist exits 23, names the session, and suggests `sentry local session list`, with and without `--json`. Proof: `drive`.
 - `stop-clears` After `local daemon stop`, a new daemon has none of the old sessions. Proof: `drive`.
+- `local-organization` `sentry trace list` and `sentry trace view` read captured traces through the organization `@local` with no login, and `local/<project>` is a real organization that needs one. Proof: `test` with `pnpm --filter sentry exec vitest run test/e2e/local.test.ts -t "trace list @local/"`.
 
 ## How to get to it
 

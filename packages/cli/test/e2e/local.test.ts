@@ -771,7 +771,7 @@ describe("Local daemon E2E", () => {
     }
   }, 30_000);
 
-  test("trace list local/ reads the newest session, or those --query names", async () => {
+  test("trace list @local/ reads the newest session, or those --query names", async () => {
     const port = await availablePort();
     const now = Date.now() / 1000;
     for (const [index, label] of ["api", "web"].entries()) {
@@ -802,8 +802,8 @@ describe("Local daemon E2E", () => {
       });
       expect(response.status).toBe(200);
     }
-    const list = async (...args: string[]) => {
-      const result = await runCli(["trace", "list", ...args, "--json"], {
+    const trace = (...args: string[]) =>
+      runCli(["trace", ...args], {
         env: {
           SENTRY_CONFIG_DIR: getConfigDir(),
           SENTRY_CLI_NO_TELEMETRY: "1",
@@ -811,16 +811,30 @@ describe("Local daemon E2E", () => {
           SENTRY_TOKEN: "",
         },
       });
+    const list = async (...args: string[]) => {
+      const result = await trace("list", ...args, "--json");
       expect(result.exitCode, result.stderr).toBe(0);
       return (
         JSON.parse(result.stdout) as { data: { transaction: string }[] }
-      ).data.map((trace) => trace.transaction);
+      ).data.map((row) => row.transaction);
     };
-    expect(await list("local/")).toEqual(["GET /web"]);
-    expect(await list("local/api")).toEqual(["GET /api"]);
+    expect(await list("@local/")).toEqual(["GET /web"]);
+    expect(await list("@local/api")).toEqual(["GET /api"]);
     expect(
-      await list("local/", "--query", "project:api OR project:web"),
+      await list("@local/", "--query", "project:api OR project:web"),
     ).toEqual(["GET /web", "GET /api"]);
+
+    const traceId = "1".repeat(32);
+    for (const target of [`@local/${traceId}`, `@local/api/${traceId}`]) {
+      // oxlint-disable-next-line no-await-in-loop -- CLI runs share one config directory and daemon
+      const viewed = await trace("view", target);
+      expect(viewed.exitCode, viewed.stderr).toBe(0);
+      expect(viewed.stdout).toContain("GET /api");
+    }
+    // `local` is a real organization, so it needs a login.
+    const real = await trace("list", "local/web");
+    expect(real.exitCode).not.toBe(0);
+    expect(real.stderr).toContain("Not authenticated");
   }, 30_000);
 
   test("views telemetry using quoted and split multi-word session names", async () => {

@@ -741,7 +741,7 @@ export function buildApp(
     });
   });
 
-  // The Sentry API of organization `local`, served like `/stream` on whatever
+  // The Sentry API of organization `@local`, served like `/stream` on whatever
   // interface the receiver listens on.
   mountLocalSentryApi(app, receiverSource(buffer));
 

@@ -637,7 +637,7 @@ describe("sentry local run", () => {
       expect(spawnCapture.env?.["SENTRY_SPOTLIGHT"]).toBe(base);
     });
 
-    test("gives Spotlight SDKs a placeholder DSN, as the session's would send twice", async () => {
+    test("gives a Node.js app a placeholder DSN, as the session's would send twice", async () => {
       const { result } = await runInSession([process.execPath, "-e", ""]);
       await result;
       const placeholder = spawnCapture.env?.["SENTRY_DSN"];
@@ -653,7 +653,7 @@ describe("sentry local run", () => {
       expect(res.status).toBe(200);
     });
 
-    test("leaves a compiled binary without a DSN, but not a script", async () => {
+    test("leaves a compiled binary without a DSN, but not a Node.js launcher", async () => {
       const binary = join(tmpDir, "server");
       await writeFile(binary, "\x7fELF");
       await chmod(binary, 0o755);
@@ -665,6 +665,29 @@ describe("sentry local run", () => {
       await result;
       expect(spawnCapture.env?.["SENTRY_DSN"]).toMatch(/^http:\/\/local@/);
     });
+
+    test.each([
+      { program: "python3.12", args: ["app.py"], placeholder: false },
+      { program: "uvicorn", args: ["app:app"], placeholder: false },
+      { program: "make", args: ["dev"], placeholder: false },
+      { program: "npm", args: ["run", "dev"], placeholder: true },
+      {
+        program: "npx",
+        args: ["concurrently", "npm run web", "python api.py"],
+        placeholder: false,
+      },
+    ])(
+      "$program $args gets a placeholder DSN: $placeholder",
+      async ({ program, args, placeholder }) => {
+        const { result } = await runInSession([
+          await fakeProgram(program),
+          ...args,
+        ]);
+        await result;
+        expect(spawnCapture.env?.["SENTRY_SPOTLIGHT"]).toBe(base);
+        expect(Boolean(spawnCapture.env?.["SENTRY_DSN"])).toBe(placeholder);
+      },
+    );
 
     test("sets no placeholder DSN when SDKs would reach it through a proxy", async () => {
       vi.stubEnv("http_proxy", "http://proxy.invalid:3128");
