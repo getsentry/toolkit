@@ -602,17 +602,19 @@ describe("Local daemon E2E", () => {
       await cli("session", "close", "project");
     }, 90_000);
 
-    test("--wait fails when an --app that exits ends the run", async () => {
+    test("--wait fails when an exit ends the run before all are ready", async () => {
       const { exitCode, stderr } = await detach(
-        {},
+        {
+          once: {
+            command: "echo done",
+            availability: { exit_on_end: true },
+          },
+          web: await neverReady(),
+        },
         "--wait",
-        "--app",
-        "once=echo done",
-        "--app",
-        `web=${await node("setInterval(() => {}, 1000)")}`,
       );
       expect(exitCode).toBe(1);
-      expect(stderr).toContain("The run ended before its processes were ready");
+      expect(stderr).toContain("The run ended before web was ready");
     }, 90_000);
 
     test("--timeout stops the wait with exit code 124 and leaves the run going", async () => {
