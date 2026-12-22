@@ -52,8 +52,10 @@ test("production deploy requires a successful Test run on this repository's main
   assert.match(workflow, /cloudflare-deployment\.mjs capture/);
   assert.match(workflow, /cloudflare-deployment\.mjs uploaded/);
   assert.match(workflow, /cloudflare-deployment\.mjs stage/);
+  assert.match(workflow, /cloudflare-deployment\.mjs wait-staged/);
   assert.match(workflow, /cloudflare-deployment\.mjs promote/);
   assert.match(workflow, /cloudflare-deployment\.mjs verify/);
+  assert.match(workflow, /cloudflare-deployment\.mjs wait-promoted/);
   assert.match(workflow, /cloudflare-deployment\.mjs recover/);
   assert.match(
     workflow,

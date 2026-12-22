@@ -22,7 +22,7 @@ The same goes for a port held by another process that isn't a Local or Spotlight
 
 A `local serve` from Sentry CLI 0.35 to 0.40 doesn't identify itself as a Local server, so newer versions treat it as another process. Upgrade it to attach to it.
 
-With no command, `local run` picks one from the project, in this order:
+With no command, `local run` starts the processes of a [`process-compose.yaml`](#use-a-process-compose-file) if the project has one. Otherwise it picks a command from the project, in this order:
 
 1. An `artisan` file (Laravel): `composer run dev` when `composer.json` has a `dev` script, as the Laravel skeleton does to start the server, queue, logs, and Vite together, or else `php artisan serve`. A `Gemfile` with `bin/rails` (Rails): `ruby bin/dev` when the app has a Ruby `bin/dev`, `sh bin/dev` for a shell one (not on Windows), or else `ruby bin/rails server`. Both come before `package.json`, whose `dev` script in these apps only starts Vite
 2. `package.json` scripts: `dev`, `develop`, `serve`, then `start`
@@ -92,6 +92,20 @@ Two or more quoted commands after `--`, as in `sentry local run -- 'npm run dev'
 Each command is a process with a name. An `--app` takes the name before its first `=`, which has letters, digits, `_`, and `-`, so `--app api='FOO=1 python app.py'` runs `FOO=1 python app.py` as `api`. A command after `--` is named by its position, `1`, `2`, and so on, and a single command is `1`. One `--app` is a named shell command too. With several, each line on the terminal starts with its process's name, and recorded lines carry the name as the `service.name` attribute. With `--no-capture-output`, each app keeps the terminal and its lines show as they are.
 
 The run ends when a process exits on its own and stops the others, with that process's exit code. A process that `sentry local session restart` started is the exception: when it exits, the run keeps going so you can fix it and restart it again, and it ends only when no process is left running.
+
+### Use a process-compose file
+
+In a directory with a `process-compose.yml` or `process-compose.yaml`, `sentry local run` and a bare `sentry local` start its processes, as if each were an `--app` with the same name. [process-compose](https://f1bonacc1.github.io/process-compose/) itself isn't needed. Its docs describe the file: [processes and their dependencies](https://f1bonacc1.github.io/process-compose/launcher/), [readiness probes](https://f1bonacc1.github.io/process-compose/health/), and [variables and `.env`](https://f1bonacc1.github.io/process-compose/configuration/).
+
+What is different here:
+
+- **Some fields stop the run with an error**, because they decide what starts or when: `replicas` above 1, `is_daemon`, `extends`, `shell`, the `process_log_ready` condition, `{{ }}` templates, and a `process-compose.override.yaml`. Pass commands with `--app` or after `--` to start without the file.
+- **Other fields that have no effect give a warning**, such as `liveness_probe` and `shutdown`.
+- **Processes are never restarted on their own**, so `availability.restart: always` and `on_failure` only give a warning, and a process that its `readiness_probe` stops stays stopped.
+- **A skipped process fails the run.** A process is skipped when one it depends on failed.
+- **`SENTRY_SPOTLIGHT` always points at the run's own server**, whatever the file sets.
+
+Unlike with `--app`, a process that exits doesn't stop the others, unless its `availability` says so. The run ends when all have exited.
 
 ### Check that a trace crosses services
 
@@ -395,7 +409,8 @@ How an SDK reaches a session depends on its Spotlight support:
   - `foreman`, `overmind`, and `bin/` scripts in a project with a `Gemfile`
 
   If a `.env` file also sets `SENTRY_DSN`, the run warns you: a dotenv loader
-  that keeps existing variables will use the session DSN. For anything else,
+  that keeps existing variables will use the session DSN. The same goes for a
+  `.env` or `env_file` of a process-compose file. For anything else,
   such as a compiled Go or Rust binary, take `dsn` from
   `sentry local session create <name> --json` and start the app with it as
   `SENTRY_DSN`, either on its own or under `local run --session <name>`, which
