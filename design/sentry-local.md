@@ -194,6 +194,10 @@ account.
 - An app that sends a span through both a Sentry SDK and an OpenTelemetry
   exporter shows it once in traces and span lists, but the tail and
   `local event list` show both deliveries.
+- When the Sentry SDK and OpenTelemetry each trace on their own, as with
+  `@sentry/node` 11, the two copies have different trace and span IDs, so
+  nothing can match them and both show everywhere. Turning tracing off in one
+  of the two avoids it.
 - The daemon's Sentry API does not serve trace-meta, replays, the project
   list, attribute names or values, issues, single events, datasets other
   than spans, or any aggregate.
