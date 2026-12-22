@@ -57,15 +57,15 @@ describe("startProbe", () => {
     }, 15_000);
 
     test("gives up once after enough failures in a row", async () => {
-      const { onCheck, onGiveUp } = start({
-        command: node("process.exit(3)"),
-        cwd,
-      });
+      const command = node("process.exit(3)");
+      const { onCheck, onGiveUp } = start({ command, cwd });
       await vi.waitFor(
         () => expect(onCheck.mock.calls.length).toBeGreaterThan(2),
         10_000,
       );
-      expect(onGiveUp.mock.calls).toEqual([["its command exited with code 3"]]);
+      expect(onGiveUp.mock.calls).toEqual([
+        [`"${command}" exited with code 3`],
+      ]);
     }, 15_000);
 
     test("kills a command that takes too long, not only its shell", async () => {
@@ -80,7 +80,9 @@ describe("startProbe", () => {
           { timeoutSeconds: 1.5, periodSeconds: 60 },
         );
         await vi.waitFor(() => expect(onCheck).toHaveBeenCalled(), 10_000);
-        expect(onCheck).toHaveBeenCalledWith("its command took too long");
+        expect(onCheck).toHaveBeenCalledWith(
+          expect.stringContaining("took too long"),
+        );
         if (process.platform !== "win32") {
           const pid = Number(await readFile(join(dir, "pid"), "utf8"));
           await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow());

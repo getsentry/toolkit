@@ -3106,7 +3106,9 @@ processes:
 `);
     expect(error).toBeInstanceOf(CliError);
     expect(warnings).toContainEqual(
-      expect.stringMatching(/Stopping .*api.*failed 2 times in a row/),
+      expect.stringMatching(
+        /Stopping .*api.* after \d+s: its readiness_probe failed 2 times in a row \(.*check\.cjs.* exited with code 1\)\..*failure_threshold or initial_delay_seconds/,
+      ),
     );
     expect(warnings).toContainEqual(
       expect.stringMatching(/web.* won't start: api ended before it was ready/),

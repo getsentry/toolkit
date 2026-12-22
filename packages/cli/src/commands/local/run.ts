@@ -1645,8 +1645,11 @@ export const runCommand = buildCommand({
           if (stopping()) {
             return;
           }
+          const waited = Math.round(
+            (Date.now() - (proc.startedAt ?? Date.now())) / 1000,
+          );
           logger.warn(
-            `Stopping ${bold(name)}: its readiness_probe failed ${probe.failureThreshold} times in a row (${failure}).`,
+            `Stopping ${bold(name)} after ${waited}s: its readiness_probe failed ${probe.failureThreshold} times in a row (${failure}). If it needs more time, raise failure_threshold or initial_delay_seconds.`,
           );
           void gracefulKill(child, ownGroup);
         },

@@ -52,11 +52,11 @@ function checkCommand(
     signal.addEventListener("abort", kill, { once: true });
     const end = (failure: string | undefined) => {
       signal.removeEventListener("abort", kill);
-      done(signal.aborted ? "its command took too long" : failure);
+      done(signal.aborted ? `"${command}" took too long` : failure);
     };
     child.on("error", (error) => end(error.message));
     child.on("exit", (code) =>
-      end(code === 0 ? undefined : `its command exited with code ${code}`),
+      end(code === 0 ? undefined : `"${command}" exited with code ${code}`),
     );
   });
 }
