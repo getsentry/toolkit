@@ -191,6 +191,36 @@ Runs that use the same name at the same time share a session, so you can start s
 
 A background process, the daemon, holds the sessions. It starts and stops on its own, so you rarely need `sentry local daemon start`. `sentry local daemon stop` and `sentry local daemon restart` delete all sessions.
 
+### Query a session with trace, span, and log
+
+`sentry trace list`, `trace view`, `trace logs`, `span list`, `span view`,
+`log list`, `log view`, and `log tail` read a session when the organization is
+`@local`, with no login:
+
+<!-- allow-commands: shows @local across commands, not local usage -->
+```bash
+sentry log list @local/web -q "severity:error"
+sentry span list @local/web -q "op:db duration:>100ms"
+sentry trace view @local/<trace-id>
+sentry log tail @local/
+```
+
+The project is a session name or ID. With no project, as in `@local/`, a list
+reads the newest open session, or the sessions that `project:` filters in `-q`
+name. A trace or log ID with no session, as in `@local/<trace-id>`, is looked
+up in every session. SDKs send no log ID, so Sentry Local gives each log one.
+
+`-q "process:api"` keeps the spans and logs that process `api` of a
+`sentry local run --session` sent.
+
+These commands send no stored or environment token to Sentry Local: they send a
+fixed placeholder token, and no `SENTRY_CUSTOM_HEADERS`. `-q` supports filters,
+negation, lists, `has:`, comparisons on numbers, durations, and dates, `AND`,
+`OR` between values of one key, and free text, but not aggregates, `is:`, or
+regular expressions. List log severities, as in `severity:[warn,error,fatal]`:
+`severity:>=warn` fails. A command that calls a route Sentry Local does not serve
+fails with an error that names the commands it supports.
+
 ## Port already in use
 
 `sentry local` listens on port 8969. If a `sentry local serve` already runs there, `sentry local run` uses it. If another program holds the port, `sentry local run` picks a free one and tells you. `sentry local serve`, or a port you chose with `--port`, stops with an error instead.

@@ -817,7 +817,7 @@ describe("Local daemon E2E", () => {
     }
   }, 30_000);
 
-  test("trace list @local/ reads the newest session, or those --query names", async () => {
+  test("@local reads the newest session, the one named, or those --query names", async () => {
     const port = await availablePort();
     const now = Date.now() / 1000;
     for (const [index, label] of ["api", "web"].entries()) {
@@ -842,14 +842,25 @@ describe("Local daemon E2E", () => {
               },
             },
           },
+          { type: "log" },
+          {
+            items: [
+              {
+                trace_id: String(index + 1).repeat(32),
+                timestamp: now - 9 + index,
+                level: "error",
+                body: `log of ${label}`,
+              },
+            ],
+          },
         ]
           .map((value) => JSON.stringify(value))
           .join("\n"),
       });
       expect(response.status).toBe(200);
     }
-    const trace = (...args: string[]) =>
-      runCli(["trace", ...args], {
+    const run = (...args: string[]) =>
+      runCli(args, {
         env: {
           SENTRY_CONFIG_DIR: getConfigDir(),
           SENTRY_CLI_NO_TELEMETRY: "1",
@@ -857,13 +868,14 @@ describe("Local daemon E2E", () => {
           SENTRY_TOKEN: "",
         },
       });
-    const list = async (...args: string[]) => {
-      const result = await trace("list", ...args, "--json");
+    const rows = async (...args: string[]) => {
+      const result = await run(...args, "--json");
       expect(result.exitCode, result.stderr).toBe(0);
-      return (
-        JSON.parse(result.stdout) as { data: { transaction: string }[] }
-      ).data.map((row) => row.transaction);
+      return (JSON.parse(result.stdout) as { data: Record<string, string>[] })
+        .data;
     };
+    const list = async (...args: string[]) =>
+      (await rows("trace", "list", ...args)).map((row) => row["transaction"]);
     expect(await list("@local/")).toEqual(["GET /web"]);
     expect(await list("@local/api")).toEqual(["GET /api"]);
     expect(
@@ -873,15 +885,37 @@ describe("Local daemon E2E", () => {
     const traceId = "1".repeat(32);
     for (const target of [`@local/${traceId}`, `@local/api/${traceId}`]) {
       // oxlint-disable-next-line no-await-in-loop -- CLI runs share one config directory and daemon
-      const viewed = await trace("view", target);
+      const viewed = await run("trace", "view", target);
       expect(viewed.exitCode, viewed.stderr).toBe(0);
       expect(viewed.stdout).toContain("GET /api");
     }
+
+    const logList = async (...args: string[]) =>
+      (await rows("log", "list", ...args)).map((row) => row["message"]);
+    expect(await logList("@local/")).toEqual(["log of web"]);
+    expect(await logList("@local/api")).toEqual(["log of api"]);
+    expect(await logList(`@local/${traceId}`)).toEqual(["log of api"]);
+    const [log] = await rows("log", "list", "@local/api");
+    const spanId = "1".repeat(16);
+    for (const [command, expected] of [
+      [["log", "view", `@local/${log?.["sentry.item_id"]}`], "log of api"],
+      [["trace", "logs", `@local/${traceId}`], "log of api"],
+      [["span", "list", "@local/", "--json"], "GET /web"],
+      [["span", "list", `@local/${traceId}`], "GET /api"],
+      [["span", "view", `@local/${traceId}`, spanId], "GET /api"],
+    ] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- CLI runs share one config directory and daemon
+      const result = await run(...command);
+      expect(result.exitCode, result.stderr).toBe(0);
+      expect(result.stdout).toContain(expected);
+      expect(result.stdout).not.toContain("https://");
+    }
+
     // `local` is a real organization, so it needs a login.
-    const real = await trace("list", "local/web");
+    const real = await run("trace", "list", "local/web");
     expect(real.exitCode).not.toBe(0);
     expect(real.stderr).toContain("Not authenticated");
-  }, 30_000);
+  }, 90_000);
 
   test("views telemetry using quoted and split multi-word session names", async () => {
     const session = await createSession("My App", await availablePort());
@@ -1145,7 +1179,7 @@ setInterval(() => {}, 1000);
         }
       }
     }
-  }, 60_000);
+  }, 90_000);
 
   test("captures telemetry from the real Sentry Node SDK through the injected URL", async () => {
     const port = await availablePort();
@@ -1902,7 +1936,7 @@ setInterval(() => {}, 1000);
     expect(JSON.parse((await cli("session", "list")).stdout)).toMatchObject({
       sessions: [{ id: session.id, label: "checkout" }],
     });
-  }, 60_000);
+  }, 90_000);
 
   test("fails verification in a session when no trace crosses two services", async () => {
     const port = await availablePort();

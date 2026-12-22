@@ -65,6 +65,9 @@ sentry log list --json | jq '.data[] | select(.severity == "error")'
 
 # Filter by trace in an explicit organization
 sentry log list my-org/abc123def456abc123def456abc12345
+
+# List error logs from the Sentry Local session 'web', with no login
+sentry log list @local/web -q 'severity:error'
 ```
 
 ### `sentry log tail [<target>]`
@@ -107,6 +110,9 @@ sentry log tail my-org/backend -q 'severity:error'
 
 # Stream the logs of a trace
 sentry log tail abc123def456abc123def456abc12345
+
+# Stream the logs of the Sentry Local session 'web', with no login
+sentry log tail @local/web
 
 # Stream JSONL for another tool
 sentry log tail --json | jq 'select(.severity == "error")'
@@ -163,6 +169,9 @@ sentry log view 968c763c740cfda8b6728f27fb9e9b01 -w
 
 # Find a project across organizations
 sentry log view backend 968c763c740cfda8b6728f27fb9e9b01
+
+# View a log entry that Sentry Local captured, with no login
+sentry log view @local/968c763c740cfda8b6728f27fb9e9b01
 ```
 
 All commands also support `--json`, `--fields`, `--help`, `--log-level`, and `--verbose` flags.

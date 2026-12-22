@@ -803,7 +803,7 @@ async function fetchSpansPage(
     ? undefined
     : resolveNumericProjectId(projectSlug, options.projectId);
   const projectFilter =
-    options.allProjects || numericProjectId !== undefined
+    options.allProjects || numericProjectId !== undefined || !projectSlug
       ? ""
       : `project:${projectSlug}`;
   const fullQuery = [projectFilter, options.query].filter(Boolean).join(" ");

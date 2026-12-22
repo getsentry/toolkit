@@ -574,6 +574,7 @@ export function buildListCommand<
     readonly func: SentryCommandFunction<FLAGS, ARGS, CONTEXT, NoInfer<OUTPUT>>;
     readonly output?: OutputConfig<OUTPUT, SCHEMA, TRANSFORMED>;
     readonly auth?: boolean;
+    readonly supportsLocal?: true;
   },
   options?: ListCommandOptions,
 ): Command<CONTEXT> {

@@ -446,6 +446,34 @@ export function hasFilterOn(query: MatchQuery, key: string): boolean {
 }
 
 /**
+ * The first filter on text field `key` written as a comparison (`>`, `>=`,
+ * `<`, `<=`, or `!=`), also in a group or negated. Like Sentry, the parser
+ * reads the operator as part of the text, so such a filter finds nothing, and
+ * a host can refuse it for a field that looks ordered, such as a severity.
+ */
+export function findComparison(
+  query: MatchQuery,
+  key: string,
+): string | undefined {
+  for (const token of query) {
+    if (token.type === Token.LOGIC_GROUP) {
+      const inner = findComparison(token.inner, key);
+      if (inner) return inner;
+    } else if (token.type === Token.FILTER && keyName(token.key) === key) {
+      const value = token.value as ValueToken;
+      if (
+        value.type === Token.VALUE_TEXT &&
+        !value.quoted &&
+        /^(?:[<>]|!=)/.test(value.value)
+      ) {
+        return token.text;
+      }
+    }
+  }
+  return;
+}
+
+/**
  * The values of top-level, non-negated `key:value` and `key:[a,b]` filters on
  * `key`, and the query without them. Hosts use it for filters that select
  * what to search instead of matching items, such as `project:`.

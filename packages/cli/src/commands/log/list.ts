@@ -26,6 +26,7 @@ import {
   LIST_MIN_LIMIT,
   TARGET_PATTERN_NOTE,
 } from "../../lib/list-command.js";
+import { isLocalOrg } from "../../lib/local-server.js";
 import { logger } from "../../lib/logger.js";
 import { withProgress } from "../../lib/polling.js";
 import { resolveLogProjectId } from "../../lib/resolve-target.js";
@@ -113,8 +114,12 @@ async function executeSingleFetch(
 
   const hasMore = logs.length >= flags.limit;
   const countText = `Showing ${logs.length} log${logs.length === 1 ? "" : "s"}.`;
+  // The CLI doesn't detect Sentry Local, so its hint names the target.
+  const tail = isLocalOrg(org)
+    ? sentry`log tail ${org}/${project}`
+    : sentry`log tail`;
   const tip = hasMore
-    ? ` Use --limit to show more, or '${sentry`log tail`}' to stream new logs.`
+    ? ` Use --limit to show more, or '${tail}' to stream new logs.`
     : "";
 
   return {
@@ -193,6 +198,7 @@ async function executeTraceSingleFetch(
 export const listCommand = buildListCommand(
   "log",
   {
+    supportsLocal: true,
     docs: {
       brief: "List logs from a project",
       fullDescription:
@@ -229,6 +235,11 @@ export const listCommand = buildListCommand(
         {
           description: "Filter by trace in an explicit organization",
           run: "log list my-org/abc123def456abc123def456abc12345",
+        },
+        {
+          description:
+            "List error logs from the Sentry Local session 'web', with no login",
+          run: "log list @local/web -q 'severity:error'",
         },
       ],
     },

@@ -10,6 +10,7 @@
  * (see {@link localCredentialFor}).
  */
 
+import generatedLocalCommands from "../generated/local-commands.json" with { type: "json" };
 import { sentry } from "./app-identity.js";
 import type { CredentialContext } from "./db/auth.js";
 import { invocationState } from "./env.js";
@@ -22,12 +23,12 @@ import { normalizeHttpOrigin } from "./sentry-urls.js";
  */
 export const LOCAL_ORG = "@local";
 
-/** Commands that read `@local`: the Local daemon serves the routes they call. */
-export const LOCAL_COMMANDS: ReadonlySet<string> = new Set([
-  "trace list",
-  "trace view",
-  "span list",
-]);
+/**
+ * Commands that read `@local`, to name in errors. Each one declares it with
+ * `supportsLocal` in `buildCommand`, and `script/generate-local-commands.ts`
+ * collects them, because this module can't load the commands.
+ */
+export const LOCAL_COMMANDS: readonly string[] = generatedLocalCommands;
 
 /** Identity of the local credential, so no response cache entry is shared. */
 export const LOCAL_IDENTITY = "sentry-local";
@@ -38,6 +39,19 @@ const LOCAL_TOKEN = "sentry-local";
 /** Whether an organization slug selects Sentry Local. */
 export function isLocalOrg(org: string | undefined): boolean {
   return org === LOCAL_ORG;
+}
+
+/** `<org>/<project>/` in front of an ID. `@local/<id>` names no project. */
+export function targetPrefix(org: string, project = ""): string {
+  return project ? `${org}/${project}/` : `${org}/`;
+}
+
+/**
+ * {@link targetPrefix} for a hint that leaves the target out because the CLI
+ * detects it. It never detects Sentry Local, so only `@local` gets one.
+ */
+export function localTargetPrefix(org: string, project = ""): string {
+  return isLocalOrg(org) ? targetPrefix(org, project) : "";
 }
 
 /**

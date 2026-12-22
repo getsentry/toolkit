@@ -40,6 +40,7 @@ import {
   FRESH_ALIASES,
   FRESH_FLAG,
 } from "../../lib/list-command.js";
+import { isLocalOrg, targetPrefix } from "../../lib/local-server.js";
 import { logger } from "../../lib/logger.js";
 import { prompt } from "../../lib/prompt.js";
 import {
@@ -59,6 +60,9 @@ import { isAllDigits } from "../../lib/utils.js";
 import type { DetailedSentryLog, TraceItemDetail } from "../../types/index.js";
 
 const log = logger.withTag("log-view");
+
+/** Project ID that selects every project of an organization */
+const ALL_PROJECTS = -1;
 
 /** Matches SPAN_DETAIL_CONCURRENCY in traces.ts */
 const LOG_DETAIL_CONCURRENCY = 15;
@@ -141,7 +145,7 @@ async function validateAndRecoverLogId(
     });
     return handleRecoveryResult(result, err, {
       entityType: "log",
-      canonicalCommand: sentry`log view ${target.org}/${target.project}/<id>`,
+      canonicalCommand: sentry`log view ${targetPrefix(target.org, target.project)}<id>`,
       logTag: "log.view",
     });
   }
@@ -196,6 +200,11 @@ async function resolveTarget(
     }
 
     case "org-all":
+      // Sentry Local looks a log up in every session.
+      if (isLocalOrg(parsed.org)) {
+        setOrgProjectContext([parsed.org], []);
+        return { org: parsed.org, project: "" };
+      }
       throw new ContextError("Specific project", usageHint(), []);
 
     case "auto-detect":
@@ -382,7 +391,7 @@ function throwNotFoundError(
     throw new ResolutionError(
       `Log '${id}'`,
       `not found in ${org}/${project}`,
-      sentry`log view ${org}/${project}/${id}`,
+      sentry`log view ${targetPrefix(org, project)}${id}`,
       suggestions,
     );
   }
@@ -453,6 +462,7 @@ function formatLogViewHuman(data: LogViewData): string {
 }
 
 export const viewCommand = buildCommand({
+  supportsLocal: true,
   docs: {
     brief: "View details of one or more log entries",
     fullDescription:
@@ -476,6 +486,11 @@ export const viewCommand = buildCommand({
       {
         description: "Find a project across organizations",
         run: "log view backend 968c763c740cfda8b6728f27fb9e9b01",
+      },
+      {
+        description:
+          "View a log entry that Sentry Local captured, with no login",
+        run: "log view @local/968c763c740cfda8b6728f27fb9e9b01",
       },
     ],
   },
@@ -524,7 +539,10 @@ export const viewCommand = buildCommand({
     // Resolve the project slug to its numeric ID so the Events request scopes
     // via the `project` param. The `project:<slug>` filter only matches
     // actively-selected projects and can otherwise return no logs (#1317).
-    const projectId = await resolveLogProjectId(target.org, target.project);
+    // `@local/<log-id>` names no project, so it searches all of them.
+    const projectId = target.project
+      ? await resolveLogProjectId(target.org, target.project)
+      : ALL_PROJECTS;
 
     // Fetch all requested log entries
     const logs = await getLogs(target.org, target.project, logIds, {
@@ -551,7 +569,7 @@ export const viewCommand = buildCommand({
           try {
             return await getLogItemDetail(
               target.org,
-              target.project,
+              target.project || entry.project || "",
               entry["sentry.item_id"],
               entry.trace,
             );

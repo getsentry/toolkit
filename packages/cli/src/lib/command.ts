@@ -253,6 +253,12 @@ type LocalCommandBuilderArguments<
    * commands.
    */
   readonly streams?: true | { readonly flag: string };
+  /**
+   * Whether the command reads organization `@local`: the Sentry Local daemon
+   * serves every route it calls (see `local-server.ts`). Shell completion
+   * offers `@local/<session>` only for these commands.
+   */
+  readonly supportsLocal?: true;
 };
 
 // ---------------------------------------------------------------------------
@@ -1064,6 +1070,9 @@ export function buildCommand<
   }
   if (builderArgs.destructive) {
     (cmd as unknown as Record<string, unknown>)["__destructive"] = true;
+  }
+  if (builderArgs.supportsLocal) {
+    (cmd as unknown as Record<string, unknown>)["__supportsLocal"] = true;
   }
   if (builderArgs.streams) {
     (cmd as unknown as Record<string, unknown>)["__streams"] =

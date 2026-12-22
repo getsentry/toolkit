@@ -28,6 +28,8 @@ export type LocalSpanRecord = {
   readonly transaction?: string | undefined;
   readonly platform?: string | undefined;
   readonly sdkName?: string | undefined;
+  /** Name of the run's process that sent it. */
+  readonly process?: string | undefined;
   readonly attributes: Readonly<Record<string, LocalAttributeValue>>;
 };
 
@@ -60,8 +62,10 @@ function plainAttributes(value: unknown): Record<string, LocalAttributeValue> {
   return attributes;
 }
 
-/** Values of span v2 typed attributes (`{ key: { type, value } }`). */
-function typedAttributes(value: unknown): Record<string, LocalAttributeValue> {
+/** Values of span v2 and log typed attributes (`{ key: { type, value } }`). */
+export function typedAttributes(
+  value: unknown,
+): Record<string, LocalAttributeValue> {
   const attributes: Record<string, LocalAttributeValue> = {};
   for (const [key, entry] of Object.entries(record(value))) {
     const inner = record(entry)["value"];
@@ -202,9 +206,9 @@ export function collectSpanRecords(
 ): LocalSpanRecord[] {
   const fromOtlp: LocalSpanRecord[] = [];
   const fromSdk: LocalSpanRecord[] = [];
-  for (const { envelope } of envelopes) {
+  for (const { envelope, process } of envelopes) {
     for (const [header, payload] of envelope[1]) {
-      const out = header["otlp"] ? fromOtlp : fromSdk;
+      const out: LocalSpanRecord[] = [];
       if (header.type === "transaction") {
         fromTransaction(payload, out);
       } else if (header.type === "span") {
@@ -215,6 +219,8 @@ export function collectSpanRecords(
           fromSpan(payload, out);
         }
       }
+      const source = header["otlp"] ? fromOtlp : fromSdk;
+      for (const span of out) source.push({ ...span, process });
     }
   }
   const spans = new Map<string, LocalSpanRecord>();

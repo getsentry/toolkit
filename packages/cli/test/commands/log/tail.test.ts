@@ -605,6 +605,48 @@ describe("tailCommand.func — project", () => {
     expect(must(pollCall[2]).statsPeriod).toBe("10m");
   });
 
+  test("shows a Sentry Local log that arrives after newer ones, once", async () => {
+    vi.useFakeTimers();
+    const now = Date.now();
+    const log = (id: string, secondsAgo: number): SentryLog => ({
+      "sentry.item_id": id,
+      timestamp: new Date(now - secondsAgo * 1000).toISOString(),
+      timestamp_precise: (now - secondsAgo * 1000) * 1_000_000,
+      severity: "info",
+      message: id,
+      trace: TRACE_ID,
+    });
+    const [first, late, old] = [
+      log("first", 1),
+      log("late", 5),
+      log("old", 300),
+    ];
+    listLogsSpy
+      .mockResolvedValueOnce([first])
+      .mockResolvedValue([first, late, old]);
+    resolveOrgProjectSpy.mockResolvedValue({ org: "@local", project: "web" });
+
+    const { context, stdoutWrite } = createMockContext();
+    const func = await loadCommand(tailCommand);
+    const promise = func.call(
+      context,
+      { ...followFlags, json: true },
+      "@local/web",
+    );
+    await vi.advanceTimersByTimeAsync(2000);
+    sigint.trigger();
+    await promise;
+
+    const shown = stdoutWrite.mock.calls
+      .map((call) => String(call[0]))
+      .join("")
+      .match(/"message":\s*"\w+"/g);
+    expect(shown?.map((text) => text.split('"')[3])).toEqual(["first", "late"]);
+    expect(
+      must(at(listLogsSpy.mock.calls, 1)[2]).afterTimestamp,
+    ).toBeUndefined();
+  });
+
   test("shows update notification when available", async () => {
     updateNotifSpy.mockReturnValue("Update available: v2.0.0\n");
     listLogsSpy.mockResolvedValueOnce([]);
