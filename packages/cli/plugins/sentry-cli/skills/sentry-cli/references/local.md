@@ -384,6 +384,8 @@ View a Local telemetry session and the processes of its runs
 | `processes[].restarts` | number | How often it was restarted |
 | `processes[].exitCode` | number | Exit code once it exited on its own |
 | `processes[].signal` | string | Signal that ended it |
+| `processes[].ready` | boolean | Whether it runs and its readiness_probe, if any, passes, or it exited with success; missing from an older run |
+| `processes[].runPid` | number | Process ID of its run, when `run --detach` started it |
 
 ### `sentry local session close <session...>`
 
@@ -437,6 +439,8 @@ Restart the processes of a Local session's runs
 | `processes[].restarts` | number | How often it was restarted |
 | `processes[].exitCode` | number | Exit code once it exited on its own |
 | `processes[].signal` | string | Signal that ended it |
+| `processes[].ready` | boolean | Whether it runs and its readiness_probe, if any, passes, or it exited with success; missing from an older run |
+| `processes[].runPid` | number | Process ID of its run, when `run --detach` started it |
 
 ### `sentry local session reset <session...>`
 
@@ -530,14 +534,14 @@ Run a command with the local dev server enabled
 
 | Argument | Description |
 |----------|-------------|
-| `<command...>` | Command to run, or several quoted commands to start together |
+| `<command...>` | Command to run, or several quoted commands to start together. One word before -- or with --app names the session |
 
 **Flags:**
 - `-p, --port <value> - Port for the local server (default: 8969)`
 - `--host <value> - Hostname for the local server - (default: "localhost")`
 - `-f, --filter <value>... - Only show items of this type (repeatable: error, transaction, log, ai)`
 - `-V, --verify - Wait for the app's first event (of the --filter types, if set), or, with several commands or --session, for a trace that links two services, then exit`
-- `-t, --timeout <value> - Stop the child after N seconds and exit 124 (0 = no timeout; defaults to 30 s in --verify mode, which exits 64) - (default: "0")`
+- `-t, --timeout <value> - Stop the child after N seconds and exit 124 (0 = no timeout; defaults to 30 s in --verify mode, which exits 64). With --detach or --wait, stop waiting and leave the run going - (default: "0")`
 - `-a, --attributes - Also show SDK attributes, under each transaction, span and log or in JSON`
 - `-o, --open - Open Sentry Local UI in the browser`
 - `--max-envelopes <value> - Maximum envelopes retained by this receiver or session`
@@ -545,6 +549,8 @@ Run a command with the local dev server enabled
 - `-A, --allowed-origin <value>... - Also let browser pages from this origin or hostname reach the receiver (repeatable)`
 - `--app <value>... - Start a named app through the shell, as in --app web='npm run dev' (repeatable)`
 - `--session <value> - Capture into the open daemon session with this name, or create one`
+- `-d, --detach - Leave the run in the background once its processes have started`
+- `-w, --wait - Like --detach, but return only once every process is ready, by its readiness_probe if it has one`
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
@@ -587,7 +593,7 @@ sentry local run -- npm run dev
 sentry local run -- python manage.py runserver
 
 # Capture into a daemon session, inspect it after the app exits, then clean up
-sentry local run --session web -- npm run dev
+sentry local run web -- npm run dev
 sentry local session list --json
 sentry local session view web --json
 sentry local session retention web --max-envelopes 2000
@@ -604,8 +610,13 @@ sentry local daemon stop
 sentry local run --verify --timeout 120 --app web='npm run dev' --app api='python manage.py runserver'
 
 # Name two services in a session, then restart one after a fix
-sentry local run --session app --app api='python manage.py runserver' --app web='npm run dev'
+sentry local run app --app api='python manage.py runserver' --app web='npm run dev'
 sentry local session restart app api
+
+# Start the project's processes in the background, wait until they are ready, then read their logs and stop them
+sentry local run --wait --timeout 60 --session app
+sentry local log list app
+sentry local session close app
 
 # Run your app and open the Sentry Local UI
 sentry local run --open -- npm run dev

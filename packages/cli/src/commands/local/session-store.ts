@@ -10,6 +10,7 @@ import type {
   LocalProcess,
   LocalSessionSchema,
 } from "../../output-schemas/local.js";
+import { leftoversOf } from "./leftover-apps.js";
 import type { ReceiverBuffer } from "./receiver-ingest.js";
 import {
   createLocalRetentionBuffer,
@@ -323,6 +324,9 @@ export function createLocalSessionStore({
 
   const closeStored = (session: StoredSession): StoredSession => {
     if (session.state === "retained") return session;
+    for (const [leaseId, { processes }] of session.leases) {
+      if (leftoversOf(processes).length > 0) session.leases.delete(leaseId);
+    }
     const timestamp = now();
     const closed = update(session, {
       state: "retained",
@@ -368,13 +372,20 @@ export function createLocalSessionStore({
       ? closeStored(session)
       : session;
 
-  /** Drop leases whose run has had no stream for the grace, as when killed. */
+  /**
+   * Drop leases whose run has had no stream for the grace, as when killed. One
+   * whose apps still run stays, so that they are listed until the close.
+   */
   function dropStaleLeases() {
     const cutoff = now() - LEASE_GRACE_MS;
     for (const session of sessions.values()) {
       let dropped = false;
       for (const [leaseId, lease] of session.leases) {
-        if (lease.connections === 0 && lease.idleSince <= cutoff) {
+        if (
+          lease.connections === 0 &&
+          lease.idleSince <= cutoff &&
+          leftoversOf(lease.processes).length === 0
+        ) {
           session.leases.delete(leaseId);
           dropped = true;
         }
