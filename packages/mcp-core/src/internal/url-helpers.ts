@@ -21,6 +21,7 @@ export type SentryResourceType =
   | "monitor"
   | "release"
   | "snapshot"
+  | "size_analysis"
   | "dashboard"
   | "metric_alert"
   | "alert"
@@ -67,6 +68,10 @@ export interface ParsedSentryUrl {
   snapshotId?: string;
   /** Selected snapshot image name (from ?selectedSnapshot= query param) */
   selectedSnapshot?: string | undefined;
+  /** Mobile build ID (for preprod size analysis URLs) */
+  buildId?: string;
+  /** Base build ID (for preprod size comparison URLs) */
+  baseBuildId?: string;
   /** Dashboard numeric ID (for dashboard URLs) */
   dashboardId?: string;
   /** Legacy metric alert rule ID, or Alert (workflow) ID for alert URLs */
@@ -492,6 +497,22 @@ function identifyResource(
         organizationSlug,
         snapshotId,
         selectedSnapshot,
+      };
+    }
+  }
+
+  // Size analysis URLs: /preprod/size/{buildId}/ and
+  // /preprod/size/compare/{buildId}/{baseBuildId}/ (base optional)
+  if (preprodIndex !== -1 && pathParts[preprodIndex + 1] === "size") {
+    const ids = pathParts.slice(preprodIndex + 2);
+    const [buildId, baseBuildId] =
+      ids[0] === "compare" ? ids.slice(1) : ids.slice(0, 1);
+    if (buildId) {
+      return {
+        type: "size_analysis",
+        organizationSlug,
+        buildId,
+        ...(baseBuildId ? { baseBuildId } : {}),
       };
     }
   }
