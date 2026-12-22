@@ -51,11 +51,7 @@ import {
   paginationHint,
   TARGET_PATTERN_NOTE,
 } from "../../lib/list-command.js";
-import {
-  localTargetPrefix,
-  targetInHint,
-  targetPrefix,
-} from "../../lib/local-server.js";
+import { localTargetPrefix, targetPrefix } from "../../lib/local-server.js";
 import type { ListEnvelope } from "../../lib/org-list.js";
 import { withProgress } from "../../lib/polling.js";
 import {
@@ -300,7 +296,7 @@ function traceNextPageHint(
   flags: Pick<ListFlags, "sort" | "query" | "period">,
 ): string {
   return appendFlagHints(
-    sentry`span list ${targetInHint(`${targetPrefix(org, project)}${traceId}`)} -c next`,
+    sentry`span list ${targetPrefix(org, project)}${traceId} -c next`,
     flags,
   );
 }
@@ -313,7 +309,7 @@ function tracePrevPageHint(
   flags: Pick<ListFlags, "sort" | "query" | "period">,
 ): string {
   return appendFlagHints(
-    sentry`span list ${targetInHint(`${targetPrefix(org, project)}${traceId}`)} -c prev`,
+    sentry`span list ${targetPrefix(org, project)}${traceId} -c prev`,
     flags,
   );
 }
@@ -324,10 +320,7 @@ function projectNextPageHint(
   project: string,
   flags: Pick<ListFlags, "sort" | "query" | "period">,
 ): string {
-  return appendFlagHints(
-    sentry`span list ${targetInHint(`${org}/${project}`)} -c next`,
-    flags,
-  );
+  return appendFlagHints(sentry`span list ${org}/${project} -c next`, flags);
 }
 
 /** Build the CLI hint for fetching the previous page in project mode. */
@@ -336,10 +329,7 @@ function projectPrevPageHint(
   project: string,
   flags: Pick<ListFlags, "sort" | "query" | "period">,
 ): string {
-  return appendFlagHints(
-    sentry`span list ${targetInHint(`${org}/${project}`)} -c prev`,
-    flags,
-  );
+  return appendFlagHints(sentry`span list ${org}/${project} -c prev`, flags);
 }
 
 // ---------------------------------------------------------------------------
@@ -510,7 +500,7 @@ async function handleTraceMode(
     const countText = `Showing ${flatSpans.length} span${flatSpans.length === 1 ? "" : "s"}.`;
     hint = nav
       ? `${countText} ${nav}`
-      : `${countText} Use '${sentry`span view ${targetInHint(`${localTargetPrefix(org, project)}${traceId}`)} <span-id>`}' to view span details.`;
+      : `${countText} Use '${sentry`span view ${localTargetPrefix(org, project)}${traceId} <span-id>`}' to view span details.`;
   }
 
   return {
@@ -597,7 +587,7 @@ async function handleProjectMode(
     const countText = `Showing ${flatSpans.length} span${flatSpans.length === 1 ? "" : "s"}.`;
     hint = nav
       ? `${countText} ${nav}`
-      : `${countText} Use '${sentry`span view ${targetInHint(`${localTargetPrefix(org, project)}<trace-id>`)} <span-id>`}' to view span details.`;
+      : `${countText} Use '${sentry`span view ${localTargetPrefix(org, project)}<trace-id> <span-id>`}' to view span details.`;
   }
 
   return {

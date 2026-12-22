@@ -43,7 +43,7 @@ import {
   FRESH_ALIASES,
   FRESH_FLAG,
 } from "../../lib/list-command.js";
-import { targetInHint, targetPrefix } from "../../lib/local-server.js";
+import { targetPrefix } from "../../lib/local-server.js";
 import { logger } from "../../lib/logger.js";
 import {
   boundArguments,
@@ -210,7 +210,7 @@ async function validateAndRecoverSpanId(
     const result = await recoverHexId(rawSpanId, "span", ctx);
     return handleRecoveryResult(result, err, {
       entityType: "span",
-      canonicalCommand: sentry`span view ${targetInHint(`${targetPrefix(ctx.org, ctx.project)}${ctx.traceId}`)} <id>`,
+      canonicalCommand: sentry`span view ${targetPrefix(ctx.org, ctx.project)}${ctx.traceId} <id>`,
       logTag: "span.view",
     });
   }

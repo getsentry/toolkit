@@ -384,52 +384,12 @@ describe("parseOrgProjectArg", () => {
           "'@local' is the Sentry Local organization",
         );
       }
+      expect(() => parseOrgProjectArg("@local/my app")).toThrow(
+        "Invalid session name: contains a space",
+      );
       for (const target of ["@locl/web", "@LOCAL/web", "@local2/"]) {
         expect(() => parseOrgProjectArg(target)).toThrow("starts with '@'");
       }
-    });
-
-    test("@local reads any session name that a request can carry", () => {
-      for (const name of [
-        "my app",
-        "api/web",
-        "a:b",
-        "café",
-        "x@1.0",
-        "a, b",
-      ]) {
-        for (const multi of [false, true]) {
-          expect(parseOrgProjectArg(`@local/${name}`, { multi }), name).toEqual(
-            {
-              type: "explicit",
-              org: "@local",
-              project: name,
-            },
-          );
-        }
-      }
-      for (const name of [
-        "what?",
-        "a#b",
-        "a%20b",
-        'say "hi"',
-        "a\\b",
-        "@latest",
-      ]) {
-        expect(() => parseOrgProjectArg(`@local/${name}`), name).toThrow(
-          /^Can't select the Sentry Local session .*\n {2}Use its ID, from: sentry local session list$/,
-        );
-      }
-    });
-
-    test("a space still makes a display name in any other organization", () => {
-      expect(parseOrgProjectArg("acme/my app")).toMatchObject({
-        type: "project-search",
-        org: "acme",
-      });
-      expect(() => parseOrgProjectArg("acme/what?")).toThrow(
-        "Invalid project slug",
-      );
     });
   });
 });
@@ -1997,34 +1957,6 @@ describe("splitNewlineArg", () => {
 
   test("returns empty array for whitespace-only input", () => {
     expect(splitNewlineArg("  \n  \n  ")).toEqual([]);
-  });
-
-  test("keeps a @local session name with spaces whole", () => {
-    const hex = "ab".repeat(16);
-    for (const arg of [
-      "@local/my app",
-      "@local/my app/12",
-      "@local/2 apps/12",
-      "@local/build 12",
-      `@local/my app/${hex}`,
-      "@local/my app/@latest",
-    ]) {
-      expect(splitNewlineArg(` ${arg} \n`)).toEqual([arg]);
-    }
-    for (const arg of [
-      "@local/web",
-      "@local/1 2",
-      "@local/1 2 3",
-      "@local/1 @local/2",
-      "@local/web/1\n@local/web/2",
-      "@local/my app\n@local/web",
-      "@local/my app @local/web",
-      `@local/web ${hex}`,
-      `@local/web ${hex} ${hex}`,
-      "acme/my app",
-    ]) {
-      expect(splitNewlineArg(arg), arg).toEqual(arg.split(/\s/));
-    }
   });
 });
 

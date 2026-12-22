@@ -31,7 +31,7 @@ import {
   paginationHint,
   TARGET_PATTERN_NOTE,
 } from "../../lib/list-command.js";
-import { localTargetPrefix, targetInHint } from "../../lib/local-server.js";
+import { localTargetPrefix } from "../../lib/local-server.js";
 import type { ListEnvelope } from "../../lib/org-list.js";
 import { withProgress } from "../../lib/polling.js";
 import { resolveLogProjectId } from "../../lib/resolve-target.js";
@@ -112,10 +112,7 @@ function nextPageHint(
   project: string,
   flags: Pick<ListFlags, "sort" | "query" | "period">,
 ): string {
-  return appendTraceFlags(
-    sentry`trace list ${targetInHint(`${org}/${project}`)} -c next`,
-    flags,
-  );
+  return appendTraceFlags(sentry`trace list ${org}/${project} -c next`, flags);
 }
 
 /** Build the CLI hint for fetching the previous page, preserving active flags. */
@@ -124,10 +121,7 @@ function prevPageHint(
   project: string,
   flags: Pick<ListFlags, "sort" | "query" | "period">,
 ): string {
-  return appendTraceFlags(
-    sentry`trace list ${targetInHint(`${org}/${project}`)} -c prev`,
-    flags,
-  );
+  return appendTraceFlags(sentry`trace list ${org}/${project} -c prev`, flags);
 }
 
 /**

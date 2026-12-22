@@ -10,7 +10,6 @@ import {
   LOCAL_COMMANDS,
   resetLocalServerForTesting,
   setLocalServerLocator,
-  targetInHint,
 } from "../../src/lib/local-server.js";
 import {
   extractCommandCompletions,
@@ -112,16 +111,4 @@ describe("supportsLocal", () => {
       REFUSED,
     );
   });
-});
-
-test("targetInHint quotes a @local target only when the shell needs it", () => {
-  expect(targetInHint("@local/my app/<id>")).toBe("'@local/my app/<id>'");
-  expect(targetInHint("@local/it's")).toBe(`'@local/it'"'"'s'`);
-  for (const target of [
-    "@local/web/<trace-id>",
-    "@local/café",
-    "acme/my app",
-  ]) {
-    expect(targetInHint(target)).toBe(target);
-  }
 });

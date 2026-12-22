@@ -13,7 +13,7 @@ import {
   validateLimit,
 } from "../../lib/arg-parsing.js";
 import { openInBrowser } from "../../lib/browser.js";
-import { localTargetPrefix, targetInHint } from "../../lib/local-server.js";
+import { localTargetPrefix } from "../../lib/local-server.js";
 import { openLocalViewer } from "../../lib/local-viewer.js";
 import { buildCommand } from "../../lib/command.js";
 import { ORG_PROJECT_TARGET, textParser } from "../../lib/completion-target.js";
@@ -295,7 +295,7 @@ export const logsCommand = buildCommand({
 
     const emptyMessage =
       `No logs found for trace ${traceId} in the last ${formatTimeRangeFlag(flags.period)}.\n\n` +
-      `Try a longer period: ${sentry`trace logs --period 30d ${targetInHint(`${localTargetPrefix(org, projectFilter)}${traceId}`)}`}`;
+      `Try a longer period: ${sentry`trace logs --period 30d ${localTargetPrefix(org, projectFilter)}${traceId}`}`;
 
     yield new CommandOutput({
       logs,

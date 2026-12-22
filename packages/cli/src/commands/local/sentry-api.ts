@@ -40,7 +40,6 @@ import { statsPeriodToSeconds } from "@sentry/toolkit-core/stats-period";
 import type { Hono, HonoRequest } from "hono";
 import { omitUndefined } from "../../lib/omit-undefined.js";
 import { tryParseTimestamp } from "../../lib/time-range.js";
-import { sentry } from "../../lib/app-identity.js";
 import { LOCAL_COMMANDS, LOCAL_ORG } from "../../lib/local-server.js";
 import { logger } from "../../lib/logger.js";
 import type { ParsedReceiverEnvelope } from "./envelope.js";
@@ -227,10 +226,7 @@ function sessionReference(
 }
 
 function sessionNotFound(reference: string): LocalApiResponse<never> {
-  return detail(
-    404,
-    `Local session '${reference}' was not found. List sessions and their IDs with: ${sentry`local session list`}`,
-  );
+  return detail(404, `Local session '${reference}' was not found.`);
 }
 
 // ---------------------------------------------------------------------------

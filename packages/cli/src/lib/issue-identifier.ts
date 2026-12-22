@@ -25,7 +25,6 @@ import {
 } from "./arg-parsing.js";
 import { ValidationError } from "./errors.js";
 import { validateResourceId } from "./input-validation.js";
-import { LOCAL_ORG } from "./local-server.js";
 import { type ParsedSentryUrl, parseSentryUrl } from "./sentry-url-parser.js";
 import { isAllDigits } from "./utils.js";
 
@@ -92,25 +91,6 @@ export function parseIssueIdentifier(input: string): IssueIdentifier {
   }
   if (syntax.form === "hash") {
     return { parsed: hashArg(input, syntax) };
-  }
-  // A session of Sentry Local can have any name, so it isn't validated
-  if (syntax.form === "local-id") {
-    return {
-      parsed: {
-        type: "explicit-org-numeric",
-        org: LOCAL_ORG,
-        numericId: syntax.id,
-      },
-    };
-  }
-  if (syntax.form === "local-session") {
-    return {
-      parsed: {
-        type: "explicit-org-suffix",
-        org: LOCAL_ORG,
-        suffix: syntax.session,
-      },
-    };
   }
   // Slashes separate the parts; `?`, `#`, `%`, whitespace, and control
   // characters are never valid in an issue identifier
@@ -292,7 +272,7 @@ function issueArgFromSyntax(input: string, syntax: IssueSyntax): IdentifierArg {
         "issue",
       );
     default:
-      // A selector, `@local`, or `#` reference only comes from the whole argument
+      // A selector or `#` reference only comes from the whole argument
       throw new ValidationError(
         `Invalid issue identifier: "${input}".`,
         "issue identifier",

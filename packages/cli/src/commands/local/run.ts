@@ -24,7 +24,7 @@ import {
 import { existsSync, readFileSync } from "node:fs";
 import type { Server } from "node:http";
 import type { Writable } from "node:stream";
-import { basename, join, resolve, win32 } from "node:path";
+import { join, resolve, win32 } from "node:path";
 import { isatty } from "node:tty";
 import type { Hono } from "hono";
 import type { SentryContext } from "../../context.js";
@@ -162,6 +162,7 @@ import {
   parseAppFlag,
   SINGLE_COMMAND_NAME,
 } from "./process-names.js";
+import { parseSessionName } from "./session-name.js";
 import { startProbe } from "./readiness-probe.js";
 import type { LocalProcess } from "../../output-schemas/local.js";
 
@@ -1068,9 +1069,9 @@ export const runCommand = buildCommand({
       },
       session: {
         kind: "parsed",
-        parse: parseText,
+        parse: parseSessionName,
         brief:
-          "Capture into the open daemon session with this label, or create one",
+          "Capture into the open daemon session with this name, or create one",
         optional: true,
       },
     },
@@ -1183,13 +1184,14 @@ export const runCommand = buildCommand({
     // `local session restart` reaches this run through its session stream;
     // the run fills this in once its processes exist.
     const processControl: { restart?: (name: string) => void } = {};
-    const tail = flags.session
+    const sessionName = flags.session;
+    const tail = sessionName
       ? await (async () => {
           const session = await createLocalDaemonSession({
             maxEnvelopes: flags["max-envelopes"],
             cwd: this.cwd,
             host: flags.host,
-            label: flags.session || basename(this.cwd),
+            label: sessionName,
             port: flags.port,
             reuse: true,
           });
@@ -1914,10 +1916,7 @@ export const runCommand = buildCommand({
         traceLinks,
         timeout: interruptState.timedOut ? timeout : undefined,
         exitCode,
-        session:
-          flags.session === undefined
-            ? undefined
-            : flags.session || basename(this.cwd),
+        session: flags.session,
       });
       return;
     }

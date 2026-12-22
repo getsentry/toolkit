@@ -921,7 +921,7 @@ describe("Local daemon E2E", () => {
         "local",
         "run",
         "--session",
-        "my shop",
+        "shop",
         "--port",
         String(await availablePort()),
         "--",
@@ -939,14 +939,14 @@ describe("Local daemon E2E", () => {
       return `${result.stdout}${args.includes("--json") ? "" : result.stderr}`;
     };
     const listed = JSON.parse(
-      await run("issue", "list", "@local/my shop", "--sort", "freq", "--json"),
+      await run("issue", "list", "@local/shop", "--sort", "freq", "--json"),
     ) as { data: { id: string; title: string; count: string }[] };
     expect(listed.data).toMatchObject([
       { title: expect.stringContaining("TypeError: "), count: "3" },
       { title: "RangeError: item 1002 is out of stock", count: "2" },
     ]);
 
-    const table = await run("issue", "list", "@local/my shop");
+    const table = await run("issue", "list", "@local/shop");
     const range = at(listed.data, 1);
     expect(table).toContain(`@local/${range.id}`);
     expect(table).toContain("can differ from Sentry's");
@@ -957,13 +957,13 @@ describe("Local daemon E2E", () => {
     // Rows of the details table: a stack frame may have a `/Users/` path.
     expect(viewed).toMatch(/│ Events\b/);
     expect(viewed).not.toMatch(/https:\/\/|│ (?:Assignee|Users|Link)\b/);
-    const events = await run("issue", "events", `@local/my shop/${range.id}`);
+    const events = await run("issue", "events", `@local/${range.id}`);
     expect(events).toContain("item 1001 is out of stock");
     expect(events).toContain("sentry event view @local/<EVENT_ID>");
 
     const frequent = await run("issue", "view", "@local/@most_frequent");
     expect(frequent).toContain("TypeError: ");
-    const latest = await run("event", "view", "@local/my shop/@latest");
+    const latest = await run("event", "view", "@local/shop/@latest");
     expect(latest).toContain("TypeError: ");
   }, 90_000);
 

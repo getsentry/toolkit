@@ -886,7 +886,7 @@ async function resolveOrganizationIssuesScope(
   };
   if (projects && isLocalOrg(org)) {
     throw new ValidationError(
-      `Name one Local session, by its ID if its name has a comma, or filter on several: ${sentry`issue list ${org}/ -q "project:[${projects.join(",")}]"`}`,
+      `Name one Local session, or filter on several: ${sentry`issue list ${org}/ -q "project:[${projects.join(",")}]"`}`,
       "target",
     );
   }
