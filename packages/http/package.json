@@ -77,7 +77,7 @@
     "typecheck": "tsc --noEmit && tsc -p tsconfig.browser.json"
   },
   "dependencies": {
-    "http-cache-semantics": "^4.2.0"
+    "http-cache-semantics": "^4.3.0"
   },
   "devDependencies": {
     "@types/http-cache-semantics": "^4.2.0",

@@ -216,7 +216,7 @@ async function buildEsmChunks(options: SplitBundleOptions): Promise<{
   const importers = options.lazyRequireImporters;
   const workingDir = buildWorkingDir(options.options);
   const lazyEntries = new Map<string, string>();
-  for (;;) {
+  while (true) {
     const discovered = new Map<string, string>();
     const lazyPoints = Object.fromEntries(
       [...lazyEntries].map(([path, name]) => [
@@ -403,12 +403,14 @@ async function convertToCommonJs(
 /**
  * A path that esbuild reports relative to the build's working directory,
  * relative to the process's instead, like every path {@link SplitBundle} has.
+ * Always uses `/`: the standalone binary stores these paths as asset keys and
+ * looks them up with `/` on every platform.
  */
 function fromCwd(options: SplitBundleOptions, path: string): string {
   return relative(
     process.cwd(),
     resolve(buildWorkingDir(options.options), path),
-  );
+  ).replaceAll("\\", "/");
 }
 
 /**

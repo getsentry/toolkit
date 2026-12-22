@@ -7,6 +7,7 @@ on:
       - "packages/cli/src/commands/local/**"
       - "packages/cli/test/commands/local/**"
       - "packages/cli/test/e2e/local.test.ts"
+      - "packages/cli/script/**"
       - "pnpm-lock.yaml"
       - ".github/workflows/local.yml"
   workflow_dispatch:

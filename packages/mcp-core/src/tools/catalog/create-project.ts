@@ -206,6 +206,7 @@ export default defineTool({
       ),
   },
   outputSchema: createProjectOutputSchema,
+  undo: { irreversible: "No tool deletes a project." },
   annotations: {
     readOnlyHint: false,
     destructiveHint: false,

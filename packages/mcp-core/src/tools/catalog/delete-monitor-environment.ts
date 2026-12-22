@@ -39,6 +39,7 @@ export default defineTool({
         "Exact environment name to delete. Preserve whitespace and casing.",
       ),
   },
+  undo: { irreversible: "Sentry deletes the monitor environment." },
   annotations: {
     readOnlyHint: false,
     destructiveHint: true,

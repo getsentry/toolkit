@@ -14005,6 +14005,13 @@
             ],
             "additionalProperties": false
           }
+        },
+        "notes": {
+          "description": "Set when the check list is empty but Sentry's uptime summary counts checks in the same range.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "required": ["monitor", "checks"],
@@ -22161,7 +22168,7 @@
   {
     "name": "whoami",
     "title": "Who Am I",
-    "description": "Identify the authenticated Sentry user: name and email.",
+    "description": "Identify the authenticated Sentry user: name, email, and the scopes their token has.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -22207,6 +22214,12 @@
             },
             "required": ["id", "name", "email"],
             "additionalProperties": false
+          }
+        },
+        "scopes": {
+          "type": "array",
+          "items": {
+            "type": "string"
           }
         },
         "sessionConstraints": {

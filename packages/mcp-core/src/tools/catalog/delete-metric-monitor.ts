@@ -20,6 +20,7 @@ export default defineTool({
   ].join("\n"),
   inputSchema: metricMonitorReferenceFields,
   outputSchema: z.object({ success: z.literal(true), monitorId: z.string() }),
+  undo: { irreversible: "Sentry deletes the monitor." },
   annotations: {
     readOnlyHint: false,
     destructiveHint: true,

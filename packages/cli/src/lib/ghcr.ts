@@ -606,7 +606,7 @@ export async function listTags(
   const visitedCursors = new Set<string>();
   let lastTag: string | undefined;
 
-  for (;;) {
+  while (true) {
     // oxlint-disable-next-line no-await-in-loop -- each tag page starts after the last tag of the page before
     const tags = await fetchTagPage(token, lastTag, signal, source);
     if (tags.length === 0) {
