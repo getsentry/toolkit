@@ -523,6 +523,29 @@ describe("Local daemon E2E", () => {
       expect(isAlive(running)).toBe(false);
     }, 90_000);
 
+    test("runs in a directory with a space in its name", async () => {
+      const cwd = join(getConfigDir(), "my app");
+      await mkdir(cwd, { recursive: true });
+      const script = join(cwd, "app.cjs");
+      await writeFile(script, "setInterval(() => {}, 1000)");
+      const port = String(await availablePort());
+      const { exitCode, stdout, stderr } = await runCli(
+        ["local", "run", "-d", "--json", "--port", port, "--", "node", script],
+        {
+          cwd,
+          env: {
+            SENTRY_CONFIG_DIR: getConfigDir(),
+            SENTRY_CLI_NO_TELEMETRY: "1",
+            SENTRY_AUTH_TOKEN: "",
+            SENTRY_TOKEN: "",
+          },
+        },
+      );
+      expect(exitCode, stderr).toBe(0);
+      const { label } = JSON.parse(stdout).session;
+      expect((await cli("session", "close", label)).exitCode).toBe(0);
+    }, 90_000);
+
     // Not on Windows: the shell dies with its run there, so its PID doesn't
     // lead to the app that is left.
     test.skipIf(process.platform === "win32")(
