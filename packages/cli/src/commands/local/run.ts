@@ -30,7 +30,6 @@ import type { Hono } from "hono";
 import type { SentryContext } from "../../context.js";
 import { sentry } from "../../lib/app-identity.js";
 import {
-  appIsRunning,
   signalApp,
   startsOwnProcessGroup,
   terminalSignalsProcess,
@@ -74,7 +73,6 @@ import {
   type FormatValue,
   printLocalViewerHint,
   commandArg,
-  LOCAL_EVENT_SCHEMA_VERSION,
   sanitize,
 } from "../../lib/formatters/local.js";
 import { logger } from "../../lib/logger.js";
@@ -165,13 +163,13 @@ import {
 } from "./process-names.js";
 import { startProbe } from "./readiness-probe.js";
 import {
-  DETACHED_RUN_TYPE,
-  startDetachedRun,
+  formatDetachedRun,
+  runDetached,
   takeDetachedMarker,
   validateDetach,
 } from "./detached-run.js";
-import { formatLocalProcessList } from "../../lib/formatters/local-lists.js";
-import { CommandOutput } from "../../lib/formatters/output.js";
+import { readStartId } from "./leftover-apps.js";
+import { gracefulKill } from "./stop-app.js";
 import type { LocalProcess } from "../../output-schemas/local.js";
 
 type RunFlags = {
@@ -1032,8 +1030,7 @@ export const runCommand = buildCommand({
   },
   output: {
     ...LOCAL_TAIL_OUTPUT,
-    human: (record: LocalObservation) =>
-      record.type === DETACHED_RUN_TYPE ? formatLocalProcessList(record) : "",
+    human: formatDetachedRun,
   },
   parameters: {
     positional: {
@@ -1171,7 +1168,7 @@ export const runCommand = buildCommand({
         verify: flags.verify,
       });
     if (detach) {
-      const { interrupted, session, processes } = await startDetachedRun({
+      const exitCode = yield* runDetached({
         apps: flags.app ?? [],
         command: stripped,
         expected: shellCommands ?? [{ name: SINGLE_COMMAND_NAME }],
@@ -1182,23 +1179,10 @@ export const runCommand = buildCommand({
         maxEnvelopes: flags["max-envelopes"],
         wait: flags.wait,
         timeoutS: flags.timeout,
+        json: flags.json,
+        open: flags.open,
       });
-      if (interrupted) {
-        this.process.exitCode = signalExitCode(interrupted);
-        return;
-      }
-      yield new CommandOutput<LocalObservation>({
-        schema_version: LOCAL_EVENT_SCHEMA_VERSION,
-        type: DETACHED_RUN_TYPE,
-        session: { id: session.id, label: session.label },
-        processes,
-      });
-      const reference = commandArg(session.label);
-      logger.info(
-        `Running in the background in session ${bold(session.label)}. Read its logs with ${sentry`local log list ${reference}`} and stop it with ${sentry`local session close ${reference}`}.`,
-      );
-      printLocalViewerHint(session.streamUrl, flags.json);
-      await openLocalUiIfRequested(flags.open, session.streamUrl);
+      if (exitCode !== undefined) this.process.exitCode = exitCode;
       return;
     }
     // One app, such as one --app, verifies by its first telemetry;
@@ -1544,9 +1528,10 @@ export const runCommand = buildCommand({
     // A shell command's app runs under the shell, which passes no signal on,
     // and several apps can't all hold the terminal's foreground, so each gets
     // its own group to stop, also on a terminal.
-    const ownGroup = shellCommands
-      ? process.platform !== "win32"
-      : startsOwnProcessGroup();
+    const ownGroup =
+      shellCommands || inBackground
+        ? process.platform !== "win32"
+        : startsOwnProcessGroup();
     const piped = useJson || captureOutput;
     // Where `stdio: "inherit"` would have sent the app's output, or nowhere
     // when --json records it as logs instead. Several processes get their
@@ -1628,6 +1613,7 @@ export const runCommand = buildCommand({
       const snapshot = procs.map((proc) => ({
         ...describeProcess(proc),
         runPid,
+        startId: proc.startId,
       }));
       reporting = reporting
         .then(async () => {
@@ -1708,7 +1694,10 @@ export const runCommand = buildCommand({
         env: app.env,
         stdio: childStdio(piped),
         detached: ownGroup,
+        // It has no console to share, so each app would open a window.
+        windowsHide: inBackground,
       };
+      const startedAt = Date.now();
       const [cmd = "", ...cmdArgs] = app.args;
       // A shell command runs through the platform shell (`sh -c`, or
       // `cmd.exe /c` on Windows, which also finds `.cmd` files).
@@ -1726,7 +1715,8 @@ export const runCommand = buildCommand({
       proc.child = child;
       proc.forwarder = interruptForwarder(child, ownGroup);
       proc.state = "running";
-      proc.startedAt = Date.now();
+      proc.startedAt = startedAt;
+      proc.startId = inBackground ? readStartId(child.pid) : undefined;
       proc.exit = undefined;
       if (proc.capture) {
         proc.capture.attach(child, proc.output);
@@ -1984,6 +1974,15 @@ export const runCommand = buildCommand({
       ) {
         await stopApps();
       }
+      if (inBackground && daemonSession) {
+        // Their PIDs are free for other processes now.
+        const session = daemonSession;
+        await reporting
+          .then(() => reportLocalDaemonProcesses(session, []))
+          .catch((error: unknown) =>
+            logger.debug("Could not report the end of the run", error),
+          );
+      }
       for (const { forwarder } of procs) {
         forwarder?.dispose();
       }
@@ -2116,6 +2115,7 @@ type RunProcess = {
   child?: ChildProcess;
   forwarder?: ReturnType<typeof interruptForwarder>;
   startedAt?: number;
+  startId?: string | undefined;
   restarts: number;
   /** How it last ended on its own; a restart's stop doesn't count. */
   exit?: ChildExit | undefined;
@@ -2136,14 +2136,16 @@ function describeProcess(proc: RunProcess): LocalProcess {
     name: proc.app.name,
     command: proc.app.args.join(" "),
     state: proc.state,
-    pid: running ? proc.child?.pid : undefined,
+    pid: running || proc.state === "restarting" ? proc.child?.pid : undefined,
     startedAt: proc.startedAt,
     restarts: proc.restarts,
     exitCode: proc.exit?.code ?? undefined,
     signal: proc.exit?.signal ?? undefined,
     ready: running
       ? !proc.app.named?.readinessProbe || proc.ready === true
-      : proc.state === "exited" && !processFailed(proc),
+      : proc.state === "exited" &&
+        !processFailed(proc) &&
+        !(proc.app.named?.readinessProbe && proc.ready !== true),
   };
 }
 
@@ -2308,90 +2310,6 @@ function reportTraceVerification({
       ? `Process exited before a trace linked two services: ${note}`
       : `Verification timed out after ${timeout}s: ${note}`,
   );
-}
-
-/** Grace period before escalating SIGTERM to SIGKILL. */
-const KILL_GRACE_MS = 5000;
-
-/** How often to check whether the app's process group has exited. */
-const GROUP_POLL_MS = 50;
-
-/**
- * Send SIGTERM, wait up to {@link KILL_GRACE_MS}, then SIGKILL if still alive.
- * With its own process group the whole group is signalled, so a wrapper that
- * exited early does not leave the app it started running.
- */
-async function gracefulKill(
-  child: ChildProcess,
-  ownGroup: boolean,
-): Promise<void> {
-  if (ownGroup) {
-    await stopProcessGroup(child);
-    return;
-  }
-  // No pid means the spawn failed: there is nothing to kill, and `close` may
-  // never fire, so waiting for it would hang.
-  if (child.exitCode !== null || child.pid === undefined) {
-    return;
-  }
-  try {
-    child.kill("SIGTERM");
-  } catch (error) {
-    logger.debug("Child already exited during graceful kill", error);
-    return;
-  }
-  let graceTimer: ReturnType<typeof setTimeout> | undefined;
-  const exited = await Promise.race([
-    new Promise<true>((r) => child.on("close", () => r(true))),
-    new Promise<false>((r) => {
-      graceTimer = setTimeout(() => r(false), KILL_GRACE_MS);
-    }),
-  ]);
-  clearTimeout(graceTimer);
-  // oxlint-disable-next-line typescript/no-unnecessary-condition -- exitCode changes while awaiting; TS keeps the earlier narrowing
-  if (!exited && child.exitCode === null) {
-    try {
-      child.kill("SIGKILL");
-    } catch (error) {
-      logger.debug("Child already exited during graceful kill", error);
-      return;
-    }
-    // Only await close if the child hasn't exited yet — avoids hanging
-    // if close fired between SIGKILL and listener attachment.
-    // oxlint-disable-next-line typescript/no-unnecessary-condition -- exitCode changes while awaiting; TS keeps the earlier narrowing
-    if (child.exitCode === null) {
-      await new Promise<void>((r) => child.on("close", () => r()));
-    }
-  }
-}
-
-/** SIGTERM the app's process group, then SIGKILL whatever is left after the grace period. */
-async function stopProcessGroup(child: ChildProcess): Promise<void> {
-  const pid = child.pid;
-  if (pid === undefined || !appIsRunning(pid)) {
-    return;
-  }
-  signalApp(child, "SIGTERM", true);
-  if (!(await waitForAppExit(pid, KILL_GRACE_MS))) {
-    signalApp(child, "SIGKILL", true);
-    await waitForAppExit(pid, KILL_GRACE_MS);
-  }
-  if (child.exitCode === null && child.signalCode === null) {
-    await new Promise<void>((r) => child.once("close", () => r()));
-  }
-}
-
-/** Wait until no process is left in the group `pid`, up to `ms`. */
-async function waitForAppExit(pid: number, ms: number): Promise<boolean> {
-  const deadline = Date.now() + ms;
-  while (appIsRunning(pid)) {
-    if (Date.now() >= deadline) {
-      return false;
-    }
-    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
-    await new Promise((r) => setTimeout(r, GROUP_POLL_MS));
-  }
-  return true;
 }
 
 /**

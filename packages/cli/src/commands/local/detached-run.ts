@@ -18,18 +18,28 @@ import {
   signalExitCode,
   ValidationError,
 } from "../../lib/errors.js";
-import { commandArg } from "../../lib/formatters/local.js";
+import { bold } from "../../lib/formatters/colors.js";
+import {
+  commandArg,
+  LOCAL_EVENT_SCHEMA_VERSION,
+  printLocalViewerHint,
+} from "../../lib/formatters/local.js";
+import { formatLocalProcessList } from "../../lib/formatters/local-lists.js";
+import { CommandOutput } from "../../lib/formatters/output.js";
 import { logger } from "../../lib/logger.js";
 import type {
+  LocalObservation,
   LocalProcess,
   LocalSessionViewSchema,
 } from "../../output-schemas/local.js";
 import { ensureLocalDaemon, requestLocalDaemon, selfArgs } from "./daemon.js";
+import { describeLeftovers, leftoversOf } from "./leftover-apps.js";
 import type { NamedCommand } from "./process-names.js";
 import { isLoopbackHost } from "./server.js";
+import { openLocalUiIfRequested } from "./ui.js";
 
 /** `type` of the one record `--detach --json` writes. */
-export const DETACHED_RUN_TYPE = "detached_run";
+const DETACHED_RUN_TYPE = "detached_run";
 
 /** Marks the background process that `--detach` starts. */
 const DETACHED_ENV = "SENTRY_LOCAL_DETACHED";
@@ -79,7 +89,10 @@ type DetachedRunOptions = {
   /** The command after `--`; with no apps either, the run detects it. */
   readonly command: readonly string[];
   /** The processes the run will start. */
-  readonly expected: readonly Pick<NamedCommand, "name" | "endsRun">[];
+  readonly expected: readonly Pick<
+    NamedCommand,
+    "name" | "endsRun" | "readinessProbe"
+  >[];
   /** Label of the session it runs in. */
   readonly label: string;
   readonly cwd: string;
@@ -90,6 +103,8 @@ type DetachedRunOptions = {
   readonly wait: boolean;
   /** Seconds to wait; 0 waits as long as it takes. */
   readonly timeoutS: number;
+  readonly json: boolean;
+  readonly open: boolean;
 };
 
 type DetachedRunResult =
@@ -143,6 +158,9 @@ function refuseSecondRun(
   session: SessionView | undefined,
   names: readonly string[],
 ): void {
+  // One of these could hold a port, and answer in place of the new app.
+  const leftovers = leftoversOf(session?.processes);
+  if (leftovers.length > 0) throw new CliError(describeLeftovers(leftovers));
   if (session?.state !== "open") return;
   const running = (session.processes ?? [])
     .map(({ name }) => name)
@@ -161,7 +179,7 @@ function failedProcessError(label: string, process: LocalProcess): CliError {
   let how = "did not start";
   if (process.signal !== undefined) how = `was killed by ${process.signal}`;
   else if (process.exitCode !== undefined)
-    how = `exited with code ${process.exitCode}`;
+    how = `exited with code ${process.exitCode}${process.exitCode === 0 ? " before it was ready" : ""}`;
   return new CliError(
     `${process.name} ${how}. See its output with ${sentry`local log list ${reference} ${name}`}. The rest of the run goes on: restart it with ${sentry`local session restart ${reference} ${name}`}, or stop the run with ${sentry`local session close ${reference}`}.`,
   );
@@ -188,6 +206,13 @@ async function waitForRun(
       .filter(({ endsRun }) => endsRun === "never")
       .map(({ name }) => name),
   );
+  // Any other exit of one of these ends the run, also a successful one.
+  const ending = new Set(
+    expected
+      .filter(({ endsRun = "always" }) => endsRun === "always")
+      .map(({ name }) => name),
+  );
+  const ready = new Set<string>();
   for (;;) {
     // Before the read, so that a run that is over was read once more.
     const { exit } = ended;
@@ -204,12 +229,23 @@ async function waitForRun(
           exit.code || EXIT.GENERAL,
         );
       }
+      if (wait) {
+        const missed = expected.filter(
+          ({ name, readinessProbe }) => readinessProbe && !ready.has(name),
+        );
+        if (missed.length > 0 || (expected.length > 1 && ending.size > 0)) {
+          throw new CliError(
+            `The run ended before ${missed.length > 0 ? `${missed.map(({ name }) => name).join(", ")} was` : "its processes were"} ready, because a process exited. See its output with ${sentry`local log list ${reference}`}.`,
+          );
+        }
+      }
       logger.warn("The run is already over: its processes have exited.");
       return { session, processes: [] };
     }
     const processes = (session?.processes ?? []).filter(
       ({ runPid }) => runPid === child.pid,
     );
+    for (const process of processes) if (process.ready) ready.add(process.name);
     const failed = processes.find(
       ({ state, ready }) => state === "exited" && !ready,
     );
@@ -218,6 +254,9 @@ async function waitForRun(
     if (
       session &&
       !failed &&
+      !processes.some(
+        ({ name, state }) => state === "exited" && ending.has(name),
+      ) &&
       processes.length > 0 &&
       processes.every(({ state, ready }) =>
         wait ? ready : state !== "starting",
@@ -246,7 +285,7 @@ async function waitForRun(
  * waiting stops the run. What the run says goes to a temporary file, which is
  * shown only when it fails.
  */
-export async function startDetachedRun(
+async function startDetachedRun(
   options: DetachedRunOptions,
 ): Promise<DetachedRunResult> {
   const { cwd, expected, host, label, port } = options;
@@ -305,4 +344,34 @@ export async function startDetachedRun(
         logger.debug("Could not remove the run's messages", error),
     );
   }
+}
+
+/** Start the run in the background, and report it. Returns the exit code, if not 0. */
+export async function* runDetached(
+  options: DetachedRunOptions,
+): AsyncGenerator<CommandOutput<LocalObservation>, number | undefined> {
+  const { interrupted, session, processes } = await startDetachedRun(options);
+  if (interrupted) {
+    return signalExitCode(interrupted);
+  }
+  yield new CommandOutput<LocalObservation>({
+    schema_version: LOCAL_EVENT_SCHEMA_VERSION,
+    type: DETACHED_RUN_TYPE,
+    session: { id: session.id, label: session.label },
+    processes,
+  });
+  const reference = commandArg(session.label);
+  logger.info(
+    `Running in the background in session ${bold(session.label)}. Read its logs with ${sentry`local log list ${reference}`} and stop it with ${sentry`local session close ${reference}`}.`,
+  );
+  printLocalViewerHint(session.streamUrl, options.json);
+  await openLocalUiIfRequested(options.open, session.streamUrl);
+  return undefined;
+}
+
+/** The processes of a `--detach` record; other records of a run print nothing. */
+export function formatDetachedRun(record: LocalObservation): string {
+  return record.type === DETACHED_RUN_TYPE
+    ? formatLocalProcessList(record)
+    : "";
 }

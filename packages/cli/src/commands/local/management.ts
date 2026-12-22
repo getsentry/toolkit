@@ -63,13 +63,13 @@ import {
 import { joinTextWords, textPositional } from "../../lib/text-positional.js";
 import {
   ensureLocalDaemon,
-  isProcessRunning,
   type LocalDaemonState,
   getRunningLocalDaemon,
   requestLocalDaemon,
   runLocalDaemonForeground,
   waitForLocalDaemonShutdown,
 } from "./daemon.js";
+import { describeLeftovers, isAlive, leftoversOf } from "./leftover-apps.js";
 import {
   AMBIGUOUS_EVENT_CODE,
   EVENT_ID_PREFIX_MIN_LENGTH,
@@ -1449,7 +1449,7 @@ const sessionRestartCommand = buildCommand({
 /** Wait until the background runs `pids` have stopped their processes. */
 async function waitForRunsToStop(pids: ReadonlySet<number>): Promise<void> {
   const deadline = Date.now() + STOP_RUNS_TIMEOUT_MS;
-  while ([...pids].some(isProcessRunning)) {
+  while ([...pids].some(isAlive)) {
     if (Date.now() >= deadline) {
       logger.warn("The session's background run is still stopping.");
       return;
@@ -1478,9 +1478,13 @@ const sessionCloseCommand = buildCommand({
     const reference = singleReference(parts);
     const path = `/sessions/${encodeURIComponent(reference)}`;
     const notFound = () => sessionNotFoundError(reference);
-    const { processes = [] } = await controlJson<
-      InferOutput<typeof LocalSessionViewSchemaSource>
-    >(path, {}, { notFound });
+    const view = () =>
+      controlJson<InferOutput<typeof LocalSessionViewSchemaSource>>(
+        path,
+        {},
+        { notFound },
+      );
+    const { processes = [] } = await view();
     const closed = await controlJson<LocalSession>(
       `${path}/close`,
       { method: "POST" },
@@ -1489,6 +1493,10 @@ const sessionCloseCommand = buildCommand({
     await waitForRunsToStop(
       new Set(processes.flatMap(({ runPid }) => runPid ?? [])),
     );
+    const leftovers = leftoversOf((await view()).processes);
+    if (leftovers.length > 0) {
+      logger.warn(describeLeftovers(leftovers));
+    }
     yield new CommandOutput(closed);
   },
 });

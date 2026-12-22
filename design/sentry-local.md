@@ -155,7 +155,7 @@ account.
   prints captured output, so output never loops back into itself.
 - `local run` with two or more quoted commands starts them together, all
   sending to one receiver. Stopping them stops every process each command
-  started, not only its shell (on Windows, only the shell).
+  started, not only its shell.
 - With no command, a run starts what the project's process-compose file
   names, before it looks for one dev command. The file only fills in the
   same named processes that `--app` gives; nothing writes one, and the
@@ -197,6 +197,10 @@ account.
   no other setting for it. The run stops when its session closes or the
   daemon stops, because nothing could reach it after that
   (`sentry-local#run-detach`).
+- The daemon stops the apps of a background run that was killed. It checks
+  first that each PID is still the app the run started, by its start time:
+  leaving an app running is better than ending someone else's process
+  (`sentry-local#killed-run`).
 - With one command and no `--session`, `--verify` succeeds only when the app
   sends an event (`sentry-local#verify-receives`,
   `sentry-local#verify-no-event`).

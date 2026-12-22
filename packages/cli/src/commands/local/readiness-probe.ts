@@ -47,6 +47,7 @@ function checkCommand(
       shell,
       detached,
       stdio: "ignore",
+      windowsHide: true,
     });
     const kill = () => signalApp(child, "SIGKILL", detached);
     signal.addEventListener("abort", kill, { once: true });

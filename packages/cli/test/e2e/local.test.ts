@@ -370,155 +370,223 @@ describe("Local daemon E2E", () => {
     ).toHaveLength(1);
   }, 30_000);
 
-  // Not on Windows: a run stops only the shell there, not the app under it, so
-  // the apps would outlive the test.
-  describe.skipIf(process.platform === "win32")(
-    "run --detach and --wait",
-    () => {
-      /** Run `local run --json` in a new directory with these process-compose processes. */
-      async function detach(
-        processes: Record<string, object>,
-        ...args: string[]
-      ) {
-        const cwd = join(getConfigDir(), "project");
-        await mkdir(cwd, { recursive: true });
-        await writeFile(
-          join(cwd, "process-compose.yaml"),
-          JSON.stringify({ processes }),
-        );
-        const port = String(await availablePort());
-        const flags = ["--port", port, "--json"];
-        const result = await runCli(["local", "run", ...args, ...flags], {
-          cwd,
-          env: {
-            SENTRY_CONFIG_DIR: getConfigDir(),
-            SENTRY_CLI_NO_TELEMETRY: "1",
-            SENTRY_AUTH_TOKEN: "",
-            SENTRY_TOKEN: "",
-          },
-        });
-        return {
-          ...result,
-          record: result.stdout
-            ? (JSON.parse(result.stdout) as {
-                session: { label: string };
-                processes: { name: string; pid?: number }[];
-              })
-            : undefined,
-        };
-      }
-      const node = (script: string) => `exec node -e '${script}'`;
-      // Beside a process that fails, so that `--wait` can't return before it does.
-      const neverReady = {
-        command: node("setInterval(() => {}, 1000)"),
-        readiness_probe: {
-          exec: { command: "exit 1" },
-          failure_threshold: 100,
+  describe("run --detach and --wait", () => {
+    /** Run `local run --json` in a new directory with these process-compose processes. */
+    async function detach(
+      processes: Record<string, object>,
+      ...args: string[]
+    ) {
+      const cwd = join(getConfigDir(), "project");
+      await mkdir(cwd, { recursive: true });
+      await writeFile(
+        join(cwd, "process-compose.yaml"),
+        JSON.stringify({ processes }),
+      );
+      const port = String(await availablePort());
+      const flags = ["--port", port, "--json"];
+      const result = await runCli(["local", "run", ...args, ...flags], {
+        cwd,
+        env: {
+          SENTRY_CONFIG_DIR: getConfigDir(),
+          SENTRY_CLI_NO_TELEMETRY: "1",
+          SENTRY_AUTH_TOKEN: "",
+          SENTRY_TOKEN: "",
         },
+      });
+      return {
+        ...result,
+        record: result.stdout
+          ? (JSON.parse(result.stdout) as {
+              session: { label: string };
+              processes: { name: string; pid?: number; runPid: number }[];
+            })
+          : undefined,
       };
-      const isAlive = (pid: number) => {
-        try {
-          return process.kill(pid, 0);
-        } catch {
-          return false;
-        }
+    }
+    let scripts = 0;
+    /** A command for the platform's shell that runs `script` with Node.js. */
+    async function node(script: string): Promise<string> {
+      scripts += 1;
+      const path = join(getConfigDir(), `script-${scripts}.cjs`);
+      await writeFile(path, script);
+      return `"${process.execPath}" "${path}"`;
+    }
+    // Beside a process that fails, so that `--wait` can't return before it does.
+    const neverReady = async () => ({
+      command: await node("setInterval(() => {}, 1000)"),
+      readiness_probe: { exec: { command: "exit 1" }, failure_threshold: 100 },
+    });
+    /** An app that answers with its own PID, and not only its shell's. */
+    async function server() {
+      const port = await availablePort();
+      const url = `http://127.0.0.1:${port}`;
+      return {
+        app: {
+          command: await node(
+            `console.log("marker", process.env.SENTRY_LOCAL_DETACHED); setTimeout(() => require("http").createServer((q, r) => r.end(String(process.pid))).listen(${port}, "127.0.0.1"), 1000)`,
+          ),
+          readiness_probe: {
+            http_get: { host: "127.0.0.1", port },
+            period_seconds: 1,
+            failure_threshold: 40,
+          },
+        },
+        pid: async () => Number(await (await fetch(url)).text()),
       };
-      /** PIDs of the session's running processes. */
-      async function pidsOf(session: string): Promise<number[]> {
-        const view = JSON.parse(
-          (await cli("session", "view", session)).stdout,
-        ) as { processes: { pid?: number }[] };
-        return view.processes.flatMap(({ pid }) => pid ?? []);
+    }
+    const isAlive = (pid: number) => {
+      try {
+        return process.kill(pid, 0);
+      } catch {
+        return false;
       }
+    };
+    const expectGone = (pid: number) =>
+      expect.poll(() => isAlive(pid), { timeout: 15_000 }).toBe(false);
+    /** PIDs of the session's running processes. */
+    async function pidsOf(session: string): Promise<number[]> {
+      const view = JSON.parse(
+        (await cli("session", "view", session)).stdout,
+      ) as { processes: { pid?: number }[] };
+      return view.processes.flatMap(({ pid }) => pid ?? []);
+    }
 
-      test("--wait returns once the readiness_probe passes, and close stops the run", async () => {
-        const port = await availablePort();
-        const processes = {
-          once: { command: "echo done" },
+    test("--wait returns once the readiness_probe passes, and close stops the run", async () => {
+      const { app, pid } = await server();
+      const processes = { once: { command: "echo done" }, api: app };
+      const { exitCode, record, stderr } = await detach(processes, "-w");
+      expect(exitCode, stderr).toBe(0);
+      expect(record).toMatchObject({
+        type: "detached_run",
+        session: { label: "project" },
+        processes: [
+          { name: "once", state: "exited", exitCode: 0, ready: true },
+          { name: "api", state: "running", ready: true },
+        ],
+      });
+
+      const second = await detach(processes, "-d");
+      expect(second.exitCode).toBe(1);
+      expect(second.stderr).toContain("already runs once, api");
+
+      const logs = await cli("log", "list", "project", "api");
+      expect(logs.stdout).toContain("marker undefined");
+
+      const running = await pid();
+      expect((await cli("session", "close", "project")).exitCode).toBe(0);
+      expect(isAlive(running)).toBe(false);
+    }, 90_000);
+
+    test("a restart ends the old app, not only its shell", async () => {
+      const { app, pid } = await server();
+      const { exitCode, stderr } = await detach({ api: app }, "-w");
+      expect(exitCode, stderr).toBe(0);
+      const old = await pid();
+      const restarted = await cli("session", "restart", "project", "api");
+      expect(restarted.exitCode, restarted.stderr).toBe(0);
+      expect(isAlive(old)).toBe(false);
+      await expect
+        .poll(() => pid().catch(() => undefined), { timeout: 15_000 })
+        .toBeTypeOf("number");
+      expect(await pid()).not.toBe(old);
+      await cli("session", "close", "project");
+    }, 90_000);
+
+    test("the apps of a killed run are stopped when its session closes", async () => {
+      const { app, pid } = await server();
+      const { record, stderr } = await detach({ api: app }, "-w");
+      const [api] = must(record, stderr).processes;
+      const running = await pid();
+      process.kill(must(api).runPid, "SIGKILL");
+      const closed = await cli("session", "close", "project");
+      expect(closed.exitCode, closed.stderr).toBe(0);
+      expect(closed.stderr).not.toContain("Left running");
+      await expectGone(running);
+    }, 90_000);
+
+    test("a new run after a killed one waits for its own app", async () => {
+      const { app, pid } = await server();
+      const { record, stderr } = await detach({ api: app }, "-w");
+      const [api] = must(record, stderr).processes;
+      const old = await pid();
+      process.kill(must(api).runPid, "SIGKILL");
+      await expectGone(must(api).runPid);
+
+      const next = await detach({ api: app }, "-w");
+      expect(next.exitCode, next.stderr).toBe(0);
+      expect(isAlive(old)).toBe(false);
+      expect(await pid()).not.toBe(old);
+      await cli("session", "close", "project");
+    }, 90_000);
+
+    test("a failed process fails the command, and the rest runs until the daemon stops", async () => {
+      const { exitCode, stderr } = await detach(
+        {
+          api: { command: await node("process.exit(3)") },
+          web: await neverReady(),
+        },
+        "--wait",
+      );
+      expect(exitCode).toBe(1);
+      expect(stderr).toContain("api exited with code 3");
+      const [pid] = await pidsOf("project");
+      expect(isAlive(must(pid))).toBe(true);
+      await cli("daemon", "stop");
+      await expectGone(must(pid));
+    }, 90_000);
+
+    test("--wait fails when a process exits before its readiness_probe passes", async () => {
+      const probed = await neverReady();
+      const { exitCode, stderr } = await detach(
+        { api: { ...probed, command: "echo done" }, web: probed },
+        "--wait",
+      );
+      expect(exitCode).toBe(1);
+      expect(stderr).toContain("api exited with code 0 before it was ready");
+      await cli("session", "close", "project");
+    }, 90_000);
+
+    test("--wait fails when an --app that exits ends the run", async () => {
+      const { exitCode, stderr } = await detach(
+        {},
+        "--wait",
+        "--app",
+        "once=echo done",
+        "--app",
+        `web=${await node("setInterval(() => {}, 1000)")}`,
+      );
+      expect(exitCode).toBe(1);
+      expect(stderr).toContain("The run ended before its processes were ready");
+    }, 90_000);
+
+    test("--timeout stops the wait with exit code 124 and leaves the run going", async () => {
+      const { exitCode, stderr } = await detach(
+        { api: await neverReady() },
+        "--wait",
+        "--timeout",
+        "1",
+      );
+      expect(exitCode).toBe(124);
+      expect(stderr).toContain("waiting for api to be ready");
+      expect(await pidsOf("project")).toHaveLength(1);
+      await cli("session", "close", "project");
+    }, 90_000);
+
+    test("a failed process that ends the run gives its exit code", async () => {
+      const { exitCode, stderr } = await detach(
+        {
           api: {
-            command: node(
-              `console.log("marker", process.env.SENTRY_LOCAL_DETACHED); setTimeout(() => require("http").createServer((q, r) => r.end()).listen(${port}, "127.0.0.1"), 1500)`,
-            ),
-            readiness_probe: {
-              http_get: { host: "127.0.0.1", port },
-              period_seconds: 1,
-              failure_threshold: 20,
-            },
+            command: await node("process.exit(3)"),
+            availability: { restart: "exit_on_failure" },
           },
-        };
-        const { exitCode, record, stderr } = await detach(processes, "-w");
-        expect(exitCode, stderr).toBe(0);
-        expect(record).toMatchObject({
-          type: "detached_run",
-          session: { label: "project" },
-          processes: [
-            { name: "once", state: "exited", exitCode: 0, ready: true },
-            { name: "api", state: "running", ready: true },
-          ],
-        });
-        expect((await fetch(`http://127.0.0.1:${port}`)).status).toBe(200);
-
-        const second = await detach(processes, "-d");
-        expect(second.exitCode).toBe(1);
-        expect(second.stderr).toContain("already runs once, api");
-
-        const logs = await cli("log", "list", "project", "api");
-        expect(logs.stdout).toContain("marker undefined");
-
-        const [pid] = await pidsOf("project");
-        expect((await cli("session", "close", "project")).exitCode).toBe(0);
-        expect(isAlive(must(pid))).toBe(false);
-      }, 60_000);
-
-      test("a failed process fails the command, and the rest runs until the daemon stops", async () => {
-        const { exitCode, stderr } = await detach(
-          {
-            api: { command: "echo broken; exit 3" },
-            web: neverReady,
-          },
-          "--wait",
-        );
-        expect(exitCode).toBe(1);
-        expect(stderr).toContain("api exited with code 3");
-        const [pid] = await pidsOf("project");
-        expect(isAlive(must(pid))).toBe(true);
-        await cli("daemon", "stop");
-        await expect
-          .poll(() => isAlive(must(pid)), { timeout: 10_000 })
-          .toBe(false);
-      }, 60_000);
-
-      test("--timeout stops the wait with exit code 124 and leaves the run going", async () => {
-        const { exitCode, stderr } = await detach(
-          {
-            api: neverReady,
-          },
-          "--wait",
-          "--timeout",
-          "1",
-        );
-        expect(exitCode).toBe(124);
-        expect(stderr).toContain("waiting for api to be ready");
-        expect(await pidsOf("project")).toHaveLength(1);
-        await cli("session", "close", "project");
-      }, 60_000);
-
-      test("a failed process that ends the run gives its exit code", async () => {
-        const { exitCode, stderr } = await detach(
-          {
-            api: {
-              command: "exit 3",
-              availability: { restart: "exit_on_failure" },
-            },
-            web: neverReady,
-          },
-          "--wait",
-        );
-        expect(exitCode).toBe(3);
-        expect(stderr).toContain("The run ended with code 3");
-      }, 60_000);
-    },
-  );
+          web: await neverReady(),
+        },
+        "--wait",
+      );
+      expect(exitCode).toBe(3);
+      expect(stderr).toContain("The run ended with code 3");
+    }, 90_000);
+  });
 
   test("close freezes capture and reconnect replays a finite archive until reset", async () => {
     const session = await createSession("archive", await availablePort());

@@ -383,7 +383,7 @@ View a Local telemetry session and the processes of its runs
 | `processes[].name` | string | Process name: its --app name, or its position |
 | `processes[].command` | string | Command line it runs |
 | `processes[].state` | string | starting, running, restarting, or exited |
-| `processes[].pid` | number | Process ID while it runs |
+| `processes[].pid` | number | Process ID until it has ended |
 | `processes[].startedAt` | number | When it last started, epoch milliseconds |
 | `processes[].restarts` | number | How often it was restarted |
 | `processes[].exitCode` | number | Exit code once it exited on its own |
@@ -438,7 +438,7 @@ Restart the processes of a Local session's runs
 | `processes[].name` | string | Process name: its --app name, or its position |
 | `processes[].command` | string | Command line it runs |
 | `processes[].state` | string | starting, running, restarting, or exited |
-| `processes[].pid` | number | Process ID while it runs |
+| `processes[].pid` | number | Process ID until it has ended |
 | `processes[].startedAt` | number | When it last started, epoch milliseconds |
 | `processes[].restarts` | number | How often it was restarted |
 | `processes[].exitCode` | number | Exit code once it exited on its own |

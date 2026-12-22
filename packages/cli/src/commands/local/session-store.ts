@@ -10,6 +10,11 @@ import type {
   LocalProcess,
   LocalSessionSchema,
 } from "../../output-schemas/local.js";
+import {
+  isAlive,
+  type ReportedProcess,
+  stopLeftovers,
+} from "./leftover-apps.js";
 import type { ReceiverBuffer } from "./receiver-ingest.js";
 import {
   createLocalRetentionBuffer,
@@ -34,6 +39,9 @@ export const SESSION_RETENTION_MS = 3 * 60 * 60 * 1000;
  */
 export const LEASE_GRACE_MS = 15 * 1000;
 
+/** When to check whether a run whose stream ended was killed. */
+const KILLED_RUN_CHECK_MS = 1000;
+
 /** Open lease or a closed session retained for later queries. */
 export type LocalSessionState = LocalSession["state"];
 
@@ -54,7 +62,9 @@ export type LocalProcessRestart =
 type Lease = {
   connections: number;
   idleSince: number;
-  processes: LocalProcess[];
+  processes: ReportedProcess[];
+  /** Runs while the apps of a run that was killed are being stopped. */
+  cleanup?: Promise<ReportedProcess[]> | undefined;
   commands: Set<(command: LocalProcessCommand) => void>;
 };
 
@@ -134,13 +144,19 @@ export type LocalSessionStore = {
   setProcesses: (
     id: string,
     leaseId: string,
-    processes: LocalProcess[],
+    processes: ReportedProcess[],
   ) => boolean;
   /**
    * The processes of every run in the session, in lease order; a name a
    * connected run reports hides the same name of a run that lost its stream.
    */
   listProcesses: (reference: string) => LocalProcess[];
+  /**
+   * Stop what the session's background runs left behind if they were killed.
+   * The run of a process that could not be confirmed keeps its lease, so the
+   * process stays listed.
+   */
+  cleanUpKilledRuns: (reference: string) => Promise<void>;
   /**
    * Pass commands for the lease's run to `listener` while the run's stream
    * is open. Returns the unsubscribe function.
@@ -207,7 +223,7 @@ function toPublicSession(session: StoredSession): LocalSession {
  */
 function currentProcesses(
   session: StoredSession,
-): { lease: Lease; process: LocalProcess }[] {
+): { lease: Lease; process: ReportedProcess }[] {
   const leases = [...session.leases.values()];
   const connected = new Set(
     leases
@@ -368,13 +384,40 @@ export function createLocalSessionStore({
       ? closeStored(session)
       : session;
 
+  /** Whether the lease's run is a background one that ended without release. */
+  const wasKilled = ({ processes }: Lease): boolean => {
+    const runPid = processes[0]?.runPid;
+    return runPid !== undefined && !isAlive(runPid);
+  };
+
+  const cleanUpKilledRuns = async (session: StoredSession): Promise<void> => {
+    const killed = [...session.leases].filter(([, lease]) => wasKilled(lease));
+    await Promise.all(
+      killed.map(async ([leaseId, lease]) => {
+        const lastSeen = lease.connections > 0 ? now() : lease.idleSince;
+        lease.cleanup ??= stopLeftovers(lease.processes, lastSeen).finally(
+          () => {
+            lease.cleanup = undefined;
+          },
+        );
+        lease.processes = await lease.cleanup;
+        if (lease.processes.length === 0) session.leases.delete(leaseId);
+      }),
+    );
+    const current = sessions.get(session.id);
+    if (current && killed.length > 0) closeIfUnleased(current);
+  };
+
   /** Drop leases whose run has had no stream for the grace, as when killed. */
   function dropStaleLeases() {
     const cutoff = now() - LEASE_GRACE_MS;
     for (const session of sessions.values()) {
       let dropped = false;
       for (const [leaseId, lease] of session.leases) {
-        if (lease.connections === 0 && lease.idleSince <= cutoff) {
+        if (lease.connections > 0 || lease.idleSince > cutoff) continue;
+        if (wasKilled(lease)) {
+          void cleanUpKilledRuns(session);
+        } else {
           session.leases.delete(leaseId);
           dropped = true;
         }
@@ -424,6 +467,10 @@ export function createLocalSessionStore({
       if (lease.connections === 0) {
         lease.idleSince = now();
         scheduleLeaseCheck();
+        setTimeout(() => {
+          const session = sessions.get(id);
+          if (session) void cleanUpKilledRuns(session);
+        }, KILLED_RUN_CHECK_MS).unref();
       }
     },
     setProcesses(id, leaseId, processes) {
@@ -433,8 +480,11 @@ export function createLocalSessionStore({
     },
     listProcesses(reference) {
       return currentProcesses(resolveStored(reference)).map(
-        ({ process }) => process,
+        ({ process: { startId: _startId, ...process } }) => process,
       );
+    },
+    cleanUpKilledRuns(reference) {
+      return cleanUpKilledRuns(resolveStored(reference));
     },
     onLeaseCommand(id, leaseId, listener) {
       const commands = sessions.get(id)?.leases.get(leaseId)?.commands;

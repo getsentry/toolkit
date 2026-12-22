@@ -115,9 +115,9 @@ Unlike with `--app`, a process that exits doesn't stop the others, unless its `a
 
 - **When a process is ready:** it runs and its `readiness_probe` passes, or it has exited with success, as a migration does. A process with no `readiness_probe` is ready as soon as it runs.
 - **Where it runs:** in the session `--session` names, or one named after the directory. A second background run of the same processes in that session is refused.
-- **What a failure does:** a process that fails before then fails the command. With a process-compose file the other processes keep running, as they do in the foreground.
+- **What a failure does:** `--wait` fails when a process fails or exits before its `readiness_probe` passes, or when an `--app` process exits and so ends the run. With a process-compose file the other processes keep running, as they do in the foreground. With no `readiness_probe`, an app that crashes right after it starts can still count as ready.
 - **What `--timeout` does:** it ends only the wait, with exit code 124, and leaves the run going. Ctrl-C while waiting stops the run.
-- **What stops it:** closing its session, or stopping the daemon.
+- **What stops it:** closing its session, or stopping the daemon. If the run itself is killed, the daemon stops its apps. One that it can't confirm as the run's own, because its process ID may belong to another process by now, is left running, and `session close` prints its ID.
 
 `--verify` and `--no-capture-output` don't work with either flag.
 

@@ -44,8 +44,8 @@ import {
   removeLocalSessionSnapshot,
   writeLocalSessionSnapshot,
 } from "./session-snapshot.js";
+import type { ReportedProcess } from "./leftover-apps.js";
 import { createLocalSessionStore, type LocalSession } from "./session-store.js";
-import type { LocalProcess } from "../../output-schemas/local.js";
 
 export const LOCAL_DAEMON_STATE_FILENAME = "local-control-plane.json";
 export const LOCAL_DAEMON_PROTOCOL_VERSION = 1;
@@ -348,7 +348,7 @@ export async function claimDaemonOwnership(
 }
 
 /** A failed probe is not proof that a live process has relinquished ownership. */
-export function isProcessRunning(pid: number): boolean {
+function isProcessRunning(pid: number): boolean {
   if (!Number.isInteger(pid) || pid <= 0) return false;
   try {
     process.kill(pid, 0);
@@ -833,6 +833,8 @@ export async function runLocalDaemonForeground({
       }
       process.removeListener("SIGINT", onSignal);
       process.removeListener("SIGTERM", onSignal);
+      const { cleanUpKilledRuns, list } = controlPlane.sessionStore;
+      await Promise.all(list().map(({ id }) => cleanUpKilledRuns(id)));
     }
   } finally {
     try {
@@ -1015,7 +1017,7 @@ export function processSessionUrls(
  */
 export async function reportLocalDaemonProcesses(
   session: Pick<LocalDaemonSession, "id" | "leaseId">,
-  processes: readonly LocalProcess[],
+  processes: readonly ReportedProcess[],
 ): Promise<"reported" | "unsupported" | "unavailable"> {
   const state = await getRunningLocalDaemon();
   if (!(state && session.leaseId)) {

@@ -140,6 +140,15 @@ export function signalApp(
     child.kill(signal);
     return;
   }
+  signalProcessGroup(pid, signal);
+}
+
+/** Send `signal` to every process in the group `pid`. */
+export function signalProcessGroup(pid: number, signal: NodeJS.Signals): void {
+  // -1 would signal every process of the user.
+  if (pid <= 1) {
+    return;
+  }
   try {
     process.kill(-pid, signal);
   } catch (error) {
