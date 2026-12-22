@@ -44,6 +44,7 @@ import { app } from "../../../src/app.js";
 import type { SentryContext } from "../../../src/context.js";
 import { openBrowser } from "../../../src/lib/browser.js";
 import { logger } from "../../../src/lib/logger.js";
+import { whichSync } from "../../../src/lib/which.js";
 import {
   CliError,
   COMMAND_NOT_FOUND_FIELD,
@@ -335,6 +336,7 @@ describe("sentry local run", () => {
     });
     // If we get here without throwing, auto-detection worked and
     // "echo hello" exited 0.
+    expect(spawnCapture.env?.["SENTRY_DSN"]).toMatch(/^http:\/\/local@/);
   });
 
   test("injects SENTRY_SPOTLIGHT env var into child process", async () => {
@@ -682,29 +684,19 @@ describe("sentry local run", () => {
       expect(res.status).toBe(200);
     });
 
-    test("leaves a compiled binary without a DSN, but not a Node.js launcher", async () => {
+    test("leaves a compiled binary without a DSN", async () => {
       const binary = join(tmpDir, "server");
       await writeFile(binary, "\x7fELF");
       await chmod(binary, 0o755);
       await (await runInSession([binary])).result.catch(() => {});
       expect(spawnCapture.env).toBeDefined();
       expect(spawnCapture.env?.["SENTRY_DSN"]).toBeUndefined();
-
-      const { result } = await runInSession([await fakeProgram("next")]);
-      await result;
-      expect(spawnCapture.env?.["SENTRY_DSN"]).toMatch(/^http:\/\/local@/);
     });
 
     test.each([
       { program: "python3.12", args: ["app.py"], placeholder: false },
-      { program: "uvicorn", args: ["app:app"], placeholder: false },
       { program: "make", args: ["dev"], placeholder: false },
       { program: "npm", args: ["run", "dev"], placeholder: true },
-      {
-        program: "npx",
-        args: ["concurrently", "npm run web", "python api.py"],
-        placeholder: false,
-      },
     ])(
       "$program $args gets a placeholder DSN: $placeholder",
       async ({ program, args, placeholder }) => {
@@ -2289,7 +2281,9 @@ fetch(process.env.SENTRY_SPOTLIGHT, {
     });
 
     /** What a test app does `delay` ms after it starts. */
-    type AppStep = { action: "log" | "print"; text: string; delay: number };
+    type AppStep =
+      | { action: "log" | "print"; text: string; delay: number }
+      | { action: "flood"; text: string; delay: number; count: number };
     /** Send `text` as a log, as an SDK does, without printing it. */
     const sendLog = (text: string, delay: number): AppStep => ({
       action: "log",
@@ -2299,6 +2293,13 @@ fetch(process.env.SENTRY_SPOTLIGHT, {
     const print = (text: string, delay: number): AppStep => ({
       action: "print",
       text,
+      delay,
+    });
+    /** Print `count` numbered lines to stdout and to stderr, without a break. */
+    const flood = (text: string, count: number, delay: number): AppStep => ({
+      action: "flood",
+      text,
+      count,
       delay,
     });
     /** A test app: takes its steps from the JSON file in its first argument. */
@@ -2313,8 +2314,18 @@ const sendLog = (body) => fetch(process.env.SENTRY_SPOTLIGHT, {
     { items: [{ timestamp: Date.now() / 1000, level: "info", body, attributes: {} }] },
   ].map((part) => JSON.stringify(part)).join("\\n") + "\\n",
 });
-for (const { action, text, delay } of JSON.parse(readFileSync(process.argv[2], "utf8"))) {
-  setTimeout(() => (action === "log" ? sendLog(text) : console.log(text)), delay);
+const run = {
+  log: ({ text }) => sendLog(text),
+  print: ({ text }) => console.log(text),
+  flood: ({ text, count }) => {
+    for (let i = 0; i < count; i++) {
+      console.log(text + " out " + i);
+      console.error(text + " err " + i);
+    }
+  },
+};
+for (const step of JSON.parse(readFileSync(process.argv[2], "utf8"))) {
+  setTimeout(() => run[step.action](step), step.delay);
 }
 setTimeout(() => {}, 3000);
 `;
@@ -2407,6 +2418,29 @@ setTimeout(() => {}, 3000);
         ]),
       );
     });
+
+    test("records every line of a chatty app, in order, next to a quiet one", async () => {
+      // Far past the 2,000 waiting lines at which the app's output is paused.
+      const count = 25_000;
+      const lines = await recordedLines({
+        chatty: [flood("chatty", count, 0), print("chatty tail", 1)],
+        quiet: [print("quiet start", 0), print("quiet tail", 1500)],
+      });
+      const linesOf = (app: string, prefix = "") =>
+        lines
+          .filter(
+            (entry) =>
+              entry.app === app && String(entry.line).startsWith(prefix),
+          )
+          .map((entry) => entry.line);
+      const numbered = (prefix: string) =>
+        Array.from({ length: count }, (_, i) => `${prefix}${i}`);
+
+      expect(linesOf("chatty", "chatty out ")).toEqual(numbered("chatty out "));
+      expect(linesOf("chatty", "chatty err ")).toEqual(numbered("chatty err "));
+      expect(linesOf("chatty")).toHaveLength(count * 2 + 1);
+      expect(linesOf("quiet")).toEqual(["quiet start", "quiet tail"]);
+    }, 60_000);
 
     test("keeps recording when an existing receiver can't tell who sent a log", async () => {
       const { server, port } = await tryListen(
@@ -2935,6 +2969,67 @@ setInterval(() => {}, 1000);
   );
 });
 
+// Windows runners have no make.
+describe.skipIf(!whichSync("make"))("sentry local run with a Makefile", () => {
+  /** Run with no command, and return the start messages and the error. */
+  async function runMakefile(flags: Partial<Parameters<RunFunc>[0]> = {}) {
+    // A test run started by make would find no Makefile.
+    vi.stubEnv("MAKELEVEL", undefined);
+    await writeFile(
+      join(tmpDir, "Makefile"),
+      `dev:
+\t@echo "Starting..."
+\t@$(MAKE) -j2 api web
+
+deps:
+\t@echo deps >> log
+
+api: deps
+\t@echo api >> log; exit 3
+
+web:
+\t@sleep 1; echo web >> log
+`,
+    );
+    const info = vi.spyOn(logger, "info").mockImplementation(() => {});
+    vi.spyOn(logger, "warn").mockImplementation(() => {});
+    try {
+      const func = (await runCommand.loader()) as unknown as RunFunc;
+      const error = await func
+        .call(makeContext(), {
+          port: 0,
+          host: "127.0.0.1",
+          verify: false,
+          timeout: 20,
+          ...flags,
+        })
+        .then(
+          () => undefined,
+          (err: unknown) => err,
+        );
+      return { error, infos: info.mock.calls.map((c) => String(c[0])) };
+    } finally {
+      vi.restoreAllMocks();
+      vi.unstubAllEnvs();
+    }
+  }
+
+  test("runs targets that go side by side as processes, until all have exited", async () => {
+    const { error, infos } = await runMakefile();
+    expect(infos).toContain("Detected Makefile dev target: make api, make web");
+    // api fails first, and web still finishes, as with make -j.
+    expect(error).toMatchObject({ exitCode: 2 });
+    expect(await readFile(join(tmpDir, "log"), "utf8")).toBe(
+      "deps\napi\nweb\n",
+    );
+  }, 30_000);
+
+  test("starts one make with --verify", async () => {
+    const { infos } = await runMakefile({ verify: true });
+    expect(infos).toContain("Detected Makefile dev target: make dev");
+  }, 30_000);
+});
+
 describe("sentry local run with a process-compose file", () => {
   /** A YAML-quoted command that runs `script` with Node.js. */
   async function nodeCommand(name: string, script: string): Promise<string> {
@@ -2993,6 +3088,24 @@ processes:
     expect(await dsnOf("own")).toBe("https://k@o1.ingest.sentry.io/2");
     expect(await dsnOf("dotenv")).toBe("none");
   }, 30_000);
+
+  test.skipIf(process.platform === "win32")(
+    "gives the placeholder DSN to a Node.js command that sets variables first",
+    async () => {
+      vi.stubEnv("SENTRY_DSN", undefined);
+      const out = join(tmpDir, "dsn");
+      const print = await nodeCommand(
+        "print",
+        `require("node:fs").writeFileSync(${JSON.stringify(out)}, process.env.SENTRY_DSN ?? "none");`,
+      );
+      await runFile(`
+processes:
+  web: {command: ${JSON.stringify(`PORT=3000 ${JSON.parse(print)}`)}}
+`);
+      expect(await readFile(out, "utf8")).toContain("/_local/placeholder/0");
+    },
+    30_000,
+  );
 
   test("runs each process in its directory, until all have exited", async () => {
     await mkdir(join(tmpDir, "web"));
@@ -3857,7 +3970,7 @@ describe("sentry local run messages", () => {
       expect(error).toBeInstanceOf(VerifyFailedError);
       const port = new URL(spawnCapture.env?.["SENTRY_SPOTLIGHT"] ?? "").port;
       expect(warn).toHaveBeenCalledWith(
-        `SDKs without Spotlight support, such as Go and Rust, need SENTRY_DSN=http://key@127.0.0.1:${port}/0 instead.`,
+        `SDKs that ignore SENTRY_SPOTLIGHT, such as Go and Rust, need SENTRY_DSN=http://key@127.0.0.1:${port}/0 instead.`,
       );
     } finally {
       warn.mockRestore();

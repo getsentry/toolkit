@@ -236,6 +236,18 @@ const RUBY_PROJECT_RUNNERS = new Set(["foreman", "overmind"]);
 const BIN_SCRIPT_RE = /^(?:\.[\\/])?bin[\\/]/;
 
 /**
+ * The program a command starts, without its path or Windows extension. Skips
+ * variables set before it and quotes around it, as in `PORT=1 "/bin/node"`.
+ */
+function programName(argv: readonly string[]): string {
+  const command = argv.find((arg) => !/^\w+=/.test(arg)) ?? "";
+  return win32
+    .basename(command.replace(/^["']|["']$/g, ""))
+    .toLowerCase()
+    .replace(/\.(exe|cmd|bat)$/, "");
+}
+
+/**
  * Whether a session run should hand the app its DSN: the detected app takes
  * only a DSN, the program is one whose SDK does, or a Ruby project starts
  * through a process manager or a `bin/` script. Not for SDKs that reach the
@@ -250,10 +262,7 @@ export function needsSessionDsn(
     return true;
   }
   const command = args[0] ?? "";
-  const program = win32
-    .basename(command)
-    .toLowerCase()
-    .replace(/\.(exe|cmd|bat)$/, "");
+  const program = programName(args);
   if (SESSION_DSN_PROGRAMS.has(program)) {
     return true;
   }
@@ -285,35 +294,20 @@ function dotenvWithDsn(cwd: string): string | undefined {
   });
 }
 
-/** Node.js, its package managers, and dev servers and runners that start it. */
-const NODE_PROGRAM_RE =
-  /^(?:node|nodejs|bun|bunx|npm|npx|pnpm|pnpx|yarn|corepack|tsx|ts-node|nodemon|next|nuxt|nuxi|vite|astro|remix|react-router|nest|turbo|nx)$/;
-
-/** Python, its package managers, and servers that start a Python app. */
-const PYTHON_PROGRAM_RE =
-  /^(?:python[\d.]*|py|uv|uvx|poetry|pdm|pipenv|hatch|rye|flask|django-admin|fastapi|uvicorn|gunicorn|hypercorn|daphne|granian|celery)$/;
+/** Node.js and its package managers. */
+const NODE_PROGRAMS = new Set(["node", "npm", "npx", "pnpm", "yarn", "bun"]);
 
 /**
- * Whether an app may get the placeholder DSN: only when its command names a
- * Node.js program. Without a DSN, the Python SDK sends everything to
- * Spotlight, but with one it follows the app's own sample rates, so the
- * placeholder would lose events. A command that names both gets none.
+ * Whether an app gets the placeholder DSN: one that Node.js or its package
+ * manager starts, or that runs from a package.json script. It works around a
+ * bug in the Node.js SDK, and a DSN can change what other SDKs send.
  */
-function takesPlaceholderDsn(argv: readonly string[]): boolean {
-  if (needsSessionDsn(argv)) {
-    return false;
-  }
-  const programs = argv
-    .flatMap((arg) => arg.split(/[\s"'`;&|()]+/))
-    .map((word) =>
-      win32
-        .basename(word)
-        .toLowerCase()
-        .replace(/\.(exe|cmd|bat)$/, ""),
-    );
+function takesPlaceholderDsn(
+  argv: readonly string[],
+  commandSource: string,
+): boolean {
   return (
-    programs.some((program) => NODE_PROGRAM_RE.test(program)) &&
-    !programs.some((program) => PYTHON_PROGRAM_RE.test(program))
+    isPackageJsonSource(commandSource) || NODE_PROGRAMS.has(programName(argv))
   );
 }
 
@@ -751,7 +745,7 @@ function autoDetectErrorMessage(): string {
     "  - Cargo.toml with a binary target (Rust)",
     "  - go.mod (Go)",
     "  - compose.yaml / docker-compose.yml (Docker Compose)",
-    "  - Makefile with a dev target (make dev)",
+    "  - Makefile with a dev target, or start, serve, run, ... that starts a server",
     "",
     "Python commands use the project's .venv or venv interpreter when present.",
   ].join("\n");
@@ -830,7 +824,7 @@ type ResolvedCommands = {
 async function resolveCommands(
   apps: readonly NamedCommand[],
   stripped: string[],
-  cwd: string,
+  { cwd, verify }: { cwd: string; verify: boolean },
 ): Promise<ResolvedCommands> {
   const given = { args: stripped, commandSource: "", dsnOnlyApp: false };
   if (apps.length > 0) {
@@ -863,6 +857,19 @@ async function resolveCommands(
   if (!detected) {
     throw new ValidationError(autoDetectErrorMessage(), "command.missing");
   }
+  // --verify wants a trace across several processes, but only the first
+  // telemetry of one, so there make starts them all, as `make dev` would.
+  if (detected.makeTargets && !verify) {
+    const processes = detected.makeTargets.map((name) => ({
+      name,
+      command: `make ${name}`,
+      endsRun: "never" as const,
+    }));
+    logger.info(
+      `Detected ${detected.source}: ${processes.map(({ command }) => command).join(", ")}`,
+    );
+    return { ...given, shellCommands: processes };
+  }
   logger.info(`Detected ${detected.source}: ${detected.args.join(" ")}`);
   if (detected.hint) {
     logger.warn(detected.hint);
@@ -878,66 +885,21 @@ export const runCommand = buildCommand({
   docs: {
     brief: "Run a command with the local dev server enabled",
     fullDescription:
-      "Run a command with the SENTRY_SPOTLIGHT environment variable set\n" +
-      "to the local server's URL.\n\n" +
-      "If no server is already listening on the port, one is started\n" +
-      "automatically and shut down when the child process exits.\n\n" +
-      "The child process inherits all current env vars plus\n" +
-      "SENTRY_SPOTLIGHT, the same URL under framework client prefixes\n" +
-      "(NEXT_PUBLIC_, VITE_, etc.), and SENTRY_TRACES_SAMPLE_RATE=1. A\n" +
-      "Node.js app with no SENTRY_DSN also gets a placeholder one that sends\n" +
-      "nothing anywhere, so its traces link to the services it calls.\n" +
-      "Unless OTEL_EXPORTER_OTLP_ENDPOINT is set, it also gets that URL as\n" +
-      "OTEL_EXPORTER_OTLP_ENDPOINT, and OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf\n" +
-      "unless that is set, so OpenTelemetry exporters send traces and logs\n" +
-      "over OTLP/HTTP. Local takes protobuf and JSON, not gRPC or metrics.\n\n" +
-      "What your SDK needs:\n" +
-      "  - Node.js, Python, and Ruby servers read SENTRY_SPOTLIGHT on their own.\n" +
-      "  - PHP needs 'spotlight' => getenv('SENTRY_SPOTLIGHT') in its options.\n" +
-      "  - Go, Rust, Deno, and Elixir have no Spotlight support. Without\n" +
-      "    --session, set SENTRY_DSN=http://key@localhost:<port>/0 and pin\n" +
-      "    that --port.\n" +
-      "  - With --session, Go, Rust, Elixir, and Ruby commands and detected\n" +
-      "    apps, and bin/ scripts or foreman in a project with a Gemfile, get\n" +
-      "    the session's DSN as SENTRY_DSN unless it is already set. Other\n" +
-      "    commands, such as compiled binaries, can take the dsn from\n" +
-      "    'local session view <session> --json'.\n" +
-      "  - Browser SDKs ignore the prefixed variables. Add\n" +
-      "    spotlightBrowserIntegration({ sidecarUrl: <the variable> }).\n" +
-      "  - Cloudflare Workers (wrangler dev) need\n" +
-      "    tunnel: env.SENTRY_SPOTLIGHT and a DSN (a placeholder works).\n" +
-      "  - Without a DSN, browser replays are dropped and browser-to-server\n" +
-      "    traces do not link. Python also drops logs buffered at exit.\n" +
-      "  - The Next.js edge runtime sends no messages or logs here; its\n" +
-      "    errors still arrive through the Node.js server.\n" +
-      "Full setup for each SDK:\n" +
+      "Start your app and see its errors, traces, and logs on your machine.\n" +
+      "No Sentry account or DSN needed. With no command, it starts the\n" +
+      "processes in process-compose.yaml, or else your project's dev command.\n\n" +
+      "Node.js, Python, and Ruby servers need no setup, and neither do apps\n" +
+      "that export OpenTelemetry over HTTP. For Go, Rust, and Elixir, add\n" +
+      "--session <name>. For PHP, Deno, browser apps, and Cloudflare Workers, see\n" +
       "https://cli.sentry.dev/commands/local/#sdk-setup\n\n" +
-      "Each line the app writes to stdout or stderr also becomes a log (info\n" +
-      "for stdout, error for stderr) in the viewer and the JSON tail, as in\n" +
-      "spotlight run, and the terminal still shows it. Once a log the app\n" +
-      "sends itself repeats one of its lines, the run stops recording them:\n" +
-      "the app already logs to Sentry. That needs a receiver this run\n" +
-      "started; in a session or an existing receiver, such lines show twice.\n" +
-      "The app's output goes through a pipe, so the app loses its terminal;\n" +
-      "the run sets PYTHONUNBUFFERED=1 and, on a terminal, FORCE_COLOR=1\n" +
-      "unless they are set. Pass --no-capture-output to leave the app its\n" +
-      "terminal.\n\n" +
-      "Pass --app once per app, such as --app web='npm run dev'\n" +
-      "--app api='python manage.py runserver', to start named apps together\n" +
-      "through the shell. Several quoted commands after -- start together too,\n" +
-      "named by position (1, 2, ...). With --session, 'sentry local session\n" +
-      "restart' restarts them all, or the ones it names. The run ends when a\n" +
-      "process exits on its own and stops the others; a restarted process\n" +
-      "that exits ends it only when no other process is left.\n\n" +
-      "With no command, the run starts each process of the project's\n" +
-      "process-compose.yaml, if it has one, in the order its depends_on and\n" +
-      "readiness_probe give, and ends when all have exited.\n" +
-      "Otherwise it detects one dev command.\n\n" +
-      "Use --json to stream versioned JSON records to stdout for agents,\n" +
-      "one per line when piped. The app's output then reaches no terminal:\n" +
-      "each line is a log record. Use -A <origin> to let a browser app on a\n" +
-      "custom dev origin, such as https://myapp.local, send to the server.\n" +
-      "Use --open to launch the Sentry Local UI.",
+      "Each line the app prints also becomes a log, until the app sends its\n" +
+      "own logs to Sentry. Pass --no-capture-output to turn that off and give\n" +
+      "the app its terminal back.\n\n" +
+      "Use --verify to check your setup, --app to start several apps\n" +
+      "together, --session to keep events after the app exits, and --open to\n" +
+      "see them in the browser.\n\n" +
+      "Use --json to stream JSON records to stdout. The app's output is then\n" +
+      "part of that stream, as log records, and not printed.",
     examples: [
       {
         description: "Run a Node.js dev server with the local server enabled",
@@ -1053,7 +1015,7 @@ export const runCommand = buildCommand({
       "capture-output": {
         kind: "boolean",
         brief:
-          "Record the app's stdout and stderr as logs; --no-capture-output leaves the app its terminal",
+          "Record the app's output as logs; --no-capture-output gives the app its terminal back",
         default: true,
       },
       "allowed-origin": ALLOWED_ORIGIN_FLAG,
@@ -1101,7 +1063,10 @@ export const runCommand = buildCommand({
 
     const stripped = rawArgs[0] === "--" ? rawArgs.slice(1) : rawArgs;
     const { args, commandSource, dsnOnlyApp, shellCommands } =
-      await resolveCommands(flags.app ?? [], stripped, this.cwd);
+      await resolveCommands(flags.app ?? [], stripped, {
+        cwd: this.cwd,
+        verify: flags.verify,
+      });
     // One app, such as one --app, verifies by its first telemetry;
     // only several apps can link a trace across services.
     const single = shellCommands?.length === 1 ? shellCommands[0] : undefined;
@@ -1115,7 +1080,7 @@ export const runCommand = buildCommand({
         flags,
         single?.cwd ?? this.cwd,
         commandSource,
-        { named: single, dsnOnlyApp },
+        single,
       );
       return;
     }
@@ -1391,8 +1356,7 @@ export const runCommand = buildCommand({
       const takesPlaceholder = await Promise.all(
         apps.map(
           async (app) =>
-            !dsnOnlyApp &&
-            takesPlaceholderDsn(app.args) &&
+            takesPlaceholderDsn(argvOf(app), commandSource) &&
             (await hasNoDsn(app)),
         ),
       );
@@ -2310,15 +2274,8 @@ async function* runWithVerify(
   flags: RunFlags,
   cwd: string,
   commandSource: string,
-  {
-    named,
-    dsnOnlyApp,
-  }: {
-    /** The named command that `args` holds as one shell command line, if any. */
-    named: NamedCommand | undefined;
-    /** Whether the detected app's SDK takes only a DSN. */
-    dsnOnlyApp: boolean;
-  },
+  /** The named command that `args` holds as one shell command line, if any. */
+  named?: NamedCommand,
 ): AsyncGenerator<never, void, unknown> {
   const shell = named ? (named.shell ?? true) : false;
   const retention = createLocalRetentionBuffer(flags["max-envelopes"]);
@@ -2370,9 +2327,9 @@ async function* runWithVerify(
   };
 
   const childEnv = buildChildEnv(spotlightUrl, commandSource, cwd, named?.env);
+  const argv = shell ? (args[0] ?? "").trim().split(/\s+/) : args;
   const placeholderDsn =
-    !dsnOnlyApp &&
-    takesPlaceholderDsn(args) &&
+    takesPlaceholderDsn(argv, commandSource) &&
     (await hasNoDsn({ cwd, env: childEnv })) &&
     (await startPlaceholderDsn());
   if (placeholderDsn) {
@@ -2523,7 +2480,7 @@ async function* runWithVerify(
         );
       } else {
         logger.warn(
-          `SDKs without Spotlight support, such as Go and Rust, need SENTRY_DSN=${localDsn(url)} instead.`,
+          `SDKs that ignore SENTRY_SPOTLIGHT, such as Go and Rust, need SENTRY_DSN=${localDsn(url)} instead.`,
         );
       }
       if (fellBack) {
