@@ -956,7 +956,20 @@ describe("Local daemon E2E", () => {
     expect(viewed).toContain("can differ from Sentry's");
     // Rows of the details table: a stack frame may have a `/Users/` path.
     expect(viewed).toMatch(/│ Events\b/);
-    expect(viewed).not.toMatch(/https:\/\/|│ (?:Assignee|Users|Link)\b/);
+    expect(viewed).not.toMatch(/https:\/\/|│ Users\b/);
+    // Its page is the viewer, on the session that has it.
+    const { permalink } = JSON.parse(
+      await run("issue", "view", `@local/${range.id}`, "--json"),
+    ) as { permalink: string };
+    const page = await fetch(permalink, { redirect: "manual" });
+    expect(page.status).toBe(302);
+    expect(page.headers.get("location")).toMatch(/[?&]session=/);
+    const session = new URL(
+      page.headers.get("location") ?? "",
+    ).searchParams.get("session");
+    const several = await run("issue", "list", `@local/${session},${session}`);
+    expect(several).toContain(`@local/${range.id}`);
+    expect(several).not.toContain("ALIAS");
     const events = await run("issue", "events", `@local/my shop/${range.id}`);
     expect(events).toContain("item 1001 is out of stock");
     expect(events).toContain("sentry event view @local/<EVENT_ID>");
@@ -1015,8 +1028,17 @@ describe("Local daemon E2E", () => {
       const noErrors = await run("issue", "view", "@local/@latest");
       expect(noErrors.stderr).toContain("found no errors");
 
-      const noSession = await run("trace", "view", `@local/${id}`, "--web");
-      expect(noSession.stderr).toContain("Name it in the target");
+      for (const command of [
+        ["trace", "view", `@local/${id}`],
+        ["trace", "logs", `@local/${id}`],
+      ]) {
+        // oxlint-disable-next-line no-await-in-loop -- CLI runs share one config directory and daemon
+        const { exitCode, stdout } = await run(...command, "--web");
+        expect(exitCode).toBe(0);
+        expect(stdout).toMatch(
+          /Opening in browser|:\d+\/organizations\/@local\/explore\/traces\//,
+        );
+      }
       expect(requests).toEqual([]);
     } finally {
       sentry.close();

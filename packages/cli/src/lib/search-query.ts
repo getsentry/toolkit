@@ -95,7 +95,15 @@ export function sanitizeIssueQuery(query: string): string {
  * and other characters no slug has, so it is quoted.
  */
 export function projectSearchFilter(project: string): string {
-  return /^[\w.-]+$/.test(project)
-    ? `project:${project}`
-    : `project:"${project}"`;
+  return projectsSearchFilter([project]);
+}
+
+/** {@link projectSearchFilter} for any of several projects. */
+export function projectsSearchFilter(projects: readonly string[]): string {
+  const [first = "", ...others] = projects.map((project) =>
+    /^[\w.-]+$/.test(project) ? project : `"${project}"`,
+  );
+  return others.length > 0
+    ? `project:[${[first, ...others].join(",")}]`
+    : `project:${first}`;
 }

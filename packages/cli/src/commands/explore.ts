@@ -72,8 +72,8 @@ import {
   paginationHint,
   targetPatternExplanation,
 } from "../lib/list-command.js";
-import { isLocalOrg, LOCAL_EXAMPLE_FIELDS } from "../lib/local-server.js";
 import { logger } from "../lib/logger.js";
+import { serverOf } from "../lib/org-server.js";
 import {
   parseMetricAggregate,
   resolveMetricField,
@@ -461,30 +461,32 @@ function validateMetricsFields(fieldList: string[]): void {
  * `explore @local/<session>` ends here. Other datasets are the daemon's to
  * refuse.
  */
-function validateLocalFields(
-  target: string,
+function validatePlainFields(
+  org: string,
+  project: string | undefined,
   fieldList: readonly string[],
   flags: ExploreFlags,
 ): void {
   const { sort, ...rest } = flags;
   const sortField = sort?.replace(/^-/, "") ?? "";
   const aggregate = [...fieldList, sortField].find(isAggregateFieldOrEquation);
-  const examples = new Map<string, readonly string[]>(
-    Object.entries(LOCAL_EXAMPLE_FIELDS),
-  ).get(flags.dataset);
+  const examples = serverOf(org).plainFields?.[flags.dataset];
   if (!(aggregate && examples)) {
     return;
   }
   const plain = (flags.field ?? []).filter(
     (field) => !isAggregateFieldOrEquation(field),
   );
-  const command = appendFlagHints(sentry`explore ${shellQuote(target)}`, {
-    ...rest,
-    field: plain.length > 0 ? plain : [...examples],
-    ...(sort && !isAggregateFieldOrEquation(sortField) && { sort }),
-  });
+  const command = appendFlagHints(
+    sentry`explore ${shellQuote(`${org}/${project ?? ""}`)}`,
+    {
+      ...rest,
+      field: plain.length > 0 ? plain : [...examples],
+      ...(sort && !isAggregateFieldOrEquation(sortField) && { sort }),
+    },
+  );
   throw new ValidationError(
-    `Sentry Local computes no aggregates, such as '${aggregate}'. List plain fields instead:\n  ${command}`,
+    `${org} computes no aggregates, such as '${aggregate}'. List plain fields instead:\n  ${command}`,
     "field",
   );
 }
@@ -1008,12 +1010,10 @@ export const exploreCommand = buildListCommand("explore", {
       project && (flags.metric || dataset !== "replays")
         ? await resolveLogProjectId(org, project)
         : undefined;
-    if (isLocalOrg(org)) {
-      validateLocalFields(`${org}/${project ?? ""}`, fieldList, {
-        ...flags,
-        period: timeRange,
-      });
-    }
+    validatePlainFields(org, project, fieldList, {
+      ...flags,
+      period: timeRange,
+    });
 
     // `-m agg(name)`, or the deprecated `-m name --agg agg`; sum by default.
     const metric = flags.metric

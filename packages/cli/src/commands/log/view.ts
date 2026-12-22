@@ -18,7 +18,6 @@ import {
   type ParsedOrgProject,
   parseOrgProjectInput,
 } from "../../lib/arg-parsing.js";
-import { openInBrowser } from "../../lib/browser.js";
 import { buildCommand } from "../../lib/command.js";
 import { ORG_PROJECT_TARGET } from "../../lib/completion-target.js";
 import {
@@ -40,12 +39,7 @@ import {
   FRESH_ALIASES,
   FRESH_FLAG,
 } from "../../lib/list-command.js";
-import {
-  isLocalOrg,
-  targetInHint,
-  targetPrefix,
-} from "../../lib/local-server.js";
-import { openLocalViewer } from "../../lib/local-viewer.js";
+import { targetInHint, targetPrefix } from "../../lib/local-server.js";
 import { logger } from "../../lib/logger.js";
 import { prompt } from "../../lib/prompt.js";
 import {
@@ -54,12 +48,13 @@ import {
 } from "../../lib/positional-parse.js";
 import {
   resolveLogProjectId,
+  targetWithoutProject,
   resolveOrgAndProject,
   resolveProjectBoundSlug,
 } from "../../lib/resolve-target.js";
 import { RETENTION_DAYS } from "../../lib/retention.js";
 import { applySentryUrlContext } from "../../lib/sentry-url-parser.js";
-import { buildLogsUrl } from "../../lib/sentry-web-urls.js";
+import { buildLogsUrl, openOrgPage } from "../../lib/sentry-web-urls.js";
 import { setOrgProjectContext } from "../../lib/telemetry.js";
 import { isAllDigits } from "../../lib/utils.js";
 import type { DetailedSentryLog, TraceItemDetail } from "../../types/index.js";
@@ -205,12 +200,10 @@ async function resolveTarget(
     }
 
     case "org-all":
-      // Sentry Local looks a log up in every session.
-      if (isLocalOrg(parsed.org)) {
-        setOrgProjectContext([parsed.org], []);
-        return { org: parsed.org, project: "" };
-      }
-      throw new ContextError("Specific project", usageHint(), []);
+      return targetWithoutProject(
+        parsed.org,
+        new ContextError("Specific project", usageHint(), []),
+      );
 
     case "auto-detect":
       return await resolveOrgAndProject({ cwd, usageHint: usageHint() });
@@ -335,7 +328,7 @@ async function handleWebOpen(orgSlug: string, logIds: string[]): Promise<void> {
   }
   for (const id of logIds) {
     // oxlint-disable-next-line no-await-in-loop -- opens browser tabs one at a time, in order
-    await openInBrowser(buildLogsUrl(orgSlug, id), "log");
+    await openOrgPage(orgSlug, () => buildLogsUrl(orgSlug, id), "log");
   }
 }
 
@@ -537,9 +530,7 @@ export const viewCommand = buildCommand({
     const { logIds, ...target } = await args.resolved;
 
     if (flags.web) {
-      if (!(await openLocalViewer(target.org, target.project))) {
-        await handleWebOpen(target.org, logIds);
-      }
+      await handleWebOpen(target.org, logIds);
       return;
     }
 

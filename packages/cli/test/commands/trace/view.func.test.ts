@@ -564,10 +564,8 @@ describe("viewCommand.func", () => {
     expect(output).toContain("Filtered to project");
   });
 
-  test("points a Sentry Local trace to the view that has its logs", async () => {
-    getDetailedTraceSpy.mockResolvedValue(
-      sampleSpans.map((span) => ({ ...span, project_slug: "my app" })),
-    );
+  test("links a Sentry Local trace by the target it was read from", async () => {
+    getDetailedTraceSpy.mockResolvedValue(sampleSpans);
 
     const { context, stdoutWrite } = createMockContext();
     const func = await loadCommand(viewCommand);
@@ -577,30 +575,8 @@ describe("viewCommand.func", () => {
       "@local/aaaa1111bbbb2222cccc3333dddd4444",
     );
 
-    const output = stdoutWrite.mock.calls.map((c) => c[0]).join("");
-    expect(output).toContain(
-      "sentry local trace view 'my app' aaaa1111bbbb2222cccc3333dddd4444",
-    );
-    expect(output).not.toContain("--web");
-  });
-
-  test("names a local trace's own session over the one typed", async () => {
-    getDetailedTraceSpy.mockResolvedValue(
-      sampleSpans.map((span) => ({ ...span, project_slug: "older-session" })),
-    );
-
-    const { context, stdoutWrite } = createMockContext();
-    const func = await loadCommand(viewCommand);
-    await func.call(
-      context,
-      { json: false, web: false, spans: 100 },
-      "@local/web",
-      "aaaa1111bbbb2222cccc3333dddd4444",
-    );
-
-    const output = stdoutWrite.mock.calls.map((c) => c[0]).join("");
-    expect(output).toContain(
-      "sentry local trace view older-session aaaa1111bbbb2222cccc3333dddd4444",
+    expect(stdoutWrite.mock.calls.map((c) => c[0]).join("")).toMatch(
+      /sentry trace view --web '?@local\/aaaa1111bbbb2222cccc3333dddd4444/,
     );
   });
 

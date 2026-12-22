@@ -125,16 +125,21 @@ function issueLevel(level: string): NonNullable<IssueItem["level"]> {
   return LEVELS.find((known) => known === level) ?? "unknown";
 }
 
+type IssueOptions = {
+  /** The events to count: every one, or those a search matched. */
+  counted?: readonly LocalEventRecord[];
+  /** URL of the API request, whose server also has the issue's page. */
+  requestUrl: string;
+};
+
 /**
  * An issue as Sentry returns it, described by its latest event. What a
  * session can't know, such as an assignee or a priority, is empty or left out.
- *
- * @param counted - The events to count: every one, or those a search matched
  */
 export function toIssue(
   issue: LocalIssue,
   project: string,
-  counted: readonly LocalEventRecord[] = issue.events,
+  { counted = issue.events, requestUrl }: IssueOptions,
 ): IssueItem {
   const latest = issue.events.at(-1) as LocalEventRecord;
   const { first, last } = seen(issue);
@@ -144,7 +149,11 @@ export function toIssue(
     shortId: shortId(issue),
     title: latest.title,
     culprit: latest.transaction ?? null,
-    permalink: "",
+    assignedTo: null,
+    permalink: new URL(
+      `/organizations/${LOCAL_ORG}/issues/${issue.id}/`,
+      requestUrl,
+    ).href,
     logger: text(latest.payload["logger"]) ?? null,
     level: issueLevel(latest.level),
     status: "unresolved",
@@ -164,7 +173,6 @@ export function toIssue(
     issueCategory: "error",
     metadata: toProjectEvent(latest).metadata,
     numComments: 0,
-    assignedTo: null,
     isBookmarked: false,
     isSubscribed: false,
     subscriptionDetails: null,

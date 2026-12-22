@@ -31,7 +31,7 @@ import {
   paginationHint,
   TARGET_PATTERN_NOTE,
 } from "../../lib/list-command.js";
-import { localTargetPrefix, targetInHint } from "../../lib/local-server.js";
+import { targetPrefix, targetInHint } from "../../lib/local-server.js";
 import type { ListEnvelope } from "../../lib/org-list.js";
 import { withProgress } from "../../lib/polling.js";
 import { resolveLogProjectId } from "../../lib/resolve-target.js";
@@ -352,7 +352,7 @@ export const listCommand = buildListCommand("trace", {
     if (traces.length === 0 && nav) {
       hint = `No traces on this page. ${nav}`;
     } else if (traces.length > 0) {
-      const viewCommand = sentry`trace view ${localTargetPrefix(org)}<TRACE_ID>`;
+      const viewCommand = sentry`trace view ${targetPrefix(org)}<TRACE_ID>`;
       const countText = `Showing ${traces.length} trace${traces.length === 1 ? "" : "s"}.`;
       hint = nav
         ? `${countText} ${nav}`

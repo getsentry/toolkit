@@ -67,8 +67,8 @@ import {
   paginationHint,
   targetPatternExplanation,
 } from "../../lib/list-command.js";
-import { isLocalOrg, LOCAL_ISSUES_NOTE } from "../../lib/local-server.js";
 import { logger } from "../../lib/logger.js";
+import { serverOf } from "../../lib/org-server.js";
 import {
   dispatchOrgScopedList,
   distributeFetchBudget,
@@ -87,7 +87,7 @@ import {
   nameTargets,
   type ResolvedTarget,
   resolveProjectBoundTargets,
-  resolveProjectIdsInOrg,
+  resolveProjectScope,
 } from "../../lib/resolve-target.js";
 import {
   SEARCH_SYNTAX_REFERENCE,
@@ -860,7 +860,9 @@ type OrganizationIssuesScope = {
   /** Org slug; the dispatcher has already resolved DSN-style identifiers. */
   org: string;
   /** Numeric project IDs for the SDK `project` param; absent for org-all. */
-  projectFilter?: number[];
+  projectIds?: number[];
+  /** The projects as a search filter, on a server without numeric IDs. */
+  projectQuery?: string;
   /** Positional form used in titles and pagination hints. */
   target: string;
   /** Cursor-stack context key. */
@@ -884,12 +886,6 @@ async function resolveOrganizationIssuesScope(
     period: serializeTimeRange(timeRange),
     q: flags.query,
   };
-  if (projects && isLocalOrg(org)) {
-    throw new ValidationError(
-      `Name one Local session, by its ID if its name has a comma, or filter on several: ${sentry`issue list ${org}/ -q "project:[${projects.join(",")}]"`}`,
-      "target",
-    );
-  }
   if (!projects) {
     return {
       org,
@@ -899,7 +895,7 @@ async function resolveOrganizationIssuesScope(
   }
   return {
     org,
-    projectFilter: await resolveProjectIdsInOrg(org, projects),
+    ...(await resolveProjectScope(org, projects)),
     target: formatProjectTarget(org, projects),
     contextKey: buildPaginationContextKey(
       "projects",
@@ -921,7 +917,7 @@ async function handleOrganizationIssues(
   options: OrganizationIssuesOptions,
 ): Promise<IssueListResult> {
   const { projects, flags, timeRange } = options;
-  const { org, projectFilter, target, contextKey } =
+  const { org, projectIds, projectQuery, target, contextKey } =
     await resolveOrganizationIssuesScope(options);
   const { cursor, direction } = resolveCursor(
     flags.cursor,
@@ -937,14 +933,24 @@ async function handleOrganizationIssues(
         json: flags.json,
       },
       (setMessage) =>
-        fetchOrganizationIssues(org, flags, timeRange, {
-          cursor,
-          projects: projectFilter,
-          onPage: (fetched, limit) =>
-            setMessage(
-              `Fetching issues, ${fetched} and counting (up to ${limit})...`,
-            ),
-        }),
+        fetchOrganizationIssues(
+          org,
+          {
+            ...flags,
+            ...(projectQuery && {
+              query: [projectQuery, flags.query].filter(Boolean).join(" "),
+            }),
+          },
+          timeRange,
+          {
+            cursor,
+            projects: projectIds,
+            onPage: (fetched, limit) =>
+              setMessage(
+                `Fetching issues, ${fetched} and counting (up to ${limit})...`,
+              ),
+          },
+        ),
     );
   } catch (error) {
     throw enrichIssueListError(error, flags);
@@ -963,9 +969,11 @@ async function handleOrganizationIssues(
 
   // Register aliases before the empty-page return so `issue view <ALIAS>`
   // always reflects the selector that was just queried, never a previous one.
-  const aliasMap = projects
-    ? registerSelectorAliases(org, projects)
-    : undefined;
+  // An alias stands for the project in a short ID like Sentry's.
+  const aliasMap =
+    projects && serverOf(org).sentryIssues
+      ? registerSelectorAliases(org, projects)
+      : undefined;
 
   if (issues.length === 0) {
     const nav = paginationHint({ hasPrev, hasMore, ...navHints });
@@ -1017,7 +1025,7 @@ async function handleOrganizationIssues(
     title: projects ? `Issues in ${target}` : `Issues in ${org}`,
     // Org-all never showed a footer tip; a project selector spans several
     // projects, so point at the alias-based `issue view` form.
-    ...(projects && { footerMode: "multi" as const }),
+    ...(aliasMap && { footerMode: "multi" as const }),
     compact: resolveCompact(flags.compact, displayRows.length),
   };
 }
@@ -1523,8 +1531,8 @@ async function handleResolvedTargets(
   if (isMultiProject) {
     footerMode = "multi";
   } else if (isSingleProject) {
-    // Local has no short ID suffix to use as shorthand.
-    footerMode = isLocalOrg(firstTarget?.org) ? "none" : "single";
+    // Only Sentry's short IDs have a suffix to use as shorthand.
+    footerMode = serverOf(firstTarget?.org).sentryIssues ? "single" : "none";
   }
 
   let moreHint: string | undefined;
@@ -1929,9 +1937,8 @@ export const listCommand = buildListCommand("issue", {
     })) as IssueListResult;
 
     const hints = [buildCombinedHint(result)];
-    if (result.displayRows?.some(({ orgSlug }) => isLocalOrg(orgSlug))) {
-      hints.push(LOCAL_ISSUES_NOTE);
-    }
+    const servers = result.displayRows?.map(({ orgSlug }) => serverOf(orgSlug));
+    hints.push(servers?.find(({ issuesNote }) => issuesNote)?.issuesNote);
 
     yield new CommandOutput(result);
     return { hint: hints.filter(Boolean).join("\n") || undefined };

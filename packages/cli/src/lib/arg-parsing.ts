@@ -14,7 +14,6 @@ import { validateResourceId } from "./input-validation.js";
 import { isGlobFilter } from "./list-filter.js";
 import {
   hasSpacedLocalSession,
-  isLocalOrg,
   LOCAL_ORG,
   localSessionOf,
 } from "./local-server.js";
@@ -681,7 +680,7 @@ function rejectAtSelector(value: string, label: string): void {
     return;
   }
 
-  if (isLocalOrg(value)) {
+  if (value === LOCAL_ORG) {
     if (label === "organization slug") {
       return;
     }

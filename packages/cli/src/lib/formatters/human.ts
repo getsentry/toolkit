@@ -42,7 +42,6 @@ import type {
 import { resolveOrgDisplayName } from "../api-client.js";
 import { sentry } from "../app-identity.js";
 import { stringifyUnknown } from "../errors.js";
-import { isLocalTargetArgument } from "../local-server.js";
 import { getReplayIdFromEvent } from "../replay-search.js";
 import { withSerializeSpan } from "../telemetry.js";
 import { tipsSuppressed } from "../tips.js";
@@ -350,8 +349,8 @@ export function formatShortId(
   const opts: FormatShortIdOptions =
     typeof options === "string" ? { projectSlug: options } : (options ?? {});
 
-  // A Local issue's is a target to type as is: `@local/<id>`.
-  if (isLocalTargetArgument(shortId)) {
+  // An issue without a short ID like Sentry's has a target: `@local/<id>`.
+  if (shortId.includes("/")) {
     return shortId;
   }
 
@@ -687,9 +686,9 @@ export function writeIssueTable(
     {
       header: "USERS",
       value: ({ issue }) =>
-        isLocalTargetArgument(issue.shortId) && issue.userCount === undefined
+        issue.userCount === undefined
           ? ""
-          : abbreviateCount(`${issue.userCount ?? 0}`),
+          : abbreviateCount(`${issue.userCount}`),
       align: "right",
     },
     // TRIAGE — combined priority + fixability for actionability
@@ -844,8 +843,6 @@ function releaseVersion(
 // issue formatting logic
 export function formatIssueDetails(issue: SentryIssue): string {
   const lines: string[] = [];
-  // Sentry Local knows no assignee or link, and users only if events name one.
-  const isLocal = isLocalTargetArgument(issue.shortId);
 
   lines.push(`## ${issue.shortId}: ${text(issue.title)}`);
   lines.push("");
@@ -878,12 +875,10 @@ export function formatIssueDetails(issue: SentryIssue): string {
   kvRows.push(["Level", levelLine]);
   kvRows.push(["Platform", issue.platform ?? "unknown"]);
   kvRows.push(["Type", issue.type ?? "unknown"]);
-  if (!isLocal) {
-    kvRows.push([
-      "Assignee",
-      text(String(issue.assignedTo?.name ?? "Unassigned")),
-    ]);
-  }
+  kvRows.push([
+    "Assignee",
+    text(String(issue.assignedTo?.name ?? "Unassigned")),
+  ]);
 
   if (issue.project) {
     kvRows.push([
@@ -911,8 +906,8 @@ export function formatIssueDetails(issue: SentryIssue): string {
   }
 
   kvRows.push(["Events", String(issue.count ?? 0)]);
-  if (!isLocal || issue.userCount !== undefined) {
-    kvRows.push(["Users", String(issue.userCount ?? 0)]);
+  if (issue.userCount !== undefined) {
+    kvRows.push(["Users", String(issue.userCount)]);
   }
 
   if (issue.firstSeen) {
@@ -934,9 +929,7 @@ export function formatIssueDetails(issue: SentryIssue): string {
     kvRows.push(["Culprit", inlineCode(issue.culprit)]);
   }
 
-  if (!isLocal) {
-    kvRows.push(["Link", issue.permalink ?? ""]);
-  }
+  kvRows.push(["Link", issue.permalink ?? ""]);
 
   lines.push(mdKvTable(kvRows));
 

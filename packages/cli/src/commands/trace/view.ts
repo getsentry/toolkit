@@ -17,7 +17,6 @@ import {
 } from "../../lib/api-client.js";
 import { sentry } from "../../lib/app-identity.js";
 import { looksLikeIssueShortId, spansFlag } from "../../lib/arg-parsing.js";
-import { openInBrowser } from "../../lib/browser.js";
 import { buildCommand } from "../../lib/command.js";
 import { ORG_PROJECT_TARGET } from "../../lib/completion-target.js";
 import {
@@ -30,7 +29,6 @@ import {
   formatSimpleSpanTree,
   formatTraceSummary,
 } from "../../lib/formatters/index.js";
-import { commandArg } from "../../lib/formatters/local.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
 import {
   parseTraceFields,
@@ -42,8 +40,7 @@ import {
   FRESH_ALIASES,
   FRESH_FLAG,
 } from "../../lib/list-command.js";
-import { isLocalOrg, targetInHint } from "../../lib/local-server.js";
-import { openLocalViewer } from "../../lib/local-viewer.js";
+import { targetInHint } from "../../lib/local-server.js";
 import { logger } from "../../lib/logger.js";
 import {
   boundArguments,
@@ -52,7 +49,7 @@ import {
   type PositionalArg,
 } from "../../lib/positional-parse.js";
 import { resolveOrg } from "../../lib/resolve-target.js";
-import { buildTraceUrl } from "../../lib/sentry-web-urls.js";
+import { buildTraceUrl, openOrgPage } from "../../lib/sentry-web-urls.js";
 import { setOrgProjectContext } from "../../lib/telemetry.js";
 import {
   parseTraceArgumentsInput,
@@ -87,22 +84,15 @@ function buildViewHint(
   projectFilter: string | undefined,
   summary: ReturnType<typeof computeTraceSummary>,
 ): string {
-  if (isLocalOrg(org)) {
-    // A local project is a session, which a trace never leaves. The trace's
-    // own project comes first: the one typed may name another session. Only
-    // Local's own view has logs: the trace endpoint doesn't return them.
-    const session = summary.projects[0] ?? projectFilter ?? "";
-    return `Tip: See this trace with its logs: ${sentry`local trace view ${commandArg(session)} ${traceId}`}`;
-  }
   if (projectFilter) {
-    return `Filtered to project '${projectFilter}'. Full trace: ${sentry`trace view ${org}/${traceId}`}`;
+    return `Filtered to project '${projectFilter}'. Full trace: ${sentry`trace view ${targetInHint(`${org}/${traceId}`)}`}`;
   }
   if (summary.projects.length > 1) {
     const projectList = summary.projects.join(", ");
     const firstProject = summary.projects[0];
     return `This trace spans ${summary.projects.length} projects (${projectList}). Filter: ${sentry`trace view ${targetInHint(`${org}/${firstProject}/${traceId}`)}`}`;
   }
-  return `Tip: Open in browser with '${sentry`trace view --web ${traceId}`}'`;
+  return `Tip: Open in browser with '${sentry`trace view --web ${targetInHint(`${org}/${traceId}`)}`}'`;
 }
 
 /**
@@ -577,9 +567,7 @@ export const viewCommand = buildCommand({
     const { traceId, org, project, projectFilter } = await target.resolved;
 
     if (flags.web) {
-      if (!(await openLocalViewer(org, project))) {
-        await openInBrowser(buildTraceUrl(org, traceId), "trace");
-      }
+      await openOrgPage(org, () => buildTraceUrl(org, traceId), "trace");
       return;
     }
 
