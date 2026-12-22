@@ -611,7 +611,36 @@ describe("sentry local run", () => {
       expect(spawnCapture.env?.["SENTRY_SPOTLIGHT"]).toBe(base);
     });
 
-    test("keeps SENTRY_DSN unset for Spotlight SDKs, which would send twice", async () => {
+    test("gives Spotlight SDKs a placeholder DSN, as the session's would send twice", async () => {
+      const { result } = await runInSession([process.execPath, "-e", ""]);
+      await result;
+      const placeholder = spawnCapture.env?.["SENTRY_DSN"];
+      expect(placeholder).toMatch(/^http:\/\/local@127\.1:\d+\/0$/);
+
+      const { host, username } = new URL(placeholder!);
+      const res = await originalFetch()(
+        `http://${host}/api/0/envelope/?sentry_key=${username}`,
+        { method: "POST", body: "{}\n" },
+      );
+      expect(res.status).toBe(200);
+    });
+
+    test("sets no placeholder DSN when SDKs would reach it through a proxy", async () => {
+      vi.stubEnv("http_proxy", "http://proxy.invalid:3128");
+      try {
+        const { result } = await runInSession([process.execPath, "-e", ""]);
+        await result;
+        expect(spawnCapture.env?.["SENTRY_DSN"]).toBeUndefined();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
+    test("leaves SENTRY_DSN to a dotenv file that sets it", async () => {
+      await writeFile(
+        join(tmpDir, ".env"),
+        "SENTRY_DSN=https://k@example.invalid/1\n",
+      );
       const { result } = await runInSession([process.execPath, "-e", ""]);
       await result;
       expect(spawnCapture.env?.["SENTRY_DSN"]).toBeUndefined();

@@ -82,7 +82,7 @@ keeps a `SENTRY_TRACES_SAMPLE_RATE` you already set, and adds:
 |----------|-------|
 | `PUBLIC_SENTRY_SPOTLIGHT`, `VITE_SENTRY_SPOTLIGHT`, `NUXT_PUBLIC_SENTRY_SPOTLIGHT`, `REACT_APP_SENTRY_SPOTLIGHT`, `VUE_APP_SENTRY_SPOTLIGHT`, `GATSBY_SENTRY_SPOTLIGHT` | Same URL as `SENTRY_SPOTLIGHT` |
 | `SENTRY_RELEASE` | `sentry-cli-local`, unless already set |
-| `SENTRY_DSN` | With `--session`, the session's DSN for Ruby, Go, Rust, and Elixir apps, unless already set |
+| `SENTRY_DSN` | A placeholder that sends nothing anywhere, unless already set. With `--session`, Ruby, Go, Rust, and Elixir apps get the session's DSN instead |
 
 `SENTRY_SPOTLIGHT` is `http://localhost:<port>/stream` for a plain run, as
 with Spotlight. With `--session`, it's the session's URL on the Local daemon,

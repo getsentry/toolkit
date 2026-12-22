@@ -45,6 +45,9 @@ Env vars injected into the child process:
 | `<PREFIX>SENTRY_SPOTLIGHT` | `http://localhost:<port>/stream` |
 | `SENTRY_TRACES_SAMPLE_RATE` | `1` (unless already set) |
 | `SENTRY_RELEASE` | `sentry-cli-local` (unless already set) |
+| `SENTRY_DSN` | A placeholder that sends nothing anywhere (unless already set, in the environment or a `.env` file) |
+
+Some Node.js SDK versions add no trace headers to their requests without a DSN, so an app and the services it calls would show up as separate traces. The placeholder points at `local run` itself, which drops what arrives there. An app behind an `http_proxy` doesn't get it, because its SDK would send through the proxy. Go, Rust, Elixir, and Ruby commands don't get it; see [Daemon-owned sessions](#daemon-owned-sessions) for theirs.
 
 The `<PREFIX>` variants put the URL where your bundler can inline it into browser code: `PUBLIC_` (SvelteKit, Astro, Qwik), `NEXT_PUBLIC_` (Next.js), `VITE_` (Vite), `NUXT_PUBLIC_` (Nuxt), `REACT_APP_` (Create React App), `VUE_APP_` (Vue CLI), and `GATSBY_` (Gatsby). The browser SDK does not read them on its own yet.
 
@@ -148,7 +151,7 @@ export default Sentry.withSentry(
 
 While `local run` is active, `tunnel` sends Worker events only to the local server, even with a real DSN.
 
-**Features that need a DSN.** Without one, the browser SDK drops session replays and does not add trace headers to its requests, so browser and server traces do not link. The Node.js SDK adds none either, so a Node.js service and the services it calls show up as separate traces. The Python SDK drops logs still buffered when the process exits. To get these, set a placeholder DSN such as `https://local@localhost/0` while you run under `local run`. In the browser, send through `tunnel` instead of the integration, so nothing goes to the placeholder and nothing arrives twice:
+**Features that need a DSN.** Without one, the browser SDK drops session replays and does not add trace headers to its requests, so browser and server traces do not link. `local run` gives servers a placeholder DSN, but can't set the browser's. Set one such as `https://local@localhost/0` there while you run under `local run`, and send through `tunnel` instead of the integration, so nothing goes to the placeholder and nothing arrives twice:
 
 ```ts
 Sentry.init({
@@ -381,8 +384,8 @@ How an SDK reaches a session depends on its Spotlight support:
   such as a compiled Go or Rust binary, take `dsn` from
   `sentry local session create <name> --json` and start the app with it as
   `SENTRY_DSN`, either on its own or under `local run --session <name>`, which
-  joins that session. `local run --session` leaves `SENTRY_DSN` alone for
-  Node.js and Python, which would otherwise send every event twice.
+  joins that session. Node.js and Python get the placeholder DSN
+  instead, since they would send every event to the session twice.
 - **Deno**: `@sentry/deno` doesn't read `SENTRY_DSN`, so pass it the `dsn`
   from `sentry local session view <name> --json`. An app that uses
   `npm:@sentry/node` reads `SENTRY_SPOTLIGHT` like Node.js.
