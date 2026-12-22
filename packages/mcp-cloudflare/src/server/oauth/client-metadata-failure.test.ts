@@ -18,6 +18,11 @@ describe("classifyClientMetadataFailure", () => {
     ["Failed to fetch client metadata: HTTP 403", "terminal", "http_status"],
     ["Failed to fetch client metadata: HTTP 429", "transient", "http_status"],
     ["Failed to fetch client metadata: HTTP 530", "transient", "http_status"],
+    [
+      "Client metadata URL redirects (HTTP 302); redirects are not followed",
+      "terminal",
+      "redirect",
+    ],
     ["Client metadata fetch timed out after 10000ms", "transient", "timeout"],
     ["Response exceeded size limit of 5120 bytes", "terminal", "too_large"],
     [

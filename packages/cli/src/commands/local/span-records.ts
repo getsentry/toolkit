@@ -196,17 +196,19 @@ function mergeRecords(
 }
 
 /**
- * Every span in `envelopes` once, in order of first arrival. An app that
- * sends through both a Sentry SDK and an OTLP exporter, or to both Spotlight
- * and a DSN, delivers the same span twice; the copies become one record.
+ * Every span in `envelopes` once. An app that sends through both a Sentry SDK
+ * and an OTLP exporter, or to both Spotlight and a DSN, delivers the same span
+ * twice; the copies become one record. The SDK's values win over OTLP's
+ * whichever arrived first, so OTLP spans are merged first.
  */
 export function collectSpanRecords(
   envelopes: readonly ParsedReceiverEnvelope[],
 ): LocalSpanRecord[] {
-  const spans = new Map<string, LocalSpanRecord>();
+  const fromOtlp: LocalSpanRecord[] = [];
+  const fromSdk: LocalSpanRecord[] = [];
   for (const { envelope, process } of envelopes) {
-    const out: LocalSpanRecord[] = [];
     for (const [header, payload] of envelope[1]) {
+      const out: LocalSpanRecord[] = [];
       if (header.type === "transaction") {
         fromTransaction(payload, out);
       } else if (header.type === "span") {
@@ -217,13 +219,15 @@ export function collectSpanRecords(
           fromSpan(payload, out);
         }
       }
+      const source = header["otlp"] ? fromOtlp : fromSdk;
+      for (const span of out) source.push({ ...span, process });
     }
-    for (const sent of out) {
-      const span = { ...sent, process };
-      const key = `${span.traceId}:${span.spanId}`;
-      const earlier = spans.get(key);
-      spans.set(key, earlier ? mergeRecords(earlier, span) : span);
-    }
+  }
+  const spans = new Map<string, LocalSpanRecord>();
+  for (const span of [...fromOtlp, ...fromSdk]) {
+    const key = `${span.traceId}:${span.spanId}`;
+    const earlier = spans.get(key);
+    spans.set(key, earlier ? mergeRecords(earlier, span) : span);
   }
   return [...spans.values()];
 }
