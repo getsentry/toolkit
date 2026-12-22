@@ -89,7 +89,7 @@ export default Sentry.withSentry(
 | Variable | Value |
 |----------|-------|
 | `SENTRY_SPOTLIGHT` | The URL to send events to |
-| `<PREFIX>SENTRY_SPOTLIGHT` | The same URL for browser code. Prefixes: `PUBLIC_`, `NEXT_PUBLIC_`, `VITE_`, `NUXT_PUBLIC_`, `REACT_APP_`, `VUE_APP_`, `GATSBY_` |
+| `<PREFIX>SENTRY_SPOTLIGHT` | The URL for browser code. Prefixes: `PUBLIC_`, `NEXT_PUBLIC_`, `VITE_`, `NUXT_PUBLIC_`, `REACT_APP_`, `VUE_APP_`, `GATSBY_` |
 | `SENTRY_TRACES_SAMPLE_RATE` | `1`, unless you set it |
 | `SENTRY_RELEASE` | `sentry-cli-local`, unless you set it |
 | `SENTRY_DSN` | A placeholder that sends nothing to Sentry, unless you set a DSN. Go, Rust, Elixir, and Ruby apps get none, or the session's DSN with `--session` |
@@ -104,7 +104,7 @@ With [several apps](#run-several-apps), `--verify` waits for a trace that crosse
 
 Each line your app prints also becomes a log, so you can read it next to your errors and traces. Lines from standard output are `info` logs, and lines from standard error are `error` logs. Your terminal still shows the output.
 
-- **Your app already sends its logs to Sentry?** `sentry local run` notices and stops recording the output, so only the first few lines show twice. From then on, output that your app prints but doesn't log, such as a crash's stack trace, shows only in the terminal. It can't tell in a [session](#sessions), with Ruby, or when it uses a `sentry local serve` that was already running, so there every line shows twice.
+- **Your app already sends its logs to Sentry?** `sentry local run` notices and stops recording the output, so only the first few lines show twice. From then on, output that your app prints but doesn't log, such as a crash's stack trace, shows only in the terminal. If every line keeps showing twice, a `sentry local serve` or [session](#sessions) from an older CLI may still be running: restart it, or run `sentry local daemon restart` for sessions, which ends the open ones. For a Ruby app, also pass its own command, such as `bin/rails server`, instead of a wrapper like `make dev`.
 - **Your app prints a lot?** No line is lost, but older events make room for new ones. Keep more with `--max-envelopes 5000` (the default is 500).
 - **Prompts or colors look wrong?** The app no longer writes straight to your terminal. Pass `--no-capture-output` to give it the terminal back and record only what the SDK sends.
 

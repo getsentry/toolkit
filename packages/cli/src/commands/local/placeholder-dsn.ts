@@ -6,8 +6,7 @@
  * up in separate traces.
  */
 
-import { createServer } from "node:http";
-import { logger } from "../../lib/logger.js";
+import { listenDuringRun } from "./run-listener.js";
 
 /**
  * Path of the placeholder DSN. The Python SDK records its sends to a DSN with
@@ -21,28 +20,17 @@ export const PLACEHOLDER_DSN_PATH = "/_local/placeholder";
  * when the connection is refused, `@sentry/node` 8 and 9 report the lost
  * envelope in another envelope, endlessly.
  *
- * It runs until the CLI exits and doesn't keep the CLI running. Returns
- * undefined when it can't listen; the run works without it.
+ * Returns undefined when it can't listen; the run works without it.
  */
-export function startPlaceholderDsn(): Promise<string | undefined> {
-  return new Promise((resolve) => {
-    const server = createServer((req, res) => {
-      req.on("end", () => {
-        res.writeHead(200, { "Content-Type": "application/json" });
-        res.end("{}");
-      });
-      req.resume();
+export async function startPlaceholderDsn(): Promise<string | undefined> {
+  const port = await listenDuringRun((req, res) => {
+    req.on("end", () => {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end("{}");
     });
-    server.unref();
-    server.on("connection", (socket) => socket.unref());
-    server.once("error", (error) => {
-      logger.debug("Could not start the placeholder DSN endpoint", error);
-      resolve(undefined);
-    });
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      const port = typeof address === "object" && address ? address.port : 0;
-      resolve(`http://local@127.0.0.1:${port}${PLACEHOLDER_DSN_PATH}/0`);
-    });
+    req.resume();
   });
+  return port === undefined
+    ? undefined
+    : `http://local@127.0.0.1:${port}${PLACEHOLDER_DSN_PATH}/0`;
 }

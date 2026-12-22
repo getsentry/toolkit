@@ -123,11 +123,17 @@ account.
   each line twice. The match is a substring of at least 8 characters, after
   removing escapes and control characters and collapsing whitespace. Only
   a log known to come from that app counts, since another app can log the
-  same text: a run that starts its own receiver gives each app its own
-  ingest path (`/stream/app/<name>`). With an unknown sender, as in a session
-  or an existing receiver, recording goes on, because a duplicate line is
-  better than a lost one. Lines after that point are dropped, including ones
-  the SDK doesn't log.
+  same text. Each app gets its own ingest path, `<ingest URL>/app/<sender>`,
+  unique to the run because runs can share a session or receiver, and the
+  receiver names the sender in the envelope header it streams. With an unknown
+  sender, recording goes on, because a duplicate line is better than a lost
+  one. Lines after that point are dropped, including ones the SDK doesn't log.
+- `local run` uses app paths only when `/health` of the receiver or daemon has
+  the `X-Sentry-Local-App-Paths` header. An older one answers them with a 404,
+  which would lose telemetry, so its apps share one path and no sender is known.
+- The Ruby SDK keeps only the host and port of `SENTRY_SPOTLIGHT`, so a Ruby
+  app gets a loopback port of the run that forwards to the app's ingest URL. In
+  a session it gets the app's DSN instead, unless the user set `SENTRY_DSN`.
 - A `sentry local` command started by a capturing run neither records nor
   prints captured output, so output never loops back into itself.
 - `local run` with two or more quoted commands starts them together, all

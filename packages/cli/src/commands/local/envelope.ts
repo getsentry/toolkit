@@ -61,8 +61,11 @@ const receivedTimes = new WeakMap<ReceiverEnvelope, number>();
 /** Duplicate keys of deliveries; see receiverDuplicateKey. */
 const duplicateKeys = new WeakMap<ReceiverEnvelope, string>();
 
-/** The app of a `local run` that sent each delivery, when its URL names one. */
-const senders = new WeakMap<ReceiverEnvelope, string>();
+/**
+ * Envelope header that names the app of a `local run` that sent the envelope.
+ * The receiver sets it, so readers of its stream learn the sender too.
+ */
+const SENDER_HEADER = "__sentry_local_app";
 
 /** Record a delivery's identity and the time it was received. */
 function trackDelivery(container: ReceiverEnvelope, id: string): void {
@@ -155,13 +158,14 @@ export function receiverEnvelopeId(container: ReceiverEnvelope): string {
 }
 
 /**
- * The app that sent a delivery, from its ingest path; undefined when it came
+ * The app that sent an envelope, from its ingest path; undefined when it came
  * in on a path that apps share, so its sender is unknown.
  */
-export function receiverEnvelopeSender(
-  container: ReceiverEnvelope,
+export function envelopeSender(
+  header: Record<string, unknown>,
 ): string | undefined {
-  return senders.get(container);
+  const sender = header[SENDER_HEADER];
+  return typeof sender === "string" ? sender : undefined;
 }
 
 type FramedItem = { header: ItemHeader; headerBytes: Buffer; bytes: Buffer };
@@ -251,7 +255,10 @@ function frameItems(body: Buffer, start: number): FramedItem[] | null {
 function decode(
   body: Buffer,
   id: string,
-  userAgent?: string,
+  {
+    userAgent,
+    sender,
+  }: { userAgent?: string | undefined; sender?: string | undefined },
 ): ParsedReceiverEnvelope["envelope"] | null {
   const framed = frame(body);
   if (!framed) return null;
@@ -298,6 +305,9 @@ function decode(
   }
   header["__spotlight_envelope_id"] = id;
   if (userAgent) header["__spotlight_sender_user_agent"] = userAgent;
+  // Only the ingest path names the sender, never the envelope itself.
+  delete header[SENDER_HEADER];
+  if (sender) header[SENDER_HEADER] = sender;
   return [{ ...header, __spotlight_envelope_id: id }, items];
 }
 
@@ -550,7 +560,7 @@ export function createReceiverEnvelope(input: {
   userAgent?: string | undefined;
   /** What makes a later delivery a copy of this one; see receiverDuplicateKey. */
   duplicateKey?: string | undefined;
-  /** See {@link receiverEnvelopeSender}. */
+  /** See {@link envelopeSender}. */
   sender?: string | undefined;
 }): ReceiverEnvelope {
   const contentType =
@@ -566,7 +576,7 @@ export function createReceiverEnvelope(input: {
       if (!attempted) {
         attempted = true;
         try {
-          const envelope = decode(input.body, id, input.userAgent);
+          const envelope = decode(input.body, id, input);
           if (envelope) parsed = { envelope };
         } catch {
           // Malformed input remains available byte-for-byte in raw retention.
@@ -584,7 +594,6 @@ export function createReceiverEnvelope(input: {
   };
   trackDelivery(container, id);
   if (input.duplicateKey) duplicateKeys.set(container, input.duplicateKey);
-  if (input.sender) senders.set(container, input.sender);
   return container;
 }
 

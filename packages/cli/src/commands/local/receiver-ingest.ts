@@ -17,7 +17,6 @@ export {
   prepareReceiverEnvelope,
   receiverEnvelopeId,
   receiverEnvelopeReceivedAt,
-  receiverEnvelopeSender,
   type ReceiverBuffer,
   type ReceiverEnvelope,
 } from "./envelope.js";

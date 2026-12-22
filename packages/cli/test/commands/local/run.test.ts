@@ -18,6 +18,7 @@ import {
   readFile,
   rm,
   writeFile,
+  symlink,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -60,6 +61,7 @@ import * as childSignals from "../../../src/lib/child-signals.js";
 import * as windowsSpawn from "../../../src/lib/windows-spawn.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn
 import * as daemon from "../../../src/commands/local/daemon.js";
+import { createLocalControlPlane } from "../../../src/commands/local/control-plane.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn
 import * as serverModule from "../../../src/commands/local/server.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn
@@ -2114,7 +2116,7 @@ fetch(process.env.SENTRY_SPOTLIGHT, {
 
     /** What a test app does `delay` ms after it starts. */
     type AppStep =
-      | { action: "log" | "print"; text: string; delay: number }
+      | { action: "log" | "rubyLog" | "print"; text: string; delay: number }
       | { action: "flood"; text: string; delay: number; count: number };
     /** Send `text` as a log, as an SDK does, without printing it. */
     const sendLog = (text: string, delay: number): AppStep => ({
@@ -2137,7 +2139,7 @@ fetch(process.env.SENTRY_SPOTLIGHT, {
     /** A test app: takes its steps from the JSON file in its first argument. */
     const STEPS_APP = `
 import { readFileSync } from "node:fs";
-const sendLog = (body) => fetch(process.env.SENTRY_SPOTLIGHT, {
+const sendLog = (body, url = process.env.SENTRY_SPOTLIGHT) => fetch(url, {
   method: "POST",
   headers: { "Content-Type": "application/x-sentry-envelope" },
   body: [
@@ -2146,8 +2148,20 @@ const sendLog = (body) => fetch(process.env.SENTRY_SPOTLIGHT, {
     { items: [{ timestamp: Date.now() / 1000, level: "info", body, attributes: {} }] },
   ].map((part) => JSON.stringify(part)).join("\\n") + "\\n",
 });
+// As the Ruby SDK does: only the host and port of SENTRY_SPOTLIGHT count, and
+// it also sends to its DSN.
+const sendRubyLog = (body) => {
+  const { SENTRY_SPOTLIGHT, SENTRY_DSN } = process.env;
+  void sendLog(body, new URL("/stream", SENTRY_SPOTLIGHT));
+  if (SENTRY_DSN) {
+    const dsn = new URL(SENTRY_DSN);
+    const path = dsn.pathname.replace(/\\/([^/]+)$/, "/api/$1/envelope/");
+    void sendLog(body, new URL(path, dsn.origin));
+  }
+};
 const run = {
   log: ({ text }) => sendLog(text),
+  rubyLog: ({ text }) => sendRubyLog(text),
   print: ({ text }) => console.log(text),
   flood: ({ text, count }) => {
     for (let i = 0; i < count; i++) {
@@ -2165,11 +2179,18 @@ setTimeout(() => {}, 3000);
     /** The lines each named app wrote, as `local run --json` recorded them. */
     async function recordedLines(
       apps: Record<string, AppStep[]>,
-      port = 0,
+      {
+        ruby = false,
+        ...flags
+      }: { ruby?: boolean } & Partial<Parameters<RunFunc>[0]> = {},
     ): Promise<{ app: unknown; line: unknown }[]> {
       const dir = await mkdtemp(join(TEST_TMP_DIR, "local-run-apps-"));
       const script = join(dir, "app.mjs");
       await writeFile(script, STEPS_APP);
+      const program = ruby ? join(dir, "ruby") : process.execPath;
+      if (ruby) {
+        await symlink(process.execPath, program);
+      }
       const savedFetch = globalThis.fetch;
       globalThis.fetch = originalFetch();
       const ctx = makeContext();
@@ -2179,19 +2200,20 @@ setTimeout(() => {}, 3000);
       try {
         const func = (await runCommand.loader()) as unknown as RunFunc;
         await func.call(ctx, {
-          port,
+          port: 0,
           host: "127.0.0.1",
           verify: false,
           timeout: 0,
           format: "json",
           "capture-output": true,
+          ...flags,
           app: await Promise.all(
             Object.entries(apps).map(async ([name, steps]) => {
               const file = join(dir, `${name}.json`);
               await writeFile(file, JSON.stringify(steps));
               return {
                 name,
-                command: `"${process.execPath}" "${script}" "${file}"`,
+                command: `${program} "${script}" "${file}"`,
               };
             }),
           ),
@@ -2232,25 +2254,6 @@ setTimeout(() => {}, 3000);
       ]);
     });
 
-    test("stops recording only the app that logs its own lines", async () => {
-      const lines = await recordedLines({
-        plain: [print("shared startup marker", 0), print("plain tail", 1500)],
-        logging: [
-          print("shared startup marker", 0),
-          sendLog("shared startup marker", 700),
-          print("logging tail", 1500),
-        ],
-      });
-      expect(lines).toHaveLength(3);
-      expect(lines).toEqual(
-        expect.arrayContaining([
-          { app: "plain", line: "shared startup marker" },
-          { app: "logging", line: "shared startup marker" },
-          { app: "plain", line: "plain tail" },
-        ]),
-      );
-    });
-
     test("records every line of a chatty app, in order, next to a quiet one", async () => {
       // Far past the 2,000 waiting lines at which the app's output is paused.
       const count = 25_000;
@@ -2274,14 +2277,116 @@ setTimeout(() => {}, 3000);
       expect(linesOf("quiet")).toEqual(["quiet start", "quiet tail"]);
     }, 60_000);
 
-    test("keeps recording when an existing receiver can't tell who sent a log", async () => {
-      const { server, port } = await tryListen(
-        buildApp(createLocalRetentionBuffer().buffer),
-        0,
-        "127.0.0.1",
-      );
+    /** Serve `app` while `run` runs. */
+    async function withServer<T>(
+      app: Hono,
+      run: (port: number) => Promise<T>,
+    ): Promise<T> {
+      const { server, port } = await tryListen(app, 0, "127.0.0.1");
       try {
-        const lines = await recordedLines(
+        return await run(port);
+      } finally {
+        await shutdownServer(server);
+      }
+    }
+
+    /** `recordedLines` of a run in a session of a daemon in this process. */
+    async function sessionLines(
+      ...[apps, flags]: Parameters<typeof recordedLines>
+    ): ReturnType<typeof recordedLines> {
+      const controlToken = "test-control-token";
+      let port = 0;
+      const daemonApp = new Hono().all("*", (c) =>
+        // The control plane needs the port, which is known once it listens.
+        createPlane().fetch(c.req.raw, c.env),
+      );
+      let plane: Hono | undefined;
+      const createPlane = () =>
+        (plane ??= createLocalControlPlane({ controlToken, port }).app);
+      return await withServer(daemonApp, async (bound) => {
+        port = bound;
+        vi.spyOn(daemon, "createLocalDaemonSession").mockImplementation(
+          async ({ label, cwd }) => {
+            const response = await originalFetch()(
+              `http://127.0.0.1:${port}/_local/v1/sessions`,
+              {
+                method: "POST",
+                headers: {
+                  Authorization: `Bearer ${controlToken}`,
+                  "Content-Type": "application/json",
+                },
+                body: JSON.stringify({ label, cwd, reuse: true }),
+              },
+            );
+            return (await response.json()) as daemon.LocalDaemonSession;
+          },
+        );
+        vi.spyOn(daemon, "reportLocalDaemonProcesses").mockResolvedValue(
+          "reported",
+        );
+        vi.spyOn(daemon, "releaseLocalDaemonSession").mockResolvedValue();
+        return await recordedLines(apps, { ...flags, session: "test" });
+      });
+    }
+
+    const receiver = () => buildApp(createLocalRetentionBuffer().buffer);
+
+    test.each<[string, typeof recordedLines]>([
+      ["its own receiver", recordedLines],
+      [
+        "an existing receiver",
+        (apps, flags) =>
+          withServer(receiver(), (port) =>
+            recordedLines(apps, { ...flags, port }),
+          ),
+      ],
+      ["a session", sessionLines],
+    ])(
+      "stops recording only the app that logs its own lines, with %s",
+      async (_name, linesOf) => {
+        for (const [action, flags] of [
+          ["log", {}],
+          ["rubyLog", { ruby: true }],
+        ] as const) {
+          // oxlint-disable-next-line no-await-in-loop -- one run at a time holds the mocks
+          const lines = await linesOf(
+            {
+              plain: [
+                print("shared startup marker", 0),
+                print("plain tail", 1500),
+              ],
+              logging: [
+                print("shared startup marker", 0),
+                { action, text: "shared startup marker", delay: 700 },
+                print("logging tail", 1500),
+              ],
+            },
+            flags,
+          );
+          expect(lines, action).toHaveLength(3);
+          expect(lines, action).toEqual(
+            expect.arrayContaining([
+              { app: "plain", line: "shared startup marker" },
+              { app: "logging", line: "shared startup marker" },
+              { app: "plain", line: "plain tail" },
+            ]),
+          );
+        }
+      },
+      30_000,
+    );
+
+    test("keeps recording, and loses no telemetry, with a receiver too old to tell apps apart", async () => {
+      const { buffer } = createLocalRetentionBuffer();
+      const current = buildApp(buffer);
+      const old = new Hono();
+      old.get("/health", (c) => {
+        c.header("X-Powered-By", serverModule.SERVER_IDENTIFIER);
+        return c.text("OK");
+      });
+      old.all("/stream", (c) => current.fetch(c.req.raw, c.env));
+      const lines = await withServer(old, (port) =>
+        recordedLines(
           {
             app: [
               print("shared startup marker", 0),
@@ -2289,15 +2394,51 @@ setTimeout(() => {}, 3000);
               print("app tail", 1500),
             ],
           },
-          port,
+          { port },
+        ),
+      );
+      expect(lines).toEqual([
+        { app: "app", line: "shared startup marker" },
+        { app: "app", line: "app tail" },
+      ]);
+      const sdkLogs = buffer
+        .read({ all: true })
+        .filter((container) =>
+          container.getData().includes("sentry.javascript.node"),
         );
-        expect(lines).toEqual([
-          { app: "app", line: "shared startup marker" },
-          { app: "app", line: "app tail" },
-        ]);
-      } finally {
-        await shutdownServer(server);
-      }
+      expect(sdkLogs).toHaveLength(1);
+    });
+
+    test("tells apps with the same name in two runs apart", async () => {
+      const urls = await withServer(receiver(), async (port) => {
+        const savedFetch = globalThis.fetch;
+        globalThis.fetch = originalFetch();
+        const seen: (string | undefined)[] = [];
+        try {
+          const func = (await runCommand.loader()) as unknown as RunFunc;
+          for (let run = 0; run < 2; run++) {
+            // oxlint-disable-next-line no-await-in-loop -- one run at a time holds the mocks
+            await func.call(
+              makeContext(),
+              {
+                port,
+                host: "127.0.0.1",
+                verify: false,
+                timeout: 0,
+                "capture-output": true,
+              },
+              "true",
+            );
+            seen.push(spawnCapture.env?.["SENTRY_SPOTLIGHT"]);
+          }
+        } finally {
+          globalThis.fetch = savedFetch;
+        }
+        return seen;
+      });
+      expect(urls[0]).toContain("/stream/app/");
+      expect(urls[1]).toContain("/stream/app/");
+      expect(urls[0]).not.toBe(urls[1]);
     });
 
     test.each([

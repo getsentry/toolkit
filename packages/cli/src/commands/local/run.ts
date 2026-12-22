@@ -21,6 +21,7 @@ import {
   type StdioOptions,
   spawn,
 } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { open } from "node:fs/promises";
 import type { Server } from "node:http";
@@ -92,9 +93,10 @@ import {
   reportLocalDaemonProcesses,
   warnMaxEnvelopesIgnoredOnJoin,
 } from "./daemon.js";
-import { receiverEnvelopeSender } from "./receiver-ingest.js";
+import { envelopeSender } from "./envelope.js";
+import { startRubyIngest } from "./ruby-ingest.js";
 import {
-  appIngestPath,
+  appIngestUrl,
   buildApp,
   consumeSSE,
   type ConsumeSSEOptions,
@@ -108,6 +110,7 @@ import {
   parseFilter,
   parsePort,
   writeTailLine,
+  takesAppPaths,
   tryListen,
 } from "./server.js";
 import {
@@ -201,17 +204,11 @@ export const CLIENT_SPOTLIGHT_PREFIXES = [
   "GATSBY_", // Gatsby
 ] as const;
 
-/**
- * Programs whose Sentry SDKs reach a session only through SENTRY_DSN: Go,
- * Rust, and Elixir have no Spotlight support, and Ruby keeps only the host and
- * port of SENTRY_SPOTLIGHT, which loses the session path.
- */
-const SESSION_DSN_PROGRAMS = new Set([
-  "go",
-  "cargo",
-  "mix",
-  "iex",
-  "elixir",
+/** Go, Rust, and Elixir tools, whose Sentry SDKs have no Spotlight support. */
+const DSN_ONLY_PROGRAMS = new Set(["go", "cargo", "mix", "iex", "elixir"]);
+
+/** Ruby tools. */
+const RUBY_PROGRAMS = new Set([
   "ruby",
   "bundle",
   "rails",
@@ -228,10 +225,31 @@ const RUBY_PROJECT_RUNNERS = new Set(["foreman", "overmind"]);
 /** A script in the project's `bin/`, such as Rails' `bin/dev`. */
 const BIN_SCRIPT_RE = /^(?:\.[\\/])?bin[\\/]/;
 
+/** The name of the program a command starts, without its path or extension. */
+function programOf(args: readonly string[]): string {
+  return win32
+    .basename(args[0] ?? "")
+    .toLowerCase()
+    .replace(/\.(exe|cmd|bat)$/, "");
+}
+
+/**
+ * Whether a command starts a Ruby app: through a Ruby tool, or, in a project
+ * with a Gemfile, through a process manager or a `bin/` script.
+ */
+function startsRuby(args: readonly string[], rubyProject: boolean): boolean {
+  const program = programOf(args);
+  return (
+    RUBY_PROGRAMS.has(program) ||
+    (rubyProject &&
+      (RUBY_PROJECT_RUNNERS.has(program) || BIN_SCRIPT_RE.test(args[0] ?? "")))
+  );
+}
+
 /**
  * Whether a session run should hand the app its DSN: the detected app takes
- * only a DSN, the program is one whose SDK does, or a Ruby project starts
- * through a process manager or a `bin/` script. Not for SDKs that reach the
+ * only a DSN, the program is one whose SDK does, or it is a Ruby app, whose
+ * SDK drops the session path of SENTRY_SPOTLIGHT. Not for SDKs that reach the
  * session through SENTRY_SPOTLIGHT (Node.js, Python): they also read
  * SENTRY_DSN and would send every event twice.
  */
@@ -239,20 +257,10 @@ export function needsSessionDsn(
   args: readonly string[],
   { dsnOnlyApp = false, rubyProject = false } = {},
 ): boolean {
-  if (dsnOnlyApp) {
-    return true;
-  }
-  const command = args[0] ?? "";
-  const program = win32
-    .basename(command)
-    .toLowerCase()
-    .replace(/\.(exe|cmd|bat)$/, "");
-  if (SESSION_DSN_PROGRAMS.has(program)) {
-    return true;
-  }
   return (
-    rubyProject &&
-    (RUBY_PROJECT_RUNNERS.has(program) || BIN_SCRIPT_RE.test(command))
+    dsnOnlyApp ||
+    DSN_ONLY_PROGRAMS.has(programOf(args)) ||
+    startsRuby(args, rubyProject)
   );
 }
 
@@ -377,8 +385,6 @@ function isPackageJsonSource(source: string): boolean {
  */
 type EventTail = {
   url: string;
-  /** Whether this run started the receiver, which then takes per-app paths. */
-  ownsReceiver?: boolean;
   cleanup: () => Promise<void>;
   /**
    * Whether the tail stopped reading before the run ended, such as when it
@@ -402,13 +408,8 @@ type EventTailOptions = {
   maxEnvelopes?: number | undefined;
   /** `--allowed-origin` values, for a receiver this run starts. */
   allowedOrigins?: readonly string[] | undefined;
-  /**
-   * Called with each decoded envelope the receiver gets, and the app that
-   * sent it when that is known: only for a receiver this run started.
-   */
-  onEnvelope?:
-    | ((envelope: TraceLinkEnvelope, sender?: string) => void)
-    | undefined;
+  /** Called with each decoded envelope the receiver gets. */
+  onEnvelope?: ((envelope: TraceLinkEnvelope) => void) | undefined;
 };
 
 /**
@@ -519,7 +520,7 @@ async function startBackgroundServer({
       if (onEnvelope) {
         const parsed = container.getParsedEnvelope();
         if (parsed) {
-          onEnvelope(parsed.envelope, receiverEnvelopeSender(container));
+          onEnvelope(parsed.envelope);
         }
       }
       if (!tailShowsContainer(container, useJson)) {
@@ -545,7 +546,6 @@ async function startBackgroundServer({
 
   return {
     url,
-    ownsReceiver: true,
     cleanup: async () => {
       buffer.unsubscribe(subscriptionId);
       logger.info("Stopping background server...");
@@ -1055,9 +1055,13 @@ export const runCommand = buildCommand({
     } = {};
     // A run inside a capturing run leaves the output to the outer one.
     const captureOutput = flags["capture-output"] && !insideOutputCapture();
+    // Other runs can share the session or receiver and use the same app names.
+    const runId = randomUUID();
+    const senderOf = (name: string) => `${runId}-${name}`;
     // By sender, for the apps whose ingest path tells them apart.
     const captures = new Map<string, OutputCapture>();
-    const onEnvelope = (envelope: TraceLinkEnvelope, sender?: string) => {
+    const onEnvelope = (envelope: TraceLinkEnvelope) => {
+      const sender = envelopeSender(envelope[0]);
       if (sender !== undefined) {
         captures.get(sender)?.observe(envelope);
       }
@@ -1186,42 +1190,56 @@ export const runCommand = buildCommand({
       }
       reportsProcesses = reported === "reported";
       // Each app gets its own ingest URL, so a log it sends can stop the
-      // capture of its output and no other app's. An existing receiver may be
-      // too old to take the path, so there the sender stays unknown.
+      // capture of its output and no other app's. An existing receiver or
+      // daemon may be too old to take it, so there the sender stays unknown.
+      const namesSenders = captureOutput && (await takesAppPaths(url));
       const ingestUrlFor = (name: string) =>
-        captureOutput && tail.ownsReceiver
-          ? `${url}${appIngestPath(name)}`
+        namesSenders
+          ? appIngestUrl(spotlightUrl, senderOf(name))
           : spotlightUrl;
-      const envFor = (name: string) => {
-        const env = buildChildEnv(ingestUrlFor(name), commandSource, this.cwd);
-        return captureOutput
-          ? {
-              ...env,
-              // In JSON mode the app's output reaches no terminal.
-              ...outputCaptureEnv(env, !useJson && isatty(1)),
-            }
-          : env;
-      };
+      // The app's path goes before the DSN's project ID.
+      const sessionDsn = (name: string) =>
+        namesSenders
+          ? daemonDsn?.replace(
+              /\/[^/]+$/,
+              (project) => `${appIngestUrl("", senderOf(name))}${project}`,
+            )
+          : daemonDsn;
       const rubyProject = existsSync(join(this.cwd, "Gemfile"));
-      // Only when the user set no DSN and the app reaches sessions only that way.
-      const sessionDsnFor = (argv: string[]) =>
-        daemonDsn &&
-        !process.env["SENTRY_DSN"] &&
-        needsSessionDsn(argv, { dsnOnlyApp, rubyProject })
-          ? daemonDsn
-          : undefined;
+      /** The app's environment, and the session DSN in it, if it needs one. */
+      const envFor = async (name: string, argv: string[]) => {
+        const ingestUrl = ingestUrlFor(name);
+        const env = buildChildEnv(ingestUrl, commandSource, this.cwd);
+        // Only when the user set no DSN and the app reaches sessions only that way.
+        const childDsn =
+          !process.env["SENTRY_DSN"] &&
+          needsSessionDsn(argv, { dsnOnlyApp, rubyProject })
+            ? sessionDsn(name)
+            : undefined;
+        if (childDsn) {
+          env["SENTRY_DSN"] = childDsn;
+        } else if (
+          ingestUrl !== `${url}/stream` &&
+          startsRuby(argv, rubyProject)
+        ) {
+          env["SENTRY_SPOTLIGHT"] =
+            (await startRubyIngest(ingestUrl)) ?? ingestUrl;
+        }
+        if (captureOutput) {
+          // In JSON mode the app's output reaches no terminal.
+          Object.assign(env, outputCaptureEnv(env, !useJson && isatty(1)));
+        }
+        return { env, childDsn };
+      };
       if (shellCommands) {
-        apps = shellCommands.map(({ name, command }) => {
-          const childDsn = sessionDsnFor(command.trim().split(/\s+/));
-          const baseEnv = envFor(name);
-          return {
+        apps = await Promise.all(
+          shellCommands.map(async ({ name, command }) => ({
             name,
             args: [command],
             shell: true,
-            env: childDsn ? { ...baseEnv, SENTRY_DSN: childDsn } : baseEnv,
-            childDsn,
-          };
-        });
+            ...(await envFor(name, command.trim().split(/\s+/))),
+          })),
+        );
       } else {
         const wrangler = await injectWranglerSpotlightBinding(
           args,
@@ -1232,15 +1250,12 @@ export const runCommand = buildCommand({
           logger.info(wranglerInjectedMessage());
           worker = true;
         }
-        const childDsn = sessionDsnFor(args);
-        const baseEnv = envFor(SINGLE_COMMAND_NAME);
         apps = [
           {
             name: SINGLE_COMMAND_NAME,
             args: wrangler.args,
             shell: false,
-            env: childDsn ? { ...baseEnv, SENTRY_DSN: childDsn } : baseEnv,
-            childDsn,
+            ...(await envFor(SINGLE_COMMAND_NAME, args)),
           },
         ];
       }
@@ -1336,7 +1351,7 @@ export const runCommand = buildCommand({
     }));
     for (const { app, capture } of procs) {
       if (capture) {
-        captures.set(app.name, capture);
+        captures.set(senderOf(app.name), capture);
       }
     }
 

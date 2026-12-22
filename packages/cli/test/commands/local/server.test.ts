@@ -25,9 +25,9 @@ import {
   test,
   vi,
 } from "vitest";
-import { receiverEnvelopeSender } from "../../../src/commands/local/receiver-ingest.js";
+import { envelopeSender } from "../../../src/commands/local/envelope.js";
 import {
-  appIngestPath,
+  appIngestUrl,
   buildApp,
   consumeSSE,
   configureExistingRetention,
@@ -1294,7 +1294,7 @@ describe("buildApp", () => {
   test("records which app sent an envelope from its ingest path", async () => {
     const { buffer } = createLocalRetentionBuffer(10);
     const app = buildApp(buffer, { uiActions: true });
-    const path = appIngestPath("my api");
+    const path = appIngestUrl("/stream", "my api");
     // PHP's transport adds `/stream`; a container uses its own hostname.
     for (const url of [
       `http://localhost:8969${path}`,
@@ -1313,7 +1313,11 @@ describe("buildApp", () => {
       });
       expect(response.status).toBe(200);
     }
-    const senders = buffer.read({ all: true }).map(receiverEnvelopeSender);
+    const senders = buffer
+      .read({ all: true })
+      .map((container) =>
+        envelopeSender(container.getParsedEnvelope()?.envelope[0] ?? {}),
+      );
     expect(senders.filter((sender) => sender === "my api")).toHaveLength(3);
     expect(senders.filter((sender) => sender === undefined)).toHaveLength(1);
   });

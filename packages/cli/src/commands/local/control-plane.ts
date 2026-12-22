@@ -46,6 +46,7 @@ import {
 } from "./loopback.js";
 import { mountLocalSentryApi, sessionStoreSource } from "./sentry-api.js";
 import {
+  APP_PATHS_HEADER,
   buildSSEHandler,
   MAX_BODY_BYTES,
   spotlightEnvelopeId,
@@ -89,16 +90,21 @@ export const CONTROL_PLANE_PREFIX = "/_local/v1";
 /** A session's URL: SDKs POST envelopes to it, viewers GET its stream. */
 const SESSION_PATH = "/stream/:id";
 const sessionPath = (id: string) => `/stream/${id}`;
+/** A session's URL for one app of a `local run`; see `appIngestUrl`. */
+const SESSION_APP_PATH = `${SESSION_PATH}/app/:app`;
 /**
  * More paths that write to a session. PHP's Spotlight transport adds `/stream`
- * to the session URL, and Go, Rust, PHP, and Ruby build
+ * to the URL it gets, and Go, Rust, PHP, and Ruby build
  * `<path>/api/<project>/envelope/` from a DSN under it.
  */
 const SESSION_INGEST_PATHS = [
-  "/stream",
-  "/api/:projectId/envelope",
-  "/api/:projectId/envelope/",
-].map((suffix) => `${SESSION_PATH}${suffix}`);
+  SESSION_APP_PATH,
+  ...[SESSION_PATH, SESSION_APP_PATH].flatMap((path) => [
+    `${path}/stream`,
+    `${path}/api/:projectId/envelope`,
+    `${path}/api/:projectId/envelope/`,
+  ]),
+];
 const SESSION_UI_ACTIONS = new Set(["reset", "close", "retention"]);
 
 /**
@@ -306,6 +312,7 @@ export function createLocalControlPlane({
 
   app.get("/health", (c) => {
     c.header("X-Sentry-Local-Mode", "daemon");
+    c.header(APP_PATHS_HEADER, "1");
     return c.text("OK");
   });
 
@@ -569,6 +576,7 @@ export function createLocalControlPlane({
               dropDsnHeader: true,
               receiverUrl: c.req.url,
               userAgent: c.req.header("user-agent"),
+              sender: c.req.param("app"),
               // Bodies that arrived before close are kept, even if close
               // lands while they wait in the queue or decode.
               closed: isClosed(),
