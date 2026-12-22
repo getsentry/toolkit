@@ -384,7 +384,7 @@ function ambiguousEventError(body: unknown): ResolutionError | undefined {
   return new ResolutionError(
     `Local event ID "${redactCredentialText(body.reference)}"`,
     `matches more than one event in session "${session}"`,
-    sentry`local event list ${session}`,
+    sentry`local event list ${commandArg(session)}`,
     hints,
   );
 }
@@ -415,7 +415,7 @@ function ambiguousTraceError(body: unknown): ResolutionError | undefined {
   return new ResolutionError(
     `Local trace ID "${redactCredentialText(body.reference)}"`,
     `matches more than one trace in session "${session}"`,
-    sentry`local trace list ${session}`,
+    sentry`local trace list ${commandArg(session)}`,
     ambiguityHints(traceIds.map((id) => `Use trace ID ${id}`)),
   );
 }
@@ -464,8 +464,8 @@ async function telemetryNotFoundError(
     `Local ${kind} "${id}"`,
     `not found in session "${session}"`,
     kind === "event"
-      ? sentry`local event list ${session}`
-      : sentry`local envelope list ${session}`,
+      ? sentry`local event list ${commandArg(session)}`
+      : sentry`local envelope list ${commandArg(session)}`,
     [
       ...(tooShort
         ? [
@@ -521,7 +521,7 @@ async function traceNotFoundError(
   return new ResolutionError(
     `Local trace "${id}"`,
     `not found in session "${session}"`,
-    sentry`local trace list ${session}`,
+    sentry`local trace list ${commandArg(session)}`,
     [
       ...(id.length < EVENT_ID_PREFIX_MIN_LENGTH
         ? [

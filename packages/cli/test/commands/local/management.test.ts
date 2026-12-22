@@ -1011,6 +1011,25 @@ describe("local event and trace list filters", () => {
     },
   );
 
+  test.each([
+    ["event", () => eventRoute],
+    ["trace", () => traceRoute],
+  ])(
+    "%s view quotes a session name with spaces in the list command it suggests",
+    async (name, route) => {
+      const session = plane.sessionStore.create({ label: "my app", cwd: "/m" });
+      await ingestEvent(session.id, "a".repeat(32), "an event");
+      const error = await commandError(
+        route(),
+        "view",
+        "my",
+        "app",
+        "b".repeat(32),
+      );
+      expect((error as Error).message).toContain(`local ${name} list 'my app'`);
+    },
+  );
+
   test("keep the newest N traces", async () => {
     const session = plane.sessionStore.create({ label: "traceN", cwd: "/t" });
     const traces = [
