@@ -530,8 +530,9 @@ These commands send no stored or environment token to Sentry Local: they send a
 fixed placeholder token, and no `SENTRY_CUSTOM_HEADERS`. `-q` supports filters,
 negation, lists, `has:`, comparisons on numbers, durations, and dates, `AND`,
 `OR` between values of one key, and free text, but not aggregates, `is:`, or
-regular expressions. `explore` reads the errors, spans, and logs datasets, and
-needs a plain `--field` for each column, because its default ones count events.
+regular expressions. List log severities and error levels, as in
+`severity:[warn,error,fatal]`: `severity:>=warn` fails. `explore` reads
+the errors, spans, and logs datasets, and needs a plain `--field` for each column, because its default ones count events.
 
 `--web` opens the session in the Sentry Local viewer. Sentry Local does not
 group events into issues, so `event view` needs an event ID, and `issue list`
