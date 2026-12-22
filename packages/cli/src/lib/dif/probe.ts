@@ -108,17 +108,41 @@ export async function probeDebugFile(
   path: string,
   format: string,
 ): Promise<DifObjectInfo | null> {
+  if (format === "pdb") {
+    return await withFileReader(path, probePdb);
+  }
+  if (format === "elf") {
+    return await withFileReader(path, probeElf);
+  }
+  return null;
+}
+
+/**
+ * List the source files a PDB references, without loading the PDB.
+ *
+ * symbolic takes the list from every module's line program. The debug
+ * information stream (DBI) also has it in one place, so this reads only that.
+ *
+ * @param path - The PDB to read.
+ * @returns Each distinct path once, normalized like symbolic's
+ *   `FileEntry::abs_path_str`, or `null` when the PDB is malformed or its
+ *   metadata claims more than {@link MAX_READ_SIZE} bytes.
+ */
+export async function listPdbSourcePaths(
+  path: string,
+): Promise<string[] | null> {
+  return await withFileReader(path, readPdbSourcePaths);
+}
+
+/** Run `fn` on an open file; `null` if it hits the read limit. */
+async function withFileReader<T>(
+  path: string,
+  fn: (reader: FileReader) => Promise<T | null>,
+): Promise<T | null> {
   const fh = await open(path, "r");
   try {
     const { size } = await fh.stat();
-    const reader = new FileReader(fh, size);
-    if (format === "pdb") {
-      return await probePdb(reader);
-    }
-    if (format === "elf") {
-      return await probeElf(reader);
-    }
-    return null;
+    return await fn(new FileReader(fh, size));
   } catch (err) {
     if (err instanceof ReadLimitError) {
       return null;
@@ -256,16 +280,11 @@ async function openMsf(reader: FileReader): Promise<Msf | null> {
   return streamTable ? { ...msf, streamTable } : null;
 }
 
-/**
- * Read the first `limit` bytes of one stream of an MSF container, or `null`
- * if it is missing or broken.
- */
-async function readStream(
-  reader: FileReader,
-  msf: Msf,
-  index: number,
-  limit: number,
-): Promise<Buffer | null> {
+/** One stream of an MSF container: its size in bytes and the pages it spans. */
+type MsfStream = { size: number; pages: number[] };
+
+/** Find a stream in the stream table, or `null` if it is missing or broken. */
+function findStream(msf: Msf, index: number): MsfStream | null {
   const table = msf.streamTable;
   if (table.length < 4) {
     return null;
@@ -291,21 +310,53 @@ async function readStream(
   if (pageIndex + pageCount * 4 > table.length) {
     return null;
   }
-  // pdb2 rejects the stream if any of its page numbers is out of range, but
-  // only the pages that hold the first `limit` bytes are read.
-  const length = Math.min(size, limit);
-  const needed = Math.ceil(length / msf.pageSize);
+  // pdb2 rejects the stream if any of its page numbers is out of range, even
+  // one that is never read.
   const pages: number[] = [];
   for (let i = 0; i < pageCount; i++) {
     const page = table.readUInt32LE(pageIndex + i * 4);
     if (page === 0 || page > msf.pagesUsed) {
       return null;
     }
-    if (i < needed) {
-      pages.push(page);
-    }
+    pages.push(page);
   }
-  return await readPages(reader, msf, pages, length);
+  return { size, pages };
+}
+
+/**
+ * Read exactly `length` bytes at `offset` in a stream, or `null` if they run
+ * past its end.
+ */
+async function readStream(
+  reader: FileReader,
+  msf: Msf,
+  stream: MsfStream,
+  offset: number,
+  length: number,
+): Promise<Buffer | null> {
+  if (length < 0 || offset + length > stream.size) {
+    return null;
+  }
+  const skipped = offset % msf.pageSize;
+  const pages = stream.pages.slice(
+    Math.floor(offset / msf.pageSize),
+    Math.ceil((offset + length) / msf.pageSize),
+  );
+  const data = await readPages(reader, msf, pages, skipped + length);
+  return data?.subarray(skipped) ?? null;
+}
+
+/**
+ * Read the header of the debug information stream (DBI), or `null` if it is
+ * missing or old-style (signature not -1), which symbolic rejects too.
+ */
+async function readDbiHeader(
+  reader: FileReader,
+  msf: Msf,
+  dbi: MsfStream,
+): Promise<Buffer | null> {
+  const header = await readStream(reader, msf, dbi, 0, DBI_HEADER_SIZE);
+  return header?.readUInt32LE(0) === 0xff_ff_ff_ff ? header : null;
 }
 
 /**
@@ -318,16 +369,14 @@ async function probePdb(reader: FileReader): Promise<DifObjectInfo | null> {
   if (!msf) {
     return null;
   }
-  const info = await readStream(reader, msf, PDB_INFO_STREAM, 28);
-  const dbi = await readStream(reader, msf, DBI_STREAM, DBI_HEADER_SIZE);
-  // symbolic rejects a PDB with an old-style DBI header (signature not -1).
-  if (
-    !info ||
-    info.length < 28 ||
-    !dbi ||
-    dbi.length < DBI_HEADER_SIZE ||
-    dbi.readUInt32LE(0) !== 0xff_ff_ff_ff
-  ) {
+  const infoStream = findStream(msf, PDB_INFO_STREAM);
+  const dbiStream = findStream(msf, DBI_STREAM);
+  if (!(infoStream && dbiStream)) {
+    return null;
+  }
+  const info = await readStream(reader, msf, infoStream, 0, 28);
+  const dbi = await readDbiHeader(reader, msf, dbiStream);
+  if (!(info && dbi)) {
     return null;
   }
 
@@ -357,6 +406,142 @@ async function probePdb(reader: FileReader): Promise<DifObjectInfo | null> {
     hasUnwindInfo: arch === "x86",
     hasSources: false,
   };
+}
+
+/** Bytes of the DBI file name offsets to read at a time. */
+const NAME_OFFSETS_BLOCK_SIZE = 1 << 20;
+
+/**
+ * Read a PDB's source paths from the file info part of its DBI stream: the
+ * module count (and a file count that overflows, so it is unused), a file
+ * index and a file count per module, then one name offset per file of each
+ * module, then the names.
+ */
+async function readPdbSourcePaths(
+  reader: FileReader,
+): Promise<string[] | null> {
+  const msf = await openMsf(reader);
+  const dbi = msf && findStream(msf, DBI_STREAM);
+  const header = dbi && (await readDbiHeader(reader, msf, dbi));
+  if (!header) {
+    return null;
+  }
+  // The module info, section contributions, and section map come first.
+  const start =
+    DBI_HEADER_SIZE +
+    header.readUInt32LE(24) +
+    header.readUInt32LE(28) +
+    header.readUInt32LE(32);
+  const size = header.readUInt32LE(36);
+  if (size === 0) {
+    return [];
+  }
+  const moduleCount = (
+    await readStream(reader, msf, dbi, start, 4)
+  )?.readUInt16LE(0);
+  if (moduleCount === undefined) {
+    return null;
+  }
+  const fileCounts = await readStream(
+    reader,
+    msf,
+    dbi,
+    start + 4 + moduleCount * 2,
+    moduleCount * 2,
+  );
+  if (!fileCounts) {
+    return null;
+  }
+  let fileCount = 0;
+  for (let i = 0; i < moduleCount; i++) {
+    fileCount += fileCounts.readUInt16LE(i * 2);
+  }
+  const offsetsStart = start + 4 + moduleCount * 4;
+  const namesStart = offsetsStart + fileCount * 4;
+  const names = await readStream(
+    reader,
+    msf,
+    dbi,
+    namesStart,
+    start + size - namesStart,
+  );
+  if (!names) {
+    return null;
+  }
+
+  // Every module lists each header it includes, so there are far more offsets
+  // than names.
+  const seen = new Set<number>();
+  const paths = new Set<string>();
+  for (let at = offsetsStart; at < namesStart; at += NAME_OFFSETS_BLOCK_SIZE) {
+    // oxlint-disable-next-line no-await-in-loop -- one block in memory at a time
+    const block = await readStream(
+      reader,
+      msf,
+      dbi,
+      at,
+      Math.min(NAME_OFFSETS_BLOCK_SIZE, namesStart - at),
+    );
+    if (!block) {
+      return null;
+    }
+    for (let i = 0; i < block.length; i += 4) {
+      const offset = block.readUInt32LE(i);
+      if (seen.has(offset)) {
+        continue;
+      }
+      seen.add(offset);
+      // An offset into the middle of a name is corrupt. Accepting those would
+      // also let a small file expand to far more text than it holds.
+      if (offset >= names.length || (offset > 0 && names[offset - 1] !== 0)) {
+        return null;
+      }
+      const end = names.indexOf(0, offset);
+      paths.add(
+        cleanPath(names.toString("utf8", offset, end < 0 ? undefined : end)),
+      );
+    }
+  }
+  return [...paths];
+}
+
+/**
+ * Normalize a path the way symbolic's `clean_path` does: resolve `.` and `..`
+ * and use one kind of separator. Sentry looks a source file up in a bundle by
+ * the path symbolic reports for it, so the two must match exactly.
+ */
+export function cleanPath(path: string): string {
+  const separator =
+    /^[a-z]:(?:[\\/]|$)/i.test(path) ||
+    path.startsWith("//") ||
+    path.includes("\\")
+      ? "\\"
+      : "/";
+  const segments = path.split(/[\\/]/);
+  while (segments.at(-1) === "") {
+    segments.pop();
+  }
+  const cleaned: string[] = [];
+  // Once a path climbs above its start, symbolic keeps every later `..`.
+  let pastRoot = false;
+  for (const segment of segments) {
+    if (segment === ".") {
+      continue;
+    }
+    if (segment !== "..") {
+      cleaned.push(segment);
+    } else if (pastRoot || cleaned.length === 0) {
+      pastRoot = true;
+      cleaned.push(segment);
+    } else {
+      cleaned.pop();
+      // symbolic drops the leading separator once `..` reaches the root.
+      if (cleaned.length === 1 && cleaned[0] === "") {
+        cleaned.pop();
+      }
+    }
+  }
+  return cleaned.join(separator);
 }
 
 // ── ELF ─────────────────────────────────────────────────────────────

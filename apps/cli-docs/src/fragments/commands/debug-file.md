@@ -57,7 +57,7 @@
   it (in `SENTRY_ORG`'s org when that is set). A first argument that is an
   existing file or directory is always a path, and one that is neither a path
   nor a project fails. Without a target, the org and project come from
-  `SENTRY_ORG`/`SENTRY_PROJECT`, `.sentryclirc`, defaults, or a DSN.
+  `SENTRY_ORG`/`SENTRY_PROJECT`, `.sentryclirc`, a DSN, or defaults.
   `--no-upload` reads the target without looking it up.
 - `upload` shows its progress while it runs. On a terminal, the chunk upload
   draws an in-place byte bar and `--wait` an in-place count of processed files,
