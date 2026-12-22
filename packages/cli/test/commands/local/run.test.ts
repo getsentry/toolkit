@@ -351,6 +351,34 @@ describe("sentry local run", () => {
     );
   });
 
+  test("points OpenTelemetry exporters at the receiver unless the app has an endpoint", async () => {
+    const func = (await runCommand.loader()) as unknown as RunFunc;
+    const envOf = async () => {
+      const out = join(tmpDir, "otel-env.json");
+      await func.call(
+        makeContext(),
+        { port: 0, host: "127.0.0.1", verify: false, timeout: 0 },
+        process.execPath,
+        "-e",
+        `require("node:fs").writeFileSync(${JSON.stringify(out)}, JSON.stringify({ endpoint: process.env.OTEL_EXPORTER_OTLP_ENDPOINT, protocol: process.env.OTEL_EXPORTER_OTLP_PROTOCOL }))`,
+      );
+      return JSON.parse(await readFile(out, "utf8")) as Record<string, string>;
+    };
+
+    vi.stubEnv("OTEL_EXPORTER_OTLP_PROTOCOL", undefined);
+    vi.stubEnv("OTEL_EXPORTER_OTLP_ENDPOINT", undefined);
+    try {
+      expect(await envOf()).toEqual({
+        endpoint: expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+\/stream$/),
+        protocol: "http/protobuf",
+      });
+      vi.stubEnv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://collector:4317");
+      expect(await envOf()).toEqual({ endpoint: "http://collector:4317" });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   test("opens the development UI with the bound receiver stream", async () => {
     const openBrowserMock = vi.mocked(openBrowser);
     openBrowserMock.mockClear();
@@ -541,6 +569,7 @@ describe("sentry local run", () => {
       if (originalDsn === undefined) delete process.env["SENTRY_DSN"];
       else process.env["SENTRY_DSN"] = originalDsn;
       vi.restoreAllMocks();
+      vi.unstubAllEnvs();
     });
 
     /** Run `args` with a mocked daemon session; returns the daemon spies. */
@@ -548,6 +577,7 @@ describe("sentry local run", () => {
       args: string[],
       reused = false,
       flags: Record<string, unknown> = {},
+      processUrls = false,
     ) {
       const create = vi
         .spyOn(daemon, "createLocalDaemonSession")
@@ -560,6 +590,7 @@ describe("sentry local run", () => {
           dsn,
           reused,
           leaseId: "lease-1",
+          processUrls,
         });
       const release = vi
         .spyOn(daemon, "releaseLocalDaemonSession")
@@ -766,6 +797,34 @@ describe("sentry local run", () => {
       );
     });
 
+    test("a process-compose file's dotenv DSN loses to the session's", async () => {
+      vi.stubEnv("SENTRY_DSN", undefined);
+      await writeFile(
+        join(tmpDir, "api.env"),
+        "SENTRY_DSN=https://k@example.invalid/1\n",
+      );
+      const runWith = async (field: string) => {
+        await writeFile(
+          join(tmpDir, "process-compose.yaml"),
+          `processes: {api: {command: go version, ${field}}}`,
+        );
+        const { result, warnings } = await runInSession([]);
+        // Only the env it gets matters, so it may fail where Go is missing.
+        await result.catch(() => undefined);
+        return { dsn: spawnCapture.env?.["SENTRY_DSN"], warnings: warnings() };
+      };
+      const fromFile = await runWith("env_file: api.env");
+      expect(fromFile.dsn).toBe(dsn);
+      expect(fromFile.warnings).toContainEqual(
+        expect.stringContaining("api.env also sets SENTRY_DSN"),
+      );
+      // One in the file's own `environment` is the user's choice.
+      const own = await runWith(
+        'environment: ["SENTRY_DSN=https://k@example.invalid/2"]',
+      );
+      expect(own.dsn).toBe("https://k@example.invalid/2");
+    });
+
     test("keeps the start error when the session cannot be released", async () => {
       const { release, result } = await runInSession([
         join(tmpDir, "missing-program"),
@@ -801,8 +860,9 @@ describe("sentry local run", () => {
       }
 
       test.skipIf(process.platform === "win32")(
-        "restarts one process without ending the run, and keeps going when it exits",
+        "sends each process to its own URL, restarts one without ending the run, and keeps going when it exits",
         async () => {
+          vi.stubEnv("OTEL_EXPORTER_OTLP_ENDPOINT", undefined);
           const { reports, stream } = fakeDaemonProcesses();
           const starts = join(tmpDir, "api-starts");
           const api = join(tmpDir, "api.cjs");
@@ -810,19 +870,24 @@ describe("sentry local run", () => {
           await writeFile(
             api,
             `const fs = require("node:fs");
-fs.appendFileSync(${JSON.stringify(starts)}, process.env.SENTRY_SPOTLIGHT + "\\n");
+fs.appendFileSync(${JSON.stringify(starts)}, process.env.SENTRY_SPOTLIGHT + " " + process.env.OTEL_EXPORTER_OTLP_ENDPOINT + "\\n");
 if (fs.readFileSync(${JSON.stringify(starts)}, "utf8").split("\\n").length > 2) setTimeout(() => process.exit(5), 100);
 else setInterval(() => {}, 1000);
 `,
           );
-          const { result } = await runInSession([], false, {
-            app: [
-              parseAppFlag(`api="${process.execPath}" "${api}"`),
-              parseAppFlag(
-                `web="${process.execPath}" -e "setTimeout(() => process.exit(7), 4000)"`,
-              ),
-            ],
-          });
+          const { result } = await runInSession(
+            [],
+            false,
+            {
+              app: [
+                parseAppFlag(`api="${process.execPath}" "${api}"`),
+                parseAppFlag(
+                  `web="${process.execPath}" -e "setTimeout(() => process.exit(7), 4000)"`,
+                ),
+              ],
+            },
+            true,
+          );
           const lines = (count: number) =>
             vi.waitFor(
               async () => {
@@ -834,7 +899,10 @@ else setInterval(() => {}, 1000);
               },
               { timeout: 5000 },
             );
-          expect(await lines(1)).toEqual([base]);
+          // SDKs and OpenTelemetry exporters get the same URL.
+          expect(await lines(1)).toEqual([
+            `${base}/process/api ${base}/process/api`,
+          ]);
           stream.restart?.("api");
           await lines(2);
           // The restarted api exits with 5, but the run ends only with web.
@@ -851,6 +919,38 @@ else setInterval(() => {}, 1000);
           );
         },
         20_000,
+      );
+
+      test.each([
+        [true, `${base}/process/api`],
+        [false, base],
+      ])(
+        "sends captured output where the app sends (daemon takes process URLs: %s)",
+        async (processUrls, url) => {
+          fakeDaemonProcesses();
+          const posted: string[] = [];
+          vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+            posted.push(
+              input instanceof Request ? input.url : input.toString(),
+            );
+            return Promise.resolve(new Response(null, { status: 200 }));
+          });
+          const { result } = await runInSession(
+            [],
+            false,
+            {
+              "capture-output": true,
+              app: [
+                parseAppFlag(
+                  `api="${process.execPath}" -e "console.log('api up')"`,
+                ),
+              ],
+            },
+            processUrls,
+          );
+          await result;
+          expect(new Set(posted)).toEqual(new Set([url]));
+        },
       );
 
       test.skipIf(process.platform === "win32")(
@@ -877,6 +977,59 @@ setInterval(() => {}, 1000);
           stream.restart?.("api");
           await result.catch(() => undefined);
           expect(await readFile(starts, "utf8")).toBe("start\n");
+        },
+        20_000,
+      );
+
+      test.skipIf(process.platform === "win32")(
+        "a process that restarts is not ready for the ones that depend on it",
+        async () => {
+          const { stream } = fakeDaemonProcesses();
+          // It takes a while to stop, and setup is done within that time.
+          await writeFile(
+            join(tmpDir, "api.cjs"),
+            `const fs = require("node:fs");
+const again = fs.existsSync("stopping");
+fs.appendFileSync("order.log", "api up\\n");
+process.on("SIGTERM", () => {
+  fs.writeFileSync("stopping", "");
+  setTimeout(() => { fs.appendFileSync("order.log", "api down\\n"); fs.rmSync("up"); process.exit(0); }, 1500);
+});
+fs.writeFileSync("up", "");
+setTimeout(() => process.exit(0), again ? 3000 : 15000);
+`,
+          );
+          await writeFile(
+            join(tmpDir, "setup.cjs"),
+            `setInterval(() => { if (require("node:fs").existsSync("stopping")) process.exit(0); }, 50);\n`,
+          );
+          await writeFile(
+            join(tmpDir, "process-compose.yaml"),
+            `
+processes:
+  api:
+    command: '"${process.execPath}" api.cjs'
+    readiness_probe: {exec: {command: test -f up}, period_seconds: 1}
+  setup: {command: '"${process.execPath}" setup.cjs'}
+  web:
+    command: echo web >> order.log
+    depends_on:
+      api: {condition: process_healthy}
+      setup: {condition: process_completed_successfully}
+`,
+          );
+          const { info, result } = await runInSession([]);
+          await vi.waitFor(
+            () => expect(info.mock.calls.join("\n")).toMatch(/api\S* is ready/),
+            { timeout: 5000 },
+          );
+          stream.restart?.("api");
+          await result;
+          expect(
+            (await readFile(join(tmpDir, "order.log"), "utf8"))
+              .trim()
+              .split("\n"),
+          ).toEqual(["api up", "api down", "api up", "web"]);
         },
         20_000,
       );
@@ -2767,6 +2920,265 @@ setInterval(() => {}, 1000);
         });
       } finally {
         vi.restoreAllMocks();
+      }
+    },
+    30_000,
+  );
+});
+
+describe("sentry local run with a process-compose file", () => {
+  /** A YAML-quoted command that runs `script` with Node.js. */
+  async function nodeCommand(name: string, script: string): Promise<string> {
+    const path = join(tmpDir, `${name}.cjs`);
+    await writeFile(path, script);
+    return JSON.stringify(`"${process.execPath}" "${path}"`);
+  }
+
+  /** Run with no command in `tmpDir`, which holds this file. */
+  async function runFile(
+    yaml: string,
+    flags: Partial<Parameters<RunFunc>[0]> = {},
+  ) {
+    await writeFile(join(tmpDir, "process-compose.yaml"), yaml);
+    vi.spyOn(logger, "info").mockImplementation(() => {});
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    try {
+      const func = (await runCommand.loader()) as unknown as RunFunc;
+      const error = await func
+        .call(makeContext(), {
+          port: 0,
+          host: "127.0.0.1",
+          verify: false,
+          timeout: 20,
+          ...flags,
+        })
+        .then(
+          () => undefined,
+          (err: unknown) => err,
+        );
+      return { error, warnings: warn.mock.calls.map((c) => String(c[0])) };
+    } finally {
+      vi.restoreAllMocks();
+    }
+  }
+
+  test("gives the placeholder DSN only to a process with no DSN of its own", async () => {
+    vi.stubEnv("SENTRY_DSN", undefined);
+    await mkdir(join(tmpDir, "web"));
+    await writeFile(
+      join(tmpDir, "web", ".env"),
+      "SENTRY_DSN=https://k@o1.ingest.sentry.io/1",
+    );
+    const print = await nodeCommand(
+      "print",
+      `require("node:fs").writeFileSync(${JSON.stringify(tmpDir)} + "/" + process.env.NAME, process.env.SENTRY_DSN ?? "none");`,
+    );
+    await runFile(`
+processes:
+  plain: {command: ${print}, environment: [NAME=plain]}
+  own: {command: ${print}, environment: [NAME=own, "SENTRY_DSN=https://k@o1.ingest.sentry.io/2"]}
+  dotenv: {command: ${print}, working_dir: web, environment: [NAME=dotenv]}
+`);
+    const dsnOf = (name: string) => readFile(join(tmpDir, name), "utf8");
+    expect(await dsnOf("plain")).toContain("/_local/placeholder/0");
+    expect(await dsnOf("own")).toBe("https://k@o1.ingest.sentry.io/2");
+    expect(await dsnOf("dotenv")).toBe("none");
+  }, 30_000);
+
+  test.skipIf(process.platform === "win32")(
+    "gives the placeholder DSN to a Node.js command that sets variables first",
+    async () => {
+      vi.stubEnv("SENTRY_DSN", undefined);
+      const out = join(tmpDir, "dsn");
+      const print = await nodeCommand(
+        "print",
+        `require("node:fs").writeFileSync(${JSON.stringify(out)}, process.env.SENTRY_DSN ?? "none");`,
+      );
+      await runFile(`
+processes:
+  web: {command: ${JSON.stringify(`PORT=3000 ${JSON.parse(print)}`)}}
+`);
+      expect(await readFile(out, "utf8")).toContain("/_local/placeholder/0");
+    },
+    30_000,
+  );
+
+  test("runs each process in its directory, until all have exited", async () => {
+    await mkdir(join(tmpDir, "web"));
+    // It wins over the project's other markers.
+    await writeFile(
+      join(tmpDir, "package.json"),
+      JSON.stringify({ scripts: { dev: "exit 9" } }),
+    );
+    const migrate = await nodeCommand("migrate", "process.exit(4)");
+    const web = await nodeCommand(
+      "web",
+      `setTimeout(() => require("node:fs").writeFileSync("../web.json", JSON.stringify({ cwd: require("node:path").basename(process.cwd()), port: process.env.PORT, spotlight: process.env.SENTRY_SPOTLIGHT, rate: process.env.SENTRY_TRACES_SAMPLE_RATE, otlp: process.env.OTEL_EXPORTER_OTLP_ENDPOINT })), 1500);`,
+    );
+    const { error, warnings } = await runFile(`
+environment: ["SENTRY_TRACES_SAMPLE_RATE=0.5", "SENTRY_SPOTLIGHT=1", "OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318"]
+processes:
+  migrate: {command: ${migrate}}
+  web: {command: ${web}, working_dir: web, environment: ["PORT=3000"]}
+`);
+    expect(
+      JSON.parse(await readFile(join(tmpDir, "web.json"), "utf8")),
+    ).toEqual({
+      cwd: "web",
+      port: "3000",
+      // The run's own URL wins, or its events would go elsewhere.
+      spotlight: expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+\/stream$/),
+      rate: "0.5",
+      // The app's own collector stays.
+      otlp: "http://collector:4318",
+    });
+    // The failure that the others outlived is still the run's result.
+    expect(error).toMatchObject({ exitCode: 4 });
+    expect(warnings).toContainEqual(
+      expect.stringMatching(/migrate.* exited with code 4\.$/),
+    );
+  }, 30_000);
+
+  test("starts a process once the ones it depends on are ready or done", async () => {
+    const note = (text: string) =>
+      `require("node:fs").appendFileSync("order.log", "${text}\\n");`;
+    const web = await nodeCommand("web", note("web"));
+    const setup = await nodeCommand(
+      "setup",
+      `setTimeout(() => { ${note("setup")} process.exit(2); }, 300);`,
+    );
+    const api = await nodeCommand(
+      "api",
+      `setTimeout(() => { ${note("api ready")} require("node:fs").writeFileSync("ready", ""); }, 600);
+setTimeout(() => {}, 5000);`,
+    );
+    const check = await nodeCommand(
+      "check",
+      `process.exit(require("node:fs").existsSync("ready") ? 0 : 1);`,
+    );
+    const { error, warnings } = await runFile(`
+processes:
+  web:
+    command: ${web}
+    depends_on:
+      setup: {condition: process_completed_successfully}
+      api: {condition: process_healthy}
+  setup: {command: ${setup}, success_exit_codes: [2]}
+  api:
+    command: ${api}
+    readiness_probe:
+      exec: {command: ${check}}
+      period_seconds: 1
+      timeout_seconds: 5
+      failure_threshold: 20
+`);
+    expect(error).toBeUndefined();
+    expect(
+      (await readFile(join(tmpDir, "order.log"), "utf8")).trim().split("\n"),
+    ).toEqual(["setup", "api ready", "web"]);
+    expect(warnings.filter((line) => line.includes("start"))).toEqual([]);
+  }, 30_000);
+
+  test("skips what can't start any more, and fails", async () => {
+    const started = join(tmpDir, "started");
+    const setup = await nodeCommand("setup", "process.exit(4)");
+    const web = await nodeCommand(
+      "web",
+      `require("node:fs").writeFileSync("started", "");`,
+    );
+    const { error, warnings } = await runFile(`
+processes:
+  last: {command: ${web}, depends_on: {web: {}}}
+  web: {command: ${web}, depends_on: {setup: {condition: process_completed_successfully}}}
+  setup: {command: ${setup}}
+`);
+    // The exit code of what failed, not of what was skipped for it.
+    expect(error).toMatchObject({ exitCode: 4 });
+    expect(existsSync(started)).toBe(false);
+    expect(warnings).toEqual([
+      expect.stringContaining("exited with code 4"),
+      expect.stringMatching(/web.* won't start: setup did not complete/),
+      expect.stringMatching(/last.* won't start: web did not start/),
+    ]);
+  }, 30_000);
+
+  test("stops a process whose readiness_probe keeps failing", async () => {
+    const api = await nodeCommand("api", "setInterval(() => {}, 1000);");
+    const web = await nodeCommand("web", "");
+    const check = await nodeCommand("check", "process.exit(1)");
+    const { error, warnings } = await runFile(`
+processes:
+  api:
+    command: ${api}
+    readiness_probe: {exec: {command: ${check}}, period_seconds: 1, timeout_seconds: 5, failure_threshold: 2}
+  web: {command: ${web}, depends_on: {api: {condition: process_healthy}}}
+`);
+    expect(error).toBeInstanceOf(CliError);
+    expect(warnings).toContainEqual(
+      expect.stringMatching(
+        /Stopping .*api.* after \d+s: its readiness_probe failed 2 times in a row \(.*check\.cjs.* exited with code 1\)\..*failure_threshold or initial_delay_seconds/,
+      ),
+    );
+    expect(warnings).toContainEqual(
+      expect.stringMatching(/web.* won't start: api ended before it was ready/),
+    );
+  }, 30_000);
+
+  test("ends when a process with exit_on_failure fails", async () => {
+    const idle = await nodeCommand("idle", "setInterval(() => {}, 1000);");
+    const api = await nodeCommand("api", "process.exit(3)");
+    const { error } = await runFile(`
+processes:
+  idle: {command: ${idle}}
+  api: {command: ${api}, availability: {restart: exit_on_failure}}
+`);
+    expect(error).toMatchObject({ exitCode: 3 });
+  }, 30_000);
+
+  test("--verify runs its only process in its directory and env", async () => {
+    await mkdir(join(tmpDir, "api"));
+    // Sends only when both are right, so a pass proves them.
+    const api = await nodeCommand(
+      "api",
+      `if (process.env.PORT !== "3000" || require("node:path").basename(process.cwd()) !== "api") process.exit(5);
+fetch(process.env.SENTRY_SPOTLIGHT, { method: "POST", body: ${JSON.stringify('{}\n{"type":"event"}\n{"message":"hi"}')} });
+setInterval(() => {}, 1000);`,
+    );
+    const { error } = await runFile(
+      `processes: {api: {command: ${api}, working_dir: api, environment: ["PORT=3000"]}}`,
+      { verify: true },
+    );
+    expect(error).toBeUndefined();
+  }, 30_000);
+
+  test("does not read the file when it gets a command", async () => {
+    await writeFile(join(tmpDir, "process-compose.yaml"), "not: [valid");
+    vi.spyOn(logger, "info").mockImplementation(() => {});
+    try {
+      const func = (await runCommand.loader()) as unknown as RunFunc;
+      await func.call(
+        makeContext(),
+        { port: 0, host: "127.0.0.1", verify: false, timeout: 20 },
+        process.execPath,
+        "-e",
+        "",
+      );
+    } finally {
+      vi.restoreAllMocks();
+    }
+  }, 30_000);
+
+  test.skipIf(process.platform === "win32")(
+    "names the shell when it is missing",
+    async () => {
+      vi.stubEnv("COMPOSE_SHELL", "no-such-shell");
+      try {
+        const { error } = await runFile("processes: {api: {command: x}}");
+        expect((error as Error).message).toContain(
+          "Command not found: no-such-shell",
+        );
+      } finally {
+        vi.unstubAllEnvs();
       }
     },
     30_000,

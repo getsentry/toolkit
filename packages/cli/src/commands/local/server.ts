@@ -106,6 +106,7 @@ import {
 } from "./retention-buffer.js";
 import { LOCAL_RETENTION_EVENT } from "./retention-limits.js";
 import { tailShowsContainer, tailShowsEnvelope } from "./output-capture.js";
+import { findProcessCompose } from "./process-compose.js";
 import type { TraceLinkEnvelope } from "./trace-links.js";
 import { createRecordStream } from "../../lib/record-stream.js";
 
@@ -257,7 +258,9 @@ export async function runsDetectedCommand(
   if (flags.quiet || prefix?.at(-1) !== "local") {
     return false;
   }
-  if (!(await detectDevCommand(context.cwd))) {
+  if (
+    !(findProcessCompose(context.cwd) || (await detectDevCommand(context.cwd)))
+  ) {
     return false;
   }
   // run.ts imports this file
@@ -337,9 +340,9 @@ function isHostedUiStreamRequest(request: {
   );
 }
 
-/** The receiver's ingest paths, which take `POST`. */
+/** The receiver's ingest paths, which take `POST`: envelopes and OTLP/HTTP. */
 const INGEST_PATH_RE =
-  /^\/(?:stream(?:\/app\/[^/]+(?:\/stream)?)?|api\/[^/]+\/envelope\/?)$/;
+  /^\/(?:stream(?:\/app\/[^/]+(?:\/stream)?)?|stream(?:\/app\/[^/]+)?\/v1\/(?:traces|logs)\/?|api\/[^/]+\/envelope\/?)$/;
 
 /**
  * The ingest path for one app of a `local run`. SDK envelopes don't say which
@@ -350,7 +353,7 @@ export function appIngestPath(app: string): string {
   return `/stream/app/${encodeURIComponent(app)}`;
 }
 
-/** An SDK sending an envelope, or a browser's preflight for one. */
+/** An SDK or OTLP exporter sending telemetry, or a browser's preflight for it. */
 function isIngestRequest(request: {
   method: string;
   path: string;
@@ -649,7 +652,7 @@ export function buildApp(
       contentType,
       receiverUrl: c.req.url,
       userAgent,
-      sender: c.req.param("app"),
+      process: c.req.param("app"),
     });
 
     reportIngestStatus(buffer, result);
@@ -662,6 +665,28 @@ export function buildApp(
   app.post("/stream/app/:app/stream", ingest);
   app.post("/api/:projectId/envelope/", ingest);
   app.post("/api/:projectId/envelope", ingest);
+
+  // OTLP/HTTP exporters take `/stream`, or their app's path, as their
+  // endpoint and append `/v1/<signal>`, as for a session URL.
+  for (const signal of ["traces", "logs"] as const)
+    for (const path of [
+      `/stream/v1/${signal}`,
+      `/stream/v1/${signal}/`,
+      `/stream/app/:app/v1/${signal}`,
+      `/stream/app/:app/v1/${signal}/`,
+    ])
+      app.post(path, async (c: Context) => {
+        const { ingestOtlp, otlpResponse } = await import("./otlp.js");
+        const outcome = await ingestOtlp(buffer, signal, {
+          body: await readReceiverBody(c.req.raw, MAX_BODY_BYTES),
+          contentType: c.req.header("content-type"),
+          encoding: c.req.header("content-encoding"),
+          receiverUrl: c.req.url,
+          userAgent: c.req.header("user-agent"),
+          process: c.req.param("app"),
+        });
+        return otlpResponse(c, outcome);
+      });
 
   /**
    * SSE stream — overlay / UI clients connect here to receive a

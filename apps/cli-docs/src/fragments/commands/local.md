@@ -22,7 +22,7 @@ The same goes for a port held by another process that isn't a Local or Spotlight
 
 A `local serve` from Sentry CLI 0.35 to 0.40 doesn't identify itself as a Local server, so newer versions treat it as another process. Upgrade it to attach to it.
 
-With no command, `local run` picks one from the project, in this order:
+With no command, `local run` starts the processes of a [`process-compose.yaml`](#use-a-process-compose-file) if the project has one. Otherwise it picks a command from the project, in this order:
 
 1. An `artisan` file (Laravel): `composer run dev` when `composer.json` has a `dev` script, as the Laravel skeleton does to start the server, queue, logs, and Vite together, or else `php artisan serve`. A `Gemfile` with `bin/rails` (Rails): `ruby bin/dev` when the app has a Ruby `bin/dev`, `sh bin/dev` for a shell one (not on Windows), or else `ruby bin/rails server`. Both come before `package.json`, whose `dev` script in these apps only starts Vite
 2. `package.json` scripts: `dev`, `develop`, `serve`, then `start`
@@ -48,6 +48,8 @@ Env vars injected into the child process:
 | `<PREFIX>SENTRY_SPOTLIGHT` | `http://localhost:<port>/stream` |
 | `SENTRY_TRACES_SAMPLE_RATE` | `1` (unless already set) |
 | `SENTRY_RELEASE` | `sentry-cli-local` (unless already set) |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | `http://localhost:<port>/stream` (unless already set) |
+| `OTEL_EXPORTER_OTLP_PROTOCOL` | `http/protobuf` (only with the endpoint above, unless already set) |
 | `SENTRY_DSN` | For Node.js commands, a placeholder that sends nothing anywhere (unless already set, in the environment or a `.env` file) |
 
 Some Node.js SDK versions add no trace headers to their requests without a DSN, so an app and the services it calls would show up as separate traces. The placeholder points at `local run` itself, which drops what arrives there. A DSN in a framework variable such as `NEXT_PUBLIC_SENTRY_DSN`, or in the `.env` file of a monorepo package, also counts as set, so the placeholder never replaces it. An app behind an `http_proxy` doesn't get it, because its SDK would send through the proxy. Only apps that start through Node.js or its package manager, such as `node server.js` or `npm run dev`, or from a `package.json` script get it. It only works around those Node.js SDK versions, and a DSN can make other SDKs send less: the Python SDK then follows your sample rates instead of sending everything.
@@ -90,6 +92,42 @@ Two or more quoted commands after `--`, as in `sentry local run -- 'npm run dev'
 Each command is a process with a name. An `--app` takes the name before its first `=`, which has letters, digits, `_`, and `-`, so `--app api='FOO=1 python app.py'` runs `FOO=1 python app.py` as `api`. A command after `--` is named by its position, `1`, `2`, and so on, and a single command is `1`. One `--app` is a named shell command too. With several, each line on the terminal starts with its process's name, and recorded lines carry the name as the `service.name` attribute. With `--no-capture-output`, each app keeps the terminal and its lines show as they are.
 
 The run ends when a process exits on its own and stops the others, with that process's exit code. A process that `sentry local session restart` started is the exception: when it exits, the run keeps going so you can fix it and restart it again, and it ends only when no process is left running.
+
+### Use a process-compose file
+
+In a directory with a `process-compose.yml` or `process-compose.yaml`, `sentry local run` and a bare `sentry local` start its processes, as if each were an `--app` with the same name. [process-compose](https://f1bonacc1.github.io/process-compose/) itself isn't needed.
+
+```yaml
+# process-compose.yaml
+environment:
+  - LOG_LEVEL=debug
+processes:
+  api:
+    command: python manage.py runserver ${API_PORT:-8000}
+    working_dir: api
+    readiness_probe:
+      http_get:
+        port: 8000
+      period_seconds: 1
+      failure_threshold: 30
+  web:
+    command: npm run dev
+    working_dir: web
+    environment:
+      - PORT=3000
+    depends_on:
+      api:
+        condition: process_healthy
+```
+
+- **What is read:** each process's `command`, `working_dir`, `environment`, `env_file`, `disabled`, `depends_on`, `readiness_probe`, and `success_exit_codes`, and the project's `environment`. `${NAME}` and `${NAME:-default}` in the file are filled in from `.env` and the environment, and each process gets the variables in `.env`. A variable that is already set keeps its value unless the file sets it.
+- **What stops the run with an error:** fields that decide what starts or when, such as `replicas`, `is_daemon`, `extends`, and `shell`, `{{ }}` templates, and a `process-compose.override.yaml`. Pass commands with `--app` or after `--` to start without the file.
+- **What gives a warning:** any other field that has no effect here, such as `liveness_probe` and `shutdown`. Processes aren't restarted on their own, so `availability.restart: always` and `on_failure` are in this group.
+- **When a process starts:** at once, or when everything in its `depends_on` meets its `condition`: `process_started` (the default), `process_completed`, `process_completed_successfully`, or `process_healthy`, which needs a `readiness_probe` on the other process. `process_log_ready` stops the run with an error. A process that can't start any more, because one it depends on failed, is skipped with a warning, and the run then fails.
+- **What a `readiness_probe` does:** it runs `exec.command` or requests `http_get` every `period_seconds` (10 by default) for as long as the process runs. After `failure_threshold` failures in a row (3 by default) the process is stopped, as in process-compose, so give a slow app a higher threshold or an `initial_delay_seconds`.
+- **When it ends:** a process that exits doesn't stop the others, as in process-compose, unless its `availability` has `exit_on_end: true`, or `restart: exit_on_failure` and it failed. The run ends when all have exited, with the exit code of the first process in the file that failed.
+
+Commands run through `bash -c`, or `cmd.exe /c` on Windows. `COMPOSE_SHELL` picks another shell. `SENTRY_SPOTLIGHT` always points at the run's own server, whatever the file sets.
 
 ### Check that a trace crosses services
 
@@ -165,7 +203,7 @@ Sentry.init({
 });
 ```
 
-If an SDK sends to both Spotlight and a DSN on the same receiver, Local keeps the first copy of each error, transaction, and feedback, matched by event ID. Logs and spans carry no event ID, so they still show twice.
+If an SDK sends to both Spotlight and a DSN on the same receiver, Local keeps the first copy of each error, transaction, and feedback, matched by event ID. Logs carry no event ID, so they still show twice. Spans show once in traces and span lists, matched by trace and span ID, but twice in the live tail and `sentry local event list`.
 
 If your backend runs on a different origin than the page, even just another port, also add it to `tracePropagationTargets`. By default the browser SDK adds trace headers only to same-origin requests, so without it browser and server traces still do not link. The backend's CORS settings must allow the `sentry-trace` and `baggage` headers:
 
@@ -181,6 +219,8 @@ Sentry.init({
 **Custom dev origins.** The local server accepts browser requests from `localhost`, `127.0.0.1`, and `[::1]` on any port, and from the hosted viewer. A browser app served from another origin, such as `https://myapp.local` or a tunnel, needs `--allowed-origin` (`-A`), as in `sentry local run -A https://myapp.local -- npm run dev`. On a loopback `--host`, the server reads and controls only through a loopback address such as `http://localhost:8969`; SDKs can still send events to it under any hostname, such as `host.docker.internal` from a container.
 
 A full origin such as `https://myapp.local:3000` matches only that scheme, host, and port. A bare hostname such as `myapp.local` matches that host on any scheme and port. There are no wildcards, so `myapp.local` doesn't match `api.myapp.local`. Repeat the flag or separate values with commas. A listed origin gets the same access as a `localhost` page: it can send envelopes, read the event stream and single envelopes, clear events, and change retention. `-A` applies only to a server the command starts: it can't be combined with `--session`, and a server already running on the port keeps its own allowed origins.
+
+**OpenTelemetry.** An app instrumented with an OpenTelemetry SDK and its OTLP exporter needs no Sentry SDK. `local run` points the exporter at the receiver or session through `OTEL_EXPORTER_OTLP_ENDPOINT`, and the exporter posts traces to `/v1/traces` and logs to `/v1/logs` under it. Local takes OTLP over HTTP, in protobuf or JSON, and converts it to Sentry spans and logs the way Relay does: each service's entry span becomes a segment, deprecated attribute names get their current names, and spans get an operation such as `http.server` or `db`. gRPC and metrics are not supported, and Local does not listen on the OTLP ports 4317 and 4318. If the app sets its own `OTEL_EXPORTER_OTLP_ENDPOINT`, it keeps it. A signal-specific variable such as `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` also takes precedence over the injected endpoint. If an app sends the same spans through both a Sentry SDK and an OTLP exporter, traces and span lists show each span once. The live tail and `sentry local event list` show what arrived, so they list both copies.
 
 **Not supported yet.** The Next.js edge runtime (`@sentry/vercel-edge`) has no Spotlight support. Edge errors still arrive through the Node.js server, but edge messages and logs do not.
 
@@ -200,6 +240,8 @@ Chrome asks before a public site like local.sentry.dev can reach localhost. If t
 |--------|---------------------------------|----------------------------------------------------|
 | `POST` | `/stream`                       | Envelope ingest                                    |
 | `POST` | `/api/{projectId}/envelope/`    | Sentry SDK ingest path                             |
+| `POST` | `/stream/v1/traces`             | OTLP/HTTP traces (protobuf or JSON)                |
+| `POST` | `/stream/v1/logs`               | OTLP/HTTP logs (protobuf or JSON)                  |
 | `GET`  | `/stream`                       | Server-Sent Events feed of incoming envelopes      |
 | `GET`  | `/health`                       | Liveness check (returns `OK`)                      |
 | `GET`  | `/`                             | Redirects a browser to the hosted viewer           |
@@ -389,7 +431,8 @@ How an SDK reaches a session depends on its Spotlight support:
   - `foreman`, `overmind`, and `bin/` scripts in a project with a `Gemfile`
 
   If a `.env` file also sets `SENTRY_DSN`, the run warns you: a dotenv loader
-  that keeps existing variables will use the session DSN. For anything else,
+  that keeps existing variables will use the session DSN. The same goes for a
+  `.env` or `env_file` of a process-compose file. For anything else,
   such as a compiled Go or Rust binary, take `dsn` from
   `sentry local session create <name> --json` and start the app with it as
   `SENTRY_DSN`, either on its own or under `local run --session <name>`, which
@@ -398,6 +441,10 @@ How an SDK reaches a session depends on its Spotlight support:
 - **Deno**: `@sentry/deno` doesn't read `SENTRY_DSN`, so pass it the `dsn`
   from `sentry local session view <name> --json`. An app that uses
   `npm:@sentry/node` reads `SENTRY_SPOTLIGHT` like Node.js.
+- **OpenTelemetry exporters** send OTLP/HTTP to
+  `http://localhost:8969/stream/<id>/v1/traces` and `/v1/logs`. `local run
+  --session` sets `OTEL_EXPORTER_OTLP_ENDPOINT` to the app's own URL under the
+  session, which exporters append those paths to, unless it is already set.
 
   Ruby uses only the host and port from `SENTRY_SPOTLIGHT` and posts to
   `/stream`, so the session path is lost. Set
@@ -458,9 +505,22 @@ oldest first, from every process that sent to the session, with or without a
 trace. It shows the newest 100; `--limit <n>` changes that. `--level warn`
 keeps the logs at that level or more severe.
 
+Name processes after the session, as in `sentry local log list app api web`, to
+list only the logs that those processes of a `sentry local run --session` sent.
+A process goes by its `--app` name or its position, and its logs are those of
+its SDK and, with `--capture-output`, the lines it printed. Quote a session name
+that has spaces. When the listed logs come from more than one process, the table
+shows a `PROCESS` column, and `--json` gives each log its `process`. An app you
+start yourself has no process name, and neither has one whose SDK sends to a
+hard-coded URL.
+
 `sentry local event list` takes `--type error` (repeatable) to keep one kind
 of event, and it and `sentry local trace list` take `--limit <n>` to keep the
-newest N.
+newest N. Both also take process names after the session, as `log list` does:
+`sentry local event list app api` lists the events `api` sent, and
+`sentry local trace list app api` the traces it took part in, whole. The
+event table shows a `PROCESS` column when the events come from more than one, and
+`--json` gives each event its `process` and each trace its `processes`.
 
 `sentry local session list`, `sentry local event list`,
 `sentry local trace list`, `sentry local log list`, and

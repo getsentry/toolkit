@@ -9,6 +9,7 @@ type ClientMetadataFailure = {
   failureClass: "transient" | "terminal";
   reason:
     | "http_status"
+    | "redirect"
     | "timeout"
     | "too_large"
     | "invalid_document"
@@ -22,6 +23,8 @@ type ClientMetadataFailure = {
 // these must be checked when upgrading the provider; unmatched messages are
 // not classified and keep reaching Sentry.
 const HTTP_STATUS_PATTERN = /^Failed to fetch client metadata: HTTP (\d{3})$/;
+const REDIRECT_PATTERN =
+  /^Client metadata URL redirects \(HTTP (\d{3})\); redirects are not followed$/;
 const TIMEOUT_PATTERN = /^Client metadata fetch timed out after \d+ms$/;
 const TOO_LARGE_PATTERN =
   /^(?:Client metadata exceeds size limit|Response exceeded size limit)\b/;
@@ -63,6 +66,16 @@ export function classifyClientMetadataFailure(
       failureClass: isTransientStatus(status) ? "transient" : "terminal",
       reason: "http_status",
       status,
+    };
+  }
+  // Never follow the redirect: only a document served from the client ID URL
+  // itself proves who the client is.
+  const redirectMatch = REDIRECT_PATTERN.exec(detail);
+  if (redirectMatch) {
+    return {
+      failureClass: "terminal",
+      reason: "redirect",
+      status: Number(redirectMatch[1]),
     };
   }
   if (TIMEOUT_PATTERN.test(detail)) {
