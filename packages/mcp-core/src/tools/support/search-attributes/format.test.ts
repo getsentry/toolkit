@@ -36,6 +36,7 @@ describe("buildFindResult", () => {
           reason: null,
         },
         bestMatchAttributeDetails: undefined,
+        canEditAttributes: false,
       }),
     ).toMatchObject({
       resultType: "matches",
@@ -87,6 +88,7 @@ describe("buildFindResult", () => {
         reason: null,
       },
       bestMatchAttributeDetails: details,
+      canEditAttributes: false,
     });
 
     expect(output.best).toMatchObject({
@@ -114,6 +116,108 @@ describe("buildFindResult", () => {
     });
   });
 
+  describe("attributes that share a name", () => {
+    const orderIdString = attribute("custom.order_id");
+    const orderIdNumber = attribute("tags[custom.order_id,number]", {
+      name: "custom.order_id",
+      type: "number",
+    });
+    const orderIdNote =
+      "`custom.order_id` names 2 separate attributes: `custom.order_id` (string), `tags[custom.order_id,number]` (number).";
+    const askUserNote =
+      "Before using `update_attribute` or `delete_attribute_context` on attributes that share a name, don't pick one yourself: unless the request says which, ask the user.";
+
+    function findNotes(
+      matches: Parameters<typeof buildFindResult>[0]["matches"],
+      canEditAttributes = true,
+    ) {
+      return buildFindResult({
+        dataset: "spans",
+        period: "14d",
+        query: "custom.order_id",
+        totalAttributes: 30,
+        matches,
+        bestMatchAttributeDetails: undefined,
+        canEditAttributes,
+      }).notes;
+    }
+
+    it("tells the agent to ask when candidates share a name", () => {
+      expect(
+        findNotes({
+          candidates: [
+            orderIdString,
+            orderIdNumber,
+            attribute("custom.order_total", { type: "number" }),
+          ],
+          reason: null,
+        }),
+      ).toEqual([
+        orderIdNote,
+        askUserNote,
+        "Use a key with `search_traces` to query its values.",
+      ]);
+    });
+
+    it("leaves out the editing advice when the edit tools are unavailable", () => {
+      expect(
+        findNotes(
+          { candidates: [orderIdString, orderIdNumber], reason: null },
+          false,
+        ),
+      ).toEqual([
+        orderIdNote,
+        "Use a key with `search_traces` to query its values.",
+      ]);
+    });
+
+    it("counts the best match when a candidate shares its name", () => {
+      expect(
+        findNotes({
+          best: orderIdString,
+          candidates: [orderIdNumber],
+          reason: null,
+        }),
+      ).toContain(orderIdNote);
+    });
+
+    it("lists every attribute with the name, once per name", () => {
+      expect(
+        findNotes({
+          candidates: [
+            orderIdString,
+            orderIdNumber,
+            attribute("tags[custom.order_id,boolean]", {
+              name: "custom.order_id",
+              type: "boolean",
+            }),
+            attribute("custom.tier"),
+            attribute("tags[custom.tier,number]", {
+              name: "custom.tier",
+              type: "number",
+            }),
+          ],
+          reason: null,
+        }),
+      ).toEqual([
+        "`custom.order_id` names 3 separate attributes: `custom.order_id` (string), `tags[custom.order_id,number]` (number), `tags[custom.order_id,boolean]` (boolean).",
+        "`custom.tier` names 2 separate attributes: `custom.tier` (string), `tags[custom.tier,number]` (number).",
+        askUserNote,
+        "Use a key with `search_traces` to query its values.",
+      ]);
+    });
+
+    it("adds no note when every name is different", () => {
+      expect(
+        findNotes({
+          best: orderIdString,
+          candidates: [attribute("custom.order_total", { type: "number" })],
+          reason: null,
+        }),
+      ).toEqual(["Use a key with `search_traces` to query its values."]);
+    });
+  });
+
   it("says when nothing was seen, rather than that nothing matched", () => {
     const output = buildFindResult({
       dataset: "spans",
@@ -122,6 +226,7 @@ describe("buildFindResult", () => {
       totalAttributes: 0,
       matches: { candidates: [], reason: null },
       bestMatchAttributeDetails: undefined,
+      canEditAttributes: false,
     });
 
     expect(output.notes).toEqual([

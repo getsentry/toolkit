@@ -303,6 +303,9 @@ function decode(
   return [{ ...header, __spotlight_envelope_id: id }, items];
 }
 
+/** What `local serve --otlp` serves on the OTLP port. */
+const OTLP_PORT_PATHS = ["/v1/traces", "/v1/logs"];
+
 function effectivePort(url: URL): string {
   return url.port || (url.protocol === "https:" ? "443" : "80");
 }
@@ -327,7 +330,8 @@ function ownRouteMatcher(receiverUrl: string): (value: unknown) => boolean {
       effectivePort(url) === port &&
       (url.pathname === "/stream" ||
         url.pathname.startsWith("/stream/") ||
-        url.pathname.startsWith("/_local/"))
+        url.pathname.startsWith("/_local/") ||
+        OTLP_PORT_PATHS.some((path) => url.pathname.startsWith(path)))
     );
   };
 }
@@ -416,7 +420,7 @@ function withoutOwnRequests(
  * Browser and Python SDKs instrument their own POSTs to Local, and each
  * resulting span is delivered by another instrumented POST. Remove http.client
  * spans and breadcrumbs that target this receiver's loopback `/_local/`,
- * `/stream`, or `/stream/<id>` routes, or the placeholder DSN. Returns the body unchanged when none match, and null when
+ * `/stream`, or `/stream/<id>` routes, its OTLP port, or the placeholder DSN. Returns the body unchanged when none match, and null when
  * nothing else remains.
  */
 export function withoutOwnDeliveries(
@@ -425,7 +429,12 @@ export function withoutOwnDeliveries(
 ): Buffer | null {
   // Matching envelopes are parsed here and again by lazy decode; that costs
   // a few hundred milliseconds only for tens of thousands of spans.
-  if (!body.includes("/_local/") && !body.includes("/stream")) return body;
+  if (
+    !["/_local/", "/stream", ...OTLP_PORT_PATHS].some((path) =>
+      body.includes(path),
+    )
+  )
+    return body;
   let framed: ReturnType<typeof frame>;
   let items: (FramedItem | null)[];
   try {

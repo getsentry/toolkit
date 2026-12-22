@@ -61,19 +61,13 @@ export default defineTool({
   experimental: true,
   includeInAccessDefinitions: false,
   description:
-    "Set the description, notes, and example values Sentry shows for a custom span, log, or metric attribute, for one project or the whole organization. Sentry-defined attributes can't be changed. Tags or attributes in other datasets cannot be changed using this tool. Always call search_attributes first, even when the user names the exact key, and use the key and type it returns.",
+    "Set the description, notes, and example values Sentry shows for a custom span, log, or metric attribute, for one project or the whole organization. Sentry-defined attributes can't be changed. Tags or attributes in other datasets cannot be changed using this tool. Always call search_attributes first, even when the user names the exact key, and use the key and type it returns. To remove the description or empty all fields, use delete_attribute_context.",
   inputSchema: {
     organizationSlug: ParamOrganizationSlug,
     regionUrl: ParamRegionUrl.nullable().default(null),
     projectSlug: ParamProjectSlugOrAll.describe(
       "The project to set the context in, or lowercase `all` for the whole organization.",
     ),
-    delete: z
-      .literal(false, {
-        error: "update_attribute does not support context deletion yet.",
-      })
-      .default(false)
-      .describe("Context deletion isn't supported yet; omit this field."),
     datasets: z
       .array(z.enum(SEARCH_ATTRIBUTES_DATASETS))
       .nonempty("Pass at least one dataset in `datasets`.")
@@ -132,7 +126,6 @@ export default defineTool({
         dataset === "metrics" ? "tracemetrics" : dataset,
     );
     if (!firstDataset) {
-      // The input schema requires a dataset.
       throw new Error("update_attribute received no datasets");
     }
 
