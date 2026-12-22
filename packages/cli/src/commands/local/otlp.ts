@@ -84,6 +84,8 @@ function envelopeItem(
   const payload = JSON.stringify({ items });
   return `${JSON.stringify({
     type,
+    // Lets span records prefer an SDK's copy of the same span.
+    otlp: true,
     item_count: items.length,
     content_type: contentType,
     length: Buffer.byteLength(payload),
