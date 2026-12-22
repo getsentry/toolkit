@@ -223,6 +223,12 @@ processes:
     );
     expect(processes[0]?.dependsOn).toEqual([]);
     expect(warnings).toEqual([expect.stringContaining("doesn't wait for db")]);
+    // So nothing will make its directory first.
+    await expect(
+      read(
+        "processes: {web: {command: x, working_dir: no, depends_on: {db: {}}}, db: {command: x, disabled: true}}",
+      ),
+    ).rejects.toThrow("is not a directory");
   });
 
   test("fails when a process waits for one with no readiness_probe", async () => {

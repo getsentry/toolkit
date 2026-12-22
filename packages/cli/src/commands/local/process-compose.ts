@@ -262,14 +262,6 @@ class Reader {
     const cwd = isSet(workingDir)
       ? resolve(this.cwd, String(workingDir))
       : this.cwd;
-    const dependsOn = this.dependencies(fields["depends_on"], owner);
-    // One that waits can run in a directory that another process makes.
-    if (
-      dependsOn.length === 0 &&
-      !statSync(cwd, { throwIfNoEntry: false })?.isDirectory()
-    ) {
-      this.fail(`${owner}working_dir ${cwd} is not a directory.`);
-    }
     const fileEnv = isSet(envFile)
       ? ((await this.dotenv(resolve(cwd, String(envFile)))) ??
         this.fail(`${owner}env_file ${String(envFile)} was not found.`))
@@ -301,7 +293,7 @@ class Reader {
         this.env["COMPOSE_SHELL"] ||
         (process.platform === "win32" ? undefined : "bash"),
       endsRun: this.endsRun(fields["availability"], owner),
-      dependsOn,
+      dependsOn: this.dependencies(fields["depends_on"], owner),
       readinessProbe: this.probe(fields["readiness_probe"], cwd, owner),
       successExitCodes: [fields["success_exit_codes"] ?? []].flat().map(Number),
     };
@@ -399,11 +391,11 @@ class Reader {
     };
   }
 
-  /** Check that every dependency can be met, and drop the ones not started. */
+  /** Check dependencies and directories, and drop dependencies not started. */
   linkDependencies(processes: NamedCommand[], skipped: string[]): void {
     const byName = new Map(processes.map((process) => [process.name, process]));
     for (const process of processes) {
-      const { name, dependsOn = [] } = process;
+      const { name, cwd = this.cwd, dependsOn = [] } = process;
       process.dependsOn = dependsOn.filter((dependency) => {
         const { name: other, condition } = dependency;
         const target = byName.get(other);
@@ -423,6 +415,13 @@ class Reader {
         );
         return false;
       });
+      // One that waits can run in a directory that another process makes.
+      if (
+        process.dependsOn.length === 0 &&
+        !statSync(cwd, { throwIfNoEntry: false })?.isDirectory()
+      ) {
+        this.fail(`${name}: working_dir ${cwd} is not a directory.`);
+      }
     }
     const cycle = findCycle(
       new Map(
