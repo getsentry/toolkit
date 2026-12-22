@@ -65,17 +65,12 @@ export function canNameLocalSession(name: string): boolean {
 }
 
 /**
- * The session of a `@local/<session>` target. `local run --session` takes any
- * text, so it is not checked like a slug.
+ * Check the session of a `@local/<session>` target. `local run --session`
+ * takes any text, so it is not checked like a slug.
  *
- * @returns `undefined` for any other target, and for `@local/`
  * @throws {ValidationError} When only the session's ID can name it
  */
-export function localSessionOf(target: string): string | undefined {
-  if (!isLocalTargetArgument(target)) {
-    return;
-  }
-  const session = target.slice(LOCAL_ORG.length + 1).trim();
+export function checkLocalSession(session: string): void {
   const [bad] = UNREADABLE_SESSION_RE.exec(session) ?? [];
   if (bad !== undefined) {
     const reason = bad === "@" ? "starts with" : "contains";
@@ -85,27 +80,6 @@ export function localSessionOf(target: string): string | undefined {
       "session",
     );
   }
-  return session || undefined;
-}
-
-/**
- * An argument that names several IDs: it ends in a hex ID, or starts and ends
- * with a numeric one (`@local/1 2`, but not the session `@local/build 12`).
- */
-const SEVERAL_IDS_RE = /\s[\da-f-]{32,36}$|^\S+\/\d+\s(?:.*\s)?\d+$/i;
-
-/**
- * Whether an argument is one `@local/<session>` target, maybe with an ID in
- * its path, whose session name has spaces, rather than several pasted IDs.
- */
-export function hasSpacedLocalSession(arg: string): boolean {
-  const text = arg.trim();
-  return (
-    isLocalTargetArgument(text) &&
-    /^\S+ .*$/.test(text) &&
-    !text.includes(` ${LOCAL_ORG}/`) &&
-    !SEVERAL_IDS_RE.test(text)
-  );
 }
 
 /**
