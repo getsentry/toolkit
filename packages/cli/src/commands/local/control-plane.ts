@@ -44,6 +44,7 @@ import {
   LOOPBACK_ORIGIN_RE,
   normalizeLocalHostname,
 } from "./loopback.js";
+import { mountLocalSentryApi, sessionStoreSource } from "./sentry-api.js";
 import {
   buildSSEHandler,
   MAX_BODY_BYTES,
@@ -1018,6 +1019,10 @@ export function createLocalControlPlane({
     };
     return c.json(envelope);
   });
+
+  // Sentry API routes for organization `local`. Read-only, like a session's
+  // stream, so they need no control token.
+  mountLocalSentryApi(app, sessionStoreSource(sessionStore));
 
   app.post(`${CONTROL_PLANE_PREFIX}/daemon/stop`, (c) => {
     if (!onStop) {

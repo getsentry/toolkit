@@ -30,6 +30,7 @@ import {
   formatSimpleSpanTree,
   formatTraceSummary,
 } from "../../lib/formatters/index.js";
+import { commandArg } from "../../lib/formatters/local.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
 import {
   parseTraceFields,
@@ -41,6 +42,7 @@ import {
   FRESH_ALIASES,
   FRESH_FLAG,
 } from "../../lib/list-command.js";
+import { isLocalOrg } from "../../lib/local-server.js";
 import { logger } from "../../lib/logger.js";
 import {
   boundArguments,
@@ -84,6 +86,13 @@ function buildViewHint(
   projectFilter: string | undefined,
   summary: ReturnType<typeof computeTraceSummary>,
 ): string {
+  if (isLocalOrg(org)) {
+    // A local project is a session, which a trace never leaves. The trace's
+    // own project comes first: the one typed may name another session. Only
+    // Local's own view has logs: the trace endpoint doesn't return them.
+    const session = summary.projects[0] ?? projectFilter ?? "";
+    return `Tip: See this trace with its logs: ${sentry`local trace view ${commandArg(session)} ${traceId}`}`;
+  }
   if (projectFilter) {
     return `Filtered to project '${projectFilter}'. Full trace: ${sentry`trace view ${org}/${traceId}`}`;
   }
@@ -503,6 +512,10 @@ export const viewCommand = buildCommand({
       {
         description: "Find a project across organizations",
         run: "trace view cli-server abc123def456abc123def456abc12345",
+      },
+      {
+        description: "View a trace that Sentry Local captured, with no login",
+        run: "trace view local/abc123def456abc123def456abc12345",
       },
       {
         description:
