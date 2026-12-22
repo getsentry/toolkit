@@ -31,6 +31,7 @@ import { computeSpanDurationMs, formatRelativeTime } from "./time-utils.js";
 import {
   isFailedSpanStatus,
   isTraceIssue,
+  SPAN_STATUS_ATTRIBUTE,
   traceSpanStatus,
 } from "./trace-items.js";
 import type { FlatSpanSchema } from "../../output-schemas/span.js";
@@ -176,6 +177,8 @@ const TRACE_FIELD_ROOTS = new Set([
   "traceId",
   "duration",
   "spanCount",
+  "failedSpanCount",
+  "errorCount",
   "projects",
   "rootTransaction",
   "rootOp",
@@ -207,6 +210,10 @@ export function parseTraceFields(
       const attribute = TRACE_ATTRIBUTE_PATH.exec(field)?.[1];
       if (attribute) {
         additionalAttributes.add(attribute);
+      }
+      // Counted from the statuses, which spans carry only on request.
+      if (root === "failedSpanCount") {
+        additionalAttributes.add(SPAN_STATUS_ATTRIBUTE);
       }
     } else {
       attributes.push(field);

@@ -535,6 +535,26 @@ describe("viewCommand.func", () => {
     );
   });
 
+  test("--fields selects the error and failed span counts", async () => {
+    const spans: TraceSpan[] = [
+      {
+        span_id: "root",
+        start_timestamp: 1,
+        additional_attributes: { "span.status": "internal_error" },
+        errors: [{ event_type: "error" }],
+      },
+    ];
+    expect(await renderTraceJson("errorCount,failedSpanCount", spans)).toEqual({
+      errorCount: 1,
+      failedSpanCount: 1,
+    });
+    expect(getDetailedTraceSpy).toHaveBeenCalledWith(
+      "test-org",
+      "aaaa1111bbbb2222cccc3333dddd4444",
+      { additionalAttributes: ["span.status"] },
+    );
+  });
+
   test("--fields summary-only selection preserves JSON detail fetching", async () => {
     expect(await renderTraceJson("traceId")).toEqual({
       traceId: "aaaa1111bbbb2222cccc3333dddd4444",
