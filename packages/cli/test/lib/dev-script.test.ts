@@ -971,6 +971,18 @@ describe("detectDevCommand: Makefile", () => {
     expect(await detectDevCommand(tmpDir)).toBeNull();
   });
 
+  test("runs another target, and names the ones it runs side by side", async () => {
+    await writeFile(
+      join(tmpDir, "Makefile"),
+      "run:\n\t$(MAKE) -j2 api web\napi:\n\tuvicorn app:app\nweb:\n\tnpm run dev\n",
+    );
+    expect(await detectDevCommand(tmpDir, { env: {} })).toEqual({
+      args: ["make", "run"],
+      source: "Makefile run target",
+      makeTargets: ["api", "web"],
+    });
+  });
+
   test("reads the file make picks", async () => {
     await writeFile(join(tmpDir, "GNUmakefile"), "build:\n\ttrue\n");
     await writeFile(join(tmpDir, "Makefile"), "dev:\n\ttrue\n");

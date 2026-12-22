@@ -44,6 +44,7 @@ import { app } from "../../../src/app.js";
 import type { SentryContext } from "../../../src/context.js";
 import { openBrowser } from "../../../src/lib/browser.js";
 import { logger } from "../../../src/lib/logger.js";
+import { whichSync } from "../../../src/lib/which.js";
 import {
   CliError,
   COMMAND_NOT_FOUND_FIELD,
@@ -2933,6 +2934,67 @@ setInterval(() => {}, 1000);
     },
     30_000,
   );
+});
+
+// Windows runners have no make.
+describe.skipIf(!whichSync("make"))("sentry local run with a Makefile", () => {
+  /** Run with no command, and return the start messages and the error. */
+  async function runMakefile(flags: Partial<Parameters<RunFunc>[0]> = {}) {
+    // A test run started by make would find no Makefile.
+    vi.stubEnv("MAKELEVEL", undefined);
+    await writeFile(
+      join(tmpDir, "Makefile"),
+      `dev:
+\t@echo "Starting..."
+\t@$(MAKE) -j2 api web
+
+deps:
+\t@echo deps >> log
+
+api: deps
+\t@echo api >> log; exit 3
+
+web:
+\t@sleep 1; echo web >> log
+`,
+    );
+    const info = vi.spyOn(logger, "info").mockImplementation(() => {});
+    vi.spyOn(logger, "warn").mockImplementation(() => {});
+    try {
+      const func = (await runCommand.loader()) as unknown as RunFunc;
+      const error = await func
+        .call(makeContext(), {
+          port: 0,
+          host: "127.0.0.1",
+          verify: false,
+          timeout: 20,
+          ...flags,
+        })
+        .then(
+          () => undefined,
+          (err: unknown) => err,
+        );
+      return { error, infos: info.mock.calls.map((c) => String(c[0])) };
+    } finally {
+      vi.restoreAllMocks();
+      vi.unstubAllEnvs();
+    }
+  }
+
+  test("runs targets that go side by side as processes, until all have exited", async () => {
+    const { error, infos } = await runMakefile();
+    expect(infos).toContain("Detected Makefile dev target: make api, make web");
+    // api fails first, and web still finishes, as with make -j.
+    expect(error).toMatchObject({ exitCode: 2 });
+    expect(await readFile(join(tmpDir, "log"), "utf8")).toBe(
+      "deps\napi\nweb\n",
+    );
+  }, 30_000);
+
+  test("starts one make with --verify", async () => {
+    const { infos } = await runMakefile({ verify: true });
+    expect(infos).toContain("Detected Makefile dev target: make dev");
+  }, 30_000);
 });
 
 describe("sentry local run with a process-compose file", () => {
