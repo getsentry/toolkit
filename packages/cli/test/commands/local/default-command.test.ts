@@ -107,14 +107,17 @@ describe("bare sentry local", () => {
     expect(run).not.toHaveBeenCalled();
   });
 
-  test("serves with --quiet, which run has no spelling for", async () => {
-    const ran = await runsDetectedCommand(
-      context(project, ["sentry", "local"]),
-      flags({ quiet: true }),
-    );
-    expect(ran).toBe(false);
-    expect(run).not.toHaveBeenCalled();
-  });
+  test.each([{ quiet: true }, { otlp: true }])(
+    "serves with %o, which run has no spelling for",
+    async (flag) => {
+      const ran = await runsDetectedCommand(
+        context(project, ["sentry", "local"]),
+        flags(flag),
+      );
+      expect(ran).toBe(false);
+      expect(run).not.toHaveBeenCalled();
+    },
+  );
 
   test("an explicit local serve always serves", async () => {
     const ran = await runsDetectedCommand(
