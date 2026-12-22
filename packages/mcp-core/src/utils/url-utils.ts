@@ -428,6 +428,18 @@ export function getIssueUrl(
   );
 }
 
+/** Settings pages put the organization after `/settings/`, not in `/organizations/`. */
+function getSettingsUrl(
+  host: string,
+  organizationSlug: string,
+  path: string,
+  protocol: SentryProtocol,
+): string {
+  return isPublicSentryHost(host)
+    ? `${protocol}://${organizationSlug}.sentry.io/settings/${path}`
+    : `${protocol}://${host}/settings/${organizationSlug}/${path}`;
+}
+
 /**
  * Generates a link to the billing page with the Seer auto-reload modal open.
  * @param host The Sentry host (may include regional subdomain for API access)
@@ -439,10 +451,47 @@ export function getSeerAutoReloadUrl(
   organizationSlug: string,
   protocol: SentryProtocol = "https",
 ): string {
-  const base = isPublicSentryHost(host)
-    ? `${protocol}://${organizationSlug}.sentry.io/settings/billing/overview/`
-    : `${protocol}://${host}/settings/${organizationSlug}/billing/overview/`;
-  return `${base}#open-seer-auto-reload-modal`;
+  return getSettingsUrl(
+    host,
+    organizationSlug,
+    "billing/overview/#open-seer-auto-reload-modal",
+    protocol,
+  );
+}
+
+/**
+ * Generates a link to the integration directory, filtered to source code
+ * integrations such as GitHub and GitLab.
+ */
+export function getSourceCodeIntegrationsUrl(
+  host: string,
+  organizationSlug: string,
+  protocol: SentryProtocol = "https",
+): string {
+  return getSettingsUrl(
+    host,
+    organizationSlug,
+    "integrations/?category=source%20code%20management",
+    protocol,
+  );
+}
+
+/**
+ * Generates a link to a project's Seer settings, where repositories are
+ * connected to the project.
+ */
+export function getProjectSeerSettingsUrl(
+  host: string,
+  organizationSlug: string,
+  projectSlug: string,
+  protocol: SentryProtocol = "https",
+): string {
+  return getSettingsUrl(
+    host,
+    organizationSlug,
+    `projects/${encodeURIComponent(projectSlug)}/seer/`,
+    protocol,
+  );
 }
 
 /**

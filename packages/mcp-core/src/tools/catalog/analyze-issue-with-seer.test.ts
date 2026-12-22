@@ -525,14 +525,16 @@ describe("analyze_issue_with_seer", () => {
     [
       "repos_not_linked",
       "Seer Autofix requires repositories to be connected to this project before a new run can be started.",
+      "**Connect repositories to this project**: https://sentry-mcp-evals.sentry.io/settings/projects/mcp-server/seer/",
     ],
     [
       "scm_integration_required",
       "Seer Autofix requires a supported SCM integration (GitHub or GitLab) to be installed for your organization before a new run can be started.",
+      "**Connect GitHub or GitLab**: https://sentry-mcp-evals.sentry.io/settings/integrations/?category=source%20code%20management",
     ],
   ])(
     "explains why the run did not start when Sentry answers 409 (%s)",
-    async (code, detail) => {
+    async (code, detail, setupLink) => {
       let getCallCount = 0;
 
       mswServer.use(
@@ -564,7 +566,7 @@ describe("analyze_issue_with_seer", () => {
       );
 
       expect(result).toBe(
-        `# Seer Analysis for Issue CLOUDFLARE-MCP-409\n\n## Analysis Not Started\n\n${detail}\n\nRetrying won't help until someone sets this up in Sentry. Investigate without Seer by reading the issue and its events.\n`,
+        `# Seer Analysis for Issue CLOUDFLARE-MCP-409\n\n## Analysis Not Started\n\n${detail}\n\nRetrying won't help until someone sets this up in Sentry. Investigate without Seer by reading the issue and its events.\n\n${setupLink}\n`,
       );
       // No polling after a refused start.
       expect(getCallCount).toBe(1);

@@ -135,7 +135,9 @@ import {
   getReleaseUrl as getReleaseUrlUtil,
   getReplaysSearchUrl as getReplaysSearchUrlUtil,
   getReplayUrl as getReplayUrlUtil,
+  getProjectSeerSettingsUrl,
   getSeerAutoReloadUrl as getSeerAutoReloadUrlUtil,
+  getSourceCodeIntegrationsUrl,
   getTraceMetricsExploreUrl,
   getTraceUrl as getTraceUrlUtil,
   getUptimeMonitorUrl as getUptimeMonitorUrlUtil,
@@ -1069,6 +1071,23 @@ export class SentryApiService {
 
   getSeerAutoReloadUrl(organizationSlug: string): string {
     return getSeerAutoReloadUrlUtil(this.host, organizationSlug, this.protocol);
+  }
+
+  /** Where to fix each setup gap that stops Seer from starting a run. */
+  getSeerSetupUrls(organizationSlug: string, projectSlug: string) {
+    return {
+      scm_integration_required: getSourceCodeIntegrationsUrl(
+        this.host,
+        organizationSlug,
+        this.protocol,
+      ),
+      repos_not_linked: getProjectSeerSettingsUrl(
+        this.host,
+        organizationSlug,
+        projectSlug,
+        this.protocol,
+      ),
+    };
   }
 
   getInvestigationUrl(

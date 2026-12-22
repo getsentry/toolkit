@@ -13,6 +13,7 @@ import {
   getReleaseUrl,
   getReplaysSearchUrl,
   getReplayUrl,
+  getProjectSeerSettingsUrl,
   getSeerAutoReloadUrl,
   getTraceMetricsExploreUrl,
   getTraceUrl,
@@ -177,6 +178,18 @@ describe("url-utils", () => {
       expect(getSeerAutoReloadUrl("acme.my.sentry.io", "myorg")).toBe(
         "https://acme.my.sentry.io/settings/myorg/billing/overview/#open-seer-auto-reload-modal",
       );
+    });
+  });
+
+  describe("getProjectSeerSettingsUrl", () => {
+    it.each([
+      ["us.sentry.io", "https://myorg.sentry.io/settings/projects/web/seer/"],
+      [
+        "sentry.example.com",
+        "https://sentry.example.com/settings/myorg/projects/web/seer/",
+      ],
+    ])("links the project's Seer settings on %s", (host, expected) => {
+      expect(getProjectSeerSettingsUrl(host, "myorg", "web")).toBe(expected);
     });
   });
 
