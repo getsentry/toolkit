@@ -300,10 +300,14 @@ test.each([
 );
 
 test("keeps the default port when nothing holds it", async () => {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn().mockRejectedValue(new TypeError("fetch failed")),
-  );
+  // A refusal, not just any failed fetch: without the code, the probe makes a
+  // real TCP connect and finds whatever this machine runs on 8969.
+  const refused = new TypeError("fetch failed", {
+    cause: Object.assign(new Error("connect ECONNREFUSED"), {
+      code: "ECONNREFUSED",
+    }),
+  });
+  vi.stubGlobal("fetch", vi.fn().mockRejectedValue(refused));
   defaultPort.value = 8969;
   vi.mocked(spawn).mockImplementation(exitingChild);
   await expect(ensureLocalDaemon({ host: "127.0.0.1" })).rejects.toMatchObject({
