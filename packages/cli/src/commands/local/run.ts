@@ -22,6 +22,7 @@ import {
   spawn,
 } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { open } from "node:fs/promises";
 import type { Server } from "node:http";
 import type { Writable } from "node:stream";
 import { basename, join, resolve, win32 } from "node:path";
@@ -273,6 +274,43 @@ function dotenvWithDsn(cwd: string): string | undefined {
       return false;
     }
   });
+}
+
+/** Whether the file at `path` is a script, as opposed to a compiled binary. */
+async function isScript(path: string): Promise<boolean> {
+  if (/\.(?:cmd|bat)$/i.test(path)) {
+    return true;
+  }
+  try {
+    const file = await open(path);
+    try {
+      const { buffer } = await file.read(Buffer.alloc(2), 0, 2, 0);
+      return buffer.toString("latin1") === "#!";
+    } finally {
+      await file.close();
+    }
+  } catch (error) {
+    logger.debug(`Could not read ${path}`, error);
+    return false;
+  }
+}
+
+/**
+ * Whether an app may get the placeholder DSN. Not when its SDK takes only a
+ * DSN, since the placeholder drops what it gets. A command given by its path
+ * can be a compiled Go or Rust binary, but also a Node.js or Python launcher
+ * such as `./node_modules/.bin/next`, which is a script.
+ */
+async function takesPlaceholderDsn(
+  argv: readonly string[],
+  cwd: string,
+  dsnOnlyApp: boolean,
+): Promise<boolean> {
+  const rubyProject = existsSync(join(cwd, "Gemfile"));
+  if (needsSessionDsn(argv, { dsnOnlyApp, rubyProject })) {
+    return false;
+  }
+  return !likelyDsnOnly(argv) || (await isScript(resolve(cwd, argv[0] ?? "")));
 }
 
 /**
@@ -1007,7 +1045,7 @@ export const runCommand = buildCommand({
         flags,
         this.cwd,
         commandSource,
-        single !== undefined,
+        { shell: single !== undefined, dsnOnlyApp },
       );
       return;
     }
@@ -1223,9 +1261,12 @@ export const runCommand = buildCommand({
       needsDsn = apps.some(
         (app) => !app.childDsn && likelyDsnOnly(argvOf(app)),
       );
-      const spotlightApps = apps.filter(
-        (app) => !needsSessionDsn(argvOf(app), { dsnOnlyApp, rubyProject }),
+      const takesPlaceholder = await Promise.all(
+        apps.map((app) =>
+          takesPlaceholderDsn(argvOf(app), this.cwd, dsnOnlyApp),
+        ),
       );
+      const spotlightApps = apps.filter((_, index) => takesPlaceholder[index]);
       const placeholderDsn =
         spotlightApps.length > 0
           ? await placeholderDsnFor(this.cwd)
@@ -1971,8 +2012,15 @@ async function* runWithVerify(
   flags: RunFlags,
   cwd: string,
   commandSource: string,
-  /** Whether `args` is one command line for the platform shell. */
-  shell = false,
+  {
+    shell,
+    dsnOnlyApp,
+  }: {
+    /** Whether `args` is one command line for the platform shell. */
+    shell: boolean;
+    /** Whether the detected app's SDK takes only a DSN. */
+    dsnOnlyApp: boolean;
+  },
 ): AsyncGenerator<never, void, unknown> {
   const retention = createLocalRetentionBuffer(flags["max-envelopes"]);
   const buffer = retention.buffer;
@@ -2024,9 +2072,9 @@ async function* runWithVerify(
 
   const childEnv = buildChildEnv(spotlightUrl, commandSource, cwd);
   const argv = shell ? (args[0] ?? "").trim().split(/\s+/) : args;
-  const placeholderDsn = needsSessionDsn(argv)
-    ? undefined
-    : await placeholderDsnFor(cwd);
+  const placeholderDsn = (await takesPlaceholderDsn(argv, cwd, dsnOnlyApp))
+    ? await placeholderDsnFor(cwd)
+    : undefined;
   if (placeholderDsn) {
     childEnv["SENTRY_DSN"] = placeholderDsn;
   }

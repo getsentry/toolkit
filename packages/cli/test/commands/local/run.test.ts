@@ -632,6 +632,19 @@ describe("sentry local run", () => {
       expect(res.status).toBe(200);
     });
 
+    test("leaves a compiled binary without a DSN, but not a script", async () => {
+      const binary = join(tmpDir, "server");
+      await writeFile(binary, "\x7fELF");
+      await chmod(binary, 0o755);
+      await (await runInSession([binary])).result.catch(() => {});
+      expect(spawnCapture.env).toBeDefined();
+      expect(spawnCapture.env?.["SENTRY_DSN"]).toBeUndefined();
+
+      const { result } = await runInSession([await fakeProgram("next")]);
+      await result;
+      expect(spawnCapture.env?.["SENTRY_DSN"]).toMatch(/^http:\/\/local@/);
+    });
+
     test("sets no placeholder DSN when SDKs would reach it through a proxy", async () => {
       vi.stubEnv("http_proxy", "http://proxy.invalid:3128");
       try {
@@ -1596,6 +1609,24 @@ setInterval(() => {}, 1000);
       );
       expect((err as CliError).exitCode).toBe(64);
     }
+  });
+
+  test("--verify sets no placeholder DSN for a detected DSN-only app", async () => {
+    await mkdir(join(tmpDir, "bin"));
+    await writeFile(join(tmpDir, "Gemfile"), 'gem "rails"\n');
+    await writeFile(join(tmpDir, "bin", "rails"), "");
+    await writeFile(join(tmpDir, "bin", "dev"), "#!/bin/sh\nexit 0\n");
+    const func = (await runCommand.loader()) as unknown as RunFunc;
+    await expect(
+      func.call(makeContext(), {
+        port: 0,
+        host: "127.0.0.1",
+        verify: true,
+        timeout: 0,
+      }),
+    ).rejects.toBeInstanceOf(VerifyFailedError);
+    expect(spawnCapture.env?.["SENTRY_SPOTLIGHT"]).toBeDefined();
+    expect(spawnCapture.env?.["SENTRY_DSN"]).toBeUndefined();
   });
 
   test("--verify with --timeout throws on timeout", async () => {
