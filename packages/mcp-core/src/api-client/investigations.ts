@@ -38,15 +38,33 @@ const investigationBlockSchema = z.object({
 
 export type InvestigationBlock = z.infer<typeof investigationBlockSchema>;
 
-export const InvestigationSchema = z.object({
+export const INVESTIGATION_TRIGGER_FILTERS = [
+  "me",
+  "user",
+  "automation",
+  "detector",
+] as const;
+export type InvestigationTriggerFilter =
+  (typeof INVESTIGATION_TRIGGER_FILTERS)[number];
+
+const investigationSummarySchema = z.object({
   id: z.string(),
   title: z.string(),
   status: z.string(),
   summary: z.string().nullish(),
-  summaryDescription: z.string().nullish(),
   trigger: InvestigationTriggerSchema.optional().catch(undefined),
-  source: z.object({ prompt: z.string() }).optional().catch(undefined),
   workflowStatus: z.string().nullish(),
+});
+
+export type InvestigationSummary = z.infer<typeof investigationSummarySchema>;
+
+export const InvestigationListSchema = z.array(
+  investigationSummarySchema.extend({ dateUpdated: z.string() }),
+);
+
+export const InvestigationSchema = investigationSummarySchema.extend({
+  summaryDescription: z.string().nullish(),
+  source: z.object({ prompt: z.string() }).optional().catch(undefined),
   // Some detail responses only include run status on the optional report.
   workflowReport: z.object({ status: z.string() }).optional().catch(undefined),
   blocks: z.array(investigationBlockSchema),

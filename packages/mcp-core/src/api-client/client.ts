@@ -164,7 +164,11 @@ import {
   type ExploreSavedQueryWrite,
   exploreSavedQueryResponse,
 } from "./explore-saved-query";
-import { InvestigationSchema } from "./investigations";
+import {
+  InvestigationListSchema,
+  InvestigationSchema,
+  type InvestigationTriggerFilter,
+} from "./investigations";
 import { isLegacySpeedscopeProfile } from "./types";
 import {
   AgenticOnboardingRunSchema,
@@ -3852,6 +3856,44 @@ export class SentryApiService {
       throwOnError: true,
     });
     return IssueTagValuesSchema.parse(data);
+  }
+
+  /** The collection GET is private, so @sentry/api only generates the detail read. */
+  async listInvestigations(
+    {
+      organizationSlug,
+      query,
+      trigger,
+      archived,
+      limit,
+      cursor,
+    }: {
+      organizationSlug: string;
+      query?: string | undefined;
+      trigger?: InvestigationTriggerFilter | undefined;
+      archived?: boolean;
+      limit: number;
+      cursor?: string | undefined;
+    },
+    opts?: RequestOptions,
+  ) {
+    const search = new URLSearchParams({ per_page: String(limit) });
+    if (query) search.set("query", query);
+    if (trigger) search.set("trigger", trigger);
+    if (archived) search.set("status", "archived");
+    if (cursor) search.set("cursor", cursor);
+
+    const response = await this.request(
+      `${apiPath`/organizations/${organizationSlug}/notebooks/`}?${search}`,
+      undefined,
+      opts,
+    );
+    return {
+      investigations: InvestigationListSchema.parse(
+        await readJsonResponse(response),
+      ),
+      nextCursor: nextPageCursor(response),
+    };
   }
 
   async getInvestigation(
