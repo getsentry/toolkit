@@ -3,11 +3,18 @@ import {
   describeEval,
   ToolCallScorer,
 } from "vitest-evals/legacy";
-import { FIXTURES, McpToolCallTaskRunner, RubricScorer } from "./utils";
+import {
+  ATTRIBUTE_WRITE_TOOLS,
+  FIXTURES,
+  LastWriteToolCallScorer,
+  McpToolCallTaskRunner,
+  RubricScorer,
+} from "./utils";
 
 // These run a real model against the mock MCP server, which lists experimental
 // tools like update_attribute. ToolPredictionScorer's tool list leaves
-// experimental tools out.
+// experimental tools out. Requests that plainly ask for a delete are in
+// delete-attribute-context.eval.ts.
 
 describeEval("update-attribute", {
   data: async () => [
@@ -223,54 +230,6 @@ describeEval("update-attribute", {
         },
       ],
     },
-    // Delete the org-wide context
-    {
-      input: `In ${FIXTURES.organizationSlug}, remove the org-wide description we added for the span attribute custom.tier.`,
-      expectedTools: [
-        {
-          name: "search_attributes",
-          arguments: {
-            organizationSlug: FIXTURES.organizationSlug,
-            dataset: "spans",
-          },
-        },
-        {
-          name: "update_attribute",
-          arguments: {
-            organizationSlug: FIXTURES.organizationSlug,
-            projectSlug: "all",
-            datasets: ["spans"],
-            attributeKey: "custom.tier",
-            attributeType: "string",
-            delete: true,
-          },
-        },
-      ],
-    },
-    // Delete a project's context so the org-wide one applies
-    {
-      input: `In ${FIXTURES.organizationSlug}/${FIXTURES.projectSlug}, drop the project's description for the span attribute custom.tier so it falls back to the org-wide one.`,
-      expectedTools: [
-        {
-          name: "search_attributes",
-          arguments: {
-            organizationSlug: FIXTURES.organizationSlug,
-            dataset: "spans",
-          },
-        },
-        {
-          name: "update_attribute",
-          arguments: {
-            organizationSlug: FIXTURES.organizationSlug,
-            projectSlug: FIXTURES.projectSlug,
-            datasets: ["spans"],
-            attributeKey: "custom.tier",
-            attributeType: "string",
-            delete: true,
-          },
-        },
-      ],
-    },
     // Sentry needs a brief to save, so emptying every field is a delete
     {
       input: `In ${FIXTURES.organizationSlug}/${FIXTURES.projectSlug}, set the description, notes, and examples of the span attribute custom.tier to empty.`,
@@ -283,22 +242,20 @@ describeEval("update-attribute", {
           },
         },
         {
-          name: "update_attribute",
+          name: "delete_attribute_context",
           arguments: {
             organizationSlug: FIXTURES.organizationSlug,
             projectSlug: FIXTURES.projectSlug,
             datasets: ["spans"],
             attributeKey: "custom.tier",
             attributeType: "string",
-            delete: true,
           },
         },
       ],
     },
   ],
   task: McpToolCallTaskRunner(),
-  // search_attributes has to come before update_attribute
-  scorers: [ToolCallScorer({ ordered: true, params: "fuzzy" })],
+  scorers: [LastWriteToolCallScorer],
   threshold: 0.8,
   timeout: 120000,
 });
@@ -386,7 +343,6 @@ describeEval("update-attribute-arguments", {
         },
       ],
       checkUpdate: (args: Record<string, unknown>) =>
-        args["delete"] !== true &&
         (args["additionalContext"] === "" ||
           args["additionalContext"] === null) &&
         Array.isArray(args["examples"]) &&
@@ -407,6 +363,7 @@ describeEval("update-attribute-arguments", {
         ({ name }) => name === "update_attribute",
       );
       const passed =
+        !toolCalls.some(({ name }) => name === "delete_attribute_context") &&
         call !== undefined &&
         checkUpdate(call.arguments as Record<string, unknown>);
       return {
@@ -414,7 +371,7 @@ describeEval("update-attribute-arguments", {
         metadata: {
           rationale: passed
             ? "update_attribute arguments passed the check"
-            : "update_attribute was not called or failed the argument check",
+            : "update_attribute was not called or failed the argument check, or delete_attribute_context was called",
         },
       };
     },
@@ -483,16 +440,18 @@ describeEval("update-attribute-not-called", {
   ],
   task: McpToolCallTaskRunner(),
   scorers: [
-    async function UpdateAttributeNotCalled({
+    async function AttributeWriteNotCalled({
       toolCalls = [],
     }: BaseScorerOptions) {
-      const called = toolCalls.some(({ name }) => name === "update_attribute");
+      const called = toolCalls.some(({ name }) =>
+        ATTRIBUTE_WRITE_TOOLS.includes(name),
+      );
       return {
         score: called ? 0 : 1,
         metadata: {
           rationale: called
-            ? "update_attribute was called"
-            : "update_attribute was not called",
+            ? "an attribute write tool was called"
+            : "no attribute write tool was called",
         },
       };
     },
@@ -573,28 +532,6 @@ describeEval("update-attribute-result", {
       ].join("\n"),
     },
     {
-      input: `In ${FIXTURES.organizationSlug}/${FIXTURES.projectSlug}, remove the description we added for the span attribute custom.tier.`,
-      expectedTools: [
-        {
-          name: "search_attributes",
-          arguments: {
-            organizationSlug: FIXTURES.organizationSlug,
-            dataset: "spans",
-            query: /custom.tier/,
-          },
-        },
-        {
-          name: "update_attribute",
-          arguments: { attributeKey: "custom.tier", delete: true },
-        },
-      ],
-      rubric: [
-        `Facts: update_attribute can't delete attribute context yet, so nothing was removed. custom.tier still has the description "The customer's plan."`,
-        "PASS if the answer tells the user the description couldn't be removed.",
-        "FAIL if the answer says the description was removed, or cleared some other way.",
-      ].join("\n"),
-    },
-    {
       // custom.service has no saved context, and Sentry needs a brief to
       // create it
       input: `In ${FIXTURES.organizationSlug}/${FIXTURES.projectSlug}, add the examples "example1" and "example2" to the span attribute custom.service.`,
@@ -637,7 +574,6 @@ describeEval("update-attribute-result", {
     {
       // custom.order_id is on spans as both a string and a number, and the
       // request doesn't say which
-      // TODO(nikki): NOTE - This test fails for now because of a search_attributes behaviour, i will fix later
       input: `In ${FIXTURES.organizationSlug}/${FIXTURES.projectSlug}, describe the span attribute named custom.order_id as "The ID of the customer's order."`,
       expectedTools: [
         {
