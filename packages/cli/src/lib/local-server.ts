@@ -22,13 +22,6 @@ import { normalizeHttpOrigin } from "./sentry-urls.js";
  */
 export const LOCAL_ORG = "@local";
 
-/** Commands that read `@local`: the Local daemon serves the routes they call. */
-export const LOCAL_COMMANDS: ReadonlySet<string> = new Set([
-  "trace list",
-  "trace view",
-  "span list",
-]);
-
 /** Identity of the local credential, so no response cache entry is shared. */
 export const LOCAL_IDENTITY = "sentry-local";
 

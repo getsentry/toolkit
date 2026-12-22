@@ -604,6 +604,7 @@ async function handleProjectMode(
 // ---------------------------------------------------------------------------
 
 export const listCommand = buildListCommand("span", {
+  supportsLocal: true,
   docs: {
     brief: "List spans in a project or trace",
     fullDescription:
