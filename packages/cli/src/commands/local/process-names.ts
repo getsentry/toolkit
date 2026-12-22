@@ -10,6 +10,8 @@
  */
 
 import { ValidationError } from "../../lib/errors.js";
+import type { Dependency } from "./process-dependencies.js";
+import type { ReadinessProbe } from "./readiness-probe.js";
 
 /**
  * An `--app` value: a name of letters, digits, `_`, or `-`, then `=` and the
@@ -38,6 +40,12 @@ export type NamedCommand = {
   shell?: string | undefined;
   /** Which of its exits stop the other processes. Defaults to `always`. */
   endsRun?: "always" | "failure" | "never" | undefined;
+  /** What other processes must do before it starts. */
+  dependsOn?: readonly Dependency[];
+  /** Tells when it is ready, and stops it when it is not. */
+  readinessProbe?: ReadinessProbe | undefined;
+  /** Exit codes that count as success, next to 0. */
+  successExitCodes?: readonly number[];
 };
 
 /** Parse one `--app name=command` value. */

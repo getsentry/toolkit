@@ -54,6 +54,7 @@ import {
   signalExitCode,
   ValidationError,
   VerifyFailedError,
+  stringifyUnknown,
 } from "../../lib/errors.js";
 import {
   blue,
@@ -152,11 +153,16 @@ import {
 } from "./output-capture.js";
 import { readProcessCompose } from "./process-compose.js";
 import {
+  type DependencyState,
+  dependencyStatus,
+} from "./process-dependencies.js";
+import {
   checkAppNames,
   type NamedCommand,
   parseAppFlag,
   SINGLE_COMMAND_NAME,
 } from "./process-names.js";
+import { startProbe } from "./readiness-probe.js";
 import type { LocalProcess } from "../../output-schemas/local.js";
 
 type RunFlags = {
@@ -924,7 +930,8 @@ export const runCommand = buildCommand({
       "process exits on its own and stops the others; a restarted process\n" +
       "that exits ends it only when no other process is left.\n\n" +
       "With no command, the run starts each process of the project's\n" +
-      "process-compose.yaml, if it has one, and ends when all have exited.\n" +
+      "process-compose.yaml, if it has one, in the order its depends_on and\n" +
+      "readiness_probe give, and ends when all have exited.\n" +
       "Otherwise it detects one dev command.\n\n" +
       "Use --json to stream versioned JSON records to stdout for agents,\n" +
       "one per line when piped. The app's output then reaches no terminal:\n" +
@@ -1338,6 +1345,7 @@ export const runCommand = buildCommand({
             captureUrl,
             childDsn,
             endsRun: named.endsRun ?? "always",
+            named,
           };
         });
       } else {
@@ -1367,9 +1375,10 @@ export const runCommand = buildCommand({
         ];
       }
       for (const app of apps) {
+        const after = app.named?.dependsOn?.map(({ name }) => name) ?? [];
         logger.info(
           shellCommands
-            ? `Starting ${bold(app.name)}: ${app.args.join(" ")}`
+            ? `Starting ${bold(app.name)}${after.length > 0 ? ` after ${after.join(", ")}` : ""}: ${app.args.join(" ")}`
             : `Starting: ${bold(app.args.join(" "))}`,
         );
       }
@@ -1522,9 +1531,10 @@ export const runCommand = buildCommand({
       }
       proc.state = "exited";
       proc.exit = exit;
+      proc.stopProbe?.();
       reportProcesses();
       const { endsRun, name } = proc.app;
-      const failed = exitFailed(exit);
+      const failed = processFailed(proc);
       if (
         (proc.restarts === 0 &&
           (endsRun === "always" || (endsRun === "failure" && failed))) ||
@@ -1532,24 +1542,22 @@ export const runCommand = buildCommand({
         interruptState.timedOut ||
         interruptState.verified
       ) {
-        endRun(exit);
+        endRun(failed ? exit : CLEAN_EXIT);
         return;
       }
-      if (procs.every((p) => p.state === "exited")) {
-        // A failure that the run went on after still counts at its end.
-        const failure = procs.find(
-          (p) => p.app.endsRun !== "always" && p.exit && exitFailed(p.exit),
-        );
-        endRun(failure?.exit ?? exit);
-        return;
-      }
-      if (!ended && (failed || proc.restarts > 0)) {
+      if (!ended && (failed || proc.restarts > 0) && !allExited()) {
         const restartHint = daemonSession
           ? ` Restart it with ${sentry`local session restart ${commandArg(daemonSession.label)} ${commandArg(name)}`}.`
           : "";
         logger.warn(
           `${bold(name)} exited with code ${exit.signal ? signalExitCode(exit.signal) : exit.code}.${restartHint}`,
         );
+      }
+      startDue();
+      if (allExited()) {
+        // A failure that the run went on after still counts at its end.
+        // `--app` processes never outlive one, so the last exit counts.
+        endRun(endsRun === "always" ? exit : endOfAll(procs));
       }
     };
     const onError = (proc: RunProcess, child: ChildProcess, err: Error) => {
@@ -1558,15 +1566,20 @@ export const runCommand = buildCommand({
         return;
       }
       proc.state = "exited";
+      proc.stopProbe?.();
       reportProcesses();
       const error = appSpawnError(proc.app, err);
       if (proc.restarts === 0) {
         spawnFailed = true;
         endRun(error);
-      } else if (procs.every((p) => p.state === "exited")) {
-        endRun(error);
-      } else {
+        return;
+      }
+      if (!allExited()) {
         logger.warn(error.message);
+      }
+      startDue();
+      if (allExited()) {
+        endRun(error);
       }
     };
 
@@ -1581,12 +1594,17 @@ export const runCommand = buildCommand({
       const [cmd = "", ...cmdArgs] = app.args;
       // A shell command runs through the platform shell (`sh -c`, or
       // `cmd.exe /c` on Windows, which also finds `.cmd` files).
-      const child = app.shell
-        ? spawn(cmd, [], { ...options, shell: app.shell })
-        : spawnUserCommand(cmd, cmdArgs, {
-            ...options,
-            resolveCwd: app.cwd,
-          });
+      let child: ChildProcess;
+      try {
+        child = app.shell
+          ? spawn(cmd, [], { ...options, shell: app.shell })
+          : spawnUserCommand(cmd, cmdArgs, {
+              ...options,
+              resolveCwd: app.cwd,
+            });
+      } catch (err) {
+        throw appSpawnError(app, err);
+      }
       proc.child = child;
       proc.forwarder = interruptForwarder(child, ownGroup);
       proc.state = "running";
@@ -1603,14 +1621,105 @@ export const runCommand = buildCommand({
       );
       child.on("error", (err) => onError(proc, child, err));
       reportProcesses();
+      startReadinessProbe(proc, child);
+    };
+
+    const startReadinessProbe = (proc: RunProcess, child: ChildProcess) => {
+      const { name, named, env, shell } = proc.app;
+      const probe = named?.readinessProbe;
+      proc.ready = false;
+      if (!probe) {
+        return;
+      }
+      proc.stopProbe = startProbe(probe, {
+        env,
+        shell,
+        onCheck: (failure) => {
+          if (failure === undefined && !proc.ready) {
+            logger.info(`${bold(name)} is ready`);
+          }
+          proc.ready = failure === undefined;
+          startDue();
+        },
+        onGiveUp: (failure) => {
+          if (stopping()) {
+            return;
+          }
+          const waited = Math.round(
+            (Date.now() - (proc.startedAt ?? Date.now())) / 1000,
+          );
+          logger.warn(
+            `Stopping ${bold(name)} after ${waited}s: its readiness_probe failed ${probe.failureThreshold} times in a row (${failure}). If it needs more time, raise failure_threshold or initial_delay_seconds.`,
+          );
+          void gracefulKill(child, ownGroup);
+        },
+      });
+    };
+
+    const allExited = () => procs.every((p) => p.state === "exited");
+    const stopping = () =>
+      ended ||
+      interruptState.interrupted ||
+      interruptState.timedOut ||
+      interruptState.verified;
+
+    // Start each process that has all it depends on, and give up on one that
+    // never will. Either can decide for others, so go on until nothing changes.
+    const startDue = () => {
+      const byName = new Map(procs.map((proc) => [proc.app.name, proc]));
+      const stateOf = (name: string): DependencyState => {
+        const dependency = byName.get(name);
+        return dependency
+          ? dependencyState(dependency)
+          : { started: false, ready: false, ended: true, succeeded: false };
+      };
+      let changed = true;
+      while (changed) {
+        changed = false;
+        for (const proc of procs) {
+          const { name, named } = proc.app;
+          const dependsOn = named?.dependsOn ?? [];
+          const status =
+            proc.state === "starting" && !stopping()
+              ? dependencyStatus(dependsOn, stateOf)
+              : "waiting";
+          if (status === "waiting") {
+            continue;
+          }
+          changed = true;
+          if (status !== "met") {
+            const { name: dependency, condition } = status.failed;
+            proc.state = "exited";
+            reportProcesses();
+            logger.warn(
+              `${bold(name)} won't start: ${dependency} ${DEPENDENCY_FAILURES[condition]}.`,
+            );
+            continue;
+          }
+          if (dependsOn.length > 0) {
+            logger.info(`Starting ${bold(name)}`);
+          }
+          try {
+            start(proc);
+          } catch (err) {
+            proc.state = "exited";
+            spawnFailed = true;
+            endRun(err instanceof Error ? err : new Error(String(err)));
+            return;
+          }
+        }
+      }
     };
 
     // Stop one process and start its command again, with the same env,
     // without ending the run.
     const restart = async (proc: RunProcess) => {
-      if (ended || proc.state === "restarting") {
+      // One that still waits to start does so once it can.
+      if (ended || proc.state === "restarting" || proc.state === "starting") {
         return;
       }
+      proc.stopProbe?.();
+      proc.ready = false;
       proc.state = "restarting";
       reportProcesses();
       logger.info(`Restarting ${bold(proc.app.name)}…`);
@@ -1646,28 +1755,11 @@ export const runCommand = buildCommand({
       } catch (err) {
         proc.state = "exited";
         reportProcesses();
-        logger.warn(appSpawnError(proc.app, err).message);
+        logger.warn(stringifyUnknown(err));
       }
     };
 
-    // The app whose spawn failed, for the error.
-    let starting = apps[0];
-    try {
-      for (const proc of procs) {
-        starting = proc.app;
-        start(proc);
-      }
-    } catch (err) {
-      ended = true;
-      await Promise.all(
-        procs.flatMap(({ child }) =>
-          child ? [gracefulKill(child, ownGroup)] : [],
-        ),
-      );
-      await tail.cleanup();
-      await releaseSession(true);
-      throw starting ? appSpawnError(starting, err) : err;
-    }
+    startDue();
     processControl.restart = (name) => {
       const proc = procs.find(({ app }) => app.name === name);
       if (proc) {
@@ -1743,6 +1835,9 @@ export const runCommand = buildCommand({
       exit = yield* records.until(runEnded);
     } finally {
       ended = true;
+      for (const { stopProbe } of procs) {
+        stopProbe?.();
+      }
       if (timeoutId !== undefined) {
         clearTimeout(timeoutId);
       }
@@ -1865,6 +1960,8 @@ type AppCommand = {
   /** The session DSN the app gets as SENTRY_DSN, if any. */
   childDsn: string | undefined;
   endsRun: NonNullable<NamedCommand["endsRun"]>;
+  /** The shell command it came from, with its dependencies and probe. */
+  named?: NamedCommand;
 };
 
 /** The error for an app that could not start, naming its shell if it has one. */
@@ -1893,6 +1990,9 @@ type RunProcess = {
   restarts: number;
   /** How it last ended on its own; a restart's stop doesn't count. */
   exit?: ChildExit | undefined;
+  /** Whether its last readiness check passed. */
+  ready?: boolean;
+  stopProbe?: (() => void) | undefined;
   output: ProcessOutput | undefined;
   capture: OutputCapture | undefined;
 };
@@ -1923,8 +2023,45 @@ type ChildExit = {
   signal: NodeJS.Signals | null;
 };
 
-function exitFailed({ code, signal }: ChildExit): boolean {
-  return signal !== null || code !== 0;
+const CLEAN_EXIT: ChildExit = { code: 0, signal: null };
+
+/**
+ * How a run ends once every process has: with the first one that failed, or
+ * with a plain failure when one only failed to start.
+ */
+function endOfAll(procs: readonly RunProcess[]): ChildExit {
+  const failures = procs.filter(processFailed);
+  return failures.length === 0
+    ? CLEAN_EXIT
+    : (failures.find(({ exit }) => exit)?.exit ?? {
+        code: EXIT.GENERAL,
+        signal: null,
+      });
+}
+
+/** Why a dependency keeps a process from starting. */
+const DEPENDENCY_FAILURES = {
+  process_started: "did not start",
+  process_completed: "did not run",
+  process_completed_successfully: "did not complete successfully",
+  process_healthy: "ended before it was ready",
+};
+
+/** Whether a process that exited failed, by its own success codes. */
+function processFailed({ app, exit }: RunProcess): boolean {
+  const code = exit?.signal === null ? exit.code : null;
+  return !(code === 0 || app.named?.successExitCodes?.includes(code ?? -1));
+}
+
+/** What a process has done so far, for the ones that depend on it. */
+function dependencyState(proc: RunProcess): DependencyState {
+  const ended = proc.state === "exited";
+  return {
+    started: proc.startedAt !== undefined,
+    ready: proc.ready === true,
+    ended,
+    succeeded: ended && !processFailed(proc),
+  };
 }
 
 /**
