@@ -1716,6 +1716,7 @@ export const runCommand = buildCommand({
         return;
       }
       proc.stopProbe?.();
+      proc.ready = false;
       proc.state = "restarting";
       reportProcesses();
       logger.info(`Restarting ${bold(proc.app.name)}…`);

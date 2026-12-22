@@ -989,6 +989,59 @@ setInterval(() => {}, 1000);
         },
         20_000,
       );
+
+      test.skipIf(process.platform === "win32")(
+        "a process that restarts is not ready for the ones that depend on it",
+        async () => {
+          const { stream } = fakeDaemonProcesses();
+          // It takes a while to stop, and setup is done within that time.
+          await writeFile(
+            join(tmpDir, "api.cjs"),
+            `const fs = require("node:fs");
+const again = fs.existsSync("stopping");
+fs.appendFileSync("order.log", "api up\\n");
+process.on("SIGTERM", () => {
+  fs.writeFileSync("stopping", "");
+  setTimeout(() => { fs.appendFileSync("order.log", "api down\\n"); fs.rmSync("up"); process.exit(0); }, 1500);
+});
+fs.writeFileSync("up", "");
+setTimeout(() => process.exit(0), again ? 3000 : 15000);
+`,
+          );
+          await writeFile(
+            join(tmpDir, "setup.cjs"),
+            `setInterval(() => { if (require("node:fs").existsSync("stopping")) process.exit(0); }, 50);\n`,
+          );
+          await writeFile(
+            join(tmpDir, "process-compose.yaml"),
+            `
+processes:
+  api:
+    command: '"${process.execPath}" api.cjs'
+    readiness_probe: {exec: {command: test -f up}, period_seconds: 1}
+  setup: {command: '"${process.execPath}" setup.cjs'}
+  web:
+    command: echo web >> order.log
+    depends_on:
+      api: {condition: process_healthy}
+      setup: {condition: process_completed_successfully}
+`,
+          );
+          const { info, result } = await runInSession([]);
+          await vi.waitFor(
+            () => expect(info.mock.calls.join("\n")).toMatch(/api\S* is ready/),
+            { timeout: 5000 },
+          );
+          stream.restart?.("api");
+          await result;
+          expect(
+            (await readFile(join(tmpDir, "order.log"), "utf8"))
+              .trim()
+              .split("\n"),
+          ).toEqual(["api up", "api down", "api up", "web"]);
+        },
+        20_000,
+      );
     });
 
     describe("and --verify", () => {
