@@ -158,7 +158,7 @@ account.
   prints captured output, so output never loops back into itself.
 - `local run` with two or more quoted commands starts them together, all
   sending to one receiver. Stopping them stops every process each command
-  started, not only its shell (on Windows, only the shell).
+  started, not only its shell.
 - With no command, a run starts what the project's process-compose file
   names, before it looks for one dev command. The file only fills in the
   same named processes that `--app` gives; nothing writes one, and the

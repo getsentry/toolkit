@@ -223,12 +223,14 @@ export function buildFindResult({
   totalAttributes,
   mayBeIncomplete,
   apiNotes,
+  canEditAttributes,
 }: ResultSettings & {
   query: string;
   matches: AttributeMatches;
   bestMatchAttributeDetails: TraceItemAttributeDetails | undefined;
   totalAttributes: number;
   apiNotes?: string[];
+  canEditAttributes: boolean;
 }): SearchAttributesOutput {
   const { noun, associatedTool } = DATASET_LABELS[dataset];
   const { best, candidates } = matches;
@@ -244,7 +246,24 @@ export function buildFindResult({
       "Try another `query`, or omit `query` to list every attribute.",
     ];
   } else {
-    notes = [`Use a key with \`${associatedTool}\` to query its values.`];
+    notes = [];
+    // Sentry stores one name per type, so `x` and `tags[x,number]` are two
+    // attributes. Agents otherwise pick the key that matches the name exactly.
+    const matched = best ? [best, ...candidates] : candidates;
+    for (const name of new Set(matched.map((attribute) => attribute.name))) {
+      const sameName = matched.filter((attribute) => attribute.name === name);
+      if (sameName.length > 1) {
+        notes.push(
+          `\`${name}\` names ${sameName.length} separate attributes: ${sameName.map(({ key, type }) => `\`${key}\` (${type})`).join(", ")}.`,
+        );
+      }
+    }
+    if (canEditAttributes && notes.length > 0) {
+      notes.push(
+        "Before using `update_attribute` or `delete_attribute_context` on attributes that share a name, don't pick one yourself: unless the request says which, ask the user.",
+      );
+    }
+    notes.push(`Use a key with \`${associatedTool}\` to query its values.`);
   }
   if (mayBeIncomplete) notes.push(KEY_CAP_NOTE);
   if (apiNotes) notes.push(...apiNotes);
