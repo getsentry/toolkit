@@ -543,9 +543,24 @@ function findTraceSession(
   return;
 }
 
+/**
+ * How to name a session so that the name selects it again: its label, or its
+ * ID when the label now reads from another session that reuses it.
+ */
+function sessionReference(
+  source: LocalApiSource,
+  session: LocalApiSession,
+): string {
+  return source.find(session.label)?.id === session.id
+    ? session.label
+    : session.id;
+}
+
 /** Context every span and error of a trace response shares. */
 type TraceContext = {
   session: LocalApiSession;
+  /** Project slug of the items; see {@link sessionReference}. */
+  project: string;
   records: ReadonlyMap<string, LocalSpanRecord>;
   attributes: readonly string[];
 };
@@ -565,7 +580,7 @@ function toErrorItem(
     description: error.title,
     event_id: error.eventId ?? "",
     project_id: 0,
-    project_slug: context.session.label,
+    project_slug: context.project,
     transaction,
     issue_id: 0,
     level: error.level ?? "error",
@@ -596,7 +611,7 @@ function toSpanItem(
     event_id: span.span_id,
     description: span.description ?? "",
     project_id: 0,
-    project_slug: context.session.label,
+    project_slug: context.project,
     transaction,
     children: span.children.map(
       (child) =>
@@ -642,6 +657,7 @@ export function getTrace(
   const raw = params.query.additional_attributes;
   const context: TraceContext = {
     session: found.session,
+    project: sessionReference(source, found.session),
     records: new Map(found.spans.map((span) => [span.spanId, span])),
     attributes: raw === undefined ? [] : [raw].flat(),
   };

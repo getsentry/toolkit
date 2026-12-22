@@ -584,6 +584,26 @@ describe("viewCommand.func", () => {
     expect(output).not.toContain("--web");
   });
 
+  test("names a local trace's own session over the one typed", async () => {
+    getDetailedTraceSpy.mockResolvedValue(
+      sampleSpans.map((span) => ({ ...span, project_slug: "older-session" })),
+    );
+
+    const { context, stdoutWrite } = createMockContext();
+    const func = await loadCommand(viewCommand);
+    await func.call(
+      context,
+      { json: false, web: false, spans: 100 },
+      "local/web",
+      "aaaa1111bbbb2222cccc3333dddd4444",
+    );
+
+    const output = stdoutWrite.mock.calls.map((c) => c[0]).join("");
+    expect(output).toContain(
+      "sentry local trace view older-session aaaa1111bbbb2222cccc3333dddd4444",
+    );
+  });
+
   describe("linked replays", () => {
     const TRACE_ID = "aaaa1111bbbb2222cccc3333dddd4444";
     const REPLAY_ID = "63f8ece8e1d24177bfedcec2bf391ee3";

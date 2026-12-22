@@ -342,6 +342,24 @@ describe("getTrace", () => {
     ]);
   });
 
+  test("names the session by ID once a newer one reuses its name", async () => {
+    const { plane, source } = await sessionWith(checkout);
+    const [older] = source.sessions();
+    const project = () => {
+      const { body } = getTrace(source, {
+        org: "local",
+        traceId: TRACE_ID,
+        query: {},
+      });
+      return (body as unknown as { project_slug: string }[])[0]?.project_slug;
+    };
+    expect(project()).toBe("web");
+
+    await ingest(plane, "web", [users]);
+    expect(source.find("web")?.id).not.toBe(older?.id);
+    expect(project()).toBe(older?.id);
+  });
+
   test("answers an empty list for an unknown trace", async () => {
     const { source } = await sessionWith(checkout);
     expect(

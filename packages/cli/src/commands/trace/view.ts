@@ -87,9 +87,10 @@ function buildViewHint(
   summary: ReturnType<typeof computeTraceSummary>,
 ): string {
   if (isLocalOrg(org)) {
-    // A local project is a session, which a trace never leaves. Only Local's
-    // own view has logs: the trace endpoint doesn't return them.
-    const session = projectFilter ?? summary.projects[0] ?? "";
+    // A local project is a session, which a trace never leaves. The trace's
+    // own project comes first: the one typed may name another session. Only
+    // Local's own view has logs: the trace endpoint doesn't return them.
+    const session = summary.projects[0] ?? projectFilter ?? "";
     return `Tip: See this trace with its logs: ${sentry`local trace view ${commandArg(session)} ${traceId}`}`;
   }
   if (projectFilter) {
