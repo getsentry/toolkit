@@ -227,6 +227,14 @@ const RUBY_PROJECT_RUNNERS = new Set(["foreman", "overmind"]);
 /** A script in the project's `bin/`, such as Rails' `bin/dev`. */
 const BIN_SCRIPT_RE = /^(?:\.[\\/])?bin[\\/]/;
 
+/** The program a command starts, without its path or Windows extension. */
+function programName(argv: readonly string[]): string {
+  return win32
+    .basename(argv[0] ?? "")
+    .toLowerCase()
+    .replace(/\.(exe|cmd|bat)$/, "");
+}
+
 /**
  * Whether a session run should hand the app its DSN: the detected app takes
  * only a DSN, the program is one whose SDK does, or a Ruby project starts
@@ -242,10 +250,7 @@ export function needsSessionDsn(
     return true;
   }
   const command = args[0] ?? "";
-  const program = win32
-    .basename(command)
-    .toLowerCase()
-    .replace(/\.(exe|cmd|bat)$/, "");
+  const program = programName(args);
   if (SESSION_DSN_PROGRAMS.has(program)) {
     return true;
   }
@@ -277,35 +282,20 @@ function dotenvWithDsn(cwd: string): string | undefined {
   });
 }
 
-/** Node.js, its package managers, and dev servers and runners that start it. */
-const NODE_PROGRAM_RE =
-  /^(?:node|nodejs|bun|bunx|npm|npx|pnpm|pnpx|yarn|corepack|tsx|ts-node|nodemon|next|nuxt|nuxi|vite|astro|remix|react-router|nest|turbo|nx)$/;
-
-/** Python, its package managers, and servers that start a Python app. */
-const PYTHON_PROGRAM_RE =
-  /^(?:python[\d.]*|py|uv|uvx|poetry|pdm|pipenv|hatch|rye|flask|django-admin|fastapi|uvicorn|gunicorn|hypercorn|daphne|granian|celery)$/;
+/** Node.js and its package managers. */
+const NODE_PROGRAMS = new Set(["node", "npm", "npx", "pnpm", "yarn", "bun"]);
 
 /**
- * Whether an app may get the placeholder DSN: only when its command names a
- * Node.js program. Without a DSN, the Python SDK sends everything to
- * Spotlight, but with one it follows the app's own sample rates, so the
- * placeholder would lose events. A command that names both gets none.
+ * Whether an app gets the placeholder DSN: one that Node.js or its package
+ * manager starts, or that runs from a package.json script. It works around a
+ * bug in the Node.js SDK, and a DSN can change what other SDKs send.
  */
-function takesPlaceholderDsn(argv: readonly string[]): boolean {
-  if (needsSessionDsn(argv)) {
-    return false;
-  }
-  const programs = argv
-    .flatMap((arg) => arg.split(/[\s"'`;&|()]+/))
-    .map((word) =>
-      win32
-        .basename(word)
-        .toLowerCase()
-        .replace(/\.(exe|cmd|bat)$/, ""),
-    );
+function takesPlaceholderDsn(
+  argv: readonly string[],
+  commandSource: string,
+): boolean {
   return (
-    programs.some((program) => NODE_PROGRAM_RE.test(program)) &&
-    !programs.some((program) => PYTHON_PROGRAM_RE.test(program))
+    isPackageJsonSource(commandSource) || NODE_PROGRAMS.has(programName(argv))
   );
 }
 
@@ -1055,7 +1045,7 @@ export const runCommand = buildCommand({
         flags,
         this.cwd,
         commandSource,
-        { shell: single !== undefined, dsnOnlyApp },
+        single !== undefined,
       );
       return;
     }
@@ -1288,7 +1278,8 @@ export const runCommand = buildCommand({
         (app) => !app.childDsn && likelyDsnOnly(argvOf(app)),
       );
       const nodeApps = apps.filter(
-        (app) => !app.childDsn && !dsnOnlyApp && takesPlaceholderDsn(app.args),
+        (app) =>
+          !app.childDsn && takesPlaceholderDsn(argvOf(app), commandSource),
       );
       const placeholderDsn =
         nodeApps.length > 0 ? await placeholderDsnFor(this.cwd) : undefined;
@@ -2039,15 +2030,8 @@ async function* runWithVerify(
   flags: RunFlags,
   cwd: string,
   commandSource: string,
-  {
-    shell,
-    dsnOnlyApp,
-  }: {
-    /** Whether `args` is one command line for the platform shell. */
-    shell: boolean;
-    /** Whether the detected app's SDK takes only a DSN. */
-    dsnOnlyApp: boolean;
-  },
+  /** Whether `args` is one command line for the platform shell. */
+  shell = false,
 ): AsyncGenerator<never, void, unknown> {
   const retention = createLocalRetentionBuffer(flags["max-envelopes"]);
   const buffer = retention.buffer;
@@ -2098,10 +2082,10 @@ async function* runWithVerify(
   };
 
   const childEnv = buildChildEnv(spotlightUrl, commandSource, cwd);
-  const placeholderDsn =
-    !dsnOnlyApp && takesPlaceholderDsn(args)
-      ? await placeholderDsnFor(cwd)
-      : undefined;
+  const argv = shell ? (args[0] ?? "").trim().split(/\s+/) : args;
+  const placeholderDsn = takesPlaceholderDsn(argv, commandSource)
+    ? await placeholderDsnFor(cwd)
+    : undefined;
   if (placeholderDsn) {
     childEnv["SENTRY_DSN"] = placeholderDsn;
   }

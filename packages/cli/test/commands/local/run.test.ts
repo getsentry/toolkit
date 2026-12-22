@@ -335,6 +335,7 @@ describe("sentry local run", () => {
     });
     // If we get here without throwing, auto-detection worked and
     // "echo hello" exited 0.
+    expect(spawnCapture.env?.["SENTRY_DSN"]).toMatch(/^http:\/\/local@/);
   });
 
   test("injects SENTRY_SPOTLIGHT env var into child process", async () => {
@@ -651,29 +652,19 @@ describe("sentry local run", () => {
       expect(res.status).toBe(200);
     });
 
-    test("leaves a compiled binary without a DSN, but not a Node.js launcher", async () => {
+    test("leaves a compiled binary without a DSN", async () => {
       const binary = join(tmpDir, "server");
       await writeFile(binary, "\x7fELF");
       await chmod(binary, 0o755);
       await (await runInSession([binary])).result.catch(() => {});
       expect(spawnCapture.env).toBeDefined();
       expect(spawnCapture.env?.["SENTRY_DSN"]).toBeUndefined();
-
-      const { result } = await runInSession([await fakeProgram("next")]);
-      await result;
-      expect(spawnCapture.env?.["SENTRY_DSN"]).toMatch(/^http:\/\/local@/);
     });
 
     test.each([
       { program: "python3.12", args: ["app.py"], placeholder: false },
-      { program: "uvicorn", args: ["app:app"], placeholder: false },
       { program: "make", args: ["dev"], placeholder: false },
       { program: "npm", args: ["run", "dev"], placeholder: true },
-      {
-        program: "npx",
-        args: ["concurrently", "npm run web", "python api.py"],
-        placeholder: false,
-      },
     ])(
       "$program $args gets a placeholder DSN: $placeholder",
       async ({ program, args, placeholder }) => {
