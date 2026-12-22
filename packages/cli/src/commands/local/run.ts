@@ -22,7 +22,6 @@ import {
   spawn,
 } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { open } from "node:fs/promises";
 import type { Server } from "node:http";
 import type { Writable } from "node:stream";
 import { basename, join, resolve, win32 } from "node:path";
@@ -278,41 +277,36 @@ function dotenvWithDsn(cwd: string): string | undefined {
   });
 }
 
-/** Whether the file at `path` is a script, as opposed to a compiled binary. */
-async function isScript(path: string): Promise<boolean> {
-  if (/\.(?:cmd|bat)$/i.test(path)) {
-    return true;
-  }
-  try {
-    const file = await open(path);
-    try {
-      const { buffer } = await file.read(Buffer.alloc(2), 0, 2, 0);
-      return buffer.toString("latin1") === "#!";
-    } finally {
-      await file.close();
-    }
-  } catch (error) {
-    logger.debug(`Could not read ${path}`, error);
-    return false;
-  }
-}
+/** Node.js, its package managers, and dev servers and runners that start it. */
+const NODE_PROGRAM_RE =
+  /^(?:node|nodejs|bun|bunx|npm|npx|pnpm|pnpx|yarn|corepack|tsx|ts-node|nodemon|next|nuxt|nuxi|vite|astro|remix|react-router|nest|turbo|nx)$/;
+
+/** Python, its package managers, and servers that start a Python app. */
+const PYTHON_PROGRAM_RE =
+  /^(?:python[\d.]*|py|uv|uvx|poetry|pdm|pipenv|hatch|rye|flask|django-admin|fastapi|uvicorn|gunicorn|hypercorn|daphne|granian|celery)$/;
 
 /**
- * Whether an app may get the placeholder DSN. Not when its SDK takes only a
- * DSN, since the placeholder drops what it gets. A command given by its path
- * can be a compiled Go or Rust binary, but also a Node.js or Python launcher
- * such as `./node_modules/.bin/next`, which is a script.
+ * Whether an app may get the placeholder DSN: only when its command names a
+ * Node.js program. Without a DSN, the Python SDK sends everything to
+ * Spotlight, but with one it follows the app's own sample rates, so the
+ * placeholder would lose events. A command that names both gets none.
  */
-async function takesPlaceholderDsn(
-  argv: readonly string[],
-  cwd: string,
-  dsnOnlyApp: boolean,
-): Promise<boolean> {
-  const rubyProject = existsSync(join(cwd, "Gemfile"));
-  if (needsSessionDsn(argv, { dsnOnlyApp, rubyProject })) {
+function takesPlaceholderDsn(argv: readonly string[]): boolean {
+  if (needsSessionDsn(argv)) {
     return false;
   }
-  return !likelyDsnOnly(argv) || (await isScript(resolve(cwd, argv[0] ?? "")));
+  const programs = argv
+    .flatMap((arg) => arg.split(/[\s"'`;&|()]+/))
+    .map((word) =>
+      win32
+        .basename(word)
+        .toLowerCase()
+        .replace(/\.(exe|cmd|bat)$/, ""),
+    );
+  return (
+    programs.some((program) => NODE_PROGRAM_RE.test(program)) &&
+    !programs.some((program) => PYTHON_PROGRAM_RE.test(program))
+  );
 }
 
 /**
@@ -828,9 +822,9 @@ export const runCommand = buildCommand({
       "automatically and shut down when the child process exits.\n\n" +
       "The child process inherits all current env vars plus\n" +
       "SENTRY_SPOTLIGHT, the same URL under framework client prefixes\n" +
-      "(NEXT_PUBLIC_, VITE_, etc.), and SENTRY_TRACES_SAMPLE_RATE=1. An app\n" +
-      "with no SENTRY_DSN also gets a placeholder one that sends nothing\n" +
-      "anywhere, so its traces link to the services it calls.\n\n" +
+      "(NEXT_PUBLIC_, VITE_, etc.), and SENTRY_TRACES_SAMPLE_RATE=1. A\n" +
+      "Node.js app with no SENTRY_DSN also gets a placeholder one that sends\n" +
+      "nothing anywhere, so its traces link to the services it calls.\n\n" +
       "What your SDK needs:\n" +
       "  - Node.js, Python, and Ruby servers read SENTRY_SPOTLIGHT on their own.\n" +
       "  - PHP needs 'spotlight' => getenv('SENTRY_SPOTLIGHT') in its options.\n" +
@@ -847,7 +841,7 @@ export const runCommand = buildCommand({
       "  - Cloudflare Workers (wrangler dev) need\n" +
       "    tunnel: env.SENTRY_SPOTLIGHT and a DSN (a placeholder works).\n" +
       "  - Without a DSN, browser replays are dropped and browser-to-server\n" +
-      "    traces do not link.\n" +
+      "    traces do not link. Python also drops logs buffered at exit.\n" +
       "  - The Next.js edge runtime sends no messages or logs here; its\n" +
       "    errors still arrive through the Node.js server.\n" +
       "Full setup for each SDK:\n" +
@@ -1293,18 +1287,13 @@ export const runCommand = buildCommand({
       needsDsn = apps.some(
         (app) => !app.childDsn && likelyDsnOnly(argvOf(app)),
       );
-      const takesPlaceholder = await Promise.all(
-        apps.map((app) =>
-          takesPlaceholderDsn(argvOf(app), this.cwd, dsnOnlyApp),
-        ),
+      const nodeApps = apps.filter(
+        (app) => !app.childDsn && !dsnOnlyApp && takesPlaceholderDsn(app.args),
       );
-      const spotlightApps = apps.filter((_, index) => takesPlaceholder[index]);
       const placeholderDsn =
-        spotlightApps.length > 0
-          ? await placeholderDsnFor(this.cwd)
-          : undefined;
+        nodeApps.length > 0 ? await placeholderDsnFor(this.cwd) : undefined;
       if (placeholderDsn) {
-        for (const app of spotlightApps) {
+        for (const app of nodeApps) {
           app.env = { ...app.env, SENTRY_DSN: placeholderDsn };
         }
       }
@@ -2109,10 +2098,10 @@ async function* runWithVerify(
   };
 
   const childEnv = buildChildEnv(spotlightUrl, commandSource, cwd);
-  const argv = shell ? (args[0] ?? "").trim().split(/\s+/) : args;
-  const placeholderDsn = (await takesPlaceholderDsn(argv, cwd, dsnOnlyApp))
-    ? await placeholderDsnFor(cwd)
-    : undefined;
+  const placeholderDsn =
+    !dsnOnlyApp && takesPlaceholderDsn(args)
+      ? await placeholderDsnFor(cwd)
+      : undefined;
   if (placeholderDsn) {
     childEnv["SENTRY_DSN"] = placeholderDsn;
   }
