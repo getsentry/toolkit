@@ -160,6 +160,8 @@ export async function ingestOtlp(
     /** URL the request was posted to, which identifies Local's own routes. */
     receiverUrl: string;
     userAgent: string | undefined;
+    /** Name of the run's process whose URL took the request. */
+    process?: string | undefined;
     /** Capture had stopped by the time the body arrived. */
     closed?: boolean;
   },
@@ -210,6 +212,7 @@ async function admit(
     contentType: SENTRY_ENVELOPE,
     receiverUrl: input.receiverUrl,
     userAgent: input.userAgent,
+    process: input.process,
   });
   return {
     format,

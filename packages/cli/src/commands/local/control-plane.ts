@@ -110,13 +110,15 @@ const SESSION_INGEST_PATHS = [
   ...INGEST_SUFFIXES.map((suffix) => `${PROCESS_PATH}${suffix}`),
 ];
 /**
- * OTLP/HTTP paths under a session URL, which exporters build by appending
- * `/v1/<signal>` to `OTEL_EXPORTER_OTLP_ENDPOINT`. Relay also takes them
- * with a trailing slash.
+ * OTLP/HTTP paths under a session's URL or a process's, which exporters build
+ * by appending `/v1/<signal>` to `OTEL_EXPORTER_OTLP_ENDPOINT`. Relay also
+ * takes them with a trailing slash.
  */
-const SESSION_OTLP_PATHS = (["traces", "logs"] as const).flatMap((signal) =>
-  [`/v1/${signal}`, `/v1/${signal}/`].map(
-    (suffix) => [`${SESSION_PATH}${suffix}`, signal] as const,
+const SESSION_OTLP_PATHS = [SESSION_PATH, PROCESS_PATH].flatMap((path) =>
+  (["traces", "logs"] as const).flatMap((signal) =>
+    [`/v1/${signal}`, `/v1/${signal}/`].map(
+      (suffix) => [`${path}${suffix}`, signal] as const,
+    ),
   ),
 );
 const SESSION_UI_ACTIONS = new Set(["reset", "close", "retention"]);
@@ -625,6 +627,7 @@ export function createLocalControlPlane({
             encoding: c.req.header("content-encoding"),
             receiverUrl: c.req.url,
             userAgent: c.req.header("user-agent"),
+            process: c.req.param("process"),
             closed: isClosed(),
           }),
       );

@@ -949,4 +949,28 @@ describe("OTLP/HTTP on a daemon session", () => {
     expect(closed.status).toBe(410);
     expect(closed.headers.get("content-type")).toBe("application/x-protobuf");
   });
+
+  test("takes traces and logs at a process's URL, and records which process sent them", async () => {
+    const plane = createLocalControlPlane({ controlToken: "otlp-test" });
+    const session = plane.sessionStore.create({ label: "otel", cwd: "/work" });
+    const responses = await Promise.all(
+      (["traces", "logs"] as const).map(
+        async (signal) =>
+          await plane.app.request(
+            `http://127.0.0.1:8969/stream/${session.id}/process/api/v1/${signal}`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/x-protobuf" },
+              body: Buffer.from(PROTOBUF[signal], "base64"),
+            },
+          ),
+      ),
+    );
+    expect(responses.map(({ status }) => status)).toEqual([200, 200]);
+    const processes = plane.sessionStore
+      .getBuffer(session.id)
+      .read({ all: true })
+      .map((container) => container.getParsedEnvelope()?.process);
+    expect(processes).toEqual(["api", "api"]);
+  });
 });

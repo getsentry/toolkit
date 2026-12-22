@@ -55,8 +55,8 @@ account.
   envelopes to it and viewers read its stream. The daemon's own `/stream`
   sends its session list and updates it as sessions start and close.
 - OpenTelemetry exporters send traces and logs over OTLP/HTTP, in protobuf
-  or JSON, to `/v1/traces` and `/v1/logs` under a session URL, or under a
-  receiver's `/stream`. That is the same base URL as `SENTRY_SPOTLIGHT`, so
+  or JSON, to `/v1/traces` and `/v1/logs` under a session URL, under one of
+  its process URLs, or under a receiver's `/stream`. That is the same base URL as `SENTRY_SPOTLIGHT`, so
   `local run` gives it to the app as `OTEL_EXPORTER_OTLP_ENDPOINT`, with
   `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`, unless the app already sets an
   endpoint. Local serves no gRPC, no metrics, and no OTLP ports (4317, 4318),

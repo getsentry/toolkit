@@ -394,8 +394,8 @@ How an SDK reaches a session depends on its Spotlight support:
   `npm:@sentry/node` reads `SENTRY_SPOTLIGHT` like Node.js.
 - **OpenTelemetry exporters** send OTLP/HTTP to
   `http://localhost:8969/stream/<id>/v1/traces` and `/v1/logs`. `local run
-  --session` sets `OTEL_EXPORTER_OTLP_ENDPOINT` to the session's URL, which
-  exporters append those paths to, unless it is already set.
+  --session` sets `OTEL_EXPORTER_OTLP_ENDPOINT` to the app's own URL under the
+  session, which exporters append those paths to, unless it is already set.
 
   Ruby uses only the host and port from `SENTRY_SPOTLIGHT` and posts to
   `/stream`, so the session path is lost. Set
