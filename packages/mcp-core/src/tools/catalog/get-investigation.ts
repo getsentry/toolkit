@@ -1,17 +1,18 @@
 import { z } from "zod";
-import {
-  type InvestigationBlock,
-  InvestigationTriggerSchema,
-} from "../../api-client/investigations";
+import type { InvestigationBlock } from "../../api-client/investigations";
 import { apiServiceFromContext } from "../../internal/tool-helpers/api";
 import { defineTool } from "../../internal/tool-helpers/define";
 import { structuredResult } from "../../internal/tool-helpers/results";
 import { ParamOrganizationSlug, ParamRegionUrl } from "../../schema";
 import { setTargetTagsAndAttributes } from "../../telem/scope";
 import type { ServerContext } from "../../types";
+import {
+  clip,
+  investigationSummaryOutputSchema,
+  mapInvestigationSummary,
+} from "../support/investigations";
 
 const MAX_BLOCKS = 30;
-const MAX_FIELD_CHARS = 4000;
 
 const blockOutputSchema = z.object({
   kind: z.string(),
@@ -24,25 +25,13 @@ const blockOutputSchema = z.object({
   finding: z.string().optional(),
 });
 
-export const getInvestigationOutputSchema = z.object({
-  investigationId: z.string(),
-  url: z.string(),
-  title: z.string(),
-  archived: z.boolean(),
-  runStatus: z.string().optional(),
-  summary: z.string().optional(),
-  description: z.string().optional(),
-  question: z.string().optional(),
-  trigger: InvestigationTriggerSchema.optional(),
-  blocks: z.array(blockOutputSchema),
-  omittedBlocks: z.number().optional(),
-});
-
-function clip(value: string | null | undefined) {
-  if (!value) return undefined;
-  if (value.length <= MAX_FIELD_CHARS) return value;
-  return `${value.slice(0, MAX_FIELD_CHARS)}… [${value.length - MAX_FIELD_CHARS} characters omitted]`;
-}
+export const getInvestigationOutputSchema =
+  investigationSummaryOutputSchema.extend({
+    description: z.string().optional(),
+    question: z.string().optional(),
+    blocks: z.array(blockOutputSchema),
+    omittedBlocks: z.number().optional(),
+  });
 
 function mapBlock(
   block: InvestigationBlock,
@@ -107,18 +96,13 @@ export default defineTool({
     });
     const blocks = investigation.blocks.slice(0, MAX_BLOCKS).map(mapBlock);
     return structuredResult({
-      investigationId: investigation.id,
-      url: api.getInvestigationUrl(organizationSlug, investigation.id),
-      title: investigation.title,
-      archived: investigation.status === "archived",
-      runStatus:
-        investigation.workflowStatus ??
-        investigation.workflowReport?.status ??
-        undefined,
-      summary: clip(investigation.summary),
+      ...mapInvestigationSummary(
+        investigation,
+        api.getInvestigationUrl(organizationSlug, investigation.id),
+        investigation.workflowReport?.status,
+      ),
       description: clip(investigation.summaryDescription),
       question: clip(investigation.source?.prompt),
-      trigger: investigation.trigger,
       blocks,
       omittedBlocks: investigation.blocks.length - blocks.length || undefined,
     });
