@@ -8,11 +8,14 @@
 
 import { readFileSync } from "node:fs";
 import { Archive, DebugSession, ObjectFile, PeFile } from "@sentry/symbolic";
+import { unzipSync } from "fflate";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { reportCliError } from "../../../src/lib/error-reporting.js";
 import {
   createIl2cppLineMapping,
   createSourceBundle,
+  createSourceBundleFromPaths,
+  type DifObjectInfo,
   extractEmbeddedPpdb,
   listSources,
   parseDebugFile,
@@ -191,6 +194,73 @@ describe("createSourceBundle", () => {
     expect(() =>
       createSourceBundle(toBytes("not an object file"), "x", () => null),
     ).toThrow();
+  });
+});
+
+describe("createSourceBundleFromPaths", () => {
+  const PDB = new URL(
+    "../../fixtures/dif/probe/CrashWithException.pdb",
+    import.meta.url,
+  );
+
+  /** The files of a bundle by name. */
+  function unzipBundle(bundle: Uint8Array | null): Record<string, string> {
+    const files = unzipSync(bundle as Uint8Array);
+    return Object.fromEntries(
+      Object.entries(files).map(([name, data]) => [
+        name,
+        new TextDecoder().decode(data),
+      ]),
+    );
+  }
+
+  test("builds the same bundle as a full parse", () => {
+    const data = new Uint8Array(readFileSync(PDB));
+    const object = parseDebugFile(data).objects[0] as DifObjectInfo;
+    const paths = listSources(data).objects[0]?.files.map((file) => file.path);
+    const readSource = (path: string) =>
+      path.endsWith(".h") ? toBytes(`// ${path}`) : null;
+
+    const parsed = createSourceBundle(data, "Crash.pdb", readSource);
+    const listed = createSourceBundleFromPaths(
+      object,
+      "Crash.pdb",
+      new Set(paths),
+      readSource,
+    );
+
+    expect(parsed.fileCount).toBeGreaterThan(0);
+    expect({ ...listed, bundle: null }).toEqual({ ...parsed, bundle: null });
+    expect(unzipBundle(listed.bundle)).toEqual(unzipBundle(parsed.bundle));
+  });
+
+  test("skips files that are missing or not UTF-8", () => {
+    const contents: Record<string, Uint8Array> = {
+      "/src/a.c": toBytes("int a;"),
+      "/src/b.bin": new Uint8Array([0xff, 0xfe]),
+    };
+    const result = createSourceBundleFromPaths(
+      { arch: "x86_64", debugId: "0f13a5da-412a-fbf7-c866-2048f3294f3d" },
+      "app.pdb",
+      ["/src/a.c", "/src/b.bin", "/src/missing.c"],
+      (path) => contents[path] ?? null,
+    );
+    expect(result.fileCount).toBe(1);
+    expect(Object.keys(unzipBundle(result.bundle)).toSorted()).toEqual([
+      "files/src/a.c",
+      "manifest.json",
+    ]);
+  });
+
+  test("produces no bundle when no file is available", () => {
+    const result = createSourceBundleFromPaths(
+      { arch: "x86_64", debugId: "0f13a5da-412a-fbf7-c866-2048f3294f3d" },
+      "app.pdb",
+      ["/src/missing.c"],
+      () => null,
+    );
+    expect(result.fileCount).toBe(0);
+    expect(result.bundle).toBeNull();
   });
 });
 

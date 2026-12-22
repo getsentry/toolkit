@@ -813,6 +813,33 @@ describe("resolveOrgAndProject", () => {
     expect(mockGetDefaultProject).toHaveBeenCalled();
   });
 
+  test("prefers a DSN in the project over saved defaults", async () => {
+    mockGetDefaultOrganization.mockReturnValue("default-org");
+    mockGetDefaultProject.mockReturnValue("default-project");
+    mockDetectDsn.mockResolvedValue({
+      raw: "https://abc@o123.ingest.sentry.io/456",
+      protocol: "https",
+      publicKey: "abc",
+      host: "o123.ingest.sentry.io",
+      projectId: "456",
+      orgId: "123",
+      source: "env",
+    });
+    mockGetCachedProject.mockReturnValue({
+      orgSlug: "dsn-org",
+      orgName: "DSN Org",
+      projectSlug: "dsn-project",
+      projectName: "DSN Project",
+      cachedAt: Date.now(),
+    });
+    mockSaveRepositoryLinks.mockReturnValueOnce(new Promise(() => {}));
+
+    const result = await resolveOrgAndProject({ cwd: "/test" });
+
+    expect(result?.org).toBe("dsn-org");
+    expect(result?.project).toBe("dsn-project");
+  });
+
   test("falls back to DSN detection when no flags or defaults", async () => {
     mockGetDefaultOrganization.mockReturnValue(null);
     mockGetDefaultProject.mockReturnValue(null);
@@ -968,6 +995,41 @@ describe("resolveAllTargets", () => {
     expect(at(result.targets, 0).org).toBe("default-org");
     expect(at(result.targets, 0).project).toBe("default-project");
     expect(at(result.targets, 0).detectedFrom).toContain("saved defaults");
+  });
+
+  test("prefers DSNs in the project over saved defaults", async () => {
+    mockGetDefaultOrganization.mockReturnValue("default-org");
+    mockGetDefaultProject.mockReturnValue("default-project");
+    const dsn = {
+      raw: "https://abc@o123.ingest.sentry.io/456",
+      protocol: "https",
+      publicKey: "abc",
+      host: "o123.ingest.sentry.io",
+      projectId: "456",
+      orgId: "123",
+      source: "env_file" as const,
+      sourcePath: "/test/.env",
+    };
+    mockDetectAllDsns.mockResolvedValue({
+      primary: dsn,
+      all: [dsn],
+      hasMultiple: false,
+      fingerprint: "abc",
+    });
+    mockGetCachedProject.mockReturnValue({
+      orgSlug: "dsn-org",
+      orgName: "DSN Org",
+      projectSlug: "dsn-project",
+      projectName: "DSN Project",
+      cachedAt: Date.now(),
+    });
+    mockSaveRepositoryLinks.mockReturnValueOnce(new Promise(() => {}));
+
+    const result = await resolveAllTargets({ cwd: "/test" });
+
+    expect(result.targets).toHaveLength(1);
+    expect(at(result.targets, 0).org).toBe("dsn-org");
+    expect(at(result.targets, 0).project).toBe("dsn-project");
   });
 
   test("resolves multiple DSNs in monorepo", async () => {

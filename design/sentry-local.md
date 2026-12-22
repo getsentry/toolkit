@@ -31,8 +31,8 @@ account.
 - `--session <name>` on `run` and `serve`, and the `sentry local session`,
   `sentry local event`, `sentry local trace`, and `sentry local envelope`
   commands that query a session.
-- The organization `local` in the regular CLI, as in
-  `sentry trace list local/<session>` and `sentry trace view local/<trace-id>`,
+- The organization `@local` in the regular CLI, as in
+  `sentry trace list @local/<session>` and `sentry trace view @local/<trace-id>`,
   which reads the daemon through a Sentry-compatible API under `/api/0/`.
 - `sentry local session restart`, which restarts the processes of a
   session's runs, or only the named ones.
@@ -74,9 +74,10 @@ account.
   `sentry-local#stop-clears`).
 - Each session or receiver keeps its most recent envelopes, 500 by default,
   and a user can set the limit from 1 to 50,000.
-- `local run` gives an app with no DSN a placeholder one, so its SDK works as
-  it does with a DSN, such as linking traces across services. What the app
-  sends to it is dropped on the machine. A DSN the user set is never replaced.
+- `local run` gives a Node.js app with no DSN a placeholder one, so its SDK
+  links traces across services. What the app sends to it is dropped on the
+  machine. A DSN the user set is never replaced. Python apps get none, because
+  with a DSN their SDK follows the app's sample rates and Local loses events.
 - `local run --session <name>` joins the open session with that name, and
   creates one only when none is open, so runs at the same time share one
   session. A run holds the session only while it runs, even when it is killed.
@@ -93,12 +94,12 @@ account.
 - A missing or evicted session, event, trace, or envelope is a not-found error that
   names what is missing and the list command to run
   (`sentry-local#missing-session-exit`).
-- The organization `local` is a built-in Sentry server: the daemon, found
+- The organization `@local` is a built-in Sentry server: the daemon, found
   through its state file, never a host from the environment or a flag. Its
   projects are sessions, by name or ID, and with no project it reads the
   newest open session, or every session that a `project:` filter in the query
   can match.
-- A command on organization `local` needs no login, and sends the daemon a
+- A command on organization `@local` needs no login, and sends the daemon a
   fixed placeholder token. It never sends a stored or environment token, a
   refreshed token, or `SENTRY_CUSTOM_HEADERS`, because any local process can
   listen on the daemon's port.
@@ -170,10 +171,8 @@ account.
 - The daemon's Sentry API does not serve trace-meta, replays, the project
   list, attribute names or values, issues, single events, datasets other
   than spans, or any aggregate.
-  `trace view` skips its replay lookup, and other commands on `local` fail.
-- A real Sentry organization with the slug `local` is not reachable from the
-  CLI, because `local` is not a reserved slug in Sentry.
+  `trace view` skips its replay lookup, and other commands on `@local` fail.
 - The viewer reads only the SSE stream: the hosted viewer may not read
   `/api/0` on the daemon or a receiver, and the CLI reaches only the
   daemon's, never a receiver's.
-- `trace view --web` on `local` opens a hosted URL, which has no such trace.
+- `trace view --web` on `@local` opens a hosted URL, which has no such trace.

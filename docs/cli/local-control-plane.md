@@ -67,10 +67,11 @@ starts through `foreman`, `overmind`, or a `bin/` script. It warns when a
 dotenv loaders that keep existing variables then use the session DSN. Other
 commands never get the session DSN: the Node.js and Python SDKs read both
 variables and would send every event twice, and so does a Deno app that uses
-`npm:@sentry/node`. When no DSN is set, they get a placeholder one that points
-at the run itself, which drops what arrives there, because some Node.js SDK
+`npm:@sentry/node`. When no DSN is set, Node.js commands get a placeholder one
+that points at the run itself, which drops what arrives there, because some Node.js SDK
 versions send no trace headers without a DSN. They get none when `http_proxy`
-is set, since the SDK would send through the proxy. Compiled Go and Rust
+is set, since the SDK would send through the proxy. Python commands get none,
+since with a DSN the SDK follows the app's sample rates. Compiled Go and Rust
 binaries, and `@sentry/deno`, which never reads `SENTRY_DSN`, take `dsn` from `local session view <name> --json`
 by hand. Those SDKs copy
 the DSN into each envelope header, so the daemon drops the header's `dsn` key
