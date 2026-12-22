@@ -146,7 +146,7 @@ describe("create_monitor", () => {
           "slug": "nightly-import",
           "status": "active",
           "timezone": "America/Los_Angeles",
-          "webUrl": "https://sentry-mcp-evals.sentry.io/crons/cloudflare-mcp/nightly-import/",
+          "webUrl": "https://sentry-mcp-evals.sentry.io/alerts/rules/crons/cloudflare-mcp/nightly-import/details/",
           "workflowIds": [],
         },
       }

@@ -37,7 +37,7 @@ const NO_SEAT_NOTE = `Created disabled: the organization has no uptime monitor s
 export default defineTool({
   name: "create_uptime_monitor",
   title: "Create Uptime Monitor",
-  skills: ["project-management"],
+  access: ["project-management"],
   requiredScopes: ["project:write"],
   description: [
     "Create a Sentry uptime monitor that checks a URL over HTTP on an interval. Response assertions are not supported; set them in the Sentry UI.",
@@ -91,6 +91,7 @@ export default defineTool({
       .describe("Consecutive failed checks required to mark down.")
       .optional(),
   },
+  undo: { tool: "delete_uptime_monitor" },
   annotations: {
     readOnlyHint: false,
     destructiveHint: false,

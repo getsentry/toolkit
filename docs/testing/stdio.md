@@ -377,9 +377,9 @@ my-org/my-project                 # Limit calls to this project
 --org=my-org                      # Same as my-org/
 --project=my-project              # Limit calls to this project
 
-# Skills management
---skills=inspect,docs,triage      # Limit to specific skills (default: all available)
---disable-skills=seer             # Remove skills from the default set
+# Access management
+--access=inspect,docs,triage      # Limit to specific access (default: all available)
+--disable-access=seer             # Remove access from the default set
 
 # AI features (optional)
 --agent-provider=openai           # openai, azure-openai, or anthropic
@@ -390,8 +390,8 @@ my-org/my-project                 # Limit calls to this project
 --version, -v                     # Show version (-v alone; elsewhere it is --verbose)
 ```
 
-A tool stays enabled while any granted skill lists it. When a disabled skill
-removes no tools for that reason, for example `--disable-skills=docs` while
+A tool stays enabled while any granted access lists it. When a disabled access
+removes no tools for that reason, for example `--disable-access=docs` while
 `inspect` still grants `search_docs` and `get_doc`, the server prints a warning
 to stderr that names the tools that stay enabled.
 
@@ -405,9 +405,9 @@ SENTRY_ACCESS_TOKEN=your-token           # Deprecated, same as --access-token
 # Host (self-hosted only; also scopes SENTRY_AUTH_TOKEN to it)
 SENTRY_HOST=sentry.example.com
 
-# Skills
-MCP_SKILLS=inspect,docs,triage           # Limit to specific skills
-MCP_DISABLE_SKILLS=seer
+# Access
+MCP_ACCESS=inspect,docs,triage           # Limit to specific access
+MCP_DISABLE_ACCESS=seer
 
 # AI features
 OPENAI_API_KEY=your-key                  # For AI-powered search tools like search_errors/search_traces/search_issues
@@ -438,14 +438,14 @@ SENTRY_AUTH_TOKEN=TOKEN SENTRY_HOST=sentry.local.dev \
   pnpm --silent --dir packages/cli run cli mcp
 ```
 
-### 3. Test Skills
+### 3. Test Access
 
 ```bash
-# Test with specific skills only
-pnpm --silent --dir packages/cli run cli mcp --skills=inspect,docs
+# Test with specific access only
+pnpm --silent --dir packages/cli run cli mcp --access=inspect,docs
 
-# Test read-only skills
-pnpm --silent --dir packages/cli run cli mcp --skills=inspect,seer,docs
+# Test read-only access
+pnpm --silent --dir packages/cli run cli mcp --access=inspect,seer,docs
 ```
 
 ### 4. Test AI-Powered Tools

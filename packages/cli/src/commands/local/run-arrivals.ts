@@ -79,28 +79,112 @@ export type NothingArrivedContext = {
   pinPort: number;
   /** Text for a Worker, which the verify path also shows. */
   workerHint: string;
+  /** Whether a coding agent runs the CLI; it gets commands to run next. */
+  agent: boolean;
 };
+
+/** Sentry Local docs, which the notice links for everyone. */
+const LOCAL_DOCS_URL = "https://cli.sentry.dev/commands/local/";
 
 /** A word for a command hint: quoted unless it is a plain word. */
 function commandArg(value: string): string {
   return /^[\w.:-]+$/.test(value) ? value : shellQuote(sanitize(value));
 }
 
-/** Why a run captured nothing, and what to do about it. */
-export function nothingArrivedNotice({
-  housekeeping,
-  needsDsn,
-  worker,
-  userDsn,
-  session,
-  url,
-  pinPort,
-  workerHint,
-}: NothingArrivedContext): string {
+/** The first line a person sees, so an empty run starts on a lighter note. */
+const PERSON_OPENER =
+  "Nothing to catch this time; maybe your app forgot to throw.";
+
+/**
+ * Why a run captured nothing, what to do about it, and the docs link. A
+ * person gets a light first line. A coding agent instead gets numbered
+ * steps to debug the setup until events arrive: it acts on steps and
+ * commands more readily than on prose, and they would crowd a terminal.
+ */
+export function nothingArrivedNotice(context: NothingArrivedContext): string {
+  const docs = `Docs: ${LOCAL_DOCS_URL}`;
+  if (!context.agent) {
+    return [
+      PERSON_OPENER,
+      nothingArrivedReason(
+        context,
+        "We didn't receive any events from this run.",
+      ),
+      docs,
+    ].join("\n");
+  }
+  const reason = nothingArrivedReason(
+    context,
+    "Nothing reached Sentry Local from this run.",
+  );
+  const steps = agentSteps(context).map((step, i) => `${i + 1}. ${step}`);
+  return [
+    reason,
+    "To debug it and start receiving events:",
+    ...steps,
+    docs,
+  ].join("\n");
+}
+
+/** What an agent does to get events into Sentry Local, in order. */
+function agentSteps(context: NothingArrivedContext): string[] {
+  const steps = [setupStep(context)];
+  steps.push(
+    context.worker
+      ? "Send the Worker a request, such as curl against the URL wrangler prints."
+      : "Make the app send something: load a page, call an endpoint, or throw a test error.",
+  );
+  if (context.session === undefined) {
+    // With --session, --verify waits for a trace across two services instead.
+    steps.push(
+      "Run it again with --verify, which waits for the app's first event and fails if none comes.",
+    );
+  } else {
+    const label = commandArg(context.session);
+    steps.push(
+      `Check what arrived: ${sentry`local event list ${label} --json`}`,
+    );
+  }
+  steps.push(`For each SDK's setup, read ${sentry`help local run`}.`);
+  return steps;
+}
+
+/** The first step: make the SDK send to Sentry Local at all. */
+function setupStep(context: NothingArrivedContext): string {
+  const { housekeeping, needsDsn, worker, userDsn } = context;
+  if (housekeeping.size > 0) {
+    return "The SDK reaches Sentry Local, so make it capture something: an error, or turn on tracing (tracesSampleRate) or logs (enableLogs).";
+  }
+  if (worker) {
+    return "Set tunnel: env.SENTRY_SPOTLIGHT and a DSN in the Worker's Sentry config.";
+  }
+  if (userDsn && needsDsn) {
+    // The first line only says where the set DSN sends, so name the Local one.
+    return `Point SENTRY_DSN at Sentry Local instead: ${localDsnAdvice(context)}`;
+  }
+  if (needsDsn) {
+    return "Give the app the Sentry Local DSN as above; its SDK ignores SENTRY_SPOTLIGHT.";
+  }
+  return "Check that the app calls Sentry.init when it starts, with Spotlight on; it reads SENTRY_SPOTLIGHT, which this run sets.";
+}
+
+/** The first line of {@link nothingArrivedNotice}. */
+function nothingArrivedReason(
+  {
+    housekeeping,
+    needsDsn,
+    worker,
+    userDsn,
+    session,
+    url,
+    pinPort,
+    workerHint,
+  }: NothingArrivedContext,
+  lead: string,
+): string {
   if (housekeeping.size > 0) {
     return `The SDK connected but sent only ${[...housekeeping].join(", ")}: no errors, traces, or logs reached Sentry Local.`;
   }
-  const lead = "Nothing reached Sentry Local from this run.";
   if (worker) {
     return `${lead} ${workerHint}`;
   }
@@ -112,16 +196,25 @@ export function nothingArrivedNotice({
   }
   const noSpotlight =
     "SDKs without Spotlight support, such as a compiled Go or Rust binary, ignore SENTRY_SPOTLIGHT and need SENTRY_DSN.";
+  return `${lead} ${noSpotlight} ${localDsnAdvice({ session, url, pinPort })}`;
+}
+
+/** How a DSN-only app gets a DSN that sends to Sentry Local. */
+function localDsnAdvice({
+  session,
+  url,
+  pinPort,
+}: Pick<NothingArrivedContext, "session" | "url" | "pinPort">): string {
   if (session !== undefined) {
     // A session's DSN names its ID, so it changes when the run's session
     // closes; a session the user created stays open across runs.
     const label = commandArg(session);
-    return `${lead} ${noSpotlight} Create the session with ${sentry`local session create ${label}`}, then start the app with its dsn as SENTRY_DSN under ${sentry`local run --session ${label}`}.`;
+    return `Create the session with ${sentry`local session create ${label}`}, then start the app with its dsn as SENTRY_DSN under ${sentry`local run --session ${label}`}.`;
   }
   // Without --port, the next run may listen on another port.
   const dsn = new URL(url);
   dsn.port = String(pinPort);
-  return `${lead} ${noSpotlight} Set SENTRY_DSN=${localDsn(dsn.href)} and run with --port ${pinPort}, or use --session, which hands go and cargo a DSN.`;
+  return `Set SENTRY_DSN=${localDsn(dsn.href)} and run with --port ${pinPort}, or use --session, which hands go and cargo a DSN.`;
 }
 
 /** Runtimes and package managers whose SDKs read SENTRY_SPOTLIGHT. */

@@ -25,7 +25,7 @@ sentry local run
 
 | Spotlight | `sentry local` |
 |-----------|----------------|
-| `spotlight`, `spotlight server` | `sentry local serve`, or just `sentry local` |
+| `spotlight`, `spotlight server` | `sentry local serve`. A bare `sentry local` runs your project's dev command when it finds one |
 | `spotlight tail` | `sentry local serve` (see below) |
 | `spotlight run [command]` | `sentry local run [-- command]` |
 | `spotlight mcp` | `sentry local run --session <name>`, then `sentry local event list <name> --json`; see [Agents](#agents-instead-of-spotlight-mcp) |

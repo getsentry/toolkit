@@ -16,6 +16,7 @@ import sentryMcpHandler, {
 import {
   type RateLimitScope,
   annotateTrackedRequestSpan,
+  classifyTrackedRoute,
   extractResponseMetricOptions,
   recordResponseMetric,
   stripResponseMetricHeaders,
@@ -35,6 +36,9 @@ import {
 import {
   ACCESS_METHOD_ATTRIBUTE,
   CLIENT_REGISTRATION_METHOD_ATTRIBUTE,
+  resolveAccessMethod,
+  SENTRY_BEARER_SCHEME,
+  setRequestTelemetry,
   bucketOAuthErrorCode,
   bucketOAuthErrorDescription,
   getOAuthErrorTelemetry,
@@ -63,7 +67,6 @@ import { setSentryUserFromRequest } from "./utils/sentry-user";
 const AUTH_PARAM_SEPARATOR = /,\s*(?=[A-Za-z_][A-Za-z0-9_-]*\s*=)/;
 const AUTH_CHALLENGE = /^(\S+)(?:\s+(.+))?$/;
 const RESOURCE_METADATA_PARAM = /^resource_metadata\s*=/i;
-const SENTRY_BEARER_SCHEME = /^Sentry-Bearer\b/i;
 const SENTRY_BEARER_AUTH = /^Sentry-Bearer\s+(\S+)$/i;
 
 type SentryBearerAuth = { matched: false } | { matched: true; token?: string };
@@ -240,6 +243,19 @@ const wrappedOAuthProvider = {
       return Response.redirect(target.toString(), 308);
     }
 
+    // Every span, log, and metric of the request carries the client family,
+    // and on `/mcp` how it authenticates, including rate-limited and
+    // rejected requests.
+    const clientFamily = resolveClientFamily(request.headers.get("user-agent"));
+    setRequestTelemetry({
+      "app.client.family": clientFamily,
+      ...(classifyTrackedRoute(url.pathname)?.group === "mcp" && {
+        [ACCESS_METHOD_ATTRIBUTE]: resolveAccessMethod(
+          request.headers.get("Authorization"),
+        ),
+      }),
+    });
+
     // --- Phase 1: Intercept preflight before the library can respond ---
     // Public metadata gets restrictive CORS; everything else gets a bare 204
     // with no CORS headers so the browser blocks the cross-origin request.
@@ -312,9 +328,7 @@ const wrappedOAuthProvider = {
       }
     }
 
-    const clientFamily = resolveClientFamily(request.headers.get("user-agent"));
     const activeSpan = Sentry.getActiveSpan();
-    activeSpan?.setAttribute("app.client.family", clientFamily);
     // Set utm_source early on /mcp requests so the attribute is present even
     // if the request is rejected before reaching mcp-handler.ts. Prefer the
     // attribution header so clients can avoid folding tags into the OAuth
@@ -332,8 +346,6 @@ const wrappedOAuthProvider = {
       );
 
       if (sentryBearerAuth.matched) {
-        activeSpan?.setAttribute(ACCESS_METHOD_ATTRIBUTE, "sentry_access");
-
         if (!sentryBearerAuth.token) {
           return await finalizeResponse(
             request,

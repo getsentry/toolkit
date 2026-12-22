@@ -8,7 +8,7 @@ import { logWarn } from "@sentry/mcp-core/telem/logging";
 import { type Context, Hono } from "hono";
 import { SCOPES } from "../../../constants";
 import {
-  getRememberedSkillsForClient,
+  getRememberedAccessForClient,
   parseRedirectApproval,
   renderApprovalDialog,
 } from "../../lib/approval-dialog";
@@ -37,10 +37,10 @@ import {
 } from "../telemetry";
 
 /**
- * Extended AuthRequest that includes skills and resource parameter
+ * Extended AuthRequest that includes access and resource parameter
  */
-interface AuthRequestWithSkills extends AuthRequest {
-  skills?: unknown;
+interface AuthRequestWithAccess extends AuthRequest {
+  access?: unknown;
   resource?: string;
 }
 
@@ -258,10 +258,10 @@ export default new Hono<{ Bindings: Env }>()
     }
 
     const { resource: _resource, ...oauthReqInfoWithoutResource } =
-      oauthReqInfo as AuthRequestWithSkills;
+      oauthReqInfo as AuthRequestWithAccess;
 
     // Preserve resource in state (library's AuthRequest doesn't include it)
-    const oauthReqInfoWithResource: AuthRequestWithSkills = {
+    const oauthReqInfoWithResource: AuthRequestWithAccess = {
       ...oauthReqInfoWithoutResource,
       ...(resourceParam ? { resource: resourceParam } : {}),
     };
@@ -285,7 +285,7 @@ export default new Hono<{ Bindings: Env }>()
     // }
 
     const client = await c.env.OAUTH_PROVIDER.lookupClient(clientId);
-    const defaultSkills = await getRememberedSkillsForClient(
+    const defaultAccess = await getRememberedAccessForClient(
       c.req.raw.headers.get("Cookie"),
       clientId,
       c.env.COOKIE_SECRET,
@@ -307,7 +307,7 @@ export default new Hono<{ Bindings: Env }>()
         idpHint: parseIdpHint(requestUrl.searchParams.getAll("idp_hint")),
       },
       cookieSecret: c.env.COOKIE_SECRET,
-      defaultSkills,
+      defaultAccess,
     });
 
     const registrationMethodTelemetry =
@@ -334,7 +334,7 @@ export default new Hono<{ Bindings: Env }>()
    */
   .post("/", async (c) => {
     // Validates form submission and extracts state. Approve also sets cookies
-    // so the next consent prompt can remember this client and its skills.
+    // so the next consent prompt can remember this client and its access.
     let result: Awaited<ReturnType<typeof parseRedirectApproval>>;
     try {
       result = await parseRedirectApproval(c.req.raw, c.env.COOKIE_SECRET);
@@ -346,22 +346,22 @@ export default new Hono<{ Bindings: Env }>()
       return c.text("Invalid request", 400);
     }
 
-    const { state, headers, skills, decision } = result;
+    const { state, headers, access, decision } = result;
 
-    // Store the selected skills in the OAuth request info
+    // Store the selected access in the OAuth request info
     // This will be passed through to the callback via the state parameter
-    const oauthReqWithSkills = {
+    const oauthReqWithAccess = {
       ...state.oauthReqInfo,
-      skills,
+      access,
     };
 
     // Reject redirect URIs with userinfo components
-    if (redirectUriHasUserInfo(oauthReqWithSkills.redirectUri)) {
+    if (redirectUriHasUserInfo(oauthReqWithAccess.redirectUri)) {
       logWarn("Rejected redirect URI with userinfo component", {
         loggerScope: ["cloudflare", "oauth", "authorize"],
         extra: {
-          clientId: oauthReqWithSkills.clientId,
-          redirectUri: oauthReqWithSkills.redirectUri,
+          clientId: oauthReqWithAccess.clientId,
+          redirectUri: oauthReqWithAccess.redirectUri,
         },
       });
       return c.text("Invalid redirect URI", 400);
@@ -371,18 +371,18 @@ export default new Hono<{ Bindings: Env }>()
     let client = null;
     try {
       client = await c.env.OAUTH_PROVIDER.lookupClient(
-        oauthReqWithSkills.clientId,
+        oauthReqWithAccess.clientId,
       );
       const uriIsAllowed = isRegisteredRedirectUri(
-        oauthReqWithSkills.redirectUri,
+        oauthReqWithAccess.redirectUri,
         client?.redirectUris,
       );
       if (!uriIsAllowed) {
         logWarn("Redirect URI not registered for client", {
           loggerScope: ["cloudflare", "oauth", "authorize"],
           extra: {
-            clientId: oauthReqWithSkills.clientId,
-            redirectUri: oauthReqWithSkills.redirectUri,
+            clientId: oauthReqWithAccess.clientId,
+            redirectUri: oauthReqWithAccess.redirectUri,
             registeredUris: client?.redirectUris,
             clientName: client?.clientName,
           },
@@ -399,16 +399,16 @@ export default new Hono<{ Bindings: Env }>()
 
     if (decision === "deny") {
       return createAuthorizationErrorRedirect(
-        oauthReqWithSkills.redirectUri,
+        oauthReqWithAccess.redirectUri,
         "access_denied",
         ACCESS_DENIED_DESCRIPTION,
-        oauthReqWithSkills.state,
+        oauthReqWithAccess.state,
         getAuthorizationServerIssuer(c.req.url),
       );
     }
 
     // Validate resource parameter (RFC 8707)
-    const resourceFromState = oauthReqWithSkills.resource;
+    const resourceFromState = oauthReqWithAccess.resource;
     if (
       resourceFromState !== undefined &&
       !validateResourceParameter(resourceFromState, c.req.url)
@@ -417,27 +417,27 @@ export default new Hono<{ Bindings: Env }>()
         loggerScope: ["cloudflare", "oauth", "authorize"],
         extra: {
           resource: resourceFromState,
-          clientId: oauthReqWithSkills.clientId,
+          clientId: oauthReqWithAccess.clientId,
         },
       });
 
       return createResourceValidationError(
-        oauthReqWithSkills.redirectUri,
-        oauthReqWithSkills.state,
+        oauthReqWithAccess.redirectUri,
+        oauthReqWithAccess.state,
         c.req.url,
       );
     }
 
     const now = Date.now();
     const payload: OAuthState = {
-      req: oauthReqWithSkills,
+      req: oauthReqWithAccess,
       iat: now,
       exp: now + UPSTREAM_STATE_TTL_MS,
     };
     const signedState = await signState(payload, c.env.COOKIE_SECRET);
 
     const registrationMethodTelemetry = getClientRegistrationMethodTelemetry(
-      oauthReqWithSkills.clientId,
+      oauthReqWithAccess.clientId,
     );
     Sentry.getActiveSpan()?.setAttribute(
       CLIENT_REGISTRATION_METHOD_ATTRIBUTE,
@@ -453,7 +453,7 @@ export default new Hono<{ Bindings: Env }>()
     return await redirectToUpstream(
       c.env,
       c.req.raw,
-      oauthReqWithSkills,
+      oauthReqWithAccess,
       headers,
       signedState,
       {

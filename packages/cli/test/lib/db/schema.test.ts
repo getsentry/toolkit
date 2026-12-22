@@ -553,6 +553,31 @@ describe("runMigrations", () => {
     ).toBe(CURRENT_SCHEMA_VERSION);
     db.close();
   });
+
+  test("migration 24→25 adds previous_refresh_identity to accounts and preserves existing rows", () => {
+    const db = new Database(join(getTestDir(), "test.db"));
+    initSchema(db);
+    db.exec("ALTER TABLE accounts DROP COLUMN previous_refresh_identity");
+    db.query(
+      "INSERT INTO accounts (account_id, host, token, refresh_token, is_active) VALUES ('pre-v25', 'https://sentry.io', 'tok', 'ref', 1)",
+    ).run();
+    db.query("UPDATE schema_version SET version = 24").run();
+
+    runMigrations(db);
+
+    expect(
+      db
+        .query(
+          "SELECT account_id, refresh_token, previous_refresh_identity FROM accounts WHERE account_id = 'pre-v25'",
+        )
+        .get(),
+    ).toEqual({
+      account_id: "pre-v25",
+      refresh_token: "ref",
+      previous_refresh_identity: null,
+    });
+    db.close();
+  });
 });
 
 describe("repairSchema: wrong primary key", () => {

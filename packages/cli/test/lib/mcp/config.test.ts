@@ -7,16 +7,16 @@ function finalize(input: Partial<McpMergedArgs>) {
   return finalizeMcpConfig({
     agentProviderFromFlag: false,
     insecureHttp: false,
-    allSkills: false,
+    allAccess: false,
     experimental: false,
     ...input,
   });
 }
 
-/** Whether the config grants `skill`, including names that are not skills. */
-function grants(cfg: ReturnType<typeof finalize>, skill: string): boolean {
-  const skills: ReadonlySet<string> = cfg.finalSkills;
-  return skills.has(skill);
+/** Whether the config grants `id`, including names that are not access. */
+function grants(cfg: ReturnType<typeof finalize>, id: string): boolean {
+  const granted: ReadonlySet<string> = cfg.finalAccess;
+  return granted.has(id);
 }
 
 describe("finalizeMcpConfig", () => {
@@ -115,79 +115,79 @@ describe("finalizeMcpConfig", () => {
     },
   );
 
-  // Skills tests
-  it("throws on invalid skills", () => {
+  // Access tests
+  it("throws on invalid access", () => {
     expect(() =>
       finalize({
-        skills: "invalid-skill",
+        access: "invalid-access",
       }),
-    ).toThrow(/Invalid skills provided: invalid-skill/);
+    ).toThrow(/Invalid access provided: invalid-access/);
   });
 
-  it("validates multiple skills and reports all invalid ones", () => {
+  it("validates multiple access and reports all invalid ones", () => {
     expect(() =>
       finalize({
-        skills: "inspect,invalid1,triage,invalid2",
+        access: "inspect,invalid1,triage,invalid2",
       }),
-    ).toThrow(/Invalid skills provided: invalid1, invalid2/);
+    ).toThrow(/Invalid access provided: invalid1, invalid2/);
   });
 
-  it("resolves valid skills in override mode (--skills)", () => {
+  it("resolves valid access in override mode (--access)", () => {
     const cfg = finalize({
-      skills: "inspect,triage",
+      access: "inspect,triage",
     });
-    expect(cfg.finalSkills.has("inspect")).toBe(true);
-    expect(cfg.finalSkills.has("triage")).toBe(true);
-    expect(cfg.finalSkills.size).toBe(2);
+    expect(cfg.finalAccess.has("inspect")).toBe(true);
+    expect(cfg.finalAccess.has("triage")).toBe(true);
+    expect(cfg.finalAccess.size).toBe(2);
     // Should not include defaults
-    expect(cfg.finalSkills.has("docs")).toBe(false);
+    expect(cfg.finalAccess.has("docs")).toBe(false);
   });
 
-  it("allows explicit legacy docs skill grants", () => {
+  it("allows explicit legacy docs access grants", () => {
     const cfg = finalize({
-      skills: "docs",
+      access: "docs",
     });
-    expect(cfg.finalSkills).toEqual(new Set(["docs"]));
+    expect(cfg.finalAccess).toEqual(new Set(["docs"]));
   });
 
-  it("throws on legacy preprod skill in stdio", () => {
+  it("throws on legacy preprod access in stdio", () => {
     expect(() =>
       finalize({
-        skills: "preprod",
+        access: "preprod",
       }),
-    ).toThrow(/Invalid skills provided: preprod/);
+    ).toThrow(/Invalid access provided: preprod/);
   });
 
-  it("throws on empty skills after validation", () => {
+  it("throws on empty access after validation", () => {
     expect(() =>
       finalize({
-        skills: "invalid1,invalid2",
+        access: "invalid1,invalid2",
       }),
-    ).toThrow(/Invalid skills provided/);
+    ).toThrow(/Invalid access provided/);
   });
 
-  it("grants all active skills when no skills specified", () => {
+  it("grants all active access when no access specified", () => {
     const cfg = finalize({});
-    expect(cfg.finalSkills.size).toBe(5);
-    expect(cfg.finalSkills.has("inspect")).toBe(true);
-    expect(cfg.finalSkills.has("triage")).toBe(true);
-    expect(cfg.finalSkills.has("project-management")).toBe(true);
-    expect(cfg.finalSkills.has("seer")).toBe(true);
-    expect(cfg.finalSkills.has("docs")).toBe(false);
-    expect(cfg.finalSkills.has("snapshots")).toBe(true);
+    expect(cfg.finalAccess.size).toBe(5);
+    expect(cfg.finalAccess.has("inspect")).toBe(true);
+    expect(cfg.finalAccess.has("triage")).toBe(true);
+    expect(cfg.finalAccess.has("project-management")).toBe(true);
+    expect(cfg.finalAccess.has("seer")).toBe(true);
+    expect(cfg.finalAccess.has("docs")).toBe(false);
+    expect(cfg.finalAccess.has("snapshots")).toBe(true);
     expect(grants(cfg, "preprod")).toBe(false);
   });
 
-  it("grants all active skills with --all-skills", () => {
+  it("grants all active access with --all-access", () => {
     const cfg = finalize({
-      allSkills: true,
+      allAccess: true,
     });
-    expect(cfg.finalSkills.size).toBe(5);
-    expect(cfg.finalSkills.has("inspect")).toBe(true);
-    expect(cfg.finalSkills.has("triage")).toBe(true);
-    expect(cfg.finalSkills.has("project-management")).toBe(true);
-    expect(cfg.finalSkills.has("seer")).toBe(true);
-    expect(cfg.finalSkills.has("docs")).toBe(false);
+    expect(cfg.finalAccess.size).toBe(5);
+    expect(cfg.finalAccess.has("inspect")).toBe(true);
+    expect(cfg.finalAccess.has("triage")).toBe(true);
+    expect(cfg.finalAccess.has("project-management")).toBe(true);
+    expect(cfg.finalAccess.has("seer")).toBe(true);
+    expect(cfg.finalAccess.has("docs")).toBe(false);
     expect(grants(cfg, "preprod")).toBe(false);
   });
 
@@ -196,18 +196,18 @@ describe("finalizeMcpConfig", () => {
     const cfg = finalize({
       host: "us.sentry.io",
     });
-    expect(cfg.finalSkills.has("seer")).toBe(true);
+    expect(cfg.finalAccess.has("seer")).toBe(true);
   });
 
   it("excludes seer from the default set on self-hosted hosts", () => {
     const cfg = finalize({
       host: "sentry.example.com",
     });
-    expect(cfg.finalSkills.has("seer")).toBe(false);
-    expect(cfg.finalSkills.has("inspect")).toBe(true);
-    expect(cfg.finalSkills.has("triage")).toBe(true);
-    expect(cfg.finalSkills.has("project-management")).toBe(true);
-    expect(cfg.finalSkills.size).toBe(4);
+    expect(cfg.finalAccess.has("seer")).toBe(false);
+    expect(cfg.finalAccess.has("inspect")).toBe(true);
+    expect(cfg.finalAccess.has("triage")).toBe(true);
+    expect(cfg.finalAccess.has("project-management")).toBe(true);
+    expect(cfg.finalAccess.size).toBe(4);
   });
 
   it("excludes seer from the default set when self-hosted host comes from --url", () => {
@@ -215,108 +215,108 @@ describe("finalizeMcpConfig", () => {
       url: "https://sentry.example.com",
     });
     expect(cfg.sentryHost).toBe("sentry.example.com");
-    expect(cfg.finalSkills.has("seer")).toBe(false);
+    expect(cfg.finalAccess.has("seer")).toBe(false);
   });
 
-  it("grants seer on self-hosted hosts when requested with --skills", () => {
+  it("grants seer on self-hosted hosts when requested with --access", () => {
     const cfg = finalize({
       host: "sentry.example.com",
-      skills: "inspect,seer",
+      access: "inspect,seer",
     });
-    expect(cfg.finalSkills).toEqual(new Set(["inspect", "seer"]));
+    expect(cfg.finalAccess).toEqual(new Set(["inspect", "seer"]));
   });
 
-  it("grants seer on self-hosted hosts with --all-skills", () => {
+  it("grants seer on self-hosted hosts with --all-access", () => {
     const cfg = finalize({
       host: "sentry.example.com",
-      allSkills: true,
+      allAccess: true,
     });
-    expect(cfg.finalSkills.has("seer")).toBe(true);
-    expect(cfg.finalSkills.size).toBe(5);
+    expect(cfg.finalAccess.has("seer")).toBe(true);
+    expect(cfg.finalAccess.size).toBe(5);
   });
 
-  it("does not fail when --disable-skills=seer is used on a self-hosted host", () => {
+  it("does not fail when --disable-access=seer is used on a self-hosted host", () => {
     const cfg = finalize({
       host: "sentry.example.com",
-      disableSkills: "seer",
+      disableAccess: "seer",
     });
-    expect(cfg.finalSkills.has("seer")).toBe(false);
-    expect(cfg.finalSkills.size).toBe(4);
+    expect(cfg.finalAccess.has("seer")).toBe(false);
+    expect(cfg.finalAccess.size).toBe(4);
   });
 
-  it("rejects combining --all-skills with --skills", () => {
+  it("rejects combining --all-access with --access", () => {
     expect(() =>
       finalize({
-        allSkills: true,
-        skills: "inspect",
+        allAccess: true,
+        access: "inspect",
       }),
-    ).toThrow(/--all-skills cannot be combined with --skills/);
+    ).toThrow(/--all-access cannot be combined with --access/);
   });
 
-  // --disable-skills tests
-  it("removes disabled skills from default active-skills set", () => {
+  // --disable-access tests
+  it("removes disabled access from default active-access set", () => {
     const cfg = finalize({
-      disableSkills: "seer",
+      disableAccess: "seer",
     });
-    expect(cfg.finalSkills.has("seer")).toBe(false);
-    expect(cfg.finalSkills.size).toBe(4);
-    expect(cfg.finalSkills.has("inspect")).toBe(true);
-    expect(cfg.finalSkills.has("triage")).toBe(true);
-    expect(cfg.finalSkills.has("project-management")).toBe(true);
-    expect(cfg.finalSkills.has("docs")).toBe(false);
+    expect(cfg.finalAccess.has("seer")).toBe(false);
+    expect(cfg.finalAccess.size).toBe(4);
+    expect(cfg.finalAccess.has("inspect")).toBe(true);
+    expect(cfg.finalAccess.has("triage")).toBe(true);
+    expect(cfg.finalAccess.has("project-management")).toBe(true);
+    expect(cfg.finalAccess.has("docs")).toBe(false);
     expect(grants(cfg, "preprod")).toBe(false);
   });
 
-  it("removes disabled skills when combined with --skills", () => {
+  it("removes disabled access when combined with --access", () => {
     const cfg = finalize({
-      skills: "inspect,triage,seer",
-      disableSkills: "seer",
+      access: "inspect,triage,seer",
+      disableAccess: "seer",
     });
-    expect(cfg.finalSkills.has("seer")).toBe(false);
-    expect(cfg.finalSkills.size).toBe(2);
-    expect(cfg.finalSkills.has("inspect")).toBe(true);
-    expect(cfg.finalSkills.has("triage")).toBe(true);
+    expect(cfg.finalAccess.has("seer")).toBe(false);
+    expect(cfg.finalAccess.size).toBe(2);
+    expect(cfg.finalAccess.has("inspect")).toBe(true);
+    expect(cfg.finalAccess.has("triage")).toBe(true);
   });
 
-  it("throws on invalid skill names in --disable-skills", () => {
+  it("throws on invalid access names in --disable-access", () => {
     expect(() =>
       finalize({
-        disableSkills: "invalid-skill",
+        disableAccess: "invalid-access",
       }),
-    ).toThrow(/--disable-skills provided: invalid-skill/);
+    ).toThrow(/--disable-access provided: invalid-access/);
   });
 
-  it("throws when all skills would be disabled", () => {
+  it("throws when all access would be disabled", () => {
     expect(() =>
       finalize({
-        skills: "seer",
-        disableSkills: "seer",
+        access: "seer",
+        disableAccess: "seer",
       }),
-    ).toThrow(/All skills have been disabled/);
+    ).toThrow(/All access has been disabled/);
   });
 
-  it("supports multiple comma-separated disabled skills", () => {
+  it("supports multiple comma-separated disabled access", () => {
     const cfg = finalize({
-      disableSkills: "seer,docs",
+      disableAccess: "seer,docs",
     });
-    expect(cfg.finalSkills.has("seer")).toBe(false);
-    expect(cfg.finalSkills.has("docs")).toBe(false);
-    expect(cfg.finalSkills.size).toBe(4);
+    expect(cfg.finalAccess.has("seer")).toBe(false);
+    expect(cfg.finalAccess.has("docs")).toBe(false);
+    expect(cfg.finalAccess.size).toBe(4);
   });
 
-  it("silently ignores disabling a skill not in the active set", () => {
+  it("silently ignores disabling an access not in the active set", () => {
     const cfg = finalize({
-      skills: "inspect,triage",
-      disableSkills: "seer",
+      access: "inspect,triage",
+      disableAccess: "seer",
     });
-    expect(cfg.finalSkills.size).toBe(2);
-    expect(cfg.finalSkills.has("inspect")).toBe(true);
-    expect(cfg.finalSkills.has("triage")).toBe(true);
+    expect(cfg.finalAccess.size).toBe(2);
+    expect(cfg.finalAccess.has("inspect")).toBe(true);
+    expect(cfg.finalAccess.has("triage")).toBe(true);
   });
 
   it("reports invalid input as a CLI validation error", () => {
     expect(() => finalize({ url: "http://bad" })).toThrow(ValidationError);
-    expect(() => finalize({ skills: "nope" })).toThrow(ValidationError);
+    expect(() => finalize({ access: "nope" })).toThrow(ValidationError);
   });
 
   it("keeps the static token, constraints, and embedded agent settings", () => {

@@ -216,7 +216,8 @@ function leadingIdPrefix(lowered: string): string | undefined {
 /**
  * Strip URL fragment prefixes and `key=` labels from a lowercased input.
  * Repeatedly, so it is idempotent: a pathological double-prefixed input
- * like `span-span-abc` would otherwise keep its inner prefix.
+ * like `span-span-abc` would otherwise keep its inner prefix, and `span- id=abc`
+ * its `id=` label.
  */
 function stripUrlFragmentPrefixes(lowered: string): string {
   let cleaned = lowered;
@@ -225,7 +226,8 @@ function stripUrlFragmentPrefixes(lowered: string): string {
     prefix;
     prefix = leadingIdPrefix(cleaned)
   ) {
-    cleaned = cleaned.slice(prefix.length);
+    // Trim the gap a prefix leaves (`span- abc`), or the next pass would.
+    cleaned = cleaned.slice(prefix.length).trimStart();
   }
   return cleaned;
 }
@@ -244,13 +246,16 @@ function stripUrlFragmentPrefixes(lowered: string): string {
  * 4. If the result is a full UUID (8-4-4-4-12), strip dashes and return.
  * 5. Otherwise strip partial-UUID dashes ONLY when the dashless result
  *    starts with a hex digit — avoids silently mangling slug-like inputs
- *    (e.g., `human-interfaces` stays intact because `h` isn't hex).
+ *    (e.g., `human-interfaces` stays intact because `h` isn't hex). The
+ *    dashless result goes through the pipeline again, since dropping dashes
+ *    can leave trailing whitespace (`0 -`), a label (`e-vent_id=abc`), or a
+ *    sentinel (`fa-lse`) that a second call would otherwise strip.
  */
 export function preNormalize(input: string): {
   cleaned: string;
   sentinel?: string;
 } {
-  let cleaned = stripUrlFragmentPrefixes(input.trim().toLowerCase());
+  const cleaned = stripUrlFragmentPrefixes(input.trim().toLowerCase());
 
   // Sentinel check runs AFTER URL-prefix stripping so inputs like
   // `span-null` (shell variable leak through a URL-builder) surface as
@@ -266,7 +271,7 @@ export function preNormalize(input: string): {
   if (cleaned.includes("-")) {
     const dashless = cleaned.replaceAll("-", "");
     if (LEADING_HEX_CHAR_RE.test(dashless)) {
-      cleaned = dashless;
+      return preNormalize(dashless);
     }
   }
 

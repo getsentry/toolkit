@@ -29,8 +29,9 @@ export const localRoute = buildRouteMap({
       "Run a local development server to capture Sentry SDK events\n" +
       "from your dev stack.\n\n" +
       "Commands:\n" +
-      "  serve      Start the server and tail events (default)\n" +
       "  run        Run a command with SENTRY_SPOTLIGHT auto-injected\n" +
+      "             (default when the project has a dev command)\n" +
+      "  serve      Start the server and tail events (default otherwise)\n" +
       "  daemon     Manage the shared telemetry daemon\n" +
       "  session    Create, inspect, configure, reset, and close sessions\n" +
       "  trace      List a session's traces and view one as a span tree\n" +

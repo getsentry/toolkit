@@ -1,3 +1,5 @@
+import * as Sentry from "@sentry/cloudflare";
+
 const AUTH_PARAM_SEPARATOR = /,\s*(?=[A-Za-z_][A-Za-z0-9_-]*\s*=)/;
 const AUTH_CHALLENGE = /^(\S+)(?:\s+(.+))?$/;
 
@@ -38,6 +40,8 @@ export type OAuthErrorTelemetry = {
  * dimensions under these keys and use scrubber-safe bucket values.
  */
 export const ACCESS_METHOD_ATTRIBUTE = "app.access.method" as const;
+/** Kind of the Sentry access token behind a request, from its prefix. */
+export const UPSTREAM_KIND_ATTRIBUTE = "app.access.upstream.kind" as const;
 export const OAUTH_ERROR_ATTRIBUTE = "app.access.error.code" as const;
 export const OAUTH_ERROR_REASON_ATTRIBUTE = "app.access.error.reason" as const;
 /** workers-oauth-provider's stable subsystem for an error (`internal.category`). */
@@ -450,4 +454,70 @@ export async function getOAuthErrorTelemetry(
     telemetry.oauthErrorReason = reason;
   }
   return telemetry;
+}
+
+export const SENTRY_BEARER_SCHEME = /^Sentry-Bearer\b/i;
+const BEARER_SCHEME = /^Bearer\b/i;
+
+/**
+ * How an `/mcp` request presents its credential: `mcp_grant` for an OAuth
+ * bearer (our wrapper token), `sentry_access` for a Sentry token the client
+ * supplies with `Sentry-Bearer`. Read from the Authorization scheme alone,
+ * so requests that fail authentication are attributed too.
+ */
+type AccessMethod = "mcp_grant" | "sentry_access" | "none" | "other";
+
+export function resolveAccessMethod(
+  authorizationHeader: string | null,
+): AccessMethod {
+  const header = authorizationHeader?.trim();
+  if (!header) {
+    return "none";
+  }
+  if (SENTRY_BEARER_SCHEME.test(header)) {
+    return "sentry_access";
+  }
+  if (BEARER_SCHEME.test(header)) {
+    return "mcp_grant";
+  }
+  return "other";
+}
+
+/**
+ * Sentry access token kinds by prefix, from `AuthTokenType` in
+ * getsentry/sentry (`src/sentry/types/token.py`). Tokens created before
+ * prefixes existed are `unprefixed`.
+ */
+type UpstreamKind =
+  | "user"
+  | "org"
+  | "user_app"
+  | "integration"
+  | "service_account"
+  | "unprefixed";
+
+const UPSTREAM_KIND_PREFIXES: ReadonlyArray<[string, UpstreamKind]> = [
+  ["sntryu_", "user"],
+  ["sntrys_", "org"],
+  ["sntrya_", "user_app"],
+  ["sntryi_", "integration"],
+  ["sntrym_", "service_account"],
+];
+
+export function resolveUpstreamKind(accessToken: string): UpstreamKind {
+  return (
+    UPSTREAM_KIND_PREFIXES.find(([prefix]) =>
+      accessToken.startsWith(prefix),
+    )?.[1] ?? "unprefixed"
+  );
+}
+
+/**
+ * Sets request-wide values on the isolation scope: as attributes, which
+ * streamed spans, logs, and metrics of the request inherit, and as tags for
+ * error events. SDK v11 does not copy scope tags onto spans.
+ */
+export function setRequestTelemetry(values: Record<string, string>): void {
+  Sentry.setAttributes(values);
+  Sentry.setTags(values);
 }
