@@ -104,6 +104,10 @@ account.
 - `local run --session <name>` joins the open session with that name, and
   creates one only when none is open, so runs at the same time share one
   session. A run holds the session only while it runs, even when it is killed.
+- One word before `--`, or with `--app`, is short for `--session` on
+  `local run`. A word on its own, before an option as in
+  `serve -- --port 3000`, or with other characters than a session name has, as
+  in `./dev.sh -- build`, stays the command.
 - A session or receiver stores and shows an error, transaction, or feedback
   once per event ID while it retains that event, so an SDK that sends to both
   Spotlight and a DSN does not show it twice. Replay segments, check-ins, logs,
@@ -203,7 +207,8 @@ account.
 - A Makefile is read, never run, to find what to start: `make -n` runs its
   `$(shell ...)` calls. Targets that make would run side by side become
   processes only when that changes nothing else, and make still resolves what
-  each one needs. In doubt, the run starts one `make`.
+  each one needs. What several of them need is made once, by a process that
+  the others depend on. In doubt, the run starts one `make`.
 - A process-compose field is never ignored in silence: one that decides what
   starts, or when, is an error until it is supported, and any other one is a
   warning (`sentry-local#process-compose`).
@@ -231,6 +236,18 @@ account.
   processes a run reports belong to its lease and go when it does, and
   `local session view` lists them. A restart keeps the session's name and
   telemetry.
+- `--detach` and `--wait` start the same run in a background process, always
+  in a session, and return once the processes it reports have started or are
+  ready. Ready means what process-compose's `readiness_probe` says; there is
+  no other setting for it. The run stops when its session closes or the
+  daemon stops, because nothing could reach it after that
+  (`sentry-local#run-detach`).
+- When a background run is killed, its apps keep running. `session close`
+  names them, and a new `--detach` or `--wait` in that session is refused.
+  Nothing stops them automatically, because a PID can belong to another
+  process by then (`sentry-local#killed-run`). Gap: on Windows such an app
+  isn't found, because the shell above it dies with the run, so a new
+  `--wait` can take the old app for its own.
 - With one command and no `--session`, `--verify` succeeds only when the app
   sends an event (`sentry-local#verify-receives`,
   `sentry-local#verify-no-event`).

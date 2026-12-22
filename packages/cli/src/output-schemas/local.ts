@@ -312,6 +312,13 @@ export const LocalProcessSchema = object({
   restarts: pipe(number(), description("How often it was restarted")),
   exitCode: count("Exit code once it exited on its own"),
   signal: text("Signal that ended it"),
+  ready: pipe(
+    optional(boolean()),
+    description(
+      "Whether it runs and its readiness_probe, if any, passes, or it exited with success; missing from an older run",
+    ),
+  ),
+  runPid: count("Process ID of its run, when `run --detach` started it"),
 });
 
 /** `local session view`: the session, with the processes of its runs. */
