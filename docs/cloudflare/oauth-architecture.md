@@ -192,8 +192,8 @@ without that document, so the route renders the error locally and never
 redirects, following CIMD §6.1:
 
 - Transient failures (upstream `408`, `429`, `5xx`, or a timeout) return `503`.
-- Terminal failures (other HTTP statuses, oversized or non-JSON responses, and
-  metadata or client ID validation errors) return `400`.
+- Terminal failures (redirects, other HTTP statuses, oversized or non-JSON
+  responses, and metadata or client ID validation errors) return `400`.
 
 Both are logged with `logWarn` (`clientIdHost`, `failureClass`,
 `failureReason`, `metadataStatus`) and do not create Sentry issues: the client's
@@ -201,6 +201,11 @@ metadata host, not this server, failed. Unrecognized failures, such as fetch
 runtime errors, are re-thrown and still reported. The classification in
 [`client-metadata-failure.ts`](../../packages/mcp-cloudflare/src/server/oauth/client-metadata-failure.ts)
 matches provider error messages, so check it when upgrading the provider.
+
+Never follow a redirect from a metadata URL (CIMD §6). Only a document served
+from the client ID URL itself proves the client's identity: with redirects, an
+open redirect on a trusted host would let anyone supply their own
+`redirect_uris` for a client ID on that host.
 
 #### Operator-managed client metadata
 

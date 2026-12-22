@@ -173,17 +173,23 @@ function addTransaction(
   }
 }
 
-/** A standalone span: a v1 span payload, or one span of a v2 `items` batch. */
+/**
+ * A standalone span: a v1 span payload, or one span of a v2 `items` batch. One
+ * from OTLP (`otlp`) never replaces the copy that a Sentry SDK sent.
+ */
 function addSpan(
   traces: Map<string, Collected>,
   span: Record<string, unknown>,
   process: string | undefined,
+  otlp: boolean,
 ): void {
   const traceId = traceIdOf(span["trace_id"]);
   const spanId = text(span["span_id"]);
   if (!(traceId && spanId)) return;
   const attributes = record((span as StreamedSpan).attributes);
-  collected(traces, traceId, process).spans.set(
+  const { spans } = collected(traces, traceId, process);
+  if (otlp && spans.has(spanId)) return;
+  spans.set(
     spanId,
     spanNode({
       span_id: spanId,
@@ -279,14 +285,16 @@ function collectTraces(
         case "transaction":
           addTransaction(traces, payload, process);
           break;
-        case "span":
+        case "span": {
+          const otlp = header["otlp"] === true;
           if (Array.isArray(payload["items"])) {
             for (const span of payload["items"])
-              addSpan(traces, record(span), process);
+              addSpan(traces, record(span), process, otlp);
           } else {
-            addSpan(traces, payload, process);
+            addSpan(traces, payload, process, otlp);
           }
           break;
+        }
         case "event":
           addEvent(traces, payload, process);
           break;

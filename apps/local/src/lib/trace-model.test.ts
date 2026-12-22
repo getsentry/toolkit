@@ -16,6 +16,43 @@ function item(overrides: Partial<LocalFeedItem>): LocalFeedItem {
 }
 
 describe("buildTraceGroups", () => {
+  // OTLP rounds times differently, so its copy can end a moment later.
+  test.each([-1e-6, 0, 1e-6])(
+    "shows an SDK's copy of a span over OTLP's that ends %d s apart",
+    (offset) => {
+      const span = (status: string, end: number) => ({
+        trace_id: "8b5b388703a3f3e348332f818621c19b",
+        span_id: "38168a8520b573c4",
+        name: "charge card",
+        status,
+        start_timestamp: 1700000000,
+        end_timestamp: end,
+      });
+      const decode = (header: object, payload: object) =>
+        decodeEnvelope(
+          JSON.stringify([
+            {},
+            [
+              [
+                { type: "span", ...header },
+                { version: 2, items: [payload] },
+              ],
+            ],
+          ]),
+          JSON.stringify(header),
+        );
+      const sdk = decode({}, span("internal_error", 1700000001));
+      const otlp = decode({ otlp: true }, span("error", 1700000001 + offset));
+      for (const items of [
+        [...sdk, ...otlp],
+        [...otlp, ...sdk],
+      ])
+        expect(buildTraceGroups(items)[0]?.roots).toMatchObject([
+          { payload: { status: "internal_error" } },
+        ]);
+    },
+  );
+
   test.each([undefined, "remote-parent"])(
     "promotes a late streamed segment title and reparents earlier children (parent: %s)",
     (parentId) => {
