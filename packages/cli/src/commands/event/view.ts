@@ -28,7 +28,6 @@ import {
   spansFlag,
   splitNewlineArg,
 } from "../../lib/arg-parsing.js";
-import { openInBrowser } from "../../lib/browser.js";
 import { buildCommand } from "../../lib/command.js";
 import { ISSUE_TARGET, parseText } from "../../lib/completion-target.js";
 import {
@@ -85,7 +84,7 @@ import {
   type ParsedSentryUrl,
   parseSentryUrl,
 } from "../../lib/sentry-url-parser.js";
-import { buildEventSearchUrl } from "../../lib/sentry-web-urls.js";
+import { buildEventSearchUrl, openOrgPage } from "../../lib/sentry-web-urls.js";
 import { getSpanTreeLines } from "../../lib/span-tree.js";
 import {
   type EventContext,
@@ -1590,11 +1589,10 @@ export const viewCommand = buildCommand({
     });
     if (issueShortcut) {
       if (flags.web) {
-        await openInBrowser(
-          buildEventSearchUrl(
-            issueShortcut.org,
-            issueShortcut.data.event.eventID,
-          ),
+        const { org, data } = issueShortcut;
+        await openOrgPage(
+          org,
+          () => buildEventSearchUrl(org, data.event.eventID),
           "event",
         );
         return;
@@ -1632,7 +1630,8 @@ export const viewCommand = buildCommand({
           "--web only opens the first event; extra event IDs are ignored.",
         );
       }
-      await openInBrowser(buildEventSearchUrl(target.org, eventId), "event");
+      const { org } = target;
+      await openOrgPage(org, () => buildEventSearchUrl(org, eventId), "event");
       return;
     }
 
