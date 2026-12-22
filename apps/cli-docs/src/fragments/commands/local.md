@@ -34,7 +34,9 @@ With no command, `local run` starts the processes of a [`process-compose.yaml`](
 8. `Cargo.toml` with a `[package]` and a binary target (`src/main.rs`, `src/bin/`, `[[bin]]`, or `default-run`): `cargo run`
 9. `go.mod`: `go run .`
 10. `compose.yaml`, `compose.yml`, `docker-compose.yml`, or `docker-compose.yaml`: `docker compose up`
-11. A `Makefile` with a `dev` target: `make dev`. Targets from included files are not found
+11. A `Makefile` with a `dev` target: `make dev`. Without one, the first of `start`, `serve`, `server`, `runserver`, `run-dev`, `dev-server`, `develop`, `run`, and `up` that starts a known dev server, such as `uvicorn`, `npm run dev`, or `docker compose up` without `-d`. Targets from included files are not found
+
+When the Makefile target only runs others side by side, as `$(MAKE) -j2 api web` does, or only lists servers as prerequisites, as `dev: api web` does, each becomes [a process of its own](#start-several-apps), named after its target. `make` still builds what each one needs. The run stays one `make` process when splitting it could change what happens: with `--verify`, when two of the targets need the same other target, when the target has more commands or needs a setup step first, or when the Makefile includes other files than `.env`.
 
 A `composer.json` without `artisan`, a `Gemfile` with neither `bin/rails` nor `config.ru`, a Cargo virtual workspace, and a library-only crate have no standard dev server, so pass the command after `--`. A Rails or Rust app runs on the host even when it also has a `compose.yml`; pass `-- docker compose up` to use Compose.
 

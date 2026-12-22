@@ -745,7 +745,7 @@ function autoDetectErrorMessage(): string {
     "  - Cargo.toml with a binary target (Rust)",
     "  - go.mod (Go)",
     "  - compose.yaml / docker-compose.yml (Docker Compose)",
-    "  - Makefile with a dev target (make dev)",
+    "  - Makefile with a dev target, or start, serve, run, ... that starts a server",
     "",
     "Python commands use the project's .venv or venv interpreter when present.",
   ].join("\n");
@@ -824,7 +824,7 @@ type ResolvedCommands = {
 async function resolveCommands(
   apps: readonly NamedCommand[],
   stripped: string[],
-  cwd: string,
+  { cwd, verify }: { cwd: string; verify: boolean },
 ): Promise<ResolvedCommands> {
   const given = { args: stripped, commandSource: "", dsnOnlyApp: false };
   if (apps.length > 0) {
@@ -856,6 +856,19 @@ async function resolveCommands(
   const detected = await detectDevCommand(cwd);
   if (!detected) {
     throw new ValidationError(autoDetectErrorMessage(), "command.missing");
+  }
+  // --verify wants a trace across several processes, but only the first
+  // telemetry of one, so there make starts them all, as `make dev` would.
+  if (detected.makeTargets && !verify) {
+    const processes = detected.makeTargets.map((name) => ({
+      name,
+      command: `make ${name}`,
+      endsRun: "never" as const,
+    }));
+    logger.info(
+      `Detected ${detected.source}: ${processes.map(({ command }) => command).join(", ")}`,
+    );
+    return { ...given, shellCommands: processes };
   }
   logger.info(`Detected ${detected.source}: ${detected.args.join(" ")}`);
   if (detected.hint) {
@@ -1094,7 +1107,10 @@ export const runCommand = buildCommand({
 
     const stripped = rawArgs[0] === "--" ? rawArgs.slice(1) : rawArgs;
     const { args, commandSource, dsnOnlyApp, shellCommands } =
-      await resolveCommands(flags.app ?? [], stripped, this.cwd);
+      await resolveCommands(flags.app ?? [], stripped, {
+        cwd: this.cwd,
+        verify: flags.verify,
+      });
     // One app, such as one --app, verifies by its first telemetry;
     // only several apps can link a trace across services.
     const single = shellCommands?.length === 1 ? shellCommands[0] : undefined;

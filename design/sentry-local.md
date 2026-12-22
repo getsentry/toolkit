@@ -153,6 +153,10 @@ account.
   names, before it looks for one dev command. The file only fills in the
   same named processes that `--app` gives; nothing writes one, and the
   process-compose binary is never needed.
+- A Makefile is read, never run, to find what to start: `make -n` runs its
+  `$(shell ...)` calls. Targets that make would run side by side become
+  processes only when that changes nothing else, and make still resolves what
+  each one needs. In doubt, the run starts one `make`.
 - A process-compose field is never ignored in silence: one that decides what
   starts, or when, is an error until it is supported, and any other one is a
   warning (`sentry-local#process-compose`).

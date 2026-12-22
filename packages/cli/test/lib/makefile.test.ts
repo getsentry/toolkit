@@ -1,0 +1,136 @@
+/** Finding what a Makefile starts, from its text. */
+
+import { describe, expect, test } from "vitest";
+import { findMakeTarget } from "../../src/lib/makefile.js";
+
+const SERVERS = `
+api:
+\tuvicorn app:app --reload
+web:
+\tcd web && npm run dev
+`;
+
+describe("findMakeTarget: which target", () => {
+  const targetOf = (makefile: string) => findMakeTarget(makefile)?.target;
+
+  test("takes dev whatever it does, and before any other", () => {
+    expect(targetOf("run:\n\tnpm run dev\ndev:\n\t./scripts/up.sh\n")).toBe(
+      "dev",
+    );
+  });
+
+  test("takes the others in order", () => {
+    expect(targetOf("up run serve start:\n\tnpm run dev\n")).toBe("start");
+    expect(targetOf("up run serve:\n\tnpm run dev\n")).toBe("serve");
+    expect(targetOf("up run:\n\tnpm run dev\n")).toBe("run");
+  });
+
+  test.each([
+    "npm --prefix web run start:dev",
+    "@cd web && pnpm dev",
+    "PORT=3000 yarn start",
+    "npx vite --host",
+    "$(PYTHON) manage.py runserver",
+    "poetry run python manage.py runserver 0.0.0.0:8000",
+    "uv run --no-sync uvicorn app:app",
+    "${PYTHON} -m uvicorn app:app",
+    "$(VENV)/bin/uvicorn app:app",
+    ". venv/bin/activate && flask --app app run",
+    "(cd api && go run ./cmd/api)",
+    "bundle exec rails server",
+    "docker compose -f dev.yml up --build",
+    "$(DOCKER_COMPOSE) up",
+    "$(COMPOSE_CMD) -f dev.yml up",
+    "node src/server.js",
+    "npm run build \\\n\t&& npm start",
+    "docker compose up -d db && ./gradlew bootRun",
+  ])("knows a server: %s", (command) => {
+    expect(targetOf(`run:\n\t${command}\n`)).toBe("run");
+  });
+
+  test.each([
+    "./bin/tool",
+    "npm run build",
+    "npm run dev-setup",
+    "npx vite build",
+    "docker compose up -d",
+    "docker compose up --build --detach",
+    "$(COMPOSE) up -d",
+    "docker run app",
+    '@echo "Run npm run dev; docker compose up"',
+    "pip install uvicorn",
+    "pkill -f uvicorn",
+    "cd web && make api",
+    "$(MAKE) -C web api",
+  ])("knows no server: %s", (command) => {
+    expect(targetOf(`run:\n\t${command}\n${SERVERS}`)).toBeUndefined();
+  });
+
+  test("follows the targets a target needs or runs", () => {
+    expect(targetOf(`run: build api\n${SERVERS}`)).toBe("run");
+    expect(targetOf(`run: ; $(MAKE) api\n${SERVERS}`)).toBe("run");
+    expect(targetOf("run: start\nstart: run\n")).toBeUndefined();
+  });
+
+  test("reads no rules from a define", () => {
+    expect(
+      targetOf("define HELP\ndev: starts it\nendef\nbuild:\n\ttrue\n"),
+    ).toBeUndefined();
+  });
+});
+
+describe("findMakeTarget: targets side by side", () => {
+  const parallelOf = (makefile: string) => findMakeTarget(makefile)?.parallel;
+
+  test.each([
+    ["$(MAKE) -j", "dev:\n\t$(MAKE) -j api web\n"],
+    ["make -j2", "dev: ## Start all\n\t@make -j2 api web\n"],
+    ["make -j 2", "dev:\n\tmake -j 2 api web\n"],
+    ["the number last", "dev:\n\t${MAKE} --no-print-directory api web -j2\n"],
+    [
+      "a line that prints",
+      'dev:\n\t@echo "$(BLUE)Go; go"\n\t$(MAKE) -j api web\n',
+    ],
+    ["prerequisites", ".PHONY: dev\ndev: api web # both\n"],
+    ["a .env include", "-include .env\ndev:\n\t$(MAKE) -j api web\n"],
+    [
+      "prerequisites of their own",
+      "dev:\n\t$(MAKE) -j api web\napi: venv\nweb: node_modules\n",
+    ],
+  ])("splits %s", (_name, makefile) => {
+    expect(parallelOf(makefile + SERVERS)).toEqual(["api", "web"]);
+  });
+
+  test.each([
+    ["no -j", "dev:\n\t$(MAKE) api web\n"],
+    ["fewer jobs than targets", "dev:\n\t$(MAKE) -j1 api web\n"],
+    ["one target", "dev:\n\t$(MAKE) -j api\n"],
+    ["a setup step", "dev: install\n\t$(MAKE) -j api web\n"],
+    ["another command", "dev:\n\tnpm ci\n\t$(MAKE) -j api web\n"],
+    ["a line that prints to a file", "dev:\n\techo x > y\n\tmake -j api web\n"],
+    [
+      "a line that runs to print",
+      "dev:\n\techo $(shell x)\n\tmake -j api web\n",
+    ],
+    ["a variable for the targets", "dev:\n\t$(MAKE) -j api web PORT=1\n"],
+    ["a variable for the target", "dev: PORT=1\ndev:\n\t$(MAKE) -j api web\n"],
+    ["a name from a variable", "dev:\n\t$(MAKE) -j api $(WEB)\n"],
+    ["a need from a variable", "dev:\n\tmake -j api web\napi: $(DEPS)\n"],
+    ["a target it doesn't have", "dev:\n\t$(MAKE) -j api worker\n"],
+    [
+      "a shared need",
+      "dev:\n\tmake -j api web\napi: deps\nweb: ui\nui: deps\n",
+    ],
+    ["a target that needs the other", "dev:\n\tmake -j api web\nweb: api\n"],
+    ["an include", "include common.mk\ndev:\n\t$(MAKE) -j api web\n"],
+    ["a conditional", "ifdef X\ndev:\n\t$(MAKE) -j api web\nendif\n"],
+    [".NOTPARALLEL", ".NOTPARALLEL:\ndev:\n\t$(MAKE) -j api web\n"],
+    ["a shell &", "dev:\n\t$(MAKE) api & $(MAKE) web\n"],
+    ["a prerequisite that is no server", "dev: api build\nbuild:\n\ttrue\n"],
+    ["a server in the background", "dev: bg web\nbg:\n\tuvicorn app:app &\n"],
+    ["a second recipe", "dev:\n\tmake -j api web\ndev:\n\ttrue\n"],
+  ])("does not split %s", (_name, makefile) => {
+    const found = findMakeTarget(makefile + SERVERS);
+    expect(found).toEqual({ target: "dev", parallel: undefined });
+  });
+});
