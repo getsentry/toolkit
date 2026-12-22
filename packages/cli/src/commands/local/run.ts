@@ -236,6 +236,18 @@ const RUBY_PROJECT_RUNNERS = new Set(["foreman", "overmind"]);
 const BIN_SCRIPT_RE = /^(?:\.[\\/])?bin[\\/]/;
 
 /**
+ * The program a command starts, without its path or Windows extension. Skips
+ * variables set before it and quotes around it, as in `PORT=1 "/bin/node"`.
+ */
+function programName(argv: readonly string[]): string {
+  const command = argv.find((arg) => !/^\w+=/.test(arg)) ?? "";
+  return win32
+    .basename(command.replace(/^["']|["']$/g, ""))
+    .toLowerCase()
+    .replace(/\.(exe|cmd|bat)$/, "");
+}
+
+/**
  * Whether a session run should hand the app its DSN: the detected app takes
  * only a DSN, the program is one whose SDK does, or a Ruby project starts
  * through a process manager or a `bin/` script. Not for SDKs that reach the
@@ -250,10 +262,7 @@ export function needsSessionDsn(
     return true;
   }
   const command = args[0] ?? "";
-  const program = win32
-    .basename(command)
-    .toLowerCase()
-    .replace(/\.(exe|cmd|bat)$/, "");
+  const program = programName(args);
   if (SESSION_DSN_PROGRAMS.has(program)) {
     return true;
   }
@@ -285,35 +294,20 @@ function dotenvWithDsn(cwd: string): string | undefined {
   });
 }
 
-/** Node.js, its package managers, and dev servers and runners that start it. */
-const NODE_PROGRAM_RE =
-  /^(?:node|nodejs|bun|bunx|npm|npx|pnpm|pnpx|yarn|corepack|tsx|ts-node|nodemon|next|nuxt|nuxi|vite|astro|remix|react-router|nest|turbo|nx)$/;
-
-/** Python, its package managers, and servers that start a Python app. */
-const PYTHON_PROGRAM_RE =
-  /^(?:python[\d.]*|py|uv|uvx|poetry|pdm|pipenv|hatch|rye|flask|django-admin|fastapi|uvicorn|gunicorn|hypercorn|daphne|granian|celery)$/;
+/** Node.js and its package managers. */
+const NODE_PROGRAMS = new Set(["node", "npm", "npx", "pnpm", "yarn", "bun"]);
 
 /**
- * Whether an app may get the placeholder DSN: only when its command names a
- * Node.js program. Without a DSN, the Python SDK sends everything to
- * Spotlight, but with one it follows the app's own sample rates, so the
- * placeholder would lose events. A command that names both gets none.
+ * Whether an app gets the placeholder DSN: one that Node.js or its package
+ * manager starts, or that runs from a package.json script. It works around a
+ * bug in the Node.js SDK, and a DSN can change what other SDKs send.
  */
-function takesPlaceholderDsn(argv: readonly string[]): boolean {
-  if (needsSessionDsn(argv)) {
-    return false;
-  }
-  const programs = argv
-    .flatMap((arg) => arg.split(/[\s"'`;&|()]+/))
-    .map((word) =>
-      win32
-        .basename(word)
-        .toLowerCase()
-        .replace(/\.(exe|cmd|bat)$/, ""),
-    );
+function takesPlaceholderDsn(
+  argv: readonly string[],
+  commandSource: string,
+): boolean {
   return (
-    programs.some((program) => NODE_PROGRAM_RE.test(program)) &&
-    !programs.some((program) => PYTHON_PROGRAM_RE.test(program))
+    isPackageJsonSource(commandSource) || NODE_PROGRAMS.has(programName(argv))
   );
 }
 
@@ -1131,7 +1125,7 @@ export const runCommand = buildCommand({
         flags,
         single?.cwd ?? this.cwd,
         commandSource,
-        { named: single, dsnOnlyApp },
+        single,
       );
       return;
     }
@@ -1407,8 +1401,7 @@ export const runCommand = buildCommand({
       const takesPlaceholder = await Promise.all(
         apps.map(
           async (app) =>
-            !dsnOnlyApp &&
-            takesPlaceholderDsn(app.args) &&
+            takesPlaceholderDsn(argvOf(app), commandSource) &&
             (await hasNoDsn(app)),
         ),
       );
@@ -2326,15 +2319,8 @@ async function* runWithVerify(
   flags: RunFlags,
   cwd: string,
   commandSource: string,
-  {
-    named,
-    dsnOnlyApp,
-  }: {
-    /** The named command that `args` holds as one shell command line, if any. */
-    named: NamedCommand | undefined;
-    /** Whether the detected app's SDK takes only a DSN. */
-    dsnOnlyApp: boolean;
-  },
+  /** The named command that `args` holds as one shell command line, if any. */
+  named?: NamedCommand,
 ): AsyncGenerator<never, void, unknown> {
   const shell = named ? (named.shell ?? true) : false;
   const retention = createLocalRetentionBuffer(flags["max-envelopes"]);
@@ -2386,9 +2372,9 @@ async function* runWithVerify(
   };
 
   const childEnv = buildChildEnv(spotlightUrl, commandSource, cwd, named?.env);
+  const argv = shell ? (args[0] ?? "").trim().split(/\s+/) : args;
   const placeholderDsn =
-    !dsnOnlyApp &&
-    takesPlaceholderDsn(args) &&
+    takesPlaceholderDsn(argv, commandSource) &&
     (await hasNoDsn({ cwd, env: childEnv })) &&
     (await startPlaceholderDsn());
   if (placeholderDsn) {
