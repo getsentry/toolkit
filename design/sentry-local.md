@@ -63,13 +63,14 @@ account.
   `local run` gives it to the app as `OTEL_EXPORTER_OTLP_ENDPOINT`, with
   `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`, unless the app already sets an
   endpoint. Local serves no gRPC and no metrics (`sentry-local#otlp-ingest`).
-- `local serve --otlp` also takes `/v1/traces` and `/v1/logs` on port 4318,
-  where OpenTelemetry exporters send by default, for apps that `local run`
-  didn't start. It is off by default because the port belongs to a real
-  collector. It feeds the server that the command starts, on the same host
-  and with the same Host and Origin checks. The daemon never listens there,
-  since the port carries no session. A taken port is an error, never another
-  port, which the app would not find (`sentry-local#otlp-port`).
+- `local serve` also takes `/v1/traces` and `/v1/logs` on port 4318, where
+  OpenTelemetry exporters send by default, for apps that `local run` didn't
+  start. It feeds the server that the command starts, on the same host and
+  with the same Host and Origin checks. The port belongs to a real collector,
+  so when it isn't free, `serve` says so and starts without it, and never
+  tries another port, which the app would not find. `local run` and the
+  daemon never listen there: `run` gives its apps an endpoint, and the port
+  carries no session (`sentry-local#otlp-port`).
 - Local turns OTLP spans and logs into Sentry spans and logs as Relay does,
   from Relay's own test cases: each service's entry span (no parent, or a
   remote one) is a segment, deprecated attributes get the names
@@ -132,10 +133,10 @@ account.
   serves the same routes for its buffer, as the one project `default`, on
   whatever interface it listens on, like its stream.
 - `local run` records each line the app writes to stdout or stderr as a log
-  in its session or receiver, as `spotlight run` does, and still passes the
-  output to the terminal; `--no-capture-output` leaves the app the terminal.
-  Human tails don't print those logs, so no line shows twice. With `--json`,
-  the output reaches no terminal, and its lines are the log records.
+  in its session or receiver, and still passes the output to the terminal;
+  `--no-capture-output` leaves the app the terminal. Human tails don't print
+  those logs, so no line shows twice. With `--json`, the output reaches no
+  terminal, and its lines are the log records.
 - Captured output never drops a line: when 2,000 lines wait to be sent,
   `local run` pauses the app's stdout and stderr pipes until half are sent,
   and the exit wait sends the rest. Full batches of 1,000 lines go
@@ -149,17 +150,21 @@ account.
   same text: a run that starts its own receiver gives each app its own
   ingest path (`/stream/app/<name>`). With an unknown sender, as in a session
   or an existing receiver, recording goes on, because a duplicate line is
-  better than a lost one. Lines after that point are dropped, as in
-  `spotlight run`, including ones the SDK doesn't log.
+  better than a lost one. Lines after that point are dropped, including ones
+  the SDK doesn't log.
 - A `sentry local` command started by a capturing run neither records nor
   prints captured output, so output never loops back into itself.
 - `local run` with two or more quoted commands starts them together, all
   sending to one receiver. Stopping them stops every process each command
-  started, not only its shell (on Windows, only the shell).
+  started, not only its shell.
 - With no command, a run starts what the project's process-compose file
   names, before it looks for one dev command. The file only fills in the
   same named processes that `--app` gives; nothing writes one, and the
   process-compose binary is never needed.
+- A Makefile is read, never run, to find what to start: `make -n` runs its
+  `$(shell ...)` calls. Targets that make would run side by side become
+  processes only when that changes nothing else, and make still resolves what
+  each one needs. In doubt, the run starts one `make`.
 - A process-compose field is never ignored in silence: one that decides what
   starts, or when, is an error until it is supported, and any other one is a
   warning (`sentry-local#process-compose`).

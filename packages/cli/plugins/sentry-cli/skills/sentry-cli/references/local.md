@@ -209,7 +209,6 @@ Start the local dev server and tail events
 - `-o, --open - Open Sentry Local UI in the browser`
 - `--max-envelopes <value> - Maximum envelopes retained by this receiver or session`
 - `-A, --allowed-origin <value>... - Also let browser pages from this origin or hostname reach the receiver (repeatable)`
-- `--otlp - Also take OTLP/HTTP traces and logs on port 4318, the default of OpenTelemetry exporters`
 - `--session <value> - Create a daemon-owned telemetry session with this label`
 
 **JSON Fields** (use `--json --fields` to select specific fields):
@@ -269,9 +268,6 @@ sentry local serve --json
 
 # Let a browser app on a custom dev origin send events
 sentry local serve -A https://myapp.local
-
-# Also receive OpenTelemetry on port 4318, where exporters send by default
-sentry local serve --otlp
 
 # Start the server and open the Sentry Local UI
 sentry local serve --open
@@ -545,7 +541,7 @@ Run a command with the local dev server enabled
 - `-a, --attributes - Also show SDK attributes, under each transaction, span and log or in JSON`
 - `-o, --open - Open Sentry Local UI in the browser`
 - `--max-envelopes <value> - Maximum envelopes retained by this receiver or session`
-- `--capture-output - Record the app's stdout and stderr as logs; --no-capture-output leaves the app its terminal`
+- `--capture-output - Record the app's output as logs; --no-capture-output gives the app its terminal back`
 - `-A, --allowed-origin <value>... - Also let browser pages from this origin or hostname reach the receiver (repeatable)`
 - `--app <value>... - Start a named app through the shell, as in --app web='npm run dev' (repeatable)`
 - `--session <value> - Capture into the open daemon session with this label, or create one`

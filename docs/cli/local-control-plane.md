@@ -523,3 +523,26 @@ npm and native binaries on Linux, macOS, and Windows.
 
 `pnpm --filter local test` includes viewer tests with a real receiver and SSE
 connection, as well as scoped reset/close integration coverage.
+
+### Agent-debugging fixture
+
+`packages/cli/test/fixtures/local-agent-server.ts` is a small Hono server that
+produces a normal database request, an agent/MCP trace, and an intentional
+failure. It sends only to the local server unless you set `SENTRY_DSN`. Don't
+run it with production credentials.
+
+```bash
+# Terminal 1: the receiver
+sentry local serve --json --attributes
+
+# Terminal 2: the fixture
+SENTRY_SPOTLIGHT=http://localhost:8969/stream \
+  pnpm --filter sentry run ts test/fixtures/local-agent-server.ts
+
+# Terminal 3: one request per telemetry shape; the last one returns HTTP 500
+curl http://127.0.0.1:3030/api/users/42
+curl -X POST http://127.0.0.1:3030/api/agent/run \
+  -H 'content-type: application/json' \
+  -d '{"prompt":"Where is the rate limit configured?"}'
+curl -i http://127.0.0.1:3030/api/broken
+```

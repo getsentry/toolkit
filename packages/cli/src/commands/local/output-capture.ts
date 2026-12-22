@@ -12,7 +12,7 @@
  * are paused until half of them are sent, so a chatty app waits on its
  * writes instead of growing memory.
  *
- * As in `spotlight run`, capture stops once a log the app sent itself repeats
+ * Capture stops once a log the app sent itself repeats
  * one of the lines it wrote: the app already logs to Sentry, and capturing
  * would show each of those lines twice. Only a log known to come from that
  * app counts; see {@link OutputCapture.observe}.
@@ -516,7 +516,6 @@ export function createOutputCapture({
       }
       for (const body of logBodies(envelope)) {
         if (recent.some((line) => logRepeatsLine(body, line))) {
-          // Later lines are dropped, as in `spotlight run`.
           stopped = true;
           logger.debug(
             "The app sends its output to Sentry as logs, so its output is no longer recorded",
