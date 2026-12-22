@@ -1922,10 +1922,13 @@ export class SentryApiService {
   /**
    * Gets a single project by slug or ID.
    *
+   * Always sends `collapse=organization`, so `organization` is only
+   * `{id, slug}`. Without it Sentry checks every organization feature flag,
+   * which is most of the request time.
+   *
    * @param params Project fetch parameters
    * @param params.organizationSlug Organization identifier
    * @param params.projectSlugOrId Project slug or numeric ID
-   * @param params.collapse Return only organization ID and slug instead of full organization data
    * @param opts Request options
    * @returns Project data
    */
@@ -1933,17 +1936,15 @@ export class SentryApiService {
     {
       organizationSlug,
       projectSlugOrId,
-      collapse,
     }: {
       organizationSlug: string;
       projectSlugOrId: string;
-      collapse?: "organization";
     },
     opts?: RequestOptions,
   ): Promise<Project> {
     return await getProject(
       this.target(opts?.host),
-      omitUndefined({ organizationSlug, projectSlugOrId, collapse }),
+      { organizationSlug, projectSlugOrId, collapse: "organization" },
       ProjectSchema,
     );
   }
