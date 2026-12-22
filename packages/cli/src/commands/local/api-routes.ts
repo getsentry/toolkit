@@ -1,7 +1,8 @@
 /**
  * Mounts Sentry API operations on the Local daemon by their `@sentry/api`
- * name. The path, the query parameters, and their types come from the SDK's
- * catalog, so the daemon answers the requests that the SDK sends.
+ * name. The path and the query parameters come from the SDK's catalog, and the
+ * types of the request and the answer from its routes, so the daemon answers
+ * the requests that the SDK sends in the shape that it reads.
  */
 
 import type { ApiRoutes } from "@sentry/api";
@@ -28,10 +29,16 @@ type GetRoute = {
 /** `@sentry/api` name of a GET operation. */
 type Operation = GetRoute["operation"];
 
-type DataOf<Name extends Operation> = Extract<
-  GetRoute,
-  { operation: Name }
->["data"];
+type RouteOf<Name extends Operation> = Extract<GetRoute, { operation: Name }>;
+
+type DataOf<Name extends Operation> = RouteOf<Name>["data"];
+
+/** What an operation answers with a 200, as the SDK types it. */
+type AnswerOf<Name extends Operation> = RouteOf<Name>["responses"] extends {
+  200: infer Body;
+}
+  ? Body
+  : never;
 
 /** What an operation's request holds, as the SDK types it. */
 type OperationRequest<Name extends Operation> = {
@@ -51,7 +58,7 @@ export function respond(response: LocalApiResponse): Response {
 export function serve<Name extends Operation>(
   app: Hono,
   name: Name,
-  handle: (request: OperationRequest<Name>) => LocalApiResponse,
+  handle: (request: OperationRequest<Name>) => LocalApiResponse<AnswerOf<Name>>,
 ): void {
   const { path, queryParameters = [] } = endpointOf(name);
   app.get(path.replaceAll(/\{(\w+)\}/g, ":$1"), (c) => {

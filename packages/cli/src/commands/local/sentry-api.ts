@@ -96,7 +96,7 @@ type TraceItemAttribute =
   RetrieveProjectTraceItemResponse["attributes"][number];
 
 /** What the daemon returns for a project: a session. Not in the full project shape. */
-export type LocalProject = Pick<
+type LocalProject = Pick<
   GetProjectResponse,
   "id" | "slug" | "name" | "platform"
 >;
@@ -114,7 +114,10 @@ function queryError(message: string): LocalApiResponse<never> {
 }
 
 /** The answer for a route the daemon doesn't serve. */
-export function notServed(method: string, path: string): LocalApiResponse {
+export function notServed(
+  method: string,
+  path: string,
+): LocalApiResponse<never> {
   return detail(
     404,
     `Sentry Local does not serve ${method} ${path}. Commands that read '${LOCAL_ORG}': ${LOCAL_COMMANDS.join(", ")}.`,
@@ -239,7 +242,7 @@ function sessionNotFound(reference: string): LocalApiResponse<never> {
 export function getProject(
   source: LocalApiSource,
   params: { org: string; project: string },
-): LocalApiResponse<LocalProject> {
+): LocalApiResponse<GetProjectResponse> {
   const refused = wrongOrg(params.org);
   if (refused) return refused;
   const session = source.find(params.project);
@@ -251,7 +254,7 @@ export function getProject(
       slug: session.label,
       name: session.label,
       platform: null,
-    },
+    } satisfies LocalProject as GetProjectResponse,
   };
 }
 
