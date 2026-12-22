@@ -11,9 +11,16 @@ import type { ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { existsSync } from "node:fs";
 import { createServer, type Server } from "node:http";
-import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { run } from "@stricli/core";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -628,10 +635,68 @@ describe("sentry local run", () => {
       expect(spawnCapture.env?.["SENTRY_SPOTLIGHT"]).toBe(base);
     });
 
-    test("keeps SENTRY_DSN unset for Spotlight SDKs, which would send twice", async () => {
+    test("gives Spotlight SDKs a placeholder DSN, as the session's would send twice", async () => {
+      const { result } = await runInSession([process.execPath, "-e", ""]);
+      await result;
+      const placeholder = spawnCapture.env?.["SENTRY_DSN"];
+      expect(placeholder).toMatch(
+        /^http:\/\/local@127\.0\.0\.1:\d+\/_local\/placeholder\/0$/,
+      );
+
+      const { host, username } = new URL(placeholder!);
+      const res = await originalFetch()(
+        `http://${host}/_local/placeholder/api/0/envelope/?sentry_key=${username}`,
+        { method: "POST", body: "{}\n" },
+      );
+      expect(res.status).toBe(200);
+    });
+
+    test("leaves a compiled binary without a DSN, but not a script", async () => {
+      const binary = join(tmpDir, "server");
+      await writeFile(binary, "\x7fELF");
+      await chmod(binary, 0o755);
+      await (await runInSession([binary])).result.catch(() => {});
+      expect(spawnCapture.env).toBeDefined();
+      expect(spawnCapture.env?.["SENTRY_DSN"]).toBeUndefined();
+
+      const { result } = await runInSession([await fakeProgram("next")]);
+      await result;
+      expect(spawnCapture.env?.["SENTRY_DSN"]).toMatch(/^http:\/\/local@/);
+    });
+
+    test("sets no placeholder DSN when SDKs would reach it through a proxy", async () => {
+      vi.stubEnv("http_proxy", "http://proxy.invalid:3128");
+      try {
+        const { result } = await runInSession([process.execPath, "-e", ""]);
+        await result;
+        expect(spawnCapture.env?.["SENTRY_DSN"]).toBeUndefined();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
+    test.each([
+      [".env", "SENTRY_DSN"],
+      [".env", "NEXT_PUBLIC_SENTRY_DSN"],
+      ["packages/api/.env", "SENTRY_DSN"],
+    ])("leaves SENTRY_DSN to %s when it sets %s", async (file, variable) => {
+      const path = join(tmpDir, file);
+      await mkdir(dirname(path), { recursive: true });
+      await writeFile(path, `${variable}=https://k@example.invalid/1\n`);
       const { result } = await runInSession([process.execPath, "-e", ""]);
       await result;
       expect(spawnCapture.env?.["SENTRY_DSN"]).toBeUndefined();
+    });
+
+    test("sets no placeholder DSN over a framework-prefixed one", async () => {
+      vi.stubEnv("NEXT_PUBLIC_SENTRY_DSN", "https://k@example.invalid/1");
+      try {
+        const { result } = await runInSession([process.execPath, "-e", ""]);
+        await result;
+        expect(spawnCapture.env?.["SENTRY_DSN"]).toBeUndefined();
+      } finally {
+        vi.unstubAllEnvs();
+      }
     });
 
     test("keeps a SENTRY_DSN the user set", async () => {
@@ -1563,6 +1628,24 @@ setInterval(() => {}, 1000);
       );
       expect((err as CliError).exitCode).toBe(64);
     }
+  });
+
+  test("--verify sets no placeholder DSN for a detected DSN-only app", async () => {
+    await mkdir(join(tmpDir, "bin"));
+    await writeFile(join(tmpDir, "Gemfile"), 'gem "rails"\n');
+    await writeFile(join(tmpDir, "bin", "rails"), "");
+    await writeFile(join(tmpDir, "bin", "dev"), "#!/bin/sh\nexit 0\n");
+    const func = (await runCommand.loader()) as unknown as RunFunc;
+    await expect(
+      func.call(makeContext(), {
+        port: 0,
+        host: "127.0.0.1",
+        verify: true,
+        timeout: 0,
+      }),
+    ).rejects.toBeInstanceOf(VerifyFailedError);
+    expect(spawnCapture.env?.["SENTRY_SPOTLIGHT"]).toBeDefined();
+    expect(spawnCapture.env?.["SENTRY_DSN"]).toBeUndefined();
   });
 
   test("--verify with --timeout throws on timeout", async () => {

@@ -22,6 +22,7 @@ import {
   spawn,
 } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { open } from "node:fs/promises";
 import type { Server } from "node:http";
 import type { Writable } from "node:stream";
 import { basename, join, resolve, win32 } from "node:path";
@@ -36,6 +37,8 @@ import {
   terminalSignalsProcess,
 } from "../../lib/child-signals.js";
 import { buildCommand } from "../../lib/command.js";
+import { detectFromEnv } from "../../lib/dsn/env.js";
+import { detectFromAllEnvFiles } from "../../lib/dsn/env-file.js";
 import {
   choiceParser,
   parseBindHost,
@@ -129,6 +132,7 @@ import {
   localDsn,
   nothingArrivedNotice,
 } from "./run-arrivals.js";
+import { startPlaceholderDsn } from "./placeholder-dsn.js";
 import {
   createTraceLinkTracker,
   type TraceLink,
@@ -270,6 +274,65 @@ function dotenvWithDsn(cwd: string): string | undefined {
       return false;
     }
   });
+}
+
+/** Whether the file at `path` is a script, as opposed to a compiled binary. */
+async function isScript(path: string): Promise<boolean> {
+  if (/\.(?:cmd|bat)$/i.test(path)) {
+    return true;
+  }
+  try {
+    const file = await open(path);
+    try {
+      const { buffer } = await file.read(Buffer.alloc(2), 0, 2, 0);
+      return buffer.toString("latin1") === "#!";
+    } finally {
+      await file.close();
+    }
+  } catch (error) {
+    logger.debug(`Could not read ${path}`, error);
+    return false;
+  }
+}
+
+/**
+ * Whether an app may get the placeholder DSN. Not when its SDK takes only a
+ * DSN, since the placeholder drops what it gets. A command given by its path
+ * can be a compiled Go or Rust binary, but also a Node.js or Python launcher
+ * such as `./node_modules/.bin/next`, which is a script.
+ */
+async function takesPlaceholderDsn(
+  argv: readonly string[],
+  cwd: string,
+  dsnOnlyApp: boolean,
+): Promise<boolean> {
+  const rubyProject = existsSync(join(cwd, "Gemfile"));
+  if (needsSessionDsn(argv, { dsnOnlyApp, rubyProject })) {
+    return false;
+  }
+  return !likelyDsnOnly(argv) || (await isScript(resolve(cwd, argv[0] ?? "")));
+}
+
+/**
+ * A DSN for apps that would otherwise start without one. None when the user
+ * set one, in the environment or in a dotenv file that it would override, or
+ * uses an HTTP proxy, since SDKs would send the app's telemetry through it.
+ *
+ * A framework-prefixed DSN or one in a monorepo package counts too, although
+ * the app may not use it: code such as `SENTRY_DSN || NEXT_PUBLIC_SENTRY_DSN`
+ * and a package's dotenv loader would take the placeholder over the real DSN.
+ */
+async function placeholderDsnFor(cwd: string): Promise<string | undefined> {
+  if (
+    process.env["SENTRY_DSN"] ||
+    process.env["http_proxy"] ||
+    process.env["HTTP_PROXY"] ||
+    detectFromEnv() ||
+    (await detectFromAllEnvFiles(cwd)).dsns.length > 0
+  ) {
+    return;
+  }
+  return await startPlaceholderDsn();
 }
 
 /**
@@ -755,7 +818,9 @@ export const runCommand = buildCommand({
       "automatically and shut down when the child process exits.\n\n" +
       "The child process inherits all current env vars plus\n" +
       "SENTRY_SPOTLIGHT, the same URL under framework client prefixes\n" +
-      "(NEXT_PUBLIC_, VITE_, etc.), and SENTRY_TRACES_SAMPLE_RATE=1.\n\n" +
+      "(NEXT_PUBLIC_, VITE_, etc.), and SENTRY_TRACES_SAMPLE_RATE=1. An app\n" +
+      "with no SENTRY_DSN also gets a placeholder one that sends nothing\n" +
+      "anywhere, so its traces link to the services it calls.\n\n" +
       "What your SDK needs:\n" +
       "  - Node.js, Python, and Ruby servers read SENTRY_SPOTLIGHT on their own.\n" +
       "  - PHP needs 'spotlight' => getenv('SENTRY_SPOTLIGHT') in its options.\n" +
@@ -772,7 +837,7 @@ export const runCommand = buildCommand({
       "  - Cloudflare Workers (wrangler dev) need\n" +
       "    tunnel: env.SENTRY_SPOTLIGHT and a DSN (a placeholder works).\n" +
       "  - Without a DSN, browser replays are dropped and browser-to-server\n" +
-      "    traces do not link. Python also drops logs buffered at exit.\n" +
+      "    traces do not link.\n" +
       "  - The Next.js edge runtime sends no messages or logs here; its\n" +
       "    errors still arrive through the Node.js server.\n" +
       "Full setup for each SDK:\n" +
@@ -981,7 +1046,7 @@ export const runCommand = buildCommand({
         flags,
         this.cwd,
         commandSource,
-        single !== undefined,
+        { shell: single !== undefined, dsnOnlyApp },
       );
       return;
     }
@@ -1192,12 +1257,26 @@ export const runCommand = buildCommand({
             : `Starting: ${bold(app.args.join(" "))}`,
         );
       }
-      needsDsn = apps.some((app) => {
-        const argv = app.shell
-          ? (app.args[0] ?? "").trim().split(/\s+/)
-          : app.args;
-        return !app.childDsn && likelyDsnOnly(argv);
-      });
+      const argvOf = (app: AppCommand) =>
+        app.shell ? (app.args[0] ?? "").trim().split(/\s+/) : app.args;
+      needsDsn = apps.some(
+        (app) => !app.childDsn && likelyDsnOnly(argvOf(app)),
+      );
+      const takesPlaceholder = await Promise.all(
+        apps.map((app) =>
+          takesPlaceholderDsn(argvOf(app), this.cwd, dsnOnlyApp),
+        ),
+      );
+      const spotlightApps = apps.filter((_, index) => takesPlaceholder[index]);
+      const placeholderDsn =
+        spotlightApps.length > 0
+          ? await placeholderDsnFor(this.cwd)
+          : undefined;
+      if (placeholderDsn) {
+        for (const app of spotlightApps) {
+          app.env = { ...app.env, SENTRY_DSN: placeholderDsn };
+        }
+      }
       const anyDsn = apps.some((app) => app.childDsn);
       const dotenv = anyDsn ? dotenvWithDsn(this.cwd) : undefined;
       if (dotenv) {
@@ -1934,8 +2013,15 @@ async function* runWithVerify(
   flags: RunFlags,
   cwd: string,
   commandSource: string,
-  /** Whether `args` is one command line for the platform shell. */
-  shell = false,
+  {
+    shell,
+    dsnOnlyApp,
+  }: {
+    /** Whether `args` is one command line for the platform shell. */
+    shell: boolean;
+    /** Whether the detected app's SDK takes only a DSN. */
+    dsnOnlyApp: boolean;
+  },
 ): AsyncGenerator<never, void, unknown> {
   const retention = createLocalRetentionBuffer(flags["max-envelopes"]);
   const buffer = retention.buffer;
@@ -1986,6 +2072,13 @@ async function* runWithVerify(
   };
 
   const childEnv = buildChildEnv(spotlightUrl, commandSource, cwd);
+  const argv = shell ? (args[0] ?? "").trim().split(/\s+/) : args;
+  const placeholderDsn = (await takesPlaceholderDsn(argv, cwd, dsnOnlyApp))
+    ? await placeholderDsnFor(cwd)
+    : undefined;
+  if (placeholderDsn) {
+    childEnv["SENTRY_DSN"] = placeholderDsn;
+  }
   // A shell command line runs as is, as each app of a multi-command run does.
   const wrangler = shell
     ? { args, injected: false }

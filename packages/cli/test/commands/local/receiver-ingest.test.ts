@@ -1,6 +1,7 @@
 import { gzipSync } from "node:zlib";
 import { describe, expect, test } from "vitest";
 import { createLocalControlPlane } from "../../../src/commands/local/control-plane.js";
+import { startPlaceholderDsn } from "../../../src/commands/local/placeholder-dsn.js";
 import { createLocalRetentionBuffer } from "../../../src/commands/local/retention-buffer.js";
 import { buildApp } from "../../../src/commands/local/server.js";
 import { buildSSEHandler } from "../../../src/commands/local/server.js";
@@ -376,6 +377,47 @@ describe.each([false, true])("own ingest telemetry (scoped: %s)", (scoped) => {
       exception: { values: [{ value: "Checkout failed" }] },
       breadcrumbs: [{ data: { url: "http://localhost:5173/api/orders" } }],
     });
+  });
+
+  test("removes sends to the placeholder DSN on its own port", async () => {
+    // sentry-python 2.57 records these inside the active transaction.
+    const fixture = receiver(scoped);
+    const dsn = new URL((await startPlaceholderDsn())!);
+    const placeholder = `${dsn.origin}${dsn.pathname.replace(/0$/, "api/0/envelope/")}`;
+    const appUrls = [
+      "http://127.0.0.1:5000/api/0/envelope/",
+      `${dsn.origin}/price`,
+      "https://example.com/_local/placeholder/api/0/envelope/",
+    ];
+    const span = (url: string) => ({
+      op: "http.client",
+      description: `POST ${url}`,
+      origin: "auto.http.stdlib.httplib",
+      span_id: "2222222222222222",
+      parent_span_id: "1111111111111111",
+      trace_id: traceId,
+      data: { "http.method": "POST", url },
+    });
+    const crumb = (url: string) => ({
+      type: "http",
+      category: "httplib",
+      data: { method: "POST", url },
+    });
+    const urls = [placeholder, ...appUrls];
+    const transaction = JSON.stringify({
+      type: "transaction",
+      transaction: "price",
+      platform: "python",
+      contexts: { trace: { trace_id: traceId, span_id: "1111111111111111" } },
+      spans: urls.map(span),
+      breadcrumbs: { values: urls.map(crumb) },
+    });
+    const body = `{}\n{"type":"transaction"}\n${transaction}`;
+    expect((await post(fixture, body)).status).toBe(200);
+    const container = at(fixture.buffer.read({ all: true }), 0);
+    const payload = at(container.getParsedEnvelope()!.envelope[1], 0)[1];
+    expect(payload["spans"]).toEqual(appUrls.map(span));
+    expect(payload["breadcrumbs"]).toEqual({ values: appUrls.map(crumb) });
   });
 
   test("removes its own request from transactions and breadcrumbs", async () => {

@@ -74,6 +74,9 @@ account.
   `sentry-local#stop-clears`).
 - Each session or receiver keeps its most recent envelopes, 500 by default,
   and a user can set the limit from 1 to 50,000.
+- `local run` gives an app with no DSN a placeholder one, so its SDK works as
+  it does with a DSN, such as linking traces across services. What the app
+  sends to it is dropped on the machine. A DSN the user set is never replaced.
 - `local run --session <name>` joins the open session with that name, and
   creates one only when none is open, so runs at the same time share one
   session. A run holds the session only while it runs, even when it is killed.
