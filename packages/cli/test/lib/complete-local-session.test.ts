@@ -80,13 +80,19 @@ describe("getCompletions: Local sessions", () => {
 
   test("@local/ and its sessions as an org/project target", async () => {
     writeSessions();
-    const values = async (partial: string) =>
-      (await getCompletions(["trace", "list"], partial)).map((c) => c.value);
+    const values = async (partial: string, command = ["trace", "list"]) =>
+      (await getCompletions(command, partial)).map((c) => c.value);
     expect(await values("@")).toEqual(["@local/"]);
     expect(await values("@local/w")).toEqual(["@local/web"]);
     expect(await values("@local/")).toContain(`@local/${API}`);
     expect(await values("@latest")).toEqual([]);
     expect(await values("local/")).toEqual([]);
+
+    expect(await values("@local/w", ["trace", "view"])).toEqual(["@local/web"]);
+    expect(await values("@local/w", ["span", "list"])).toEqual(["@local/web"]);
+    // The daemon doesn't serve what these read.
+    expect(await values("@", ["log", "list"])).toEqual([]);
+    expect(await values("@local/w", ["trace", "logs"])).toEqual([]);
   });
 
   test("nothing without a running daemon", async () => {
