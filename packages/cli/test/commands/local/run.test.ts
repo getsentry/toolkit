@@ -2012,31 +2012,45 @@ fetch(process.env.SENTRY_SPOTLIGHT, {
       expect(messages).not.toContain("after the log");
     });
 
-    /**
-     * Node source for an app that sends `text` as a log, as an SDK does, once
-     * `delay` ms passed. The words are joined at runtime, so the command line
-     * in captured logs doesn't contain the text.
-     */
-    const sendLog = (text: string, delay: number) => `
-setTimeout(() => fetch(process.env.SENTRY_SPOTLIGHT, {
+    /** What a test app does `delay` ms after it starts. */
+    type AppStep = { action: "log" | "print"; text: string; delay: number };
+    /** Send `text` as a log, as an SDK does, without printing it. */
+    const sendLog = (text: string, delay: number): AppStep => ({
+      action: "log",
+      text,
+      delay,
+    });
+    const print = (text: string, delay: number): AppStep => ({
+      action: "print",
+      text,
+      delay,
+    });
+    /** A test app: takes its steps from the JSON file in its first argument. */
+    const STEPS_APP = `
+import { readFileSync } from "node:fs";
+const sendLog = (body) => fetch(process.env.SENTRY_SPOTLIGHT, {
   method: "POST",
   headers: { "Content-Type": "application/x-sentry-envelope" },
   body: [
     { sdk: { name: "sentry.javascript.node" } },
     { type: "log", item_count: 1, content_type: "application/vnd.sentry.items.log+json" },
-    { items: [{ timestamp: Date.now() / 1000, level: "info", body: ${JSON.stringify(text.split(" "))}.join(" "), attributes: {} }] },
+    { items: [{ timestamp: Date.now() / 1000, level: "info", body, attributes: {} }] },
   ].map((part) => JSON.stringify(part)).join("\\n") + "\\n",
-}), ${delay});`;
-    /** Node source that prints `text` once `delay` ms passed. */
-    const print = (text: string, delay: number) =>
-      `setTimeout(() => console.log(${JSON.stringify(text.split(" "))}.join(" ")), ${delay});`;
+});
+for (const { action, text, delay } of JSON.parse(readFileSync(process.argv[2], "utf8"))) {
+  setTimeout(() => (action === "log" ? sendLog(text) : console.log(text)), delay);
+}
+setTimeout(() => {}, 3000);
+`;
 
     /** The lines each named app wrote, as `local run --json` recorded them. */
     async function recordedLines(
-      apps: Record<string, string>,
+      apps: Record<string, AppStep[]>,
       port = 0,
     ): Promise<{ app: unknown; line: unknown }[]> {
       const dir = await mkdtemp(join(TEST_TMP_DIR, "local-run-apps-"));
+      const script = join(dir, "app.mjs");
+      await writeFile(script, STEPS_APP);
       const savedFetch = globalThis.fetch;
       globalThis.fetch = originalFetch();
       const ctx = makeContext();
@@ -2053,10 +2067,13 @@ setTimeout(() => fetch(process.env.SENTRY_SPOTLIGHT, {
           format: "json",
           "capture-output": true,
           app: await Promise.all(
-            Object.entries(apps).map(async ([name, source]) => {
-              const file = join(dir, `${name}.mjs`);
-              await writeFile(file, `${source}\nsetTimeout(() => {}, 3000);\n`);
-              return { name, command: `"${process.execPath}" "${file}"` };
+            Object.entries(apps).map(async ([name, steps]) => {
+              const file = join(dir, `${name}.json`);
+              await writeFile(file, JSON.stringify(steps));
+              return {
+                name,
+                command: `"${process.execPath}" "${script}" "${file}"`,
+              };
             }),
           ),
         });
@@ -2086,9 +2103,9 @@ setTimeout(() => fetch(process.env.SENTRY_SPOTLIGHT, {
 
     test("keeps recording an app when another app logs the same text", async () => {
       const lines = await recordedLines({
-        plain: print("shared startup marker", 0) + print("plain tail", 1500),
+        plain: [print("shared startup marker", 0), print("plain tail", 1500)],
         // Never prints what it logs.
-        logging: sendLog("shared startup marker", 700),
+        logging: [sendLog("shared startup marker", 700)],
       });
       expect(lines).toEqual([
         { app: "plain", line: "shared startup marker" },
@@ -2098,11 +2115,12 @@ setTimeout(() => fetch(process.env.SENTRY_SPOTLIGHT, {
 
     test("stops recording only the app that logs its own lines", async () => {
       const lines = await recordedLines({
-        plain: print("shared startup marker", 0) + print("plain tail", 1500),
-        logging:
-          print("shared startup marker", 0) +
-          sendLog("shared startup marker", 700) +
+        plain: [print("shared startup marker", 0), print("plain tail", 1500)],
+        logging: [
+          print("shared startup marker", 0),
+          sendLog("shared startup marker", 700),
           print("logging tail", 1500),
+        ],
       });
       expect(lines).toHaveLength(3);
       expect(lines).toEqual(
@@ -2123,10 +2141,11 @@ setTimeout(() => fetch(process.env.SENTRY_SPOTLIGHT, {
       try {
         const lines = await recordedLines(
           {
-            app:
-              print("shared startup marker", 0) +
-              sendLog("shared startup marker", 700) +
+            app: [
+              print("shared startup marker", 0),
+              sendLog("shared startup marker", 700),
               print("app tail", 1500),
+            ],
           },
           port,
         );
