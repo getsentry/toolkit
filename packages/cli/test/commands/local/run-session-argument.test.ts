@@ -41,6 +41,7 @@ describe("splitSessionArgument", () => {
     [["--", "npm", "run", "dev"]],
     [["npm", "run", "--", "dev"]],
     [["./dev.sh", "--", "--port", "3000"]],
+    [["./dev.sh", "--", "build"]],
     [["npm run dev", "--", "npm run api"]],
   ])("stays a command: %j", (words) => {
     const command = words.filter((word) => word !== "--");
@@ -59,6 +60,7 @@ describe("splitSessionArgument", () => {
       ["web", "--", "npm"],
       ["web", "api"],
       ["npm run dev"],
+      ["./web"],
     ]) {
       expect(split(words, apps).session).toBeUndefined();
       expect(split(words, apps).command).not.toEqual([]);

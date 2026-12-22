@@ -950,8 +950,9 @@ export const runCommand = buildCommand({
       "process exits on its own and stops the others; a restarted process\n" +
       "that exits ends it only when no other process is left.\n\n" +
       "One word before -- or with --app is short for --session: 'local run\n" +
-      "web -- npm run dev' runs in the session web. When an option follows\n" +
-      "--, as in 'local run ./dev.sh -- --port 3000', the word is the command.\n\n" +
+      "web -- npm run dev' runs in the session web. A word that isn't only\n" +
+      "letters, numbers, hyphens, underscores and dots, such as ./dev.sh, is\n" +
+      "the command, and so is one with an option after --.\n\n" +
       "With no command, the run starts each process of the project's\n" +
       "process-compose.yaml, if it has one, in the order its depends_on and\n" +
       "readiness_probe give, and ends when all have exited.\n" +

@@ -369,8 +369,12 @@ experimentation only; do not run it with production credentials.
 Use `--session <name>` to capture into the shared loopback daemon and retain data
 after your foreground command exits. `local run` also takes the name as one word
 before `--` or with `--app`, as in `sentry local run web -- npm run dev`. The word
-is part of the command when neither is there, as in `sentry local run npm start`,
-or when an option follows `--`, as in `sentry local run ./dev.sh -- --port 3000`.
+is part of the command instead when:
+
+- neither is there, as in `sentry local run npm start`
+- an option follows `--`, as in `sentry local run serve -- --port 3000`
+- it has other characters than letters, numbers, hyphens, underscores and dots,
+  as in `sentry local run ./dev.sh -- build`
 
 Sessions keep up to 500 envelopes by default
 (`--max-envelopes` accepts 1 to 50,000) for three hours after closing and

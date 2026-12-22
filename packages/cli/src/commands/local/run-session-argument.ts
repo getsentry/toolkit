@@ -5,8 +5,8 @@
 
 import { ValidationError } from "../../lib/errors.js";
 
-/** One word, which a quoted shell command rarely is. */
-const WORD_RE = /^\S+$/;
+/** A session name that works in `@local/<session>`; `./dev.sh` is a command. */
+const SESSION_NAME_RE = /^\w[\w.-]*$/;
 
 type RunArguments = { session?: string | undefined; command: string[] };
 
@@ -30,7 +30,7 @@ export function splitSessionArgument(
   const namesSession = hasApps
     ? first === undefined
     : first !== undefined && !first.startsWith("-");
-  if (others.length > 0 || !WORD_RE.test(word) || !namesSession) {
+  if (others.length > 0 || !SESSION_NAME_RE.test(word) || !namesSession) {
     return { session, command: args };
   }
   if (session !== undefined) {
