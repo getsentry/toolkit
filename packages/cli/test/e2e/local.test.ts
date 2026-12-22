@@ -978,9 +978,8 @@ fetch(dsn.origin + path + "/api/0/envelope/", {
     expect(result.stderr).toContain(
       `Joining open session shared (${session.id})`,
     );
-    expect(result.stderr).toContain(
-      "SENTRY_SPOTLIGHT and SENTRY_DSN configured",
-    );
+    expect(result.stderr).toContain("SENTRY_DSN configured for session");
+    expect(result.stderr).not.toContain("SENTRY_SPOTLIGHT");
     // The run joined the session `session create` made, so it stays open.
     expect(JSON.parse((await cli("session", "list")).stdout)).toMatchObject({
       sessions: [{ id: session.id, label: "shared", state: "open" }],

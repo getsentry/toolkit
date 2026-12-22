@@ -801,6 +801,18 @@ function buildChildEnv(
   return env;
 }
 
+/**
+ * Send an app to a session by DSN alone. sentry-ruby also posts to
+ * SENTRY_SPOTLIGHT, but at `/stream` without the session path, where the
+ * daemon answers 403.
+ */
+function withSessionDsn(
+  env: Record<string, string | undefined>,
+  dsn: string,
+): Record<string, string | undefined> {
+  return { ...env, SENTRY_DSN: dsn, SENTRY_SPOTLIGHT: undefined };
+}
+
 /** Whitespace, which a quoted shell command has and a lone argument rarely does. */
 const WHITESPACE_RE = /\s/;
 
@@ -1341,7 +1353,7 @@ export const runCommand = buildCommand({
             args: [command],
             shell: named.shell ?? true,
             cwd: cwd ?? this.cwd,
-            env: childDsn ? { ...env, SENTRY_DSN: childDsn } : env,
+            env: childDsn ? withSessionDsn(env, childDsn) : env,
             captureUrl,
             childDsn,
             endsRun: named.endsRun ?? "always",
@@ -1367,7 +1379,7 @@ export const runCommand = buildCommand({
             args: wrangler.args,
             shell: false,
             cwd: this.cwd,
-            env: childDsn ? { ...env, SENTRY_DSN: childDsn } : env,
+            env: childDsn ? withSessionDsn(env, childDsn) : env,
             captureUrl,
             childDsn,
             endsRun: "always",
@@ -1415,9 +1427,13 @@ export const runCommand = buildCommand({
           `${dotenv} also sets SENTRY_DSN. Dotenv loaders that keep existing variables will use the session DSN instead.`,
         );
       }
+      const configured = [
+        ...(apps.some((app) => !app.childDsn) ? ["SENTRY_SPOTLIGHT"] : []),
+        ...(anyDsn ? ["SENTRY_DSN"] : []),
+      ].join(" and ");
       logger.info(
         daemonSessionId
-          ? `${anyDsn ? "SENTRY_SPOTLIGHT and SENTRY_DSN" : "SENTRY_SPOTLIGHT"} configured for session ${daemonSessionId}. Use ${sentry`local session view ${daemonSessionId} --json`} for its URL and DSN.`
+          ? `${configured} configured for session ${daemonSessionId}. Use ${sentry`local session view ${daemonSessionId} --json`} for its URL and DSN.`
           : `SENTRY_SPOTLIGHT=${spotlightUrl}`,
       );
     } catch (err) {

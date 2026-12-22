@@ -659,11 +659,13 @@ describe("sentry local run", () => {
       },
     );
 
-    test("gives an app without Spotlight support the session DSN", async () => {
+    test("gives an app that needs a DSN the session DSN alone", async () => {
       const { result } = await runInSession([await fakeProgram("go"), "run"]);
       await result;
       expect(spawnCapture.env?.["SENTRY_DSN"]).toBe(dsn);
-      expect(spawnCapture.env?.["SENTRY_SPOTLIGHT"]).toBe(base);
+      // sentry-ruby would also post to it, without the session path.
+      expect(spawnCapture.env?.["SENTRY_SPOTLIGHT"]).toBeUndefined();
+      expect(spawnCapture.env?.["VITE_SENTRY_SPOTLIGHT"]).toBe(base);
     });
 
     test("gives a Node.js app a placeholder DSN, as the session's would send twice", async () => {

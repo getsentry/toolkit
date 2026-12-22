@@ -412,6 +412,9 @@ How an SDK reaches a session depends on its Spotlight support:
     `rackup`, `puma`, `sidekiq`, and `rspec`
   - `foreman`, `overmind`, and `bin/` scripts in a project with a `Gemfile`
 
+  These apps don't get `SENTRY_SPOTLIGHT`, so remove a `config.spotlight = true`
+  from a Ruby app, or it logs a 403 error for each event.
+
   If a `.env` file also sets `SENTRY_DSN`, the run warns you: a dotenv loader
   that keeps existing variables will use the session DSN. The same goes for a
   `.env` or `env_file` of a process-compose file. For anything else,
@@ -427,10 +430,6 @@ How an SDK reaches a session depends on its Spotlight support:
   `http://localhost:8969/stream/<id>/v1/traces` and `/v1/logs`. `local run
   --session` sets `OTEL_EXPORTER_OTLP_ENDPOINT` to the app's own URL under the
   session, which exporters append those paths to, unless it is already set.
-
-  Ruby uses only the host and port from `SENTRY_SPOTLIGHT` and posts to
-  `/stream`, so the session path is lost. Set
-  `config.spotlight = false` only if your app turns Spotlight on itself.
 
 The daemon removes the `dsn` from each envelope header it captures into a
 session, because that DSN only points back at the session.

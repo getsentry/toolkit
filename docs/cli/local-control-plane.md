@@ -62,9 +62,11 @@ that DSN as `dsn`, on the IP address the daemon listens on, such as
 app is a detected Ruby, Go, or Rust app, the command is a Go, Rust, Elixir, or
 Ruby tool (`go`, `cargo`, `mix`, `iex`, `elixir`, `ruby`, `bundle`, `rails`,
 `rake`, `rackup`, `puma`, `sidekiq`, `rspec`), or a project with a `Gemfile`
-starts through `foreman`, `overmind`, or a `bin/` script. It warns when a
-`.env`, `.env.local`, or `.env.development` file also sets `SENTRY_DSN`, since
-dotenv loaders that keep existing variables then use the session DSN. Other
+starts through `foreman`, `overmind`, or a `bin/` script. That app then gets no
+`SENTRY_SPOTLIGHT`, since Ruby would also post to `/stream` and log a 403 for
+each envelope. It warns when a `.env`, `.env.local`, or `.env.development` file
+also sets `SENTRY_DSN`, since dotenv loaders that keep existing variables then
+use the session DSN. Other
 commands never get the session DSN: the Node.js and Python SDKs read both
 variables and would send every event twice, and so does a Deno app that uses
 `npm:@sentry/node`. When no DSN is set, Node.js commands get a placeholder one
