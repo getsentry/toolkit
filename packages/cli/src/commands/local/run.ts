@@ -675,6 +675,7 @@ function autoDetectErrorMessage(): string {
     "  - Cargo.toml with a binary target (Rust)",
     "  - go.mod (Go)",
     "  - compose.yaml / docker-compose.yml (Docker Compose)",
+    "  - Makefile with a dev target (make dev)",
     "",
     "Python commands use the project's .venv or venv interpreter when present.",
   ].join("\n");

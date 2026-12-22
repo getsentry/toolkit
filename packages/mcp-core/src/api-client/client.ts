@@ -238,6 +238,7 @@ import {
   UptimeCheckListSchema,
   UptimeMonitorListSchema,
   UptimeMonitorSchema,
+  UptimeSummaryMapSchema,
   UserReportListSchema,
   UserSchema,
   UsageByOutcomeSchema,
@@ -312,6 +313,7 @@ import type {
   TransactionProfile,
   LegacySpeedscopeProfile,
   UptimeCheckList,
+  UptimeSummary,
   UptimeMonitor,
   UptimeMonitorList,
   User,
@@ -3118,6 +3120,40 @@ export class SentryApiService {
       omitUndefined(params),
       UptimeCheckListSchema,
     );
+  }
+
+  /**
+   * Check counts for one uptime monitor in a time range, or null when the
+   * response has no entry for it. Query params verified from
+   * OrganizationUptimeSummaryEndpoint (`uptimeDetectorId`, plus the standard
+   * `statsPeriod` or `start` and `end`).
+   */
+  async getUptimeMonitorSummary(
+    {
+      organizationSlug,
+      uptimeMonitorId,
+      statsPeriod,
+      start,
+      end,
+    }: {
+      organizationSlug: string;
+      uptimeMonitorId: string;
+      statsPeriod?: string | undefined;
+      start?: string | undefined;
+      end?: string | undefined;
+    },
+    opts?: RequestOptions,
+  ): Promise<UptimeSummary | null> {
+    const query = new URLSearchParams({ uptimeDetectorId: uptimeMonitorId });
+    if (statsPeriod) query.set("statsPeriod", statsPeriod);
+    if (start) query.set("start", start);
+    if (end) query.set("end", end);
+    const body = await this.requestJSON(
+      `${apiPath`/organizations/${organizationSlug}/uptime-summary/`}?${query}`,
+      undefined,
+      opts,
+    );
+    return UptimeSummaryMapSchema.parse(body)[uptimeMonitorId] ?? null;
   }
 
   /**
