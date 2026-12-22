@@ -10,6 +10,7 @@ import {
   assertStructuredOnlyResult,
   getStructuredContent,
 } from "../../test-utils/structured-content.js";
+import type { ServerContext } from "../../types";
 import type { SearchAttributesOutput } from "../support/search-attributes/format";
 import searchAttributes from "./search-attributes.js";
 import { KEY_CAP_NOTE } from "../support/search-attributes/format";
@@ -191,14 +192,17 @@ function serveOrganizationFeatures(features: string[]) {
   return requests;
 }
 
-async function search(params: Record<string, unknown>) {
+async function search(
+  params: Record<string, unknown>,
+  context: Partial<ServerContext> = {},
+) {
   const result = await searchAttributes.handler(
     z.object(searchAttributes.inputSchema).parse({
       organizationSlug: "sentry-mcp-evals",
       projectSlug: "sentry-mcp-evals",
       ...params,
     }),
-    getServerContext(),
+    { ...getServerContext(), ...context },
   );
   assertStructuredOnlyResult(result);
   return getStructuredContent<SearchAttributesOutput>(result);
@@ -224,6 +228,39 @@ describe("search_attributes", () => {
     vi.restoreAllMocks();
     mswServer.resetHandlers();
   });
+
+  it.each([
+    ["available", { availableToolNames: new Set(["update_attribute"]) }, true],
+    ["unavailable", { availableToolNames: new Set<string>() }, false],
+    ["unknown", {}, false],
+  ])(
+    "handles same-name attributes when update_attribute is %s",
+    async (_, context, mentionsEditTools) => {
+      serveAttributes(() => [
+        userAttribute("app.tier"),
+        {
+          ...userAttribute("tags[app.tier,number]", "number"),
+          name: "app.tier",
+        },
+      ]);
+      mockGenerateText.mockResolvedValueOnce(
+        mockAgentResponse({
+          best: null,
+          candidates: ["app.tier", "tags[app.tier,number]"],
+        }),
+      );
+
+      const { notes } = await search(
+        { dataset: "spans", query: "tier" },
+        context,
+      );
+
+      expect(notes[0]).toContain("`app.tier` names 2 separate attributes");
+      expect(notes.some((note) => note.includes("update_attribute"))).toBe(
+        mentionsEditTools,
+      );
+    },
+  );
 
   describe("requests", () => {
     it("requires a spans, logs, or metrics dataset", () => {

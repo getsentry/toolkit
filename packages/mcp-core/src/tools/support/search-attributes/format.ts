@@ -223,12 +223,14 @@ export function buildFindResult({
   totalAttributes,
   mayBeIncomplete,
   apiNotes,
+  canEditAttributes,
 }: ResultSettings & {
   query: string;
   matches: AttributeMatches;
   bestMatchAttributeDetails: TraceItemAttributeDetails | undefined;
   totalAttributes: number;
   apiNotes?: string[];
+  canEditAttributes: boolean;
 }): SearchAttributesOutput {
   const { noun, associatedTool } = DATASET_LABELS[dataset];
   const { best, candidates } = matches;
@@ -252,9 +254,14 @@ export function buildFindResult({
       const sameName = matched.filter((attribute) => attribute.name === name);
       if (sameName.length > 1) {
         notes.push(
-          `\`${name}\` names ${sameName.length} separate attributes: ${sameName.map(({ key, type }) => `\`${key}\` (${type})`).join(", ")}. When using attributes as a precursor to \`update_attribute\`, don't pick one yourself: unless the request says which, ask the user before using one.`,
+          `\`${name}\` names ${sameName.length} separate attributes: ${sameName.map(({ key, type }) => `\`${key}\` (${type})`).join(", ")}.`,
         );
       }
+    }
+    if (canEditAttributes && notes.length > 0) {
+      notes.push(
+        "Before using `update_attribute` or `delete_attribute_context` on attributes that share a name, don't pick one yourself: unless the request says which, ask the user.",
+      );
     }
     notes.push(`Use a key with \`${associatedTool}\` to query its values.`);
   }

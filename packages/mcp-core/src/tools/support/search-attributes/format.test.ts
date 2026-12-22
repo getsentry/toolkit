@@ -36,6 +36,7 @@ describe("buildFindResult", () => {
           reason: null,
         },
         bestMatchAttributeDetails: undefined,
+        canEditAttributes: false,
       }),
     ).toMatchObject({
       resultType: "matches",
@@ -87,6 +88,7 @@ describe("buildFindResult", () => {
         reason: null,
       },
       bestMatchAttributeDetails: details,
+      canEditAttributes: false,
     });
 
     expect(output.best).toMatchObject({
@@ -121,10 +123,13 @@ describe("buildFindResult", () => {
       type: "number",
     });
     const orderIdNote =
-      "`custom.order_id` names 2 separate attributes: `custom.order_id` (string), `tags[custom.order_id,number]` (number). When using attributes as a precursor to `update_attribute`, don't pick one yourself: unless the request says which, ask the user before using one.";
+      "`custom.order_id` names 2 separate attributes: `custom.order_id` (string), `tags[custom.order_id,number]` (number).";
+    const askUserNote =
+      "Before using `update_attribute` or `delete_attribute_context` on attributes that share a name, don't pick one yourself: unless the request says which, ask the user.";
 
     function findNotes(
       matches: Parameters<typeof buildFindResult>[0]["matches"],
+      canEditAttributes = true,
     ) {
       return buildFindResult({
         dataset: "spans",
@@ -133,6 +138,7 @@ describe("buildFindResult", () => {
         totalAttributes: 30,
         matches,
         bestMatchAttributeDetails: undefined,
+        canEditAttributes,
       }).notes;
     }
 
@@ -146,6 +152,19 @@ describe("buildFindResult", () => {
           ],
           reason: null,
         }),
+      ).toEqual([
+        orderIdNote,
+        askUserNote,
+        "Use a key with `search_traces` to query its values.",
+      ]);
+    });
+
+    it("leaves out the editing advice when the edit tools are unavailable", () => {
+      expect(
+        findNotes(
+          { candidates: [orderIdString, orderIdNumber], reason: null },
+          false,
+        ),
       ).toEqual([
         orderIdNote,
         "Use a key with `search_traces` to query its values.",
@@ -181,8 +200,9 @@ describe("buildFindResult", () => {
           reason: null,
         }),
       ).toEqual([
-        "`custom.order_id` names 3 separate attributes: `custom.order_id` (string), `tags[custom.order_id,number]` (number), `tags[custom.order_id,boolean]` (boolean). When using attributes as a precursor to `update_attribute`, don't pick one yourself: unless the request says which, ask the user before using one.",
-        "`custom.tier` names 2 separate attributes: `custom.tier` (string), `tags[custom.tier,number]` (number). When using attributes as a precursor to `update_attribute`, don't pick one yourself: unless the request says which, ask the user before using one.",
+        "`custom.order_id` names 3 separate attributes: `custom.order_id` (string), `tags[custom.order_id,number]` (number), `tags[custom.order_id,boolean]` (boolean).",
+        "`custom.tier` names 2 separate attributes: `custom.tier` (string), `tags[custom.tier,number]` (number).",
+        askUserNote,
         "Use a key with `search_traces` to query its values.",
       ]);
     });
@@ -206,6 +226,7 @@ describe("buildFindResult", () => {
       totalAttributes: 0,
       matches: { candidates: [], reason: null },
       bestMatchAttributeDetails: undefined,
+      canEditAttributes: false,
     });
 
     expect(output.notes).toEqual([
