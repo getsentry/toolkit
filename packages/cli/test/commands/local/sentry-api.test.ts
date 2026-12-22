@@ -1110,6 +1110,8 @@ describe("issues", () => {
     ] as const) {
       expect(schemaIssues(schema, body)).toBeUndefined();
     }
+    expect(await get(`${id}/events/`)).toHaveLength(3);
+    expect(await get(`${id}/events/?per_page=1`)).toHaveLength(1);
   });
 });
 
