@@ -483,7 +483,11 @@ hard-coded URL.
 
 `sentry local event list` takes `--type error` (repeatable) to keep one kind
 of event, and it and `sentry local trace list` take `--limit <n>` to keep the
-newest N.
+newest N. Both also take process names after the session, as `log list` does:
+`sentry local event list app api` lists the events `api` sent, and
+`sentry local trace list app api` the traces it took part in, whole. The
+event table shows a `PROCESS` column when the events come from more than one, and
+`--json` gives each event its `process` and each trace its `processes`.
 
 `sentry local session list`, `sentry local event list`,
 `sentry local trace list`, `sentry local log list`, and
