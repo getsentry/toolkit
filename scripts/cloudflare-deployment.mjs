@@ -16,6 +16,12 @@ const SETTLE_DELAY_MS = 2_000;
 const READABLE_STREAK = 3;
 // Observed lag is under 6 s; 60 s gives about ten times that.
 const READABLE_TIMEOUT_MS = 60_000;
+const VERSION_URL = "https://mcp.sentry.dev/_health/version";
+const SERVED_STREAK = 3;
+// Longer than fetch keeps an idle connection (4 s), so each probe reconnects
+// and can reach a different edge server.
+const SERVED_DELAY_MS = 5_000;
+const SERVED_TIMEOUT_MS = 180_000;
 
 // Messages are fixed strings, so they are safe to print in CI logs, unlike
 // errors from fetch or JSON parsing that may carry API content.
@@ -361,6 +367,63 @@ export async function deployVersions(
   );
 }
 
+/**
+ * The Worker version production runs for a request, or undefined when it
+ * cannot be read yet. `override` asks for a version staged at 0%.
+ */
+async function readServedVersion(override) {
+  try {
+    const response = await fetch(VERSION_URL, {
+      headers: {
+        "User-Agent": "sentry-mcp-deploy",
+        ...(override && {
+          "Cloudflare-Workers-Version-Overrides": `${WORKER}="${override}"`,
+        }),
+      },
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!response.ok) {
+      await response.body?.cancel();
+      return undefined;
+    }
+    return (await response.json())?.id;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Waits until production answers with the candidate. The edge can keep running
+ * the previous version, and ignore an override for the new one, after
+ * Cloudflare's API lists the deployment.
+ */
+export async function waitUntilServed(
+  versionId,
+  {
+    staged = false,
+    readServed = readServedVersion,
+    sleep = delay,
+    now = Date.now,
+  } = {},
+) {
+  if (!UUID.test(versionId ?? "")) {
+    throw new DeploymentError("Invalid Worker version to wait for");
+  }
+  const deadline = now() + SERVED_TIMEOUT_MS;
+  let streak = 0;
+  while (now() < deadline) {
+    // oxlint-disable-next-line no-await-in-loop -- polls until the edge serves the version
+    const served = await readServed(staged ? versionId : undefined);
+    streak = served === versionId ? streak + 1 : 0;
+    if (streak === SERVED_STREAK) return;
+    // oxlint-disable-next-line no-await-in-loop -- polls until the edge serves the version
+    await sleep(SERVED_DELAY_MS);
+  }
+  throw new DeploymentError(
+    "Production did not serve the candidate version within 3 minutes",
+  );
+}
+
 function runMarker(env) {
   if (
     !/^[1-9]\d*$/.test(env.SOURCE_RUN_ID ?? env.GITHUB_RUN_ID ?? "") ||
@@ -474,8 +537,10 @@ async function main(command, env) {
       "capture",
       "uploaded",
       "stage",
+      "wait-staged",
       "promote",
       "verify",
+      "wait-promoted",
       "recover",
       "manual",
     ].includes(command)
@@ -486,6 +551,13 @@ async function main(command, env) {
     throw new DeploymentError("RUNNER_TEMP is required");
   }
   const path = join(env.RUNNER_TEMP, "mcp-production-deployment.json");
+  if (command === "wait-staged" || command === "wait-promoted") {
+    const { candidateVersion } = JSON.parse(await readFile(path, "utf8"));
+    await waitUntilServed(candidateVersion, {
+      staged: command === "wait-staged",
+    });
+    return;
+  }
   const deployments = await listDeployments(env);
   if (command === "capture") {
     const journal = capturePrevious(deployments, runMarker(env));

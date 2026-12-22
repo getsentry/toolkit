@@ -47,6 +47,10 @@ staged a candidate that Cloudflare never lists. A leftover stage (one version
 at 100%, the candidate at 0%) counts as its 100% version, so the next
 deployment can replace it. Failure messages name the check that failed.
 
+The edge can also run the previous version for a while after the API lists a
+deployment. Before each smoke test, the workflow polls `/_health/version` until
+it returns the candidate three times in a row, for up to 3 minutes.
+
 ### deploy-docs-mcp.yml
 
 Uses the same successful `Test` push gate, tested `main` revision, and protected
