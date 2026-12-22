@@ -4,7 +4,8 @@
  * The daemon owns all session metadata and telemetry buffers. CLI processes use
  * its bearer-protected API under `/_local/v1`. Each session has one URL,
  * `/stream/<id>`: SDKs POST envelopes to it and viewers GET its event stream.
- * Session URLs need no key: the daemon answers only loopback requests, and
+ * OpenTelemetry exporters take it as their OTLP endpoint and post to
+ * `/stream/<id>/v1/traces` and `/v1/logs` under it. Session URLs need no key: the daemon answers only loopback requests, and
  * browser origins are limited.
  */
 
@@ -90,21 +91,42 @@ export const CONTROL_PLANE_PREFIX = "/_local/v1";
 /** A session's URL: SDKs POST envelopes to it, viewers GET its stream. */
 const SESSION_PATH = "/stream/:id";
 const sessionPath = (id: string) => `/stream/${id}`;
-/** A session's URL for one app of a `local run`; see `appIngestUrl`. */
-const SESSION_APP_PATH = `${SESSION_PATH}/app/:app`;
 /**
- * More paths that write to a session. PHP's Spotlight transport adds `/stream`
- * to the URL it gets, and Go, Rust, PHP, and Ruby build
+ * What SDKs add to their URL. PHP's Spotlight transport adds `/stream`, and Go, Rust, PHP, and Ruby build
  * `<path>/api/<project>/envelope/` from a DSN under it.
  */
-const SESSION_INGEST_PATHS = [
-  SESSION_APP_PATH,
-  ...[SESSION_PATH, SESSION_APP_PATH].flatMap((path) => [
-    `${path}/stream`,
-    `${path}/api/:projectId/envelope`,
-    `${path}/api/:projectId/envelope/`,
-  ]),
+const INGEST_SUFFIXES = [
+  "/stream",
+  "/api/:projectId/envelope",
+  "/api/:projectId/envelope/",
 ];
+/**
+ * Each process of a run sends to its own path under the session, so
+ * the list commands can tell which one sent what.
+ */
+const PROCESS_PATH = `${SESSION_PATH}/process/:process`;
+/** The URLs an app can get: the session's or a process's, or its own in one. */
+const SESSION_APP_URLS = [SESSION_PATH, PROCESS_PATH].flatMap((path) => [
+  path,
+  `${path}/app/:app`,
+]);
+/** Paths that only take ingest, unlike the session URL, which viewers read. */
+const SESSION_INGEST_PATHS = SESSION_APP_URLS.flatMap((path) => [
+  path,
+  ...INGEST_SUFFIXES.map((suffix) => `${path}${suffix}`),
+]).filter((path) => path !== SESSION_PATH);
+/**
+ * OTLP/HTTP paths under each of those URLs, which exporters build
+ * by appending `/v1/<signal>` to `OTEL_EXPORTER_OTLP_ENDPOINT`. Relay also
+ * takes them with a trailing slash.
+ */
+const SESSION_OTLP_PATHS = SESSION_APP_URLS.flatMap((path) =>
+  (["traces", "logs"] as const).flatMap((signal) =>
+    [`/v1/${signal}`, `/v1/${signal}/`].map(
+      (suffix) => [`${path}${suffix}`, signal] as const,
+    ),
+  ),
+);
 const SESSION_UI_ACTIONS = new Set(["reset", "close", "retention"]);
 
 /**
@@ -226,6 +248,7 @@ function describeEvent(
   return {
     ...eventSummary(parsed),
     ...summarizeEnvelope(parsed),
+    ...(parsed.process && { process: parsed.process }),
     ...(receivedAt === undefined
       ? {}
       : { receivedAt: new Date(receivedAt).toISOString() }),
@@ -339,7 +362,10 @@ export function createLocalControlPlane({
     allowMethods: ["GET", "POST", "OPTIONS"],
     origin: (origin) => (LOOPBACK_ORIGIN_RE.test(origin) ? origin : null),
   });
-  for (const path of SESSION_INGEST_PATHS)
+  for (const path of [
+    ...SESSION_INGEST_PATHS,
+    ...SESSION_OTLP_PATHS.map(([otlpPath]) => otlpPath),
+  ])
     app.use(path, async (c, next) => {
       if (!isLoopbackBrowserRequest(c.req.raw)) {
         return c.body(null, 403);
@@ -534,6 +560,7 @@ export function createLocalControlPlane({
           ...sessionWithUrls(c, lease.session),
           reused: lease.reused,
           leaseId: lease.leaseId,
+          processUrls: true,
         },
         lease.reused ? 200 : 201,
       );
@@ -576,6 +603,7 @@ export function createLocalControlPlane({
               dropDsnHeader: true,
               receiverUrl: c.req.url,
               userAgent: c.req.header("user-agent"),
+              process: c.req.param("process"),
               sender: c.req.param("app"),
               // Bodies that arrived before close are kept, even if close
               // lands while they wait in the queue or decode.
@@ -591,6 +619,31 @@ export function createLocalControlPlane({
   };
   for (const path of [SESSION_PATH, ...SESSION_INGEST_PATHS])
     app.post(path, ingest);
+
+  for (const [path, signal] of SESSION_OTLP_PATHS)
+    app.post(path, async (c) => {
+      const id = routeSessionId(c);
+      if (!id) return c.body(null, 404);
+      const { ingestOtlp, otlpResponse } = await import("./otlp.js");
+      const isClosed = () => sessionStore.resolve(id).state === "retained";
+      const buffer = sessionStore.getBuffer(id);
+      const outcome = await trackReceiverRequest(
+        buffer,
+        async () =>
+          await ingestOtlp(buffer, signal, {
+            body: await readReceiverBody(c.req.raw, MAX_BODY_BYTES),
+            contentType: c.req.header("content-type"),
+            encoding: c.req.header("content-encoding"),
+            receiverUrl: c.req.url,
+            userAgent: c.req.header("user-agent"),
+            process: c.req.param("process"),
+            sender: c.req.param("app"),
+            closed: isClosed(),
+          }),
+      );
+      if (outcome.status === 200) sessionStore.recordActivity(id);
+      return otlpResponse(c, outcome);
+    });
 
   app.get(SESSION_PATH, (c) => {
     const id = routeSessionId(c);

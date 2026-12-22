@@ -79,7 +79,6 @@ export async function tryGetProject(
       await apiService.getProject({
         organizationSlug: target.organizationSlug,
         projectSlugOrId: target.projectSlugOrId,
-        collapse: "organization",
       }),
   );
 }

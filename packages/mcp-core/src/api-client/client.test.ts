@@ -1427,29 +1427,6 @@ describe("getProject", () => {
     accessToken: "test-token",
   });
 
-  it("keeps the default request and full organization response", async () => {
-    const requests: string[] = [];
-    mswServer.use(
-      http.get(
-        "https://sentry.io/api/0/projects/test-org/backend/",
-        ({ request }) => {
-          requests.push(request.url);
-          return HttpResponse.json(project);
-        },
-      ),
-    );
-
-    const result = await api.getProject({
-      organizationSlug: "test-org",
-      projectSlugOrId: "backend",
-    });
-
-    expect(requests).toEqual([
-      "https://sentry.io/api/0/projects/test-org/backend/",
-    ]);
-    expect(result).toEqual(project);
-  });
-
   it("collapses organization on the regional host and preserves project capabilities", async () => {
     const collapsedProject = {
       ...project,
@@ -1470,7 +1447,6 @@ describe("getProject", () => {
       {
         organizationSlug: "test-org",
         projectSlugOrId: "backend",
-        collapse: "organization",
       },
       { host: "eu.sentry.io" },
     );

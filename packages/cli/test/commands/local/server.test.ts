@@ -1276,6 +1276,13 @@ describe("buildApp", () => {
         body: TEST_ENVELOPE,
       });
       expect(ingest.status).toBe(200);
+      // oxlint-disable-next-line no-await-in-loop -- posts in order into one buffer
+      const otlp = await app.request(`http://${authority}/stream/v1/traces`, {
+        method: "POST",
+        headers: { Host: authority, "Content-Type": "application/json" },
+        body: "{}",
+      });
+      expect(otlp.status).toBe(200);
     }
     const preflight = await app.request("http://tunnel.example/stream", {
       method: "OPTIONS",

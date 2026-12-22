@@ -10,6 +10,8 @@ import { type LocalTraceLog, logEntries, readLog } from "./trace-tree.js";
 export type LocalLog = LocalTraceLog & {
   traceId?: string;
   spanId?: string;
+  /** Name of the run's process that sent it. */
+  process?: string;
 };
 
 /**
@@ -21,7 +23,7 @@ export function listLogs(
   envelopes: readonly ParsedReceiverEnvelope[],
 ): LocalLog[] {
   const logs: LocalLog[] = [];
-  for (const { envelope } of envelopes) {
+  for (const { envelope, process } of envelopes) {
     for (const [header, payload] of envelope[1]) {
       if (header.type !== "log") continue;
       for (const entry of logEntries(payload)) {
@@ -30,6 +32,7 @@ export function listLogs(
           ...log,
           ...(traceId && { traceId }),
           ...(spanId && { spanId }),
+          ...(process && { process }),
         });
       }
     }

@@ -937,6 +937,41 @@ describe("Local control plane", () => {
     ).toEqual([undefined, "my api", "my api", "my api"]);
   });
 
+  test("records both the process and the app of a run from its ingest path", async () => {
+    const plane = createLocalControlPlane({ controlToken: CONTROL_TOKEN });
+    const { id } = plane.sessionStore.create({ label: "web", cwd: "/work" });
+    // Two runs can share a session and name a process alike.
+    const appUrl = appIngestUrl(`/stream/${id}/process/api`, "run-api");
+    for (const [url, contentType, body] of [
+      [appUrl, "application/x-sentry-envelope", '{}\n{"type":"event"}\n{}'],
+      [
+        `${appUrl}/v1/logs`,
+        "application/json",
+        '{"resourceLogs":[{"scopeLogs":[{"logRecords":[{"body":{"stringValue":"hi"}}]}]}]}',
+      ],
+    ] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- posts in order into one session
+      const response = await plane.app.request(url, {
+        method: "POST",
+        headers: { "Content-Type": contentType },
+        body,
+      });
+      expect(response.status).toBe(200);
+    }
+    expect(
+      plane.sessionStore
+        .getBuffer(id)
+        .read({ all: true })
+        .map((container) => {
+          const parsed = container.getParsedEnvelope();
+          return [parsed?.process, envelopeSender(parsed?.envelope[0] ?? {})];
+        }),
+    ).toEqual([
+      ["api", "run-api"],
+      ["api", "run-api"],
+    ]);
+  });
+
   test("does not expose the session registry without the control capability", async () => {
     const controlPlane = createLocalControlPlane({
       controlToken: CONTROL_TOKEN,

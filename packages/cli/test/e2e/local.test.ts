@@ -841,7 +841,8 @@ describe("Local daemon E2E", () => {
     const session = await createSession("My App", await availablePort());
     const eventId = "d".repeat(32);
     await ingest(session, eventId, "multi-word session event");
-    const listed = await cli("event", "list", "My", "App");
+    // Words after the session name processes, so its spaces need quotes here.
+    const listed = await cli("event", "list", "My App");
     expect(listed.exitCode, listed.stderr).toBe(0);
     const { events } = JSON.parse(listed.stdout) as {
       events: { envelopeId: string }[];

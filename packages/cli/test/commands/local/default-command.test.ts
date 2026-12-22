@@ -71,6 +71,16 @@ describe("bare sentry local", () => {
     );
   });
 
+  test("runs a process-compose file", async () => {
+    await writeFile(join(empty, "process-compose.yaml"), "processes: {}\n");
+    const ran = await runsDetectedCommand(
+      context(empty, ["sentry", "local"]),
+      flags(),
+    );
+    expect(ran).toBe(true);
+    expect(run).toHaveBeenCalled();
+  });
+
   test("leaves the port to run when it was not set", async () => {
     await runsDetectedCommand(context(project, ["sentry", "local"]), flags());
     expect(run).toHaveBeenCalledWith(
@@ -97,14 +107,17 @@ describe("bare sentry local", () => {
     expect(run).not.toHaveBeenCalled();
   });
 
-  test("serves with --quiet, which run has no spelling for", async () => {
-    const ran = await runsDetectedCommand(
-      context(project, ["sentry", "local"]),
-      flags({ quiet: true }),
-    );
-    expect(ran).toBe(false);
-    expect(run).not.toHaveBeenCalled();
-  });
+  test.each([{ quiet: true }, { otlp: true }])(
+    "serves with %o, which run has no spelling for",
+    async (flag) => {
+      const ran = await runsDetectedCommand(
+        context(project, ["sentry", "local"]),
+        flags(flag),
+      );
+      expect(ran).toBe(false);
+      expect(run).not.toHaveBeenCalled();
+    },
+  );
 
   test("an explicit local serve always serves", async () => {
     const ran = await runsDetectedCommand(

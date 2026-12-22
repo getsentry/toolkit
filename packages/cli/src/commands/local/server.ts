@@ -106,6 +106,7 @@ import {
 } from "./retention-buffer.js";
 import { LOCAL_RETENTION_EVENT } from "./retention-limits.js";
 import { tailShowsContainer, tailShowsEnvelope } from "./output-capture.js";
+import { findProcessCompose } from "./process-compose.js";
 import type { TraceLinkEnvelope } from "./trace-links.js";
 import { createRecordStream } from "../../lib/record-stream.js";
 
@@ -240,12 +241,13 @@ type LocalFlags = {
   readonly session?: string;
   readonly "max-envelopes"?: number;
   readonly "allowed-origin"?: readonly string[];
+  readonly otlp?: boolean;
 };
 
 /**
  * A bare `sentry local` runs the project's dev command, as `sentry local run`
- * does, when it detects one; otherwise it serves. `--quiet` has no `run`
- * spelling, so it keeps serving. An explicit `local serve` always serves.
+ * does, when it detects one; otherwise it serves. `--quiet` and `--otlp`
+ * have no `run` spelling, so they keep serving. An explicit `local serve` always serves.
  *
  * @returns Whether the dev command ran
  */
@@ -254,10 +256,12 @@ export async function runsDetectedCommand(
   flags: LocalFlags,
 ): Promise<boolean> {
   const prefix = context.commandPrefix;
-  if (flags.quiet || prefix?.at(-1) !== "local") {
+  if (flags.quiet || flags.otlp || prefix?.at(-1) !== "local") {
     return false;
   }
-  if (!(await detectDevCommand(context.cwd))) {
+  if (
+    !(findProcessCompose(context.cwd) || (await detectDevCommand(context.cwd)))
+  ) {
     return false;
   }
   // run.ts imports this file
@@ -337,9 +341,9 @@ function isHostedUiStreamRequest(request: {
   );
 }
 
-/** The receiver's ingest paths, which take `POST`. */
+/** The receiver's ingest paths, which take `POST`: envelopes and OTLP/HTTP. */
 const INGEST_PATH_RE =
-  /^\/(?:stream(?:\/app\/[^/]+(?:\/stream)?)?|api\/[^/]+\/envelope\/?)$/;
+  /^\/(?:stream(?:\/app\/[^/]+(?:\/stream)?)?|stream(?:\/app\/[^/]+)?\/v1\/(?:traces|logs)\/?|api\/[^/]+\/envelope\/?)$/;
 
 /**
  * The ingest URL for one app of a `local run`, under the URL its receiver or
@@ -373,7 +377,7 @@ export async function takesAppPaths(url: string): Promise<boolean> {
   }
 }
 
-/** An SDK sending an envelope, or a browser's preflight for one. */
+/** An SDK or OTLP exporter sending telemetry, or a browser's preflight for it. */
 function isIngestRequest(request: {
   method: string;
   path: string;
@@ -688,6 +692,28 @@ export function buildApp(
   app.post("/stream/app/:app/stream", ingest);
   app.post("/api/:projectId/envelope/", ingest);
   app.post("/api/:projectId/envelope", ingest);
+
+  // OTLP/HTTP exporters take `/stream`, or their app's path, as their
+  // endpoint and append `/v1/<signal>`, as for a session URL.
+  for (const signal of ["traces", "logs"] as const)
+    for (const path of [
+      `/stream/v1/${signal}`,
+      `/stream/v1/${signal}/`,
+      `/stream/app/:app/v1/${signal}`,
+      `/stream/app/:app/v1/${signal}/`,
+    ])
+      app.post(path, async (c: Context) => {
+        const { ingestOtlp, otlpResponse } = await import("./otlp.js");
+        const outcome = await ingestOtlp(buffer, signal, {
+          body: await readReceiverBody(c.req.raw, MAX_BODY_BYTES),
+          contentType: c.req.header("content-type"),
+          encoding: c.req.header("content-encoding"),
+          receiverUrl: c.req.url,
+          userAgent: c.req.header("user-agent"),
+          sender: c.req.param("app"),
+        });
+        return otlpResponse(c, outcome);
+      });
 
   /**
    * SSE stream — overlay / UI clients connect here to receive a
@@ -1540,7 +1566,8 @@ export const serverCommand = buildCommand({
       "as an SSE consumer and tails events from it. Otherwise it starts\n" +
       "its own server. Use --open to launch the Sentry Local UI.\n\n" +
       "A bare `sentry local` runs the project's dev command instead, as\n" +
-      "`sentry local run` does, when it detects one. --quiet always serves.\n\n" +
+      "`sentry local run` does, when it detects one. --quiet and --otlp\n" +
+      "always serve.\n\n" +
       "Use --json to stream versioned JSON records to stdout for scripts\n" +
       "and agents: one per line when piped, pretty-printed on a terminal.\n\n" +
       "Press Ctrl-C to stop.",
@@ -1574,6 +1601,11 @@ export const serverCommand = buildCommand({
       {
         description: "Let a browser app on a custom dev origin send events",
         run: "local serve -A https://myapp.local",
+      },
+      {
+        description:
+          "Also receive OpenTelemetry on port 4318, where exporters send by default",
+        run: "local serve --otlp",
       },
       {
         description: "Start the server and open the Sentry Local UI",
@@ -1623,6 +1655,12 @@ export const serverCommand = buildCommand({
       },
       "max-envelopes": OPTIONAL_MAX_ENVELOPES_FLAG,
       "allowed-origin": ALLOWED_ORIGIN_FLAG,
+      otlp: {
+        kind: "boolean",
+        brief:
+          "Also take OTLP/HTTP traces and logs on port 4318, the default of OpenTelemetry exporters",
+        default: false,
+      },
       session: {
         kind: "parsed",
         parse: parseText,
@@ -1658,6 +1696,12 @@ export const serverCommand = buildCommand({
     validateOpenHost(flags.open, flags.host);
     validateSessionHost(flags.session, flags.host);
     validateAllowedOriginsScope(flags["allowed-origin"], flags.session);
+    if (flags.otlp && flags.session !== undefined) {
+      throw new ValidationError(
+        "--otlp cannot be used with --session. Port 4318 feeds the server this command starts, not a daemon session.",
+        "otlp",
+      );
+    }
     const activeFilters = new Set(flags.filter);
     const port = flags.port ?? DEFAULT_PORT;
     const url = formatLocalServerUrl(flags.host, port);
@@ -1716,6 +1760,12 @@ export const serverCommand = buildCommand({
     }
 
     if (await isServerRunning(url)) {
+      if (flags.otlp) {
+        throw new ValidationError(
+          `A server is already running at ${url}, and --otlp only works with one this command starts. Stop that server, or pass --port to start another.`,
+          "otlp",
+        );
+      }
       await configureExistingRetention(url, flags["max-envelopes"]);
       logger.info(`Connected to existing server at ${bold(url)}`);
       warnAllowedOriginsIgnored(flags["allowed-origin"], url);
@@ -1795,12 +1845,25 @@ export const serverCommand = buildCommand({
     });
 
     const { server, port: boundPort } = await tryListen(app, port, flags.host);
+    let otlpUrl: string | undefined;
+    if (flags.otlp) {
+      const { listenOtlpPort } = await import("./otlp-port.js");
+      try {
+        otlpUrl = await listenOtlpPort(app, server, flags.host);
+      } catch (error) {
+        server.close();
+        throw error;
+      }
+    }
 
     const listenUrl = formatLocalServerUrl(flags.host, boundPort);
     logger.info("Sentry Local Dev Server");
     printLocalViewerHint(listenUrl, useJson);
     logger.info(`  Ingest: ${bold(`${listenUrl}/stream`)}`);
     logger.info(`  Events: ${bold(`${listenUrl}/stream`)} (SSE)`);
+    if (otlpUrl) {
+      logger.info(`  OTLP:   ${bold(otlpUrl)} (HTTP)`);
+    }
     logger.info("");
     logger.info(
       `  Set ${bold("SENTRY_SPOTLIGHT")}=${listenUrl}/stream in your app`,

@@ -56,6 +56,8 @@ type Collected = {
   spans: Map<string, LocalTraceSpan>;
   errors: { spanId: string | undefined; error: LocalTraceError }[];
   logs: { spanId: string | undefined; log: LocalTraceLog }[];
+  /** Names of the run's processes that sent any of it. */
+  processes: Set<string>;
 };
 
 /** `code` of the control plane's 409 body for a trace ID prefix that matches several traces. */
@@ -111,24 +113,31 @@ function spanNode(fields: {
   };
 }
 
-function collected(traces: Map<string, Collected>, traceId: string): Collected {
+/** The trace's entry, which notes `process` as one that sent part of it. */
+function collected(
+  traces: Map<string, Collected>,
+  traceId: string,
+  process: string | undefined,
+): Collected {
   let trace = traces.get(traceId);
   if (!trace) {
-    trace = { spans: new Map(), errors: [], logs: [] };
+    trace = { spans: new Map(), errors: [], logs: [], processes: new Set() };
     traces.set(traceId, trace);
   }
+  if (process) trace.processes.add(process);
   return trace;
 }
 
 function addTransaction(
   traces: Map<string, Collected>,
   payload: Record<string, unknown>,
+  process: string | undefined,
 ): void {
   const context = record(record(payload["contexts"])["trace"]);
   const traceId = traceIdOf(context["trace_id"]);
   const rootId = text(context["span_id"]);
   if (!(traceId && rootId)) return;
-  const trace = collected(traces, traceId);
+  const trace = collected(traces, traceId, process);
   const name = text(payload["transaction"]);
   trace.spans.set(
     rootId,
@@ -164,16 +173,23 @@ function addTransaction(
   }
 }
 
-/** A standalone span: a v1 span payload, or one span of a v2 `items` batch. */
+/**
+ * A standalone span: a v1 span payload, or one span of a v2 `items` batch. One
+ * from OTLP (`otlp`) never replaces the copy that a Sentry SDK sent.
+ */
 function addSpan(
   traces: Map<string, Collected>,
   span: Record<string, unknown>,
+  process: string | undefined,
+  otlp: boolean,
 ): void {
   const traceId = traceIdOf(span["trace_id"]);
   const spanId = text(span["span_id"]);
   if (!(traceId && spanId)) return;
   const attributes = record((span as StreamedSpan).attributes);
-  collected(traces, traceId).spans.set(
+  const { spans } = collected(traces, traceId, process);
+  if (otlp && spans.has(spanId)) return;
+  spans.set(
     spanId,
     spanNode({
       span_id: spanId,
@@ -190,6 +206,7 @@ function addSpan(
 function addEvent(
   traces: Map<string, Collected>,
   payload: Record<string, unknown>,
+  process: string | undefined,
 ): void {
   const context = record(record(payload["contexts"])["trace"]);
   const traceId = traceIdOf(context["trace_id"]);
@@ -207,7 +224,7 @@ function addEvent(
   if (summary.level) error.level = summary.level;
   const timestamp = parseEventTimestamp(payload["timestamp"]);
   if (timestamp !== undefined) error.timestamp = timestamp;
-  collected(traces, traceId).errors.push({
+  collected(traces, traceId, process).errors.push({
     spanId: text(context["span_id"]),
     error,
   });
@@ -249,10 +266,11 @@ export function readLog(entry: Record<string, unknown>): {
 function addLogs(
   traces: Map<string, Collected>,
   payload: Record<string, unknown>,
+  process: string | undefined,
 ): void {
   for (const entry of logEntries(payload)) {
     const { traceId, spanId, log } = readLog(entry);
-    if (traceId) collected(traces, traceId).logs.push({ spanId, log });
+    if (traceId) collected(traces, traceId, process).logs.push({ spanId, log });
   }
 }
 
@@ -261,24 +279,27 @@ function collectTraces(
   envelopes: readonly ParsedReceiverEnvelope[],
 ): Map<string, Collected> {
   const traces = new Map<string, Collected>();
-  for (const { envelope } of envelopes) {
+  for (const { envelope, process } of envelopes) {
     for (const [header, payload] of envelope[1]) {
       switch (header.type) {
         case "transaction":
-          addTransaction(traces, payload);
+          addTransaction(traces, payload, process);
           break;
-        case "span":
+        case "span": {
+          const otlp = header["otlp"] === true;
           if (Array.isArray(payload["items"])) {
-            for (const span of payload["items"]) addSpan(traces, record(span));
+            for (const span of payload["items"])
+              addSpan(traces, record(span), process, otlp);
           } else {
-            addSpan(traces, payload);
+            addSpan(traces, payload, process, otlp);
           }
           break;
+        }
         case "event":
-          addEvent(traces, payload);
+          addEvent(traces, payload, process);
           break;
         case "log":
-          addLogs(traces, payload);
+          addLogs(traces, payload, process);
           break;
         default:
           break;
@@ -370,6 +391,9 @@ function buildView(traceId: string, trace: Collected): LocalTraceView {
   if (start !== undefined && end !== undefined && end >= start) {
     // Whole microseconds, without float noise such as 6651.999950408936.
     summary.durationMs = Math.round((end - start) * 1e6) / 1000;
+  }
+  if (trace.processes.size > 0) {
+    summary.processes = [...trace.processes].sort();
   }
   return { ...summary, spans: roots, errors, logs };
 }

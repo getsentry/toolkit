@@ -73,6 +73,34 @@ describe("authorization with unresolvable client metadata", () => {
     });
   });
 
+  // MCP-SERVER-HCY: provider 1.5.0 refuses redirects with its own message.
+  it("rejects a client whose metadata URL redirects, without following it", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(null, {
+        status: 302,
+        headers: { Location: "https://other.example.com/client.json" },
+      }),
+    );
+
+    const response = await authorize();
+
+    expect(fetchSpy).toHaveBeenCalledWith(
+      CLIENT_ID,
+      expect.objectContaining({ redirect: "manual" }),
+    );
+    expect(fetchSpy).not.toHaveBeenCalledWith(
+      "https://other.example.com/client.json",
+      expect.anything(),
+    );
+    expect(response.status).toBe(400);
+    expect(response.headers.get("Location")).toBeNull();
+    expectMetadataFailureLogged({
+      failureClass: "terminal",
+      failureReason: "redirect",
+      metadataStatus: 302,
+    });
+  });
+
   it("rejects a client whose metadata document is invalid", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       Response.json({
