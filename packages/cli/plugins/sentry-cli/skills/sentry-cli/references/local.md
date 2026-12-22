@@ -165,7 +165,7 @@ View a decoded Local event
 | `receivedAt` | string | When the receiver accepted it, ISO 8601 |
 | `envelope` | unknown | The decoded envelope: [header, [[item header, payload], …]] |
 
-### `sentry local log list <session...>`
+### `sentry local log list <session> [<process>...]`
 
 List logs in a Local session
 
@@ -173,7 +173,7 @@ List logs in a Local session
 
 | Argument | Description |
 |----------|-------------|
-| `<session...>` | Session ID or name |
+| `<session> [<process>...]` | Session ID or name, then the processes whose logs to list (all when none are named) |
 
 **Flags:**
 - `--level <value> - Only list logs at this level or more severe`
@@ -191,6 +191,7 @@ List logs in a Local session
 | `logs[].timestamp` | number | When the SDK wrote it, epoch seconds |
 | `logs[].traceId` | string | Trace it was written in |
 | `logs[].spanId` | string | Span it was written in |
+| `logs[].process` | string | Process of a `local run --session` that sent it: its --app name, or its position |
 | `hasMore` | boolean | Whether --limit left out older logs |
 
 ### `sentry local serve`

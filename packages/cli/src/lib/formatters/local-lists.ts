@@ -184,8 +184,20 @@ export function formatLocalTraceList(data: Record<string, unknown>): string {
   return formatTable(traces, columns, { truncate: true });
 }
 
-/** The log table's columns; TRACE shows the prefix `trace view` opens. */
-const logColumns = (prefixes: Map<string, string>): Column<LocalLog>[] => [
+const LOG_PROCESS_COLUMN: Column<LocalLog> = {
+  header: "PROCESS",
+  value: ({ process }) => cell(process),
+  shrinkable: false,
+};
+
+/**
+ * The log table's columns; TRACE shows the prefix `trace view` opens, and
+ * PROCESS shows only when the logs come from more than one.
+ */
+const logColumns = (
+  prefixes: Map<string, string>,
+  showProcess: boolean,
+): Column<LocalLog>[] => [
   {
     header: "TIME",
     value: ({ timestamp }) =>
@@ -193,6 +205,7 @@ const logColumns = (prefixes: Map<string, string>): Column<LocalLog>[] => [
     shrinkable: false,
   },
   { header: "LEVEL", value: ({ level }) => cell(level), shrinkable: false },
+  ...(showProcess ? [LOG_PROCESS_COLUMN] : []),
   { header: "MESSAGE", value: ({ body }) => cell(body) },
   {
     header: "TRACE",
@@ -211,7 +224,10 @@ export function formatLocalLogList(data: Record<string, unknown>): string {
     data,
     logs.flatMap(({ traceId }) => (traceId ? [traceId] : [])),
   );
-  return formatTable(logs, logColumns(prefixes), { truncate: true });
+  const showProcess = new Set(logs.map(({ process }) => process)).size > 1;
+  return formatTable(logs, logColumns(prefixes, showProcess), {
+    truncate: true,
+  });
 }
 
 const ENVELOPE_COLUMNS: Column<LocalEnvelopeListEntry>[] = [

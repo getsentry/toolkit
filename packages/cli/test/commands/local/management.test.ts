@@ -13,6 +13,7 @@ import {
 import { classifySilenced } from "../../../src/lib/error-reporting.js";
 import { CliError, EXIT, ResolutionError } from "../../../src/lib/errors.js";
 import { logger } from "../../../src/lib/logger.js";
+import { applyBoundPositionals } from "../../../src/lib/positional-parse.js";
 
 const CONTROL_TOKEN = "control-token";
 const plane = createLocalControlPlane({ controlToken: CONTROL_TOKEN });
@@ -65,7 +66,10 @@ async function runCommand(
     stderr: { write: vi.fn(() => true) },
     cwd: "/tmp",
   };
-  const error = await func.call(context, { json }, ...parts).then(
+  const { positional } = (command as { parameters: { positional?: unknown } })
+    .parameters;
+  const args = applyBoundPositionals(parts, positional, context) as string[];
+  const error = await func.call(context, { json }, ...args).then(
     () => undefined,
     (thrown: unknown) => thrown,
   );
@@ -716,7 +720,8 @@ async function ingestLogs(
 async function runList(
   route: typeof sessionRoute,
   flags: Record<string, unknown>,
-  session: string,
+  session: string | string[],
+  hints: string[] = [],
 ): Promise<string> {
   const command = route.getRoutingTargetForInput("list");
   if (!command || !("loader" in command)) {
@@ -724,19 +729,26 @@ async function runList(
   }
   const func = (await command.loader()) as unknown as ViewFunc;
   let stdout = "";
-  await func.call(
-    {
-      stdout: {
-        write: (chunk: string) => {
-          stdout += chunk;
-          return true;
-        },
+  const context = {
+    stdout: {
+      write: (chunk: string) => {
+        stdout += chunk;
+        return true;
       },
-      stderr: { write: () => true },
-      cwd: "/tmp",
     },
+    stderr: { write: (chunk: string) => hints.push(chunk) > 0 },
+    cwd: "/tmp",
+  };
+  const { positional } = (command as { parameters: { positional?: unknown } })
+    .parameters;
+  await func.call(
+    context,
     { json: false, ...flags },
-    session,
+    ...(applyBoundPositionals(
+      [session].flat(),
+      positional,
+      context,
+    ) as string[]),
   );
   return stdout;
 }
@@ -784,6 +796,107 @@ describe("local log list", () => {
         ),
       ),
     ).toMatchObject({ hasMore: false });
+  });
+
+  test("keeps the named processes' logs, whichever URL their SDK built", async () => {
+    const session = plane.sessionStore.create({ label: "procs", cwd: "/p" });
+    const send = async (path: string, timestamp: number, body: string) => {
+      const response = await plane.app.request(`/stream/${session.id}${path}`, {
+        method: "POST",
+        body: [
+          {},
+          { type: "log", item_count: 1 },
+          { items: [{ timestamp, level: "info", body }] },
+        ]
+          .map((line) => JSON.stringify(line))
+          .join("\n"),
+      });
+      expect(response.status).toBe(200);
+    };
+    await send("/process/api", 1, "api spotlight");
+    await send("/process/api/api/0/envelope/", 2, "api dsn");
+    await send("/process/web", 3, "web log");
+    await send("", 4, "unnamed log");
+
+    const all = await runList(logRoute, {}, "procs");
+    expect(all).toMatch(tableRow("TIME", "LEVEL", "PROCESS", "MESSAGE"));
+
+    const api = JSON.parse(
+      await runList(logRoute, { json: true }, ["procs", "api"]),
+    ) as { logs: unknown[] };
+    expect(api.logs).toEqual([
+      { timestamp: 1, level: "info", body: "api spotlight", process: "api" },
+      { timestamp: 2, level: "info", body: "api dsn", process: "api" },
+    ]);
+    const table = await runList(logRoute, {}, ["procs", "api"]);
+    expect(table).not.toContain("PROCESS");
+    expect(table).not.toContain("web log");
+    const both = await runList(logRoute, {}, ["procs", "api", "web"]);
+    expect(both).toContain("PROCESS");
+    expect(both).toContain("web log");
+    expect(both).not.toContain("unnamed log");
+
+    const hints: string[] = [];
+    const missing = await runList(logRoute, {}, ["procs", "worker"], hints);
+    expect(missing).toContain("No logs found.");
+    expect(hints.join("")).toContain(
+      "No logs from worker. These processes sent logs: api, web.",
+    );
+    // A name that sent nothing is named even when the others did send logs.
+    hints.length = 0;
+    const partial = await runList(
+      logRoute,
+      { limit: 1 },
+      ["procs", "api", "worker"],
+      hints,
+    );
+    expect(partial).toContain("api dsn");
+    expect(hints.join("")).toContain("No logs from worker.");
+    expect(hints.join("")).toContain("Showing the newest 1 of 2 logs.");
+  });
+
+  test("keeps the named process's logs from an OpenTelemetry exporter", async () => {
+    const session = plane.sessionStore.create({ label: "otel", cwd: "/o" });
+    const send = async (name: string, body: string) => {
+      const response = await plane.app.request(
+        `/stream/${session.id}/process/${name}/v1/logs`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            resourceLogs: [
+              {
+                scopeLogs: [
+                  {
+                    logRecords: [
+                      {
+                        timeUnixNano: "1700000000000000000",
+                        severityNumber: 9,
+                        body: { stringValue: body },
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          }),
+        },
+      );
+      expect(response.status).toBe(200);
+    };
+    await send("api", "api otlp");
+    await send("web", "web otlp");
+
+    const api = JSON.parse(
+      await runList(logRoute, { json: true }, ["otel", "api"]),
+    ) as { logs: unknown[] };
+    expect(api.logs).toEqual([
+      expect.objectContaining({
+        level: "info",
+        body: "api otlp",
+        process: "api",
+      }),
+    ]);
   });
 
   test("keeps TRACE prefixes unique among traces that have no logs", async () => {

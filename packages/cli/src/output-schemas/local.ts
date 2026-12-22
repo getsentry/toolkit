@@ -337,6 +337,9 @@ export const LocalLogListSchema = object({
         timestamp: count("When the SDK wrote it, epoch seconds"),
         traceId: text("Trace it was written in"),
         spanId: text("Span it was written in"),
+        process: text(
+          "Process of a `local run --session` that sent it: its --app name, or its position",
+        ),
       }),
     ),
     description("Logs, oldest first; with --limit, the newest of them"),
