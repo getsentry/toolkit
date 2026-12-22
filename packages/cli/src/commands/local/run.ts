@@ -897,72 +897,26 @@ export const runCommand = buildCommand({
   docs: {
     brief: "Run a command with the local dev server enabled",
     fullDescription:
-      "Run a command with the SENTRY_SPOTLIGHT environment variable set\n" +
-      "to the local server's URL.\n\n" +
-      "If no server is already listening on the port, one is started\n" +
-      "automatically and shut down when the child process exits.\n\n" +
-      "The child process inherits all current env vars plus\n" +
-      "SENTRY_SPOTLIGHT, the same URL under framework client prefixes\n" +
-      "(NEXT_PUBLIC_, VITE_, etc.), and SENTRY_TRACES_SAMPLE_RATE=1. A\n" +
-      "Node.js app with no SENTRY_DSN also gets a placeholder one that sends\n" +
-      "nothing anywhere, so its traces link to the services it calls.\n" +
-      "Unless OTEL_EXPORTER_OTLP_ENDPOINT is set, it also gets that URL as\n" +
-      "OTEL_EXPORTER_OTLP_ENDPOINT, and OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf\n" +
-      "unless that is set, so OpenTelemetry exporters send traces and logs\n" +
-      "over OTLP/HTTP. Local takes protobuf and JSON, not gRPC or metrics.\n\n" +
-      "What your SDK needs:\n" +
-      "  - Node.js, Python, and Ruby servers read SENTRY_SPOTLIGHT on their own.\n" +
-      "  - PHP needs 'spotlight' => getenv('SENTRY_SPOTLIGHT') in its options.\n" +
-      "  - Go, Rust, Deno, and Elixir have no Spotlight support. Without\n" +
-      "    --session, set SENTRY_DSN=http://key@localhost:<port>/0 and pin\n" +
-      "    that --port.\n" +
-      "  - With --session, Go, Rust, Elixir, and Ruby commands and detected\n" +
-      "    apps, and bin/ scripts or foreman in a project with a Gemfile, get\n" +
-      "    the session's DSN as SENTRY_DSN unless it is already set. Other\n" +
-      "    commands, such as compiled binaries, can take the dsn from\n" +
-      "    'local session view <session> --json'.\n" +
-      "  - Browser SDKs ignore the prefixed variables. Add\n" +
-      "    spotlightBrowserIntegration({ sidecarUrl: <the variable> }).\n" +
-      "  - Cloudflare Workers (wrangler dev) need\n" +
-      "    tunnel: env.SENTRY_SPOTLIGHT and a DSN (a placeholder works).\n" +
-      "  - Without a DSN, browser replays are dropped and browser-to-server\n" +
-      "    traces do not link. Python also drops logs buffered at exit.\n" +
-      "  - The Next.js edge runtime sends no messages or logs here; its\n" +
-      "    errors still arrive through the Node.js server.\n" +
-      "Full setup for each SDK:\n" +
+      "Start your app and see its errors, traces, and logs on your machine.\n" +
+      "No Sentry account or DSN needed. With no command, it starts the\n" +
+      "processes in process-compose.yaml, or else your project's dev command.\n\n" +
+      "Node.js, Python, and Ruby servers need no setup, and neither do apps\n" +
+      "that export OpenTelemetry over HTTP. For Go, Rust, and Elixir, add\n" +
+      "--session <name>. For PHP, Deno, browser apps, and Cloudflare Workers, see\n" +
       "https://cli.sentry.dev/commands/local/#sdk-setup\n\n" +
-      "Each line the app writes to stdout or stderr also becomes a log (info\n" +
-      "for stdout, error for stderr) in the viewer and the JSON tail, as in\n" +
-      "spotlight run, and the terminal still shows it. Once a log the app\n" +
-      "sends itself repeats one of its lines, the run stops recording them:\n" +
-      "the app already logs to Sentry. That needs a receiver this run\n" +
-      "started; in a session or an existing receiver, such lines show twice.\n" +
-      "The app's output goes through a pipe, so the app loses its terminal;\n" +
-      "the run sets PYTHONUNBUFFERED=1 and, on a terminal, FORCE_COLOR=1\n" +
-      "unless they are set. Pass --no-capture-output to leave the app its\n" +
-      "terminal.\n\n" +
-      "Pass --app once per app, such as --app web='npm run dev'\n" +
-      "--app api='python manage.py runserver', to start named apps together\n" +
-      "through the shell. Several quoted commands after -- start together too,\n" +
-      "named by position (1, 2, ...). With --session, 'sentry local session\n" +
-      "restart' restarts them all, or the ones it names. The run ends when a\n" +
-      "process exits on its own and stops the others; a restarted process\n" +
-      "that exits ends it only when no other process is left.\n\n" +
-      "With no command, the run starts each process of the project's\n" +
-      "process-compose.yaml, if it has one, in the order its depends_on and\n" +
-      "readiness_probe give, and ends when all have exited.\n" +
-      "Otherwise it detects one dev command.\n\n" +
-      "Use --detach to leave the run in the background and get the prompt\n" +
-      "back once its processes have started, or --wait to get it back once\n" +
-      "they are ready: each runs and passes its readiness_probe, if it has\n" +
-      "one, or has exited with success. Both run in a session, named after\n" +
-      "the directory without --session. 'sentry local session close' stops\n" +
-      "the run, and 'sentry local log list' shows its output.\n\n" +
-      "Use --json to stream versioned JSON records to stdout for agents,\n" +
-      "one per line when piped. The app's output then reaches no terminal:\n" +
-      "each line is a log record. Use -A <origin> to let a browser app on a\n" +
-      "custom dev origin, such as https://myapp.local, send to the server.\n" +
-      "Use --open to launch the Sentry Local UI.",
+      "Each line the app prints also becomes a log, until the app sends its\n" +
+      "own logs to Sentry. Pass --no-capture-output to turn that off and give\n" +
+      "the app its terminal back.\n\n" +
+      "Use --verify to check your setup, --app to start several apps\n" +
+      "together, --session to keep events after the app exits, and --open to\n" +
+      "see them in the browser.\n\n" +
+      "Use --detach to leave the run in the background once its processes have\n" +
+      "started, or --wait once they are ready: each runs and passes its\n" +
+      "readiness_probe, if it has one, or has exited with success. The run is\n" +
+      "then in a session, named after the directory without --session.\n" +
+      "'sentry local session close' stops it.\n\n" +
+      "Use --json to stream JSON records to stdout. The app's output is then\n" +
+      "part of that stream, as log records, and not printed.",
     examples: [
       {
         description: "Run a Node.js dev server with the local server enabled",
@@ -1090,7 +1044,7 @@ export const runCommand = buildCommand({
       "capture-output": {
         kind: "boolean",
         brief:
-          "Record the app's stdout and stderr as logs; --no-capture-output leaves the app its terminal",
+          "Record the app's output as logs; --no-capture-output gives the app its terminal back",
         default: true,
       },
       "allowed-origin": ALLOWED_ORIGIN_FLAG,
@@ -2551,7 +2505,7 @@ async function* runWithVerify(
         );
       } else {
         logger.warn(
-          `SDKs without Spotlight support, such as Go and Rust, need SENTRY_DSN=${localDsn(url)} instead.`,
+          `SDKs that ignore SENTRY_SPOTLIGHT, such as Go and Rust, need SENTRY_DSN=${localDsn(url)} instead.`,
         );
       }
       if (fellBack) {

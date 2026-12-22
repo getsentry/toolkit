@@ -549,7 +549,7 @@ Run a command with the local dev server enabled
 - `-a, --attributes - Also show SDK attributes, under each transaction, span and log or in JSON`
 - `-o, --open - Open Sentry Local UI in the browser`
 - `--max-envelopes <value> - Maximum envelopes retained by this receiver or session`
-- `--capture-output - Record the app's stdout and stderr as logs; --no-capture-output leaves the app its terminal`
+- `--capture-output - Record the app's output as logs; --no-capture-output gives the app its terminal back`
 - `-A, --allowed-origin <value>... - Also let browser pages from this origin or hostname reach the receiver (repeatable)`
 - `--app <value>... - Start a named app through the shell, as in --app web='npm run dev' (repeatable)`
 - `--session <value> - Capture into the open daemon session with this label, or create one`

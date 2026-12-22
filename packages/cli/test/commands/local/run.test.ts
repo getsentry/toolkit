@@ -2306,7 +2306,9 @@ fetch(process.env.SENTRY_SPOTLIGHT, {
     });
 
     /** What a test app does `delay` ms after it starts. */
-    type AppStep = { action: "log" | "print"; text: string; delay: number };
+    type AppStep =
+      | { action: "log" | "print"; text: string; delay: number }
+      | { action: "flood"; text: string; delay: number; count: number };
     /** Send `text` as a log, as an SDK does, without printing it. */
     const sendLog = (text: string, delay: number): AppStep => ({
       action: "log",
@@ -2316,6 +2318,13 @@ fetch(process.env.SENTRY_SPOTLIGHT, {
     const print = (text: string, delay: number): AppStep => ({
       action: "print",
       text,
+      delay,
+    });
+    /** Print `count` numbered lines to stdout and to stderr, without a break. */
+    const flood = (text: string, count: number, delay: number): AppStep => ({
+      action: "flood",
+      text,
+      count,
       delay,
     });
     /** A test app: takes its steps from the JSON file in its first argument. */
@@ -2330,8 +2339,18 @@ const sendLog = (body) => fetch(process.env.SENTRY_SPOTLIGHT, {
     { items: [{ timestamp: Date.now() / 1000, level: "info", body, attributes: {} }] },
   ].map((part) => JSON.stringify(part)).join("\\n") + "\\n",
 });
-for (const { action, text, delay } of JSON.parse(readFileSync(process.argv[2], "utf8"))) {
-  setTimeout(() => (action === "log" ? sendLog(text) : console.log(text)), delay);
+const run = {
+  log: ({ text }) => sendLog(text),
+  print: ({ text }) => console.log(text),
+  flood: ({ text, count }) => {
+    for (let i = 0; i < count; i++) {
+      console.log(text + " out " + i);
+      console.error(text + " err " + i);
+    }
+  },
+};
+for (const step of JSON.parse(readFileSync(process.argv[2], "utf8"))) {
+  setTimeout(() => run[step.action](step), step.delay);
 }
 setTimeout(() => {}, 3000);
 `;
@@ -2424,6 +2443,29 @@ setTimeout(() => {}, 3000);
         ]),
       );
     });
+
+    test("records every line of a chatty app, in order, next to a quiet one", async () => {
+      // Far past the 2,000 waiting lines at which the app's output is paused.
+      const count = 25_000;
+      const lines = await recordedLines({
+        chatty: [flood("chatty", count, 0), print("chatty tail", 1)],
+        quiet: [print("quiet start", 0), print("quiet tail", 1500)],
+      });
+      const linesOf = (app: string, prefix = "") =>
+        lines
+          .filter(
+            (entry) =>
+              entry.app === app && String(entry.line).startsWith(prefix),
+          )
+          .map((entry) => entry.line);
+      const numbered = (prefix: string) =>
+        Array.from({ length: count }, (_, i) => `${prefix}${i}`);
+
+      expect(linesOf("chatty", "chatty out ")).toEqual(numbered("chatty out "));
+      expect(linesOf("chatty", "chatty err ")).toEqual(numbered("chatty err "));
+      expect(linesOf("chatty")).toHaveLength(count * 2 + 1);
+      expect(linesOf("quiet")).toEqual(["quiet start", "quiet tail"]);
+    }, 60_000);
 
     test("keeps recording when an existing receiver can't tell who sent a log", async () => {
       const { server, port } = await tryListen(
@@ -3953,7 +3995,7 @@ describe("sentry local run messages", () => {
       expect(error).toBeInstanceOf(VerifyFailedError);
       const port = new URL(spawnCapture.env?.["SENTRY_SPOTLIGHT"] ?? "").port;
       expect(warn).toHaveBeenCalledWith(
-        `SDKs without Spotlight support, such as Go and Rust, need SENTRY_DSN=http://key@127.0.0.1:${port}/0 instead.`,
+        `SDKs that ignore SENTRY_SPOTLIGHT, such as Go and Rust, need SENTRY_DSN=http://key@127.0.0.1:${port}/0 instead.`,
       );
     } finally {
       warn.mockRestore();
