@@ -162,6 +162,7 @@ import {
   SINGLE_COMMAND_NAME,
 } from "./process-names.js";
 import { startProbe } from "./readiness-probe.js";
+import { splitSessionArgument } from "./run-session-argument.js";
 import {
   formatDetachedRun,
   runDetached,
@@ -185,7 +186,7 @@ type RunFlags = {
   readonly format: FormatValue;
   readonly attributes: boolean;
   readonly open: boolean;
-  readonly session?: string;
+  session?: string | undefined;
   readonly "max-envelopes"?: number;
   readonly "capture-output": boolean;
   readonly "allowed-origin"?: readonly string[];
@@ -948,6 +949,9 @@ export const runCommand = buildCommand({
       "restart' restarts them all, or the ones it names. The run ends when a\n" +
       "process exits on its own and stops the others; a restarted process\n" +
       "that exits ends it only when no other process is left.\n\n" +
+      "One word before -- or with --app is short for --session: 'local run\n" +
+      "web -- npm run dev' runs in the session web. When an option follows\n" +
+      "--, as in 'local run ./dev.sh -- --port 3000', the word is the command.\n\n" +
       "With no command, the run starts each process of the project's\n" +
       "process-compose.yaml, if it has one, in the order its depends_on and\n" +
       "readiness_probe give, and ends when all have exited.\n" +
@@ -976,7 +980,7 @@ export const runCommand = buildCommand({
         description:
           "Capture into a daemon session, inspect it after the app exits, then clean up",
         run: [
-          "local run --session web -- npm run dev",
+          "local run web -- npm run dev",
           "local session list --json",
           "local session view web --json",
           "local session retention web --max-envelopes 2000",
@@ -999,7 +1003,7 @@ export const runCommand = buildCommand({
         description:
           "Name two services in a session, then restart one after a fix",
         run: [
-          "local run --session app --app api='python manage.py runserver' --app web='npm run dev'",
+          "local run app --app api='python manage.py runserver' --app web='npm run dev'",
           "local session restart app api",
         ],
       },
@@ -1035,7 +1039,8 @@ export const runCommand = buildCommand({
     positional: {
       kind: "array",
       parameter: {
-        brief: "Command to run, or several quoted commands to start together",
+        brief:
+          "Command to run, or several quoted commands to start together. One word before -- or with --app names the session",
         parse: parseText,
         placeholder: "command",
       },
@@ -1139,7 +1144,20 @@ export const runCommand = buildCommand({
   },
   auth: false,
   streams: true,
-  async *func(this: SentryContext, flags: RunFlags, ...rawArgs: string[]) {
+  async *func(this: SentryContext, flags: RunFlags, ...words: string[]) {
+    // Library calls have no argv.
+    const argv = (this.process as Partial<NodeJS.Process> | undefined)?.argv;
+    const { session, command: rawArgs } = splitSessionArgument(words, argv, {
+      hasApps: (flags.app?.length ?? 0) > 0,
+      session: flags.session,
+    });
+    if (session !== flags.session) {
+      flags.session = session;
+      // Makes a word that was meant as part of the command easy to spot.
+      const running =
+        flags.app?.map(({ name }) => name).join(", ") ?? rawArgs.join(" ");
+      logger.info(`Running ${running} in session ${session}`);
+    }
     // `-F json` is the hidden spelling of `--json` from before it existed.
     if (flags.format === "json") {
       flags.json = true;

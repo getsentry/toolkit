@@ -367,7 +367,12 @@ experimentation only; do not run it with production credentials.
 ## Daemon-owned sessions
 
 Use `--session <name>` to capture into the shared loopback daemon and retain data
-after your foreground command exits. Sessions keep up to 500 envelopes by default
+after your foreground command exits. `local run` also takes the name as one word
+before `--` or with `--app`, as in `sentry local run web -- npm run dev`. The word
+is part of the command when neither is there, as in `sentry local run npm start`,
+or when an option follows `--`, as in `sentry local run ./dev.sh -- --port 3000`.
+
+Sessions keep up to 500 envelopes by default
 (`--max-envelopes` accepts 1 to 50,000) for three hours after closing and
 subsequent ingestion. Session commands start the daemon when it isn't running;
 `sentry local daemon start` starts it ahead of time. The daemon exits on its own

@@ -29,7 +29,8 @@ its events queryable after the app exits, and stopping the daemon ends every ses
 ## How to get to it
 
 - `sentry local run -- <command>` and `sentry local serve` in a terminal, here from CLI source through `sentry-offline.mjs` and `local-session.mjs`.
-- `--verify` and `--session <name>` on `local run`.
+- `--verify` and `--session <name>` on `local run`, and its short form
+  `local run <name> -- <command>`.
 - `sentry local session|event|envelope` commands and `sentry local daemon start|status|stop`.
 - The browser viewer at <https://local.sentry.dev/>; this map does not drive it.
 
