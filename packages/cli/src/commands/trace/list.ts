@@ -31,6 +31,7 @@ import {
   paginationHint,
   TARGET_PATTERN_NOTE,
 } from "../../lib/list-command.js";
+import { isLocalOrg } from "../../lib/local-server.js";
 import type { ListEnvelope } from "../../lib/org-list.js";
 import { withProgress } from "../../lib/polling.js";
 import { resolveLogProjectId } from "../../lib/resolve-target.js";
@@ -337,10 +338,13 @@ export const listCommand = buildListCommand("trace", {
     if (traces.length === 0 && nav) {
       hint = `No traces on this page. ${nav}`;
     } else if (traces.length > 0) {
+      const viewCommand = isLocalOrg(org)
+        ? sentry`trace view local/<TRACE_ID>`
+        : sentry`trace view <TRACE_ID>`;
       const countText = `Showing ${traces.length} trace${traces.length === 1 ? "" : "s"}.`;
       hint = nav
         ? `${countText} ${nav}`
-        : `${countText} Use '${sentry`trace view <TRACE_ID>`}' to view the full span tree.`;
+        : `${countText} Use '${viewCommand}' to view the full span tree.`;
     }
 
     yield new CommandOutput({

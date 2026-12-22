@@ -152,5 +152,4 @@ account.
 - The viewer reads only the SSE stream: the hosted viewer may not read
   `/api/0` on the daemon or a receiver, and the CLI reaches only the
   daemon's, never a receiver's.
-- Hints that `trace list` and `trace view` print name hosted commands and
-  URLs, without the `local/` prefix.
+- `trace view --web` on `local` opens a hosted URL, which has no such trace.

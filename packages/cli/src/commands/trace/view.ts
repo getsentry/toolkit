@@ -30,6 +30,7 @@ import {
   formatSimpleSpanTree,
   formatTraceSummary,
 } from "../../lib/formatters/index.js";
+import { commandArg } from "../../lib/formatters/local.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
 import {
   parseTraceFields,
@@ -41,6 +42,7 @@ import {
   FRESH_ALIASES,
   FRESH_FLAG,
 } from "../../lib/list-command.js";
+import { isLocalOrg } from "../../lib/local-server.js";
 import { logger } from "../../lib/logger.js";
 import {
   boundArguments,
@@ -84,6 +86,12 @@ function buildViewHint(
   projectFilter: string | undefined,
   summary: ReturnType<typeof computeTraceSummary>,
 ): string {
+  if (isLocalOrg(org)) {
+    // A local project is a session, which a trace never leaves. Only Local's
+    // own view has logs: the trace endpoint doesn't return them.
+    const session = projectFilter ?? summary.projects[0] ?? "";
+    return `Tip: See this trace with its logs: ${sentry`local trace view ${commandArg(session)} ${traceId}`}`;
+  }
   if (projectFilter) {
     return `Filtered to project '${projectFilter}'. Full trace: ${sentry`trace view ${org}/${traceId}`}`;
   }

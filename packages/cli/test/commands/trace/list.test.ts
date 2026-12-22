@@ -427,6 +427,21 @@ describe("listCommand.func", () => {
     expect(output).toContain("-c next");
   });
 
+  test("keeps the local organization in the trace view tip", async () => {
+    listTransactionsSpy.mockResolvedValue({ data: sampleTraces });
+
+    const { context, stdoutWrite } = createMockContext();
+    const func = await loadCommand(listCommand);
+    await func.call(
+      context,
+      { limit: 100, sort: "date", json: false, period: parsePeriod("7d") },
+      "local/web",
+    );
+
+    const output = stdoutWrite.mock.calls.map((c) => c[0]).join("");
+    expect(output).toContain("sentry trace view local/<TRACE_ID>");
+  });
+
   test("shows trace view tip when no nextCursor", async () => {
     listTransactionsSpy.mockResolvedValue({ data: sampleTraces });
 
