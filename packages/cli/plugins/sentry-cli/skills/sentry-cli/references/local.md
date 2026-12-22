@@ -209,6 +209,7 @@ Start the local dev server and tail events
 - `-o, --open - Open Sentry Local UI in the browser`
 - `--max-envelopes <value> - Maximum envelopes retained by this receiver or session`
 - `-A, --allowed-origin <value>... - Also let browser pages from this origin or hostname reach the receiver (repeatable)`
+- `--otlp - Also take OTLP/HTTP traces and logs on port 4318, the default of OpenTelemetry exporters`
 - `--session <value> - Create a daemon-owned telemetry session with this name`
 
 **JSON Fields** (use `--json --fields` to select specific fields):
@@ -268,6 +269,9 @@ sentry local serve --json
 
 # Let a browser app on a custom dev origin send events
 sentry local serve -A https://myapp.local
+
+# Also receive OpenTelemetry on port 4318, where exporters send by default
+sentry local serve --otlp
 
 # Start the server and open the Sentry Local UI
 sentry local serve --open

@@ -1658,6 +1658,63 @@ export const restHandlers: HttpHandler[] = buildHandlers([
     },
   },
   {
+    // Rejects Sentry-defined attributes and answers 404 when no dataset has
+    // context, like Sentry. Otherwise lists the datasets that had none. A
+    // user-defined attribute's fixture context stands in for its stored
+    // context.
+    method: "delete",
+    path: "/api/0/organizations/sentry-mcp-evals/trace-items/attributes/:key/context/",
+    fetch: ({ request, params }) => {
+      const key = String(params["key"]);
+      const searchParams = new URL(request.url).searchParams;
+      const project = searchParams.get("project");
+      const attributeType = searchParams.get("attributeType");
+      const datasets = [
+        ...new Set(searchParams.getAll("dataset")),
+      ].sort() as (keyof typeof TRACE_ITEM_ATTRIBUTES_WITH_CONTEXT_BY_DATASET)[];
+
+      const missingDatasets = [];
+      for (const dataset of datasets) {
+        const named = TRACE_ITEM_ATTRIBUTES_WITH_CONTEXT_BY_DATASET[
+          dataset
+        ].filter(
+          (attribute) => attribute.key === key || attribute.name === key,
+        );
+        if (
+          named.some(
+            ({ attributeSource }) => attributeSource.source_type !== "user",
+          )
+        ) {
+          return HttpResponse.json(
+            {
+              detail: `\`${key}\` is a reserved sentry attribute in ${dataset}, therefore its context cannot be changed.`,
+            },
+            { status: 400 },
+          );
+        }
+        const stored = named.find(
+          (attribute) => attribute.attributeType === attributeType,
+        )?.context?.brief;
+        if (!stored) missingDatasets.push(dataset);
+      }
+
+      if (missingDatasets.length === datasets.length) {
+        const scope =
+          project === "-1" ? "all projects" : `project \`${project}\``;
+        return HttpResponse.json(
+          {
+            detail: `No context found for \`${key}\` in ${datasets.map((dataset) => `\`${dataset}\``).join(", ")} with attributeType \`${attributeType}\` for ${scope}.`,
+          },
+          { status: 404 },
+        );
+      }
+      if (missingDatasets.length > 0) {
+        return HttpResponse.json({ missingDatasets });
+      }
+      return new HttpResponse(null, { status: 204 });
+    },
+  },
+  {
     method: "get",
     path: "/api/0/organizations/sentry-mcp-evals/issues/PEATED-A8/autofix/",
     fetch: () => HttpResponse.json(autofixStateFixture),
