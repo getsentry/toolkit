@@ -72,6 +72,7 @@ import {
   paginationHint,
   targetPatternExplanation,
 } from "../lib/list-command.js";
+import { isLocalOrg, LOCAL_EXAMPLE_FIELDS } from "../lib/local-server.js";
 import { logger } from "../lib/logger.js";
 import {
   parseMetricAggregate,
@@ -450,6 +451,40 @@ function validateMetricsFields(fieldList: string[]): void {
       "  - metric_name: the metric name emitted by the SDK (e.g., llm.token_usage)\n" +
       "  - metric_type: distribution, gauge, counter, or set\n" +
       "  - unit: none, byte, second, millisecond, etc.",
+    "field",
+  );
+}
+
+/**
+ * Refuse aggregates on `@local`, which computes none, with the same command
+ * in plain fields. The default columns include one, so a bare
+ * `explore @local/<session>` ends here. Other datasets are the daemon's to
+ * refuse.
+ */
+function validateLocalFields(
+  target: string,
+  fieldList: readonly string[],
+  flags: ExploreFlags,
+): void {
+  const { sort, ...rest } = flags;
+  const sortField = sort?.replace(/^-/, "") ?? "";
+  const aggregate = [...fieldList, sortField].find(isAggregateFieldOrEquation);
+  const examples = new Map<string, readonly string[]>(
+    Object.entries(LOCAL_EXAMPLE_FIELDS),
+  ).get(flags.dataset);
+  if (!(aggregate && examples)) {
+    return;
+  }
+  const plain = (flags.field ?? []).filter(
+    (field) => !isAggregateFieldOrEquation(field),
+  );
+  const command = appendFlagHints(sentry`explore ${shellQuote(target)}`, {
+    ...rest,
+    field: plain.length > 0 ? plain : [...examples],
+    ...(sort && !isAggregateFieldOrEquation(sortField) && { sort }),
+  });
+  throw new ValidationError(
+    `Sentry Local computes no aggregates, such as '${aggregate}'. List plain fields instead:\n  ${command}`,
     "field",
   );
 }
@@ -970,6 +1005,12 @@ export const exploreCommand = buildListCommand("explore", {
       project && (flags.metric || dataset !== "replays")
         ? await resolveLogProjectId(org, project)
         : undefined;
+    if (isLocalOrg(org)) {
+      validateLocalFields(`${org}/${project ?? ""}`, fieldList, {
+        ...flags,
+        period: timeRange,
+      });
+    }
 
     // `-m agg(name)`, or the deprecated `-m name --agg agg`; sum by default.
     const metric = flags.metric

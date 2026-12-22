@@ -128,8 +128,9 @@ account.
 - Nothing on `@local` falls back to Sentry: a missing event is not looked up in
   other organizations, and `--web` opens the viewer on the target's session, or
   fails when the target names none.
-- What a named process of a run sent has that name as `service.name` in
-  searches on `@local`, like captured output, unless the app sent its own.
+- Searches on `@local` find what one process of a run sent by `process`, a
+  field that Local fills from the process's URL. `service.name` stays what the
+  app sent: OpenTelemetry apps name themselves, often `unknown_service`.
 - SDKs send logs without an ID. The daemon derives one from the log's envelope
   and its place in it, so an ID from `log list` opens the same log in
   `log view` for as long as the envelope is retained.

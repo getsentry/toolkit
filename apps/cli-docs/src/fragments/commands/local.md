@@ -523,8 +523,8 @@ reads the newest open session, or the sessions that `project:` filters in `-q`
 name. A trace, log, or event ID with no session, as in `@local/<trace-id>`, is looked
 up in every session. SDKs send no log ID, so Sentry Local gives each log one.
 
-`-q "service.name:api"` keeps what process `api` of a
-`sentry local run --session` sent, unless the app sets its own `service.name`.
+`-q "process:api"` keeps what process `api` of a
+`sentry local run --session` sent.
 
 These commands send no stored or environment token to Sentry Local: they send a
 fixed placeholder token, and no `SENTRY_CUSTOM_HEADERS`. `-q` supports filters,

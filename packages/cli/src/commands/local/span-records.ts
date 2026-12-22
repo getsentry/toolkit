@@ -28,6 +28,8 @@ export type LocalSpanRecord = {
   readonly transaction?: string | undefined;
   readonly platform?: string | undefined;
   readonly sdkName?: string | undefined;
+  /** Name of the run's process that sent it. */
+  readonly process?: string | undefined;
   readonly attributes: Readonly<Record<string, LocalAttributeValue>>;
 };
 
@@ -70,16 +72,6 @@ export function typedAttributes(
     if (isAttributeValue(inner)) attributes[key] = inner;
   }
   return attributes;
-}
-
-/**
- * The attribute that finds what a process of a `local run` sent, by the name
- * that captured output also carries. A `service.name` of the app's own wins.
- */
-export function processAttributes(
-  process: string | undefined,
-): Record<string, LocalAttributeValue> {
-  return process ? { "service.name": process } : {};
 }
 
 function traceIdOf(value: unknown): string | undefined {
@@ -227,10 +219,7 @@ export function collectSpanRecords(
       }
     }
     for (const sent of out) {
-      const span = {
-        ...sent,
-        attributes: { ...processAttributes(process), ...sent.attributes },
-      };
+      const span = { ...sent, process };
       const key = `${span.traceId}:${span.spanId}`;
       const earlier = spans.get(key);
       spans.set(key, earlier ? mergeRecords(earlier, span) : span);

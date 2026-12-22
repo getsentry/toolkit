@@ -36,6 +36,16 @@ export const LOCAL_COMMANDS: ReadonlySet<string> = new Set([
   "explore",
 ]);
 
+/**
+ * Plain fields to suggest in each dataset that `@local` serves, because it
+ * computes no aggregates.
+ */
+export const LOCAL_EXAMPLE_FIELDS = {
+  errors: ["id", "title", "timestamp"],
+  spans: ["span.op", "span.description", "span.duration"],
+  logs: ["timestamp", "severity", "message"],
+} as const;
+
 /** Other ways to type a command, from the CLI's route aliases. */
 function spellings(command: string): string[] {
   const [group = "", verb] = command.split(" ");
