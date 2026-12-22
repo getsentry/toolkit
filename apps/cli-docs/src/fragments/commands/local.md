@@ -6,7 +6,7 @@
 
 Put `sentry local run --` in front of the command that starts your app, as in `sentry local run -- npm run dev`. Your app starts as usual, and its errors, traces, and logs show in the terminal. Add `--open` to see them in the browser instead.
 
-With no command, `sentry local run` looks for your project's dev command: a `package.json` script (`dev`, `develop`, `serve`, or `start`), or the usual one for Laravel, Rails, Django, FastAPI, Flask, Rack, Rust, Go, Docker Compose, or a `Makefile` with a `dev` target. A bare `sentry local` does the same, and only listens for events when it finds none.
+With no command, `sentry local run` starts the processes in your [`process-compose.yaml`](#use-a-process-compose-file), or else looks for your project's dev command: a `package.json` script (`dev`, `develop`, `serve`, or `start`), or the usual one for Laravel, Rails, Django, FastAPI, Flask, Rack, Rust, Go, Docker Compose, or a `Makefile` with a target such as `dev` or `start`. A bare `sentry local` does the same, and only listens for events when it finds none.
 
 Without a DSN, everything stays on your machine. If your app has a DSN, its events also go to Sentry as usual.
 
@@ -14,7 +14,7 @@ If nothing shows up, check [SDK setup](#sdk-setup), then run your app with [`--v
 
 ## SDK setup
 
-Your app needs a Sentry SDK. `sentry local run` tells it where to send events through the `SENTRY_SPOTLIGHT` environment variable. What else you need depends on the SDK:
+Your app needs a Sentry SDK, or [OpenTelemetry](#opentelemetry). `sentry local run` tells it where to send events through the `SENTRY_SPOTLIGHT` environment variable. What else you need depends on the SDK:
 
 | Your app | What to do |
 |----------|------------|
@@ -26,6 +26,7 @@ Your app needs a Sentry SDK. `sentry local run` tells it where to send events th
 | Deno (`@sentry/deno`) | Use the DSN of a [session](#sessions) |
 | Browser (Next.js, Vite, and others) | Pass the URL in your [client config](#browser-apps) |
 | Cloudflare Workers | Set [`tunnel`](#cloudflare-workers) |
+| OpenTelemetry, no Sentry SDK | Nothing if it [exports over HTTP](#opentelemetry) |
 
 A compiled Go or Rust binary needs the session's DSN too. Create a session with `sentry local session create <name> --json`, then start the app with the `dsn` it prints as `SENTRY_DSN`.
 
@@ -83,6 +84,14 @@ export default Sentry.withSentry(
 
 `sentry local run -- wrangler dev` passes the variable to your Worker. While it runs, Worker events go only to your machine.
 
+### OpenTelemetry
+
+An app that uses OpenTelemetry can send its traces and logs here without a Sentry SDK. `sentry local run` sets the endpoint for it. Metrics and gRPC don't work, so if your exporter picks gRPC in code, switch it to HTTP.
+
+To start the app yourself, such as from an IDE, run `sentry local serve --otlp`. It also listens on port 4318, where OpenTelemetry sends by default over HTTP.
+
+If your app uses both a Sentry SDK and OpenTelemetry and you see each span twice, turn tracing off in one of them, for example by leaving out `tracesSampleRate`.
+
 ### Environment variables
 
 `sentry local run` sets these for your app:
@@ -94,6 +103,8 @@ export default Sentry.withSentry(
 | `SENTRY_TRACES_SAMPLE_RATE` | `1`, unless you set it |
 | `SENTRY_RELEASE` | `sentry-cli-local`, unless you set it |
 | `SENTRY_DSN` | For Node.js commands, a placeholder that sends nothing to Sentry. For Go, Rust, Elixir, and Ruby with `--session`, the session's DSN. A DSN you set is kept |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | The URL for OpenTelemetry, unless you set it |
+| `OTEL_EXPORTER_OTLP_PROTOCOL` | `http/protobuf`, unless you set it or the endpoint |
 
 ### Check your setup
 
@@ -112,6 +123,12 @@ Each line your app prints also becomes a log, so you can read it next to your er
 ## Run several apps
 
 Give each app a name and a command: `sentry local run --app web='npm run dev' --app api='python manage.py runserver'`. They start together, and each line in the terminal starts with the app's name. When one app exits, the others stop too.
+
+### Use a process-compose file
+
+If your project has a `process-compose.yaml`, `sentry local run` starts its processes in the order the file sets. You don't need to install [process-compose](https://f1bonacc1.github.io/process-compose/). The run ends when all of them have exited, unless the file says otherwise.
+
+Crashed processes aren't restarted. If the file uses something `sentry local run` can't do, it tells you and, when that changes what starts, stops. To start without the file, pass a command after `--` or use `--app`.
 
 ## Stop after a set time
 
@@ -161,6 +178,8 @@ By default, events are gone when `sentry local run` exits. Name a session to kee
 | `sentry local trace list web` | Traces, with their duration and errors |
 | `sentry local trace view web <trace-id>` | One trace as a tree of spans |
 | `sentry local log list web` | Log lines. `--level warn` hides less severe ones |
+
+To see only some of your apps, name them after the session, as in `sentry local log list web api`. This works for `event list`, `trace list`, and `log list`.
 
 Add `--json` to any of them. You can shorten event and trace IDs to their first 8 characters.
 

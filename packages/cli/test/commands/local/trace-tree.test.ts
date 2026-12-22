@@ -217,3 +217,28 @@ describe("Local traces", () => {
     expect(() => JSON.stringify(found.view)).not.toThrow();
   });
 });
+
+test("a span shows as the SDK sent it, not as OTLP did, in either order", () => {
+  const sdk = appTransaction;
+  const otlp = envelope([
+    { type: "span", otlp: true },
+    {
+      items: [
+        { span_id: "app0", name: "POST", status: "error" },
+        { span_id: "app1", parent_span_id: "app0", name: "POST" },
+        { span_id: "otlp0", parent_span_id: "app1", name: "cache.get" },
+      ].map((span) => ({
+        trace_id: TRACE_ID,
+        start_timestamp: T0 + 0.005,
+        end_timestamp: T0 + 6,
+        ...span,
+      })),
+    },
+  ]);
+  const sdkLast = findTrace([otlp, sdk], TRACE_ID);
+  expect(findTrace([sdk, otlp], TRACE_ID)).toEqual(sdkLast);
+  const shown = JSON.stringify(sdkLast);
+  for (const name of ["POST /v1/threads", "POST daemon/start", "cache.get"])
+    expect(shown).toContain(`"description":"${name}"`);
+  expect(shown).not.toContain('"description":"POST"');
+});

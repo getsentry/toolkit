@@ -219,10 +219,11 @@ function mergeSpan(
     );
     return named ? (captured ? 4 : 2) : 0;
   };
+  // OTLP's copy of a span never outranks the one that a Sentry SDK sent.
+  const end = ({ item, endTimestamp = -Infinity }: TraceSpan) =>
+    item.itemHeader?.["otlp"] ? -Infinity : endTimestamp;
   const [primary, secondary] =
-    (previous.endTimestamp ?? -Infinity) > (next.endTimestamp ?? -Infinity)
-      ? [previous, next]
-      : [next, previous];
+    end(previous) > end(next) ? [previous, next] : [next, previous];
   const description =
     rank(secondary) > rank(primary)
       ? secondary.description

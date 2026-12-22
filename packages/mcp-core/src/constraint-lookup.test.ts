@@ -92,7 +92,6 @@ describe("lookupConstraints", () => {
       {
         organizationSlug: "acme",
         projectSlugOrId: "web",
-        collapse: "organization",
       },
       { host: "de.sentry.io" },
     );

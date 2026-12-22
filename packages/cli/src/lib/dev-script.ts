@@ -5,6 +5,7 @@ import { access, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { sentry } from "./app-identity.js";
 import { logger } from "./logger.js";
+import { findMakeTarget } from "./makefile.js";
 import { whichSync } from "./which.js";
 
 export type DetectedCommand = {
@@ -19,6 +20,11 @@ export type DetectedCommand = {
    * (Ruby, Go, Rust), whatever program starts it.
    */
   dsnOnly?: true;
+  /**
+   * Makefile targets that `args` runs side by side. Running each with its own
+   * `make <target>` does the same.
+   */
+  makeTargets?: string[];
 };
 
 /** Ordered list of npm script names to look for in package.json. */
@@ -57,7 +63,7 @@ export type DetectOptions = {
  * 8. Cargo.toml with a binary target (Rust)
  * 9. go.mod (Go)
  * 10. compose.yaml and the other default Compose file names (Docker Compose)
- * 11. Makefile with a `dev` target
+ * 11. Makefile with a `dev` target, or another that starts a server
  *
  * Python commands run the project's virtualenv interpreter when one exists,
  * even if it is not activated (see `findPython`).
@@ -812,14 +818,7 @@ async function tryDockerCompose(cwd: string): Promise<DetectedCommand | null> {
 const MAKEFILE_NAMES = ["GNUmakefile", "makefile", "Makefile"] as const;
 
 /**
- * Matches a rule for a `dev` target, also among others as in `dev start:`.
- * Not `.PHONY: dev`, a recipe line, or an assignment such as `dev := 1`.
- */
-const MAKE_DEV_TARGET_RE =
-  /^(?:[^\s:#=]+[ \t]+)*dev(?:[ \t]+[^\s:#=]+)*[ \t]*::?(?!:*=)/m;
-
-/**
- * Check for a Makefile with a `dev` target. Reads only the file `make` would
+ * Check for a Makefile with a target that starts the project. Reads only the file `make` would
  * pick, and not the files it includes. Finds nothing inside a `make` run,
  * which sets `MAKELEVEL`: a `dev` target that starts `sentry local` would
  * otherwise run itself without end.
@@ -836,12 +835,16 @@ async function tryMakefile(
     return null;
   }
   try {
-    const makefile = await readFile(join(cwd, filename), "utf-8");
-    return MAKE_DEV_TARGET_RE.test(makefile)
-      ? { args: ["make", "dev"], source: "Makefile dev target" }
+    const found = findMakeTarget(await readFile(join(cwd, filename), "utf-8"));
+    return found
+      ? {
+          args: ["make", found.target],
+          source: `Makefile ${found.target} target`,
+          ...(found.parallel && { makeTargets: found.parallel }),
+        }
       : null;
   } catch (error) {
-    logger.debug(`Failed to read ${filename} for dev target detection`, error);
+    logger.debug(`Failed to read ${filename} for target detection`, error);
     return null;
   }
 }

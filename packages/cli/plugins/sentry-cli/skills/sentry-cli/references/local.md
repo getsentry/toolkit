@@ -107,7 +107,7 @@ View a raw Local envelope
 | `contentType` | string | Content type it was sent with |
 | `data` | string | The raw envelope, base64-encoded |
 
-### `sentry local event list <session...>`
+### `sentry local event list <session> [<process>...]`
 
 List decoded events for a Local session
 
@@ -115,7 +115,7 @@ List decoded events for a Local session
 
 | Argument | Description |
 |----------|-------------|
-| `<session...>` | Session ID or name |
+| `<session> [<process>...]` | Session ID or name, then the processes whose events to list (all when none are named) |
 
 **Flags:**
 - `--type <value>... - Only list events of this type (repeatable)`
@@ -137,6 +137,7 @@ List decoded events for a Local session
 | `events[].timestamp` | string | When the SDK recorded it, ISO 8601 |
 | `events[].traceId` | string | Trace ID, when the item or envelope header has one |
 | `events[].count` | number | Logs in a log batch, or spans in a span batch |
+| `events[].process` | string | Process of a `local run --session` that sent it: its --app name, or its position |
 | `events[].receivedAt` | string | When the receiver accepted it, ISO 8601 |
 
 ### `sentry local event view <session event...>`
@@ -162,10 +163,11 @@ View a decoded Local event
 | `timestamp` | string | When the SDK recorded it, ISO 8601 |
 | `traceId` | string | Trace ID, when the item or envelope header has one |
 | `count` | number | Logs in a log batch, or spans in a span batch |
+| `process` | string | Process of a `local run --session` that sent it: its --app name, or its position |
 | `receivedAt` | string | When the receiver accepted it, ISO 8601 |
 | `envelope` | unknown | The decoded envelope: [header, [[item header, payload], …]] |
 
-### `sentry local log list <session...>`
+### `sentry local log list <session> [<process>...]`
 
 List logs in a Local session
 
@@ -173,7 +175,7 @@ List logs in a Local session
 
 | Argument | Description |
 |----------|-------------|
-| `<session...>` | Session ID or name |
+| `<session> [<process>...]` | Session ID or name, then the processes whose logs to list (all when none are named) |
 
 **Flags:**
 - `--level <value> - Only list logs at this level or more severe`
@@ -191,6 +193,7 @@ List logs in a Local session
 | `logs[].timestamp` | number | When the SDK wrote it, epoch seconds |
 | `logs[].traceId` | string | Trace it was written in |
 | `logs[].spanId` | string | Span it was written in |
+| `logs[].process` | string | Process of a `local run --session` that sent it: its --app name, or its position |
 | `hasMore` | boolean | Whether --limit left out older logs |
 
 ### `sentry local serve`
@@ -206,6 +209,7 @@ Start the local dev server and tail events
 - `-o, --open - Open Sentry Local UI in the browser`
 - `--max-envelopes <value> - Maximum envelopes retained by this receiver or session`
 - `-A, --allowed-origin <value>... - Also let browser pages from this origin or hostname reach the receiver (repeatable)`
+- `--otlp - Also take OTLP/HTTP traces and logs on port 4318, the default of OpenTelemetry exporters`
 - `--session <value> - Create a daemon-owned telemetry session with this label`
 
 **JSON Fields** (use `--json --fields` to select specific fields):
@@ -265,6 +269,9 @@ sentry local serve --json
 
 # Let a browser app on a custom dev origin send events
 sentry local serve -A https://myapp.local
+
+# Also receive OpenTelemetry on port 4318, where exporters send by default
+sentry local serve --otlp
 
 # Start the server and open the Sentry Local UI
 sentry local serve --open
@@ -451,7 +458,7 @@ Clear a Local telemetry session
 |-------|------|-------------|
 | `ok` | boolean | Always true |
 
-### `sentry local trace list <session...>`
+### `sentry local trace list <session> [<process>...]`
 
 List traces in a Local session
 
@@ -459,7 +466,7 @@ List traces in a Local session
 
 | Argument | Description |
 |----------|-------------|
-| `<session...>` | Session ID or name |
+| `<session> [<process>...]` | Session ID or name, then the processes whose traces to list (all when none are named) |
 
 **Flags:**
 - `-n, --limit <value> - Show only the newest N`
@@ -480,6 +487,7 @@ List traces in a Local session
 | `traces[].failedSpanCount` | number | Spans with a failed status |
 | `traces[].errorCount` | number | Error and message events |
 | `traces[].logCount` | number | Logs |
+| `traces[].processes` | array | Processes of a `local run --session` that sent some of it, by --app name or position |
 
 ### `sentry local trace view <session trace-id...>`
 
@@ -506,6 +514,7 @@ View a Local trace as a span tree
 | `failedSpanCount` | number | Spans with a failed status |
 | `errorCount` | number | Error and message events |
 | `logCount` | number | Logs |
+| `processes` | array | Processes of a `local run --session` that sent some of it, by --app name or position |
 | `spans` | array | Root spans in the shape of the trace API's spans (span_id, op, description, start_timestamp, duration, status), each with its children, errors and logs nested |
 | `errors` | array | Errors whose span is not in the session |
 | `errors[].eventId` | string | Event ID |
