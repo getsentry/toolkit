@@ -10,11 +10,10 @@ import type { LocalLog } from "../../commands/local/log-list.js";
 import type { LocalSession } from "../../commands/local/session-store.js";
 import type { LocalTraceSummary } from "../../commands/local/trace-tree.js";
 import { sanitize } from "./local.js";
-import { formatSpanCounts } from "./local-trace.js";
 import { colorTag } from "./markdown.js";
 import { type Column, formatTable } from "./table.js";
 import { formatLocalTime, formatRelativeTime } from "./time-utils.js";
-import { formatTraceDuration } from "./trace.js";
+import { formatSpanCounts, formatTraceDuration } from "./trace.js";
 
 /** One `local event list` entry, as the control plane describes it. */
 type LocalEventListEntry = {

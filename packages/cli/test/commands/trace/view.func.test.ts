@@ -95,6 +95,7 @@ describe("formatTraceView", () => {
     traceId: "abc123",
     duration: 245,
     spanCount: 1,
+    errorCount: 0,
     projects: ["test-project"],
     startTimestamp: 1_700_000_000,
   };
@@ -740,7 +741,7 @@ describe("viewCommand.func", () => {
     expect(getDetailedTraceSpy).toHaveBeenCalledWith(
       "my-org",
       "aaaa1111bbbb2222cccc3333dddd4444",
-      { additionalAttributes: undefined },
+      { additionalAttributes: ["span.status"] },
     );
   });
 
@@ -1057,6 +1058,14 @@ describe("flattenSpanTree", () => {
     expect(result).toHaveLength(2);
     expect(result[0]?.span_id).toBe("root-1");
     expect(result[1]?.span_id).toBe("root-2");
+  });
+
+  test("leaves out errors whose span is missing", () => {
+    const result = flattenSpanTree([
+      { span_id: "root", start_timestamp: 1 },
+      { span_id: "e1", start_timestamp: 1, event_type: "error" },
+    ]);
+    expect(result.map(({ span_id }) => span_id)).toEqual(["root"]);
   });
 
   test("handles spans with empty children array", () => {

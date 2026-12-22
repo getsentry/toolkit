@@ -163,6 +163,7 @@ export type {
   TraceLog,
   TraceLogsResponse,
   TraceMeta,
+  TraceIssue,
   TraceSpan,
   TransactionListItem,
   TransactionsResponse,
