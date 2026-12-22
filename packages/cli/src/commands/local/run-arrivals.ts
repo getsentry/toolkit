@@ -192,11 +192,11 @@ function nothingArrivedReason(
     return `${lead} Check that the app starts the Sentry SDK; a server sends nothing until it handles a request.`;
   }
   if (userDsn) {
-    return `${lead} SENTRY_DSN is set, so SDKs without Spotlight support, such as Go and Rust, send where it points instead.`;
+    return `${lead} SENTRY_DSN is set, so SDKs that ignore SENTRY_SPOTLIGHT, such as Go and Rust, send where it points instead.`;
   }
-  const noSpotlight =
-    "SDKs without Spotlight support, such as a compiled Go or Rust binary, ignore SENTRY_SPOTLIGHT and need SENTRY_DSN.";
-  return `${lead} ${noSpotlight} ${localDsnAdvice({ session, url, pinPort })}`;
+  const needsDsnHint =
+    "Some SDKs, such as those for Go and Rust, ignore SENTRY_SPOTLIGHT and need SENTRY_DSN.";
+  return `${lead} ${needsDsnHint} ${localDsnAdvice({ session, url, pinPort })}`;
 }
 
 /** How a DSN-only app gets a DSN that sends to Sentry Local. */
