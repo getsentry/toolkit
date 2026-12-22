@@ -343,39 +343,7 @@ function isHostedUiStreamRequest(request: {
 
 /** The receiver's ingest paths, which take `POST`: envelopes and OTLP/HTTP. */
 const INGEST_PATH_RE =
-  /^\/(?:stream(?:\/app\/[^/]+(?:\/stream)?)?|stream(?:\/app\/[^/]+)?\/v1\/(?:traces|logs)\/?|api\/[^/]+\/envelope\/?)$/;
-
-/**
- * The ingest URL for one app of a `local run`, under the URL its receiver or
- * session takes envelopes on. SDK envelopes don't say which process sent them,
- * and SDKs keep a URL's path (Node.js drops its query), so the path is what
- * tells apps apart.
- */
-export function appIngestUrl(ingestUrl: string, app: string): string {
-  return `${ingestUrl}/app/${encodeURIComponent(app)}`;
-}
-
-/** The `/health` header of receivers and daemons that take per-app paths. */
-export const APP_PATHS_HEADER = "X-Sentry-Local-App-Paths";
-
-/**
- * Whether the receiver or daemon at `url` takes {@link appIngestUrl} paths and
- * names the sender on its stream. An older one answers those paths with a 404,
- * which would lose the app's telemetry.
- */
-export async function takesAppPaths(url: string): Promise<boolean> {
-  try {
-    const res = await fetch(`${url}/health`, {
-      redirect: "manual",
-      signal: AbortSignal.timeout(2000),
-    });
-    await res.body?.cancel();
-    return res.headers.has(APP_PATHS_HEADER);
-  } catch (error) {
-    logger.debug(`Could not ask ${url} whether it takes app paths`, error);
-    return false;
-  }
-}
+  /^\/(?:stream(?:\/v1\/(?:traces|logs)\/?)?|api\/[^/]+\/envelope\/?)$/;
 
 /** An SDK or OTLP exporter sending telemetry, or a browser's preflight for it. */
 function isIngestRequest(request: {
@@ -571,10 +539,7 @@ export function buildApp(
       : await hostedStreamCors(c, next);
   });
 
-  app.get("/health", (c) => {
-    c.header(APP_PATHS_HEADER, "1");
-    return c.text("OK");
-  });
+  app.get("/health", (c) => c.text("OK"));
 
   // The receiver serves no UI. Send a browser that opens it to the hosted
   // viewer, connected to this receiver, as the "View events at" link does.
@@ -679,7 +644,6 @@ export function buildApp(
       contentType,
       receiverUrl: c.req.url,
       userAgent,
-      sender: c.req.param("app"),
     });
 
     reportIngestStatus(buffer, result);
@@ -687,21 +651,13 @@ export function buildApp(
   };
 
   app.post("/stream", ingest);
-  app.post("/stream/app/:app", ingest);
-  // PHP's Spotlight transport adds `/stream` to the URL.
-  app.post("/stream/app/:app/stream", ingest);
   app.post("/api/:projectId/envelope/", ingest);
   app.post("/api/:projectId/envelope", ingest);
 
-  // OTLP/HTTP exporters take `/stream`, or their app's path, as their
-  // endpoint and append `/v1/<signal>`, as for a session URL.
+  // OTLP/HTTP exporters take `/stream` as their endpoint and append
+  // `/v1/<signal>`, as for a session URL.
   for (const signal of ["traces", "logs"] as const)
-    for (const path of [
-      `/stream/v1/${signal}`,
-      `/stream/v1/${signal}/`,
-      `/stream/app/:app/v1/${signal}`,
-      `/stream/app/:app/v1/${signal}/`,
-    ])
+    for (const path of [`/stream/v1/${signal}`, `/stream/v1/${signal}/`])
       app.post(path, async (c: Context) => {
         const { ingestOtlp, otlpResponse } = await import("./otlp.js");
         const outcome = await ingestOtlp(buffer, signal, {
@@ -710,7 +666,6 @@ export function buildApp(
           encoding: c.req.header("content-encoding"),
           receiverUrl: c.req.url,
           userAgent: c.req.header("user-agent"),
-          sender: c.req.param("app"),
         });
         return otlpResponse(c, outcome);
       });

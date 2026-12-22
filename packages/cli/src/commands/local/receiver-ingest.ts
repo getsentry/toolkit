@@ -235,8 +235,6 @@ export function ingestReceiverEnvelope(
     userAgent?: string | undefined;
     /** Name of the run's process whose URL took the delivery. */
     process?: string | undefined;
-    /** The app whose URL took the delivery; see `envelopeSender`. */
-    sender?: string | undefined;
     /**
      * Capture had stopped by the time the body finished arriving. The size
      * limits still apply first, so a late oversized delivery reports 413.
@@ -288,7 +286,6 @@ export function ingestReceiverEnvelope(
           userAgent: input.userAgent,
           duplicateKey,
           process: input.process,
-          sender: input.sender,
         }),
       );
       return accepted;

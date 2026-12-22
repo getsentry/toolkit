@@ -53,20 +53,17 @@ session's stream ends there; an open one goes on with new envelopes.
 `streamUrl`. The daemon also accepts `<url>/stream`, which PHP's Spotlight
 transport posts to, and `<url>/api/<project>/envelope/`, which Go, Rust, Ruby,
 and PHP build from a DSN such as `http://local@127.0.0.1:<port>/stream/<id>/0`.
-Each of these also works under `<url>/app/<sender>`, which records which app of
-a `local run` sent the envelope.
 Node.js and Python post to the URL as is. Ruby uses only the host and port
-from `SENTRY_SPOTLIGHT` and posts to `/stream`, so the session path is lost,
-and Ruby needs the DSN form. When the user set `SENTRY_DSN`, `local run` gives
-a Ruby app a loopback port of its own instead, which forwards to the session.
-Session create and view also return the
-session DSN as `dsn`, on the IP address the daemon listens on, such as
+from `SENTRY_SPOTLIGHT` and posts to `/stream`, so outside `local run` the
+session path is lost, and Ruby needs the DSN form. Session create and view
+also return that DSN as `dsn`, on the IP address the daemon listens on, such as
 `http://key@127.0.0.1:<port>/stream/<id>/0`.
-`local run --session` sets `SENTRY_DSN` to it when `SENTRY_DSN` is unset and the
-app is a detected Ruby, Go, or Rust app, the command is a Go, Rust, Elixir, or
-Ruby tool (`go`, `cargo`, `mix`, `iex`, `elixir`, `ruby`, `bundle`, `rails`,
-`rake`, `rackup`, `puma`, `sidekiq`, `rspec`), or a project with a `Gemfile`
-starts through `foreman`, `overmind`, or a `bin/` script. It warns when a
+`local run --session` gives each app a loopback port that forwards to its
+session URL until the run exits, whatever path the SDK posts to. Browser
+variables such as `VITE_SENTRY_SPOTLIGHT` keep the session URL, so a bundle or
+an open tab still works after a restart. `SENTRY_DSN` names the app's port too
+when it is unset and the command is a Go, Rust, or Elixir tool (`go`, `cargo`,
+`mix`, `iex`, `elixir`), whose SDKs ignore `SENTRY_SPOTLIGHT`. It warns when a
 `.env`, `.env.local`, or `.env.development` file also sets `SENTRY_DSN`, since
 dotenv loaders that keep existing variables then use the session DSN. Other
 commands never get the session DSN: the Node.js and Python SDKs read both

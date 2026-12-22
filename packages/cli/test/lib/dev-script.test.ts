@@ -484,7 +484,6 @@ describe("detectDevCommand: Flask", () => {
     expect(result).toEqual({
       args: ["go", "run", "."],
       source: "go.mod",
-      dsnOnly: true,
     });
   });
 
@@ -784,7 +783,6 @@ describe("detectDevCommand: Rust, Ruby, and PHP", () => {
     expect(result).toEqual({
       args: ["cargo", "run"],
       source: "Cargo.toml",
-      dsnOnly: true,
     });
   });
 
@@ -822,7 +820,6 @@ describe("detectDevCommand: Rust, Ruby, and PHP", () => {
     expect(result).toEqual({
       args: ["bundle", "exec", "rackup"],
       source: "config.ru (Rack)",
-      dsnOnly: true,
     });
   });
 
@@ -836,7 +833,6 @@ describe("detectDevCommand: Rust, Ruby, and PHP", () => {
       expect(result).toEqual({
         args: ["ruby", "bin/rails", "server"],
         source: "bin/rails (Rails)",
-        dsnOnly: true,
       });
     },
   );
@@ -863,7 +859,6 @@ describe("detectDevCommand: Rust, Ruby, and PHP", () => {
     expect(result).toEqual({
       args: ["ruby", "bin/dev"],
       source: "bin/dev (Rails)",
-      dsnOnly: true,
     });
   });
 

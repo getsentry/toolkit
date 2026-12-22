@@ -164,8 +164,6 @@ export async function ingestOtlp(
     userAgent: string | undefined;
     /** Name of the run's process whose URL took the request. */
     process?: string | undefined;
-    /** The app whose URL took the request; see `envelopeSender`. */
-    sender?: string | undefined;
     /** Capture had stopped by the time the body arrived. */
     closed?: boolean;
   },
@@ -217,7 +215,6 @@ async function admit(
     receiverUrl: input.receiverUrl,
     userAgent: input.userAgent,
     process: input.process,
-    sender: input.sender,
   });
   return {
     format,

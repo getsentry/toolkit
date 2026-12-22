@@ -21,7 +21,6 @@ import {
   type StdioOptions,
   spawn,
 } from "node:child_process";
-import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import type { Server } from "node:http";
 import type { Writable } from "node:stream";
@@ -94,10 +93,8 @@ import {
   reportLocalDaemonProcesses,
   warnMaxEnvelopesIgnoredOnJoin,
 } from "./daemon.js";
-import { envelopeSender } from "./envelope.js";
-import { startRubyIngest } from "./ruby-ingest.js";
+import { startAppPort } from "./app-port.js";
 import {
-  appIngestUrl,
   buildApp,
   consumeSSE,
   type ConsumeSSEOptions,
@@ -111,7 +108,6 @@ import {
   parseFilter,
   parsePort,
   writeTailLine,
-  takesAppPaths,
   tryListen,
 } from "./server.js";
 import {
@@ -134,6 +130,7 @@ import { createRecordStream } from "../../lib/record-stream.js";
 import type { LocalObservation } from "../../output-schemas/local.js";
 import {
   createArrivalTracker,
+  DSN_ONLY_PROGRAMS,
   likelyDsnOnly,
   localDsn,
   nothingArrivedNotice,
@@ -211,40 +208,6 @@ export const CLIENT_SPOTLIGHT_PREFIXES = [
   "GATSBY_", // Gatsby
 ] as const;
 
-/** Go, Rust, and Elixir tools, whose Sentry SDKs have no Spotlight support. */
-const DSN_ONLY_PROGRAMS = new Set(["go", "cargo", "mix", "iex", "elixir"]);
-
-/** Ruby tools. */
-const RUBY_PROGRAMS = new Set([
-  "ruby",
-  "bundle",
-  "rails",
-  "rake",
-  "rackup",
-  "puma",
-  "sidekiq",
-  "rspec",
-]);
-
-/** Process managers that a Ruby project, one with a Gemfile, starts through. */
-const RUBY_PROJECT_RUNNERS = new Set(["foreman", "overmind"]);
-
-/** A script in the project's `bin/`, such as Rails' `bin/dev`. */
-const BIN_SCRIPT_RE = /^(?:\.[\\/])?bin[\\/]/;
-
-/**
- * Whether a command starts a Ruby app: through a Ruby tool, or, in a project
- * with a Gemfile, through a process manager or a `bin/` script.
- */
-function startsRuby(args: readonly string[], rubyProject: boolean): boolean {
-  const program = programName(args);
-  return (
-    RUBY_PROGRAMS.has(program) ||
-    (rubyProject &&
-      (RUBY_PROJECT_RUNNERS.has(program) || BIN_SCRIPT_RE.test(args[0] ?? "")))
-  );
-}
-
 /**
  * The program a command starts, without its path or Windows extension. Skips
  * variables set before it and quotes around it, as in `PORT=1 "/bin/node"`.
@@ -258,21 +221,11 @@ function programName(argv: readonly string[]): string {
 }
 
 /**
- * Whether a session run should hand the app its DSN: the detected app takes
- * only a DSN, the program is one whose SDK does, or it is a Ruby app, whose
- * SDK drops the session path of SENTRY_SPOTLIGHT. Not for SDKs that reach the
- * session through SENTRY_SPOTLIGHT (Node.js, Python): they also read
- * SENTRY_DSN and would send every event twice.
+ * Whether a session run should hand the app a DSN: only when its SDK ignores
+ * SENTRY_SPOTLIGHT. Other SDKs read both and would send every event twice.
  */
-export function needsSessionDsn(
-  args: readonly string[],
-  { dsnOnlyApp = false, rubyProject = false } = {},
-): boolean {
-  return (
-    dsnOnlyApp ||
-    DSN_ONLY_PROGRAMS.has(programName(args)) ||
-    startsRuby(args, rubyProject)
-  );
+export function needsSessionDsn(args: readonly string[]): boolean {
+  return DSN_ONLY_PROGRAMS.has(programName(args));
 }
 
 /** Dotenv files whose SENTRY_DSN an app may load over the session DSN. */
@@ -750,17 +703,20 @@ function autoDetectErrorMessage(): string {
  * Build the env vars for the child process.
  *
  * @param own - The process's own vars, over the CLI's
+ * @param browserUrl - Where browser code sends. Bundlers inline it, so it
+ *   should not change with every run.
  */
 function buildChildEnv(
   spotlightUrl: string,
   commandSource: string,
   cwd: string,
   own: Record<string, string> = {},
+  browserUrl = spotlightUrl,
 ): Record<string, string | undefined> {
   const clientSpotlightVars = Object.fromEntries(
     CLIENT_SPOTLIGHT_PREFIXES.map((prefix) => [
       `${prefix}SENTRY_SPOTLIGHT`,
-      spotlightUrl,
+      browserUrl,
     ]),
   );
   let env: Record<string, string | undefined> = {
@@ -811,7 +767,6 @@ export function splitAppCommands(
 type ResolvedCommands = {
   args: string[];
   commandSource: string;
-  dsnOnlyApp: boolean;
   shellCommands?: readonly NamedCommand[] | undefined;
 };
 
@@ -821,7 +776,7 @@ async function resolveCommands(
   stripped: string[],
   { cwd, verify }: { cwd: string; verify: boolean },
 ): Promise<ResolvedCommands> {
-  const given = { args: stripped, commandSource: "", dsnOnlyApp: false };
+  const given = { args: stripped, commandSource: "" };
   if (apps.length > 0) {
     if (stripped.length > 0) {
       throw new ValidationError(
@@ -872,7 +827,6 @@ async function resolveCommands(
   return {
     args: detected.args,
     commandSource: detected.source,
-    dsnOnlyApp: detected.dsnOnly === true,
   };
 }
 
@@ -1057,11 +1011,14 @@ export const runCommand = buildCommand({
     validateSessionHost(flags.session, flags.host);
 
     const stripped = rawArgs[0] === "--" ? rawArgs.slice(1) : rawArgs;
-    const { args, commandSource, dsnOnlyApp, shellCommands } =
-      await resolveCommands(flags.app ?? [], stripped, {
+    const { args, commandSource, shellCommands } = await resolveCommands(
+      flags.app ?? [],
+      stripped,
+      {
         cwd: this.cwd,
         verify: flags.verify,
-      });
+      },
+    );
     // One app, such as one --app, verifies by its first telemetry;
     // only several apps can link a trace across services.
     const single = shellCommands?.length === 1 ? shellCommands[0] : undefined;
@@ -1105,16 +1062,9 @@ export const runCommand = buildCommand({
     } = {};
     // A run inside a capturing run leaves the output to the outer one.
     const captureOutput = flags["capture-output"] && !insideOutputCapture();
-    // Other runs can share the session or receiver and use the same app names.
-    const runId = randomUUID();
-    const senderOf = (name: string) => `${runId}-${name}`;
-    // By sender, for the apps whose ingest path tells them apart.
+    // By app name.
     const captures = new Map<string, OutputCapture>();
     const onEnvelope = (envelope: TraceLinkEnvelope) => {
-      const sender = envelopeSender(envelope[0]);
-      if (sender !== undefined) {
-        captures.get(sender)?.observe(envelope);
-      }
       if (!arrivals.telemetry) {
         arrivals.add(envelope);
       }
@@ -1212,29 +1162,11 @@ export const runCommand = buildCommand({
       await openLocalUiIfRequested(flags.open, viewerStreamUrl);
 
       spotlightUrl = daemonIngestUrl ?? `${url}/stream`;
-      // Each app gets its own ingest URL, so a log it sends can stop the
-      // capture of its output and no other app's. An existing receiver or
-      // daemon may be too old to take it, so there the sender stays unknown.
-      // In a session the URL also names the process for `local log list`.
-      const namesSenders = captureOutput && (await takesAppPaths(url));
-      const urlsFor = (name: string) => {
-        const { ingestUrl, dsn } = daemonSession
+      // In a session, an app's URL names its process for `local log list`.
+      const urlsFor = (name: string) =>
+        daemonSession
           ? processSessionUrls(daemonSession, name)
           : { ingestUrl: spotlightUrl, dsn: undefined };
-        const sender = senderOf(name);
-        return {
-          ingestUrl: namesSenders ? appIngestUrl(ingestUrl, sender) : ingestUrl,
-          // Captured lines are not logs of the app's own.
-          captureUrl: ingestUrl,
-          // The app's path goes before the DSN's project ID.
-          dsn: namesSenders
-            ? dsn?.replace(
-                /\/[^/]+$/,
-                (project) => `${appIngestUrl("", sender)}${project}`,
-              )
-            : dsn,
-        };
-      };
       const named: readonly NamedCommand[] = shellCommands ?? [
         { name: SINGLE_COMMAND_NAME, command: args.join(" ") },
       ];
@@ -1264,36 +1196,53 @@ export const runCommand = buildCommand({
       }
       reportsProcesses = reported === "reported";
       const dsnFiles = new Set<string>();
-      /** The app's environment, and the session DSN in it, if it needs one. */
+      /** Where an app sends, and its environment. */
       const envFor = async (
         argv: string[],
-        { ingestUrl, captureUrl, dsn }: ReturnType<typeof urlsFor>,
-        { cwd = this.cwd, dsnFile, env: own }: Partial<NamedCommand> = {},
+        name: string,
+        { dsnFile, env: own }: Partial<NamedCommand> = {},
       ) => {
-        const env = buildChildEnv(ingestUrl, commandSource, this.cwd, own);
-        const rubyProject = existsSync(join(cwd, "Gemfile"));
+        const { ingestUrl, dsn } = urlsFor(name);
+        // The app sends to a port of its own, so a log it sends stops the
+        // capture of its output and no other app's, and an SDK that drops the
+        // URL's path still reaches its session.
+        const appPort =
+          captureOutput || daemonSession
+            ? await startAppPort(ingestUrl, (envelope) =>
+                captures.get(name)?.observe(envelope),
+              )
+            : undefined;
+        const appUrl =
+          appPort === undefined
+            ? undefined
+            : formatLocalServerUrl("127.0.0.1", appPort);
+        const appIngestUrl = appUrl ? `${appUrl}/stream` : ingestUrl;
+        const env = buildChildEnv(
+          appIngestUrl,
+          commandSource,
+          this.cwd,
+          own,
+          ingestUrl,
+        );
         // Only when the app reaches sessions no other way and the user set no
         // DSN, other than in a dotenv file.
         const childDsn =
+          daemonSession &&
           (dsnFile || !env["SENTRY_DSN"]) &&
-          needsSessionDsn(argv, { dsnOnlyApp, rubyProject })
-            ? dsn
+          needsSessionDsn(argv)
+            ? appUrl
+              ? localDsn(appUrl)
+              : dsn
             : undefined;
         if (childDsn) {
           env["SENTRY_DSN"] = childDsn;
           if (dsnFile) dsnFiles.add(dsnFile);
-        } else if (
-          ingestUrl !== `${url}/stream` &&
-          startsRuby(argv, rubyProject)
-        ) {
-          env["SENTRY_SPOTLIGHT"] =
-            (await startRubyIngest(ingestUrl)) ?? ingestUrl;
         }
         if (captureOutput) {
           // In JSON mode the app's output reaches no terminal.
           Object.assign(env, outputCaptureEnv(env, !useJson && isatty(1)));
         }
-        return { env, childDsn, captureUrl };
+        return { env, childDsn, captureUrl: ingestUrl };
       };
       if (shellCommands) {
         apps = await Promise.all(
@@ -1304,7 +1253,7 @@ export const runCommand = buildCommand({
             cwd: named.cwd ?? this.cwd,
             ...(await envFor(
               named.command.trim().split(/\s+/),
-              urlsFor(named.name),
+              named.name,
               named,
             )),
             endsRun: named.endsRun ?? "always",
@@ -1312,10 +1261,10 @@ export const runCommand = buildCommand({
           })),
         );
       } else {
-        const urls = urlsFor(SINGLE_COMMAND_NAME);
+        const app = await envFor(args, SINGLE_COMMAND_NAME);
         const wrangler = await injectWranglerSpotlightBinding(
           args,
-          urls.ingestUrl,
+          app.env["SENTRY_SPOTLIGHT"] ?? spotlightUrl,
           this.cwd,
         );
         if (wrangler.injected) {
@@ -1328,7 +1277,7 @@ export const runCommand = buildCommand({
             args: wrangler.args,
             shell: false,
             cwd: this.cwd,
-            ...(await envFor(args, urls)),
+            ...app,
             endsRun: "always",
           },
         ];
@@ -1376,7 +1325,7 @@ export const runCommand = buildCommand({
       logger.info(
         daemonSessionId
           ? `${anyDsn ? "SENTRY_SPOTLIGHT and SENTRY_DSN" : "SENTRY_SPOTLIGHT"} configured for session ${daemonSessionId}. Use ${sentry`local session view ${daemonSessionId} --json`} for its URL and DSN.`
-          : `SENTRY_SPOTLIGHT=${spotlightUrl}`,
+          : `Receiving events at ${spotlightUrl}`,
       );
     } catch (err) {
       await tail.cleanup();
@@ -1431,7 +1380,7 @@ export const runCommand = buildCommand({
     }));
     for (const { app, capture } of procs) {
       if (capture) {
-        captures.set(senderOf(app.name), capture);
+        captures.set(app.name, capture);
       }
     }
 
@@ -1915,7 +1864,7 @@ type AppCommand = {
   env: Record<string, string | undefined>;
   /** Where its captured output goes. */
   captureUrl: string;
-  /** The session DSN the app gets as SENTRY_DSN, if any. */
+  /** The DSN that reaches the session, if the app gets it as SENTRY_DSN. */
   childDsn: string | undefined;
   endsRun: NonNullable<NamedCommand["endsRun"]>;
   /** The shell command it came from, with its dependencies and probe. */

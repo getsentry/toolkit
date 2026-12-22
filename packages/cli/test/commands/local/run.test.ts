@@ -18,7 +18,6 @@ import {
   readFile,
   rm,
   writeFile,
-  symlink,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -172,6 +171,10 @@ function makeContext(cwd?: string) {
     cwd: cwd ?? tmpDir,
   };
 }
+
+/** The URL and the DSN on an app's own port. */
+const APP_URL_RE = /^http:\/\/127\.0\.0\.1:\d+\/stream$/;
+const APP_DSN_RE = /^http:\/\/key@127\.0\.0\.1:\d+\/0$/;
 
 describe("sentry local run", () => {
   beforeEach(() => {
@@ -541,7 +544,7 @@ describe("sentry local run", () => {
         .map((c) => String(c[0]))
         .join("\n");
       expect(logged).toMatch(
-        new RegExp(`Starting: .*SENTRY_SPOTLIGHT:${base}`),
+        /Starting: .*SENTRY_SPOTLIGHT:http:\/\/127\.0\.0\.1:\d+\/stream/,
       );
       // The viewer link names this run's session so it opens that one.
       const hint = logged.match(/View events at (\S+)/)?.[1];
@@ -549,7 +552,9 @@ describe("sentry local run", () => {
       const viewer = new URL(hint!);
       expect(viewer.searchParams.get("url")).toBe("http://127.0.0.1:1/stream");
       expect(viewer.searchParams.get("session")).toBe("session-1");
-      expect(spawnCapture.args).toContain(`SENTRY_SPOTLIGHT:${base}`);
+      expect(spawnCapture.args).toContain(
+        `SENTRY_SPOTLIGHT:${spawnCapture.env?.["SENTRY_SPOTLIGHT"]}`,
+      );
     } finally {
       create.mockRestore();
       release.mockRestore();
@@ -666,8 +671,11 @@ describe("sentry local run", () => {
     test("gives an app without Spotlight support the session DSN", async () => {
       const { result } = await runInSession([await fakeProgram("go"), "run"]);
       await result;
-      expect(spawnCapture.env?.["SENTRY_DSN"]).toBe(dsn);
-      expect(spawnCapture.env?.["SENTRY_SPOTLIGHT"]).toBe(base);
+      // Both name the app's own port, which forwards to the session.
+      expect(spawnCapture.env?.["SENTRY_DSN"]).toMatch(APP_DSN_RE);
+      expect(spawnCapture.env?.["SENTRY_SPOTLIGHT"]).toMatch(APP_URL_RE);
+      // Bundlers inline this one, so it stays the same in every run.
+      expect(spawnCapture.env?.["VITE_SENTRY_SPOTLIGHT"]).toBe(base);
     });
 
     test("gives a Node.js app a placeholder DSN, as the session's would send twice", async () => {
@@ -707,7 +715,7 @@ describe("sentry local run", () => {
           ...args,
         ]);
         await result;
-        expect(spawnCapture.env?.["SENTRY_SPOTLIGHT"]).toBe(base);
+        expect(spawnCapture.env?.["SENTRY_SPOTLIGHT"]).toMatch(APP_URL_RE);
         expect(Boolean(spawnCapture.env?.["SENTRY_DSN"])).toBe(placeholder);
       },
     );
@@ -794,7 +802,7 @@ describe("sentry local run", () => {
         "run",
       ]);
       await result;
-      expect(spawnCapture.env?.["SENTRY_DSN"]).toBe(dsn);
+      expect(spawnCapture.env?.["SENTRY_DSN"]).toMatch(APP_DSN_RE);
       expect(warnings()).toContainEqual(
         expect.stringContaining(".env also sets SENTRY_DSN"),
       );
@@ -817,7 +825,7 @@ describe("sentry local run", () => {
         return { dsn: spawnCapture.env?.["SENTRY_DSN"], warnings: warnings() };
       };
       const fromFile = await runWith("env_file: api.env");
-      expect(fromFile.dsn).toBe(dsn);
+      expect(fromFile.dsn).toMatch(APP_DSN_RE);
       expect(fromFile.warnings).toContainEqual(
         expect.stringContaining("api.env also sets SENTRY_DSN"),
       );
@@ -903,9 +911,9 @@ else setInterval(() => {}, 1000);
               { timeout: 5000 },
             );
           // SDKs and OpenTelemetry exporters get the same URL.
-          expect(await lines(1)).toEqual([
-            `${base}/process/api ${base}/process/api`,
-          ]);
+          const [spotlight, otlp] = (await lines(1))[0]?.split(" ") ?? [];
+          expect(spotlight).toMatch(APP_URL_RE);
+          expect(otlp).toBe(spotlight);
           stream.restart?.("api");
           await lines(2);
           // The restarted api exits with 5, but the run ends only with web.
@@ -2284,7 +2292,7 @@ fetch(process.env.SENTRY_SPOTLIGHT, {
 
     /** What a test app does `delay` ms after it starts. */
     type AppStep =
-      | { action: "log" | "rubyLog" | "print"; text: string; delay: number }
+      | { action: "log" | "hostOnlyLog" | "print"; text: string; delay: number }
       | { action: "flood"; text: string; delay: number; count: number };
     /** Send `text` as a log, as an SDK does, without printing it. */
     const sendLog = (text: string, delay: number): AppStep => ({
@@ -2316,20 +2324,12 @@ const sendLog = (body, url = process.env.SENTRY_SPOTLIGHT) => fetch(url, {
     { items: [{ timestamp: Date.now() / 1000, level: "info", body, attributes: {} }] },
   ].map((part) => JSON.stringify(part)).join("\\n") + "\\n",
 });
-// As the Ruby SDK does: only the host and port of SENTRY_SPOTLIGHT count, and
-// it also sends to its DSN.
-const sendRubyLog = (body) => {
-  const { SENTRY_SPOTLIGHT, SENTRY_DSN } = process.env;
-  void sendLog(body, new URL("/stream", SENTRY_SPOTLIGHT));
-  if (SENTRY_DSN) {
-    const dsn = new URL(SENTRY_DSN);
-    const path = dsn.pathname.replace(/\\/([^/]+)$/, "/api/$1/envelope/");
-    void sendLog(body, new URL(path, dsn.origin));
-  }
-};
+// As sentry-ruby does: only the host and port of SENTRY_SPOTLIGHT count.
+const sendHostOnlyLog = (body) =>
+  sendLog(body, new URL("/stream", process.env.SENTRY_SPOTLIGHT));
 const run = {
   log: ({ text }) => sendLog(text),
-  rubyLog: ({ text }) => sendRubyLog(text),
+  hostOnlyLog: ({ text }) => sendHostOnlyLog(text),
   print: ({ text }) => console.log(text),
   flood: ({ text, count }) => {
     for (let i = 0; i < count; i++) {
@@ -2347,18 +2347,11 @@ setTimeout(() => {}, 3000);
     /** The lines each named app wrote, as `local run --json` recorded them. */
     async function recordedLines(
       apps: Record<string, AppStep[]>,
-      {
-        ruby = false,
-        ...flags
-      }: { ruby?: boolean } & Partial<Parameters<RunFunc>[0]> = {},
+      flags: Partial<Parameters<RunFunc>[0]> = {},
     ): Promise<{ app: unknown; line: unknown }[]> {
       const dir = await mkdtemp(join(TEST_TMP_DIR, "local-run-apps-"));
       const script = join(dir, "app.mjs");
       await writeFile(script, STEPS_APP);
-      const program = ruby ? join(dir, "ruby") : process.execPath;
-      if (ruby) {
-        await symlink(process.execPath, program);
-      }
       const savedFetch = globalThis.fetch;
       globalThis.fetch = originalFetch();
       const ctx = makeContext();
@@ -2381,7 +2374,7 @@ setTimeout(() => {}, 3000);
               await writeFile(file, JSON.stringify(steps));
               return {
                 name,
-                command: `${program} "${script}" "${file}"`,
+                command: `"${process.execPath}" "${script}" "${file}"`,
               };
             }),
           ),
@@ -2512,25 +2505,19 @@ setTimeout(() => {}, 3000);
     ])(
       "stops recording only the app that logs its own lines, with %s",
       async (_name, linesOf) => {
-        for (const [action, flags] of [
-          ["log", {}],
-          ["rubyLog", { ruby: true }],
-        ] as const) {
+        for (const action of ["log", "hostOnlyLog"] as const) {
           // oxlint-disable-next-line no-await-in-loop -- one run at a time holds the mocks
-          const lines = await linesOf(
-            {
-              plain: [
-                print("shared startup marker", 0),
-                print("plain tail", 1500),
-              ],
-              logging: [
-                print("shared startup marker", 0),
-                { action, text: "shared startup marker", delay: 700 },
-                print("logging tail", 1500),
-              ],
-            },
-            flags,
-          );
+          const lines = await linesOf({
+            plain: [
+              print("shared startup marker", 0),
+              print("plain tail", 1500),
+            ],
+            logging: [
+              print("shared startup marker", 0),
+              { action, text: "shared startup marker", delay: 700 },
+              print("logging tail", 1500),
+            ],
+          });
           expect(lines, action).toHaveLength(3);
           expect(lines, action).toEqual(
             expect.arrayContaining([
@@ -2543,71 +2530,6 @@ setTimeout(() => {}, 3000);
       },
       30_000,
     );
-
-    test("keeps recording, and loses no telemetry, with a receiver too old to tell apps apart", async () => {
-      const { buffer } = createLocalRetentionBuffer();
-      const current = buildApp(buffer);
-      const old = new Hono();
-      old.get("/health", (c) => {
-        c.header("X-Powered-By", serverModule.SERVER_IDENTIFIER);
-        return c.text("OK");
-      });
-      old.all("/stream", (c) => current.fetch(c.req.raw, c.env));
-      const lines = await withServer(old, (port) =>
-        recordedLines(
-          {
-            app: [
-              print("shared startup marker", 0),
-              sendLog("shared startup marker", 700),
-              print("app tail", 1500),
-            ],
-          },
-          { port },
-        ),
-      );
-      expect(lines).toEqual([
-        { app: "app", line: "shared startup marker" },
-        { app: "app", line: "app tail" },
-      ]);
-      const sdkLogs = buffer
-        .read({ all: true })
-        .filter((container) =>
-          container.getData().includes("sentry.javascript.node"),
-        );
-      expect(sdkLogs).toHaveLength(1);
-    });
-
-    test("tells apps with the same name in two runs apart", async () => {
-      const urls = await withServer(receiver(), async (port) => {
-        const savedFetch = globalThis.fetch;
-        globalThis.fetch = originalFetch();
-        const seen: (string | undefined)[] = [];
-        try {
-          const func = (await runCommand.loader()) as unknown as RunFunc;
-          for (let run = 0; run < 2; run++) {
-            // oxlint-disable-next-line no-await-in-loop -- one run at a time holds the mocks
-            await func.call(
-              makeContext(),
-              {
-                port,
-                host: "127.0.0.1",
-                verify: false,
-                timeout: 0,
-                "capture-output": true,
-              },
-              "true",
-            );
-            seen.push(spawnCapture.env?.["SENTRY_SPOTLIGHT"]);
-          }
-        } finally {
-          globalThis.fetch = savedFetch;
-        }
-        return seen;
-      });
-      expect(urls[0]).toContain("/stream/app/");
-      expect(urls[1]).toContain("/stream/app/");
-      expect(urls[0]).not.toBe(urls[1]);
-    });
 
     test.each([
       ["--no-capture-output", { "capture-output": false }, false],
@@ -3735,7 +3657,9 @@ describe("sentry local run --verify receiver", () => {
         context,
       );
       expect(context.process.exitCode ?? 0).toBe(0);
-      const receiver = new URL(spawnCapture.env?.["SENTRY_SPOTLIGHT"] ?? "");
+      const receiver = new URL(
+        spawnCapture.env?.["VITE_SENTRY_SPOTLIGHT"] ?? "",
+      );
       expect(receiver.pathname).toBe("/stream");
       expect(Number(receiver.port)).not.toBe(DEFAULT_PORT);
       expect(Number(receiver.port)).toBeGreaterThan(0);
@@ -3865,7 +3789,9 @@ describe("sentry local run messages", () => {
         context,
       );
       expect(context.process.exitCode ?? 0).toBe(0);
-      const receiver = new URL(spawnCapture.env?.["SENTRY_SPOTLIGHT"] ?? "");
+      const receiver = new URL(
+        spawnCapture.env?.["VITE_SENTRY_SPOTLIGHT"] ?? "",
+      );
       expect(Number(receiver.port)).not.toBe(DEFAULT_PORT);
       expect(Number(receiver.port)).toBeGreaterThan(0);
       expect(info).toHaveBeenCalledWith(
@@ -3911,7 +3837,9 @@ describe("sentry local run messages", () => {
         context,
       );
       expect(context.process.exitCode ?? 0).toBe(0);
-      const receiver = new URL(spawnCapture.env?.["SENTRY_SPOTLIGHT"] ?? "");
+      const receiver = new URL(
+        spawnCapture.env?.["VITE_SENTRY_SPOTLIGHT"] ?? "",
+      );
       expect(Number(receiver.port)).not.toBe(DEFAULT_PORT);
       expect(Number(receiver.port)).toBeGreaterThan(0);
       expect(info).toHaveBeenCalledWith(
@@ -3998,7 +3926,9 @@ describe("sentry local run messages", () => {
       );
       expect(context.process.exitCode ?? 0).toBe(0);
       expect(defaultPortProbes).toBe(2);
-      const receiver = new URL(spawnCapture.env?.["SENTRY_SPOTLIGHT"] ?? "");
+      const receiver = new URL(
+        spawnCapture.env?.["VITE_SENTRY_SPOTLIGHT"] ?? "",
+      );
       expect(Number(receiver.port)).not.toBe(DEFAULT_PORT);
       expect(info).toHaveBeenCalledWith(
         `Port ${DEFAULT_PORT} is held by another process, so this run listens on port ${receiver.port} instead. SDKs that hard-code ${DEFAULT_PORT} won't reach it; make sure they read SENTRY_SPOTLIGHT.`,
@@ -4120,7 +4050,7 @@ describe("sentry local run messages", () => {
 });
 
 describe("needsSessionDsn", () => {
-  test("names the programs whose SDKs take only a DSN", () => {
+  test("names only the programs whose SDKs ignore SENTRY_SPOTLIGHT", () => {
     for (const command of [
       ["go", "run", "."],
       ["/usr/local/go/bin/go", "run", "."],
@@ -4128,54 +4058,19 @@ describe("needsSessionDsn", () => {
       ["C:\\Program Files\\Rust\\cargo.exe", "run"],
       ["mix", "phx.server"],
       ["iex", "-S", "mix"],
-      ["bin/rails", "server"],
-      ["bundle", "exec", "rackup"],
-      ["puma"],
-      ["rake", "jobs:work"],
-      ["rspec"],
-      ["sidekiq"],
     ]) {
       expect(needsSessionDsn(command), command.join(" ")).toBe(true);
     }
     for (const command of [
       ["node", "app.js"],
-      ["npm", "run", "dev"],
       ["python", "manage.py", "runserver"],
-      ["php", "artisan", "serve"],
-      // @sentry/deno never reads SENTRY_DSN, and npm:@sentry/node reads both.
-      ["deno", "run", "main.ts"],
+      ["bundle", "exec", "rackup"],
+      ["bin/rails", "server"],
       // Compiled Go and Rust binaries are left to the user.
-      ["./server"],
       ["./target/debug/app"],
-      // Without a Gemfile, these could start anything.
-      ["bin/dev"],
-      ["foreman", "start"],
       [],
     ]) {
       expect(needsSessionDsn(command), command.join(" ")).toBe(false);
     }
-  });
-
-  test("includes a detected DSN-only app whatever program starts it", () => {
-    expect(needsSessionDsn(["sh", "bin/dev"], { dsnOnlyApp: true })).toBe(true);
-    expect(needsSessionDsn(["sh", "bin/dev"])).toBe(false);
-  });
-
-  test("includes a Ruby project's process managers and bin scripts", () => {
-    for (const command of [
-      ["bin/dev"],
-      ["./bin/dev"],
-      ["bin\\dev"],
-      ["foreman", "start", "-f", "Procfile.dev"],
-      ["overmind", "start"],
-    ]) {
-      expect(
-        needsSessionDsn(command, { rubyProject: true }),
-        command.join(" "),
-      ).toBe(true);
-    }
-    expect(needsSessionDsn(["npm", "run", "dev"], { rubyProject: true })).toBe(
-      false,
-    );
   });
 });

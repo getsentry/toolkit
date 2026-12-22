@@ -47,7 +47,6 @@ import {
 } from "./loopback.js";
 import { mountLocalSentryApi, sessionStoreSource } from "./sentry-api.js";
 import {
-  APP_PATHS_HEADER,
   buildSSEHandler,
   MAX_BODY_BYTES,
   spotlightEnvelopeId,
@@ -92,7 +91,8 @@ export const CONTROL_PLANE_PREFIX = "/_local/v1";
 const SESSION_PATH = "/stream/:id";
 const sessionPath = (id: string) => `/stream/${id}`;
 /**
- * What SDKs add to their URL. PHP's Spotlight transport adds `/stream`, and Go, Rust, PHP, and Ruby build
+ * More paths that write to a session. PHP's Spotlight transport adds `/stream`
+ * to the session URL, and Go, Rust, PHP, and Ruby build
  * `<path>/api/<project>/envelope/` from a DSN under it.
  */
 const INGEST_SUFFIXES = [
@@ -105,22 +105,17 @@ const INGEST_SUFFIXES = [
  * the list commands can tell which one sent what.
  */
 const PROCESS_PATH = `${SESSION_PATH}/process/:process`;
-/** The URLs an app can get: the session's or a process's, or its own in one. */
-const SESSION_APP_URLS = [SESSION_PATH, PROCESS_PATH].flatMap((path) => [
-  path,
-  `${path}/app/:app`,
-]);
-/** Paths that only take ingest, unlike the session URL, which viewers read. */
-const SESSION_INGEST_PATHS = SESSION_APP_URLS.flatMap((path) => [
-  path,
-  ...INGEST_SUFFIXES.map((suffix) => `${path}${suffix}`),
-]).filter((path) => path !== SESSION_PATH);
+const SESSION_INGEST_PATHS = [
+  ...INGEST_SUFFIXES.map((suffix) => `${SESSION_PATH}${suffix}`),
+  PROCESS_PATH,
+  ...INGEST_SUFFIXES.map((suffix) => `${PROCESS_PATH}${suffix}`),
+];
 /**
- * OTLP/HTTP paths under each of those URLs, which exporters build
+ * OTLP/HTTP paths under a session's URL or a process's, which exporters build
  * by appending `/v1/<signal>` to `OTEL_EXPORTER_OTLP_ENDPOINT`. Relay also
  * takes them with a trailing slash.
  */
-const SESSION_OTLP_PATHS = SESSION_APP_URLS.flatMap((path) =>
+const SESSION_OTLP_PATHS = [SESSION_PATH, PROCESS_PATH].flatMap((path) =>
   (["traces", "logs"] as const).flatMap((signal) =>
     [`/v1/${signal}`, `/v1/${signal}/`].map(
       (suffix) => [`${path}${suffix}`, signal] as const,
@@ -335,7 +330,6 @@ export function createLocalControlPlane({
 
   app.get("/health", (c) => {
     c.header("X-Sentry-Local-Mode", "daemon");
-    c.header(APP_PATHS_HEADER, "1");
     return c.text("OK");
   });
 
@@ -604,7 +598,6 @@ export function createLocalControlPlane({
               receiverUrl: c.req.url,
               userAgent: c.req.header("user-agent"),
               process: c.req.param("process"),
-              sender: c.req.param("app"),
               // Bodies that arrived before close are kept, even if close
               // lands while they wait in the queue or decode.
               closed: isClosed(),
@@ -637,7 +630,6 @@ export function createLocalControlPlane({
             receiverUrl: c.req.url,
             userAgent: c.req.header("user-agent"),
             process: c.req.param("process"),
-            sender: c.req.param("app"),
             closed: isClosed(),
           }),
       );

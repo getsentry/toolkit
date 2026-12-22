@@ -224,12 +224,18 @@ const SPOTLIGHT_RUNTIME_RE =
 /** Script files a runtime with Spotlight support, such as Node.js, runs. */
 const SCRIPT_RE = /\.(?:[cm]?[jt]sx?|py|php|sh)$/i;
 
-/** Programs whose SDKs read only SENTRY_DSN: Go and Rust. */
-const DSN_ONLY_PROGRAMS = new Set(["go", "cargo"]);
+/** Go, Rust, and Elixir tools, whose SDKs read only SENTRY_DSN. */
+export const DSN_ONLY_PROGRAMS = new Set([
+  "go",
+  "cargo",
+  "mix",
+  "iex",
+  "elixir",
+]);
 
 /**
- * Whether a program likely reads only SENTRY_DSN: `go` or `cargo`, or a
- * binary started by its path, such as `./target/debug/api`. Ruby reads
+ * Whether a program likely reads only SENTRY_DSN: a Go, Rust, or Elixir tool,
+ * or a binary started by its path, such as `./target/debug/api`. Ruby reads
  * SENTRY_SPOTLIGHT on its own, so a Rails app doesn't count.
  */
 export function likelyDsnOnly(argv: readonly string[]): boolean {

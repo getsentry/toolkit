@@ -1,8 +1,6 @@
 import { request } from "node:http";
 import { gzipSync } from "node:zlib";
 import { describe, expect, test, vi } from "vitest";
-import { envelopeSender } from "../../../src/commands/local/envelope.js";
-import { appIngestUrl } from "../../../src/commands/local/server.js";
 import { createLocalControlPlane } from "../../../src/commands/local/control-plane.js";
 import { tryListen } from "../../../src/commands/local/server.js";
 import {
@@ -897,79 +895,6 @@ describe("Local control plane", () => {
     expect(
       plane.sessionStore.getBuffer(session.id).read({ all: true }),
     ).toHaveLength(1);
-  });
-
-  test("records which app sent a session envelope from its ingest path", async () => {
-    const plane = createLocalControlPlane({ controlToken: CONTROL_TOKEN });
-    const created = await plane.app.request("/_local/v1/sessions", {
-      method: "POST",
-      headers: { ...controlHeaders(), "Content-Type": "application/json" },
-      body: JSON.stringify({ label: "web", cwd: "/work/web" }),
-    });
-    const { id, ingestUrl } = (await created.json()) as {
-      id: string;
-      ingestUrl: string;
-    };
-    const appUrl = appIngestUrl(ingestUrl, "my api");
-    // PHP's transport adds `/stream`; the rest is what SDKs build from a DSN.
-    for (const url of [
-      appUrl,
-      `${appUrl}/stream`,
-      `${appUrl}/api/0/envelope/`,
-      ingestUrl,
-    ]) {
-      // oxlint-disable-next-line no-await-in-loop -- posts in order into one session
-      const response = await plane.app.request(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/x-sentry-envelope" },
-        // An envelope can't name its sender itself.
-        body: '{"__sentry_local_app":"other"}\n{"type":"event"}\n{"message":"hi"}',
-      });
-      expect(response.status).toBe(200);
-    }
-    expect(
-      plane.sessionStore
-        .getBuffer(id)
-        .read({ all: true })
-        .map((container) =>
-          envelopeSender(container.getParsedEnvelope()?.envelope[0] ?? {}),
-        ),
-    ).toEqual([undefined, "my api", "my api", "my api"]);
-  });
-
-  test("records both the process and the app of a run from its ingest path", async () => {
-    const plane = createLocalControlPlane({ controlToken: CONTROL_TOKEN });
-    const { id } = plane.sessionStore.create({ label: "web", cwd: "/work" });
-    // Two runs can share a session and name a process alike.
-    const appUrl = appIngestUrl(`/stream/${id}/process/api`, "run-api");
-    for (const [url, contentType, body] of [
-      [appUrl, "application/x-sentry-envelope", '{}\n{"type":"event"}\n{}'],
-      [
-        `${appUrl}/v1/logs`,
-        "application/json",
-        '{"resourceLogs":[{"scopeLogs":[{"logRecords":[{"body":{"stringValue":"hi"}}]}]}]}',
-      ],
-    ] as const) {
-      // oxlint-disable-next-line no-await-in-loop -- posts in order into one session
-      const response = await plane.app.request(url, {
-        method: "POST",
-        headers: { "Content-Type": contentType },
-        body,
-      });
-      expect(response.status).toBe(200);
-    }
-    expect(
-      plane.sessionStore
-        .getBuffer(id)
-        .read({ all: true })
-        .map((container) => {
-          const parsed = container.getParsedEnvelope();
-          return [parsed?.process, envelopeSender(parsed?.envelope[0] ?? {})];
-        }),
-    ).toEqual([
-      ["api", "run-api"],
-      ["api", "run-api"],
-    ]);
   });
 
   test("does not expose the session registry without the control capability", async () => {

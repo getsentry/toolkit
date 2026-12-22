@@ -876,7 +876,8 @@ describe("Local daemon E2E", () => {
     await writeFile(
       script,
       `const url = process.env.SENTRY_SPOTLIGHT;
-      if (url !== process.env.VITE_SENTRY_SPOTLIGHT) process.exit(2);
+      // The app's own port; browser code gets the session's URL.
+      if (!process.env.VITE_SENTRY_SPOTLIGHT.includes('/process/')) process.exit(2);
       fetch(url, {method:'POST', headers:{'Content-Type':'application/x-sentry-envelope'},
       body:'{"event_id":"${"c".repeat(32)}"}\\n{"type":"event"}\\n{"message":"wrapped app"}'})
       .then(async r => {const b = await r.json(); if (r.status !== 200 || b.id !== '${"c".repeat(32)}') process.exitCode=3; console.error('app completed');})
