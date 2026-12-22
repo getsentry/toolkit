@@ -794,6 +794,36 @@ describe("get_sentry_resource", () => {
 
   // ─── URL mode: error cases ────────────────────────────────────────────────
   describe("URL mode — error cases", () => {
+    it.each([
+      "https://my-org.sentry.io/seer/investigations/?trigger=automation",
+      "https://sentry.io/organizations/my-org/seer/investigations",
+    ])("suggests find_investigations for a list URL (%s)", async (url) => {
+      await expect(
+        getSentryResource.handler(
+          { url },
+          {
+            ...baseContext,
+            availableToolNames: new Set(["find_investigations"]),
+          },
+        ),
+      ).rejects.toThrow("find_investigations");
+    });
+
+    it.each([
+      baseContext,
+      { ...baseContext, availableToolNames: new Set(["get_sentry_resource"]) },
+    ])(
+      "does not suggest an unavailable investigation tool",
+      async (context) => {
+        await expect(
+          getSentryResource.handler(
+            { url: "https://my-org.sentry.io/seer/investigations/" },
+            context,
+          ),
+        ).rejects.toThrow("Could not determine resource type");
+      },
+    );
+
     it("throws for unsupported URL path (settings)", async () => {
       await expect(
         callHandler({

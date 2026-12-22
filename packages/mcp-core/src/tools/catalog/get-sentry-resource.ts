@@ -115,7 +115,9 @@ function requireResolved(
 const ISSUE_ID_PATTERN = /^(?:\d+|[A-Z0-9_.]+(?:-[A-Z0-9_.]+)*-[A-Z0-9]+)$/;
 
 // Sentry pages that are lists or searches rather than one resource.
-const UNSUPPORTED_URL_GUIDANCE: Array<[RegExp, string]> = [
+const UNSUPPORTED_URL_GUIDANCE: Array<
+  [pattern: RegExp, message: string, requiredTool?: string]
+> = [
   [
     /(^|\/)api\/0\//,
     "This is a Sentry API URL. Pass the Sentry web URL for the resource instead, or use `resourceType` with `resourceId`.",
@@ -123,6 +125,11 @@ const UNSUPPORTED_URL_GUIDANCE: Array<[RegExp, string]> = [
   [
     /(^|\/)issues\/?$/,
     "This is an issue list URL, not a single issue. Use `search_issues` to list issues, or pass a URL for one issue such as https://my-org.sentry.io/issues/PROJECT-123/.",
+  ],
+  [
+    /^(?:organizations\/[^/]+\/)?seer\/investigations$/,
+    "This URL lists Seer investigations. Use `find_investigations` to search them, or pass a link to a single investigation.",
+    "find_investigations",
   ],
   [
     /(^|\/)alerts\//,
@@ -138,15 +145,20 @@ const UNSUPPORTED_URL_GUIDANCE: Array<[RegExp, string]> = [
   ],
 ];
 
-function getUnsupportedUrlGuidance(url: string): string | undefined {
+function getUnsupportedUrlGuidance(
+  url: string,
+  availableToolNames?: ReadonlySet<string>,
+): string | undefined {
   let pathname: string;
   try {
     pathname = new URL(url).pathname.replace(/^\/+|\/+$/g, "");
   } catch {
     return undefined;
   }
-  return UNSUPPORTED_URL_GUIDANCE.find(([pattern]) =>
-    pattern.test(pathname),
+  return UNSUPPORTED_URL_GUIDANCE.find(
+    ([pattern, , requiredTool]) =>
+      pattern.test(pathname) &&
+      (!requiredTool || availableToolNames?.has(requiredTool)),
   )?.[1];
 }
 
@@ -156,6 +168,7 @@ export function resolveResourceParams(params: {
   resourceId?: string | null | undefined;
   organizationSlug?: string | null | undefined;
   projectSlug?: string | null | undefined;
+  availableToolNames?: ServerContext["availableToolNames"];
 }): ResolvedResourceParams {
   if (params.url) {
     const parsed = parseSentryUrl(params.url);
@@ -275,6 +288,7 @@ function resolveFromParsedUrl(
     resourceType?: string | null | undefined;
     organizationSlug?: string | null | undefined;
     projectSlug?: string | null | undefined;
+    availableToolNames?: ServerContext["availableToolNames"];
   },
 ): ResolvedResourceParams {
   const detectedType: ResolvedResourceType | "unknown" =
@@ -291,7 +305,10 @@ function resolveFromParsedUrl(
         `Detected a performance summary URL for transaction "${parsed.transaction}". Use \`search_traces\` to find traces and performance data for this transaction.`,
       );
     }
-    const guidance = getUnsupportedUrlGuidance(params.url);
+    const guidance = getUnsupportedUrlGuidance(
+      params.url,
+      params.availableToolNames,
+    );
     if (guidance) {
       throw new UserInputError(guidance);
     }
@@ -652,6 +669,7 @@ export default defineTool({
       organizationSlug:
         params.organizationSlug ?? context.constraints.organizationSlug,
       projectSlug: context.constraints.projectSlug,
+      availableToolNames: context.availableToolNames,
     });
 
     if (
