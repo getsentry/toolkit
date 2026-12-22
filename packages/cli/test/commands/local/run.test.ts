@@ -1995,7 +1995,7 @@ setInterval(() => {}, 1000);
       expect(spawnCapture.env?.[CAPTURING_OUTPUT_ENV]).toBe("1");
     });
 
-    test("adds the logs to the JSON tail and keeps the app's lines off stdout", async () => {
+    test("adds the logs to the JSON tail and keeps the app's lines off the terminal", async () => {
       const savedFetch = globalThis.fetch;
       globalThis.fetch = originalFetch();
       const stdout: string[] = [];
@@ -2050,11 +2050,216 @@ setInterval(() => {}, 1000);
           attributes: { "log.iostream": "stdout", "service.name": "1" },
         }),
       ]);
-      expect(stderr.join("")).toContain("ready on 3000\n");
+      expect(stderr.join("")).not.toContain("ready on 3000");
+    });
+
+    test("stops recording the app's lines once its SDK sends them as logs", async () => {
+      const savedFetch = globalThis.fetch;
+      globalThis.fetch = originalFetch();
+      const ctx = makeContext();
+      // The app prints a line, sends it as a log the way an SDK with console
+      // logging does, then prints another line.
+      const app = `
+const line = ["server", "started", "on", "3000"].join(" ");
+console.log(line);
+const envelope = [
+  {},
+  { type: "log", item_count: 1, content_type: "application/vnd.sentry.items.log+json" },
+  { items: [{ timestamp: Date.now() / 1000, level: "info", body: line, attributes: {} }] },
+].map((part) => JSON.stringify(part)).join("\\n") + "\\n";
+fetch(process.env.SENTRY_SPOTLIGHT, {
+  method: "POST",
+  headers: { "Content-Type": "application/x-sentry-envelope" },
+  body: envelope,
+}).then(() => setTimeout(() => {
+  console.log(["after", "the", "log"].join(" "));
+  setTimeout(() => {}, 1500);
+}, 300));
+`;
+      const stderrSpy = vi
+        .spyOn(process.stderr, "write")
+        .mockImplementation(() => true);
+      try {
+        const func = (await runCommand.loader()) as unknown as RunFunc;
+        await func.call(
+          ctx,
+          {
+            port: 0,
+            host: "127.0.0.1",
+            verify: false,
+            timeout: 0,
+            format: "json",
+            "capture-output": true,
+          },
+          process.execPath,
+          "-e",
+          app,
+        );
+      } finally {
+        stderrSpy.mockRestore();
+        globalThis.fetch = savedFetch;
+      }
+
+      const messages = ctx.stdout.write.mock.calls
+        .map(([chunk]) => String(chunk))
+        .join("")
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line) as Record<string, unknown>)
+        .filter((record) => record["type"] === "log")
+        .map((record) => record["message"]);
+      expect(messages).toContain("server started on 3000");
+      expect(messages).not.toContain("after the log");
+    });
+
+    /** What a test app does `delay` ms after it starts. */
+    type AppStep = { action: "log" | "print"; text: string; delay: number };
+    /** Send `text` as a log, as an SDK does, without printing it. */
+    const sendLog = (text: string, delay: number): AppStep => ({
+      action: "log",
+      text,
+      delay,
+    });
+    const print = (text: string, delay: number): AppStep => ({
+      action: "print",
+      text,
+      delay,
+    });
+    /** A test app: takes its steps from the JSON file in its first argument. */
+    const STEPS_APP = `
+import { readFileSync } from "node:fs";
+const sendLog = (body) => fetch(process.env.SENTRY_SPOTLIGHT, {
+  method: "POST",
+  headers: { "Content-Type": "application/x-sentry-envelope" },
+  body: [
+    { sdk: { name: "sentry.javascript.node" } },
+    { type: "log", item_count: 1, content_type: "application/vnd.sentry.items.log+json" },
+    { items: [{ timestamp: Date.now() / 1000, level: "info", body, attributes: {} }] },
+  ].map((part) => JSON.stringify(part)).join("\\n") + "\\n",
+});
+for (const { action, text, delay } of JSON.parse(readFileSync(process.argv[2], "utf8"))) {
+  setTimeout(() => (action === "log" ? sendLog(text) : console.log(text)), delay);
+}
+setTimeout(() => {}, 3000);
+`;
+
+    /** The lines each named app wrote, as `local run --json` recorded them. */
+    async function recordedLines(
+      apps: Record<string, AppStep[]>,
+      port = 0,
+    ): Promise<{ app: unknown; line: unknown }[]> {
+      const dir = await mkdtemp(join(TEST_TMP_DIR, "local-run-apps-"));
+      const script = join(dir, "app.mjs");
+      await writeFile(script, STEPS_APP);
+      const savedFetch = globalThis.fetch;
+      globalThis.fetch = originalFetch();
+      const ctx = makeContext();
+      const stderrSpy = vi
+        .spyOn(process.stderr, "write")
+        .mockImplementation(() => true);
+      try {
+        const func = (await runCommand.loader()) as unknown as RunFunc;
+        await func.call(ctx, {
+          port,
+          host: "127.0.0.1",
+          verify: false,
+          timeout: 0,
+          format: "json",
+          "capture-output": true,
+          app: await Promise.all(
+            Object.entries(apps).map(async ([name, steps]) => {
+              const file = join(dir, `${name}.json`);
+              await writeFile(file, JSON.stringify(steps));
+              return {
+                name,
+                command: `"${process.execPath}" "${script}" "${file}"`,
+              };
+            }),
+          ),
+        });
+      } finally {
+        stderrSpy.mockRestore();
+        globalThis.fetch = savedFetch;
+        await rm(dir, { recursive: true, force: true });
+      }
+      return ctx.stdout.write.mock.calls
+        .map(([chunk]) => String(chunk))
+        .join("")
+        .trim()
+        .split("\n")
+        .map(
+          (line) =>
+            JSON.parse(line) as {
+              message?: string;
+              attributes?: Record<string, unknown>;
+            },
+        )
+        .filter((record) => record.attributes?.["log.iostream"])
+        .map((record) => ({
+          app: record.attributes?.["service.name"],
+          line: record.message,
+        }));
+    }
+
+    test("keeps recording an app when another app logs the same text", async () => {
+      const lines = await recordedLines({
+        plain: [print("shared startup marker", 0), print("plain tail", 1500)],
+        // Never prints what it logs.
+        logging: [sendLog("shared startup marker", 700)],
+      });
+      expect(lines).toEqual([
+        { app: "plain", line: "shared startup marker" },
+        { app: "plain", line: "plain tail" },
+      ]);
+    });
+
+    test("stops recording only the app that logs its own lines", async () => {
+      const lines = await recordedLines({
+        plain: [print("shared startup marker", 0), print("plain tail", 1500)],
+        logging: [
+          print("shared startup marker", 0),
+          sendLog("shared startup marker", 700),
+          print("logging tail", 1500),
+        ],
+      });
+      expect(lines).toHaveLength(3);
+      expect(lines).toEqual(
+        expect.arrayContaining([
+          { app: "plain", line: "shared startup marker" },
+          { app: "logging", line: "shared startup marker" },
+          { app: "plain", line: "plain tail" },
+        ]),
+      );
+    });
+
+    test("keeps recording when an existing receiver can't tell who sent a log", async () => {
+      const { server, port } = await tryListen(
+        buildApp(createLocalRetentionBuffer().buffer),
+        0,
+        "127.0.0.1",
+      );
+      try {
+        const lines = await recordedLines(
+          {
+            app: [
+              print("shared startup marker", 0),
+              sendLog("shared startup marker", 700),
+              print("app tail", 1500),
+            ],
+          },
+          port,
+        );
+        expect(lines).toEqual([
+          { app: "app", line: "shared startup marker" },
+          { app: "app", line: "app tail" },
+        ]);
+      } finally {
+        await shutdownServer(server);
+      }
     });
 
     test.each([
-      ["the default", {}, false],
+      ["--no-capture-output", { "capture-output": false }, false],
       ["a run inside a capturing run", { "capture-output": true }, true],
     ] as const)(
       "leaves the terminal to the app with %s",

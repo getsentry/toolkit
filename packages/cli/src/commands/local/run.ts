@@ -92,7 +92,9 @@ import {
   reportLocalDaemonProcesses,
   warnMaxEnvelopesIgnoredOnJoin,
 } from "./daemon.js";
+import { receiverEnvelopeSender } from "./receiver-ingest.js";
 import {
+  appIngestPath,
   buildApp,
   consumeSSE,
   type ConsumeSSEOptions,
@@ -375,6 +377,8 @@ function isPackageJsonSource(source: string): boolean {
  */
 type EventTail = {
   url: string;
+  /** Whether this run started the receiver, which then takes per-app paths. */
+  ownsReceiver?: boolean;
   cleanup: () => Promise<void>;
   /**
    * Whether the tail stopped reading before the run ended, such as when it
@@ -398,8 +402,13 @@ type EventTailOptions = {
   maxEnvelopes?: number | undefined;
   /** `--allowed-origin` values, for a receiver this run starts. */
   allowedOrigins?: readonly string[] | undefined;
-  /** Called with each decoded envelope the receiver gets. */
-  onEnvelope?: ((envelope: TraceLinkEnvelope) => void) | undefined;
+  /**
+   * Called with each decoded envelope the receiver gets, and the app that
+   * sent it when that is known: only for a receiver this run started.
+   */
+  onEnvelope?:
+    | ((envelope: TraceLinkEnvelope, sender?: string) => void)
+    | undefined;
 };
 
 /**
@@ -510,7 +519,7 @@ async function startBackgroundServer({
       if (onEnvelope) {
         const parsed = container.getParsedEnvelope();
         if (parsed) {
-          onEnvelope(parsed.envelope);
+          onEnvelope(parsed.envelope, receiverEnvelopeSender(container));
         }
       }
       if (!tailShowsContainer(container, useJson)) {
@@ -536,6 +545,7 @@ async function startBackgroundServer({
 
   return {
     url,
+    ownsReceiver: true,
     cleanup: async () => {
       buffer.unsubscribe(subscriptionId);
       logger.info("Stopping background server...");
@@ -842,12 +852,16 @@ export const runCommand = buildCommand({
       "    errors still arrive through the Node.js server.\n" +
       "Full setup for each SDK:\n" +
       "https://cli.sentry.dev/commands/local/#sdk-setup\n\n" +
-      "With --capture-output, each line the app writes to stdout or stderr\n" +
-      "also becomes a log (info for stdout, error for stderr) in the viewer\n" +
-      "and the JSON tail, and the terminal still shows it. The app's output\n" +
-      "then goes through a pipe, so the app loses its terminal; the run sets\n" +
-      "PYTHONUNBUFFERED=1 and, on a terminal, FORCE_COLOR=1 unless they are\n" +
-      "set.\n\n" +
+      "Each line the app writes to stdout or stderr also becomes a log (info\n" +
+      "for stdout, error for stderr) in the viewer and the JSON tail, as in\n" +
+      "spotlight run, and the terminal still shows it. Once a log the app\n" +
+      "sends itself repeats one of its lines, the run stops recording them:\n" +
+      "the app already logs to Sentry. That needs a receiver this run\n" +
+      "started; in a session or an existing receiver, such lines show twice.\n" +
+      "The app's output goes through a pipe, so the app loses its terminal;\n" +
+      "the run sets PYTHONUNBUFFERED=1 and, on a terminal, FORCE_COLOR=1\n" +
+      "unless they are set. Pass --no-capture-output to leave the app its\n" +
+      "terminal.\n\n" +
       "Pass --app once per app, such as --app web='npm run dev'\n" +
       "--app api='python manage.py runserver', to start named apps together\n" +
       "through the shell. Several quoted commands after -- start together too,\n" +
@@ -856,7 +870,8 @@ export const runCommand = buildCommand({
       "process exits on its own and stops the others; a restarted process\n" +
       "that exits ends it only when no other process is left.\n\n" +
       "Use --json to stream versioned JSON records to stdout for agents,\n" +
-      "one per line when piped. Use -A <origin> to let a browser app on a\n" +
+      "one per line when piped. The app's output then reaches no terminal:\n" +
+      "each line is a log record. Use -A <origin> to let a browser app on a\n" +
       "custom dev origin, such as https://myapp.local, send to the server.\n" +
       "Use --open to launch the Sentry Local UI.",
     examples: [
@@ -974,8 +989,8 @@ export const runCommand = buildCommand({
       "capture-output": {
         kind: "boolean",
         brief:
-          "Record the app's stdout and stderr as logs (the app loses its terminal)",
-        default: false,
+          "Record the app's stdout and stderr as logs; --no-capture-output leaves the app its terminal",
+        default: true,
       },
       "allowed-origin": ALLOWED_ORIGIN_FLAG,
       app: {
@@ -1075,7 +1090,14 @@ export const runCommand = buildCommand({
       link?: TraceLink | undefined;
       stop?: () => void;
     } = {};
-    const onEnvelope = (envelope: TraceLinkEnvelope) => {
+    // A run inside a capturing run leaves the output to the outer one.
+    const captureOutput = flags["capture-output"] && !insideOutputCapture();
+    // By sender, for the apps whose ingest path tells them apart.
+    const captures = new Map<string, OutputCapture>();
+    const onEnvelope = (envelope: TraceLinkEnvelope, sender?: string) => {
+      if (sender !== undefined) {
+        captures.get(sender)?.observe(envelope);
+      }
       if (!arrivals.telemetry) {
         arrivals.add(envelope);
       }
@@ -1164,8 +1186,6 @@ export const runCommand = buildCommand({
     let worker = false;
     // Whether the daemon takes this run's process states, for restarts.
     let reportsProcesses = false;
-    // A run inside a capturing run leaves the output to the outer one.
-    const captureOutput = flags["capture-output"] && !insideOutputCapture();
     try {
       url = tail.url;
       const viewerStreamUrl = daemonStreamUrl ?? url;
@@ -1202,14 +1222,23 @@ export const runCommand = buildCommand({
         );
       }
       reportsProcesses = reported === "reported";
-      const baseEnv = buildChildEnv(spotlightUrl, commandSource, this.cwd);
-      if (captureOutput) {
-        // In JSON mode the app's stdout goes to stderr, which an agent reads.
-        Object.assign(
-          baseEnv,
-          outputCaptureEnv(baseEnv, !useJson && isatty(1)),
-        );
-      }
+      // Each app gets its own ingest URL, so a log it sends can stop the
+      // capture of its output and no other app's. An existing receiver may be
+      // too old to take the path, so there the sender stays unknown.
+      const ingestUrlFor = (name: string) =>
+        captureOutput && tail.ownsReceiver
+          ? `${url}${appIngestPath(name)}`
+          : spotlightUrl;
+      const envFor = (name: string) => {
+        const env = buildChildEnv(ingestUrlFor(name), commandSource, this.cwd);
+        return captureOutput
+          ? {
+              ...env,
+              // In JSON mode the app's output reaches no terminal.
+              ...outputCaptureEnv(env, !useJson && isatty(1)),
+            }
+          : env;
+      };
       const rubyProject = existsSync(join(this.cwd, "Gemfile"));
       // Only when the user set no DSN and the app reaches sessions only that way.
       const sessionDsnFor = (argv: string[]) =>
@@ -1221,6 +1250,7 @@ export const runCommand = buildCommand({
       if (shellCommands) {
         apps = shellCommands.map(({ name, command }) => {
           const childDsn = sessionDsnFor(command.trim().split(/\s+/));
+          const baseEnv = envFor(name);
           return {
             name,
             args: [command],
@@ -1232,7 +1262,7 @@ export const runCommand = buildCommand({
       } else {
         const wrangler = await injectWranglerSpotlightBinding(
           args,
-          spotlightUrl,
+          ingestUrlFor(SINGLE_COMMAND_NAME),
           this.cwd,
         );
         if (wrangler.injected) {
@@ -1240,6 +1270,7 @@ export const runCommand = buildCommand({
           worker = true;
         }
         const childDsn = sessionDsnFor(args);
+        const baseEnv = envFor(SINGLE_COMMAND_NAME);
         apps = [
           {
             name: SINGLE_COMMAND_NAME,
@@ -1302,16 +1333,17 @@ export const runCommand = buildCommand({
       ? process.platform !== "win32"
       : startsOwnProcessGroup();
     const piped = useJson || captureOutput;
-    // Where `stdio: "inherit"` would have sent the app's output. Several
-    // processes get their names before each line, as foreman shows them, but
-    // only when this run reads their output anyway: the default leaves each
-    // app its terminal.
+    // Where `stdio: "inherit"` would have sent the app's output, or nowhere
+    // when --json records it as logs instead. Several processes get their
+    // names before each line, as foreman shows them, but only when this run
+    // reads their output anyway: --no-capture-output leaves each app its
+    // terminal.
     const nameWidth = Math.max(...apps.map(({ name }) => name.length));
     const outputFor = (
       name: string,
       index: number,
     ): ProcessOutput | undefined => {
-      if (!piped) {
+      if (!piped || (useJson && captureOutput)) {
         return;
       }
       // oxlint-disable-next-line sentry-cli/no-process-stdout-in-commands -- the app's own stdout, passed through
@@ -1339,6 +1371,11 @@ export const runCommand = buildCommand({
           })
         : undefined,
     }));
+    for (const { app, capture } of procs) {
+      if (capture) {
+        captures.set(app.name, capture);
+      }
+    }
 
     // Set once the run ends; a process that exits after that is being
     // stopped with the rest.
@@ -1450,7 +1487,7 @@ export const runCommand = buildCommand({
       proc.state = "running";
       proc.startedAt = Date.now();
       proc.exit = undefined;
-      if (proc.capture && proc.output) {
+      if (proc.capture) {
         proc.capture.attach(child, proc.output);
       } else if (proc.output) {
         child.stdout?.pipe(proc.output.stdout, { end: false });
