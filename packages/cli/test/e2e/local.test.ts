@@ -408,6 +408,14 @@ describe("Local daemon E2E", () => {
         };
       }
       const node = (script: string) => `exec node -e '${script}'`;
+      // Beside a process that fails, so that `--wait` can't return before it does.
+      const neverReady = {
+        command: node("setInterval(() => {}, 1000)"),
+        readiness_probe: {
+          exec: { command: "exit 1" },
+          failure_threshold: 100,
+        },
+      };
       const isAlive = (pid: number) => {
         try {
           return process.kill(pid, 0);
@@ -466,7 +474,7 @@ describe("Local daemon E2E", () => {
         const { exitCode, stderr } = await detach(
           {
             api: { command: "echo broken; exit 3" },
-            web: { command: node("setInterval(() => {}, 1000)") },
+            web: neverReady,
           },
           "--wait",
         );
@@ -483,13 +491,7 @@ describe("Local daemon E2E", () => {
       test("--timeout stops the wait with exit code 124 and leaves the run going", async () => {
         const { exitCode, stderr } = await detach(
           {
-            api: {
-              command: node("setInterval(() => {}, 1000)"),
-              readiness_probe: {
-                exec: { command: "exit 1" },
-                failure_threshold: 100,
-              },
-            },
+            api: neverReady,
           },
           "--wait",
           "--timeout",
@@ -501,15 +503,16 @@ describe("Local daemon E2E", () => {
         await cli("session", "close", "project");
       }, 60_000);
 
-      test("a failed --app ends the run, with its exit code", async () => {
+      test("a failed process that ends the run gives its exit code", async () => {
         const { exitCode, stderr } = await detach(
-          {},
-          "--detach",
+          {
+            api: {
+              command: "exit 3",
+              availability: { restart: "exit_on_failure" },
+            },
+            web: neverReady,
+          },
           "--wait",
-          "--app",
-          "api=exit 3",
-          "--app",
-          "web=sleep 60",
         );
         expect(exitCode).toBe(3);
         expect(stderr).toContain("The run ended with code 3");
