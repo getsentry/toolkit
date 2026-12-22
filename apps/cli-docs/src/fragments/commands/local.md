@@ -421,7 +421,8 @@ How an SDK reaches a session depends on its Spotlight support:
   - `foreman`, `overmind`, and `bin/` scripts in a project with a `Gemfile`
 
   If a `.env` file also sets `SENTRY_DSN`, the run warns you: a dotenv loader
-  that keeps existing variables will use the session DSN. For anything else,
+  that keeps existing variables will use the session DSN. The same goes for a
+  `.env` or `env_file` of a process-compose file. For anything else,
   such as a compiled Go or Rust binary, take `dsn` from
   `sentry local session create <name> --json` and start the app with it as
   `SENTRY_DSN`, either on its own or under `local run --session <name>`, which

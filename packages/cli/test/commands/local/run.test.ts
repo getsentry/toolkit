@@ -806,6 +806,34 @@ describe("sentry local run", () => {
       );
     });
 
+    test("a process-compose file's dotenv DSN loses to the session's", async () => {
+      vi.stubEnv("SENTRY_DSN", undefined);
+      await writeFile(
+        join(tmpDir, "api.env"),
+        "SENTRY_DSN=https://k@example.invalid/1\n",
+      );
+      const runWith = async (field: string) => {
+        await writeFile(
+          join(tmpDir, "process-compose.yaml"),
+          `processes: {api: {command: go version, ${field}}}`,
+        );
+        const { result, warnings } = await runInSession([]);
+        // Only the env it gets matters, so it may fail where Go is missing.
+        await result.catch(() => undefined);
+        return { dsn: spawnCapture.env?.["SENTRY_DSN"], warnings: warnings() };
+      };
+      const fromFile = await runWith("env_file: api.env");
+      expect(fromFile.dsn).toBe(dsn);
+      expect(fromFile.warnings).toContainEqual(
+        expect.stringContaining("api.env also sets SENTRY_DSN"),
+      );
+      // One in the file's own `environment` is the user's choice.
+      const own = await runWith(
+        'environment: ["SENTRY_DSN=https://k@example.invalid/2"]',
+      );
+      expect(own.dsn).toBe("https://k@example.invalid/2");
+    });
+
     test("keeps the start error when the session cannot be released", async () => {
       const { release, result } = await runInSession([
         join(tmpDir, "missing-program"),
@@ -2920,11 +2948,10 @@ processes:
       join(tmpDir, "package.json"),
       JSON.stringify({ scripts: { dev: "exit 9" } }),
     );
-    const out = join(tmpDir, "web.json");
     const migrate = await nodeCommand("migrate", "process.exit(4)");
     const web = await nodeCommand(
       "web",
-      `setTimeout(() => require("node:fs").writeFileSync(${JSON.stringify(out)}, JSON.stringify({ cwd: require("node:path").basename(process.cwd()), port: process.env.PORT, spotlight: process.env.SENTRY_SPOTLIGHT, rate: process.env.SENTRY_TRACES_SAMPLE_RATE })), 1500);`,
+      `setTimeout(() => require("node:fs").writeFileSync("../web.json", JSON.stringify({ cwd: require("node:path").basename(process.cwd()), port: process.env.PORT, spotlight: process.env.SENTRY_SPOTLIGHT, rate: process.env.SENTRY_TRACES_SAMPLE_RATE })), 1500);`,
     );
     const { error, warnings } = await runFile(`
 environment: ["SENTRY_TRACES_SAMPLE_RATE=0.5", "SENTRY_SPOTLIGHT=1"]
@@ -2932,7 +2959,9 @@ processes:
   migrate: {command: ${migrate}}
   web: {command: ${web}, working_dir: web, environment: ["PORT=3000"]}
 `);
-    expect(JSON.parse(await readFile(out, "utf8"))).toEqual({
+    expect(
+      JSON.parse(await readFile(join(tmpDir, "web.json"), "utf8")),
+    ).toEqual({
       cwd: "web",
       port: "3000",
       // The run's own URL wins, or its events would go elsewhere.

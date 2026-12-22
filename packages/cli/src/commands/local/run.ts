@@ -1298,15 +1298,17 @@ export const runCommand = buildCommand({
             }
           : env;
       };
-      // Only when the user set no DSN and the app reaches sessions only that way.
+      const dsnFiles = new Set<string>();
+      // Only when the app reaches sessions no other way and the user set no
+      // DSN, other than in a dotenv file.
       const sessionDsnFor = (
         argv: string[],
         dsn: string | undefined,
         env: Record<string, string | undefined>,
-        cwd = this.cwd,
+        { cwd = this.cwd, dsnFile }: Partial<NamedCommand> = {},
       ) =>
         dsn &&
-        !env["SENTRY_DSN"] &&
+        (dsnFile || !env["SENTRY_DSN"]) &&
         needsSessionDsn(argv, {
           dsnOnlyApp,
           rubyProject: existsSync(join(cwd, "Gemfile")),
@@ -1322,8 +1324,11 @@ export const runCommand = buildCommand({
             command.trim().split(/\s+/),
             dsn,
             env,
-            cwd,
+            named,
           );
+          if (childDsn && named.dsnFile) {
+            dsnFiles.add(named.dsnFile);
+          }
           return {
             name: named.name,
             args: [command],
@@ -1392,8 +1397,11 @@ export const runCommand = buildCommand({
         }
       }
       const anyDsn = apps.some((app) => app.childDsn);
-      const dotenv = anyDsn ? dotenvWithDsn(this.cwd) : undefined;
-      if (dotenv) {
+      const projectDotenv = anyDsn ? dotenvWithDsn(this.cwd) : undefined;
+      if (projectDotenv) {
+        dsnFiles.add(projectDotenv);
+      }
+      for (const dotenv of dsnFiles) {
         logger.warn(
           `${dotenv} also sets SENTRY_DSN. Dotenv loaders that keep existing variables will use the session DSN instead.`,
         );

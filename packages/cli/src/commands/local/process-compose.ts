@@ -264,6 +264,7 @@ class Reader {
     const dotenv = Object.entries(
       fields["is_dotenv_disabled"] === true ? {} : shared.dotenv,
     ).filter(([key]) => this.env[key] === undefined);
+    const ownEnv = this.environment(fields["environment"], owner);
     return {
       name,
       command: command.trim(),
@@ -274,13 +275,31 @@ class Reader {
         PC_REPLICA_NUM: "0",
         ...shared.env,
         ...fileEnv,
-        ...this.environment(fields["environment"], owner),
+        ...ownEnv,
       },
+      dsnFile: this.dsnFile([
+        [undefined, ownEnv],
+        [String(envFile), fileEnv],
+        [undefined, shared.env],
+        [".env", Object.fromEntries(dotenv)],
+      ]),
       shell:
         this.env["COMPOSE_SHELL"] ||
         (process.platform === "win32" ? undefined : "bash"),
       endsRun: this.endsRun(fields["availability"], owner),
     };
+  }
+
+  /**
+   * The dotenv file that sets a process's `SENTRY_DSN`, from its env sources
+   * in order of precedence. None when the user's own env sets one too.
+   */
+  dsnFile(
+    sources: [file: string | undefined, vars: Record<string, string>][],
+  ): string | undefined {
+    return this.env["SENTRY_DSN"]
+      ? undefined
+      : sources.find(([, vars]) => vars["SENTRY_DSN"] !== undefined)?.[0];
   }
 
   /** Which exits of a process stop the others, from its `availability`. */

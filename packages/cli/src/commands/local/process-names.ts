@@ -32,6 +32,8 @@ export type NamedCommand = {
   cwd?: string;
   /** Its own env vars, over the ones the CLI has. */
   env?: Record<string, string>;
+  /** The dotenv file its `SENTRY_DSN` comes from, which a session's DSN beats. */
+  dsnFile?: string | undefined;
   /** The shell that runs it, when not the platform's. */
   shell?: string | undefined;
   /** Which of its exits stop the other processes. Defaults to `always`. */
