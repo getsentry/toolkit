@@ -84,6 +84,8 @@ from the `typescript` catalog entry).
   `no-non-null-assertion`, `no-unnecessary-condition`, and the `no-unsafe-*`
   rules. Validate untrusted data (zod or a type guard) instead of reading it as
   `any`. `packages/cli/src` already bans `any` and `!`.
+  `no-unnecessary-condition` allows a literal loop condition, so
+  `while (true)` with `break`s passes lint.
 - Type-aware lint reads workspace packages through their built declarations.
   Build them before linting, or imports read as error types:
   `pnpm --filter '@sentry/mcp-core...' --filter @sentry/logger run build`.

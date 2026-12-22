@@ -52,6 +52,7 @@ import {
 } from "./server.js";
 import { logger } from "../../lib/logger.js";
 import type {
+  LocalProcess,
   LocalEnvelopeListSchema,
   LocalEnvelopeSchema,
   LocalEventSchema,
@@ -73,6 +74,7 @@ import {
 import {
   isHostedUiOrigin,
   LOCAL_OVERSIZED_EVENT,
+  LOCAL_PROCESS_COMMAND_EVENT,
   LOCAL_SESSION_EVENT,
   LOCAL_SESSIONS_EVENT,
   type LocalSessionEvent,
@@ -475,7 +477,10 @@ export function createLocalControlPlane({
     if (!id) {
       return c.body(null, 404);
     }
-    return c.json(sessionWithUrls(c, sessionStore.resolve(id)));
+    return c.json({
+      ...sessionWithUrls(c, sessionStore.resolve(id)),
+      processes: sessionStore.listProcesses(id),
+    });
   });
 
   app.post(`${CONTROL_PLANE_PREFIX}/sessions`, async (c) => {
@@ -634,6 +639,15 @@ export function createLocalControlPlane({
       const unsubscribeOversized = onOversizedEnvelope(buffer, () => {
         void writer.writeSSE({ event: LOCAL_OVERSIZED_EVENT, data: "{}" });
       });
+      const unsubscribeCommands =
+        leaseId === undefined
+          ? () => {}
+          : sessionStore.onLeaseCommand(id, leaseId, (command) => {
+              void writer.writeSSE({
+                event: LOCAL_PROCESS_COMMAND_EVENT,
+                data: JSON.stringify(command),
+              });
+            });
       let finish: () => void = () => {};
       const finished = new Promise<void>((resolve) => {
         finish = resolve;
@@ -670,6 +684,7 @@ export function createLocalControlPlane({
         buffer.unsubscribe(readerId);
         unsubscribeSettings();
         unsubscribeOversized();
+        unsubscribeCommands();
         unsubscribeSession();
         if (leaseId !== undefined) {
           sessionStore.detachLease(id, leaseId);
@@ -749,6 +764,70 @@ export function createLocalControlPlane({
       return c.body(null, 204);
     }
   });
+
+  // A run reports its processes after each start, exit, and restart. They
+  // belong to its lease, so they go when the run does.
+  app.post(`${CONTROL_PLANE_PREFIX}/sessions/:id/processes`, async (c) => {
+    const id = routeSessionId(c);
+    if (!id) {
+      return c.body(null, 404);
+    }
+    const input: unknown = await c.req.json().catch(() => undefined);
+    const { leaseId, processes } =
+      typeof input === "object" && input !== null
+        ? (input as { leaseId?: unknown; processes?: unknown })
+        : {};
+    if (typeof leaseId !== "string" || !Array.isArray(processes)) {
+      return c.json({ error: "leaseId and processes are required." }, 400);
+    }
+    if (!sessionStore.setProcesses(id, leaseId, processes as LocalProcess[])) {
+      return c.json({ error: "The session holds no such lease." }, 409);
+    }
+    return c.body(null, 204);
+  });
+
+  app.get(`${CONTROL_PLANE_PREFIX}/sessions/:id/processes`, (c) => {
+    const id = routeSessionId(c);
+    if (!id) {
+      return c.body(null, 404);
+    }
+    return c.json({ processes: sessionStore.listProcesses(id) });
+  });
+
+  app.post(
+    `${CONTROL_PLANE_PREFIX}/sessions/:id/processes/:name/restart`,
+    (c) => {
+      const id = routeSessionId(c, "write");
+      if (!id) {
+        return c.body(null, 404);
+      }
+      const name = c.req.param("name");
+      const result = sessionStore.restartProcess(id, name);
+      switch (result.status) {
+        case "sent":
+          return c.json(result.process, 202);
+        case "not-found":
+          return c.json(
+            { error: `No run in this session has a process named "${name}".` },
+            404,
+          );
+        case "ambiguous":
+          return c.json(
+            {
+              error: `Several runs in this session have a process named "${name}"; restart it from its run.`,
+            },
+            409,
+          );
+        default:
+          return c.json(
+            {
+              error: `The run with process "${name}" is not connected to the daemon right now; try again.`,
+            },
+            409,
+          );
+      }
+    },
+  );
 
   app.post(`${CONTROL_PLANE_PREFIX}/sessions/:id/close`, (c) => {
     const id = routeSessionId(c, "write");

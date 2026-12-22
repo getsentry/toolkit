@@ -131,7 +131,7 @@ export function readByteVectorString(contents: Uint8Array): string | null {
   let length = 0;
   let scale = 1;
   let offset = 0;
-  for (;;) {
+  while (true) {
     const byte = contents[offset];
     if (byte === undefined) {
       return null;

@@ -2034,6 +2034,14 @@ function buildAuthDetailRows(data: AuthStatusData): [string, string][] {
       ]);
     }
   }
+  if (data.scopes) {
+    rows.push([
+      "Scopes",
+      data.scopes.length > 0
+        ? data.scopes.map((scope) => inlineCode(scope)).join(", ")
+        : "none",
+    ]);
+  }
   return rows;
 }
 

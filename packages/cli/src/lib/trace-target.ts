@@ -380,6 +380,14 @@ export async function resolveTraceOrgOptionalProject(
     );
     return { traceId: parsed.traceId, ...resolved };
   }
+  if (parsed.type === "auto-detect") {
+    // The trace is fetched org-wide, so detection only needs the org. Asking
+    // for a project failed when a checkout held several of them.
+    const resolved = await resolveOrg({ cwd });
+    if (resolved) {
+      return { traceId: parsed.traceId, org: resolved.org };
+    }
+  }
   return await resolveTraceOrgProject(parsed, cwd, commandName, usageHint);
 }
 

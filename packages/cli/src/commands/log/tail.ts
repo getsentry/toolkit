@@ -196,7 +196,7 @@ async function* generateFollowLogs<T extends LogLike>(
     config.onInitialLogs?.(initialLogs);
 
     // Poll loop — exits when SIGINT fires
-    for (;;) {
+    while (true) {
       // oxlint-disable-next-line no-await-in-loop -- polls for new logs; each request starts after the last timestamp
       await abortableSleep(pollIntervalMs, controller.signal);
       if (controller.signal.aborted) {

@@ -56,7 +56,7 @@ export type DetectOptions = {
  * 7. Gemfile with config.ru (Rack)
  * 8. Cargo.toml with a binary target (Rust)
  * 9. go.mod (Go)
- * 10. docker-compose.yml / compose.yml (Docker Compose)
+ * 10. compose.yaml and the other default Compose file names (Docker Compose)
  *
  * Python commands run the project's virtualenv interpreter when one exists,
  * even if it is not activated (see `findPython`).
@@ -783,9 +783,17 @@ async function tryGoMod(cwd: string): Promise<DetectedCommand | null> {
   }
 }
 
-/** Check for docker-compose.yml or compose.yml. */
+/** The file names `docker compose` reads by default, in its own order. */
+const COMPOSE_FILENAMES = [
+  "compose.yaml",
+  "compose.yml",
+  "docker-compose.yml",
+  "docker-compose.yaml",
+] as const;
+
+/** Check for a file that `docker compose` reads by default. */
 async function tryDockerCompose(cwd: string): Promise<DetectedCommand | null> {
-  for (const filename of ["docker-compose.yml", "compose.yml"]) {
+  for (const filename of COMPOSE_FILENAMES) {
     // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
     try {
       // oxlint-disable-next-line no-await-in-loop -- checks candidates in priority order and stops at the first match

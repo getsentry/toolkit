@@ -373,17 +373,15 @@ export async function resolveDsnTarget(
 }
 
 /**
- * Build a {@link ResolvedTarget} straight from a DSN's numeric org/project IDs
- * without any API discovery. The org slug is resolved from the local regions
- * cache when present; both IDs are otherwise valid API identifiers.
+ * Build a {@link ResolvedTarget} from an org slug and a DSN's numeric project
+ * ID, without a project lookup. The project ID is a valid API identifier.
  */
 function dsnTargetFromNumericIds(
-  orgId: string,
+  org: string,
   projectId: string,
   detectedFrom: string,
   packagePath?: string,
 ): ResolvedTarget {
-  const org = getOrgByNumericId(orgId)?.slug ?? orgId;
   return {
     org,
     project: projectId,
@@ -611,17 +609,26 @@ async function resolveDsnToTarget(
   }
 
   // The DSN already encodes org+project identity, so skip the getProject
-  // discovery call (and its auth round-trip) and build the target directly.
-  return dsnTargetFromNumericIds(
-    orgId,
-    dsnProjectId,
-    detectedFrom,
-    packagePath,
-  );
+  // discovery call and build the target directly. Map the org ID to a slug
+  // the user can access (one cached org-list call), and drop a DSN whose org
+  // is none of theirs instead of sending its raw ID to the API.
+  const org = await normalizeNumericOrg(orgId);
+  if (org === null) {
+    log.warn(
+      `Ignoring organization ID '${orgId}' from ${detectedFrom}: none of your organizations has this ID`,
+    );
+    return null;
+  }
+  return dsnTargetFromNumericIds(org, dsnProjectId, detectedFrom, packagePath);
 }
 
 /** Minimum directory name length for inference (avoids matching too broadly) */
 const MIN_DIR_NAME_LENGTH = 2;
+
+/** Where a target from the saved org/project defaults came from. */
+function savedDefaultsSource(): string {
+  return `saved defaults (${sentry`cli defaults`})`;
+}
 
 /**
  * Check if a directory name is valid for project inference.
@@ -1686,6 +1693,7 @@ export async function resolveAllTargets(
               project: defaultProject,
               orgDisplay: defaultOrg,
               projectDisplay: defaultProject,
+              detectedFrom: savedDefaultsSource(),
             },
           ],
         };
@@ -1898,6 +1906,7 @@ export async function resolveOrgAndProject(
           project: defaultProject,
           orgDisplay: defaultOrg,
           projectDisplay: defaultProject,
+          detectedFrom: savedDefaultsSource(),
         });
       }
 
