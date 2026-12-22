@@ -243,6 +243,7 @@ import {
   UserReportListSchema,
   UserSchema,
   UsageByOutcomeSchema,
+  MobileBuildListSchema,
   SizeAnalysisSchema,
 } from "./schema";
 import type {
@@ -321,6 +322,7 @@ import type {
   User,
   UserReportList,
   UsageByOutcome,
+  MobileBuildList,
   SizeAnalysis,
 } from "./types";
 
@@ -5788,6 +5790,39 @@ export class SentryApiService {
     compactMetadata?: boolean;
   }): Promise<unknown> {
     return await getLatestBaseSnapshot(this.target(), omitUndefined(params));
+  }
+
+  /** Lists mobile builds, newest first. `query` uses the builds search syntax. */
+  async listMobileBuildsPage({
+    organizationSlug,
+    projectSlug,
+    query,
+    cursor,
+    limit,
+  }: {
+    organizationSlug: string;
+    projectSlug?: string | undefined;
+    query?: string | undefined;
+    cursor?: string | undefined;
+    limit: number;
+  }): Promise<{ builds: MobileBuildList; nextCursor: string | null }> {
+    // `display=size` leaves out snapshot uploads.
+    const search = new URLSearchParams({
+      display: "size",
+      per_page: String(limit),
+    });
+    if (projectSlug) search.set("projectSlug", projectSlug);
+    // Without a project, Sentry only searches the caller's own team projects.
+    else search.set("project", "-1");
+    if (query) search.set("query", query);
+    if (cursor) search.set("cursor", cursor);
+    const response = await this.request(
+      `${apiPath`/organizations/${organizationSlug}/builds/`}?${search.toString()}`,
+    );
+    return {
+      builds: MobileBuildListSchema.parse(await readJsonResponse(response)),
+      nextCursor: nextPageCursor(response),
+    };
   }
 
   /** Size analysis of a mobile build, compared with `baseBuildId` if given. */

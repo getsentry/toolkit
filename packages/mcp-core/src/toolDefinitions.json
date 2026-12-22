@@ -3959,6 +3959,133 @@
     "surface": "direct"
   },
   {
+    "name": "find_mobile_builds",
+    "title": "Find Mobile Builds",
+    "description": "List or search mobile app builds, newest first, with each build's version and its download and install size once analyzed. Returns up to 25 builds per page.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "organizationSlug": {
+          "type": "string",
+          "description": "The organization slug, from `find_organizations`. In `org/project` notation, the part before the slash."
+        },
+        "regionUrl": {
+          "default": null,
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "The organization's region URL from `find_organizations`, e.g. `https://us.sentry.io`. Omit for self-hosted Sentry."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "projectSlug": {
+          "default": null,
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "The project slug. In `org/project` notation, the part after the slash."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "query": {
+          "default": null,
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "Builds search query, such as `app_id:com.example.app build_configuration_name:Release build_version:1.2.0`."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cursor": {
+          "default": null,
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "`nextCursor` from the previous page. Keep the other inputs the same."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fresh": {
+          "description": "Bypass cached reads.",
+          "type": "boolean"
+        }
+      },
+      "required": ["organizationSlug"]
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "builds": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "buildId": {
+                "type": "string"
+              },
+              "project": {
+                "type": "string"
+              },
+              "appId": {
+                "type": ["string", "null"]
+              },
+              "version": {
+                "type": ["string", "null"]
+              },
+              "buildConfiguration": {
+                "type": ["string", "null"]
+              },
+              "dateAdded": {
+                "type": ["string", "null"]
+              },
+              "sizeState": {
+                "type": ["string", "null"]
+              },
+              "downloadSizeBytes": {
+                "type": ["number", "null"]
+              },
+              "installSizeBytes": {
+                "type": ["number", "null"]
+              }
+            },
+            "required": [
+              "buildId",
+              "project",
+              "appId",
+              "version",
+              "buildConfiguration",
+              "dateAdded",
+              "sizeState",
+              "downloadSizeBytes",
+              "installSizeBytes"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "nextCursor": {
+          "type": ["string", "null"]
+        }
+      },
+      "required": ["builds", "nextCursor"],
+      "additionalProperties": false
+    },
+    "requiredScopes": ["org:read"],
+    "access": ["inspect"],
+    "surface": "direct"
+  },
+  {
     "name": "find_monitors",
     "title": "Find Cron Monitors",
     "description": "Find Sentry cron monitors, which track scheduled jobs through check-ins. Returns each monitor's status, schedule, owner, project, and recent environment state.\nUptime URL checks: find_uptime_monitors. Metric thresholds: find_metric_monitors.\nWhen more results exist, narrow by project, environment, owner, or name.",
@@ -13193,7 +13320,7 @@
   {
     "name": "get_size_analysis",
     "title": "Get Size Analysis",
-    "description": "Get a mobile app build's size analysis: download and install size, size per component, and potential savings. If Sentry has already compared the build with a base build, also returns the size difference and the 20 largest file changes.",
+    "description": "Get a mobile app build's size analysis: download and install size, size per component, and potential savings. If Sentry has already compared the build with a base build, also returns the size difference and the 20 largest file changes. To find a build ID by app or version, use find_mobile_builds.",
     "inputSchema": {
       "type": "object",
       "properties": {

@@ -33,6 +33,7 @@ allowedTools:
   - find_dropped_events
   - find_dsns
   - find_metric_monitors
+  - find_mobile_builds
   - find_monitors
   - find_organizations
   - find_project_members

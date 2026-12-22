@@ -118,6 +118,7 @@ import type {
   RelatedIssuesResponseSchema,
   ReleaseDetailsSchema,
   ReleaseListSchema,
+  MobileBuildListSchema,
   SizeAnalysisSchema,
   ReleaseSchema,
   ReplayDetailsSchema,
@@ -278,6 +279,7 @@ export type ProjectMemberList = z.infer<typeof ProjectMemberListSchema>;
 export type ProjectList = z.infer<typeof ProjectListSchema>;
 export type IssueAlertRuleList = z.infer<typeof IssueAlertRuleListSchema>;
 export type ReleaseList = z.infer<typeof ReleaseListSchema>;
+export type MobileBuildList = z.infer<typeof MobileBuildListSchema>;
 export type SizeAnalysis = z.infer<typeof SizeAnalysisSchema>;
 export type DeployList = z.infer<typeof DeployListSchema>;
 export type CommitList = z.infer<typeof CommitListSchema>;

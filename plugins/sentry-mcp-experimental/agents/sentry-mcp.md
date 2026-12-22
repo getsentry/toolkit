@@ -34,6 +34,7 @@ allowedTools:
   - find_dsns
   - find_inbox_items
   - find_metric_monitors
+  - find_mobile_builds
   - find_monitors
   - find_organizations
   - find_project_members
