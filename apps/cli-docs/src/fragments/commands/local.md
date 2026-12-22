@@ -22,7 +22,7 @@ The same goes for a port held by another process that isn't a Local or Spotlight
 
 A `local serve` from Sentry CLI 0.35 to 0.40 doesn't identify itself as a Local server, so newer versions treat it as another process. Upgrade it to attach to it.
 
-With no command, `local run` picks one from the project, in this order:
+With no command, `local run` starts the processes of a [`process-compose.yaml`](#use-a-process-compose-file) if the project has one. Otherwise it picks a command from the project, in this order:
 
 1. An `artisan` file (Laravel): `composer run dev` when `composer.json` has a `dev` script, as the Laravel skeleton does to start the server, queue, logs, and Vite together, or else `php artisan serve`. A `Gemfile` with `bin/rails` (Rails): `ruby bin/dev` when the app has a Ruby `bin/dev`, `sh bin/dev` for a shell one (not on Windows), or else `ruby bin/rails server`. Both come before `package.json`, whose `dev` script in these apps only starts Vite
 2. `package.json` scripts: `dev`, `develop`, `serve`, then `start`
@@ -92,6 +92,32 @@ Two or more quoted commands after `--`, as in `sentry local run -- 'npm run dev'
 Each command is a process with a name. An `--app` takes the name before its first `=`, which has letters, digits, `_`, and `-`, so `--app api='FOO=1 python app.py'` runs `FOO=1 python app.py` as `api`. A command after `--` is named by its position, `1`, `2`, and so on, and a single command is `1`. One `--app` is a named shell command too. With several, each line on the terminal starts with its process's name, and recorded lines carry the name as the `service.name` attribute. With `--no-capture-output`, each app keeps the terminal and its lines show as they are.
 
 The run ends when a process exits on its own and stops the others, with that process's exit code. A process that `sentry local session restart` started is the exception: when it exits, the run keeps going so you can fix it and restart it again, and it ends only when no process is left running.
+
+### Use a process-compose file
+
+In a directory with a `process-compose.yml` or `process-compose.yaml`, `sentry local run` and a bare `sentry local` start its processes, as if each were an `--app` with the same name. [process-compose](https://f1bonacc1.github.io/process-compose/) itself isn't needed.
+
+```yaml
+# process-compose.yaml
+environment:
+  - LOG_LEVEL=debug
+processes:
+  api:
+    command: python manage.py runserver ${API_PORT:-8000}
+    working_dir: api
+  web:
+    command: npm run dev
+    working_dir: web
+    environment:
+      - PORT=3000
+```
+
+- **What is read:** each process's `command`, `working_dir`, `environment`, `env_file`, and `disabled`, and the project's `environment`. `${NAME}` and `${NAME:-default}` in the file are filled in from `.env` and the environment, and each process gets the variables in `.env`. A variable that is already set keeps its value unless the file sets it.
+- **What stops the run with an error:** fields that decide what starts or when, such as `depends_on`, `replicas`, `is_daemon`, `extends`, and `shell`, `{{ }}` templates, and a `process-compose.override.yaml`. Pass commands with `--app` or after `--` to start without the file.
+- **What gives a warning:** any other field that has no effect here, such as `readiness_probe` and `shutdown`. Processes aren't restarted on their own, so `availability.restart: always` and `on_failure` are in this group.
+- **When it ends:** a process that exits doesn't stop the others, as in process-compose, unless its `availability` has `exit_on_end: true`, or `restart: exit_on_failure` and it failed. The run ends when all have exited, with the exit code of the first process in the file that failed.
+
+Commands run through `bash -c`, or `cmd.exe /c` on Windows. `COMPOSE_SHELL` picks another shell. `SENTRY_SPOTLIGHT` always points at the run's own server, whatever the file sets.
 
 ### Check that a trace crosses services
 

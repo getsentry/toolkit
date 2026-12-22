@@ -2854,6 +2854,159 @@ setInterval(() => {}, 1000);
   );
 });
 
+describe("sentry local run with a process-compose file", () => {
+  /** A YAML-quoted command that runs `script` with Node.js. */
+  async function nodeCommand(name: string, script: string): Promise<string> {
+    const path = join(tmpDir, `${name}.cjs`);
+    await writeFile(path, script);
+    return JSON.stringify(`"${process.execPath}" "${path}"`);
+  }
+
+  /** Run with no command in `tmpDir`, which holds this file. */
+  async function runFile(
+    yaml: string,
+    flags: Partial<Parameters<RunFunc>[0]> = {},
+  ) {
+    await writeFile(join(tmpDir, "process-compose.yaml"), yaml);
+    vi.spyOn(logger, "info").mockImplementation(() => {});
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    try {
+      const func = (await runCommand.loader()) as unknown as RunFunc;
+      const error = await func
+        .call(makeContext(), {
+          port: 0,
+          host: "127.0.0.1",
+          verify: false,
+          timeout: 20,
+          ...flags,
+        })
+        .then(
+          () => undefined,
+          (err: unknown) => err,
+        );
+      return { error, warnings: warn.mock.calls.map((c) => String(c[0])) };
+    } finally {
+      vi.restoreAllMocks();
+    }
+  }
+
+  test("gives the placeholder DSN only to a process with no DSN of its own", async () => {
+    vi.stubEnv("SENTRY_DSN", undefined);
+    await mkdir(join(tmpDir, "web"));
+    await writeFile(
+      join(tmpDir, "web", ".env"),
+      "SENTRY_DSN=https://k@o1.ingest.sentry.io/1",
+    );
+    const print = await nodeCommand(
+      "print",
+      `require("node:fs").writeFileSync(${JSON.stringify(tmpDir)} + "/" + process.env.NAME, process.env.SENTRY_DSN ?? "none");`,
+    );
+    await runFile(`
+processes:
+  plain: {command: ${print}, environment: [NAME=plain]}
+  own: {command: ${print}, environment: [NAME=own, "SENTRY_DSN=https://k@o1.ingest.sentry.io/2"]}
+  dotenv: {command: ${print}, working_dir: web, environment: [NAME=dotenv]}
+`);
+    const dsnOf = (name: string) => readFile(join(tmpDir, name), "utf8");
+    expect(await dsnOf("plain")).toContain("/_local/placeholder/0");
+    expect(await dsnOf("own")).toBe("https://k@o1.ingest.sentry.io/2");
+    expect(await dsnOf("dotenv")).toBe("none");
+  }, 30_000);
+
+  test("runs each process in its directory, until all have exited", async () => {
+    await mkdir(join(tmpDir, "web"));
+    // It wins over the project's other markers.
+    await writeFile(
+      join(tmpDir, "package.json"),
+      JSON.stringify({ scripts: { dev: "exit 9" } }),
+    );
+    const out = join(tmpDir, "web.json");
+    const migrate = await nodeCommand("migrate", "process.exit(4)");
+    const web = await nodeCommand(
+      "web",
+      `setTimeout(() => require("node:fs").writeFileSync(${JSON.stringify(out)}, JSON.stringify({ cwd: require("node:path").basename(process.cwd()), port: process.env.PORT, spotlight: process.env.SENTRY_SPOTLIGHT, rate: process.env.SENTRY_TRACES_SAMPLE_RATE })), 1500);`,
+    );
+    const { error, warnings } = await runFile(`
+environment: ["SENTRY_TRACES_SAMPLE_RATE=0.5", "SENTRY_SPOTLIGHT=1"]
+processes:
+  migrate: {command: ${migrate}}
+  web: {command: ${web}, working_dir: web, environment: ["PORT=3000"]}
+`);
+    expect(JSON.parse(await readFile(out, "utf8"))).toEqual({
+      cwd: "web",
+      port: "3000",
+      // The run's own URL wins, or its events would go elsewhere.
+      spotlight: expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+\/stream$/),
+      rate: "0.5",
+    });
+    // The failure that the others outlived is still the run's result.
+    expect(error).toMatchObject({ exitCode: 4 });
+    expect(warnings).toContainEqual(
+      expect.stringMatching(/migrate.* exited with code 4\.$/),
+    );
+  }, 30_000);
+
+  test("ends when a process with exit_on_failure fails", async () => {
+    const idle = await nodeCommand("idle", "setInterval(() => {}, 1000);");
+    const api = await nodeCommand("api", "process.exit(3)");
+    const { error } = await runFile(`
+processes:
+  idle: {command: ${idle}}
+  api: {command: ${api}, availability: {restart: exit_on_failure}}
+`);
+    expect(error).toMatchObject({ exitCode: 3 });
+  }, 30_000);
+
+  test("--verify runs its only process in its directory and env", async () => {
+    await mkdir(join(tmpDir, "api"));
+    // Sends only when both are right, so a pass proves them.
+    const api = await nodeCommand(
+      "api",
+      `if (process.env.PORT !== "3000" || require("node:path").basename(process.cwd()) !== "api") process.exit(5);
+fetch(process.env.SENTRY_SPOTLIGHT, { method: "POST", body: ${JSON.stringify('{}\n{"type":"event"}\n{"message":"hi"}')} });
+setInterval(() => {}, 1000);`,
+    );
+    const { error } = await runFile(
+      `processes: {api: {command: ${api}, working_dir: api, environment: ["PORT=3000"]}}`,
+      { verify: true },
+    );
+    expect(error).toBeUndefined();
+  }, 30_000);
+
+  test("does not read the file when it gets a command", async () => {
+    await writeFile(join(tmpDir, "process-compose.yaml"), "not: [valid");
+    vi.spyOn(logger, "info").mockImplementation(() => {});
+    try {
+      const func = (await runCommand.loader()) as unknown as RunFunc;
+      await func.call(
+        makeContext(),
+        { port: 0, host: "127.0.0.1", verify: false, timeout: 20 },
+        process.execPath,
+        "-e",
+        "",
+      );
+    } finally {
+      vi.restoreAllMocks();
+    }
+  }, 30_000);
+
+  test.skipIf(process.platform === "win32")(
+    "names the shell when it is missing",
+    async () => {
+      vi.stubEnv("COMPOSE_SHELL", "no-such-shell");
+      try {
+        const { error } = await runFile("processes: {api: {command: x}}");
+        expect((error as Error).message).toContain(
+          "Command not found: no-such-shell",
+        );
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+    30_000,
+  );
+});
+
 describe("splitAppCommands", () => {
   test("reads two or more arguments with spaces as shell commands named by position", () => {
     expect(

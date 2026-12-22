@@ -71,6 +71,16 @@ describe("bare sentry local", () => {
     );
   });
 
+  test("runs a process-compose file", async () => {
+    await writeFile(join(empty, "process-compose.yaml"), "processes: {}\n");
+    const ran = await runsDetectedCommand(
+      context(empty, ["sentry", "local"]),
+      flags(),
+    );
+    expect(ran).toBe(true);
+    expect(run).toHaveBeenCalled();
+  });
+
   test("leaves the port to run when it was not set", async () => {
     await runsDetectedCommand(context(project, ["sentry", "local"]), flags());
     expect(run).toHaveBeenCalledWith(

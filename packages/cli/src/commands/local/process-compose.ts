@@ -1,0 +1,380 @@
+/**
+ * Read a process-compose file as the named processes of a `sentry local run`,
+ * the same {@link NamedCommand}s that `--app` gives.
+ *
+ * Follows process-compose's own loader (https://github.com/F1bonacc1/process-compose).
+ * No field is dropped without a word: one that changes what starts, or when,
+ * is an error when it isn't supported, and any other one is a warning.
+ */
+
+import { existsSync, statSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { parseEnv } from "node:util";
+import { ValidationError } from "../../lib/errors.js";
+import type { NamedCommand } from "./process-names.js";
+
+/**
+ * Its default file names, in its order. It also reads `compose.yml` and
+ * `compose.yaml`, which are Docker Compose files here.
+ */
+const FILENAMES = ["process-compose.yml", "process-compose.yaml"];
+const OVERRIDE_FILENAMES = [
+  "process-compose.override.yml",
+  "process-compose.override.yaml",
+];
+
+/** Set in each process, by process-compose and here. */
+const PROCESS_NAME_ENV = "PC_PROC_NAME";
+
+/** Which fields are read or need no word, and which stop the run. */
+type FieldRules = { quiet: ReadonlySet<string>; errors: readonly string[] };
+
+const PROJECT_FIELDS: FieldRules = {
+  quiet: new Set([
+    "disable_env_expansion",
+    "disable_stderr_color",
+    "environment",
+    "is_strict",
+    "is_tui_disabled",
+    "log_format",
+    "log_length",
+    "log_level",
+    "name",
+    "processes",
+    // Used only by templates, which are an error of their own.
+    "vars",
+    "version",
+  ]),
+  errors: ["env_cmds", "extends", "shell"],
+};
+
+const PROCESS_FIELDS: FieldRules = {
+  quiet: new Set([
+    "availability",
+    "color",
+    "command",
+    "description",
+    "disable_ansi_colors",
+    "disable_stderr_color",
+    "disabled",
+    "env_file",
+    "environment",
+    "is_disabled",
+    "is_dotenv_disabled",
+    "is_foreground",
+    "is_template_disabled",
+    "namespace",
+    "replicas",
+    "vars",
+    "working_dir",
+  ]),
+  errors: [
+    "depends_on",
+    "entrypoint",
+    "extends",
+    "is_daemon",
+    "is_elevated",
+    "mcp",
+    "schedule",
+  ],
+};
+
+/** `$$`, `${NAME}`, `${NAME:-default}`, or another `${...}` form. */
+const SUBSTITUTION_RE =
+  /\$\$|\$\{([A-Za-z_]\w*)(?:(:?-)([^{}]*))?\}|\$\{[^}\n]*\}?/g;
+
+/** A reference to another variable inside a dotenv value. */
+const DOTENV_REFERENCE_RE = /\$\{?[A-Z_]/;
+
+/** The names `--app` takes, which `local session restart` can find. */
+const NAME_RE = /^[A-Za-z0-9_-]+$/;
+
+type Env = Record<string, string | undefined>;
+type Fields = Record<string, unknown>;
+
+/** The processes a file starts, and what to tell the user about it. */
+export type ProcessComposeFile = {
+  filename: string;
+  processes: NamedCommand[];
+  /** Processes the file says not to start. */
+  skipped: string[];
+  warnings: string[];
+};
+
+/** One file being read. */
+class Reader {
+  readonly filename: string;
+  readonly cwd: string;
+  readonly env: Env;
+  readonly warnings: string[] = [];
+
+  constructor(filename: string, cwd: string, env: Env) {
+    this.filename = filename;
+    this.cwd = cwd;
+    this.env = env;
+  }
+
+  fail(message: string): never {
+    throw new ValidationError(
+      `${this.filename}: ${message}\n\nTo start your app without this file, pass its command after --, or use --app.`,
+      "process-compose",
+    );
+  }
+
+  warn(message: string): void {
+    this.warnings.push(`${this.filename}: ${message}`);
+  }
+
+  /** Fail or warn on the fields that have no effect here. */
+  checkFields(fields: Fields, { quiet, errors }: FieldRules, owner = ""): void {
+    const set = Object.keys(fields).filter((name) => isSet(fields[name]));
+    const blocking = set.filter((name) => errors.includes(name));
+    if (blocking.length > 0) {
+      this.fail(`${owner}${blocking.join(", ")} is not supported yet.`);
+    }
+    const ignored = set.filter(
+      (name) => !(quiet.has(name) || name.startsWith("x-")),
+    );
+    if (ignored.length > 0) {
+      this.warn(`${owner}${ignored.join(", ")} has no effect here.`);
+    }
+  }
+
+  /** The variables of a dotenv file, or undefined when there is no file. */
+  async dotenv(path: string): Promise<Record<string, string> | undefined> {
+    if (!existsSync(path)) {
+      return;
+    }
+    // Missing in Node.js 20.0 to 20.11, which the CLI still runs on.
+    const parse = parseEnv as typeof parseEnv | undefined;
+    if (!parse) {
+      return this.fail(`Reading ${path} needs Node.js 20.12 or later.`);
+    }
+    const vars = parse(await readFile(path, "utf-8")) as Record<string, string>;
+    const references = Object.keys(vars).filter((name) =>
+      DOTENV_REFERENCE_RE.test(vars[name] ?? ""),
+    );
+    if (references.length > 0) {
+      this.warn(
+        `${references.join(", ")} in ${path} is passed on as written, without filling in the variables it names.`,
+      );
+    }
+    return vars;
+  }
+
+  /** An `environment` list of `NAME=value` entries. */
+  environment(value: unknown, owner = ""): Record<string, string> {
+    if (!isSet(value)) {
+      return {};
+    }
+    if (!Array.isArray(value)) {
+      return this.fail(
+        `${owner}environment must be a list of NAME=value entries.`,
+      );
+    }
+    return Object.fromEntries(
+      value.map((entry) => {
+        const text = String(entry);
+        const split = text.indexOf("=");
+        return split > 0
+          ? [text.slice(0, split), text.slice(split + 1)]
+          : this.fail(`${owner}environment has "${text}", not NAME=value.`);
+      }),
+    );
+  }
+
+  /** Parse the file, after filling in its `${NAME}`s as process-compose does. */
+  async project(raw: string, dotenv: Env): Promise<Fields> {
+    // Loaded only for a project that has a file.
+    const { parse } = await import("@std/yaml/parse");
+    let otherForms: string[] = [];
+    const text = raw.replace(
+      SUBSTITUTION_RE,
+      (match, name?: string, operator?: string, fallback = "") => {
+        if (match === "$$") {
+          return "$";
+        }
+        if (!name) {
+          otherForms.push(match);
+          return match;
+        }
+        const value = dotenv[name] ?? this.env[name];
+        return operator === ":-" ? value || fallback : (value ?? fallback);
+      },
+    );
+    let project: unknown;
+    try {
+      project = parse(text);
+      if (isMapping(project) && project["disable_env_expansion"] === true) {
+        project = parse(raw);
+        otherForms = [];
+      }
+    } catch (error) {
+      return this.fail(error instanceof Error ? error.message : String(error));
+    }
+    if (otherForms.length > 0) {
+      this.fail(
+        `${otherForms.join(", ")} is not supported, only \${NAME} and \${NAME:-default}. Write $$ for a plain $.`,
+      );
+    }
+    return isMapping(project)
+      ? project
+      : this.fail("the file has no processes.");
+  }
+
+  /** One entry of `processes` that starts. */
+  async process(
+    name: string,
+    fields: Fields,
+    shared: { dotenv: Record<string, string>; env: Record<string, string> },
+  ): Promise<NamedCommand> {
+    const owner = `${name}: `;
+    if (!NAME_RE.test(name)) {
+      this.fail(`rename "${name}" to use only letters, digits, "_", and "-".`);
+    }
+    this.checkFields(fields, PROCESS_FIELDS, owner);
+    if (Number(fields["replicas"] ?? 1) > 1) {
+      this.fail(`${owner}replicas above 1 is not supported yet.`);
+    }
+    const { command, working_dir: workingDir, env_file: envFile } = fields;
+    if (typeof command !== "string" || !command.trim()) {
+      return this.fail(`${owner}it has no command.`);
+    }
+    const templated = [
+      fields["is_template_disabled"] === true ? "" : command,
+      workingDir,
+      envFile,
+      fields["environment"],
+    ];
+    if (templated.some((value) => String(value).includes("{{"))) {
+      this.fail(`${owner}{{ }} templates are not supported yet.`);
+    }
+    const cwd = isSet(workingDir)
+      ? resolve(this.cwd, String(workingDir))
+      : this.cwd;
+    if (!statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) {
+      this.fail(`${owner}working_dir ${cwd} is not a directory.`);
+    }
+    const fileEnv = isSet(envFile)
+      ? ((await this.dotenv(resolve(cwd, String(envFile)))) ??
+        this.fail(`${owner}env_file ${String(envFile)} was not found.`))
+      : {};
+    // The CLI's own env wins over .env, and everything else over both.
+    const dotenv = Object.entries(
+      fields["is_dotenv_disabled"] === true ? {} : shared.dotenv,
+    ).filter(([key]) => this.env[key] === undefined);
+    return {
+      name,
+      command: command.trim(),
+      cwd,
+      env: {
+        ...Object.fromEntries(dotenv),
+        [PROCESS_NAME_ENV]: name,
+        PC_REPLICA_NUM: "0",
+        ...shared.env,
+        ...fileEnv,
+        ...this.environment(fields["environment"], owner),
+      },
+      shell:
+        this.env["COMPOSE_SHELL"] ||
+        (process.platform === "win32" ? undefined : "bash"),
+      endsRun: this.endsRun(fields["availability"], owner),
+    };
+  }
+
+  /** Which exits of a process stop the others, from its `availability`. */
+  endsRun(availability: unknown, owner: string): NamedCommand["endsRun"] {
+    if (!isMapping(availability)) {
+      return "never";
+    }
+    const { restart } = availability;
+    if (restart === "always" || restart === "on_failure") {
+      this.warn(
+        `${owner}availability.restart has no effect here, so it is not restarted when it exits.`,
+      );
+    }
+    if (availability["exit_on_end"] === true) {
+      return "always";
+    }
+    return restart === "exit_on_failure" ? "failure" : "never";
+  }
+}
+
+/** Whether a YAML value is a mapping. */
+function isMapping(value: unknown): value is Fields {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Whether a field has a value that asks for something. */
+function isSet(value: unknown): boolean {
+  return typeof value === "object" && value !== null
+    ? Object.keys(value).length > 0
+    : value !== undefined && value !== null && value !== false && value !== "";
+}
+
+/**
+ * The name of the process-compose file in `cwd`, if any. None inside a
+ * process that such a file started: one that runs `sentry local` would
+ * otherwise start itself without end.
+ */
+export function findProcessCompose(
+  cwd: string,
+  env: Env = process.env,
+): string | undefined {
+  return env[PROCESS_NAME_ENV]
+    ? undefined
+    : FILENAMES.find((name) => existsSync(join(cwd, name)));
+}
+
+/** Read the process-compose file in `cwd`, if there is one. */
+export async function readProcessCompose(
+  cwd: string,
+  env: Env = process.env,
+): Promise<ProcessComposeFile | undefined> {
+  const filename = findProcessCompose(cwd, env);
+  if (!filename) {
+    return;
+  }
+  const reader = new Reader(filename, cwd, env);
+  const override = OVERRIDE_FILENAMES.find((name) =>
+    existsSync(join(cwd, name)),
+  );
+  if (override) {
+    reader.fail(`${override} is not supported yet.`);
+  }
+  const dotenv = (await reader.dotenv(join(cwd, ".env"))) ?? {};
+  const project = await reader.project(
+    await readFile(join(cwd, filename), "utf-8"),
+    dotenv,
+  );
+  reader.checkFields(project, PROJECT_FIELDS);
+  const shared = { dotenv, env: reader.environment(project["environment"]) };
+  const entries = isMapping(project["processes"])
+    ? Object.entries(project["processes"])
+    : [];
+  const skipped: string[] = [];
+  const processes = await Promise.all(
+    entries.flatMap(([name, fields]) => {
+      if (!isMapping(fields)) {
+        return reader.fail(`${name}: it has no command.`);
+      }
+      // is_disabled, a string, wins over disabled. A foreground process starts
+      // only when someone asks process-compose for it.
+      const disabled = fields["is_disabled"] ?? fields["disabled"];
+      if (
+        disabled === true ||
+        disabled === "true" ||
+        fields["is_foreground"] === true
+      ) {
+        skipped.push(name);
+        return [];
+      }
+      return [reader.process(name, fields, shared)];
+    }),
+  );
+  if (processes.length === 0) {
+    reader.fail("it has no process to start.");
+  }
+  return { filename, processes, skipped, warnings: reader.warnings };
+}

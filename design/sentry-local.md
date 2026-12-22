@@ -149,8 +149,15 @@ account.
 - `local run` with two or more quoted commands starts them together, all
   sending to one receiver. Stopping them stops every process each command
   started, not only its shell (on Windows, only the shell).
-- Each process of a run has a name: the name of its `--app name=command`, or
-  else its 1-based position. Two processes of a run never share
+- With no command, a run starts what the project's process-compose file
+  names, before it looks for one dev command. The file only fills in the
+  same named processes that `--app` gives; nothing writes one, and the
+  process-compose binary is never needed.
+- A process-compose field is never ignored in silence: one that decides what
+  starts, or when, is an error until it is supported, and any other one is a
+  warning (`sentry-local#process-compose`).
+- Each process of a run has a name: the name of its `--app name=command` or
+  its process-compose entry, or else its 1-based position. Two processes of a run never share
   a name. Captured output carries it as `service.name`.
 - In a session, each process sends to its own URL under the session's, so
   `local log list <session> <process>` covers SDK logs and captured output
@@ -160,7 +167,8 @@ account.
 - A run ends when one of its processes exits on its own, and stops the
   others. A process that `local session restart` started does not end the
   run when it exits, unless no other process is left running, so a crash can
-  be fixed and restarted without restarting the rest.
+  be fixed and restarted without restarting the rest. A process from a
+  process-compose file ends the run only when its `availability` says so.
 - `local session restart` reaches only runs with `--session`, and only
   through the daemon: the daemon passes a restart to the run over the run's
   own leased session stream, so a run opens no listener of its own. The
@@ -191,6 +199,8 @@ account.
 - An app that sends a span through both a Sentry SDK and an OpenTelemetry
   exporter shows it once in traces and span lists, but the tail and
   `local event list` show both deliveries.
+- `local run` reads no `depends_on`, probes, restart policies, `replicas`, or
+  templates from a process-compose file.
 - The daemon's Sentry API does not serve trace-meta, replays, the project
   list, attribute names or values, issues, single events, datasets other
   than spans, or any aggregate.
