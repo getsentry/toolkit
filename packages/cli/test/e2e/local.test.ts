@@ -991,15 +991,13 @@ describe("Local daemon E2E", () => {
       sentry.listen(0, "127.0.0.1", resolve),
     );
     const { port } = sentry.address() as AddressInfo;
-    const run = (...args: string[]) =>
-      runCli(args, {
-        env: {
-          SENTRY_CONFIG_DIR: getConfigDir(),
-          SENTRY_CLI_NO_TELEMETRY: "1",
-          SENTRY_AUTH_TOKEN: "real-token",
-          SENTRY_URL: `http://127.0.0.1:${port}`,
-        },
-      });
+    const sentryEnv = {
+      SENTRY_CONFIG_DIR: getConfigDir(),
+      SENTRY_CLI_NO_TELEMETRY: "1",
+      SENTRY_AUTH_TOKEN: "real-token",
+      SENTRY_URL: `http://127.0.0.1:${port}`,
+    };
+    const run = (...args: string[]) => runCli(args, { env: sentryEnv });
     try {
       for (const command of [
         ["issue", "resolve", "@local/123456789012"],
@@ -1028,15 +1026,19 @@ describe("Local daemon E2E", () => {
       const noErrors = await run("issue", "view", "@local/@latest");
       expect(noErrors.stderr).toContain("found no errors");
 
+      // No PATH, so the CLI finds no browser to open and prints the link.
+      const env = { ...sentryEnv, PATH: "" };
       for (const command of [
         ["trace", "view", `@local/${id}`],
         ["trace", "logs", `@local/${id}`],
       ]) {
         // oxlint-disable-next-line no-await-in-loop -- CLI runs share one config directory and daemon
-        const { exitCode, stdout } = await run(...command, "--web");
+        const { exitCode, stdout } = await runCli([...command, "--web"], {
+          env,
+        });
         expect(exitCode).toBe(0);
         expect(stdout).toMatch(
-          /Opening in browser|:\d+\/organizations\/@local\/explore\/traces\//,
+          /:\d+\/organizations\/@local\/explore\/traces\//,
         );
       }
       expect(requests).toEqual([]);
