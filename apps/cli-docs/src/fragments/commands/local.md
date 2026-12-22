@@ -148,7 +148,7 @@ export default Sentry.withSentry(
 
 While `local run` is active, `tunnel` sends Worker events only to the local server, even with a real DSN.
 
-**Features that need a DSN.** Without one, the browser SDK drops session replays and does not add trace headers to its requests, so browser and server traces do not link. The Python SDK drops logs still buffered when the process exits. To get these, set a placeholder DSN such as `https://local@localhost/0` while you run under `local run`. In the browser, send through `tunnel` instead of the integration, so nothing goes to the placeholder and nothing arrives twice:
+**Features that need a DSN.** Without one, the browser SDK drops session replays and does not add trace headers to its requests, so browser and server traces do not link. The Node.js SDK adds none either, so a Node.js service and the services it calls show up as separate traces. The Python SDK drops logs still buffered when the process exits. To get these, set a placeholder DSN such as `https://local@localhost/0` while you run under `local run`. In the browser, send through `tunnel` instead of the integration, so nothing goes to the placeholder and nothing arrives twice:
 
 ```ts
 Sentry.init({

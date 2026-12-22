@@ -151,7 +151,7 @@ sentry local -f ai
 # integrations: [Sentry.spotlightBrowserIntegration({ sidecarUrl: process.env.NEXT_PUBLIC_SENTRY_SPOTLIGHT })]
 # Cloudflare Workers capture nothing until withSentry() sets
 # tunnel: env.SENTRY_SPOTLIGHT and a DSN (a placeholder works).
-# Replays and browser-to-server trace links need a DSN too. Next.js edge code
+# Replays, and trace links from browsers and Node.js, need a DSN too. Next.js edge code
 # sends only errors (through the Node.js server). See `sentry help local run`.
 ```
 

@@ -770,8 +770,10 @@ export const runCommand = buildCommand({
       "    spotlightBrowserIntegration({ sidecarUrl: <the variable> }).\n" +
       "  - Cloudflare Workers (wrangler dev) need\n" +
       "    tunnel: env.SENTRY_SPOTLIGHT and a DSN (a placeholder works).\n" +
-      "  - Without a DSN, browser replays are dropped and browser-to-server\n" +
-      "    traces do not link. Python also drops logs buffered at exit.\n" +
+      "  - Without a DSN, browser and Node.js apps send no trace headers, so\n" +
+      "    their traces do not link to the services they call. Browser replays\n" +
+      "    and the logs Python buffers at exit are dropped too. A placeholder\n" +
+      "    DSN such as https://local@localhost/0 fixes this.\n" +
       "  - The Next.js edge runtime sends no messages or logs here; its\n" +
       "    errors still arrive through the Node.js server.\n" +
       "Full setup for each SDK:\n" +
