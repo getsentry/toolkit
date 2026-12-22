@@ -43,6 +43,11 @@ export type SearchDataset<R extends SearchRecord> = {
   ) => LocalAttributeValue | null;
   /** Fields that search values parse as, not as text. */
   readonly searchTypes: SearchFieldTypes;
+  /**
+   * Text fields that look ordered, such as a severity, but can't be
+   * compared, each with a filter to use instead.
+   */
+  readonly listFilters?: Readonly<Record<string, string>>;
   /** Response types of the fields that are not strings. */
   readonly fieldTypes: Readonly<Record<string, string>>;
   /** Fields to name when a request asks for ones that are not served. */
@@ -219,6 +224,7 @@ export const LOGS: SearchDataset<LocalLogRecord> = {
     numeric: ["timestamp_precise", "severity_number"],
     date: ["timestamp"],
   },
+  listFilters: { severity: "severity:[warn,error,fatal]" },
   fieldTypes: {
     timestamp: "date",
     timestamp_precise: "number",
@@ -284,6 +290,7 @@ export const ERRORS: SearchDataset<LocalEventRecord> = {
       ? new Date(event.time * 1000).toISOString()
       : (errorField(event, project, key) ?? null),
   searchTypes: { date: ["timestamp"] },
+  listFilters: { level: "level:[warning,error,fatal]" },
   fieldTypes: { timestamp: "date" },
   exampleFields: LOCAL_EXAMPLE_FIELDS.errors,
 };
