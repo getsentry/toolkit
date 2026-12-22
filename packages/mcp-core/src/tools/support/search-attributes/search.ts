@@ -264,6 +264,8 @@ export async function runSearchAttributes(
       totalAttributes: rows.length,
       mayBeIncomplete: !allSearchHintCallsSuccessful && rowsReachesLimit,
       apiNotes,
+      canEditAttributes:
+        context.availableToolNames?.has("update_attribute") ?? false,
     }),
     { keyCapReached: rowsReachesLimit },
   );
