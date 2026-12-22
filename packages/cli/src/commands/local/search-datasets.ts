@@ -108,6 +108,8 @@ export function spanField(
       return span.platform;
     case "sdk.name":
       return span.sdkName;
+    case "process":
+      return span.process;
     default:
       return attributeField(span, key);
   }
@@ -180,6 +182,8 @@ function logField(
       return Math.round(log.time * 1e9);
     case "project":
       return project;
+    case "process":
+      return log.process;
     case "sdk.name":
     case "sdk.version":
       return log.attributes[`sentry.${key}`];

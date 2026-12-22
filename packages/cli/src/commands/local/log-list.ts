@@ -6,11 +6,7 @@
 
 import { decodeUuidV7Timestamp } from "../../lib/hex-id.js";
 import type { ParsedReceiverEnvelope } from "./envelope.js";
-import {
-  type LocalAttributeValue,
-  processAttributes,
-  typedAttributes,
-} from "./span-records.js";
+import { type LocalAttributeValue, typedAttributes } from "./span-records.js";
 import { type LocalTraceLog, logEntries, readLog } from "./trace-tree.js";
 
 /** One `local log list` entry. */
@@ -69,10 +65,7 @@ export function collectLogRecords(
           severityNumber:
             typeof severityNumber === "number" ? severityNumber : undefined,
           process,
-          attributes: {
-            ...processAttributes(process),
-            ...typedAttributes(entry["attributes"]),
-          },
+          attributes: typedAttributes(entry["attributes"]),
         };
       });
   });
