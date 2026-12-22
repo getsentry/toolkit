@@ -370,6 +370,52 @@ describe("Local daemon E2E", () => {
     ).toHaveLength(1);
   }, 30_000);
 
+  test("session restart ends the old app, not only its shell", async () => {
+    const port = await availablePort();
+    const url = `http://127.0.0.1:${port}`;
+    const script = join(getConfigDir(), "app.cjs");
+    // It answers with its own PID, and a request to /stop ends it.
+    await writeFile(
+      script,
+      `require("http").createServer((q, r) => r.end(String(process.pid), () => q.url === "/stop" && process.exit())).listen(${port}, "127.0.0.1")`,
+    );
+    const pid = async () => {
+      const response = await fetch(url).catch(() => undefined);
+      return response && Number(await response.text());
+    };
+    const run = runCli(
+      [
+        "local",
+        "run",
+        "--session",
+        "tree",
+        "--port",
+        String(await availablePort()),
+        "--app",
+        `api="${process.execPath}" "${script}"`,
+      ],
+      {
+        env: {
+          SENTRY_CONFIG_DIR: getConfigDir(),
+          SENTRY_CLI_NO_TELEMETRY: "1",
+          SENTRY_AUTH_TOKEN: "",
+          SENTRY_TOKEN: "",
+        },
+      },
+    );
+    await expect.poll(pid, { timeout: 30_000 }).toBeTypeOf("number");
+    const old = must(await pid());
+
+    const restarted = await cli("session", "restart", "tree", "api");
+    expect(restarted.exitCode, restarted.stderr).toBe(0);
+    expect(() => process.kill(old, 0)).toThrow("ESRCH");
+    await expect.poll(pid, { timeout: 30_000 }).toBeTypeOf("number");
+    expect(await pid()).not.toBe(old);
+
+    await fetch(`${url}/stop`);
+    expect((await run).exitCode).toBe(0);
+  }, 90_000);
+
   test("close freezes capture and reconnect replays a finite archive until reset", async () => {
     const session = await createSession("archive", await availablePort());
     await ingest(session, "saved-id", "saved-before-close");
