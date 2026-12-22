@@ -19,6 +19,7 @@ import {
   isLoopbackHost,
   LOOPBACK_ORIGIN_RE,
 } from "./loopback.js";
+import { mountLocalSentryApi, receiverSource } from "./sentry-api.js";
 import {
   ALLOWED_ORIGIN_FLAG,
   createAllowedOrigins,
@@ -717,6 +718,10 @@ export function buildApp(
       });
     });
   });
+
+  // The Sentry API of organization `local`, served like `/stream` on whatever
+  // interface the receiver listens on.
+  mountLocalSentryApi(app, receiverSource(buffer));
 
   return app;
 }
