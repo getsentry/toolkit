@@ -337,10 +337,11 @@ function isHostedUiStreamRequest(request: {
   );
 }
 
-/** The receiver's ingest paths, which take `POST`. */
-const INGEST_PATH_RE = /^\/(?:stream|api\/[^/]+\/envelope\/?)$/;
+/** The receiver's ingest paths, which take `POST`: envelopes and OTLP/HTTP. */
+const INGEST_PATH_RE =
+  /^\/(?:stream(?:\/v1\/(?:traces|logs)\/?)?|api\/[^/]+\/envelope\/?)$/;
 
-/** An SDK sending an envelope, or a browser's preflight for one. */
+/** An SDK or OTLP exporter sending telemetry, or a browser's preflight for it. */
 function isIngestRequest(request: {
   method: string;
   path: string;
@@ -648,6 +649,22 @@ export function buildApp(
   app.post("/stream", ingest);
   app.post("/api/:projectId/envelope/", ingest);
   app.post("/api/:projectId/envelope", ingest);
+
+  // OTLP/HTTP exporters take `/stream` as their endpoint and append
+  // `/v1/<signal>`, as for a session URL.
+  for (const signal of ["traces", "logs"] as const)
+    for (const path of [`/stream/v1/${signal}`, `/stream/v1/${signal}/`])
+      app.post(path, async (c) => {
+        const { ingestOtlp, otlpResponse } = await import("./otlp.js");
+        const outcome = await ingestOtlp(buffer, signal, {
+          body: await readReceiverBody(c.req.raw, MAX_BODY_BYTES),
+          contentType: c.req.header("content-type"),
+          encoding: c.req.header("content-encoding"),
+          receiverUrl: c.req.url,
+          userAgent: c.req.header("user-agent"),
+        });
+        return otlpResponse(c, outcome);
+      });
 
   /**
    * SSE stream — overlay / UI clients connect here to receive a

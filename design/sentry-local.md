@@ -17,7 +17,8 @@ account.
 - Telemetry stays on the machine and is temporary. It lives in memory, is
   reachable only over loopback unless the user binds a receiver to another
   interface, and ends when the daemon stops.
-- Existing Sentry SDK Spotlight transports work unchanged.
+- Existing Sentry SDK Spotlight transports work unchanged, and an app
+  instrumented only with OpenTelemetry shows its traces and logs too.
 
 ## Entry points
 
@@ -53,6 +54,20 @@ account.
 - Each session has one URL, `http://localhost:8969/stream/<id>`: SDKs post
   envelopes to it and viewers read its stream. The daemon's own `/stream`
   sends its session list and updates it as sessions start and close.
+- OpenTelemetry exporters send traces and logs over OTLP/HTTP, in protobuf
+  or JSON, to `/v1/traces` and `/v1/logs` under a session URL, under one of
+  its process URLs, or under a receiver's `/stream`. That is the same base URL as `SENTRY_SPOTLIGHT`, so
+  `local run` gives it to the app as `OTEL_EXPORTER_OTLP_ENDPOINT`, with
+  `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`, unless the app already sets an
+  endpoint. Local serves no gRPC, no metrics, and no OTLP ports (4317, 4318),
+  which carry no session and belong to a real collector
+  (`sentry-local#otlp-ingest`).
+- Local turns OTLP spans and logs into Sentry spans and logs as Relay does,
+  from Relay's own test cases: each service's entry span (no parent, or a
+  remote one) is a segment, deprecated attributes get the names
+  `sentry-conventions` gives them, spans get a `sentry.op`, and a span with
+  no name gets one from the conventions' name templates. It does not
+  scrub, group, or price them, since nothing leaves the machine.
 - Session URLs carry no key. Any process on the machine can read or send to a
   session; browser pages can reach the daemon only from loopback origins and
   the hosted viewer.
@@ -129,4 +144,5 @@ account.
 
 ## Gaps
 
-None.
+- An app that sends a span through both a Sentry SDK and an OpenTelemetry
+  exporter shows it twice. Spans are never deduplicated, as in Relay.

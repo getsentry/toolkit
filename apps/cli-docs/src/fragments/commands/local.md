@@ -45,6 +45,8 @@ Env vars injected into the child process:
 | `<PREFIX>SENTRY_SPOTLIGHT` | `http://localhost:<port>/stream` |
 | `SENTRY_TRACES_SAMPLE_RATE` | `1` (unless already set) |
 | `SENTRY_RELEASE` | `sentry-cli-local` (unless already set) |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | `http://localhost:<port>/stream` (unless already set) |
+| `OTEL_EXPORTER_OTLP_PROTOCOL` | `http/protobuf` (only with the endpoint above, unless already set) |
 
 The `<PREFIX>` variants put the URL where your bundler can inline it into browser code: `PUBLIC_` (SvelteKit, Astro, Qwik), `NEXT_PUBLIC_` (Next.js), `VITE_` (Vite), `NUXT_PUBLIC_` (Nuxt), `REACT_APP_` (Create React App), `VUE_APP_` (Vue CLI), and `GATSBY_` (Gatsby). The browser SDK does not read them on its own yet.
 
@@ -174,6 +176,8 @@ Sentry.init({
 
 A full origin such as `https://myapp.local:3000` matches only that scheme, host, and port. A bare hostname such as `myapp.local` matches that host on any scheme and port. There are no wildcards, so `myapp.local` doesn't match `api.myapp.local`. Repeat the flag or separate values with commas. A listed origin gets the same access as a `localhost` page: it can send envelopes, read the event stream and single envelopes, clear events, and change retention. `-A` applies only to a server the command starts: it can't be combined with `--session`, and a server already running on the port keeps its own allowed origins.
 
+**OpenTelemetry.** An app instrumented with an OpenTelemetry SDK and its OTLP exporter needs no Sentry SDK. `local run` points the exporter at the receiver or session through `OTEL_EXPORTER_OTLP_ENDPOINT`, and the exporter posts traces to `/v1/traces` and logs to `/v1/logs` under it. Local takes OTLP over HTTP, in protobuf or JSON, and converts it to Sentry spans and logs the way Relay does: each service's entry span becomes a segment, deprecated attribute names get their current names, and spans get an operation such as `http.server` or `db`. gRPC and metrics are not supported, and Local does not listen on the OTLP ports 4317 and 4318. If the app sets its own `OTEL_EXPORTER_OTLP_ENDPOINT`, it keeps it. A signal-specific variable such as `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` also takes precedence over the injected endpoint. An app that sends through both a Sentry SDK and an OTLP exporter shows its spans twice.
+
 **Not supported yet.** The Next.js edge runtime (`@sentry/vercel-edge`) has no Spotlight support. Edge errors still arrive through the Node.js server, but edge messages and logs do not.
 
 ## Browser UI
@@ -192,6 +196,8 @@ Chrome asks before a public site like local.sentry.dev can reach localhost. If t
 |--------|---------------------------------|----------------------------------------------------|
 | `POST` | `/stream`                       | Envelope ingest                                    |
 | `POST` | `/api/{projectId}/envelope/`    | Sentry SDK ingest path                             |
+| `POST` | `/stream/v1/traces`             | OTLP/HTTP traces (protobuf or JSON)                |
+| `POST` | `/stream/v1/logs`               | OTLP/HTTP logs (protobuf or JSON)                  |
 | `GET`  | `/stream`                       | Server-Sent Events feed of incoming envelopes      |
 | `GET`  | `/health`                       | Liveness check (returns `OK`)                      |
 | `GET`  | `/`                             | Redirects a browser to the hosted viewer           |
@@ -386,6 +392,10 @@ How an SDK reaches a session depends on its Spotlight support:
 - **Deno**: `@sentry/deno` doesn't read `SENTRY_DSN`, so pass it the `dsn`
   from `sentry local session view <name> --json`. An app that uses
   `npm:@sentry/node` reads `SENTRY_SPOTLIGHT` like Node.js.
+- **OpenTelemetry exporters** send OTLP/HTTP to
+  `http://localhost:8969/stream/<id>/v1/traces` and `/v1/logs`. `local run
+  --session` sets `OTEL_EXPORTER_OTLP_ENDPOINT` to the app's own URL under the
+  session, which exporters append those paths to, unless it is already set.
 
   Ruby uses only the host and port from `SENTRY_SPOTLIGHT` and posts to
   `/stream`, so the session path is lost. Set

@@ -174,6 +174,53 @@ export function withReceiverBarrier(
   return operation;
 }
 
+/** Content encodings the receiver decodes. */
+const CONTENT_ENCODINGS = new Set(["identity", "gzip", "deflate", "br"]);
+
+/**
+ * A request's `Content-Encoding`, normalized, or 415 when the receiver can't
+ * decode it. Undefined means none.
+ */
+export function contentEncoding(
+  header: string | undefined,
+): string | undefined | 415 {
+  const encoding = header?.trim().toLowerCase();
+  if (encoding && !CONTENT_ENCODINGS.has(encoding)) return 415;
+  return encoding || undefined;
+}
+
+/**
+ * Decode a body sent with `encoding` (from {@link contentEncoding}): 413
+ * when it decodes past {@link MAX_DECODED_BYTES}, 400 when it does not
+ * decode. A body sent without an encoding comes back as it is, whatever
+ * its size.
+ */
+export async function decompressBody(
+  body: Buffer,
+  encoding: string | undefined,
+): Promise<Buffer | 400 | 413> {
+  if (!encoding || encoding === "identity") return body;
+  try {
+    return await new Promise<Buffer>((resolve, reject) => {
+      const completed = (error: Error | null, output: Buffer) => {
+        if (error) reject(error);
+        else resolve(output);
+      };
+      const options = { maxOutputLength: MAX_DECODED_BYTES };
+      if (encoding === "gzip") gunzip(body, options, completed);
+      else if (encoding === "deflate") inflate(body, options, completed);
+      else brotliDecompress(body, options, completed);
+    });
+  } catch (error) {
+    return typeof error === "object" &&
+      error !== null &&
+      "code" in error &&
+      error.code === "ERR_BUFFER_TOO_LARGE"
+      ? 413
+      : 400;
+  }
+}
+
 /** Decode serially within a bounded queue; clear invalidates preceding admissions. */
 export function ingestReceiverEnvelope(
   buffer: ReceiverBuffer,
@@ -202,37 +249,17 @@ export function ingestReceiverEnvelope(
     contentType !== CONTENT_TYPE
   )
     return Promise.resolve(415);
-  const encoding = input.encoding?.trim().toLowerCase();
-  if (encoding && !["identity", "gzip", "deflate", "br"].includes(encoding))
-    return Promise.resolve(415);
+  const encoding = contentEncoding(input.encoding);
+  if (encoding === 415) return Promise.resolve(415);
   const state = stateFor(buffer);
   if (state.pending.size >= MAX_PENDING) return Promise.resolve(503);
   const generation = state.generation;
   const operation = state.queue.then(
     async (): Promise<Exclude<IngestResult, 400 | 415>> => {
       if (generation !== state.generation) return 503;
-      let body = input.body;
-      if (encoding && encoding !== "identity") {
-        try {
-          body = await new Promise<Buffer>((resolve, reject) => {
-            const completed = (error: Error | null, output: Buffer) => {
-              if (error) reject(error);
-              else resolve(output);
-            };
-            const options = { maxOutputLength: MAX_DECODED_BYTES };
-            if (encoding === "gzip") gunzip(body, options, completed);
-            else if (encoding === "deflate") inflate(body, options, completed);
-            else brotliDecompress(body, options, completed);
-          });
-        } catch (error) {
-          return typeof error === "object" &&
-            error !== null &&
-            "code" in error &&
-            error.code === "ERR_BUFFER_TOO_LARGE"
-            ? 413
-            : rejected("The body could not be decompressed.");
-        }
-      }
+      let body = await decompressBody(input.body, encoding);
+      if (body === 400) return rejected("The body could not be decompressed.");
+      if (body === 413) return 413;
       if (generation !== state.generation) return 503;
       if (body.length > MAX_DECODED_BYTES) return 413;
       if (input.closed) return 410;
