@@ -159,6 +159,8 @@ The CLI accepts these formats wherever a command takes an issue:
 | `[<org>/]<project>#<id>` | `my-org/cli#CLI-G` | GitHub-style: `<org>/<project>#<id>` is the same as `<org>/<project>/<id>`, `<project>#<id>` as `<project>:<id>`, and `#<id>` as `<id>` |
 | `<project>:<id>` | `cli:CLI-G` | An issue in that project. `<id>` is a short ID, its suffix, or a numeric ID |
 | `[<org>/]@<selector>` | `@latest` | The top issue in the organization: `@latest` (most recent) or `@most_frequent` |
+| `@local/[<session>/]<id>` | `@local/my app/123456789` | An issue of a Sentry Local session, by its numeric ID |
+| `@local/<session name>` | `@local/my app` | Always fails: it names no issue. Add the issue's ID after a slash |
 | `https://<org>.sentry.io/issues/<id>/` | `https://my-org.sentry.io/issues/123456789/` | An issue URL or share link copied from Sentry |
 | `<text with spaces>` | `login timeout` | The one issue in the organization whose search matches the text. Quote it in the shell |
 <!-- GENERATED:END issue-id-formats -->

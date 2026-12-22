@@ -18,14 +18,9 @@ import {
   type ParsedIssueArg,
   parseIssueIdentifier,
 } from "./issue-identifier.js";
-import {
-  hasSpacedLocalSession,
-  isLocalTargetArgument,
-  LOCAL_ORG,
-  targetInHint,
-} from "./local-server.js";
+import { targetInHint } from "./local-server.js";
 import { applySentryUrlContext } from "./sentry-url-parser.js";
-import { isAllDigits, shellQuote } from "./utils.js";
+import { shellQuote } from "./utils.js";
 
 export type { ParsedIssueArg } from "./issue-identifier.js";
 
@@ -66,10 +61,6 @@ export function parseIssueArgument(arg: string): IssueArgument {
       "issue identifier",
     );
   }
-  const local = parseLocalIssue(input);
-  if (local) {
-    return { text: arg, parsed: local };
-  }
   // One token: an identifier (validated below, for its own messages) or a
   // name
   const { ids, name } = parseIdArguments([input], ID_KINDS.issue, {
@@ -81,26 +72,6 @@ export function parseIssueArgument(arg: string): IssueArgument {
   }
   const { parsed, baseUrl } = parseIssueIdentifier(ids[0] ?? input);
   return { text: arg, parsed, ...(baseUrl && { baseUrl }) };
-}
-
-/**
- * `@local/<session>/<issue-id>`. A session can have any name, so only the ID
- * is read: like a project before a numeric ID, the session is redundant.
- *
- * @returns `undefined` for every other form
- */
-function parseLocalIssue(input: string): ParsedIssueArg | undefined {
-  if (!isLocalTargetArgument(input)) {
-    return;
-  }
-  const path = input.slice(LOCAL_ORG.length + 1);
-  const id = path.slice(path.lastIndexOf("/") + 1);
-  if (isAllDigits(id)) {
-    return { type: "explicit-org-numeric", org: LOCAL_ORG, numericId: id };
-  }
-  return hasSpacedLocalSession(input)
-    ? { type: "explicit-org-suffix", org: LOCAL_ORG, suffix: path }
-    : undefined;
 }
 
 /**

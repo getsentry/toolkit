@@ -602,6 +602,10 @@ Which argument is the ID and which is its target is decided by
 grammar knows no kind of ID: the command's `ID_KINDS` entry tells it what an
 ID looks like, so the syntax cannot drift between commands. It accepts any
 input; errors come from `parseIdArguments`, never Peggy's own syntax errors.
+A special form belongs in a grammar too, not in a check before it:
+`@local/<session>`, whose session can have any name, is an alternative in
+`org-project-target.pegjs`, `issue-argument.pegjs`, and
+`pasted-arguments.pegjs` (IDs pasted into one argument).
 
 **Shell completion:** Every visible positional and every visible
 value-taking flag declares a completion kind, a key of `COMPLETERS` in

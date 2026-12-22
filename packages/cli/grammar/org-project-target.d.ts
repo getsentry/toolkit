@@ -21,6 +21,8 @@ export type OrgProjectTargetGrammarOptions = {
   isNameFilter?: (value: string) => boolean;
   /** Throw when `value` is not a valid slug. */
   checkSlug: (value: string, label: string) => void;
+  /** Throw when `@local/<value>` can't read the session, only its ID can. */
+  checkSession: (value: string) => void;
   /** Throw when `value` starts with `@`. */
   rejectAt: (value: string, label: string) => void;
   /** Throw a validation error. */

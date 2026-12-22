@@ -30,6 +30,10 @@ export type IssueSyntax =
       readonly org?: string;
       readonly selector: string;
     }
+  /** `@local/[<session>/]<numeric-id>` */
+  | { readonly form: "local-id"; readonly id: string }
+  /** `@local/<session>` with spaces, and no ID */
+  | { readonly form: "local-session"; readonly session: string }
   /** `[<prefix>]#<fragment>`, split at the first `#` */
   | {
       readonly form: "hash";
