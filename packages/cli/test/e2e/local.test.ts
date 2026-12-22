@@ -526,6 +526,40 @@ describe("Local daemon E2E", () => {
       expect(isAlive(running)).toBe(false);
     }, 90_000);
 
+    test("takes the session name as one word before -- or with --app", async () => {
+      const command = await node("setInterval(() => {}, 1000)");
+      const script = join(getConfigDir(), `script-${scripts}.cjs`);
+      const run = async (...args: string[]) => {
+        const { exitCode, stdout, stderr } = await runCli(
+          ["local", "run", ...args],
+          {
+            env: {
+              SENTRY_CONFIG_DIR: getConfigDir(),
+              SENTRY_CLI_NO_TELEMETRY: "1",
+              SENTRY_AUTH_TOKEN: "",
+              SENTRY_TOKEN: "",
+            },
+          },
+        );
+        expect(exitCode, stderr).toBe(0);
+        return { stderr, label: JSON.parse(stdout).session.label as string };
+      };
+      const port = String(await availablePort());
+      const flags = ["--wait", "--json", "--port", port];
+
+      const single = await run("web", ...flags, "--", process.execPath, script);
+      expect(single.label).toBe("web");
+      expect(single.stderr).toContain(
+        `Running ${process.execPath} ${script} in session web`,
+      );
+      const apps = await run("apps", ...flags, "--app", `api=${command}`);
+      expect(apps.label).toBe("apps");
+      expect(apps.stderr).toContain("Running api in session apps");
+
+      expect((await cli("session", "close", "web")).exitCode).toBe(0);
+      expect((await cli("session", "close", "apps")).exitCode).toBe(0);
+    }, 90_000);
+
     test("runs in a directory with a space in its name", async () => {
       const cwd = join(getConfigDir(), "my app");
       await mkdir(cwd, { recursive: true });

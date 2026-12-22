@@ -193,6 +193,8 @@ By default, events are gone when `sentry local run` exits. Name a session to kee
 | `sentry local trace view web <trace-id>` | One trace as a tree of spans |
 | `sentry local log list web` | Log lines. `--level warn` hides less severe ones |
 
+You can leave out `--session` and put the name first: `sentry local run web -- npm run dev`, or before `--app`. The word is part of the command instead when no `--` follows, as in `sentry local run npm start`, when an option comes after `--`, as in `sentry local run serve -- --port 3000`, or when it isn't a plain name, as in `sentry local run ./dev.sh -- build`.
+
 To see only some of your apps, name them after the session, as in `sentry local log list web api`. This works for `event list`, `trace list`, and `log list`.
 
 Add `--json` to any of them. You can shorten event and trace IDs to their first 8 characters.

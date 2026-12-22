@@ -104,6 +104,10 @@ account.
 - `local run --session <name>` joins the open session with that name, and
   creates one only when none is open, so runs at the same time share one
   session. A run holds the session only while it runs, even when it is killed.
+- One word before `--`, or with `--app`, is short for `--session` on
+  `local run`. A word on its own, before an option as in
+  `serve -- --port 3000`, or with other characters than a session name has, as
+  in `./dev.sh -- build`, stays the command.
 - A session or receiver stores and shows an error, transaction, or feedback
   once per event ID while it retains that event, so an SDK that sends to both
   Spotlight and a DSN does not show it twice. Replay segments, check-ins, logs,

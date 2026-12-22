@@ -534,7 +534,7 @@ Run a command with the local dev server enabled
 
 | Argument | Description |
 |----------|-------------|
-| `<command...>` | Command to run, or several quoted commands to start together |
+| `<command...>` | Command to run, or several quoted commands to start together. One word before -- or with --app names the session |
 
 **Flags:**
 - `-p, --port <value> - Port for the local server (default: 8969)`
@@ -593,7 +593,7 @@ sentry local run -- npm run dev
 sentry local run -- python manage.py runserver
 
 # Capture into a daemon session, inspect it after the app exits, then clean up
-sentry local run --session web -- npm run dev
+sentry local run web -- npm run dev
 sentry local session list --json
 sentry local session view web --json
 sentry local session retention web --max-envelopes 2000
@@ -610,7 +610,7 @@ sentry local daemon stop
 sentry local run --verify --timeout 120 --app web='npm run dev' --app api='python manage.py runserver'
 
 # Name two services in a session, then restart one after a fix
-sentry local run --session app --app api='python manage.py runserver' --app web='npm run dev'
+sentry local run app --app api='python manage.py runserver' --app web='npm run dev'
 sentry local session restart app api
 
 # Start the project's processes in the background, wait until they are ready, then read their logs and stop them
