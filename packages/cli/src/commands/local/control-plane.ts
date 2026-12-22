@@ -94,11 +94,21 @@ const sessionPath = (id: string) => `/stream/${id}`;
  * to the session URL, and Go, Rust, PHP, and Ruby build
  * `<path>/api/<project>/envelope/` from a DSN under it.
  */
-const SESSION_INGEST_PATHS = [
+const INGEST_SUFFIXES = [
   "/stream",
   "/api/:projectId/envelope",
   "/api/:projectId/envelope/",
-].map((suffix) => `${SESSION_PATH}${suffix}`);
+];
+/**
+ * Each process of a run sends to its own path under the session, so
+ * `local log list` can tell which one wrote a log.
+ */
+const PROCESS_PATH = `${SESSION_PATH}/process/:process`;
+const SESSION_INGEST_PATHS = [
+  ...INGEST_SUFFIXES.map((suffix) => `${SESSION_PATH}${suffix}`),
+  PROCESS_PATH,
+  ...INGEST_SUFFIXES.map((suffix) => `${PROCESS_PATH}${suffix}`),
+];
 /**
  * OTLP/HTTP paths under a session URL, which exporters build by appending
  * `/v1/<signal>` to `OTEL_EXPORTER_OTLP_ENDPOINT`. Relay also takes them
@@ -540,6 +550,7 @@ export function createLocalControlPlane({
           ...sessionWithUrls(c, lease.session),
           reused: lease.reused,
           leaseId: lease.leaseId,
+          processUrls: true,
         },
         lease.reused ? 200 : 201,
       );
@@ -582,6 +593,7 @@ export function createLocalControlPlane({
               dropDsnHeader: true,
               receiverUrl: c.req.url,
               userAgent: c.req.header("user-agent"),
+              process: c.req.param("process"),
               // Bodies that arrived before close are kept, even if close
               // lands while they wait in the queue or decode.
               closed: isClosed(),

@@ -81,6 +81,8 @@ export type LocalDaemonSession = {
   readonly reused?: boolean;
   /** The run's hold on a session joined with `reuse`; older daemons omit it. */
   readonly leaseId?: string;
+  /** Whether the daemon takes {@link processSessionUrls}; older ones don't. */
+  readonly processUrls?: boolean;
 };
 
 function statePath(directory: string): string {
@@ -915,6 +917,26 @@ export async function releaseLocalDaemonSession(
     },
   );
   await response.body?.cancel();
+}
+
+/**
+ * Where one process of a run sends: its own URL and DSN under the session's,
+ * so the daemon knows which process sent what. The session's own from a daemon
+ * that takes no process URLs.
+ */
+export function processSessionUrls(
+  session: Pick<LocalDaemonSession, "ingestUrl" | "dsn" | "processUrls">,
+  name: string,
+): { ingestUrl: string; dsn: string | undefined } {
+  if (!session.processUrls) {
+    return { ingestUrl: session.ingestUrl, dsn: session.dsn };
+  }
+  const suffix = `/process/${encodeURIComponent(name)}`;
+  return {
+    ingestUrl: `${session.ingestUrl}${suffix}`,
+    // A session DSN ends with its project ID, `/stream/<id>/0`.
+    dsn: session.dsn?.replace(/\/0$/, `${suffix}/0`),
+  };
 }
 
 /**
