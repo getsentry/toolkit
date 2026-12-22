@@ -5,7 +5,7 @@
  */
 
 import type { ParsedReceiverEnvelope } from "./envelope.js";
-import { withoutOtlpCopies } from "./otlp-copies.js";
+import { OTLP_ITEM_HEADER } from "./otlp-copies.js";
 import { parseEventTimestamp } from "./timestamp.js";
 
 /** An attribute value the search and detail routes can return. */
@@ -176,16 +176,36 @@ function fromSpan(span: Record<string, unknown>, out: LocalSpanRecord[]): void {
   });
 }
 
+/** `winner`, with what only `other` has filled in. */
+function mergeRecords(
+  other: LocalSpanRecord,
+  winner: LocalSpanRecord,
+): LocalSpanRecord {
+  const defined = Object.fromEntries(
+    Object.entries(winner).filter(([, value]) => value !== undefined),
+  );
+  return {
+    ...other,
+    ...defined,
+    isTransaction: other.isTransaction || winner.isTransaction,
+    attributes: { ...other.attributes, ...winner.attributes },
+  };
+}
+
 /**
- * Every span in `envelopes`, in arrival order. Of a span that an SDK and an
- * OTLP exporter both sent, only the SDK's copy.
+ * Every span in `envelopes` once, in order of first arrival. An app that
+ * sends through both a Sentry SDK and an OTLP exporter, or to both Spotlight
+ * and a DSN, delivers the same span twice; the copies become one record. Where
+ * they differ, the SDK's values win over OTLP's, and else the later ones.
  */
 export function collectSpanRecords(
   envelopes: readonly ParsedReceiverEnvelope[],
 ): LocalSpanRecord[] {
   const out: LocalSpanRecord[] = [];
-  for (const { envelope } of withoutOtlpCopies(envelopes)) {
+  const otlp = new Set<LocalSpanRecord>();
+  for (const { envelope } of envelopes) {
     for (const [header, payload] of envelope[1]) {
+      const start = out.length;
       if (header.type === "transaction") {
         fromTransaction(payload, out);
       } else if (header.type === "span") {
@@ -196,7 +216,17 @@ export function collectSpanRecords(
           fromSpan(payload, out);
         }
       }
+      if (header[OTLP_ITEM_HEADER])
+        for (const span of out.slice(start)) otlp.add(span);
     }
   }
-  return out;
+  const spans = new Map<string, LocalSpanRecord>();
+  for (const span of out) {
+    const key = `${span.traceId}:${span.spanId}`;
+    const earlier = spans.get(key);
+    if (!earlier) spans.set(key, span);
+    else if (otlp.has(span)) spans.set(key, mergeRecords(span, earlier));
+    else spans.set(key, mergeRecords(earlier, span));
+  }
+  return [...spans.values()];
 }

@@ -44,6 +44,7 @@ const otlpSpan = (spanId: string, name: string, parentSpanId?: string) => ({
   // The SDK's own origin, which its tracer puts on the spans it exports.
   attributes: [
     { key: "sentry.origin", value: { stringValue: "auto.http.otel.http" } },
+    { key: "host.name", value: { stringValue: "web-1" } },
   ],
 });
 
@@ -85,7 +86,7 @@ async function session(send: ("sdk" | "otlp")[], otlpBody: string) {
 
 const SHARED = [otlpSpan(ROOT, "GET"), otlpSpan(CHILD, "SELECT", ROOT)];
 const EVENTS =
-  "/api/0/organizations/@local/events/?dataset=spans&field=id&field=description&sort=id";
+  "/api/0/organizations/@local/events/?dataset=spans&field=id&field=description&field=host.name&sort=id";
 
 describe.each([
   { order: ["sdk", "otlp"] as const },
@@ -98,9 +99,9 @@ describe.each([
     );
 
     expect((await get(EVENTS)).data).toEqual([
-      { id: ROOT, description: "GET /users (SDK)" },
-      { id: OTLP_ONLY, description: "cache.get" },
-      { id: CHILD, description: "SELECT users (SDK)" },
+      { id: ROOT, description: "GET /users (SDK)", "host.name": "web-1" },
+      { id: OTLP_ONLY, description: "cache.get", "host.name": "web-1" },
+      { id: CHILD, description: "SELECT users (SDK)", "host.name": "web-1" },
     ]);
 
     const { traces } = await get("/_local/v1/sessions/ID/traces");

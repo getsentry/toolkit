@@ -101,9 +101,10 @@ account.
   Spotlight and a DSN does not show it twice. Replay segments, check-ins, logs,
   and spans are never dropped this way.
 - A span that a Sentry SDK and an OpenTelemetry exporter both sent, with the
-  same trace and span ID, shows once, as the SDK sent it. Every list, trace,
-  and API answer, and the viewer, leaves out the OTLP copy when it reads
-  spans; the envelope stays stored as it arrived (`sentry-local#otlp-copies`).
+  same trace and span ID, shows once, as the SDK sent it, in every list,
+  trace, and API answer and in the viewer. The `@local` span queries add the
+  attributes that only the OTLP copy has. This happens when spans are read;
+  both envelopes stay stored as they arrived (`sentry-local#otlp-copies`).
 - A session name reads from its newest open session, or its newest session
   when none is open. Close, reset, and retention changes refuse a name that
   several open sessions share. A session ID always selects that session.
