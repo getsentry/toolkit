@@ -28,6 +28,8 @@ type LocalEventListEntry = {
   readonly receivedAt?: string;
   /** Logs in a log batch, or the spans of a span batch the tail counts. */
   readonly count?: number;
+  /** Name of the run's process that sent it. */
+  readonly process?: string;
 };
 
 /** One `local envelope list` entry. */
@@ -59,6 +61,18 @@ function idPrefixes(
       : shown,
   );
 }
+
+type SentByProcess = { readonly process?: string | undefined };
+
+const PROCESS_COLUMN: Column<SentByProcess> = {
+  header: "PROCESS",
+  value: ({ process }) => cell(process),
+  shrinkable: false,
+};
+
+/** Whether the entries come from more than one process, or some from none. */
+const severalProcesses = (entries: readonly SentByProcess[]) =>
+  new Set(entries.map(({ process }) => process)).size > 1;
 
 /** The array at `data[key]`, or none when the daemon sent something else. */
 function listOf<T>(data: Record<string, unknown>, key: string): T[] {
@@ -124,6 +138,7 @@ export function formatLocalEventList(data: Record<string, unknown>): string {
         count ? `${cell(type)} (${count})` : cell(type),
     },
     { header: "LEVEL", value: ({ level }) => cell(level) },
+    ...(severalProcesses(events) ? [PROCESS_COLUMN] : []),
     { header: "TITLE", value: ({ title }) => cell(title) },
     {
       header: "TIME",
@@ -184,12 +199,6 @@ export function formatLocalTraceList(data: Record<string, unknown>): string {
   return formatTable(traces, columns, { truncate: true });
 }
 
-const LOG_PROCESS_COLUMN: Column<LocalLog> = {
-  header: "PROCESS",
-  value: ({ process }) => cell(process),
-  shrinkable: false,
-};
-
 /**
  * The log table's columns; TRACE shows the prefix `trace view` opens, and
  * PROCESS shows only when the logs come from more than one.
@@ -205,7 +214,7 @@ const logColumns = (
     shrinkable: false,
   },
   { header: "LEVEL", value: ({ level }) => cell(level), shrinkable: false },
-  ...(showProcess ? [LOG_PROCESS_COLUMN] : []),
+  ...(showProcess ? [PROCESS_COLUMN] : []),
   { header: "MESSAGE", value: ({ body }) => cell(body) },
   {
     header: "TRACE",
@@ -224,8 +233,7 @@ export function formatLocalLogList(data: Record<string, unknown>): string {
     data,
     logs.flatMap(({ traceId }) => (traceId ? [traceId] : [])),
   );
-  const showProcess = new Set(logs.map(({ process }) => process)).size > 1;
-  return formatTable(logs, logColumns(prefixes, showProcess), {
+  return formatTable(logs, logColumns(prefixes, severalProcesses(logs)), {
     truncate: true,
   });
 }

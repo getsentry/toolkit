@@ -102,7 +102,7 @@ const INGEST_SUFFIXES = [
 ];
 /**
  * Each process of a run sends to its own path under the session, so
- * `local log list` can tell which one wrote a log.
+ * the list commands can tell which one sent what.
  */
 const PROCESS_PATH = `${SESSION_PATH}/process/:process`;
 const SESSION_INGEST_PATHS = [
@@ -243,6 +243,7 @@ function describeEvent(
   return {
     ...eventSummary(parsed),
     ...summarizeEnvelope(parsed),
+    ...(parsed.process && { process: parsed.process }),
     ...(receivedAt === undefined
       ? {}
       : { receivedAt: new Date(receivedAt).toISOString() }),

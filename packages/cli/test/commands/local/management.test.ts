@@ -973,6 +973,107 @@ describe("local event and trace list filters", () => {
     expect(json.events.map(({ type }) => type)).toEqual(["log"]);
   });
 
+  test("keep what the named processes sent, and name who sent it", async () => {
+    const session = plane.sessionStore.create({ label: "who", cwd: "/w" });
+    const shared = "aaaaaaaa000000000000000000000001";
+    const webOnly = "bbbbbbbb000000000000000000000002";
+    const send = async (path: string, traceId: string, name: string) => {
+      const response = await plane.app.request(`/stream/${session.id}${path}`, {
+        method: "POST",
+        body: [
+          {},
+          { type: "transaction" },
+          {
+            type: "transaction",
+            transaction: name,
+            start_timestamp: 1,
+            timestamp: 2,
+            contexts: { trace: { trace_id: traceId, span_id: name } },
+          },
+        ]
+          .map((line) => JSON.stringify(line))
+          .join("\n"),
+      });
+      expect(response.status).toBe(200);
+    };
+    await send("/process/web", shared, "GET /checkout");
+    await send("/process/api", shared, "GET /price");
+    await send("/process/web", webOnly, "GET /home");
+    await send("", "cccccccc000000000000000000000003", "unnamed");
+
+    const events = await runList(eventRoute, {}, "who");
+    expect(events).toMatch(tableRow("TYPE", "LEVEL", "PROCESS", "TITLE"));
+    const apiEvents = JSON.parse(
+      await runList(eventRoute, { json: true }, ["who", "api"]),
+    ) as { events: unknown[] };
+    expect(apiEvents.events).toEqual([
+      expect.objectContaining({ title: "GET /price", process: "api" }),
+    ]);
+
+    // A trace is listed for every process that took part in it, whole.
+    const apiTraces = JSON.parse(
+      await runList(traceRoute, { json: true }, ["who", "api"]),
+    ) as { traces: unknown[] };
+    expect(apiTraces.traces).toEqual([
+      expect.objectContaining({
+        traceId: shared,
+        spanCount: 2,
+        processes: ["api", "web"],
+      }),
+    ]);
+
+    const hints: string[] = [];
+    expect(await runList(eventRoute, {}, ["who", "worker"], hints)).toContain(
+      "No events found.",
+    );
+    expect(await runList(traceRoute, {}, ["who", "worker"], hints)).toContain(
+      "No traces found.",
+    );
+    expect(hints.join("")).toContain(
+      "No events from worker. These processes sent events: web, api.",
+    );
+    expect(hints.join("")).toContain(
+      "No traces from worker. These processes sent traces: api, web.",
+    );
+  });
+
+  test.each([
+    ["event", () => eventRoute],
+    ["trace", () => traceRoute],
+  ])(
+    "%s list says to quote a session name with spaces",
+    async (_name, route) => {
+      plane.sessionStore.create({ label: "my app", cwd: "/m" });
+      const error = await commandError(route(), "list", "my", "app");
+      expect((error as Error).message).toContain(
+        'Local session "my" not found',
+      );
+      expect((error as Error).message).toContain("quote it: 'my app'");
+      expect(
+        (await runCommand(route(), "list", true, "my app")).error,
+      ).toBeUndefined();
+    },
+  );
+
+  test.each([
+    ["event", () => eventRoute],
+    ["trace", () => traceRoute],
+  ])(
+    "%s view quotes a session name with spaces in the list command it suggests",
+    async (name, route) => {
+      const session = plane.sessionStore.create({ label: "my app", cwd: "/m" });
+      await ingestEvent(session.id, "a".repeat(32), "an event");
+      const error = await commandError(
+        route(),
+        "view",
+        "my",
+        "app",
+        "b".repeat(32),
+      );
+      expect((error as Error).message).toContain(`local ${name} list 'my app'`);
+    },
+  );
+
   test("keep the newest N traces", async () => {
     const session = plane.sessionStore.create({ label: "traceN", cwd: "/t" });
     const traces = [

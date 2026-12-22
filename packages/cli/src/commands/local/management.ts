@@ -384,7 +384,7 @@ function ambiguousEventError(body: unknown): ResolutionError | undefined {
   return new ResolutionError(
     `Local event ID "${redactCredentialText(body.reference)}"`,
     `matches more than one event in session "${session}"`,
-    sentry`local event list ${session}`,
+    sentry`local event list ${commandArg(session)}`,
     hints,
   );
 }
@@ -415,18 +415,30 @@ function ambiguousTraceError(body: unknown): ResolutionError | undefined {
   return new ResolutionError(
     `Local trace ID "${redactCredentialText(body.reference)}"`,
     `matches more than one trace in session "${session}"`,
-    sentry`local trace list ${session}`,
+    sentry`local trace list ${commandArg(session)}`,
     ambiguityHints(traceIds.map((id) => `Use trace ID ${id}`)),
   );
 }
 
-/** A session reference that matches no session, open or closed, on the daemon. */
-export function sessionNotFoundError(reference: string): ResolutionError {
+/**
+ * A session reference that matches no session, open or closed, on the daemon.
+ * `names` are the process names given after it, which may be the rest of an
+ * unquoted session name.
+ */
+export function sessionNotFoundError(
+  reference: string,
+  names: readonly string[] = [],
+): ResolutionError {
   return new ResolutionError(
     `Local session "${reference}"`,
     "not found",
     sentry`local session list`,
     [
+      ...(names.length > 0
+        ? [
+            `If the session's name has spaces, quote it: ${commandArg([reference, ...names].join(" "))}`,
+          ]
+        : []),
       "Closed sessions are kept for three hours, and every session ends when the Local daemon stops",
     ],
   );
@@ -452,8 +464,8 @@ async function telemetryNotFoundError(
     `Local ${kind} "${id}"`,
     `not found in session "${session}"`,
     kind === "event"
-      ? sentry`local event list ${session}`
-      : sentry`local envelope list ${session}`,
+      ? sentry`local event list ${commandArg(session)}`
+      : sentry`local envelope list ${commandArg(session)}`,
     [
       ...(tooShort
         ? [
@@ -483,11 +495,12 @@ function oldDaemonError(what: "traces" | "logs"): CliError {
 async function listNotFoundError(
   session: string,
   what: "traces" | "logs",
+  names: readonly string[] = [],
 ): Promise<CliError> {
   await controlJson(
     `/sessions/${encodeURIComponent(session)}`,
     {},
-    { notFound: () => sessionNotFoundError(session) },
+    { notFound: () => sessionNotFoundError(session, names) },
   );
   return oldDaemonError(what);
 }
@@ -508,7 +521,7 @@ async function traceNotFoundError(
   return new ResolutionError(
     `Local trace "${id}"`,
     `not found in session "${session}"`,
-    sentry`local trace list ${session}`,
+    sentry`local trace list ${commandArg(session)}`,
     [
       ...(id.length < EVENT_ID_PREFIX_MIN_LENGTH
         ? [
@@ -943,107 +956,6 @@ function parseLogLevel(value: string): string {
   return level;
 }
 
-type EventListFlags = {
-  readonly limit?: number;
-  readonly type?: readonly string[];
-};
-
-const eventListCommand = buildCommand({
-  ...CONTROL_COMMAND_DEFAULTS,
-  output: {
-    human: (
-      data: InferOutput<typeof LocalEventListSchemaSource> & {
-        sessionIds: string[];
-      },
-    ) => formatLocalEventList(data),
-    schema: LocalEventListSchema,
-    jsonExclude: ["sessionIds"],
-  },
-  docs: {
-    brief: "List decoded events for a Local session",
-    fullDescription:
-      "List the events of a Local session, oldest first: one row per\n" +
-      "envelope, such as an error, a transaction, or a batch of logs.\n\n" +
-      "--type keeps the events of that type, such as error or transaction,\n" +
-      "and --limit keeps the newest N of them.",
-  },
-  parameters: {
-    flags: {
-      type: {
-        kind: "parsed",
-        parse: choiceParser(EVENT_TYPES),
-        brief: "Only list events of this type (repeatable)",
-        variadic: true,
-        optional: true,
-      },
-      limit: LOCAL_LIMIT_FLAG,
-    },
-    aliases: { n: "limit" },
-    positional: SESSION_REFERENCE_POSITIONAL,
-  },
-  async *func(flags: EventListFlags, ...parts: string[]) {
-    const reference = singleReference(parts);
-    const { events } = await controlJson<
-      InferOutput<typeof LocalEventListSchemaSource>
-    >(
-      `/sessions/${encodeURIComponent(reference)}/events`,
-      {},
-      { notFound: () => sessionNotFoundError(reference) },
-    );
-    const types = new Set(flags.type?.map((type) => type.toLowerCase()));
-    const matching =
-      types.size > 0
-        ? events.filter(({ type }) => type && types.has(type))
-        : events;
-    yield new CommandOutput({
-      events:
-        flags.limit === undefined ? matching : matching.slice(-flags.limit),
-      // Shown ID prefixes must stay unique among every event in the session.
-      sessionIds: events.map(({ eventId }) => eventId),
-    });
-  },
-});
-
-const traceListCommand = buildCommand({
-  ...CONTROL_COMMAND_DEFAULTS,
-  output: {
-    human: (
-      data: InferOutput<typeof LocalTraceListSchemaSource> & {
-        sessionIds: string[];
-      },
-    ) => formatLocalTraceList(data),
-    schema: LocalTraceListSchema,
-    jsonExclude: ["sessionIds"],
-  },
-  docs: {
-    brief: "List traces in a Local session",
-    fullDescription:
-      "List the traces of a Local session, latest first, with each trace's\n" +
-      "root, duration, span count, failed spans, and errors. --limit keeps\n" +
-      "the newest N.",
-  },
-  parameters: {
-    flags: { limit: LOCAL_LIMIT_FLAG },
-    aliases: { n: "limit" },
-    positional: SESSION_REFERENCE_POSITIONAL,
-  },
-  async *func(flags: { readonly limit?: number }, ...parts: string[]) {
-    const reference = singleReference(parts);
-    const { traces } = await controlJson<
-      InferOutput<typeof LocalTraceListSchemaSource>
-    >(
-      `/sessions/${encodeURIComponent(reference)}/traces`,
-      {},
-      { notFound: () => listNotFoundError(reference, "traces") },
-    );
-    yield new CommandOutput({
-      traces: flags.limit === undefined ? traces : traces.slice(0, flags.limit),
-      // Shown ID prefixes must stay unique among every trace in the session.
-      sessionIds: traces.map(({ traceId }) => traceId),
-    });
-  },
-});
-
 /** A session and the processes of its runs a command is about, if not all. */
 type SessionProcesses = { session: string; names: string[] };
 
@@ -1068,6 +980,167 @@ const sessionProcessesPositional = (brief: string) =>
     resolve: (value) => Promise.resolve(value),
   });
 
+/**
+ * Says which of the named processes sent none of the session's `what`, and
+ * which ones did. `senders` has the process names of each entry.
+ */
+function missingProcessHint(
+  what: "events" | "logs" | "traces",
+  names: readonly string[],
+  senders: readonly (readonly string[])[],
+): string | undefined {
+  const sent = new Set(senders.flat());
+  const missing = names.filter((name) => !sent.has(name));
+  if (missing.length === 0 || senders.length === 0) {
+    return;
+  }
+  return sent.size > 0
+    ? `No ${what} from ${missing.join(", ")}. These processes sent ${what}: ${[...sent].join(", ")}.`
+    : `None of this session's ${what} name their process. Only the apps of a ${sentry`local run --session`} do, and a daemon from an older CLI doesn't record it.`;
+}
+
+/** The entries that one of the named processes sent, or all without names. */
+function sentBy<T>(
+  entries: T[],
+  names: readonly string[],
+  sendersOf: (entry: T) => readonly string[],
+): T[] {
+  return names.length === 0
+    ? entries
+    : entries.filter((entry) =>
+        sendersOf(entry).some((name) => names.includes(name)),
+      );
+}
+
+/** The process that sent an event or a log, if it has a name. */
+const senderOf = ({ process }: { process?: string | undefined }) =>
+  process ? [process] : [];
+
+type EventListFlags = {
+  readonly limit?: number;
+  readonly type?: readonly string[];
+};
+
+const eventListCommand = buildCommand({
+  ...CONTROL_COMMAND_DEFAULTS,
+  output: {
+    human: (
+      data: InferOutput<typeof LocalEventListSchemaSource> & {
+        sessionIds: string[];
+      },
+    ) => formatLocalEventList(data),
+    schema: LocalEventListSchema,
+    jsonExclude: ["sessionIds"],
+  },
+  docs: {
+    brief: "List decoded events for a Local session",
+    fullDescription:
+      "List the events of a Local session, oldest first: one row per\n" +
+      "envelope, such as an error, a transaction, or a batch of logs.\n\n" +
+      "--type keeps the events of that type, such as error or transaction,\n" +
+      "and --limit keeps the newest N of them.\n\n" +
+      "Name processes of a `local run --session` after the session to list\n" +
+      "only the events they sent. Quote a session name that has spaces.",
+  },
+  parameters: {
+    flags: {
+      type: {
+        kind: "parsed",
+        parse: choiceParser(EVENT_TYPES),
+        brief: "Only list events of this type (repeatable)",
+        variadic: true,
+        optional: true,
+      },
+      limit: LOCAL_LIMIT_FLAG,
+    },
+    aliases: { n: "limit" },
+    positional: sessionProcessesPositional(
+      "Session ID or name, then the processes whose events to list (all when none are named)",
+    ),
+  },
+  async *func(
+    flags: EventListFlags,
+    args: BoundArguments<SessionProcesses, SessionProcesses>,
+  ) {
+    const { session: reference, names } = await args.resolved;
+    const { events } = await controlJson<
+      InferOutput<typeof LocalEventListSchemaSource>
+    >(
+      `/sessions/${encodeURIComponent(reference)}/events`,
+      {},
+      { notFound: () => sessionNotFoundError(reference, names) },
+    );
+    const types = new Set(flags.type?.map((type) => type.toLowerCase()));
+    const sent = sentBy(events, names, senderOf);
+    const matching =
+      types.size > 0
+        ? sent.filter(({ type }) => type && types.has(type))
+        : sent;
+    yield new CommandOutput({
+      events:
+        flags.limit === undefined ? matching : matching.slice(-flags.limit),
+      // Shown ID prefixes must stay unique among every event in the session.
+      sessionIds: events.map(({ eventId }) => eventId),
+    });
+    const hint = missingProcessHint("events", names, events.map(senderOf));
+    return hint ? { hint } : undefined;
+  },
+});
+
+const traceListCommand = buildCommand({
+  ...CONTROL_COMMAND_DEFAULTS,
+  output: {
+    human: (
+      data: InferOutput<typeof LocalTraceListSchemaSource> & {
+        sessionIds: string[];
+      },
+    ) => formatLocalTraceList(data),
+    schema: LocalTraceListSchema,
+    jsonExclude: ["sessionIds"],
+  },
+  docs: {
+    brief: "List traces in a Local session",
+    fullDescription:
+      "List the traces of a Local session, latest first, with each trace's\n" +
+      "root, duration, span count, failed spans, and errors. --limit keeps\n" +
+      "the newest N.\n\n" +
+      "Name processes of a `local run --session` after the session to list\n" +
+      "only the traces they took part in. Quote a session name that has\n" +
+      "spaces.",
+  },
+  parameters: {
+    flags: { limit: LOCAL_LIMIT_FLAG },
+    aliases: { n: "limit" },
+    positional: sessionProcessesPositional(
+      "Session ID or name, then the processes whose traces to list (all when none are named)",
+    ),
+  },
+  async *func(
+    flags: { readonly limit?: number },
+    args: BoundArguments<SessionProcesses, SessionProcesses>,
+  ) {
+    const { session: reference, names } = await args.resolved;
+    const { traces } = await controlJson<
+      InferOutput<typeof LocalTraceListSchemaSource>
+    >(
+      `/sessions/${encodeURIComponent(reference)}/traces`,
+      {},
+      { notFound: () => listNotFoundError(reference, "traces", names) },
+    );
+    const sendersOf = ({ processes = [] }: (typeof traces)[number]) =>
+      processes;
+    const matching = sentBy(traces, names, sendersOf);
+    yield new CommandOutput({
+      traces:
+        flags.limit === undefined ? matching : matching.slice(0, flags.limit),
+      // Shown ID prefixes must stay unique among every trace in the session.
+      sessionIds: traces.map(({ traceId }) => traceId),
+    });
+    const hint = missingProcessHint("traces", names, traces.map(sendersOf));
+    return hint ? { hint } : undefined;
+  },
+});
+
 /** Logs `local log list` shows without `--limit`. */
 const DEFAULT_LOG_LIMIT = 100;
 
@@ -1075,23 +1148,6 @@ type LogListFlags = {
   readonly limit: number;
   readonly level?: string;
 };
-
-/** Says which of the named processes sent no log, and which ones did. */
-function missingProcessHint(
-  names: readonly string[],
-  logs: InferOutput<typeof LocalLogListSchemaSource>["logs"],
-): string | undefined {
-  const senders = new Set(
-    logs.flatMap(({ process }) => (process ? [process] : [])),
-  );
-  const missing = names.filter((name) => !senders.has(name));
-  if (missing.length === 0 || logs.length === 0) {
-    return;
-  }
-  return senders.size > 0
-    ? `No logs from ${missing.join(", ")}. These processes sent logs: ${[...senders].join(", ")}.`
-    : `No log in this session names its process. Only the apps of a ${sentry`local run --session`} do, and a daemon from an older CLI doesn't record it.`;
-}
 
 const logListCommand = buildCommand({
   ...CONTROL_COMMAND_DEFAULTS,
@@ -1146,7 +1202,7 @@ const logListCommand = buildCommand({
     >(
       `/sessions/${encodeURIComponent(reference)}/logs`,
       {},
-      { notFound: () => listNotFoundError(reference, "logs") },
+      { notFound: () => listNotFoundError(reference, "logs", names) },
     );
     // `trace view` resolves a prefix against every trace in the session,
     // including traces with no logs, so shown prefixes must be unique there.
@@ -1155,13 +1211,10 @@ const logListCommand = buildCommand({
     >(
       `/sessions/${encodeURIComponent(reference)}/traces`,
       {},
-      { notFound: () => listNotFoundError(reference, "traces") },
+      { notFound: () => listNotFoundError(reference, "traces", names) },
     );
     const minimum = flags.level === undefined ? -1 : levelRank(flags.level);
-    const sent =
-      names.length === 0
-        ? logs
-        : logs.filter(({ process }) => process && names.includes(process));
+    const sent = sentBy(logs, names, senderOf);
     const matching = sent.filter(({ level }) => levelRank(level) >= minimum);
     const shown = matching.slice(-flags.limit);
     yield new CommandOutput({
@@ -1175,7 +1228,7 @@ const logListCommand = buildCommand({
       ],
     });
     const hints = [
-      missingProcessHint(names, logs),
+      missingProcessHint("logs", names, logs.map(senderOf)),
       shown.length < matching.length
         ? `Showing the newest ${shown.length} of ${matching.length} logs. Pass --limit to see more.`
         : undefined,
