@@ -1208,6 +1208,26 @@ export const restHandlers: HttpHandler[] = buildHandlers([
     fetch: () => HttpResponse.json(uptimeChecksFixture),
   },
   {
+    method: "get",
+    path: "/api/0/organizations/sentry-mcp-evals/uptime-summary/",
+    fetch: ({ request }) => {
+      const id = new URL(request.url).searchParams.get("uptimeDetectorId");
+      return HttpResponse.json(
+        id === "4509100000001001"
+          ? {
+              [id]: {
+                totalChecks: 1440,
+                failedChecks: 3,
+                downtimeChecks: 0,
+                missedWindowChecks: 0,
+                avgDurationUs: 142000,
+              },
+            }
+          : {},
+      );
+    },
+  },
+  {
     method: "post",
     path: "/api/0/projects/sentry-mcp-evals/cloudflare-mcp/uptime/",
     fetch: async ({ request }) => {
