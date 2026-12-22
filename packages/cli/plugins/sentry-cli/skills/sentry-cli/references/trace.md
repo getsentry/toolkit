@@ -63,6 +63,9 @@ sentry trace list backend
 
 # List slow traces from the Sentry Local session 'web', with no login
 sentry trace list local/web -q "span.duration:>100ms"
+
+# List traces from the newest open Sentry Local session
+sentry trace list local/
 ```
 
 ### `sentry trace view [<org>/<project>/]<trace-id>`

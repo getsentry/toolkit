@@ -3,6 +3,7 @@ import {
   matchSearch,
   parseMatchQuery,
   type SearchFieldValue,
+  hasFilterOn,
   takeFilterValues,
 } from "./search-match.js";
 import { SearchQueryError } from "./search-query.js";
@@ -84,6 +85,34 @@ describe("matchSearch", () => {
     expect(() => parseMatchQuery("count():>1")).toThrow(SearchQueryError);
     expect(() => parseMatchQuery("is:unresolved")).toThrow(SearchQueryError);
     expect(() => parseMatchQuery("a:b (")).toThrow(SearchQueryError);
+  });
+});
+
+describe("matchSearch with several values", () => {
+  it.each([
+    ["project:web", true],
+    ["project:id-1", true],
+    ["project:[api,web]", true],
+    ["project:api", false],
+    ["!project:web", false],
+    ["!project:api", true],
+    ["has:project", true],
+  ])("%s → %s", (query, expected) => {
+    expect(matchSearch(parseMatchQuery(query), () => ["web", "id-1"])).toBe(
+      expected,
+    );
+  });
+});
+
+describe("hasFilterOn", () => {
+  it.each([
+    ["project:web", true],
+    ["!project:web", true],
+    ["a:b (c:d OR (project:web))", true],
+    ["a:b OR project:web", true],
+    ["a:project (c:d)", false],
+  ])("%s → %s", (query, expected) => {
+    expect(hasFilterOn(parseMatchQuery(query), "project")).toBe(expected);
   });
 });
 

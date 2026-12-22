@@ -88,7 +88,8 @@ account.
 - The organization `local` is a built-in Sentry server: the daemon, found
   through its state file, never a host from the environment or a flag. Its
   projects are sessions, by name or ID, and with no project it reads the
-  newest open session.
+  newest open session, or every session that a `project:` filter in the query
+  can match.
 - A command on organization `local` needs no login, and sends the daemon a
   fixed placeholder token. It never sends a stored or environment token, a
   refreshed token, or `SENTRY_CUSTOM_HEADERS`, because any local process can

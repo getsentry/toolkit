@@ -43,6 +43,9 @@ import { SearchQueryError } from "./search-query.js";
 /** A field's value as {@link matchSearch} reads it. Dates and durations are milliseconds. */
 export type SearchFieldValue = string | number | boolean | null | undefined;
 
+/** What a field lookup returns: a field with several values matches when any does. */
+export type SearchField = SearchFieldValue | readonly string[];
+
 /** Keys whose filters parse as typed values instead of text. */
 export type SearchFieldTypes = {
   readonly boolean?: Iterable<string>;
@@ -156,11 +159,11 @@ function assertSupported(tokens: readonly ParseResultToken[]): void {
 /**
  * Whether an item matches a query from {@link parseMatchQuery}.
  *
- * @param getField - The item's value for a search key, or `undefined`
+ * @param getField - The item's value or values for a search key, or `undefined`
  */
 export function matchSearch(
   query: MatchQuery,
-  getField: (key: string) => SearchFieldValue,
+  getField: (key: string) => SearchField,
   options: MatchSearchOptions = {},
 ): boolean {
   const context: Context = {
@@ -172,7 +175,7 @@ export function matchSearch(
 }
 
 type Context = {
-  getField: (key: string) => SearchFieldValue;
+  getField: (key: string) => SearchField;
   freeTextKey: string;
   now: number;
 };
@@ -235,6 +238,13 @@ function isPresent(
   return value !== undefined && value !== null && value !== "";
 }
 
+function fieldValues(
+  context: Context,
+  key: string,
+): readonly SearchFieldValue[] {
+  return [context.getField(key)].flat();
+}
+
 /** Match a filter, ignoring its negation. */
 function matchFilter(token: FilterToken, context: Context): boolean {
   if (token.filter === FilterType.HAS) {
@@ -243,9 +253,19 @@ function matchFilter(token: FilterToken, context: Context): boolean {
       target.type === Token.VALUE_TEXT
         ? target.value
         : keyName(target as KeyToken);
-    return isPresent(context.getField(name));
+    return fieldValues(context, name).some(isPresent);
   }
-  const value = context.getField(keyName(token.key));
+  return fieldValues(context, keyName(token.key)).some((value) =>
+    matchValue(token, value, context),
+  );
+}
+
+/** Match one value of a filter's field, ignoring the filter's negation. */
+function matchValue(
+  token: FilterToken,
+  value: SearchFieldValue,
+  context: Context,
+): boolean {
   if (!isPresent(value)) {
     return false;
   }
@@ -371,8 +391,9 @@ function wildcardRegExp(pattern: string): RegExp {
 
 /** Every term of the free text must be a substring of the free-text field. */
 function matchFreeText(token: FreeTextToken, context: Context): boolean {
-  const value = context.getField(context.freeTextKey);
-  const text = isPresent(value) ? String(value) : "";
+  const text = fieldValues(context, context.freeTextKey)
+    .filter(isPresent)
+    .join(" ");
   return freeTextTerms(token.value).every((term) => text.includes(term));
 }
 
@@ -413,6 +434,15 @@ function freeTextTerms(input: string): string[] {
     i = end;
   }
   return terms;
+}
+
+/** Whether a query filters on `key` anywhere, also in groups or negated. */
+export function hasFilterOn(query: MatchQuery, key: string): boolean {
+  return query.some((token) =>
+    token.type === Token.LOGIC_GROUP
+      ? hasFilterOn(token.inner, key)
+      : token.type === Token.FILTER && keyName(token.key) === key,
+  );
 }
 
 /**

@@ -27,6 +27,7 @@ import {
   parseMatchQuery,
   type SearchFieldTypes,
   type SearchFieldValue,
+  hasFilterOn,
   takeFilterValues,
 } from "@sentry/toolkit-core/search-match";
 import { statsPeriodToSeconds } from "@sentry/toolkit-core/stats-period";
@@ -205,6 +206,19 @@ function newestSession(source: LocalApiSource): LocalApiSession | undefined {
   return sessions.find((s) => s.state === "open") ?? sessions[0];
 }
 
+/**
+ * How to name a session so that the name selects it again: its label, or its
+ * ID when the label now reads from another session that reuses it.
+ */
+function sessionReference(
+  source: LocalApiSource,
+  session: LocalApiSession,
+): string {
+  return source.find(session.label)?.id === session.id
+    ? session.label
+    : session.id;
+}
+
 function sessionNotFound(reference: string): LocalApiResponse<never> {
   return detail(404, `Local session '${reference}' was not found.`);
 }
@@ -243,7 +257,7 @@ export function getProject(
 /** Search value of a span record's field: dates and durations in milliseconds. */
 function searchField(
   span: LocalSpanRecord,
-  session: LocalApiSession,
+  project: string,
   key: string,
 ): SearchFieldValue {
   switch (key) {
@@ -275,7 +289,7 @@ function searchField(
     case "timestamp":
       return span.start * 1000;
     case "project":
-      return session.label;
+      return project;
     case "platform":
       return span.platform;
     case "sdk.name":
@@ -299,13 +313,13 @@ const ROW_DEFAULTS: Record<string, LocalAttributeValue> = {
 /** Response value of a field: like {@link searchField}, with ISO dates. */
 function rowField(
   span: LocalSpanRecord,
-  session: LocalApiSession,
+  project: string,
   key: string,
 ): LocalAttributeValue | null {
   if (key === "timestamp") {
     return new Date(span.start * 1000).toISOString();
   }
-  return searchField(span, session, key) ?? ROW_DEFAULTS[key] ?? null;
+  return searchField(span, project, key) ?? ROW_DEFAULTS[key] ?? null;
 }
 
 /** Keys whose values are numbers in any span, so comparisons parse on them. */
@@ -341,14 +355,14 @@ function timeWindow(
 
 /** `-field` sorts descending; ties sort by span ID for stable pages. */
 function sortSpans(
-  rows: { span: LocalSpanRecord; session: LocalApiSession }[],
+  rows: { span: LocalSpanRecord; project: string }[],
   sort: string | undefined,
 ): void {
   const descending = sort?.startsWith("-") ?? true;
   const key = sort ? sort.replace(/^-/, "") : "timestamp";
   rows.sort((a, b) => {
-    const left = searchField(a.span, a.session, key);
-    const right = searchField(b.span, b.session, key);
+    const left = searchField(a.span, a.project, key);
+    const right = searchField(b.span, b.project, key);
     let order = 0;
     if (typeof left === "number" && typeof right === "number") {
       order = left - right;
@@ -405,8 +419,9 @@ function findSessions(
 }
 
 /**
- * Sessions a search reads: its `project:` filters, or its `project` IDs
- * (`-1` for all), or the newest.
+ * Sessions a search reads: its top-level `project:` filters, or its `project`
+ * IDs (`-1` for all), or every session when it filters on `project` some
+ * other way (in a group, with `OR`, or negated), or the newest.
  */
 function selectSessions(
   source: LocalApiSource,
@@ -421,6 +436,9 @@ function selectSessions(
   }
   // The CLI sends an all-digit project as `project=<id>`, not `project:`.
   if (ids.length > 0) return findSessions(source, ids, rest);
+  if (hasFilterOn(rest, "project")) {
+    return { sessions: source.sessions(), rest };
+  }
   const newest = newestSession(source);
   return { sessions: newest ? [newest] : [], rest };
 }
@@ -456,12 +474,16 @@ export function listEvents(
   const selection = selectSessions(source, query, parsed);
   if ("error" in selection) return selection.error;
 
-  const candidates = selection.sessions.flatMap((session) =>
-    collectSpanRecords(source.envelopes(session.id)).map((span) => ({
+  const candidates = selection.sessions.flatMap((session) => {
+    const project = sessionReference(source, session);
+    // A `project:` filter names a session by its name or its ID.
+    const names = [project, session.id];
+    return collectSpanRecords(source.envelopes(session.id)).map((span) => ({
       span,
-      session,
-    })),
-  );
+      project,
+      names,
+    }));
+  });
   // Parse again with the numeric attributes the spans have, so comparisons
   // on them read as numbers.
   const rest = parseMatchQuery(
@@ -471,12 +493,16 @@ export function listEvents(
       numeric: numericKeys(candidates.map(({ span }) => span)),
     },
   );
-  const rows = candidates.filter(({ span, session }) => {
+  const rows = candidates.filter(({ span, project, names }) => {
     const start = span.start * 1000;
     return (
       start >= window.from &&
       start <= window.to &&
-      matchSearch(rest, (key) => searchField(span, session, key), { now })
+      matchSearch(
+        rest,
+        (key) => (key === "project" ? names : searchField(span, project, key)),
+        { now },
+      )
     );
   });
   sortSpans(rows, query.sort);
@@ -496,9 +522,9 @@ export function listEvents(
       ),
     },
     body: {
-      data: page.map(({ span, session }) =>
+      data: page.map(({ span, project }) =>
         Object.fromEntries(
-          fields.map((field) => [field, rowField(span, session, field)]),
+          fields.map((field) => [field, rowField(span, project, field)]),
         ),
       ),
       meta: {
@@ -541,19 +567,6 @@ function findTraceSession(
     }
   }
   return;
-}
-
-/**
- * How to name a session so that the name selects it again: its label, or its
- * ID when the label now reads from another session that reuses it.
- */
-function sessionReference(
-  source: LocalApiSource,
-  session: LocalApiSession,
-): string {
-  return source.find(session.label)?.id === session.id
-    ? session.label
-    : session.id;
 }
 
 /** Context every span and error of a trace response shares. */
@@ -601,7 +614,7 @@ function toSpanItem(
   const additional = Object.fromEntries(
     context.attributes.flatMap((name) => {
       const value = record
-        ? searchField(record, context.session, name)
+        ? searchField(record, context.project, name)
         : undefined;
       return value === undefined || value === null ? [] : [[name, value]];
     }),

@@ -225,6 +225,51 @@ describe("listEvents", () => {
     ).toEqual(["GET /users", "POST /checkout"]);
   });
 
+  test("reads every session a grouped, OR, or negated project filter can match", async () => {
+    // A clock that moves on, so `web` is always the newest session.
+    let now = NOW;
+    const plane = createLocalControlPlane({
+      controlToken: CONTROL_TOKEN,
+      sessionStore: createLocalSessionStore({ now: () => now++ }),
+    });
+    const source = sessionStoreSource(plane.sessionStore);
+    await ingest(plane, "api", [checkout]);
+    await ingest(plane, "web", [users]);
+    const names = (query: string) =>
+      (
+        listEvents(source, {
+          org: "local",
+          url: "http://localhost:8969/api/0/organizations/local/events/",
+          now: NOW,
+          query: { ...TRACE_LIST, query: `is_transaction:true ${query}` },
+        }).body as unknown as { data: { transaction: string }[] }
+      ).data.map((row) => row.transaction);
+
+    const both = ["GET /users", "POST /checkout"];
+    expect(names("project:[api,web]")).toEqual(both);
+    expect(names("(project:api OR project:web)")).toEqual(both);
+    expect(names("project:api OR project:web")).toEqual(both);
+    expect(names("(project:api)")).toEqual(["POST /checkout"]);
+    expect(names("!project:web")).toEqual(["POST /checkout"]);
+    expect(names("(project:api OR transaction:nope)")).toEqual([
+      "POST /checkout",
+    ]);
+    // A session matches by ID too.
+    const api = source.find("api")?.id;
+    expect(names(`(project:${api} OR project:nope)`)).toEqual([
+      "POST /checkout",
+    ]);
+    // Without a project filter, only the newest session.
+    expect(names("(transaction:GET* OR transaction:POST*)")).toEqual([
+      "GET /users",
+    ]);
+
+    // A reused name means the newest session with it, as in `project:[...]`.
+    await ingest(plane, "api", []);
+    expect(names("(project:api OR project:web)")).toEqual(["GET /users"]);
+    expect(names(`(project:${api} OR project:web)`)).toEqual(both);
+  });
+
   test("evaluates the query, sort, and page", async () => {
     const { source } = await sessionWith(checkout, worker, users);
     const run = (query: string, extra: Record<string, unknown> = {}) =>
