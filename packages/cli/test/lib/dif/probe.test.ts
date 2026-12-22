@@ -20,8 +20,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { parseDebugFile } from "../../../src/lib/dif/index.js";
-import { probeDebugFile } from "../../../src/lib/dif/probe.js";
+import { listSources, parseDebugFile } from "../../../src/lib/dif/index.js";
+import {
+  cleanPath,
+  listPdbSourcePaths,
+  probeDebugFile,
+} from "../../../src/lib/dif/probe.js";
 import {
   buildDifFilters,
   prepareDifs,
@@ -132,6 +136,64 @@ describe("probeDebugFile", () => {
       await rm(dir, { recursive: true, force: true });
     }
   });
+});
+
+describe("listPdbSourcePaths", () => {
+  const PDB = fixture("dif/probe/CrashWithException.pdb");
+  let dir: string;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "dif-sources-"));
+  });
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  test("lists the same paths as a full parse", async () => {
+    const [object] = listSources(new Uint8Array(await readFile(PDB))).objects;
+    const expected = new Set(object?.files.map((file) => file.path));
+    expect(expected.size).toBeGreaterThan(0);
+
+    const paths = await listPdbSourcePaths(PDB);
+    expect(paths?.toSorted()).toEqual([...expected].toSorted());
+  });
+
+  test("returns null when a name offset is corrupt", async () => {
+    const bytes = await readFile(PDB);
+    const paths = await listPdbSourcePaths(PDB);
+    // Clear the NUL before one of the names, so its offset points mid-name.
+    // Every occurrence is patched, since other streams hold the names too.
+    const name = Buffer.from(`\0${paths?.[1]}\0`);
+    for (let at = bytes.indexOf(name); at >= 0; at = bytes.indexOf(name, at)) {
+      bytes[at] = 0x78;
+    }
+    const copy = join(dir, "corrupt.pdb");
+    await writeFile(copy, bytes);
+    expect(await listPdbSourcePaths(copy)).toBeNull();
+  });
+
+  test("returns null for a truncated file", async () => {
+    const copy = join(dir, "truncated.pdb");
+    await writeFile(copy, (await readFile(PDB)).subarray(0, 8192));
+    expect(await listPdbSourcePaths(copy)).toBeNull();
+  });
+});
+
+// The expected values are what symbolic's `clean_path` returns.
+test.each([
+  ["C:\\src\\.\\a\\..\\main.cpp", "C:\\src\\main.cpp"],
+  ["C:/src/main.cpp", "C:\\src\\main.cpp"],
+  ["c:\\src/include\\a.h", "c:\\src\\include\\a.h"],
+  ["\\\\server\\share\\a.h", "\\\\server\\share\\a.h"],
+  ["/a/b/../c", "/a/c"],
+  ["/a/../b", "b"],
+  ["/foo/../../b", "../b"],
+  ["../a/../b", "../a/../b"],
+  ["./a.c", "a.c"],
+  ["a.c", "a.c"],
+])("cleanPath(%j) is %j", (path, expected) => {
+  expect(cleanPath(path)).toBe(expected);
 });
 
 describe("prepareDifs with files over 2 GiB", () => {

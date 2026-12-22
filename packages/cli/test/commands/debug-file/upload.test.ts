@@ -9,7 +9,14 @@
 
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  rm,
+  truncate,
+  writeFile,
+} from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "@stricli/core";
@@ -442,6 +449,75 @@ describe("sentry debug-file upload", () => {
       tags: { "dif.step": "source-bundle" },
     });
   });
+
+  /** Supply every source the PDB fixture lists, as on its build machine. */
+  function stubPdbSources() {
+    const original = difLib.createSourceBundleFromPaths;
+    return vi
+      .spyOn(difLib, "createSourceBundleFromPaths")
+      .mockImplementation((object, name, paths) =>
+        original(object, name, paths, (path) => Buffer.from(`// ${path}`)),
+      );
+  }
+
+  const PDB_DIF_NAMES = [
+    "app.pdb",
+    expect.stringMatching(/^[0-9a-f-]+\.src\.zip$/),
+  ];
+
+  test("a PDB that traps the DIF parser still gets a source bundle", async () => {
+    await writeDifFixture("probe/CrashWithException.pdb", "app.pdb");
+    vi.spyOn(difLib, "createSourceBundle").mockImplementation(() => {
+      throw Object.assign(new Error("unreachable"), { name: "RuntimeError" });
+    });
+    stubPdbSources();
+    const report = vi.spyOn(errorReporting, "reportCliError");
+    const stderr = captureProcessStderr();
+    const { output, exitCode } = await runUpload([
+      tempDir,
+      "--no-upload",
+      "--include-sources",
+      "--json",
+    ]);
+    expect(exitCode).toBe(0);
+    expect(
+      JSON.parse(output).files.map((file: { name: string }) => file.name),
+    ).toEqual(PDB_DIF_NAMES);
+    expect(stderr()).not.toContain("skipping");
+    expect(report).not.toHaveBeenCalled();
+  });
+
+  test("a PDB over 2 GiB gets a source bundle but no IL2CPP line mapping", async () => {
+    process.env["SENTRY_ORG"] = "test-org";
+    process.env["SENTRY_PROJECT"] = "test-project";
+    vi.mocked(chunkUpload.getChunkUploadOptions).mockResolvedValue({
+      url: "https://us.sentry.io/api/0/chunk-upload/",
+      chunkSize: 8192,
+      chunksPerRequest: 64,
+      maxRequestSize: 1_048_576,
+      maxFileSize: 2 ** 32,
+      hashAlgorithm: "sha1",
+      concurrency: 8,
+      compression: ["gzip"],
+    });
+    const upload = vi
+      .spyOn(debugFilesApi, "uploadDebugFiles")
+      .mockResolvedValue([]);
+    const path = await writeDifFixture(
+      "probe/CrashWithException.pdb",
+      "app.pdb",
+    );
+    await truncate(path, 2 ** 31 + 4096);
+    stubPdbSources();
+    const stderr = captureProcessStderr();
+
+    await runUpload([tempDir, "--include-sources", "--il2cpp-mapping"]);
+
+    expect(upload.mock.calls[0]?.[0]?.difs.map((dif) => dif.name)).toEqual(
+      PDB_DIF_NAMES,
+    );
+    expect(stderr()).toContain("skipping its IL2CPP line mapping");
+  }, 60_000);
 
   test("--type elf excludes a breakpad file", async () => {
     await writeBreakpad();
