@@ -106,6 +106,7 @@ import {
 } from "./retention-buffer.js";
 import { LOCAL_RETENTION_EVENT } from "./retention-limits.js";
 import { tailShowsContainer, tailShowsEnvelope } from "./output-capture.js";
+import { findProcessCompose } from "./process-compose.js";
 import type { TraceLinkEnvelope } from "./trace-links.js";
 import { createRecordStream } from "../../lib/record-stream.js";
 
@@ -257,7 +258,9 @@ export async function runsDetectedCommand(
   if (flags.quiet || prefix?.at(-1) !== "local") {
     return false;
   }
-  if (!(await detectDevCommand(context.cwd))) {
+  if (
+    !(findProcessCompose(context.cwd) || (await detectDevCommand(context.cwd)))
+  ) {
     return false;
   }
   // run.ts imports this file
