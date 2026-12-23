@@ -7,10 +7,7 @@
 
 import type { SentryContext } from "../../context.js";
 import { AttributeViewOutputSchema } from "../../generated/output-schemas/attribute.js";
-import type {
-  TraceItemAttributeDataset,
-  TraceItemAttributeValueType,
-} from "../../lib/api/traces.js";
+import type { TraceItemAttributeValueType } from "../../lib/api/traces.js";
 import { sentry } from "../../lib/app-identity.js";
 import {
   type ParsedOrgProject,
@@ -81,7 +78,7 @@ const DATASETS = buildDatasetParser(ATTRIBUTE_DATASETS);
 
 type ViewFlags = {
   readonly type?: TraceItemAttributeValueType;
-  readonly dataset?: TraceItemAttributeDataset;
+  readonly dataset?: (typeof ATTRIBUTE_DATASETS)[number];
   readonly period: TimeRange;
   readonly web: boolean;
   readonly fresh: boolean;
