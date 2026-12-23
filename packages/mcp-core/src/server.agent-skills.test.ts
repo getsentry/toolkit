@@ -101,6 +101,12 @@ describe("agent skills", () => {
     );
   });
 
+  it("serves no skill with a sentry prefix, which MCP clients add", async () => {
+    const { skills } = await call<ListSkillsResult>("skills/list");
+    const names = skills.map((skill) => skill.frontmatter.name);
+    expect(names.filter((name) => /^sentry\b/i.test(name))).toEqual([]);
+  });
+
   it("serves every file that a skill lists, matching its digest", async () => {
     const { skills } = await call<ListSkillsResult>("skills/list");
     for (const skill of skills) {

@@ -171,6 +171,34 @@ describe("agent-skills", () => {
       );
     });
 
+    test("installs every skill under one sentry- prefix that matches its frontmatter", async () => {
+      mkdirSync(join(testDir, ".agents"), { recursive: true });
+      await installAgentSkills(testDir);
+
+      const { agentSkillBundle } =
+        await import("@sentry/mcp-core/agentSkillBundle");
+      const skillsDir = join(testDir, ".agents", "skills");
+      const installed = readdirSync(skillsDir).sort();
+      expect(installed).toEqual(
+        [
+          "sentry-cli",
+          ...agentSkillBundle.skills.map(
+            (skill) => `sentry-${skill.frontmatter.name}`,
+          ),
+        ].sort(),
+      );
+      const frontmatterNames = await Promise.all(
+        installed.map(async (dir) => {
+          const content = await readFile(
+            join(skillsDir, dir, "SKILL.md"),
+            "utf-8",
+          );
+          return /^---\nname: (.*)$/m.exec(content)?.[1];
+        }),
+      );
+      expect(frontmatterNames).toEqual(installed);
+    });
+
     test("publishes every file via rename from a temp path (atomic write guard)", async () => {
       mkdirSync(join(testDir, ".agents"), { recursive: true });
 
