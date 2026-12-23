@@ -19,14 +19,12 @@ import {
   rm,
   writeFile,
 } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { run } from "@stricli/core";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   CLIENT_SPOTLIGHT_PREFIXES,
-  needsSessionDsn,
   runCommand,
   shutdownServer,
   splitAppCommands,
@@ -175,7 +173,7 @@ function makeContext(cwd?: string) {
 
 /** The URL and the DSN on an app's own port. */
 const APP_URL_RE = /^http:\/\/127\.0\.0\.1:\d+\/stream$/;
-const APP_DSN_RE = /^http:\/\/key@127\.0\.0\.1:\d+\/0$/;
+const APP_DSN_RE = /^http:\/\/key@127\.0\.0\.1:\d+\/stream\/0$/;
 
 describe("sentry local run", () => {
   beforeEach(() => {
@@ -247,23 +245,8 @@ describe("sentry local run", () => {
       "process.exit(0)",
     );
     expect(warnings.join("\n")).toContain(
-      "from this run. Check that the app starts the Sentry SDK; a server sends nothing until it handles a request.\n",
+      "from this run. Check that the app starts the Sentry SDK; a server sends nothing until it handles a request.",
     );
-  });
-
-  test("names a DSN and a port to pin for a binary that sent nothing", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "local-run-bin-"));
-    const binary = join(dir, "api");
-    await writeFile(binary, "#!/bin/sh\nexit 0\n");
-    await chmod(binary, 0o755);
-    try {
-      const warnings = await runWarnings(binary);
-      expect(warnings.join("\n")).toMatch(
-        /Set SENTRY_DSN=http:\/\/key@127\.0\.0\.1:8970\/0 and run with --port 8970, or use --session/,
-      );
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
   });
 
   test("says nothing about telemetry when the app sent an event", async () => {
@@ -342,7 +325,7 @@ describe("sentry local run", () => {
     });
     // If we get here without throwing, auto-detection worked and
     // "echo hello" exited 0.
-    expect(spawnCapture.env?.["SENTRY_DSN"]).toMatch(/^http:\/\/local@/);
+    expect(spawnCapture.env?.["SENTRY_DSN"]).toMatch(APP_DSN_RE);
   });
 
   test("injects SENTRY_SPOTLIGHT env var into child process", async () => {
@@ -693,59 +676,16 @@ describe("sentry local run", () => {
       },
     );
 
-    test("gives an app without Spotlight support the session DSN", async () => {
-      const { result } = await runInSession([await fakeProgram("go"), "run"]);
+    test("points both variables at the app's own port", async () => {
+      const { result } = await runInSession([await fakeProgram("server")]);
       await result;
-      // Both name the app's own port, which forwards to the session.
       expect(spawnCapture.env?.["SENTRY_DSN"]).toMatch(APP_DSN_RE);
       expect(spawnCapture.env?.["SENTRY_SPOTLIGHT"]).toMatch(APP_URL_RE);
       // Bundlers inline this one, so it stays the same in every run.
       expect(spawnCapture.env?.["VITE_SENTRY_SPOTLIGHT"]).toBe(base);
     });
 
-    test("gives a Node.js app a placeholder DSN, as the session's would send twice", async () => {
-      const { result } = await runInSession([process.execPath, "-e", ""]);
-      await result;
-      const placeholder = spawnCapture.env?.["SENTRY_DSN"];
-      expect(placeholder).toMatch(
-        /^http:\/\/local@127\.0\.0\.1:\d+\/_local\/placeholder\/0$/,
-      );
-
-      const { host, username } = new URL(placeholder!);
-      const res = await originalFetch()(
-        `http://${host}/_local/placeholder/api/0/envelope/?sentry_key=${username}`,
-        { method: "POST", body: "{}\n" },
-      );
-      expect(res.status).toBe(200);
-    });
-
-    test("leaves a compiled binary without a DSN", async () => {
-      const binary = join(tmpDir, "server");
-      await writeFile(binary, "\x7fELF");
-      await chmod(binary, 0o755);
-      await (await runInSession([binary])).result.catch(() => {});
-      expect(spawnCapture.env).toBeDefined();
-      expect(spawnCapture.env?.["SENTRY_DSN"]).toBeUndefined();
-    });
-
-    test.each([
-      { program: "python3.12", args: ["app.py"], placeholder: false },
-      { program: "make", args: ["dev"], placeholder: false },
-      { program: "npm", args: ["run", "dev"], placeholder: true },
-    ])(
-      "$program $args gets a placeholder DSN: $placeholder",
-      async ({ program, args, placeholder }) => {
-        const { result } = await runInSession([
-          await fakeProgram(program),
-          ...args,
-        ]);
-        await result;
-        expect(spawnCapture.env?.["SENTRY_SPOTLIGHT"]).toMatch(APP_URL_RE);
-        expect(Boolean(spawnCapture.env?.["SENTRY_DSN"])).toBe(placeholder);
-      },
-    );
-
-    test("sets no placeholder DSN when SDKs would reach it through a proxy", async () => {
+    test("sets no DSN when SDKs would reach it through a proxy", async () => {
       vi.stubEnv("http_proxy", "http://proxy.invalid:3128");
       try {
         const { result } = await runInSession([process.execPath, "-e", ""]);
@@ -756,20 +696,7 @@ describe("sentry local run", () => {
       }
     });
 
-    test.each([
-      [".env", "SENTRY_DSN"],
-      [".env", "NEXT_PUBLIC_SENTRY_DSN"],
-      ["packages/api/.env", "SENTRY_DSN"],
-    ])("leaves SENTRY_DSN to %s when it sets %s", async (file, variable) => {
-      const path = join(tmpDir, file);
-      await mkdir(dirname(path), { recursive: true });
-      await writeFile(path, `${variable}=https://k@example.invalid/1\n`);
-      const { result } = await runInSession([process.execPath, "-e", ""]);
-      await result;
-      expect(spawnCapture.env?.["SENTRY_DSN"]).toBeUndefined();
-    });
-
-    test("sets no placeholder DSN over a framework-prefixed one", async () => {
+    test("sets no DSN over a framework-prefixed one", async () => {
       vi.stubEnv("NEXT_PUBLIC_SENTRY_DSN", "https://k@example.invalid/1");
       try {
         const { result } = await runInSession([process.execPath, "-e", ""]);
@@ -817,20 +744,33 @@ describe("sentry local run", () => {
       );
     });
 
-    test("warns when a dotenv file also sets SENTRY_DSN", async () => {
-      await writeFile(
-        join(tmpDir, ".env"),
-        "SENTRY_DSN=https://k@example.invalid/1\n",
-      );
-      const { result, warnings } = await runInSession([
-        await fakeProgram("go"),
-        "run",
-      ]);
-      await result;
+    test.each([".env", "packages/api/.env"])(
+      "replaces the SENTRY_DSN of %s and says so",
+      async (file) => {
+        const path = join(tmpDir, file);
+        await mkdir(dirname(path), { recursive: true });
+        await writeFile(path, "SENTRY_DSN=https://k@example.invalid/1\n");
+        const { result, warnings } = await runInSession([
+          process.execPath,
+          "-e",
+          "",
+        ]);
+        await result;
+        expect(spawnCapture.env?.["SENTRY_DSN"]).toMatch(APP_DSN_RE);
+        expect(warnings()).toContainEqual(
+          expect.stringContaining(`Found a DSN in ${join(file)}.`),
+        );
+      },
+    );
+
+    test("replaces the DSN of a run it is nested in, not one the user set", async () => {
+      vi.stubEnv("SENTRY_SPOTLIGHT", "http://127.0.0.1:9/stream");
+      vi.stubEnv("SENTRY_DSN", "http://key@127.0.0.1:9/stream/0");
+      await (
+        await runInSession([process.execPath, "-e", ""])
+      ).result;
       expect(spawnCapture.env?.["SENTRY_DSN"]).toMatch(APP_DSN_RE);
-      expect(warnings()).toContainEqual(
-        expect.stringContaining(".env also sets SENTRY_DSN"),
-      );
+      expect(spawnCapture.env?.["SENTRY_DSN"]).not.toContain(":9/");
     });
 
     test("a process-compose file's dotenv DSN loses to the session's", async () => {
@@ -852,7 +792,7 @@ describe("sentry local run", () => {
       const fromFile = await runWith("env_file: api.env");
       expect(fromFile.dsn).toMatch(APP_DSN_RE);
       expect(fromFile.warnings).toContainEqual(
-        expect.stringContaining("api.env also sets SENTRY_DSN"),
+        expect.stringContaining("Found a DSN in api.env."),
       );
       // One in the file's own `environment` is the user's choice.
       const own = await runWith(
@@ -1833,22 +1773,32 @@ setInterval(() => {}, 1000);
     }
   });
 
-  test("--verify sets no placeholder DSN for a detected DSN-only app", async () => {
-    await mkdir(join(tmpDir, "bin"));
-    await writeFile(join(tmpDir, "Gemfile"), 'gem "rails"\n');
-    await writeFile(join(tmpDir, "bin", "rails"), "");
-    await writeFile(join(tmpDir, "bin", "dev"), "#!/bin/sh\nexit 0\n");
+  test("--verify replaces a dotenv file's SENTRY_DSN and says so", async () => {
+    vi.stubEnv("SENTRY_DSN", undefined);
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    await writeFile(
+      join(tmpDir, ".env"),
+      "SENTRY_DSN=https://k@example.invalid/1\n",
+    );
     const func = (await runCommand.loader()) as unknown as RunFunc;
-    await expect(
-      func.call(makeContext(), {
-        port: 0,
-        host: "127.0.0.1",
-        verify: true,
-        timeout: 0,
-      }),
-    ).rejects.toBeInstanceOf(VerifyFailedError);
-    expect(spawnCapture.env?.["SENTRY_SPOTLIGHT"]).toBeDefined();
-    expect(spawnCapture.env?.["SENTRY_DSN"]).toBeUndefined();
+    try {
+      await expect(
+        func.call(
+          makeContext(),
+          { port: 0, host: "127.0.0.1", verify: true, timeout: 0 },
+          process.execPath,
+          "-e",
+          "",
+        ),
+      ).rejects.toBeInstanceOf(VerifyFailedError);
+      expect(spawnCapture.env?.["SENTRY_DSN"]).toMatch(APP_DSN_RE);
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining("Found a DSN in .env."),
+      );
+    } finally {
+      warn.mockRestore();
+      vi.unstubAllEnvs();
+    }
   });
 
   test("--verify with --timeout throws on timeout", async () => {
@@ -2639,8 +2589,8 @@ setTimeout(() => {}, 3000);
 
     const capturedEnv = spawnCapture.env;
     expect(capturedEnv).toBeDefined();
-    // Base name read by server-side SDKs.
-    expect(capturedEnv?.["SENTRY_SPOTLIGHT"]).toBe(expectedUrl);
+    // Base name read by server-side SDKs, on the app's own port.
+    expect(capturedEnv?.["SENTRY_SPOTLIGHT"]).toMatch(APP_URL_RE);
     // Every framework client variant points at the same URL.
     for (const prefix of CLIENT_SPOTLIGHT_PREFIXES) {
       expect(capturedEnv?.[`${prefix}SENTRY_SPOTLIGHT`]).toBe(expectedUrl);
@@ -3173,7 +3123,7 @@ describe("sentry local run with a process-compose file", () => {
     }
   }
 
-  test("gives the placeholder DSN only to a process with no DSN of its own", async () => {
+  test("gives each process a DSN, unless the file sets one in its environment", async () => {
     vi.stubEnv("SENTRY_DSN", undefined);
     await mkdir(join(tmpDir, "web"));
     await writeFile(
@@ -3191,28 +3141,10 @@ processes:
   dotenv: {command: ${print}, working_dir: web, environment: [NAME=dotenv]}
 `);
     const dsnOf = (name: string) => readFile(join(tmpDir, name), "utf8");
-    expect(await dsnOf("plain")).toContain("/_local/placeholder/0");
+    expect(await dsnOf("plain")).toMatch(APP_DSN_RE);
     expect(await dsnOf("own")).toBe("https://k@o1.ingest.sentry.io/2");
-    expect(await dsnOf("dotenv")).toBe("none");
+    expect(await dsnOf("dotenv")).toMatch(APP_DSN_RE);
   }, 30_000);
-
-  test.skipIf(process.platform === "win32")(
-    "gives the placeholder DSN to a Node.js command that sets variables first",
-    async () => {
-      vi.stubEnv("SENTRY_DSN", undefined);
-      const out = join(tmpDir, "dsn");
-      const print = await nodeCommand(
-        "print",
-        `require("node:fs").writeFileSync(${JSON.stringify(out)}, process.env.SENTRY_DSN ?? "none");`,
-      );
-      await runFile(`
-processes:
-  web: {command: ${JSON.stringify(`PORT=3000 ${JSON.parse(print)}`)}}
-`);
-      expect(await readFile(out, "utf8")).toContain("/_local/placeholder/0");
-    },
-    30_000,
-  );
 
   test("runs each process in its directory, until all have exited", async () => {
     await mkdir(join(tmpDir, "web"));
@@ -3287,7 +3219,7 @@ processes:
     expect(
       (await readFile(join(tmpDir, "order.log"), "utf8")).trim().split("\n"),
     ).toEqual(["setup", "api ready", "web"]);
-    expect(warnings.filter((line) => line.includes("start"))).toEqual([]);
+    expect(warnings).toEqual([expect.stringContaining("Nothing to catch")]);
   }, 30_000);
 
   test("skips what can't start any more, and fails", async () => {
@@ -3748,7 +3680,8 @@ describe("sentry local run --verify receiver", () => {
         ),
       );
       expect(context.process.exitCode).toBe(EXIT.VERIFY_FAILED);
-      const port = new URL(spawnCapture.env?.["SENTRY_SPOTLIGHT"] ?? "").port;
+      const port = new URL(spawnCapture.env?.["VITE_SENTRY_SPOTLIGHT"] ?? "")
+        .port;
       const notice = `Port ${DEFAULT_PORT} is held by another process, so this run listens on port ${port} instead. SDKs that hard-code ${DEFAULT_PORT} won't reach it; make sure they read SENTRY_SPOTLIGHT.`;
       // Once when it binds, and again when nothing arrived.
       expect(info).toHaveBeenCalledWith(notice);
@@ -4067,7 +4000,7 @@ describe("sentry local run messages", () => {
     }
   }, 30_000);
 
-  test("--verify suggests a SENTRY_DSN for SDKs without Spotlight when it times out", async () => {
+  test("--verify says which SDKs need the run's DSN when it times out", async () => {
     const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
     try {
       const func = (await runCommand.loader()) as unknown as RunFunc;
@@ -4083,38 +4016,11 @@ describe("sentry local run messages", () => {
           .catch((err: unknown) => err),
       );
       expect(error).toBeInstanceOf(VerifyFailedError);
-      const port = new URL(spawnCapture.env?.["SENTRY_SPOTLIGHT"] ?? "").port;
       expect(warn).toHaveBeenCalledWith(
-        `SDKs that ignore SENTRY_SPOTLIGHT, such as Go and Rust, need SENTRY_DSN=http://key@127.0.0.1:${port}/0 instead.`,
+        "SDKs that ignore SENTRY_SPOTLIGHT, such as Go and Rust, send here only when the code sets no DSN.",
       );
     } finally {
       warn.mockRestore();
     }
   }, 30_000);
-});
-
-describe("needsSessionDsn", () => {
-  test("names only the programs whose SDKs ignore SENTRY_SPOTLIGHT", () => {
-    for (const command of [
-      ["go", "run", "."],
-      ["/usr/local/go/bin/go", "run", "."],
-      ["cargo", "run"],
-      ["C:\\Program Files\\Rust\\cargo.exe", "run"],
-      ["mix", "phx.server"],
-      ["iex", "-S", "mix"],
-    ]) {
-      expect(needsSessionDsn(command), command.join(" ")).toBe(true);
-    }
-    for (const command of [
-      ["node", "app.js"],
-      ["python", "manage.py", "runserver"],
-      ["bundle", "exec", "rackup"],
-      ["bin/rails", "server"],
-      // Compiled Go and Rust binaries are left to the user.
-      ["./target/debug/app"],
-      [],
-    ]) {
-      expect(needsSessionDsn(command), command.join(" ")).toBe(false);
-    }
-  });
 });

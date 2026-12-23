@@ -6,13 +6,22 @@
  * the run's apps apart. It works with a receiver or daemon of any version, and
  * with SDKs that keep only the host and port of SENTRY_SPOTLIGHT, as
  * sentry-ruby does up to at least 7.3.0.
+ *
+ * The app gets the port as both SENTRY_SPOTLIGHT and SENTRY_DSN, since SDKs
+ * read either or both. What an SDK sends to both is forwarded once.
  */
 
-import { request } from "node:http";
+import { createHash } from "node:crypto";
+import { type IncomingMessage, request, type RequestListener } from "node:http";
 import { pipeline } from "node:stream";
 import { urlToHttpOptions } from "node:url";
 import { logger } from "../../lib/logger.js";
-import { ingestReceiverEnvelope } from "./receiver-ingest.js";
+import { frameItems } from "./envelope.js";
+import {
+  contentEncoding,
+  decompressBody,
+  ingestReceiverEnvelope,
+} from "./receiver-ingest.js";
 import { createLocalRetentionBuffer } from "./retention-buffer.js";
 import { listenDuringRun } from "./run-listener.js";
 import { MAX_BODY_BYTES } from "./server.js";
@@ -20,6 +29,9 @@ import type { TraceLinkEnvelope } from "./trace-links.js";
 
 /** Where SDKs post: the URL they got, or `/api/<project>/envelope/` of a DSN. */
 const INGEST_PATH_RE = /^\/(?:stream|api)(?:\/|$)/;
+
+/** Where SDKs post envelopes for a DSN, after the DSN's own path. */
+const DSN_PATH_RE = /\/api\/[^/]+\/envelope\/?$/;
 
 /** What OTLP exporters append to the URL they got. */
 const OTLP_PATH_RE = /\/v1\/(traces|logs)\/?$/;
@@ -58,6 +70,51 @@ function envelopeReader(
   };
 }
 
+/** How many envelopes to remember while a second copy may still come. */
+const MAX_AWAITED_COPIES = 1000;
+
+/**
+ * Tells the second copy of an envelope: one with the same items that arrived
+ * the other way, through the DSN or as SENTRY_SPOTLIGHT. An app that sends equal
+ * items twice the same way keeps both, and so does one whose copies differ.
+ */
+function createCopyFilter(): (body: Buffer, viaDsn: boolean) => boolean {
+  // Copies seen through the DSN minus those seen through SENTRY_SPOTLIGHT.
+  const balances = new Map<string, number>();
+  return (body, viaDsn) => {
+    const hash = createHash("sha256");
+    let hasItems = false;
+    for (const item of frameItems(body, body.indexOf("\n") + 1) ?? []) {
+      // SDKs add these only to what they send to the DSN.
+      if (item.header.type === "client_report") continue;
+      hasItems = true;
+      hash.update(item.headerBytes).update("\n").update(item.bytes);
+    }
+    if (!hasItems) return false;
+    const key = hash.digest("base64");
+    const before = balances.get(key) ?? 0;
+    const after = before + (viaDsn ? 1 : -1);
+    balances.delete(key);
+    if (after !== 0) balances.set(key, after);
+    const [oldest] = balances.keys();
+    if (balances.size > MAX_AWAITED_COPIES && oldest !== undefined) {
+      balances.delete(oldest);
+    }
+    return Math.abs(after) < Math.abs(before);
+  };
+}
+
+/** A request's body, or undefined when it is larger than the receiver takes. */
+async function readBody(req: IncomingMessage): Promise<Buffer | undefined> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req as AsyncIterable<Buffer>) {
+    size += chunk.length;
+    if (size <= MAX_BODY_BYTES) chunks.push(chunk);
+  }
+  return size <= MAX_BODY_BYTES ? Buffer.concat(chunks) : undefined;
+}
+
 /**
  * Forward everything sent to a new loopback port to `ingestUrl`, and call
  * `onEnvelope` with each envelope that arrived there. The Host header stays
@@ -71,21 +128,52 @@ export function startAppPort(
   onEnvelope: (envelope: TraceLinkEnvelope) => void,
 ): Promise<number | undefined> {
   const read = envelopeReader(onEnvelope);
+  const isCopy = createCopyFilter();
   const receiver = new URL(ingestUrl);
-  return listenDuringRun((req, res) => {
+
+  /** Whether a delivery already arrived the other way. */
+  const arrivedBefore = async (
+    body: Buffer,
+    encodingHeader: string | undefined,
+    path: string,
+  ): Promise<boolean> => {
+    const encoding = contentEncoding(encodingHeader);
+    if (encoding === 415) return false;
+    const plain = await decompressBody(body, encoding);
+    if (!Buffer.isBuffer(plain)) return false;
+    try {
+      return isCopy(plain, DSN_PATH_RE.test(path));
+    } catch (error) {
+      logger.debug("Could not read an envelope to find its copy", error);
+      return false;
+    }
+  };
+
+  const forward = async (
+    ...[req, res]: Parameters<RequestListener>
+  ): Promise<void> => {
     // Only the path comes from the app. Resolving it against the receiver's URL
     // would let `//host/` pick where the request goes.
     const [path = "/", ...query] = (req.url ?? "/").split(/(?=\?)/);
-    const isIngest = INGEST_PATH_RE.test(path);
+    const isDelivery = INGEST_PATH_RE.test(path) && req.method === "POST";
     const otlpPath = OTLP_PATH_RE.exec(path)?.[0] ?? "";
-    const targetPath = isIngest ? receiver.pathname + otlpPath : path;
-    const chunks: Buffer[] = [];
-    let size = 0;
-    req.on("data", (chunk: Buffer) => {
-      size += chunk.length;
-      // The receiver refuses a larger body.
-      if (size <= MAX_BODY_BYTES) chunks.push(chunk);
-    });
+    const targetPath = INGEST_PATH_RE.test(path)
+      ? receiver.pathname + otlpPath
+      : path;
+    const body = await readBody(req);
+    if (!body) {
+      res.writeHead(413).end();
+      return;
+    }
+    const encoding = req.headers["content-encoding"];
+    if (
+      isDelivery &&
+      !otlpPath &&
+      (await arrivedBefore(body, encoding, path))
+    ) {
+      res.writeHead(200, { "Content-Type": "application/json" }).end("{}");
+      return;
+    }
     const forwarded = request(
       {
         ...urlToHttpOptions(receiver),
@@ -102,11 +190,11 @@ export function startAppPort(
         pipeline(answer, res, (error) => {
           if (error) logger.debug("Could not answer the app", error);
         });
-        if (isIngest && req.method === "POST" && status === 200) {
+        if (isDelivery && status === 200) {
           read({
-            body: Buffer.concat(chunks),
+            body,
             contentType: req.headers["content-type"],
-            encoding: req.headers["content-encoding"],
+            encoding,
             receiverUrl: ingestUrl + otlpPath,
           }).catch((error: unknown) =>
             logger.debug("Could not read what the app sent", error),
@@ -114,11 +202,18 @@ export function startAppPort(
         }
       },
     );
-    pipeline(req, forwarded, (error) => {
-      if (!error) return;
+    forwarded.on("error", (error) => {
       logger.debug("Could not forward what the app sent", error);
       if (!res.headersSent) res.writeHead(502);
       res.end();
+    });
+    forwarded.end(body);
+  };
+
+  return listenDuringRun((req, res) => {
+    forward(req, res).catch((error: unknown) => {
+      logger.debug("Could not read a request of the app", error);
+      res.destroy();
     });
   });
 }

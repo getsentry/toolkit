@@ -8,31 +8,29 @@ Put `sentry local run --` in front of the command that starts your app, as in `s
 
 With no command, `sentry local run` starts the processes in your [`process-compose.yaml`](#use-a-process-compose-file), or else looks for your project's dev command: a `package.json` script (`dev`, `develop`, `serve`, or `start`), or the usual one for Laravel, Rails, Django, FastAPI, Flask, Rack, Rust, Go, Docker Compose, or a `Makefile` with a target such as `dev` or `start`. A bare `sentry local` does the same, and only listens for events when it finds none.
 
-Without a DSN, everything stays on your machine. If your app has a DSN, its events also go to Sentry as usual.
+Your events stay on your machine, unless your code or environment sets a DSN: then they also go to Sentry as usual. A `SENTRY_DSN` in a `.env` file isn't used. To send to Sentry too, start your app with `SENTRY_DSN=<your DSN> sentry local run -- npm run dev`.
 
 If nothing shows up, check [SDK setup](#sdk-setup), then run your app with [`--verify`](#check-your-setup).
 
 ## SDK setup
 
-Your app needs a Sentry SDK, or [OpenTelemetry](#opentelemetry). `sentry local run` tells it where to send events through the `SENTRY_SPOTLIGHT` environment variable. What else you need depends on the SDK:
+Your app needs a Sentry SDK, or [OpenTelemetry](#opentelemetry). `sentry local run` tells it where to send events through the `SENTRY_DSN` and `SENTRY_SPOTLIGHT` environment variables. What else you need depends on the SDK:
 
 | Your app | What to do |
 |----------|------------|
 | Node.js | Nothing |
-| Python | Nothing. Without a DSN, logs written just before the app exits can get lost |
-| Ruby | Nothing with `sentry-ruby` 5.20 or later |
-| PHP | Set the [`spotlight` option](#php) |
-| Go, Rust, Elixir | Add `--session <name>` to `sentry local run` |
-| Deno (`@sentry/deno`) | Use the DSN of a [session](#sessions) |
+| Python | Set `traces_sample_rate=1.0` to see every trace |
+| Ruby | Nothing |
+| PHP | Nothing, unless [your app has its own DSN](#php) |
+| Go, Rust, Elixir | Nothing. If your code or environment sets a DSN, remove it while you develop |
+| Deno (`@sentry/deno`) | Pass `dsn: Deno.env.get("SENTRY_DSN")` to `Sentry.init` |
 | Browser (Next.js, Vite, and others) | Pass the URL in your [client config](#browser-apps) |
 | Cloudflare Workers | Set [`tunnel`](#cloudflare-workers) |
 | OpenTelemetry, no Sentry SDK | Nothing if it [exports over HTTP](#opentelemetry) |
 
-A compiled Go or Rust binary needs the session's DSN too. Create a session with `sentry local session create <name> --json`, then start the app with the `dsn` it prints as `SENTRY_DSN`.
-
 ### PHP
 
-With `sentry-php` 4.11 or later, add the option to `\Sentry\init()`:
+If your code or environment sets a DSN, add the `spotlight` option to `\Sentry\init()`. It needs `sentry-php` 4.11 or later:
 
 ```php
 \Sentry\init([
@@ -102,7 +100,7 @@ If your app uses both a Sentry SDK and OpenTelemetry and you see each span twice
 | `<PREFIX>SENTRY_SPOTLIGHT` | The URL for browser code. Prefixes: `PUBLIC_`, `NEXT_PUBLIC_`, `VITE_`, `NUXT_PUBLIC_`, `REACT_APP_`, `VUE_APP_`, `GATSBY_` |
 | `SENTRY_TRACES_SAMPLE_RATE` | `1`, unless you set it |
 | `SENTRY_RELEASE` | `sentry-cli-local`, unless you set it |
-| `SENTRY_DSN` | For Node.js commands, a placeholder that sends nothing to Sentry. For Go, Rust, and Elixir with `--session`, one that sends to the session. A DSN you set is kept |
+| `SENTRY_DSN` | A DSN that sends to `sentry local`, unless you set one in the environment or use `http_proxy`. It replaces one in a `.env` file |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | The URL for OpenTelemetry, unless you set it |
 | `OTEL_EXPORTER_OTLP_PROTOCOL` | `http/protobuf`, unless you set it or the endpoint |
 
@@ -203,6 +201,7 @@ Runs that use the same name at the same time share a session, so you can start s
 
 - **Restart your app** without losing events: `sentry local session restart web`. Name an app after the session to restart only that one.
 - **Clear events**: `sentry local session reset web`.
+- **Start an app without `sentry local run`**: `sentry local session create web --json` prints a `dsn`. Give it to the app as `SENTRY_DSN`.
 - **How long events stay**: three hours after the session closes. A session keeps its latest 500 envelopes (an envelope is one batch of data from an SDK); `--max-envelopes` changes that.
 
 A background process, the daemon, holds the sessions. It starts and stops on its own, so you rarely need `sentry local daemon start`. `sentry local daemon stop` and `sentry local daemon restart` delete all sessions.

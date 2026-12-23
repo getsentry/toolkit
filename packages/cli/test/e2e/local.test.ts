@@ -1442,11 +1442,11 @@ describe("Local daemon E2E", () => {
     ).toContain("wrapped app");
   }, 30_000);
 
-  test("joins an open session and hands an app without Spotlight support its DSN", async () => {
+  test("joins an open session and reaches an app that reads only SENTRY_DSN", async () => {
     const port = await availablePort();
     const session = await createSession("shared", port);
-    // A stand-in for a Go app, whose SDK reads only SENTRY_DSN.
-    const app = join(getConfigDir(), "go-app.cjs");
+    // As Go, Rust, and Elixir SDKs do.
+    const app = join(getConfigDir(), "dsn-app.cjs");
     await writeFile(
       app,
       `const dsn = new URL(process.env.SENTRY_DSN);
@@ -1458,17 +1458,6 @@ fetch(dsn.origin + path + "/api/0/envelope/", {
 }).then((r) => { if (r.status !== 200) process.exitCode = 3; });
 `,
     );
-    let go = join(getConfigDir(), "go");
-    if (process.platform === "win32") {
-      go = `${go}.cmd`;
-      await writeFile(go, `@"${process.execPath}" "${app}" %*\r\n`);
-    } else {
-      await writeFile(
-        go,
-        `#!/bin/sh\nexec "${process.execPath}" "${app}" "$@"\n`,
-      );
-      await chmod(go, 0o755);
-    }
     const result = await runCli(
       [
         "local",
@@ -1480,9 +1469,8 @@ fetch(dsn.origin + path + "/api/0/envelope/", {
         "--port",
         String(port),
         "--",
-        go,
-        "run",
-        ".",
+        process.execPath,
+        app,
       ],
       {
         env: {

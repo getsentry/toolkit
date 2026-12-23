@@ -1,5 +1,6 @@
 import { createServer, request, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { describe, expect, test, vi } from "vitest";
 import { startAppPort } from "../../../src/commands/local/app-port.js";
 import { shutdownServer } from "../../../src/commands/local/run.js";
@@ -61,22 +62,74 @@ describe("startAppPort", () => {
       },
       async ({ origin, onEnvelope }) => {
         // As is, with PHP's extra `/stream`, and from a DSN.
-        for (const path of ["/stream", "/stream/stream", "/api/0/envelope/"]) {
+        const paths = ["/stream", "/stream/stream", "/stream/api/0/envelope/"];
+        const bodies = paths.map((path) => ENVELOPE.replace("hello", path));
+        for (const [index, path] of paths.entries()) {
           // oxlint-disable-next-line no-await-in-loop -- posts in order
-          expect((await post(origin + path)).status).toBe(200);
+          const response = await post(origin + path, bodies[index]);
+          expect(response.status).toBe(200);
         }
         expect(received).toEqual(
-          Array.from({ length: 3 }, () => ({
+          bodies.map((body) => ({
             url: "/ingest/process/web",
             // The receiver tells the SDK's own deliveries by this port.
             host: new URL(origin).host,
-            body: ENVELOPE,
+            body,
           })),
         );
         await vi.waitFor(() => expect(onEnvelope).toHaveBeenCalledTimes(3));
         expect(onEnvelope.mock.calls[0]?.[0][0]).toMatchObject({
           sdk: { name: "sentry.ruby" },
         });
+      },
+    );
+  });
+
+  test("forwards once what an SDK sends to both the URL and the DSN", async () => {
+    const received: string[] = [];
+    await withAppPort(
+      (req, res) => {
+        const chunks: Buffer[] = [];
+        req.on("data", (chunk: Buffer) => chunks.push(chunk));
+        req.on("end", () => {
+          const body = Buffer.concat(chunks);
+          received.push(
+            (req.headers["content-encoding"] === "gzip"
+              ? gunzipSync(body)
+              : body
+            ).toString(),
+          );
+          res.end("{}");
+        });
+      },
+      async ({ origin }) => {
+        const log = (header: object, ...more: string[]) =>
+          [
+            JSON.stringify(header),
+            '{"type":"log"}',
+            '{"items":[{"body":"same"}]}',
+            ...more,
+          ].join("\n");
+        const url = `${origin}/stream`;
+        const dsn = `${origin}/stream/api/0/envelope/`;
+        const viaUrl = log({});
+        // The copy for the DSN names it, is compressed, and has a report.
+        const viaDsn = log({ dsn }, '{"type":"client_report"}', "{}");
+        const copy = await originalFetch()(dsn, {
+          method: "POST",
+          headers: { "Content-Encoding": "gzip" },
+          body: gzipSync(viaDsn),
+        });
+        expect(copy.status).toBe(200);
+        expect((await post(url, viaUrl)).status).toBe(200);
+        expect(received).toEqual([viaDsn]);
+
+        // Equal items sent the same way are two sends, each with a copy.
+        await post(url, viaUrl);
+        await post(url, viaUrl);
+        await post(dsn, viaDsn);
+        await post(dsn, viaDsn);
+        expect(received).toEqual([viaDsn, viaUrl, viaUrl]);
       },
     );
   });

@@ -318,16 +318,19 @@ feature is configured, and the packages are in the manifest and lockfile.
 Then add a temporary line right after the SDK initializes that reports a test
 error, such as `Sentry.captureException(new Error("Sentry setup test"))`, or
 the SDK's equivalent in other languages. For server code, start the app
-through the CLI. It sets `SENTRY_SPOTLIGHT`, which server SDKs read, and
-`--verify` waits up to 30 seconds for the SDK to send an event there, then
-stops the app:
+through the CLI. It points `SENTRY_SPOTLIGHT` and `SENTRY_DSN` at the local
+machine, and `--verify` waits up to 30 seconds for the SDK to send an event
+there, then stops the app:
 
 ```bash
 sentry local run --verify -- npm run dev
 ```
 
-If it times out, the SDK may not read `SENTRY_SPOTLIGHT`; that doesn't mean
-the setup failed. For a browser app, load the page instead, or ask the user
+This run replaces a DSN from a `.env` file, so its events don't reach Sentry.
+In that case, also start the app once without `sentry local run`.
+
+If it times out, the SDK may send only to the DSN in the code; that doesn't
+mean the setup failed. For a browser app, load the page instead, or ask the user
 to. For a mobile app, build a debug build, run it on a simulator or emulator
 that is already set up, and trigger the test error. Don't install simulator
 runtimes or create emulators; ask the user instead. If you can't build or run

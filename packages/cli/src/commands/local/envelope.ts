@@ -3,7 +3,6 @@ import { uuidv7 } from "uuidv7";
 import { logger } from "../../lib/logger.js";
 import { envelopeLookupId } from "./event-lookup.js";
 import { isLoopbackHost } from "./loopback.js";
-import { PLACEHOLDER_DSN_PATH } from "./placeholder-dsn.js";
 
 type ItemHeader = Record<string, unknown> & { type?: string };
 /** JSON-safe envelope tuple exposed to Local stream consumers. */
@@ -194,7 +193,7 @@ function frame(body: Buffer): {
 }
 
 /** Frame the items that start at `start`, the byte after the header line. */
-function frameItems(body: Buffer, start: number): FramedItem[] | null {
+export function frameItems(body: Buffer, start: number): FramedItem[] | null {
   let offset = start;
   function line(): Buffer {
     const newline = body.indexOf(10, offset);
@@ -298,8 +297,7 @@ function effectivePort(url: URL): string {
 }
 
 /**
- * Match URLs of this receiver's own ingest and stream routes, and of the
- * placeholder DSN, which `local run` serves on a port of its own. The port comes
+ * Match URLs of this receiver's own ingest and stream routes. The port comes
  * from the request URL (its Host header), which is direct on Local's
  * loopback-only listeners; a port-stripping proxy would make it match `:80`.
  */
@@ -312,7 +310,6 @@ function ownRouteMatcher(receiverUrl: string): (value: unknown) => boolean {
     if (!URL.canParse(candidate)) return false;
     const url = new URL(candidate);
     if (!isLoopbackHost(url.hostname)) return false;
-    if (url.pathname.startsWith(`${PLACEHOLDER_DSN_PATH}/`)) return true;
     return (
       effectivePort(url) === port &&
       (url.pathname === "/stream" ||
@@ -407,8 +404,8 @@ function withoutOwnRequests(
  * Browser and Python SDKs instrument their own POSTs to Local, and each
  * resulting span is delivered by another instrumented POST. Remove http.client
  * spans and breadcrumbs that target this receiver's loopback `/_local/`,
- * `/stream`, or `/stream/<id>` routes, its OTLP port, or the placeholder DSN. Returns the body unchanged when none match, and null when
- * nothing else remains.
+ * `/stream`, or `/stream/<id>` routes, or its OTLP port. Returns the body
+ * unchanged when none match, and null when nothing else remains.
  */
 export function withoutOwnDeliveries(
   body: Buffer,

@@ -97,10 +97,17 @@ account.
   `sentry-local#stop-clears`).
 - Each session or receiver keeps its most recent envelopes, 500 by default,
   and a user can set the limit from 1 to 50,000.
-- `local run` gives a Node.js app with no DSN a placeholder one, so its SDK
-  links traces across services. What the app sends to it is dropped on the
-  machine. A DSN the user set is never replaced. Python apps get none, because
-  with a DSN their SDK follows the app's sample rates and Local loses events.
+- `local run` gives every app `SENTRY_SPOTLIGHT` and a `SENTRY_DSN` that both
+  send to the run, so it needs no list of SDKs or commands, and an SDK may read
+  either. An SDK that reads both sends twice, and the run forwards one copy.
+  That needs identical items in both copies: an SDK that sends more to
+  Spotlight than to its DSN has to batch the extra items apart.
+- A DSN in a dotenv file is always replaced, with a warning, so a run sends
+  nothing to Sentry by accident. A DSN in the environment is the user's choice
+  for this run and is kept, and one in code is out of reach.
+- With a DSN, an SDK may follow the app's sample rates, so Local shows only
+  sampled traces until the SDK sends all of them to Spotlight. That is
+  accepted: a rule for one SDK would bring the list back.
 - `local run --session <name>` joins the open session with that name, and
   creates one only when none is open, so runs at the same time share one
   session. A run holds the session only while it runs, even when it is killed.
