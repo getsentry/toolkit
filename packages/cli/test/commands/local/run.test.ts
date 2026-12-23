@@ -3149,6 +3149,36 @@ processes:
     expect(await dsnOf("dotenv")).toMatch(APP_DSN_RE);
   }, 30_000);
 
+  test("gives an app an empty DSN when its directory has only a Python project", async () => {
+    vi.stubEnv("SENTRY_DSN", undefined);
+    const dotenv = "SENTRY_DSN=https://k@o1.ingest.sentry.io/1";
+    await mkdir(join(tmpDir, "py"));
+    await writeFile(join(tmpDir, "py", "requirements.txt"), "");
+    await writeFile(join(tmpDir, "py", ".env"), dotenv);
+    await mkdir(join(tmpDir, "py-js"));
+    await writeFile(join(tmpDir, "py-js", "requirements.txt"), "");
+    await writeFile(join(tmpDir, "py-js", "package.json"), "{}");
+    const print = await nodeCommand(
+      "print",
+      `require("node:fs").writeFileSync(${JSON.stringify(tmpDir)} + "/" + process.env.NAME, process.env.SENTRY_DSN ?? "none");`,
+    );
+    const { warnings } = await runFile(`
+processes:
+  dotenv: {command: ${print}, working_dir: py, environment: [NAME=dotenv]}
+  envFile: {command: ${print}, working_dir: py, env_file: .env, environment: [NAME=envFile]}
+  own: {command: ${print}, working_dir: py, environment: [NAME=own, "SENTRY_DSN=https://k@o1.ingest.sentry.io/2"]}
+  mixed: {command: ${print}, working_dir: py-js, environment: [NAME=mixed]}
+`);
+    const dsnOf = (name: string) => readFile(join(tmpDir, name), "utf8");
+    expect(await dsnOf("dotenv")).toBe("");
+    expect(await dsnOf("envFile")).toBe("");
+    expect(await dsnOf("own")).toBe("https://k@o1.ingest.sentry.io/2");
+    expect(await dsnOf("mixed")).toMatch(APP_DSN_RE);
+    expect(warnings).toContainEqual(
+      expect.stringContaining(`Found a DSN in ${join("py", ".env")}`),
+    );
+  }, 30_000);
+
   test("runs each process in its directory, until all have exited", async () => {
     await mkdir(join(tmpDir, "web"));
     // It wins over the project's other markers.

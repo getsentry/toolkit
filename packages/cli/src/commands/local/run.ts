@@ -43,6 +43,7 @@ import {
 } from "../../lib/completion-target.js";
 import { detectAgent } from "../../lib/detect-agent.js";
 import { detectDevCommand } from "../../lib/dev-script.js";
+import { detectDocsContext } from "../../lib/docs-context.js";
 import {
   CliError,
   EXIT,
@@ -268,7 +269,7 @@ async function warnReplacedDsns(
   const named = [...files].slice(0, MAX_DOTENV_FILES).join(", ");
   const more = files.size - MAX_DOTENV_FILES;
   logger.warn(
-    `Found a DSN in ${named}${more > 0 ? ` and ${more} more` : ""}. This run points SENTRY_DSN at Sentry Local, so apps that read SENTRY_DSN don't send to Sentry. To use your own, set SENTRY_DSN in the environment.`,
+    `Found a DSN in ${named}${more > 0 ? ` and ${more} more` : ""}. This run sets SENTRY_DSN itself, so apps that read it don't send to Sentry. To use your own, set SENTRY_DSN in the environment.`,
   );
 }
 
@@ -727,6 +728,15 @@ function buildChildEnv(
 }
 
 /**
+ * Whether Python is the only language with a project file in a directory. With
+ * several, any app may need the DSN: Go's SDK sends nothing without one.
+ */
+async function isPythonProject(directory: string): Promise<boolean> {
+  const { languages } = await detectDocsContext(directory);
+  return languages.length === 1 && languages[0] === "python";
+}
+
+/**
  * Give an app a loopback port of its own, and an environment that points its
  * SDK there. A log it sends then stops the capture of its output and no other
  * app's, and an SDK that drops the URL's path still reaches its session.
@@ -761,6 +771,13 @@ async function buildAppEnv({
   );
   const dsnBlockedBy = dsnBlocker(env, named.dsnFile);
   const ownDsn = appUrl ? localDsn(appUrl) : sessionDsn;
+  if (!dsnBlockedBy && (await isPythonProject(named.cwd ?? cwd))) {
+    // With a DSN, sentry-python sends only sampled traces to Spotlight, until
+    // getsentry/sentry-python#8604 is released. Dotenv loaders keep an empty
+    // variable, so the app doesn't get a dotenv file's DSN either.
+    env["SENTRY_DSN"] = "";
+    return { env, childDsn: undefined, dsnBlockedBy };
+  }
   const childDsn = dsnBlockedBy ? undefined : ownDsn;
   if (childDsn) env["SENTRY_DSN"] = childDsn;
   return { env, childDsn, dsnBlockedBy };

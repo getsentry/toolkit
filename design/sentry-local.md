@@ -105,9 +105,13 @@ account.
 - A DSN in a dotenv file is always replaced, with a warning, so a run sends
   nothing to Sentry by accident. A DSN in the environment is the user's choice
   for this run and is kept, and one in code is out of reach.
-- With a DSN, an SDK may follow the app's sample rates, so Local shows only
-  sampled traces until the SDK sends all of them to Spotlight. That is
-  accepted: a rule for one SDK would bring the list back.
+- Python is the one exception to a DSN for every app: with one, `sentry-python`
+  sends only sampled traces to Spotlight. An app whose directory has a project file for Python and
+  for no other language gets an empty `SENTRY_DSN`, which dotenv loaders keep.
+  In a directory with several languages every app gets the DSN: Go, Rust, and
+  Elixir apps can't reach the run without one, and some Node.js SDK versions
+  don't link traces. Remove the exception once getsentry/sentry-python#8604 is
+  released.
 - `local run --session <name>` joins the open session with that name, and
   creates one only when none is open, so runs at the same time share one
   session. A run holds the session only while it runs, even when it is killed.
@@ -286,6 +290,9 @@ account.
   `@sentry/node` 11, the two copies have different trace and span IDs, so
   nothing can match them and both show everywhere. Turning tracing off in one
   of the two avoids it.
+- `pydantic-settings` doesn't keep the empty `SENTRY_DSN` of a Python app. With
+  `env_ignore_empty=True` it reads the dotenv file's DSN, so the app sends to
+  Sentry too, and without it a field typed as a URL stops the app at startup.
 - `local run` reads no `process_log_ready` condition, `liveness_probe`,
   restart policies, `replicas`, or templates from a process-compose file.
 - The daemon's Sentry API does not serve trace-meta, replays, attachments, the

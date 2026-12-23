@@ -19,7 +19,7 @@ Your app needs a Sentry SDK, or [OpenTelemetry](#opentelemetry). `sentry local r
 | Your app | What to do |
 |----------|------------|
 | Node.js | Nothing |
-| Python | Set `traces_sample_rate=1.0` to see every trace |
+| Python | Nothing for [most projects](#python) |
 | Ruby | Nothing |
 | PHP | Nothing, unless [your app has its own DSN](#php) |
 | Go, Rust, Elixir | Nothing. If your code or environment sets a DSN, remove it while you develop |
@@ -27,6 +27,14 @@ Your app needs a Sentry SDK, or [OpenTelemetry](#opentelemetry). `sentry local r
 | Browser (Next.js, Vite, and others) | Pass the URL in your [client config](#browser-apps) |
 | Cloudflare Workers | Set [`tunnel`](#cloudflare-workers) |
 | OpenTelemetry, no Sentry SDK | Nothing if it [exports over HTTP](#opentelemetry) |
+
+### Python
+
+You see every trace when the folder you start the app from has a `pyproject.toml` or `requirements.txt`, and no project file for another language, such as `package.json`. Anywhere else, or if your code or environment sets a DSN, set `traces_sample_rate=1.0` while you develop.
+
+In such a folder, `sentry local run` sets `SENTRY_DSN` to an empty value. If your app uses `pydantic-settings`, remove the DSN from your `.env` file and set `env_ignore_empty=True` while you develop. Otherwise the app may send to Sentry too, or fail to start.
+
+Start apps in other languages from their own folder, so they get a DSN.
 
 ### PHP
 
@@ -100,7 +108,7 @@ If your app uses both a Sentry SDK and OpenTelemetry and you see each span twice
 | `<PREFIX>SENTRY_SPOTLIGHT` | The URL for browser code. Prefixes: `PUBLIC_`, `NEXT_PUBLIC_`, `VITE_`, `NUXT_PUBLIC_`, `REACT_APP_`, `VUE_APP_`, `GATSBY_` |
 | `SENTRY_TRACES_SAMPLE_RATE` | `1`, unless you set it |
 | `SENTRY_RELEASE` | `sentry-cli-local`, unless you set it |
-| `SENTRY_DSN` | A DSN that sends to `sentry local`, unless you set one in the environment or use `http_proxy`. It replaces one in a `.env` file |
+| `SENTRY_DSN` | A DSN that sends to `sentry local`, unless you set one in the environment or use `http_proxy`. It replaces one in a `.env` file. Empty for [Python projects](#python) |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | The URL for OpenTelemetry, unless you set it |
 | `OTEL_EXPORTER_OTLP_PROTOCOL` | `http/protobuf`, unless you set it or the endpoint |
 
