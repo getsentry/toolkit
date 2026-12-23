@@ -33,6 +33,7 @@ import {
   listOrganizationWorkflows,
   retrieveApiIndex,
   retrieveOrganizationAiConversation,
+  retrieveOrganizationTraceItemAttributeDetails,
 } from "@sentry/api";
 import type { ListOrganizationAiConversationsData } from "@sentry/api";
 import { operations } from "@sentry/api/operations";
@@ -3409,21 +3410,22 @@ export class SentryApiService {
     },
     opts?: RequestOptions,
   ): Promise<TraceItemAttributeDetails> {
-    const queryParams = new URLSearchParams();
-    queryParams.set("attributeName", attributeName);
-    queryParams.set("attributeType", attributeType);
-    queryParams.set("attributeSource", attributeSource.source_type);
-    if (projectId) {
-      queryParams.set("project", projectId);
-    }
-    applyTimeParams(queryParams, statsPeriod, start, end);
-
-    const url =
-      apiPath`/organizations/${organizationSlug}/trace-items/attributes/details/` +
-      `?${queryParams.toString()}`;
-
-    const body = await this.requestJSON(url, undefined, opts);
-    return TraceItemAttributeDetailsSchema.parse(body);
+    const { data } = await retrieveOrganizationTraceItemAttributeDetails({
+      client: this.sdkClient(
+        apiPath`/organizations/${organizationSlug}/trace-items/attributes/details/`,
+        opts?.host,
+      ),
+      path: { organization_id_or_slug: organizationSlug },
+      query: omitUndefined({
+        attributeName,
+        attributeType,
+        attributeSource: attributeSource.source_type,
+        project: projectId ? [projectId] : undefined,
+        ...timeQuery(statsPeriod, start, end),
+      }),
+      throwOnError: true,
+    });
+    return TraceItemAttributeDetailsSchema.parse(data);
   }
 
   /**

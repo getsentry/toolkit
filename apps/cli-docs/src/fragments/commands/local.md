@@ -199,6 +199,10 @@ Add `--json` to any of them. You can shorten event and trace IDs to their first 
 
 Runs that use the same name at the same time share a session, so you can start services in separate terminals and still see their traces together.
 
+A session name has letters, numbers, hyphens, underscores, and dots, such as
+`my-app`, so it also works in `@local/my-app`. Without a name, `session create`
+uses the directory's.
+
 - **Restart your app** without losing events: `sentry local session restart web`. Name an app after the session to restart only that one.
 - **Clear events**: `sentry local session reset web`.
 - **Start an app without `sentry local run`**: `sentry local session create web --json` prints a `dsn`. Give it to the app as `SENTRY_DSN`.
@@ -241,7 +245,7 @@ expressions, or, except on issues, `is:`. List log severities and error levels, 
 `severity:[warn,error,fatal]`: `severity:>=warn` fails. `explore` reads
 the errors, spans, and logs datasets, and needs a plain `--field` for each column, because its default ones count events.
 
-`--web` opens the session in the Sentry Local viewer. Every other command, such
+`--web` opens the session that has the item in the Sentry Local viewer. Every other command, such
 as `issue resolve` or `issue explain`, fails on `@local` with an error that names
 the ones above.
 

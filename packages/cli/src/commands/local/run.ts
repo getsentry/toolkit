@@ -22,7 +22,7 @@ import {
 } from "node:child_process";
 import type { Server } from "node:http";
 import type { Writable } from "node:stream";
-import { basename, join, relative, resolve } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { isatty } from "node:tty";
 import type { Hono } from "hono";
 import type { SentryContext } from "../../context.js";
@@ -157,6 +157,7 @@ import {
   parseAppFlag,
   SINGLE_COMMAND_NAME,
 } from "./process-names.js";
+import { defaultSessionName, parseSessionName } from "./session-name.js";
 import { startProbe } from "./readiness-probe.js";
 import { splitSessionArgument } from "./run-session-argument.js";
 import {
@@ -1027,9 +1028,9 @@ export const runCommand = buildCommand({
       },
       session: {
         kind: "parsed",
-        parse: parseText,
+        parse: parseSessionName,
         brief:
-          "Capture into the open daemon session with this label, or create one",
+          "Capture into the open daemon session with this name, or create one",
         optional: true,
       },
       detach: {
@@ -1113,7 +1114,7 @@ export const runCommand = buildCommand({
         apps: flags.app ?? [],
         command: stripped,
         expected: shellCommands ?? [{ name: SINGLE_COMMAND_NAME }],
-        label: flags.session || basename(this.cwd) || "local",
+        label: flags.session || defaultSessionName(this.cwd),
         cwd: this.cwd,
         host: flags.host,
         port: flags.port,
@@ -1209,13 +1210,14 @@ export const runCommand = buildCommand({
       restart?: (name: string) => void;
       stop?: () => void;
     } = {};
-    const tail = flags.session
+    const sessionName = flags.session;
+    const tail = sessionName
       ? await (async () => {
           const session = await createLocalDaemonSession({
             maxEnvelopes: flags["max-envelopes"],
             cwd: this.cwd,
             host: flags.host,
-            label: flags.session || basename(this.cwd),
+            label: sessionName,
             port: flags.port,
             reuse: true,
           });
@@ -1893,10 +1895,7 @@ export const runCommand = buildCommand({
         traceLinks,
         timeout: interruptState.timedOut ? timeout : undefined,
         exitCode,
-        session:
-          flags.session === undefined
-            ? undefined
-            : flags.session || basename(this.cwd),
+        session: flags.session,
       });
       return;
     }

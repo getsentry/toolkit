@@ -89,11 +89,8 @@ import { saveRepositoryLinks } from "./repository-link.js";
 import { fuzzyMatch } from "./fuzzy.js";
 import { getWorkTreePrefix, inferRepositoryName } from "./git.js";
 import { canShowSelectPrompt, selectWithFilter } from "./select-prompt.js";
-import {
-  assertLocalCommand,
-  isLocalOrg,
-  isLocalTargetArgument,
-} from "./local-server.js";
+import { refuseLocal } from "./local-server.js";
+import { serverOf } from "./org-server.js";
 import { logger } from "./logger.js";
 import { resolveEffectiveOrg } from "./region.js";
 import { CONFIG_FILENAME, loadSentryCliRc } from "./sentryclirc.js";
@@ -894,12 +891,7 @@ export function resolveFromEnvVars(): {
   detectedFrom: string;
 } | null {
   const rawProject = getEnv()["SENTRY_PROJECT"]?.trim();
-  if (
-    isLocalOrg(getEnv()["SENTRY_ORG"]?.trim()) ||
-    isLocalTargetArgument(rawProject)
-  ) {
-    assertLocalCommand();
-  }
+  refuseLocal([getEnv()["SENTRY_ORG"]?.trim(), rawProject]);
 
   // SENTRY_PROJECT=org/project combo takes priority.
   // If the value contains a slash it is always treated as combo notation;
@@ -1313,12 +1305,12 @@ export async function fetchProjectId(
       projectResult.error instanceof ApiError &&
       projectResult.error.status === 404
     ) {
-      if (isLocalOrg(org)) {
-        throw new ResolutionError(
-          `Local session '${project}'`,
-          "not found",
-          sentry`local session list`,
-        );
+      const missing = serverOf(org).missing?.(org, {
+        kind: "project",
+        project,
+      });
+      if (missing) {
+        throw missing;
       }
       const similar = await findSimilarProjects(org, project);
       throw new ResolutionError(
@@ -1500,6 +1492,24 @@ export async function resolveProjectIdsInOrg(
     }
     return id;
   });
+}
+
+/** How an issue search selects projects: by numeric ID, or in its query. */
+type ProjectScope = { projectIds?: number[]; projectQuery?: string };
+
+/**
+ * Projects of an organization for an issue search: their numeric IDs
+ * ({@link resolveProjectIdsInOrg}), or a `project:` filter on a server that
+ * has none, such as Sentry Local, whose projects are sessions.
+ */
+export async function resolveProjectScope(
+  org: string,
+  slugs: readonly string[],
+): Promise<ProjectScope> {
+  if (!serverOf(org).numericProjectIds) {
+    return { projectQuery: `project:[${slugs.join(",")}]` };
+  }
+  return { projectIds: await resolveProjectIdsInOrg(org, slugs) };
 }
 
 /**
@@ -2654,6 +2664,22 @@ export type ResolvedProjectBoundTarget = {
   projectData?: SentryProject;
 };
 
+/**
+ * The target `<org>/`, without a project, in a command that reads one project.
+ *
+ * @param required - Thrown when the organization's server needs a project
+ * @returns The organization with an empty project, which its server chooses
+ */
+export function targetWithoutProject(
+  org: string,
+  required: ContextError,
+): ResolvedProjectBoundTarget {
+  if (!serverOf(org).projectOptional) {
+    throw required;
+  }
+  return withTelemetryContext({ org, project: "" });
+}
+
 /** Optional request-scoped data for resolving a single project target. */
 export type ResolveProjectBoundTargetOptions = {
   /**
@@ -2701,15 +2727,13 @@ export async function resolveProjectBoundTarget(
     }
 
     case "org-all":
-      // Sentry Local reads its newest open session, or the sessions that
-      // `--query` names. The CLI can't list sessions, so the project is empty.
-      if (isLocalOrg(parsed.org)) {
-        return withTelemetryContext({ org: parsed.org, project: "" });
-      }
-      throw new ContextError(
-        "Project",
-        sentry`${commandName} ${parsed.org}/<project>`,
-        [],
+      return targetWithoutProject(
+        parsed.org,
+        new ContextError(
+          "Project",
+          sentry`${commandName} ${parsed.org}/<project>`,
+          [],
+        ),
       );
 
     case "project-search": {

@@ -119,6 +119,9 @@ account.
   once per event ID while it retains that event, so an SDK that sends to both
   Spotlight and a DSN does not show it twice. Replay segments, check-ins, logs,
   and spans are never dropped this way.
+- A new session's name looks like a slug (letters, numbers, `-`, `_`, and `.`),
+  so `@local/<session>` never needs quotes or its own parsing. The CLI checks
+  it where a session is named, not the daemon, which older CLIs also use.
 - A session name reads from its newest open session, or its newest session
   when none is open. Close, reset, and retention changes refuse a name that
   several open sessions share. A session ID always selects that session.
@@ -138,15 +141,23 @@ account.
   refreshed token, or `SENTRY_CUSTOM_HEADERS`, because any local process can
   listen on the daemon's port.
 - The daemon's Sentry API answers only the routes and fields that the commands
-  reading `@local` send, with the shapes Sentry returns. Any other route under
+  reading `@local` send, with the shapes Sentry returns. Their paths and query
+  parameters come from the `@sentry/api` operation catalog. Any other route under
   `/api/0/` is a 404 that names the route and those commands.
 - A command that reads `@local` declares `supportsLocal`. Completion
   offers `@local/` for them, and any other command given `@local` stops with an
   error that names them, before it sends a request
   (`sentry-local#local-refused`).
 - Nothing on `@local` falls back to Sentry: a missing event is not looked up in
-  other organizations, and `--web` opens the viewer on the target's session, or
-  fails when the target names none.
+  other organizations, and `--web` opens the viewer on the session that has it.
+- What `@local` does differently is one record, `LOCAL_SERVER`, which
+  `serverOf(org)` returns as it does Sentry's own. A command asks that record
+  what the server can do, such as whether a project is optional, and never
+  whether the organization is `@local`. Only the parsing of `@local/...`
+  targets and the login check look for the name.
+- The daemon answers the web links the CLI builds for every server,
+  `/organizations/@local/...`, with a redirect to the viewer, so commands build
+  one kind of link.
 - Issues on `@local` are Local's own grouping of a session's errors and
   messages: by the SDK's fingerprint, else the exception types and in-app
   frames without line numbers, else the message without its numbers and IDs.

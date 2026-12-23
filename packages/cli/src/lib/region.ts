@@ -15,12 +15,9 @@ import {
 import { getOrgByNumericId, getOrgRegion, setOrgRegion } from "./db/regions.js";
 import { stripDsnOrgPrefix } from "./dsn/index.js";
 import { AuthError, withAuthGuard } from "./errors.js";
-import {
-  assertLocalCommand,
-  isLocalOrg,
-  resolveLocalServerUrl,
-} from "./local-server.js";
+import { refuseLocal } from "./local-server.js";
 import { logger } from "./logger.js";
+import { serverOf } from "./org-server.js";
 import {
   getApiBaseUrl,
   getResponseCredentialIdentity,
@@ -77,9 +74,10 @@ const fallbackExpiresAt = new Map<string, number>();
  * @returns The region URL for the organization
  */
 export function resolveOrgRegion(orgSlug: string): Promise<string> {
-  // Sentry Local needs no account, and none may serve it.
-  if (isLocalOrg(orgSlug)) {
-    return resolveLocalServerUrl();
+  // A built-in server needs no account, and none may serve it.
+  const { resolveUrl } = serverOf(orgSlug);
+  if (resolveUrl) {
+    return resolveUrl();
   }
   useAccountForOrg(orgSlug);
   const credential = getCredentialContext();
@@ -119,10 +117,7 @@ const NUMERIC_ORG_ID = /^\d+$/;
  * base URL is the server of the org's account.
  */
 export function useAccountForOrg(orgSlug: string): void {
-  if (isLocalOrg(orgSlug)) {
-    assertLocalCommand();
-    return;
-  }
+  refuseLocal([orgSlug]);
   const numericId = stripDsnOrgPrefix(orgSlug);
   const orgId =
     numericId !== orgSlug || NUMERIC_ORG_ID.test(orgSlug)
@@ -310,9 +305,6 @@ function resolveOrgFromCache(orgSlug: string): string | undefined {
  * @returns The org slug to use for API calls (may be normalized)
  */
 export async function resolveEffectiveOrg(orgSlug: string): Promise<string> {
-  if (isLocalOrg(orgSlug)) {
-    return orgSlug;
-  }
   useAccountForOrg(orgSlug);
   // First attempt: use local cache
   const fromCache = resolveOrgFromCache(orgSlug);

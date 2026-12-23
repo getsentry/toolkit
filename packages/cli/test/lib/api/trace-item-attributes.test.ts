@@ -237,6 +237,31 @@ describe("getTraceItemAttributeDetails", () => {
     ).resolves.toBeUndefined();
   });
 
+  test("throws ApiError for a failure other than a 404", async () => {
+    mockStatus(403, { detail: "You do not have permission" });
+
+    const promise = getTraceItemAttributeDetails("test-org", {
+      attributeName: "a",
+      attributeType: "string",
+      project: "backend",
+    });
+
+    await expect(promise).rejects.toBeInstanceOf(ApiError);
+    await expect(promise).rejects.toMatchObject({ status: 403 });
+  });
+
+  test("keeps the details when only the context has an unknown shape", async () => {
+    mockOk({ ...DETAILS, context: { unit: "parsec" } });
+
+    await expect(
+      getTraceItemAttributeDetails("test-org", {
+        attributeName: "http.request.method",
+        attributeType: "string",
+        project: "backend",
+      }),
+    ).resolves.toMatchObject({ context: undefined, stats: DETAILS.stats });
+  });
+
   test("returns undefined for a response shape it doesn't know", async () => {
     mockOk({ name: "a" });
 

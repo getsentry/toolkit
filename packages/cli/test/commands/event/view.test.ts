@@ -1559,8 +1559,8 @@ describe("viewCommand.func", () => {
 
   test("org/project without an event ID shows the latest event of the project's @latest issue (CLI-CG)", async () => {
     const projectIdsSpy = vi
-      .spyOn(resolveTarget, "resolveProjectIdsInOrg")
-      .mockResolvedValue([42]);
+      .spyOn(resolveTarget, "resolveProjectScope")
+      .mockResolvedValue({ projectIds: [42] });
     const listIssuesSpy = vi
       .spyOn(apiClient, "listIssuesPaginated")
       .mockResolvedValue({

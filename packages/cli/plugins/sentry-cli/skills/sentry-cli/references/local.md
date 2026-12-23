@@ -209,7 +209,7 @@ Start the local dev server and tail events
 - `-o, --open - Open Sentry Local UI in the browser`
 - `--max-envelopes <value> - Maximum envelopes retained by this receiver or session`
 - `-A, --allowed-origin <value>... - Also let browser pages from this origin or hostname reach the receiver (repeatable)`
-- `--session <value> - Create a daemon-owned telemetry session with this label`
+- `--session <value> - Create a daemon-owned telemetry session with this name`
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
@@ -281,7 +281,7 @@ Create a Local telemetry session
 
 | Argument | Description |
 |----------|-------------|
-| `<name...>` | Optional session label |
+| `<name...>` | Session name (default: the directory name) |
 
 **Flags:**
 - `--clientId <value> - Idempotency key for retried agent session creation`
@@ -548,7 +548,7 @@ Run a command with the local dev server enabled
 - `--capture-output - Record the app's output as logs; --no-capture-output gives the app its terminal back`
 - `-A, --allowed-origin <value>... - Also let browser pages from this origin or hostname reach the receiver (repeatable)`
 - `--app <value>... - Start a named app through the shell, as in --app web='npm run dev' (repeatable)`
-- `--session <value> - Capture into the open daemon session with this label, or create one`
+- `--session <value> - Capture into the open daemon session with this name, or create one`
 - `-d, --detach - Leave the run in the background once its processes have started`
 - `-w, --wait - Like --detach, but return only once every process is ready, by its readiness_probe if it has one`
 

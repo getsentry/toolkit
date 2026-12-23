@@ -27,13 +27,8 @@ import {
   FRESH_ALIASES,
   FRESH_FLAG,
 } from "../../lib/list-command.js";
-import {
-  isLocalOrg,
-  LOCAL_ISSUES_NOTE,
-  LOCAL_ORG,
-} from "../../lib/local-server.js";
-import { openLocalViewer } from "../../lib/local-viewer.js";
 import { logger } from "../../lib/logger.js";
+import { serverOf } from "../../lib/org-server.js";
 import { resolveEffectiveOrg } from "../../lib/region.js";
 import {
   collectReplayIds,
@@ -322,12 +317,9 @@ async function openIssuesInBrowser(
     },
   );
 
-  for (const { org, issue } of issues) {
+  for (const { issue } of issues) {
     // oxlint-disable-next-line no-await-in-loop -- opens browser tabs one at a time, in order
-    if (!(await openLocalViewer(org, issue.project?.slug))) {
-      // oxlint-disable-next-line no-await-in-loop -- as above
-      await openInBrowser(issue.permalink, "issue");
-    }
+    await openInBrowser(issue.permalink, "issue");
   }
 }
 
@@ -467,10 +459,12 @@ export const viewCommand = buildCommand({
       issues: views,
       requestedCount: issueArgs.length,
     });
-    const local = views.find(({ org }) => isLocalOrg(org));
+    const local = views.find(({ org }) => !serverOf(org).sentryIssues);
     if (local) {
+      const events = sentry`issue events ${local.org}/${local.issue.id}`;
+      const note = serverOf(local.org).issuesNote;
       return {
-        hint: `Tip: Use '${sentry`issue events ${LOCAL_ORG}/${local.issue.id}`}' to list its events.\n${LOCAL_ISSUES_NOTE}`,
+        hint: `Tip: Use '${events}' to list its events.${note ? `\n${note}` : ""}`,
       };
     }
     return {

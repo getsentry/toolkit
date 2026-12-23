@@ -51,7 +51,7 @@ import {
   paginationHint,
   TARGET_PATTERN_NOTE,
 } from "../../lib/list-command.js";
-import { localTargetPrefix, targetPrefix } from "../../lib/local-server.js";
+import { targetPrefix } from "../../lib/local-server.js";
 import type { ListEnvelope } from "../../lib/org-list.js";
 import { withProgress } from "../../lib/polling.js";
 import {
@@ -500,7 +500,7 @@ async function handleTraceMode(
     const countText = `Showing ${flatSpans.length} span${flatSpans.length === 1 ? "" : "s"}.`;
     hint = nav
       ? `${countText} ${nav}`
-      : `${countText} Use '${sentry`span view ${localTargetPrefix(org, project)}${traceId} <span-id>`}' to view span details.`;
+      : `${countText} Use '${sentry`span view ${targetPrefix(org, project)}${traceId} <span-id>`}' to view span details.`;
   }
 
   return {
@@ -587,7 +587,7 @@ async function handleProjectMode(
     const countText = `Showing ${flatSpans.length} span${flatSpans.length === 1 ? "" : "s"}.`;
     hint = nav
       ? `${countText} ${nav}`
-      : `${countText} Use '${sentry`span view ${localTargetPrefix(org, project)}<trace-id> <span-id>`}' to view span details.`;
+      : `${countText} Use '${sentry`span view ${targetPrefix(org, project)}<trace-id> <span-id>`}' to view span details.`;
   }
 
   return {

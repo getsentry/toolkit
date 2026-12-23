@@ -1074,7 +1074,7 @@ describe("Local daemon E2E", () => {
   }, 30_000);
 
   test("queries SDK event IDs from item headers and payloads", async () => {
-    const session = await createSession("sdk IDs", await availablePort());
+    const session = await createSession("sdk-ids", await availablePort());
     for (const [itemHeader, payload] of [
       [{ type: "event", event_id: "item-event" }, { message: "item ID event" }],
       [
@@ -1289,8 +1289,21 @@ describe("Local daemon E2E", () => {
     expect(viewed).toContain("can differ from Sentry's");
     // Rows of the details table: a stack frame may have a `/Users/` path.
     expect(viewed).toMatch(/│ Events\b/);
-    expect(viewed).not.toMatch(/https:\/\/|│ (?:Assignee|Users|Link)\b/);
-    const events = await run("issue", "events", `@local/${range.id}`);
+    expect(viewed).not.toMatch(/https:\/\/|│ Users\b/);
+    // Its page is the viewer, on the session that has it.
+    const { permalink } = JSON.parse(
+      await run("issue", "view", `@local/${range.id}`, "--json"),
+    ) as { permalink: string };
+    const page = await fetch(permalink, { redirect: "manual" });
+    expect(page.status).toBe(302);
+    expect(page.headers.get("location")).toMatch(/[?&]session=/);
+    const session = new URL(
+      page.headers.get("location") ?? "",
+    ).searchParams.get("session");
+    const several = await run("issue", "list", `@local/${session},${session}`);
+    expect(several).toContain(`@local/${range.id}`);
+    expect(several).not.toContain("ALIAS");
+    const events = await run("issue", "events", `@local/shop/${range.id}`);
     expect(events).toContain("item 1001 is out of stock");
     expect(events).toContain("sentry event view @local/<EVENT_ID>");
 
@@ -1311,15 +1324,13 @@ describe("Local daemon E2E", () => {
       sentry.listen(0, "127.0.0.1", resolve),
     );
     const { port } = sentry.address() as AddressInfo;
-    const run = (...args: string[]) =>
-      runCli(args, {
-        env: {
-          SENTRY_CONFIG_DIR: getConfigDir(),
-          SENTRY_CLI_NO_TELEMETRY: "1",
-          SENTRY_AUTH_TOKEN: "real-token",
-          SENTRY_URL: `http://127.0.0.1:${port}`,
-        },
-      });
+    const sentryEnv = {
+      SENTRY_CONFIG_DIR: getConfigDir(),
+      SENTRY_CLI_NO_TELEMETRY: "1",
+      SENTRY_AUTH_TOKEN: "real-token",
+      SENTRY_URL: `http://127.0.0.1:${port}`,
+    };
+    const run = (...args: string[]) => runCli(args, { env: sentryEnv });
     try {
       for (const command of [
         ["issue", "resolve", "@local/123456789012"],
@@ -1348,8 +1359,21 @@ describe("Local daemon E2E", () => {
       const noErrors = await run("issue", "view", "@local/@latest");
       expect(noErrors.stderr).toContain("found no errors");
 
-      const noSession = await run("trace", "view", `@local/${id}`, "--web");
-      expect(noSession.stderr).toContain("Name it in the target");
+      // No PATH, so the CLI finds no browser to open and prints the link.
+      const env = { ...sentryEnv, PATH: "" };
+      for (const command of [
+        ["trace", "view", `@local/${id}`],
+        ["trace", "logs", `@local/${id}`],
+      ]) {
+        // oxlint-disable-next-line no-await-in-loop -- CLI runs share one config directory and daemon
+        const { exitCode, stdout } = await runCli([...command, "--web"], {
+          env,
+        });
+        expect(exitCode).toBe(0);
+        expect(stdout).toMatch(
+          /:\d+\/organizations\/@local\/explore\/traces\//,
+        );
+      }
       expect(requests).toEqual([]);
     } finally {
       sentry.close();
@@ -1357,7 +1381,21 @@ describe("Local daemon E2E", () => {
   }, 90_000);
 
   test("views telemetry using quoted and split multi-word session names", async () => {
-    const session = await createSession("My App", await availablePort());
+    await createSession("web", await availablePort());
+    // An older CLI can have created one; new names look like slugs.
+    const { host, port, token } = JSON.parse(
+      await readFile(join(getConfigDir(), "local-control-plane.json"), "utf8"),
+    ) as { host: string; port: number; token: string };
+    const created = await fetch(`http://${host}:${port}/_local/v1/sessions`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ cwd: getConfigDir(), label: "My App" }),
+    });
+    expect(created.ok).toBe(true);
+    const session = (await created.json()) as Session;
     const eventId = "d".repeat(32);
     await ingest(session, eventId, "multi-word session event");
     // Words after the session name processes, so its spaces need quotes here.
