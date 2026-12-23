@@ -24,8 +24,8 @@ import {
   LIST_MIN_LIMIT,
   TARGET_PATTERN_NOTE,
 } from "../../lib/list-command.js";
-import { isLocalOrg } from "../../lib/local-server.js";
 import { logger } from "../../lib/logger.js";
+import { serverOf } from "../../lib/org-server.js";
 import { abortableSleep, parsePollInterval } from "../../lib/polling.js";
 import { resolveLogProjectId } from "../../lib/resolve-target.js";
 import { sanitizeQuery } from "../../lib/search-query.js";
@@ -69,9 +69,8 @@ const BACKFILL_MS = 60_000;
 const POLL_PERIOD = "10m";
 
 /**
- * How to tell the new logs of Sentry Local. A log is there as soon as its
- * process sends the batch it is in, and processes send on their own
- * schedules, so a log may arrive after newer ones. The last timestamp would
+ * How to tell new logs on a server that gets them out of order: a log may
+ * arrive after newer ones of another process. The last timestamp would
  * skip it: new logs are told by their IDs instead.
  */
 function newLogsById<T extends LogLike>(): Pick<
@@ -424,7 +423,7 @@ export const tailCommand = buildCommand({
             }
           }
         },
-        ...(isLocalOrg(org) && newLogsById<TraceLog>()),
+        ...(!serverOf(org).logsInOrder && newLogsById<TraceLog>()),
       });
 
       yield* yieldLogItems(generator, { traceId });
@@ -436,6 +435,7 @@ export const tailCommand = buildCommand({
     // via the `project` param. The `project:<slug>` filter only matches
     // actively-selected projects and can otherwise return no logs (#1317).
     const projectId = await resolveLogProjectId(org, project);
+    const { logsInOrder } = serverOf(org);
     writeFollowBanner(flags.interval, "Streaming logs...", flags.json);
 
     const generator = generateFollowLogs({
@@ -447,7 +447,7 @@ export const tailCommand = buildCommand({
           query: flags.query,
           limit: flags.limit,
           statsPeriod,
-          afterTimestamp: isLocalOrg(org) ? undefined : afterTimestamp,
+          afterTimestamp: logsInOrder ? afterTimestamp : undefined,
           extraFields: flags.fields,
           projectId,
         }).catch((error: unknown): never => {
@@ -456,7 +456,7 @@ export const tailCommand = buildCommand({
           throw toSearchQueryError(error, flags.query);
         }),
       extractNew: (logs) => logs,
-      ...(isLocalOrg(org) && newLogsById<SentryLog>()),
+      ...(!logsInOrder && newLogsById<SentryLog>()),
     });
 
     yield* yieldLogItems(generator, { extraFields: flags.fields });

@@ -45,7 +45,7 @@ import {
 import { looksLikeHexIdFragment } from "./hex-id-recovery.js";
 import { validateResourceId } from "./input-validation.js";
 import { isIssueIdentifier, parseIssueIdentifier } from "./issue-identifier.js";
-import { isLocalOrg } from "./local-server.js";
+import { serverOf } from "./org-server.js";
 import { type ParsedSentryUrl, parseSentryUrl } from "./sentry-url-parser.js";
 import { type OrgInput, parseOrgInput } from "./target-positional.js";
 import { isAllDigits, shellQuote } from "./utils.js";
@@ -654,7 +654,9 @@ function pathTargetArg(
   const slash = prefix.indexOf("/");
   if (slash === -1) {
     // `@local/<id>` names no session: the ID is looked up in all of them.
-    return needsProject && !isLocalOrg(prefix) ? prefix : `${prefix}/`;
+    return needsProject && !serverOf(prefix).projectOptional
+      ? prefix
+      : `${prefix}/`;
   }
   if (slash === 0 || slash === prefix.length - 1) {
     throw new ValidationError(

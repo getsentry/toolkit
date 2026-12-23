@@ -28,7 +28,6 @@ import {
   parseIdArgument,
   parseIdArguments,
 } from "./id-arguments.js";
-import { isLocalOrg } from "./local-server.js";
 import { logger } from "./logger.js";
 import {
   guideOrgProjectFailure,
@@ -37,6 +36,7 @@ import {
   resolveOrgOnlyTarget,
   resolveOrgOptionalTarget,
   resolveProjectBoundTarget,
+  targetWithoutProject,
 } from "./resolve-target.js";
 import { applySentryUrlContext } from "./sentry-url-parser.js";
 import { setOrgProjectContext } from "./telemetry.js";
@@ -427,15 +427,16 @@ export async function resolveTraceOrgProject(
       );
 
     case "org-scoped":
-      // Sentry Local looks a trace up in every session.
-      if (isLocalOrg(parsed.org)) {
-        setOrgProjectContext([parsed.org], []);
-        return { traceId: parsed.traceId, org: parsed.org, project: "" };
-      }
-      throw new ContextError("Specific project", usageHint, [
-        `Use: ${usageHint.replace(USAGE_TARGET_RE, `${parsed.org}/<project>/${parsed.traceId}`)}`,
-        `List projects: ${sentry`project list ${parsed.org}/`}`,
-      ]);
+      return {
+        traceId: parsed.traceId,
+        ...targetWithoutProject(
+          parsed.org,
+          new ContextError("Specific project", usageHint, [
+            `Use: ${usageHint.replace(USAGE_TARGET_RE, `${parsed.org}/<project>/${parsed.traceId}`)}`,
+            `List projects: ${sentry`project list ${parsed.org}/`}`,
+          ]),
+        ),
+      };
 
     case "auto-detect": {
       // resolveOrgAndProject already sets telemetry context. On a failed

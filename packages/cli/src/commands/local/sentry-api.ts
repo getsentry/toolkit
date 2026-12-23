@@ -60,6 +60,7 @@ import {
 import { collectLogRecords, type LocalLogRecord } from "./log-list.js";
 import type { ReceiverBuffer } from "./receiver-ingest.js";
 import type { LocalSession, LocalSessionStore } from "./session-store.js";
+import { buildLocalUiUrl, isLoopbackHost } from "./ui.js";
 import {
   ERRORS,
   LOGS,
@@ -150,6 +151,8 @@ export type LocalApiSource = {
   find(reference: string): LocalApiSession | undefined;
   /** Decoded envelopes of a session, oldest first. */
   envelopes(sessionId: string): ParsedReceiverEnvelope[];
+  /** Path of a session's stream, which the viewer reads. */
+  stream(sessionId: string): string;
 };
 
 /** The daemon's session store as a {@link LocalApiSource}. */
@@ -169,6 +172,7 @@ export function sessionStoreSource(store: LocalSessionStore): LocalApiSource {
       }
     },
     envelopes: (sessionId) => bufferEnvelopes(store.getBuffer(sessionId)),
+    stream: (sessionId) => `/stream/${encodeURIComponent(sessionId)}`,
   };
 }
 
@@ -190,6 +194,7 @@ export function receiverSource(buffer: ReceiverBuffer): LocalApiSource {
     sessions: () => [session],
     find: (reference) => (reference === RECEIVER_PROJECT ? session : undefined),
     envelopes: () => bufferEnvelopes(buffer),
+    stream: () => "/stream",
   };
 }
 
@@ -1013,7 +1018,10 @@ export function listIssues(
     status: 200,
     headers,
     body: page.map(({ record, project, events }) =>
-      toIssue(record, project, events),
+      toIssue(record, project, {
+        counted: events,
+        requestUrl: params.url,
+      }),
     ),
   };
 }
@@ -1045,7 +1053,7 @@ function findIssue(
 /** One issue, with every event the session holds of it. */
 export function getIssue(
   source: LocalApiSource,
-  params: { org: string; issueId: string },
+  params: { org: string; issueId: string; url: string },
 ): LocalApiResponse<GetOrganizationIssueResponse> {
   const found = findIssue(source, params);
   if ("error" in found) return found.error;
@@ -1053,7 +1061,9 @@ export function getIssue(
   return {
     status: 200,
     body: {
-      ...toIssue(issue, sessionReference(source, session)),
+      ...toIssue(issue, sessionReference(source, session), {
+        requestUrl: params.url,
+      }),
       activity: [],
       seenBy: [],
       participants: [],
@@ -1108,6 +1118,77 @@ export function getLatestIssueEvent(
     status: 200,
     body: toProjectEvent(issue.events.at(-1) as LocalEventRecord, issue.id),
   };
+}
+
+// ---------------------------------------------------------------------------
+// Web pages: /organizations/{org}/...
+// ---------------------------------------------------------------------------
+
+/** Whether a session holds what a link names. */
+type Holds = (
+  source: LocalApiSource,
+  session: LocalApiSession,
+  id: string,
+) => boolean;
+
+/** Where a link to one trace, issue, event, or log has its ID. */
+const PAGES: readonly { id: RegExp; holds: Holds }[] = [
+  {
+    id: /\/traces\/trace\/([\da-f]+)\/\?/,
+    holds: (source, session, id) => {
+      const found = findTrace(source.envelopes(session.id), id);
+      return (
+        found !== undefined && "view" in found && found.view.traceId === id
+      );
+    },
+  },
+  {
+    id: /\/issues\/(\d+)\/\?/,
+    holds: (source, session, id) =>
+      collectIssueEvents(source.envelopes(session.id), session.id).some(
+        ({ issue }) => issue.id === id,
+      ),
+  },
+  {
+    id: /\?query=event\.id:([\da-f]+)$/,
+    holds: (source, session, id) =>
+      findEvent(source, session, id) !== undefined,
+  },
+  {
+    id: /\?query=sentry\.item_id:([\da-f-]+)$/,
+    holds: (source, session, id) =>
+      LOGS.collect(source.envelopes(session.id), session.id).some(
+        (log) => log.id === id,
+      ),
+  },
+];
+
+/**
+ * Sentry's page for a trace, issue, event, or log: the viewer, on the session
+ * that holds it. The viewer has no page for just one of them.
+ */
+function webPage(
+  source: LocalApiSource,
+  { org, url }: { org: string; url: string },
+): { location: string } | { error: LocalApiResponse<never> } {
+  const refused = wrongOrg(org);
+  if (refused) return { error: refused };
+  const { hostname, pathname, searchParams: query } = new URL(url);
+  const link = `${pathname}?query=${query.get("query") ?? ""}`.toLowerCase();
+  for (const page of PAGES) {
+    const id = page.id.exec(link)?.[1];
+    if (id === undefined) continue;
+    const session = source.sessions().find((s) => page.holds(source, s, id));
+    if (!session) {
+      return { error: detail(404, `'${id}' was not found in Sentry Local.`) };
+    }
+    // The viewer connects only to a loopback address.
+    if (isLoopbackHost(hostname)) {
+      const stream = new URL(source.stream(session.id), url);
+      return { location: buildLocalUiUrl(stream.href) };
+    }
+  }
+  return { error: detail(404, `Sentry Local has no page at ${pathname}.`) };
 }
 
 // ---------------------------------------------------------------------------
@@ -1235,7 +1316,7 @@ export function mountLocalSentryApi(app: Hono, source: LocalApiSource): void {
     ),
   );
   app.get(`${issues}/:issueId/`, (c) =>
-    respond(getIssue(source, c.req.param())),
+    respond(getIssue(source, { ...c.req.param(), url: c.req.url })),
   );
   app.get(`${issues}/:issueId/events/`, (c) =>
     respond(
@@ -1252,6 +1333,11 @@ export function mountLocalSentryApi(app: Hono, source: LocalApiSource): void {
   app.get(`${issues}/:issueId/events/latest/`, (c) =>
     respond(getLatestIssueEvent(source, c.req.param())),
   );
+  // Sentry's web pages, which the CLI links to on every server.
+  app.get("/organizations/:org/*", (c) => {
+    const page = webPage(source, { org: c.req.param("org"), url: c.req.url });
+    return "location" in page ? c.redirect(page.location) : respond(page.error);
+  });
   // GET only: a receiver ingests envelopes at POST /api/<project>/envelope/.
   app.get(`${API_PREFIX}/*`, (c) =>
     respond(notServed(c.req.method, new URL(c.req.url).pathname)),

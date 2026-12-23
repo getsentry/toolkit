@@ -12,7 +12,7 @@ import { sentry } from "./app-identity.js";
 import { ContextError, ValidationError, validationError } from "./errors.js";
 import { validateResourceId } from "./input-validation.js";
 import { isGlobFilter } from "./list-filter.js";
-import { isLocalOrg } from "./local-server.js";
+import { LOCAL_ORG } from "./local-server.js";
 
 import type { ParsedSentryUrl } from "./sentry-url-parser.js";
 import { applySentryUrlContext, parseSentryUrl } from "./sentry-url-parser.js";
@@ -675,7 +675,7 @@ function rejectAtSelector(value: string, label: string): void {
     return;
   }
 
-  if (isLocalOrg(value)) {
+  if (value === LOCAL_ORG) {
     if (label === "organization slug") {
       return;
     }

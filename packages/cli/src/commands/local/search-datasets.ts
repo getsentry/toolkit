@@ -8,7 +8,7 @@ import type {
   SearchFieldTypes,
   SearchFieldValue,
 } from "@sentry/toolkit-core/search-match";
-import { LOCAL_EXAMPLE_FIELDS } from "../../lib/local-server.js";
+import { LOCAL_PLAIN_FIELDS } from "../../lib/local-server.js";
 import type { ParsedReceiverEnvelope } from "./envelope.js";
 import { collectEventRecords, type LocalEventRecord } from "./event-records.js";
 import { collectLogRecords, type LocalLogRecord } from "./log-list.js";
@@ -165,7 +165,7 @@ export const SPANS: SearchDataset<LocalSpanRecord> = {
     timestamp: "date",
     is_transaction: "boolean",
   },
-  exampleFields: LOCAL_EXAMPLE_FIELDS.spans,
+  exampleFields: LOCAL_PLAIN_FIELDS.spans,
 };
 
 /** Search value of a log record's field: dates in milliseconds. */
@@ -230,7 +230,7 @@ export const LOGS: SearchDataset<LocalLogRecord> = {
     timestamp_precise: "number",
     severity_number: "number",
   },
-  exampleFields: LOCAL_EXAMPLE_FIELDS.logs,
+  exampleFields: LOCAL_PLAIN_FIELDS.logs,
 };
 
 /** Search value of an error's field: dates in milliseconds. */
@@ -292,5 +292,5 @@ export const ERRORS: SearchDataset<LocalEventRecord> = {
   searchTypes: { date: ["timestamp"] },
   listFilters: { level: "level:[warning,error,fatal]" },
   fieldTypes: { timestamp: "date" },
-  exampleFields: LOCAL_EXAMPLE_FIELDS.errors,
+  exampleFields: LOCAL_PLAIN_FIELDS.errors,
 };

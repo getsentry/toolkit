@@ -9,7 +9,7 @@
 
 import type { SentryContext } from "../context.js";
 import { buildCommand } from "../lib/command.js";
-import { assertLocalCommand, isLocalOrg } from "../lib/local-server.js";
+import { refuseLocal } from "../lib/local-server.js";
 import {
   completingParser,
   ORG_PROJECT_TARGET,
@@ -183,9 +183,7 @@ export const mcpCommand = buildCommand({
   },
   // oxlint-disable-next-line require-yield -- The server speaks JSON-RPC on stdout; the command yields no output.
   async *func(this: SentryContext, flags: McpFlags, scope?: McpScope) {
-    if (isLocalOrg(scope?.org)) {
-      assertLocalCommand();
-    }
+    refuseLocal([scope?.org]);
     const { serveMcp } = await import("../lib/mcp.js");
     // Resolves when the client disconnects, so the runner tears down only
     // after the server is done.

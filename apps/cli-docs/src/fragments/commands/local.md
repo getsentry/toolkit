@@ -246,7 +246,7 @@ expressions, or, except on issues, `is:`. List log severities and error levels, 
 `severity:[warn,error,fatal]`: `severity:>=warn` fails. `explore` reads
 the errors, spans, and logs datasets, and needs a plain `--field` for each column, because its default ones count events.
 
-`--web` opens the session in the Sentry Local viewer. Every other command, such
+`--web` opens the session that has the item in the Sentry Local viewer. Every other command, such
 as `issue resolve` or `issue explain`, fails on `@local` with an error that names
 the ones above.
 

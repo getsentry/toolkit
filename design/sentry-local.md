@@ -141,8 +141,15 @@ account.
   error that names them, before it sends a request
   (`sentry-local#local-refused`).
 - Nothing on `@local` falls back to Sentry: a missing event is not looked up in
-  other organizations, and `--web` opens the viewer on the target's session, or
-  fails when the target names none.
+  other organizations, and `--web` opens the viewer on the session that has it.
+- What `@local` does differently is one record, `LOCAL_SERVER`, which
+  `serverOf(org)` returns as it does Sentry's own. A command asks that record
+  what the server can do, such as whether a project is optional, and never
+  whether the organization is `@local`. Only the parsing of `@local/...`
+  targets and the login check look for the name.
+- The daemon answers the web links the CLI builds for every server,
+  `/organizations/@local/...`, with a redirect to the viewer, so commands build
+  one kind of link.
 - Issues on `@local` are Local's own grouping of a session's errors and
   messages: by the SDK's fingerprint, else the exception types and in-app
   frames without line numbers, else the message without its numbers and IDs.

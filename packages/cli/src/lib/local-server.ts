@@ -14,7 +14,8 @@ import generatedLocalCommands from "../generated/local-commands.json" with { typ
 import { sentry } from "./app-identity.js";
 import type { CredentialContext } from "./db/auth.js";
 import { invocationState } from "./env.js";
-import { CliError } from "./errors.js";
+import { CliError, ResolutionError } from "./errors.js";
+import type { MissingResource, OrgServer } from "./org-server.js";
 import { normalizeHttpOrigin } from "./sentry-urls.js";
 
 /**
@@ -30,11 +31,8 @@ export const LOCAL_ORG = "@local";
  */
 export const LOCAL_COMMANDS: readonly string[] = generatedLocalCommands;
 
-/**
- * Plain fields to suggest in each dataset that `@local` serves, because it
- * computes no aggregates.
- */
-export const LOCAL_EXAMPLE_FIELDS = {
+/** {@link OrgServer.plainFields} of the datasets that `@local` serves. */
+export const LOCAL_PLAIN_FIELDS = {
   errors: ["id", "title", "timestamp"],
   spans: ["span.op", "span.description", "span.duration"],
   logs: ["timestamp", "severity", "message"],
@@ -46,22 +44,9 @@ export const LOCAL_IDENTITY = "sentry-local";
 /** The only token the CLI sends to Sentry Local. */
 const LOCAL_TOKEN = "sentry-local";
 
-/** Whether an organization slug selects Sentry Local. */
-export function isLocalOrg(org: string | null | undefined): boolean {
-  return org === LOCAL_ORG;
-}
-
 /** `<org>/<project>/` in front of an ID. `@local/<id>` names no project. */
 export function targetPrefix(org: string, project = ""): string {
   return project ? `${org}/${project}/` : `${org}/`;
-}
-
-/**
- * {@link targetPrefix} for a hint that leaves the target out because the CLI
- * detects it. It never detects Sentry Local, so only `@local` gets one.
- */
-export function localTargetPrefix(org: string, project = ""): string {
-  return isLocalOrg(org) ? targetPrefix(org, project) : "";
 }
 
 /**
@@ -71,10 +56,6 @@ export function localTargetPrefix(org: string, project = ""): string {
 export function isLocalTargetArgument(raw: unknown): boolean {
   return typeof raw === "string" && raw.startsWith(`${LOCAL_ORG}/`);
 }
-
-/** What to know about the issues of `@local`, for the hint of commands that show them. */
-export const LOCAL_ISSUES_NOTE =
-  "Sentry Local groups events itself, so its issues can differ from Sentry's. Counts and dates cover only the events the session still holds.";
 
 /** What this invocation knows of Sentry Local. */
 const state = invocationState<{
@@ -109,6 +90,14 @@ export function enterCommand(
   targets: readonly unknown[],
 ): void {
   state().refusing = refusing;
+  refuseLocal(targets);
+}
+
+/**
+ * {@link assertLocalCommand} when one of `targets`, values that name an
+ * organization, names `@local`.
+ */
+export function refuseLocal(targets: readonly unknown[]): void {
   if (targets.some(namesLocal)) {
     assertLocalCommand();
   }
@@ -170,6 +159,74 @@ export async function resolveLocalServerUrl(): Promise<string> {
   state().origin = normalizeHttpOrigin(url);
   return url;
 }
+
+/** The error for what a session doesn't have, with the command that lists it. */
+function missing(org: string, resource: MissingResource): ResolutionError {
+  switch (resource.kind) {
+    case "project":
+      return new ResolutionError(
+        `Local session '${resource.project}'`,
+        "not found",
+        sentry`local session list`,
+      );
+    case "event": {
+      const { id, project } = resource;
+      const target = `${org}/${project || "<session>"}`;
+      return new ResolutionError(
+        `Event '${id}'`,
+        project
+          ? `not found in ${org}/${project}`
+          : "not found in Sentry Local",
+        sentry`explore ${target} -F id -F title -F timestamp`,
+      );
+    }
+    case "issue":
+      return new ResolutionError(
+        `Issue '${resource.argument}'`,
+        "not found in Sentry Local",
+        sentry`issue list ${org}/<session>`,
+        [
+          `Name an issue by the ID in that list, or the newest session's latest one: ${org}/@latest`,
+        ],
+      );
+    case "selector": {
+      const { selector, project } = resource;
+      return new ResolutionError(
+        `Selector '${selector}'`,
+        `found no errors in ${project ? `session '${project}'` : "the newest session"}`,
+        sentry`issue list ${org}/<session>`,
+        [],
+      );
+    }
+    default: {
+      const unhandled: never = resource;
+      return unhandled;
+    }
+  }
+}
+
+/** Sentry Local, as the server of organization `@local`. */
+export const LOCAL_SERVER: OrgServer = {
+  resolveUrl: resolveLocalServerUrl,
+  webUrl: () => {
+    const { origin } = state();
+    if (!origin) {
+      throw new CliError("Sentry Local was not found before linking to it.");
+    }
+    return origin;
+  },
+  numericProjectIds: false,
+  // The newest open session, or for an ID the session that has it.
+  projectOptional: true,
+  // Each process sends its logs in batches, on its own schedule.
+  logsInOrder: false,
+  sharesEvents: false,
+  sentryIssues: false,
+  issuesNote:
+    "Sentry Local groups events itself, so its issues can differ from Sentry's. Counts and dates cover only the events the session still holds.",
+  plainFields: LOCAL_PLAIN_FIELDS,
+  missing,
+};
 
 /** Whether a request goes to the Sentry Local daemon this invocation resolved. */
 export function isLocalServerRequest(url: string): boolean {

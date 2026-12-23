@@ -16,7 +16,7 @@ import {
 import { toSearchQueryError } from "../../lib/errors.js";
 import { CommandOutput, listOf } from "../../lib/formatters/output.js";
 import { buildListCommand, paginationHint } from "../../lib/list-command.js";
-import { localTargetPrefix } from "../../lib/local-server.js";
+import { targetPrefix } from "../../lib/local-server.js";
 import { withProgress } from "../../lib/polling.js";
 import {
   serializeTimeRange,
@@ -179,7 +179,7 @@ export const eventsCommand = buildListCommand("issue", {
       const countText = `Showing ${events.length} event${events.length === 1 ? "" : "s"}.`;
       hint = nav
         ? `${countText} ${nav}`
-        : `${countText} Use '${sentry`event view ${localTargetPrefix(org)}<EVENT_ID>`}' to view full event details.`;
+        : `${countText} Use '${sentry`event view ${targetPrefix(org)}<EVENT_ID>`}' to view full event details.`;
     }
 
     yield new CommandOutput({

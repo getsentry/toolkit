@@ -32,9 +32,17 @@ import {
   listIssueEvents,
   listIssues,
   listTraceLogs,
+  type LocalApiSource,
   resolveEventId,
   sessionStoreSource,
 } from "../../../src/commands/local/sentry-api.js";
+import {
+  buildEventSearchUrl,
+  buildIssueUrl,
+  buildLogsUrl,
+  buildTraceUrl,
+  withSentryBaseUrl,
+} from "../../../src/lib/sentry-urls.js";
 import {
   DetailedLogsResponseSchema,
   TransactionsResponseSchema,
@@ -934,6 +942,9 @@ describe("issues", () => {
       isUnhandled: true,
       assignedTo: null,
       priority: null,
+      permalink: expect.stringMatching(
+        /^http:\/\/localhost\/organizations\/@local\/issues\/\d+\/$/,
+      ),
       project: { slug: "web" },
       firstSeen: new Date((T0 + 1) * 1000).toISOString(),
       lastSeen: new Date((T0 + 4) * 1000).toISOString(),
@@ -1042,7 +1053,7 @@ describe("issues", () => {
   test("finds an issue in any session, with its events and the latest", async () => {
     const { source, list } = await captured();
     const id = list({ query: "project:api" }).issues[0]?.id ?? "";
-    expect(getIssue(source, { org: "@local", issueId: id })).toMatchObject({
+    expect(getIssue(source, { ...params, issueId: id })).toMatchObject({
       status: 200,
       body: { title: "KeyError: order 50", count: "1" },
     });
@@ -1069,7 +1080,7 @@ describe("issues", () => {
     ).toMatchObject({ body: { title: "KeyError: order 4", groupID: web } });
 
     const missing = { org: "@local", issueId: "123" };
-    expect(getIssue(source, missing).status).toBe(404);
+    expect(getIssue(source, { ...params, ...missing }).status).toBe(404);
     expect(getLatestIssueEvent(source, missing).status).toBe(404);
     expect(
       listIssueEvents(source, { ...params, ...missing, query: {} }).status,
@@ -1087,11 +1098,8 @@ describe("issues", () => {
     };
     const issues = await get("?limit=100&sort=freq&project=-1");
     const [{ id } = { id: "" }] = issues as { id: string }[];
-    // An issue has no page of its own to link to.
-    expect(
-      schemaIssues(vGetOrganizationIssueResponse, await get(`${id}/`)),
-    ).toEqual([expect.stringMatching(/^permalink: Invalid URL/)]);
     for (const [schema, body] of [
+      [vGetOrganizationIssueResponse, await get(`${id}/`)],
       [vListOrganizationIssuesResponse, issues],
       [vListOrganizationIssueEventsResponse, await get(`${id}/events/`)],
       [
@@ -1101,6 +1109,84 @@ describe("issues", () => {
       [vGetOrganizationIssueEventResponse, await get(`${id}/events/latest/`)],
     ] as const) {
       expect(schemaIssues(schema, body)).toBeUndefined();
+    }
+  });
+});
+
+describe("web pages", () => {
+  /** Follow the link that the CLI builds for something on `@local`. */
+  async function visit(
+    build: (org: string, source: LocalApiSource) => string,
+  ): Promise<{ status: number; stream?: string; session?: string }> {
+    const plane = createLocalControlPlane({ controlToken: CONTROL_TOKEN });
+    await ingest(plane, "api", [failure, logs]);
+    await ingest(plane, "web", [users]);
+    const source = sessionStoreSource(plane.sessionStore);
+    const response = await plane.app.request(
+      withSentryBaseUrl("http://localhost:8969", () => build("@local", source)),
+    );
+    const location = response.headers.get("location");
+    if (!location) return { status: response.status };
+    const viewer = new URL(location).searchParams;
+    const session = plane.sessionStore
+      .list()
+      .find(({ id }) => id === viewer.get("session"));
+    return {
+      status: response.status,
+      stream: viewer.get("url") ?? "",
+      session: session?.label ?? "",
+    };
+  }
+
+  test("open the viewer on the session that has the item", async () => {
+    const opened = { status: 302, stream: "http://localhost:8969/stream" };
+    expect(
+      await visit((org) =>
+        buildTraceUrl(org, "cccccccc000000000000000000000002"),
+      ),
+    ).toEqual({
+      ...opened,
+      session: "web",
+    });
+    for (const build of [
+      (org: string) => buildEventSearchUrl(org, ERROR_ID),
+      (org: string, source: LocalApiSource) => {
+        const { body } = listIssues(source, {
+          org,
+          url: "http://localhost/",
+          now: NOW,
+          query: { query: "project:api" },
+        });
+        return buildIssueUrl(org, at(body as { id: string }[], 0).id);
+      },
+      (org: string, source: LocalApiSource) => {
+        const { body } = listTraceLogs(source, {
+          org,
+          url: "http://localhost/",
+          now: NOW,
+          query: { traceId: [TRACE_ID], query: "project:api" },
+        });
+        const { data } = body as unknown as { data: { id: string }[] };
+        return buildLogsUrl(org, at(data, 0).id);
+      },
+    ]) {
+      // oxlint-disable-next-line no-await-in-loop -- one daemon at a time
+      expect(await visit(build)).toEqual({ ...opened, session: "api" });
+    }
+  });
+
+  test("are not found for an unknown item, page, or organization", async () => {
+    const id = "0".repeat(32);
+    for (const build of [
+      (org: string) => buildTraceUrl(org, id),
+      (org: string) => buildEventSearchUrl(org, id),
+      (org: string) => buildLogsUrl(org, id),
+      (org: string) => buildIssueUrl(org, "123"),
+      (org: string) => buildLogsUrl(org),
+      () => buildTraceUrl("local", TRACE_ID),
+    ]) {
+      // oxlint-disable-next-line no-await-in-loop -- one daemon at a time
+      expect(await visit(build)).toEqual({ status: 404 });
     }
   });
 });
