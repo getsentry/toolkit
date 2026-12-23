@@ -18,7 +18,7 @@
     "@sentry/cloudflare": "catalog:",
     "@sentry/toolkit-core": "workspace:*",
     "ai": "^5.0.0",
-    "hono": "^4.13.16",
+    "hono": "^4.13.26",
     "zod": "^4.6.6"
   },
   "devDependencies": {
