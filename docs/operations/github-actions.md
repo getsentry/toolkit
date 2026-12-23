@@ -48,8 +48,9 @@ at 100%, the candidate at 0%) counts as its 100% version, so the next
 deployment can replace it. Failure messages name the check that failed.
 
 The edge can also run the previous version for a while after the API lists a
-deployment. Before each smoke test, the workflow polls `/_health/version` until
-it returns the candidate three times in a row, for up to 3 minutes.
+deployment, and servers switch at different times. Before each smoke test, the
+workflow sends 10 concurrent requests to `/_health/version` per round, until
+every request returns the candidate three rounds in a row, for up to 3 minutes.
 
 ### deploy-docs-mcp.yml
 

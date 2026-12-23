@@ -18,6 +18,9 @@ const READABLE_STREAK = 3;
 const READABLE_TIMEOUT_MS = 60_000;
 const VERSION_URL = "https://mcp.sentry.dev/_health/version";
 const SERVED_STREAK = 3;
+// Edge servers switch versions at different times. Concurrent requests use
+// separate connections, so each round samples several servers.
+const SERVED_PROBES = 10;
 // Longer than fetch keeps an idle connection (4 s), so each probe reconnects
 // and can reach a different edge server.
 const SERVED_DELAY_MS = 5_000;
@@ -393,9 +396,9 @@ async function readServedVersion(override) {
 }
 
 /**
- * Waits until production answers with the candidate. The edge can keep running
- * the previous version, and ignore an override for the new one, after
- * Cloudflare's API lists the deployment.
+ * Waits until every probe in several rounds in a row answers with the
+ * candidate. The edge can keep running the previous version, and ignore an
+ * override for the new one, after Cloudflare's API lists the deployment.
  */
 export async function waitUntilServed(
   versionId,
@@ -413,8 +416,12 @@ export async function waitUntilServed(
   let streak = 0;
   while (now() < deadline) {
     // oxlint-disable-next-line no-await-in-loop -- polls until the edge serves the version
-    const served = await readServed(staged ? versionId : undefined);
-    streak = served === versionId ? streak + 1 : 0;
+    const served = await Promise.all(
+      Array.from({ length: SERVED_PROBES }, () =>
+        readServed(staged ? versionId : undefined),
+      ),
+    );
+    streak = served.every((id) => id === versionId) ? streak + 1 : 0;
     if (streak === SERVED_STREAK) return;
     // oxlint-disable-next-line no-await-in-loop -- polls until the edge serves the version
     await sleep(SERVED_DELAY_MS);

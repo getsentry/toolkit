@@ -596,26 +596,25 @@ test("a network error while reading a version means not ready yet", async (t) =>
   );
 });
 
-test("waits until the edge serves the candidate three times in a row", async () => {
-  const answers = [
-    previousVersion,
-    candidateVersion,
-    undefined,
-    candidateVersion,
-    candidateVersion,
-    candidateVersion,
-  ];
+test("waits until every probe serves the candidate three rounds in a row", async () => {
+  // One stale or unreadable probe among ten restarts the streak.
+  const strays = [previousVersion, candidateVersion, undefined];
   const overrides = [];
+  let rounds = 0;
   await waitUntilServed(candidateVersion, {
     staged: true,
     readServed: async (override) => {
-      overrides.push(override);
-      return answers.shift();
+      const probe = overrides.push(override) - 1;
+      return probe % 10 === 9 && rounds < strays.length
+        ? strays[rounds]
+        : candidateVersion;
     },
-    sleep: noSleep,
+    sleep: async () => {
+      rounds++;
+    },
   });
-  assert.deepEqual(answers, []);
-  assert.deepEqual(overrides, Array(6).fill(candidateVersion));
+  assert.equal(rounds, 5);
+  assert.deepEqual(overrides, Array(60).fill(candidateVersion));
 });
 
 test("fails when the edge keeps serving the previous version", async () => {
@@ -642,7 +641,7 @@ test("sends the version override only while the candidate is staged", async (t) 
   await waitUntilServed(candidateVersion, { staged: true, sleep: noSleep });
   await waitUntilServed(candidateVersion, { sleep: noSleep });
   assert.deepEqual(headers, [
-    ...Array(3).fill(`sentry-mcp="${candidateVersion}"`),
-    ...Array(3).fill(undefined),
+    ...Array(30).fill(`sentry-mcp="${candidateVersion}"`),
+    ...Array(30).fill(undefined),
   ]);
 });
