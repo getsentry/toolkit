@@ -212,10 +212,10 @@ catalogs:
       version: 1.2.20
     '@radix-ui/react-slot':
       specifier: ^1.3.3
-      version: 1.5.0
+      version: 1.3.3
     '@sentry/api':
-      specifier: 4.10.1
-      version: 4.10.1
+      specifier: 4.11.0
+      version: 4.11.0
     '@sentry/cloudflare':
       specifier: 11.29.0
       version: 11.29.0
@@ -338,7 +338,7 @@ catalogs:
       version: 1.98.0
     p-limit:
       specifier: ^7.3.0
-      version: 7.3.2
+      version: 7.3.3
     peggy:
       specifier: ^5.1.1
       version: 5.1.1
@@ -482,7 +482,7 @@ importers:
     devDependencies:
       '@sentry/api':
         specifier: 'catalog:'
-        version: 4.10.1(valibot@1.4.2(typescript@7.0.2))(zod@4.6.7)
+        version: 4.11.0(valibot@1.4.2(typescript@7.0.2))(zod@4.6.7)
       '@types/json-schema':
         specifier: ^7.0.15
         version: 7.0.15
@@ -765,7 +765,7 @@ importers:
         version: 2.1.7(hono@4.13.28)
       '@sentry/api':
         specifier: 'catalog:'
-        version: 4.10.1(valibot@1.4.2(typescript@7.0.2))(zod@4.6.7)
+        version: 4.11.0(valibot@1.4.2(typescript@7.0.2))(zod@4.6.7)
       '@sentry/conventions':
         specifier: 0.39.0
         version: 0.39.0
@@ -1158,7 +1158,7 @@ importers:
         version: 2.6.0
       '@sentry/api':
         specifier: 'catalog:'
-        version: 4.10.1(valibot@1.4.2(typescript@7.0.2))(zod@4.6.7)
+        version: 4.11.0(valibot@1.4.2(typescript@7.0.2))(zod@4.6.7)
       '@sentry/core':
         specifier: 'catalog:'
         version: 11.29.0
@@ -1367,7 +1367,7 @@ importers:
     dependencies:
       '@sentry/api':
         specifier: 'catalog:'
-        version: 4.10.1(valibot@1.4.2(typescript@7.0.2))(zod@4.6.7)
+        version: 4.11.0(valibot@1.4.2(typescript@7.0.2))(zod@4.6.7)
       '@sentry/http':
         specifier: workspace:*
         version: link:../http
@@ -4595,8 +4595,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@sentry/api@4.10.1':
-    resolution: {integrity: sha512-7GfVF9pFGssFkrf3qSAh8TUiYIlBm6wcVJ+ChhN1ZCZRzPui3T3OOTamNvTlVDzwZO4S/sq+LIr38Xj7Eohomg==}
+  '@sentry/api@4.11.0':
+    resolution: {integrity: sha512-dVqeUdM2JQsiHRPmHomdwmGHG4etkXsIVnFe9o+twGvlShvMv7WUEXpBSgV7yV7dEDiIom8jpckeNQHsf6BArg==}
     engines: {node: '>=22'}
     peerDependencies:
       valibot: '*'
@@ -11544,7 +11544,7 @@ snapshots:
   '@rollup/rollup-win32-x64-msvc@4.62.4':
     optional: true
 
-  '@sentry/api@4.10.1(valibot@1.4.2(typescript@7.0.2))(zod@4.6.7)':
+  '@sentry/api@4.11.0(valibot@1.4.2(typescript@7.0.2))(zod@4.6.7)':
     dependencies:
       p-limit: 7.3.3
       typescript: '@typescript/typescript6@6.0.2'
