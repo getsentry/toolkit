@@ -1,5 +1,10 @@
 /** Bounded HTTP decoding and raw delivery identity for the Local receiver. */
-import { brotliDecompress, gunzip, inflate } from "node:zlib";
+import {
+  brotliDecompress,
+  gunzip,
+  inflate,
+  zstdDecompress as maybeZstdDecompress,
+} from "node:zlib";
 import type { Context } from "hono";
 import { logger } from "../../lib/logger.js";
 import {
@@ -174,8 +179,19 @@ export function withReceiverBarrier(
   return operation;
 }
 
+/** Undefined on Node.js before 22.15, though its type says otherwise. */
+const zstdDecompress = maybeZstdDecompress as
+  | typeof maybeZstdDecompress
+  | undefined;
+
 /** Content encodings the receiver decodes. */
-const CONTENT_ENCODINGS = new Set(["identity", "gzip", "deflate", "br"]);
+const CONTENT_ENCODINGS = new Set([
+  "identity",
+  "gzip",
+  "deflate",
+  "br",
+  ...(zstdDecompress ? ["zstd"] : []),
+]);
 
 /**
  * A request's `Content-Encoding`, normalized, or 415 when the receiver can't
@@ -209,6 +225,8 @@ export async function decompressBody(
       const options = { maxOutputLength: MAX_DECODED_BYTES };
       if (encoding === "gzip") gunzip(body, options, completed);
       else if (encoding === "deflate") inflate(body, options, completed);
+      else if (encoding === "zstd" && zstdDecompress)
+        zstdDecompress(body, options, completed);
       else brotliDecompress(body, options, completed);
     });
   } catch (error) {
