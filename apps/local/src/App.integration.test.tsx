@@ -2720,15 +2720,17 @@ describe("local receiver to viewer integration", () => {
         "/broken",
       );
 
+      // Look the button up once. A role query walks the whole page, and running
+      // it on every poll leaves slow machines no time to render the Back.
+      const eventsView = screen.getByRole("button", {
+        name: "Open events view",
+      });
+      expect(eventsView.getAttribute("aria-current")).toBeNull();
       await act(async () => {
         window.history.back();
       });
       await waitFor(() => {
-        expect(
-          screen
-            .getByRole("button", { name: "Open events view" })
-            .getAttribute("aria-current"),
-        ).toBe("page");
+        expect(eventsView.getAttribute("aria-current")).toBe("page");
       });
     } finally {
       cleanup();
