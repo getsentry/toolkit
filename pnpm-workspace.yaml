@@ -94,7 +94,7 @@ catalog:
   commander: ^14.0.0
   dotenv: ^16.6.1
   dotenv-cli: ^8.0.0
-  hono: ^4.13.16
+  hono: ^4.13.26
   lint-staged: ^16.4.0
   lucide-react: ^0.503.0
   marked: ^15.0.12
