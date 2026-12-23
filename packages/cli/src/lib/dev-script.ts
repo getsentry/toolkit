@@ -16,11 +16,6 @@ export type DetectedCommand = {
   /** Advice to show when the command may not be what the user wants. */
   hint?: string;
   /**
-   * The app's Sentry SDK reaches a Local session only through SENTRY_DSN
-   * (Ruby, Go, Rust), whatever program starts it.
-   */
-  dsnOnly?: true;
-  /**
    * Processes that do the same as `args`, a Makefile target that runs others
    * side by side.
    */
@@ -696,21 +691,18 @@ async function tryRails(
       return {
         args: ["ruby", "bin/dev"],
         source: "bin/dev (Rails)",
-        dsnOnly: true,
       };
     }
     if (platform !== "win32") {
       return {
         args: [shell, "bin/dev"],
         source: "bin/dev (Rails)",
-        dsnOnly: true,
       };
     }
   }
   return {
     args: ["ruby", "bin/rails", "server"],
     source: "bin/rails (Rails)",
-    dsnOnly: true,
   };
 }
 
@@ -744,7 +736,6 @@ function tryRack(cwd: string): DetectedCommand | null {
   return {
     args: ["bundle", "exec", "rackup"],
     source: "config.ru (Rack)",
-    dsnOnly: true,
   };
 }
 
@@ -764,9 +755,7 @@ async function tryCargo(cwd: string): Promise<DetectedCommand | null> {
     CARGO_BINARY_RE.test(manifest) ||
     existsSync(join(cwd, "src", "main.rs")) ||
     existsSync(join(cwd, "src", "bin"));
-  return hasBinary
-    ? { args: ["cargo", "run"], source: "Cargo.toml", dsnOnly: true }
-    : null;
+  return hasBinary ? { args: ["cargo", "run"], source: "Cargo.toml" } : null;
 }
 
 /** Matches the `[package]` table header of a Cargo.toml. */
@@ -785,7 +774,7 @@ async function tryGoMod(cwd: string): Promise<DetectedCommand | null> {
   // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
   try {
     await access(join(cwd, "go.mod"));
-    return { args: ["go", "run", "."], source: "go.mod", dsnOnly: true };
+    return { args: ["go", "run", "."], source: "go.mod" };
   } catch {
     return null;
   }

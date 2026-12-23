@@ -97,10 +97,22 @@ account.
   `sentry-local#stop-clears`).
 - Each session or receiver keeps its most recent envelopes, 500 by default,
   and a user can set the limit from 1 to 50,000.
-- `local run` gives a Node.js app with no DSN a placeholder one, so its SDK
-  links traces across services. What the app sends to it is dropped on the
-  machine. A DSN the user set is never replaced. Python apps get none, because
-  with a DSN their SDK follows the app's sample rates and Local loses events.
+- `local run` gives every app `SENTRY_SPOTLIGHT` and a `SENTRY_DSN` that both
+  send to the run, so it needs no list of SDKs or commands, and an SDK may read
+  either. An SDK that reads both sends twice, and the run forwards one copy.
+  That needs identical items in both copies: an SDK that sends more to
+  Spotlight than to its DSN has to batch the extra items apart.
+- A DSN in a dotenv file is always replaced, with a warning, so a run sends
+  nothing to Sentry by accident. A DSN in the environment is the user's choice
+  for this run and is kept, and one in code is out of reach.
+- Python is the one exception to a DSN for every app: with one, `sentry-python`
+  sends only sampled traces to Spotlight. An app whose directory has a project
+  file for Python and for no other language gets none. When a dotenv file there
+  has a DSN, `SENTRY_DSN` is empty instead of unset, which dotenv loaders keep.
+  In a directory with several languages every app gets the DSN: Go, Rust, and
+  Elixir apps can't reach the run without one, and some Node.js SDK versions
+  don't link traces. Remove the exception once getsentry/sentry-python#8604 is
+  released.
 - `local run --session <name>` joins the open session with that name, and
   creates one only when none is open, so runs at the same time share one
   session. A run holds the session only while it runs, even when it is killed.
@@ -191,10 +203,13 @@ account.
   each line twice. The match is a substring of at least 8 characters, after
   removing escapes and control characters and collapsing whitespace. Only
   a log known to come from that app counts, since another app can log the
-  same text: a run that starts its own receiver gives each app its own
-  ingest path (`/stream/app/<name>`). With an unknown sender, as in a session
-  or an existing receiver, recording goes on, because a duplicate line is
-  better than a lost one. Lines after that point are dropped, including ones
+  same text. SDK envelopes don't name their process, so `local run` gives each
+  app a loopback port of its own, keeps which port is whose in memory, and
+  forwards what arrives there to the receiver or session. That needs nothing
+  from the receiver, so any version works, and nothing from the SDK but the
+  host and port. With an unknown sender, such as browser code or a port that
+  couldn't open, recording goes on, because a duplicate line is better than a
+  lost one. Lines after that point are dropped, including ones
   the SDK doesn't log.
 - A `sentry local` command started by a capturing run neither records nor
   prints captured output, so output never loops back into itself.
@@ -277,6 +292,12 @@ account.
   `@sentry/node` 11, the two copies have different trace and span IDs, so
   nothing can match them and both show everywhere. Turning tracing off in one
   of the two avoids it.
+- A Python app that finds a DSN in a parent directory's dotenv file sends to
+  Sentry too, with no warning: `local run` looks only in the app's directory and
+  its monorepo packages.
+- `pydantic-settings` doesn't keep the empty `SENTRY_DSN` of a Python app. With
+  `env_ignore_empty=True` it reads the dotenv file's DSN, so the app sends to
+  Sentry too, and without it a field typed as a URL stops the app at startup.
 - `local run` reads no `process_log_ready` condition, `liveness_probe`,
   restart policies, `replicas`, or templates from a process-compose file.
 - The daemon's Sentry API does not serve trace-meta, replays, attachments, the

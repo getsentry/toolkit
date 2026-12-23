@@ -11,6 +11,7 @@ import { existsSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { parseEnv } from "node:util";
+import { detectFromEnv } from "../../lib/dsn/env.js";
 import { ValidationError } from "../../lib/errors.js";
 import {
   DEPENDENCY_CONDITIONS,
@@ -300,15 +301,18 @@ class Reader {
   }
 
   /**
-   * The dotenv file that sets a process's `SENTRY_DSN`, from its env sources
-   * in order of precedence. None when the user's own env sets one too.
+   * The dotenv file that sets a process's DSN, from its env sources in order of
+   * precedence. None when the user's own env sets one too.
    */
   dsnFile(
     sources: [file: string | undefined, vars: Record<string, string>][],
   ): string | undefined {
-    return this.env["SENTRY_DSN"]
+    return this.env["SENTRY_DSN"] || detectFromEnv(this.env)
       ? undefined
-      : sources.find(([, vars]) => vars["SENTRY_DSN"] !== undefined)?.[0];
+      : sources.find(
+          // Any value counts, as one that is no valid DSN is in the app's env too.
+          ([, vars]) => vars["SENTRY_DSN"] || detectFromEnv(vars),
+        )?.[0];
   }
 
   /** The entries of a `depends_on`. */

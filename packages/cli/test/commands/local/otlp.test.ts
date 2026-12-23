@@ -14,7 +14,6 @@ import { ATTRIBUTE_METADATA } from "@sentry/conventions/attributes";
 import { BinaryWriter, WireType } from "@bufbuild/protobuf/wire";
 import { describe, expect, test } from "vitest";
 import { attributeRenames } from "../../../script/generate-attribute-renames.js";
-import { receiverEnvelopeSender } from "../../../src/commands/local/envelope.js";
 import { createLocalControlPlane } from "../../../src/commands/local/control-plane.js";
 import {
   bodyToString,
@@ -781,24 +780,6 @@ describe("OTLP/HTTP on a receiver", () => {
         "ui.component_name": { type: "string", value: "MyComponent" },
       },
     });
-  });
-
-  test.each([
-    ["traces", "/stream/app/api/v1/traces", PROTOBUF.traces],
-    ["logs", "/stream/app/my%20api/v1/logs/", PROTOBUF.logs],
-  ])("takes %s on an app's path, and knows the app", async (_, path, body) => {
-    const { buffer } = createLocalRetentionBuffer(10);
-    const response = await post(
-      buildApp(buffer),
-      path,
-      Buffer.from(body, "base64"),
-      { "Content-Type": "application/x-protobuf" },
-    );
-
-    expect(response.status).toBe(200);
-    expect(buffer.read({ all: true }).map(receiverEnvelopeSender)).toEqual([
-      path.includes("my%20api") ? "my api" : "api",
-    ]);
   });
 
   test("takes gzipped JSON logs at /stream/v1/logs/ as a log item", async () => {

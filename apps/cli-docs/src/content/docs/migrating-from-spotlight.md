@@ -123,10 +123,8 @@ Change your setup when:
   plain run moves to a free port, and the daemon refuses `POST /stream` and
   `/api/<project-id>/envelope/` on its root. The Node.js and Python SDKs then
   drop their events without an error. Have the SDK read `SENTRY_SPOTLIGHT`.
-- **You use `--session`.** The SDK must keep the path of the session's URL
-  when it sends. Node.js and Python do. Ruby keeps only the host and port,
-  so `local run --session` sets `SENTRY_DSN` for it; see
-  [Sessions](/commands/local/#sessions).
+- **A `.env` file sets your `SENTRY_DSN`.** `local run` replaces it, so events
+  no longer go to Sentry too. Set `SENTRY_DSN` in the environment to keep it.
 - **Your page isn't served from `localhost`.** See
   [Browser origins](#browser-origins).
 - **Your app runs in Docker Compose.** See [Docker](#docker).

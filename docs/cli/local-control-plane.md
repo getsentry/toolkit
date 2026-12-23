@@ -54,26 +54,30 @@ session's stream ends there; an open one goes on with new envelopes.
 transport posts to, and `<url>/api/<project>/envelope/`, which Go, Rust, Ruby,
 and PHP build from a DSN such as `http://local@127.0.0.1:<port>/stream/<id>/0`.
 Node.js and Python post to the URL as is. Ruby uses only the host and port
-from `SENTRY_SPOTLIGHT` and posts to `/stream`, so the session path is lost,
-and Ruby needs the DSN form. Session create and view also return
-that DSN as `dsn`, on the IP address the daemon listens on, such as
+from `SENTRY_SPOTLIGHT` and posts to `/stream`, so outside `local run` the
+session path is lost, and Ruby needs the DSN form. Session create and view
+also return that DSN as `dsn`, on the IP address the daemon listens on, such as
 `http://key@127.0.0.1:<port>/stream/<id>/0`.
-`local run --session` sets `SENTRY_DSN` to it when `SENTRY_DSN` is unset and the
-app is a detected Ruby, Go, or Rust app, the command is a Go, Rust, Elixir, or
-Ruby tool (`go`, `cargo`, `mix`, `iex`, `elixir`, `ruby`, `bundle`, `rails`,
-`rake`, `rackup`, `puma`, `sidekiq`, `rspec`), or a project with a `Gemfile`
-starts through `foreman`, `overmind`, or a `bin/` script. It warns when a
-`.env`, `.env.local`, or `.env.development` file also sets `SENTRY_DSN`, since
-dotenv loaders that keep existing variables then use the session DSN. Other
-commands never get the session DSN: the Node.js and Python SDKs read both
-variables and would send every event twice, and so does a Deno app that uses
-`npm:@sentry/node`. When no DSN is set, Node.js commands get a placeholder one
-that points at the run itself, which drops what arrives there, because some Node.js SDK
-versions send no trace headers without a DSN. They get none when `http_proxy`
-is set, since the SDK would send through the proxy. Python commands get none,
-since with a DSN the SDK follows the app's sample rates. Compiled Go and Rust
-binaries, and `@sentry/deno`, which never reads `SENTRY_DSN`, take `dsn` from `local session view <name> --json`
-by hand. Those SDKs copy
+`local run` gives each app a loopback port that forwards to its receiver or
+session URL until the run exits, whatever path the SDK posts to. Browser
+variables such as `VITE_SENTRY_SPOTLIGHT` keep the receiver's or session's URL,
+so a bundle or an open tab still works after a restart. `SENTRY_SPOTLIGHT` and
+`SENTRY_DSN` both name the app's port. An SDK that reads both sends every
+envelope twice, and the port forwards one: it drops an envelope whose items,
+apart from client reports, already arrived the other way. The items must match
+byte for byte, so two equal logs that an app sends the same way both stay.
+`SENTRY_DSN` is `http://key@127.0.0.1:<port>/stream/0`; its path is under
+`/stream`, so receivers of every version drop the spans SDKs record for their
+own deliveries. The app gets no DSN when the environment sets one, also under a
+framework prefix such as `NEXT_PUBLIC_SENTRY_DSN`, or when `http_proxy` is set,
+since the SDK would send through the proxy. One in a dotenv file doesn't count:
+dotenv loaders keep variables that are already set, so `local run` warns that
+its DSN wins. In a directory whose only project file is Python's, the app gets
+no DSN, since with one `sentry-python` sends only sampled traces to Spotlight.
+`SENTRY_DSN` is then empty when a dotenv file there has a DSN, and unset
+otherwise. An SDK that reads only `SENTRY_DSN`, such as Go's, reaches the run
+only when it gets one. Outside `local run`, such SDKs take `dsn` from
+`local session view <name> --json`. SDKs copy
 the DSN into each envelope header, so the daemon drops the header's `dsn` key
 before it stores or streams a session envelope.
 Anything on the machine that can reach the daemon can read or send to any
@@ -506,8 +510,7 @@ are malformed remain available for raw inspection and byte-exact download throug
 their receiver IDs. An event item that is not JSON shows as `invalid`, not as an error.
 Receivers drop `http.client` spans and breadcrumbs for requests to their own
 loopback `/_local/` and `/stream` routes on the same port, which SDKs record for
-their own deliveries, and to the placeholder DSN of `local run` on any port.
-They do not retain an envelope that has nothing else left.
+their own deliveries. They do not retain an envelope that has nothing else left.
 Clearing a capture invalidates pending admissions, and closing a session drains
 accepted work before its final stream event.
 
