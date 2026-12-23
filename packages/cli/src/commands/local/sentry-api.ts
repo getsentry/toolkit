@@ -28,7 +28,7 @@ import type {
   ResolveOrganizationEventIdResponse,
   RetrieveProjectTraceItemResponse,
 } from "@sentry/api";
-import { API_BASE_PATH } from "@sentry/api/client";
+import { API_BASE_PATH, matchSentryWebPage } from "@sentry/api/client";
 import {
   type MatchQuery,
   matchSearch,
@@ -1121,44 +1121,71 @@ export function getLatestIssueEvent(
 // Web pages: /organizations/{org}/...
 // ---------------------------------------------------------------------------
 
-/** Whether a session holds what a link names. */
-type Holds = (
-  source: LocalApiSource,
-  session: LocalApiSession,
-  id: string,
-) => boolean;
+/** What a link opens, and whether a session holds it. */
+type LinkedItem = {
+  id: string;
+  isIn: (source: LocalApiSource, session: LocalApiSession) => boolean;
+};
 
-/** Where a link to one trace, issue, event, or log has its ID. */
-const PAGES: readonly { id: RegExp; holds: Holds }[] = [
-  {
-    id: /\/traces\/trace\/([\da-f]+)\/\?/,
-    holds: (source, session, id) => {
-      const found = findTrace(source.envelopes(session.id), id);
-      return (
-        found !== undefined && "view" in found && found.view.traceId === id
-      );
-    },
-  },
-  {
-    id: /\/issues\/(\d+)\/\?/,
-    holds: (source, session, id) =>
-      collectIssueEvents(source.envelopes(session.id), session.id).some(
-        ({ issue }) => issue.id === id,
-      ),
-  },
-  {
-    id: /\?query=event\.id:([\da-f]+)$/,
-    holds: (source, session, id) =>
-      findEvent(source, session, id) !== undefined,
-  },
-  {
-    id: /\?query=sentry\.item_id:([\da-f-]+)$/,
-    holds: (source, session, id) =>
-      LOGS.collect(source.envelopes(session.id), session.id).some(
-        (log) => log.id === id,
-      ),
-  },
-];
+const EVENT_QUERY_RE = /^event\.id:([\da-f]+)$/i;
+const LOG_QUERY_RE = /^sentry\.item_id:([\da-f-]+)$/i;
+
+/**
+ * The trace, issue, event, or log that a web page's URL names. An event and a
+ * log have no page of their own: the CLI links to a search for them.
+ */
+function linkedItem(url: URL): LinkedItem | undefined {
+  const match = matchSentryWebPage(url.href);
+  const query = url.searchParams.get("query") ?? "";
+  switch (match?.page) {
+    case "trace": {
+      const id = match.path.trace_id.toLowerCase();
+      return {
+        id,
+        isIn: (source, session) => {
+          const found = findTrace(source.envelopes(session.id), id);
+          return (
+            found !== undefined && "view" in found && found.view.traceId === id
+          );
+        },
+      };
+    }
+    case "issue": {
+      const id = match.path.issue_id;
+      return {
+        id,
+        isIn: (source, session) =>
+          collectIssueEvents(source.envelopes(session.id), session.id).some(
+            ({ issue }) => issue.id === id,
+          ),
+      };
+    }
+    case "issues": {
+      const id = EVENT_QUERY_RE.exec(query)?.[1]?.toLowerCase();
+      return id === undefined
+        ? undefined
+        : {
+            id,
+            isIn: (source, session) =>
+              findEvent(source, session, id) !== undefined,
+          };
+    }
+    case "logs": {
+      const id = LOG_QUERY_RE.exec(query)?.[1]?.toLowerCase();
+      return id === undefined
+        ? undefined
+        : {
+            id,
+            isIn: (source, session) =>
+              LOGS.collect(source.envelopes(session.id), session.id).some(
+                (log) => log.id === id,
+              ),
+          };
+    }
+    default:
+      return;
+  }
+}
 
 /**
  * Sentry's page for a trace, issue, event, or log: the viewer, on the session
@@ -1170,22 +1197,24 @@ function webPage(
 ): { location: string } | { error: LocalApiResponse<never> } {
   const refused = wrongOrg(org);
   if (refused) return { error: refused };
-  const { hostname, pathname, searchParams: query } = new URL(url);
-  const link = `${pathname}?query=${query.get("query") ?? ""}`.toLowerCase();
-  for (const page of PAGES) {
-    const id = page.id.exec(link)?.[1];
-    if (id === undefined) continue;
-    const session = source.sessions().find((s) => page.holds(source, s, id));
+  const link = new URL(url);
+  const item = linkedItem(link);
+  if (item) {
+    const session = source.sessions().find((s) => item.isIn(source, s));
     if (!session) {
-      return { error: detail(404, `'${id}' was not found in Sentry Local.`) };
+      return {
+        error: detail(404, `'${item.id}' was not found in Sentry Local.`),
+      };
     }
     // The viewer connects only to a loopback address.
-    if (isLoopbackHost(hostname)) {
+    if (isLoopbackHost(link.hostname)) {
       const stream = new URL(source.stream(session.id), url);
       return { location: buildLocalUiUrl(stream.href) };
     }
   }
-  return { error: detail(404, `Sentry Local has no page at ${pathname}.`) };
+  return {
+    error: detail(404, `Sentry Local has no page at ${link.pathname}.`),
+  };
 }
 
 // ---------------------------------------------------------------------------

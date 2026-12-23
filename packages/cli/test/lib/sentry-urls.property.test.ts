@@ -15,19 +15,22 @@ import {
 } from "fast-check";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import {
-  buildBillingUrl,
   buildDashboardsListUrl,
   buildDashboardUrl,
   buildEventSearchUrl,
   buildProjectIssuesUrl,
   buildLogsUrl,
+  buildProjectUrl,
+  buildReleaseUrl,
+  buildTraceUrl,
+} from "../../src/lib/sentry-page-urls.js";
+import {
+  buildBillingUrl,
   buildOrgSettingsUrl,
   buildOrgUrl,
-  buildProjectUrl,
   buildRepositorySettingsUrl,
   buildSourceCodeIntegrationsUrl,
   buildSeerSettingsUrl,
-  buildTraceUrl,
   getOrgBaseUrl,
   isSentrySaasUrl,
 } from "../../src/lib/sentry-urls.js";
@@ -643,6 +646,12 @@ describe("self-hosted URLs", () => {
   test("buildDashboardUrl uses path-based pattern", () => {
     expect(buildDashboardUrl("my-org", "42")).toBe(
       `${SELF_HOSTED_URL}/organizations/my-org/dashboard/42/`,
+    );
+  });
+
+  test("buildReleaseUrl encodes the version, but not its @", () => {
+    expect(buildReleaseUrl("my-org", "app@1.0.0+1/2")).toBe(
+      `${SELF_HOSTED_URL}/organizations/my-org/explore/releases/app@1.0.0%2B1%2F2/`,
     );
   });
 
