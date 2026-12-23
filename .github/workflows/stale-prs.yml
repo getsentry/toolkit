@@ -3,6 +3,8 @@ name: Stale PRs
 # Aggressive timer on purpose: a PR with no activity for 3 days gets a stale
 # label, then closes 2 days later. Any push or comment resets the timer.
 # Add the WIP label to opt a PR out. Issues are not touched.
+# Dependabot PRs have the dependencies label and stay open: after a close,
+# Dependabot does not propose that version again.
 on:
   schedule:
     - cron: "0 16 * * *"
@@ -23,7 +25,7 @@ jobs:
           days-before-issue-close: -1
           days-before-pr-stale: 3
           days-before-pr-close: 2
-          exempt-pr-labels: WIP
+          exempt-pr-labels: WIP,dependencies
           stale-pr-label: Stale
           stale-pr-message: >-
             This PR has had no activity for 3 days. It closes in 2 days
