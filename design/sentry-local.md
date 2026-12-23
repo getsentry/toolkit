@@ -112,6 +112,9 @@ account.
   once per event ID while it retains that event, so an SDK that sends to both
   Spotlight and a DSN does not show it twice. Replay segments, check-ins, logs,
   and spans are never dropped this way.
+- A new session's name looks like a slug (letters, numbers, `-`, `_`, and `.`),
+  so `@local/<session>` never needs quotes or its own parsing. The CLI checks
+  it where a session is named, not the daemon, which older CLIs also use.
 - A session name reads from its newest open session, or its newest session
   when none is open. Close, reset, and retention changes refuse a name that
   several open sessions share. A session ID always selects that session.

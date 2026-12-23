@@ -4,9 +4,7 @@
  */
 
 import { ValidationError } from "../../lib/errors.js";
-
-/** A session name that works in `@local/<session>`; `./dev.sh` is a command. */
-const SESSION_NAME_RE = /^\w[\w.-]*$/;
+import { SESSION_NAME_RE } from "./session-name.js";
 
 type RunArguments = { session?: string | undefined; command: string[] };
 

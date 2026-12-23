@@ -1074,7 +1074,7 @@ describe("Local daemon E2E", () => {
   }, 30_000);
 
   test("queries SDK event IDs from item headers and payloads", async () => {
-    const session = await createSession("sdk IDs", await availablePort());
+    const session = await createSession("sdk-ids", await availablePort());
     for (const [itemHeader, payload] of [
       [{ type: "event", event_id: "item-event" }, { message: "item ID event" }],
       [
@@ -1357,7 +1357,21 @@ describe("Local daemon E2E", () => {
   }, 90_000);
 
   test("views telemetry using quoted and split multi-word session names", async () => {
-    const session = await createSession("My App", await availablePort());
+    await createSession("web", await availablePort());
+    // An older CLI can have created one; new names look like slugs.
+    const { host, port, token } = JSON.parse(
+      await readFile(join(getConfigDir(), "local-control-plane.json"), "utf8"),
+    ) as { host: string; port: number; token: string };
+    const created = await fetch(`http://${host}:${port}/_local/v1/sessions`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ cwd: getConfigDir(), label: "My App" }),
+    });
+    expect(created.ok).toBe(true);
+    const session = (await created.json()) as Session;
     const eventId = "d".repeat(32);
     await ingest(session, eventId, "multi-word session event");
     // Words after the session name processes, so its spaces need quotes here.

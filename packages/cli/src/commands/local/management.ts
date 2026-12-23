@@ -1,6 +1,5 @@
 /** Local control-plane management and agent query commands. */
 
-import { basename } from "node:path";
 import type { InferOutput } from "valibot";
 import type { SentryContext } from "../../context.js";
 import {
@@ -110,6 +109,7 @@ import {
   type LocalSession,
   SESSION_CHOICE_HEADER,
 } from "./session-store.js";
+import { defaultSessionName, validateSessionName } from "./session-name.js";
 
 type DaemonFlags = {
   readonly foreground: boolean;
@@ -747,11 +747,14 @@ const sessionCreateCommand = buildCommand({
     },
     positional: textPositional({
       placeholder: "name",
-      brief: "Optional session label",
+      brief: "Session name (default: the directory name)",
     }),
   },
   async *func(this: SentryContext, flags: SessionFlags, ...parts: string[]) {
-    const label = joinTextWords(parts) || basename(this.cwd);
+    const name = joinTextWords(parts);
+    const label = name
+      ? validateSessionName(name)
+      : defaultSessionName(this.cwd);
     yield new CommandOutput(
       await controlJson<SessionWithUrls>(
         "/sessions",
