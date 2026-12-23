@@ -11,7 +11,7 @@
     "test": "node --test"
   },
   "dependencies": {
-    "@sentry/node": "^11.29.0",
+    "@sentry/node": "catalog:",
     "ai": "^7.1.1",
     "zod": "catalog:"
   }

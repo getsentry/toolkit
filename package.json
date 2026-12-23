@@ -60,7 +60,7 @@
     "lint-staged": "catalog:",
     "oxfmt": "catalog:",
     "oxlint": "catalog:",
-    "peggy": "^5.1.1",
+    "peggy": "catalog:",
     "simple-git-hooks": "catalog:",
     "tsdown": "catalog:",
     "tsrs": "catalog:",
