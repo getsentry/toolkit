@@ -33,7 +33,7 @@ const tools: Record<string, ToolConfig> = {
   },
 };
 
-const OTEL_SKILL_URI = "skill://sentry-opentelemetry/SKILL.md";
+const OTEL_SKILL_URI = "skill://opentelemetry/SKILL.md";
 
 function modernRequest(method: string, params: Record<string, unknown> = {}) {
   return new Request("https://mcp.example.test/mcp", {
@@ -96,7 +96,7 @@ describe("agent skills", () => {
     expect(result.skills).toContainEqual(
       expect.objectContaining({
         uri: OTEL_SKILL_URI,
-        frontmatter: expect.objectContaining({ name: "sentry-opentelemetry" }),
+        frontmatter: expect.objectContaining({ name: "opentelemetry" }),
       }),
     );
   });

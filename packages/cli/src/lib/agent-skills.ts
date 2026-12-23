@@ -5,7 +5,7 @@
  * use the shared `~/.agents` root) and installs the Sentry CLI skill files
  * so the agent can use CLI commands effectively. Next to it, installs the
  * shared skills from the repo's top-level skills/ folder, the same ones the
- * MCP server serves, such as `sentry-opentelemetry`.
+ * MCP server serves, with a `sentry-` prefix (`sentry-opentelemetry`).
  *
  * Skill file contents are embedded at build time (the CLI skill via a
  * generated module produced by script/generate-skill.ts, the shared skills
@@ -53,8 +53,12 @@ export function getSkillInstallPath(
 }
 
 /**
- * The shared skills, each as its name and its files keyed by path relative
- * to the skill directory (`SKILL.md`, `references/...`).
+ * The shared skills, each as its installed name and its files keyed by path
+ * relative to the skill directory (`SKILL.md`, `references/...`).
+ *
+ * The bundle's names have no `sentry-` prefix because MCP clients add the
+ * server name. Agents share one skills folder, so the prefix is added here,
+ * to the name and to the `SKILL.md` frontmatter, which must match the folder.
  *
  * Loads mcp-core lazily, like the `mcp` command, so code that only builds
  * the command tree (such as docs generation) does not need mcp-core built.
@@ -70,15 +74,18 @@ export async function getSharedSkills(): Promise<
     const resources = Array.isArray(skill.resources)
       ? skill.resources
       : [{ uri: skill.uri }];
-    return {
-      name: skill.frontmatter.name,
-      files: new Map(
-        resources.map(({ uri }) => [
-          uri.slice(root.length),
-          agentSkillBundle.files[uri] ?? "",
-        ]),
-      ),
-    };
+    const name = `sentry-${skill.frontmatter.name}`;
+    const files = new Map(
+      resources.map(({ uri }) => [
+        uri.slice(root.length),
+        agentSkillBundle.files[uri] ?? "",
+      ]),
+    );
+    files.set(
+      "SKILL.md",
+      (files.get("SKILL.md") ?? "").replace(/^name: .*$/m, `name: ${name}`),
+    );
+    return { name, files };
   });
 }
 
