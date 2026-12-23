@@ -41,8 +41,8 @@ import {
   buildIssueUrl,
   buildLogsUrl,
   buildTraceUrl,
-  withSentryBaseUrl,
-} from "../../../src/lib/sentry-urls.js";
+} from "../../../src/lib/sentry-page-urls.js";
+import { withSentryBaseUrl } from "../../../src/lib/sentry-urls.js";
 import {
   DetailedLogsResponseSchema,
   TransactionsResponseSchema,

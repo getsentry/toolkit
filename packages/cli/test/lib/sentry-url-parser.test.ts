@@ -477,6 +477,33 @@ describe("parseSentryUrl", () => {
       });
     });
 
+    test.each([
+      "issues/?query=is%3Aunresolved",
+      "dashboards/",
+      "explore/logs/",
+    ])("a list, %s, returns org only", (path) => {
+      expect(parseSentryUrl(`https://my-org.sentry.io/${path}`)).toEqual({
+        baseUrl: "https://my-org.sentry.io",
+        org: "my-org",
+      });
+    });
+
+    test("a tab of an issue is that issue", () => {
+      expect(
+        parseSentryUrl("https://my-org.sentry.io/issues/99124558/activity/"),
+      ).toEqual({
+        baseUrl: "https://my-org.sentry.io",
+        org: "my-org",
+        issueId: "99124558",
+      });
+    });
+
+    test("an encoded slash stays encoded", () => {
+      expect(
+        parseSentryUrl("https://my-org.sentry.io/issues/1%2F..%2F2/")?.issueId,
+      ).toBe("1%2F..%2F2");
+    });
+
     test("bare org subdomain returns org only", () => {
       const result = parseSentryUrl("https://my-org.sentry.io/");
       expect(result).toEqual({
