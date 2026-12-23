@@ -28,6 +28,24 @@ const ALL_FEATURES: ManifestOptions = {
 };
 
 describe("manifest", () => {
+  it("records replays only on errors for a plan with only the included replays", () => {
+    const snippet = manifest(
+      {
+        ...ALL_FEATURES,
+        replaySampleRates: { sessionSampleRate: 0, onErrorSampleRate: 1 },
+      },
+      "    ",
+    );
+
+    expect(snippet).toContain(
+      '<meta-data android:name="io.sentry.session-replay.session-sample-rate" android:value="0.0" />',
+    );
+    expect(snippet).toContain(
+      '<meta-data android:name="io.sentry.session-replay.on-error-sample-rate" android:value="1.0" />',
+    );
+    expect(snippet).toContain("Only sessions with an error are recorded");
+  });
+
   const head = [
     "    <!-- Required: set your sentry.io project identifier (DSN) -->",
     `    <meta-data android:name="io.sentry.dsn" android:value="${DSN}" />`,

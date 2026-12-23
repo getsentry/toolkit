@@ -30,6 +30,7 @@ import {
   type WizardProjectData,
 } from "../../../../src/lib/wizard/utils/project-data.js";
 import type { WizardOptions } from "../../../../src/lib/wizard/utils/types.js";
+import { DEFAULT_REPLAY_SAMPLE_RATES } from "../../../../src/lib/wizard/utils/replay-sample-rates.js";
 
 vi.mock("../../../../src/lib/error-reporting.js", () => ({
   reportCliError: vi.fn(),
@@ -65,6 +66,7 @@ function projectData(
 ): WizardProjectData {
   return {
     spotlight: false,
+    replaySampleRates: DEFAULT_REPLAY_SAMPLE_RATES,
     selfHosted,
     sentryUrl,
     authToken,

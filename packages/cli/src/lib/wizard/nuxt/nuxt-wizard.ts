@@ -171,6 +171,7 @@ async function runNuxtWizardWithTelemetry(
     await createConfigFiles(
       selectedProject.keys[0].dsn.public,
       reduceDataCollection,
+      projectDataResult.replaySampleRates,
     );
   });
 
