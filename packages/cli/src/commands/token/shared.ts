@@ -8,7 +8,7 @@
  */
 
 import { sentry } from "../../lib/app-identity.js";
-import { ApiError, AuthError } from "../../lib/errors.js";
+import { ApiError, AuthError, explainApiError } from "../../lib/errors.js";
 import { runInteractiveLogin } from "../../lib/interactive-login.js";
 import { ensureScopesForAction } from "../../lib/scope-recovery.js";
 
@@ -67,7 +67,7 @@ export async function ensureTokenScopes(
 }
 
 /**
- * Explain a 403 from a token endpoint. Sentry's body doesn't say whether the
+ * Explain a 403 from a token endpoint. Sentry's reason may not say whether the
  * scope, the auth method, or the user's org role is what's missing.
  *
  * @param error - Error thrown by the API call
@@ -85,16 +85,15 @@ export function explainTokenForbidden(
     return error;
   }
   const scopes = required.join(", ");
-  const detail = scopeMissing
+  const advice = scopeMissing
     ? `Your saved login doesn't include ${scopes}. Re-authorization needs an interactive terminal and is skipped with --yes, --json, or --dry-run.\n  ` +
       "Run this command once in a terminal without --yes, --json, or --dry-run to re-authorize."
     : `Org auth tokens can only be managed with a CLI login from '${sentry`auth login`}'. ` +
       "Personal tokens, org auth tokens, and SENTRY_AUTH_TOKEN can't manage them.\n  " +
       `The login also needs ${scopes}, and your org role must allow it.`;
-  return new ApiError(
+  return explainApiError(
+    error,
     "Not allowed to manage org auth tokens",
-    403,
-    detail,
-    error.endpoint,
+    advice,
   );
 }
