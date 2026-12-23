@@ -134,7 +134,8 @@ account.
   refreshed token, or `SENTRY_CUSTOM_HEADERS`, because any local process can
   listen on the daemon's port.
 - The daemon's Sentry API answers only the routes and fields that the commands
-  reading `@local` send, with the shapes Sentry returns. Any other route under
+  reading `@local` send, with the shapes Sentry returns. Their paths and query
+  parameters come from the `@sentry/api` operation catalog. Any other route under
   `/api/0/` is a 404 that names the route and those commands.
 - A command that reads `@local` declares `supportsLocal`. Completion
   offers `@local/` for them, and any other command given `@local` stops with an

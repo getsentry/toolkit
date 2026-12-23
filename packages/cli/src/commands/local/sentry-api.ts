@@ -28,6 +28,7 @@ import type {
   ResolveOrganizationEventIdResponse,
   RetrieveProjectTraceItemResponse,
 } from "@sentry/api";
+import { API_BASE_PATH } from "@sentry/api/client";
 import {
   type MatchQuery,
   matchSearch,
@@ -37,11 +38,11 @@ import {
   takeFilterValues,
 } from "@sentry/toolkit-core/search-match";
 import { statsPeriodToSeconds } from "@sentry/toolkit-core/stats-period";
-import type { Hono, HonoRequest } from "hono";
-import { omitUndefined } from "../../lib/omit-undefined.js";
+import type { Hono } from "hono";
 import { tryParseTimestamp } from "../../lib/time-range.js";
 import { LOCAL_COMMANDS, LOCAL_ORG } from "../../lib/local-server.js";
 import { logger } from "../../lib/logger.js";
+import { type LocalApiResponse, respond, serve } from "./api-routes.js";
 import type { ParsedReceiverEnvelope } from "./envelope.js";
 import {
   collectEventRecords,
@@ -81,13 +82,6 @@ import {
   type LocalTraceView,
 } from "./trace-tree.js";
 
-/** Status, body, and extra headers of a route. */
-export type LocalApiResponse<T = unknown> = {
-  readonly status: number;
-  readonly body: T | { detail: string };
-  readonly headers?: Readonly<Record<string, string>>;
-};
-
 type EventsQuery = ListOrganizationEventsData["query"];
 type TraceLogsQuery = NonNullable<ListOrganizationTraceLogsData["query"]>;
 type TraceLogItem = ListOrganizationTraceLogsResponse["data"][number];
@@ -102,7 +96,7 @@ type TraceItemAttribute =
   RetrieveProjectTraceItemResponse["attributes"][number];
 
 /** What the daemon returns for a project: a session. Not in the full project shape. */
-export type LocalProject = Pick<
+type LocalProject = Pick<
   GetProjectResponse,
   "id" | "slug" | "name" | "platform"
 >;
@@ -120,7 +114,10 @@ function queryError(message: string): LocalApiResponse<never> {
 }
 
 /** The answer for a route the daemon doesn't serve. */
-export function notServed(method: string, path: string): LocalApiResponse {
+export function notServed(
+  method: string,
+  path: string,
+): LocalApiResponse<never> {
   return detail(
     404,
     `Sentry Local does not serve ${method} ${path}. Commands that read '${LOCAL_ORG}': ${LOCAL_COMMANDS.join(", ")}.`,
@@ -245,7 +242,7 @@ function sessionNotFound(reference: string): LocalApiResponse<never> {
 export function getProject(
   source: LocalApiSource,
   params: { org: string; project: string },
-): LocalApiResponse<LocalProject> {
+): LocalApiResponse<GetProjectResponse> {
   const refused = wrongOrg(params.org);
   if (refused) return refused;
   const session = source.find(params.project);
@@ -257,7 +254,7 @@ export function getProject(
       slug: session.label,
       name: session.label,
       platform: null,
-    },
+    } satisfies LocalProject as GetProjectResponse,
   };
 }
 
@@ -1195,30 +1192,6 @@ function webPage(
 // HTTP
 // ---------------------------------------------------------------------------
 
-/** Base path of the Sentry API, as the `@sentry/api` SDK requests it. */
-const API_PREFIX = "/api/0";
-
-function respond(response: LocalApiResponse): Response {
-  return Response.json(response.body, {
-    status: response.status,
-    ...(response.headers && { headers: response.headers }),
-  });
-}
-
-/** The search parameters both search routes take. */
-function searchParams(req: HonoRequest) {
-  const perPage = req.query("per_page");
-  return omitUndefined({
-    query: req.query("query"),
-    per_page: perPage === undefined ? undefined : Number(perPage),
-    cursor: req.query("cursor"),
-    statsPeriod: req.query("statsPeriod"),
-    start: req.query("start"),
-    end: req.query("end"),
-    project: req.queries("project"),
-  });
-}
-
 /**
  * Mount the routes on the daemon's or a receiver's app, after its own origin
  * checks. The routes add no CORS headers: browser pages can't read the
@@ -1226,112 +1199,75 @@ function searchParams(req: HonoRequest) {
  * and the hosted viewer can read neither.
  */
 export function mountLocalSentryApi(app: Hono, source: LocalApiSource): void {
-  app.get(`${API_PREFIX}/projects/:org/:project/`, (c) =>
-    respond(
-      getProject(source, {
-        org: c.req.param("org"),
-        project: c.req.param("project"),
-      }),
-    ),
+  serve(app, "getProject", ({ path }) =>
+    getProject(source, {
+      org: path.organization_id_or_slug,
+      project: path.project_id_or_slug,
+    }),
   );
-  app.get(`${API_PREFIX}/organizations/:org/events/`, (c) =>
-    respond(
-      listEvents(source, {
-        org: c.req.param("org"),
-        url: c.req.url,
-        query: {
-          ...searchParams(c.req),
-          dataset: c.req.query("dataset") as EventsQuery["dataset"],
-          field: c.req.queries("field") ?? [],
-          ...omitUndefined({ sort: c.req.query("sort") }),
-        },
-      }),
-    ),
+  serve(app, "listOrganizationEvents", ({ path, query, url }) =>
+    listEvents(source, { org: path.organization_id_or_slug, url, query }),
   );
-  app.get(`${API_PREFIX}/organizations/:org/trace-logs/`, (c) =>
-    respond(
-      listTraceLogs(source, {
-        org: c.req.param("org"),
-        url: c.req.url,
-        query: {
-          ...searchParams(c.req),
-          ...omitUndefined({
-            traceId: c.req.queries("traceId"),
-            sort: c.req.queries("sort"),
-          }),
-        },
-      }),
-    ),
+  serve(app, "listOrganizationTraceLogs", ({ path, query, url }) =>
+    listTraceLogs(source, { org: path.organization_id_or_slug, url, query }),
   );
-  app.get(`${API_PREFIX}/organizations/:org/trace/:traceId/`, (c) =>
-    respond(
-      getTrace(source, {
-        org: c.req.param("org"),
-        traceId: c.req.param("traceId"),
-        query: omitUndefined({
-          additional_attributes: c.req.queries("additional_attributes"),
-        }),
-      }),
-    ),
+  serve(app, "getOrganizationTrace", ({ path, query }) =>
+    getTrace(source, {
+      org: path.organization_id_or_slug,
+      traceId: path.trace_id,
+      query,
+    }),
   );
-  app.get(`${API_PREFIX}/projects/:org/:project/trace-items/:itemId/`, (c) =>
-    respond(
-      getTraceItem(source, {
-        org: c.req.param("org"),
-        itemId: c.req.param("itemId"),
-        traceId: c.req.query("trace_id") ?? "",
-        itemType: c.req.query("item_type") ?? "",
-      }),
-    ),
+  serve(app, "retrieveProjectTraceItem", ({ path, query }) =>
+    getTraceItem(source, {
+      org: path.organization_id_or_slug,
+      itemId: path.item_id,
+      traceId: query.trace_id,
+      itemType: query.item_type,
+    }),
   );
-  app.get(`${API_PREFIX}/projects/:org/:project/events/:eventId/`, (c) =>
-    respond(
-      getProjectEvent(source, {
-        org: c.req.param("org"),
-        project: c.req.param("project"),
-        eventId: c.req.param("eventId"),
-      }),
-    ),
+  serve(app, "getProjectEvent", ({ path }) =>
+    getProjectEvent(source, {
+      org: path.organization_id_or_slug,
+      project: path.project_id_or_slug,
+      eventId: path.event_id,
+    }),
   );
-  app.get(`${API_PREFIX}/organizations/:org/eventids/:eventId/`, (c) =>
-    respond(
-      resolveEventId(source, {
-        org: c.req.param("org"),
-        eventId: c.req.param("eventId"),
-      }),
-    ),
+  serve(app, "resolveOrganizationEventId", ({ path }) =>
+    resolveEventId(source, {
+      org: path.organization_id_or_slug,
+      eventId: path.event_id,
+    }),
   );
-  const issues = `${API_PREFIX}/organizations/:org/issues`;
-  app.get(`${issues}/`, (c) =>
-    respond(
-      listIssues(source, {
-        org: c.req.param("org"),
-        url: c.req.url,
-        query: {
-          ...searchParams(c.req),
-          per_page: Number(c.req.query("limit") ?? DEFAULT_PER_PAGE),
-          ...omitUndefined({ sort: c.req.query("sort") }),
-        },
-      }),
-    ),
+  serve(app, "listOrganizationIssues", ({ path, query, url }) =>
+    listIssues(source, {
+      org: path.organization_id_or_slug,
+      url,
+      query: { ...query, per_page: query.limit ?? DEFAULT_PER_PAGE },
+    }),
   );
-  app.get(`${issues}/:issueId/`, (c) =>
-    respond(getIssue(source, { ...c.req.param(), url: c.req.url })),
+  serve(app, "getOrganizationIssue", ({ path, url }) =>
+    getIssue(source, {
+      org: path.organization_id_or_slug,
+      issueId: path.issue_id,
+      url,
+    }),
   );
-  app.get(`${issues}/:issueId/events/`, (c) =>
-    respond(
-      listIssueEvents(source, {
-        ...c.req.param(),
-        url: c.req.url,
-        query: {
-          ...searchParams(c.req),
-          full: c.req.query("full") === "true",
-        },
-      }),
-    ),
+  serve(app, "listOrganizationIssueEvents", ({ path, query, url }) =>
+    listIssueEvents(source, {
+      org: path.organization_id_or_slug,
+      issueId: path.issue_id,
+      url,
+      query,
+    }),
   );
-  app.get(`${issues}/:issueId/events/latest/`, (c) =>
-    respond(getLatestIssueEvent(source, c.req.param())),
+  serve(app, "getOrganizationIssueEvent", ({ path, url }) =>
+    path.event_id === "latest"
+      ? getLatestIssueEvent(source, {
+          org: path.organization_id_or_slug,
+          issueId: path.issue_id,
+        })
+      : notServed("GET", new URL(url).pathname),
   );
   // Sentry's web pages, which the CLI links to on every server.
   app.get("/organizations/:org/*", (c) => {
@@ -1339,7 +1275,7 @@ export function mountLocalSentryApi(app: Hono, source: LocalApiSource): void {
     return "location" in page ? c.redirect(page.location) : respond(page.error);
   });
   // GET only: a receiver ingests envelopes at POST /api/<project>/envelope/.
-  app.get(`${API_PREFIX}/*`, (c) =>
+  app.get(`${API_BASE_PATH}/*`, (c) =>
     respond(notServed(c.req.method, new URL(c.req.url).pathname)),
   );
 }

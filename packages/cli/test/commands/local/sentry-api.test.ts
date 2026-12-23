@@ -1110,6 +1110,36 @@ describe("issues", () => {
     ] as const) {
       expect(schemaIssues(schema, body)).toBeUndefined();
     }
+    expect(await get(`${id}/events/`)).toHaveLength(3);
+    expect(await get(`${id}/events/?per_page=1`)).toHaveLength(1);
+  });
+});
+
+test("reads requests by the @sentry/api operation catalog", async () => {
+  const { plane } = await sessionWith(logs);
+  const events = "http://localhost:8969/api/0/organizations/@local/events/";
+  const get = async (query: string) => {
+    const response = await plane.app.request(`${events}?${query}`);
+    return {
+      status: response.status,
+      body: (await response.json()) as unknown,
+    };
+  };
+  const range = `start=${new Date(T0 * 1000 - 1000).toISOString()}`;
+  expect(
+    await get(`dataset=logs&field=message&field=severity&per_page=1&${range}`),
+  ).toMatchObject({
+    status: 200,
+    body: { data: [{ message: "cache cold", severity: "warn" }] },
+  });
+  expect(await get("dataset=logs")).toEqual({
+    status: 400,
+    body: { detail: "Query parameter 'field' is required." },
+  });
+  const issue = events.replace("events/", "issues/1/events/");
+  const other = await plane.app.request(`${issue}${"a".repeat(32)}/`);
+  expect(await other.json()).toMatchObject({
+    detail: expect.stringContaining("does not serve GET"),
   });
 });
 
