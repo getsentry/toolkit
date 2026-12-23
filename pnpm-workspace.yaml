@@ -42,8 +42,12 @@ overrides:
   "postcss-selector-parser@6": ^6.1.5
   seroval: ^1.6.11
   sharp: ^0.35.5
+  "simple-plist>plist": ^5.0.1
   source-map-js: ^1.2.2
+  "svgo>css-select": ^7.0.0
+  "svgo>css-what": ^8.1.0
   undici: ^7.30.1
+  "ws@8": ^8.23.0
   # GHSA-mrhx-c7xc-m3w5: keep every zod copy at or above the patched release.
   zod: ^4.6.6
   # @sentry/wizard and @spotlightjs/spotlight publish a `sentry: >=` range,
