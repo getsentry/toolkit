@@ -185,7 +185,7 @@
     "@modelcontextprotocol/ext-apps": "catalog:",
     "@modelcontextprotocol/sdk": "catalog:",
     "@sentry/mcp-server-mocks": "workspace:*",
-    "esbuild": "^0.28.1",
+    "esbuild": "catalog:",
     "msw": "catalog:",
     "playwright-core": "catalog:",
     "tiktoken": "^1.0.18",
@@ -206,8 +206,8 @@
     "ai": "catalog:",
     "dotenv": "catalog:",
     "fast-png": "^8.0.0",
-    "jpeg-js": "^0.4.4",
-    "p-limit": "^7.3.0",
+    "jpeg-js": "catalog:",
+    "p-limit": "catalog:",
     "zod": "catalog:"
   }
 }

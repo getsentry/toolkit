@@ -77,12 +77,12 @@
     "typecheck": "tsc --noEmit && tsc -p tsconfig.browser.json"
   },
   "dependencies": {
-    "http-cache-semantics": "^4.3.0"
+    "http-cache-semantics": "catalog:"
   },
   "devDependencies": {
-    "@types/http-cache-semantics": "^4.2.0",
+    "@types/http-cache-semantics": "catalog:",
     "@types/node": "catalog:",
-    "fast-check": "^4.8.0",
+    "fast-check": "catalog:",
     "tsdown": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"

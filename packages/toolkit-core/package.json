@@ -100,7 +100,7 @@
   },
   "devDependencies": {
     "@types/node": "catalog:",
-    "fast-check": "^4.8.0",
+    "fast-check": "catalog:",
     "marked": "catalog:",
     "mdast-util-from-markdown": "catalog:",
     "mdast-util-gfm": "catalog:",

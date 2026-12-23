@@ -19,7 +19,7 @@
     "@astrojs/starlight": "^0.41.5",
     "@sentry/astro": "^11.29.0",
     "@sentry/starlight-theme": "^0.8.0",
-    "@vercel/analytics": "^2.0.1",
+    "@vercel/analytics": "catalog:",
     "@vercel/speed-insights": "^2.0.0",
     "astro": "^7.4.7",
     "sharp": "^0.35.5",
