@@ -32,7 +32,7 @@ Your app needs a Sentry SDK, or [OpenTelemetry](#opentelemetry). `sentry local r
 
 You see every trace when the folder you start the app from has a `pyproject.toml` or `requirements.txt`, and no project file for another language, such as `package.json`. Anywhere else, or if your code or environment sets a DSN, set `traces_sample_rate=1.0` while you develop.
 
-In such a folder, `sentry local run` sets `SENTRY_DSN` to an empty value. If your app uses `pydantic-settings`, remove the DSN from your `.env` file and set `env_ignore_empty=True` while you develop. Otherwise the app may send to Sentry too, or fail to start.
+If a `.env` file in such a folder has a DSN, `sentry local run` sets `SENTRY_DSN` to an empty value. An app that uses `pydantic-settings` may then send to Sentry too, or fail to start. Remove the DSN from the `.env` file while you develop.
 
 Start apps in other languages from their own folder, so they get a DSN.
 
@@ -108,7 +108,7 @@ If your app uses both a Sentry SDK and OpenTelemetry and you see each span twice
 | `<PREFIX>SENTRY_SPOTLIGHT` | The URL for browser code. Prefixes: `PUBLIC_`, `NEXT_PUBLIC_`, `VITE_`, `NUXT_PUBLIC_`, `REACT_APP_`, `VUE_APP_`, `GATSBY_` |
 | `SENTRY_TRACES_SAMPLE_RATE` | `1`, unless you set it |
 | `SENTRY_RELEASE` | `sentry-cli-local`, unless you set it |
-| `SENTRY_DSN` | A DSN that sends to `sentry local`, unless you set one in the environment or use `http_proxy`. It replaces one in a `.env` file. Empty for [Python projects](#python) |
+| `SENTRY_DSN` | A DSN that sends to `sentry local`, unless you set one in the environment or use `http_proxy`. It replaces one in a `.env` file. [Python projects](#python) get none |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | The URL for OpenTelemetry, unless you set it |
 | `OTEL_EXPORTER_OTLP_PROTOCOL` | `http/protobuf`, unless you set it or the endpoint |
 

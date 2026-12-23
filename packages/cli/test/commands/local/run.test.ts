@@ -3149,12 +3149,15 @@ processes:
     expect(await dsnOf("dotenv")).toMatch(APP_DSN_RE);
   }, 30_000);
 
-  test("gives an app an empty DSN when its directory has only a Python project", async () => {
+  test("gives a Python project no DSN, and an empty one over a dotenv file's", async () => {
     vi.stubEnv("SENTRY_DSN", undefined);
     const dotenv = "SENTRY_DSN=https://k@o1.ingest.sentry.io/1";
     await mkdir(join(tmpDir, "py"));
     await writeFile(join(tmpDir, "py", "requirements.txt"), "");
     await writeFile(join(tmpDir, "py", ".env"), dotenv);
+    await mkdir(join(tmpDir, "py-plain"));
+    await writeFile(join(tmpDir, "py-plain", "requirements.txt"), "");
+    await writeFile(join(tmpDir, "py-plain", "local.env"), dotenv);
     await mkdir(join(tmpDir, "py-js"));
     await writeFile(join(tmpDir, "py-js", "requirements.txt"), "");
     await writeFile(join(tmpDir, "py-js", "package.json"), "{}");
@@ -3165,12 +3168,14 @@ processes:
     const { warnings } = await runFile(`
 processes:
   dotenv: {command: ${print}, working_dir: py, environment: [NAME=dotenv]}
-  envFile: {command: ${print}, working_dir: py, env_file: .env, environment: [NAME=envFile]}
+  plain: {command: ${print}, working_dir: py-plain, environment: [NAME=plain]}
+  envFile: {command: ${print}, working_dir: py-plain, env_file: local.env, environment: [NAME=envFile]}
   own: {command: ${print}, working_dir: py, environment: [NAME=own, "SENTRY_DSN=https://k@o1.ingest.sentry.io/2"]}
   mixed: {command: ${print}, working_dir: py-js, environment: [NAME=mixed]}
 `);
     const dsnOf = (name: string) => readFile(join(tmpDir, name), "utf8");
     expect(await dsnOf("dotenv")).toBe("");
+    expect(await dsnOf("plain")).toBe("none");
     expect(await dsnOf("envFile")).toBe("");
     expect(await dsnOf("own")).toBe("https://k@o1.ingest.sentry.io/2");
     expect(await dsnOf("mixed")).toMatch(APP_DSN_RE);

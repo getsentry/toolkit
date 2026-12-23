@@ -106,8 +106,9 @@ account.
   nothing to Sentry by accident. A DSN in the environment is the user's choice
   for this run and is kept, and one in code is out of reach.
 - Python is the one exception to a DSN for every app: with one, `sentry-python`
-  sends only sampled traces to Spotlight. An app whose directory has a project file for Python and
-  for no other language gets an empty `SENTRY_DSN`, which dotenv loaders keep.
+  sends only sampled traces to Spotlight. An app whose directory has a project
+  file for Python and for no other language gets none. When a dotenv file there
+  has a DSN, `SENTRY_DSN` is empty instead of unset, which dotenv loaders keep.
   In a directory with several languages every app gets the DSN: Go, Rust, and
   Elixir apps can't reach the run without one, and some Node.js SDK versions
   don't link traces. Remove the exception once getsentry/sentry-python#8604 is
@@ -290,6 +291,9 @@ account.
   `@sentry/node` 11, the two copies have different trace and span IDs, so
   nothing can match them and both show everywhere. Turning tracing off in one
   of the two avoids it.
+- A Python app that finds a DSN in a parent directory's dotenv file sends to
+  Sentry too, with no warning: `local run` looks only in the app's directory and
+  its monorepo packages.
 - `pydantic-settings` doesn't keep the empty `SENTRY_DSN` of a Python app. With
   `env_ignore_empty=True` it reads the dotenv file's DSN, so the app sends to
   Sentry too, and without it a field typed as a URL stops the app at startup.

@@ -73,8 +73,9 @@ framework prefix such as `NEXT_PUBLIC_SENTRY_DSN`, or when `http_proxy` is set,
 since the SDK would send through the proxy. One in a dotenv file doesn't count:
 dotenv loaders keep variables that are already set, so `local run` warns that
 its DSN wins. In a directory whose only project file is Python's, the app gets
-an empty `SENTRY_DSN` instead, since with a DSN `sentry-python` sends only
-sampled traces to Spotlight. An SDK that reads only `SENTRY_DSN`, such as Go's, reaches the run
+no DSN, since with one `sentry-python` sends only sampled traces to Spotlight.
+`SENTRY_DSN` is then empty when a dotenv file there has a DSN, and unset
+otherwise. An SDK that reads only `SENTRY_DSN`, such as Go's, reaches the run
 only when it gets one. Outside `local run`, such SDKs take `dsn` from
 `local session view <name> --json`. SDKs copy
 the DSN into each envelope header, so the daemon drops the header's `dsn` key

@@ -771,11 +771,15 @@ async function buildAppEnv({
   );
   const dsnBlockedBy = dsnBlocker(env, named.dsnFile);
   const ownDsn = appUrl ? localDsn(appUrl) : sessionDsn;
-  if (!dsnBlockedBy && (await isPythonProject(named.cwd ?? cwd))) {
+  const directory = named.cwd ?? cwd;
+  if (!dsnBlockedBy && (await isPythonProject(directory))) {
     // With a DSN, sentry-python sends only sampled traces to Spotlight, until
     // getsentry/sentry-python#8604 is released. Dotenv loaders keep an empty
-    // variable, so the app doesn't get a dotenv file's DSN either.
-    env["SENTRY_DSN"] = "";
+    // variable, so it keeps a dotenv file's DSN out. Without one to keep out
+    // it stays unset, as some settings classes reject an empty URL.
+    const inDotenv =
+      named.dsnFile || (await detectFromAllEnvFiles(directory)).dsns.length > 0;
+    env["SENTRY_DSN"] = inDotenv ? "" : undefined;
     return { env, childDsn: undefined, dsnBlockedBy };
   }
   const childDsn = dsnBlockedBy ? undefined : ownDsn;
