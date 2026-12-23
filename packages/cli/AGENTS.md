@@ -398,7 +398,8 @@ and only shrink.
   `sentry-cli/no-dependent-flags` lint rule rejects a flag `brief` or a
   `ValidationError` that says a flag requires, or only works with, another
   flag, or that a flag is required ("--x is required", "specify --x or
-  --y"). Its `DEPENDENT_FLAG_EXCEPTIONS` list is frozen and only shrinks.
+  --y", a brief that starts with "Required:"), and a `ContextError` that names
+  a flag as the missing value. Its `DEPENDENT_FLAG_EXCEPTIONS` list is frozen and only shrinks.
 - **A switch that can take a value is `inlineOnly`, with a `--no-` flag.**
   `--wait`/`--wait=600`/`--no-wait` and `--strip`/`--strip=all`/`--no-strip`:
   the value attaches with `=`, so a bare flag never swallows the next
@@ -948,6 +949,7 @@ All command docs and skill files are generated via `pnpm run generate:docs`. Thi
 - **Hints name the running program**: the same code runs as `sentry`, `npx sentry`, and `sentry-mcp`, so write a hint's command with the `` sentry`…` `` tag from `src/lib/app-identity.ts`, without the program name (`` sentry`issue list ${org}/` ``), inside the function that builds the hint. The tag inserts interpolated values as they are and nothing rewrites a hint later, so errors such as `ContextError` print usage lines as given. Keep a command in a constant or table as a `LazyCommand`, `` const usageHint = () => sentry`issue view <id>` ``, and call it where the hint is shown: the entry point registers the program only after the command modules load (`test/lib/app-identity-import.test.ts` checks that no hint is built at import). Command help prose (`docs`, `fullDescription`, `brief`) stays `sentry …`; `docs.examples` steps leave the program out. Lint (`sentry-cli/no-hardcoded-sentry-command`) flags a bare `sentry <route>` (routes come from `src/command-manifest.ts`), and `pnpm run check:doc-examples` checks each tag's command and flags against the route tree.
 - **Examples belong to the command**: add them to `docs.examples` (`{ description, run }[]`, see `src/commands/agent-conversation/list.ts`). Write each step without the program name, as `run: "issue list my-org/"`; `--help` adds the running program and the generated docs and skill references add `sentry`. A step inside other shell text keeps that text around it, as `{ prefix: "sudo ", args: "cli fix" }`. They render in `--help`, the generated docs, and the skill references. Don't hand-write examples in `fullDescription` (an `Examples:` block, or indented `sentry …` lines under any label) or an Examples heading in a fragment; the `sentry-cli/no-examples-in-full-description` lint rule and `pnpm run check:fragments` reject both.
 - **Target syntax belongs to the positional**: describe accepted target forms in the positional `brief` (use `ORG_ALL_TARGET_BRIEF` or `PROJECT_TARGET_BRIEF` from `src/lib/list-command.ts` for `[<org>/][<project>]` targets), not in a `Target patterns:` block. The brief renders in `--help`, the generated docs, and the skill references.
+- **Keep `fullDescription` to 200 words**, and state each fact once: `sentry-cli/short-full-description` rejects a longer one.
 - Use fragments in `apps/cli-docs/src/fragments/commands/` only for prose the command metadata can't carry: guides, permissions, caveats.
 - `pnpm run check:fragments` also rejects any shell code block in a fragment that runs a `sentry` command, whatever its heading. Multi-step workflows belong in `docs.examples` too: pass `run` an array of steps (see `release create` and `local run`), and every step is checked and shown in `--help`, the docs, and the skill. Reserve `<!-- allow-commands: <reason> -->` (on the line directly above the block) for sample output and guides that interleave non-`sentry` commands.
 - `pnpm run check:fragments` validates fragment ↔ route consistency.
@@ -1204,6 +1206,8 @@ Don't copy a pattern from a neighboring file without this check. The wizards wer
 | Table/markdown output | `src/lib/formatters/` directory |
 | Pagination | `src/lib/db/pagination.ts`, `src/lib/list-command.ts` |
 | Independent async work over a list (instead of `await` in a loop) | `src/lib/fan-out.ts` (`mapBounded(items, fn, concurrency)`): pass `ORG_FANOUT_CONCURRENCY` for API calls, `CONCURRENCY_LIMIT` (`src/lib/scan/constants.ts`) for local files. Oxlint's `no-await-in-loop` is on for the whole repo, tests included. A loop that must stay sequential (cursor pages, polling, retries, ordered writes, first match wins) gets `// oxlint-disable-next-line no-await-in-loop -- <reason>`. |
+| Waiting for an API result | `src/lib/polling.ts` (`poll`): return `null` from `fetchState` to keep waiting after an error that may pass. `sentry-cli/use-poll-helper` rejects a loop that sleeps in `src/commands/` (except `local/`) and `src/lib/api/`; a bounded `for` retry and `abortableSleep` streams pass. |
+| The host or `owner/repo` of a git remote | `src/lib/git.ts` (`getRemoteHost`, `parseRemoteUrl`). `sentry-cli/no-git-host-regex` rejects a regex that names a git host. |
 | Error classes | `src/lib/errors.ts` (never create ad-hoc error types) |
 | Search query building | `src/lib/search-query.ts` (wraps `@sentry/toolkit-core/search-query`), `src/lib/arg-parsing.ts` |
 
