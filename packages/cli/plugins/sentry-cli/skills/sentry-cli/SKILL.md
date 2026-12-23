@@ -707,6 +707,7 @@ Manage org auth tokens
 
 Work with Sentry integrations
 
+- `sentry integration add <provider> [<org>]` — Connect a GitHub account to an organization
 - `sentry integration list [<org/project>]` — List installed integrations
 - `sentry integration delete [<org>/]<integration-id>` — Remove an installed integration
 
