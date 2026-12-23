@@ -309,7 +309,10 @@ class Reader {
   ): string | undefined {
     return this.env["SENTRY_DSN"] || detectFromEnv(this.env)
       ? undefined
-      : sources.find(([, vars]) => detectFromEnv(vars))?.[0];
+      : sources.find(
+          // Any value counts, as one that is no valid DSN is in the app's env too.
+          ([, vars]) => vars["SENTRY_DSN"] || detectFromEnv(vars),
+        )?.[0];
   }
 
   /** The entries of a `depends_on`. */

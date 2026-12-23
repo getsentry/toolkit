@@ -794,6 +794,9 @@ describe("sentry local run", () => {
       expect(fromFile.warnings).toContainEqual(
         expect.stringContaining("Found a DSN in api.env."),
       );
+      // A placeholder that is no valid DSN must not keep the run's DSN out.
+      await writeFile(join(tmpDir, "api.env"), "SENTRY_DSN=<your-dsn>\n");
+      expect((await runWith("env_file: api.env")).dsn).toMatch(APP_DSN_RE);
       // One in the file's own `environment` is the user's choice.
       const own = await runWith(
         'environment: ["SENTRY_DSN=https://k@example.invalid/2"]',
