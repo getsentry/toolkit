@@ -25,6 +25,8 @@ Toolkit contains the Sentry CLI, the Sentry MCP server, and shared code. Product
 | Remote MCP asks Sentry for exactly `SCOPES` on every connection, whatever its experimental mode, URL, or access                                 | `packages/mcp-cloudflare/src/server/oauth/authorize.test.ts`     |
 | Every MCP tool that writes declares `undo`, and its reversing tool or action exists                                                             | `packages/mcp-core/src/tools/tool-contract.test.ts`              |
 | A non-experimental MCP tool needs only scopes in `SCOPES`, so a tool leaves experimental mode with its scopes                                   | `packages/mcp-core/src/tools/tool-contract.test.ts`              |
+| A skill in `skills/` has no `sentry-` prefix, because MCP clients add the server name                                                           | `packages/mcp-core/src/server.agent-skills.test.ts`              |
+| The CLI installs every shared skill as `sentry-<name>`, because agents share one skills folder                                                  | `packages/cli/test/lib/agent-skills.test.ts`                     |
 
 ## Repository Structure
 
