@@ -11,11 +11,14 @@ For example:
 
 ## Requirements
 
-The plugin doesn't include the CLI. [Install the `sentry` command](https://cli.sentry.dev/getting-started/), then log in:
+The plugin doesn't include the CLI. Install it and log in:
 
 ```bash
+curl https://cli.sentry.dev/install -fsS | bash
 sentry auth login
 ```
+
+For Windows, Homebrew, and npm, see the [installation guide](https://cli.sentry.dev/getting-started/).
 
 ## What it runs and sends
 
