@@ -9,7 +9,7 @@ The skills under the repo's top-level `skills/` folder ship two ways:
   the tool budget, and they do not depend on the session's access grants.
 - The CLI installs them next to its own `sentry-cli` skill when
   `sentry cli setup` or an upgrade installs agent skills, into
-  `~/.agents/skills/<name>/` and `~/.claude/skills/<name>/`.
+  `~/.agents/skills/sentry-<name>/` and `~/.claude/skills/sentry-<name>/`.
   `sentry cli uninstall` removes them.
 
 The CLI's own skill, about its commands, lives in `packages/cli` and is not a
@@ -22,13 +22,15 @@ Each skill is a folder under the repo's top-level `skills/` folder, in the
 
 ```
 skills/
-  sentry-opentelemetry/
+  opentelemetry/
     SKILL.md              # frontmatter `name` must equal the folder name
     references/*.md       # optional, linked from SKILL.md
 ```
 
-- Name skills `sentry-<topic>`. Agents install skills into one shared
-  folder, so the prefix keeps ours from colliding with a user's own.
+- Name skills `<topic>`, without a `sentry-` prefix. MCP clients already
+  prefix a skill with the server name. The CLI adds `sentry-` to the folder
+  and the frontmatter `name` when it installs a skill, because agents share
+  one skills folder and the prefix keeps ours from colliding with a user's own.
 - Keep `SKILL.md` short and move detail into `references/`. An agent loads
   `SKILL.md` when the frontmatter `description` matches the task, and reads a
   reference only when it needs it.

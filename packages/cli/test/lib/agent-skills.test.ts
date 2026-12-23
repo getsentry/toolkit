@@ -71,13 +71,13 @@ describe("agent-skills", () => {
   });
 
   describe("getSharedSkills", () => {
-    test("lists each shared skill's files relative to its directory", async () => {
+    test("lists each shared skill's files under its sentry- prefixed name", async () => {
       const skill = (await getSharedSkills()).find(
         (s) => s.name === "sentry-opentelemetry",
       );
       expect(skill).toBeDefined();
-      expect(skill!.files.get("SKILL.md")).toContain(
-        "name: sentry-opentelemetry",
+      expect(skill!.files.get("SKILL.md")).toMatch(
+        /^---\nname: sentry-opentelemetry\n/,
       );
       expect(skill!.files.has("references/semantics.md")).toBe(true);
     });

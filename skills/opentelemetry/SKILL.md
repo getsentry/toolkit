@@ -1,5 +1,5 @@
 ---
-name: sentry-opentelemetry
+name: opentelemetry
 description: Send OpenTelemetry (OTel) traces and logs to Sentry, with or without a Sentry SDK. Use when the user instruments a service with OTel for Sentry, exports OTLP to Sentry from an OTel SDK or Collector, runs a Sentry SDK next to OTel, links a Sentry frontend to an OTel backend, picks OTel attribute names that Sentry understands, or asks why OTel spans, logs, attributes, or metrics are missing or look wrong in Sentry.
 ---
 
