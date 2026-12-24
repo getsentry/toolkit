@@ -1,5 +1,4 @@
 import { describe, expect, test } from "vitest";
-import { summarizeEnvelope } from "../../../src/commands/local/event-summary.js";
 import { formatItem } from "../../../src/lib/formatters/local.js";
 import { stripAnsi } from "../../../src/lib/formatters/plain-detect.js";
 
@@ -24,7 +23,7 @@ function vital(span_id: string, name: string, op: string) {
 }
 
 describe("span segments", () => {
-  test("event list and the tail name a late web vitals batch the same way", () => {
+  test("the tail names a late web vitals batch after its segment", () => {
     const payload = {
       items: [
         vital(
@@ -39,17 +38,10 @@ describe("span segments", () => {
     const header = {
       sdk: { name: "sentry.javascript.nextjs", version: "11.14.0" },
     };
-    const { title } = summarizeEnvelope({
-      envelope: [
-        { ...header, __spotlight_envelope_id: "test-envelope" },
-        [[{ type: "span" }, payload]],
-      ],
-    });
     const [line] = formatItem("span", payload, header, "span").map((l) =>
       stripAnsi(l),
     );
-    expect(title).toBe("/client");
-    expect(line).toContain(`${title} [+3 spans]`);
+    expect(line).toContain("/client [+3 spans]");
   });
 
   /**
@@ -137,22 +129,14 @@ describe("span segments", () => {
     }),
   }));
 
-  /** The `event list` summary and the tail lines of one span batch. */
-  function listAndTail(items: unknown[]) {
+  /** The tail lines of one span batch. */
+  function tail(items: unknown[]) {
     const header = {
       sdk: { name: "sentry.javascript.node", version: "11.17.0" },
     };
-    const payload = { items };
-    const { title, count } = summarizeEnvelope({
-      envelope: [
-        { ...header, __spotlight_envelope_id: "test-envelope" },
-        [[{ type: "span" }, payload]],
-      ],
-    });
-    const lines = formatItem("span", payload, header, "span").map((l) =>
+    return formatItem("span", { items }, header, "span").map((l) =>
       stripAnsi(l),
     );
-    return { title, count, lines };
   }
 
   test.each([
@@ -186,25 +170,18 @@ describe("span segments", () => {
       "GET localhost:3105/feedback",
       0,
     ],
-  ])(
-    "event list titles and counts %s like the tail",
-    (_case, items, label, others) => {
-      const { title, count, lines } = listAndTail(items);
-      expect(title).toBe(label);
-      expect(lines[0]).toContain(` ${label} [200]`);
-      expect(count).toBe(others);
-      if (others > 0) {
-        expect(lines[0]).toContain(
-          `[${others} span${others === 1 ? "" : "s"}]`,
-        );
-      } else {
-        expect(lines[0]).not.toContain("span]");
-        expect(lines[0]).not.toContain("spans]");
-      }
-    },
-  );
+  ])("the tail titles and counts %s", (_case, items, label, others) => {
+    const lines = tail(items);
+    expect(lines[0]).toContain(` ${label} [200]`);
+    if (others > 0) {
+      expect(lines[0]).toContain(`[${others} span${others === 1 ? "" : "s"}]`);
+    } else {
+      expect(lines[0]).not.toContain("span]");
+      expect(lines[0]).not.toContain("spans]");
+    }
+  });
 
-  test("event list counts every span the tail counts in a mixed batch", () => {
+  test("the tail counts the spans of each segment in a mixed batch", () => {
     // The tail prints the Express segment with [1 span] and a lone late
     // span with [+1 span].
     const late = {
@@ -213,11 +190,10 @@ describe("span segments", () => {
       parent_span_id: "f000000000000000",
       attributes: typed({ "sentry.op": "handler" }),
     };
-    const { count, lines } = listAndTail([...expressSpans, late]);
+    const lines = tail([...expressSpans, late]);
     expect(lines.map((line) => line.match(/\[\+?\d+ spans?\]/)?.[0])).toEqual([
       "[1 span]",
       "[+1 span]",
     ]);
-    expect(count).toBe(2);
   });
 });

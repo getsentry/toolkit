@@ -8,9 +8,6 @@ import {
   LocalDaemonStopSchema,
   LocalEnvelopeListSchema,
   LocalEnvelopeSchema,
-  LocalEventListSchema,
-  LocalEventSchema,
-  LocalLogListSchema,
   LocalOkSchema,
   LocalProcessListSchema,
   LocalRetentionSchema,
@@ -18,8 +15,6 @@ import {
   LocalSessionSchema,
   LocalSessionViewSchema,
   LocalSessionWithUrlsSchema,
-  LocalTraceListSchema,
-  LocalTraceViewSchema,
 } from "../../generated/output-schemas/local.js";
 import { buildCommand } from "../../lib/command.js";
 import {
@@ -42,14 +37,9 @@ import { formatRelativeTime } from "../../lib/formatters/time-utils.js";
 import { commandArg } from "../../lib/formatters/local.js";
 import {
   formatLocalEnvelopeList,
-  formatLocalEventList,
-  formatLocalLogList,
   formatLocalProcessList,
   formatLocalSessionList,
-  formatLocalTraceList,
 } from "../../lib/formatters/local-lists.js";
-import { formatLocalEventView } from "../../lib/formatters/local-event.js";
-import { formatLocalTraceView } from "../../lib/formatters/local-trace.js";
 import {
   CommandOutput,
   type OutputConfig,
@@ -69,14 +59,8 @@ import {
   waitForLocalDaemonShutdown,
 } from "./daemon.js";
 import { describeLeftovers, leftoversOf } from "./leftover-apps.js";
-import {
-  AMBIGUOUS_EVENT_CODE,
-  EVENT_ID_PREFIX_MIN_LENGTH,
-} from "./event-lookup.js";
 import { parseTimeout } from "./run.js";
 import { DEFAULT_PORT, parsePort } from "./server.js";
-import { levelRank } from "./event-summary.js";
-import { AMBIGUOUS_TRACE_CODE } from "./trace-tree.js";
 import { logger } from "../../lib/logger.js";
 import { isProcessRunning } from "../../lib/process-utils.js";
 import type {
@@ -85,16 +69,11 @@ import type {
   LocalDaemonStopSchema as LocalDaemonStopSchemaSource,
   LocalEnvelopeListSchema as LocalEnvelopeListSchemaSource,
   LocalEnvelopeSchema as LocalEnvelopeSchemaSource,
-  LocalEventListSchema as LocalEventListSchemaSource,
-  LocalEventSchema as LocalEventSchemaSource,
-  LocalLogListSchema as LocalLogListSchemaSource,
   LocalOkSchema as LocalOkSchemaSource,
   LocalProcess,
   LocalSessionListSchema as LocalSessionListSchemaSource,
   LocalSessionViewSchema as LocalSessionViewSchemaSource,
   LocalSessionWithUrlsSchema as LocalSessionWithUrlsSchemaSource,
-  LocalTraceListSchema as LocalTraceListSchemaSource,
-  LocalTraceViewSchema as LocalTraceViewSchemaSource,
 } from "../../output-schemas/local.js";
 import { redactCredentialText } from "../../lib/credential-redaction.js";
 
@@ -204,10 +183,7 @@ export async function controlJson<T extends ControlResult = ControlResult>(
       logger.debug("Could not read Local control-plane error details", error);
       return undefined;
     });
-    const ambiguous =
-      ambiguousSessionError(body) ??
-      ambiguousEventError(body) ??
-      ambiguousTraceError(body);
+    const ambiguous = ambiguousSessionError(body);
     if (ambiguous) {
       throw ambiguous;
     }
@@ -360,99 +336,25 @@ function ambiguousSessionError(body: unknown): ResolutionError | undefined {
 }
 
 /**
- * Turn the control plane's 409 for an event ID prefix that matches several
- * events into a user-input error that lists them.
- */
-function ambiguousEventError(body: unknown): ResolutionError | undefined {
-  if (
-    typeof body !== "object" ||
-    body === null ||
-    !("code" in body) ||
-    body.code !== AMBIGUOUS_EVENT_CODE ||
-    !("reference" in body) ||
-    typeof body.reference !== "string" ||
-    !("session" in body) ||
-    typeof body.session !== "string" ||
-    !("eventIds" in body) ||
-    !Array.isArray(body.eventIds)
-  ) {
-    return;
-  }
-  const session = redactCredentialText(body.session);
-  const eventIds = body.eventIds.filter(
-    (id): id is string => typeof id === "string",
-  );
-  const hints = ambiguityHints(eventIds.map((id) => `Use event ID ${id}`));
-  return new ResolutionError(
-    `Local event ID "${redactCredentialText(body.reference)}"`,
-    `matches more than one event in session "${session}"`,
-    sentry`local event list ${commandArg(session)}`,
-    hints,
-  );
-}
-
-/**
- * Turn the control plane's 409 for a trace ID prefix that matches several
- * traces into a user-input error that lists them.
- */
-function ambiguousTraceError(body: unknown): ResolutionError | undefined {
-  if (
-    typeof body !== "object" ||
-    body === null ||
-    !("code" in body) ||
-    body.code !== AMBIGUOUS_TRACE_CODE ||
-    !("reference" in body) ||
-    typeof body.reference !== "string" ||
-    !("session" in body) ||
-    typeof body.session !== "string" ||
-    !("traceIds" in body) ||
-    !Array.isArray(body.traceIds)
-  ) {
-    return;
-  }
-  const session = redactCredentialText(body.session);
-  const traceIds = body.traceIds.filter(
-    (id): id is string => typeof id === "string",
-  );
-  return new ResolutionError(
-    `Local trace ID "${redactCredentialText(body.reference)}"`,
-    `matches more than one trace in session "${session}"`,
-    sentry`local trace list ${commandArg(session)}`,
-    ambiguityHints(traceIds.map((id) => `Use trace ID ${id}`)),
-  );
-}
-
-/**
  * A session reference that matches no session, open or closed, on the daemon.
- * `names` are the process names given after it, which may be the rest of an
- * unquoted session name.
  */
-export function sessionNotFoundError(
-  reference: string,
-  names: readonly string[] = [],
-): ResolutionError {
+export function sessionNotFoundError(reference: string): ResolutionError {
   return new ResolutionError(
     `Local session "${reference}"`,
     "not found",
     sentry`local session list`,
     [
-      ...(names.length > 0
-        ? [
-            `If the session's name has spaces, quote it: ${commandArg([reference, ...names].join(" "))}`,
-          ]
-        : []),
       "Closed sessions are kept for three hours, and every session ends when the Local daemon stops",
     ],
   );
 }
 
 /**
- * Error for an event or envelope lookup that got a 404. The control plane
- * answers 404 both for a missing session and for a missing ID inside it, so
- * this checks the session first and throws its error when it is the one gone.
+ * Error for an envelope lookup that got a 404. The control plane answers 404
+ * both for a missing session and for a missing ID inside it, so this checks
+ * the session first and throws its error when it is the one gone.
  */
-async function telemetryNotFoundError(
-  kind: "event" | "envelope",
+async function envelopeNotFoundError(
   session: string,
   id: string,
 ): Promise<ResolutionError> {
@@ -461,76 +363,12 @@ async function telemetryNotFoundError(
     {},
     { notFound: () => sessionNotFoundError(session) },
   );
-  const tooShort = kind === "event" && id.length < EVENT_ID_PREFIX_MIN_LENGTH;
   return new ResolutionError(
-    `Local ${kind} "${id}"`,
+    `Local envelope "${id}"`,
     `not found in session "${session}"`,
-    kind === "event"
-      ? sentry`local event list ${commandArg(session)}`
-      : sentry`local envelope list ${commandArg(session)}`,
+    sentry`local envelope list ${commandArg(session)}`,
     [
-      ...(tooShort
-        ? [
-            `An event ID prefix needs at least ${EVENT_ID_PREFIX_MIN_LENGTH} characters`,
-          ]
-        : []),
       `It may have been evicted when the session reached its envelope limit; raise it with ${sentry`local session retention ${session} --max-envelopes <count>`}`,
-    ],
-  );
-}
-
-/**
- * A daemon started by a CLI from before `local trace` or `local log`
- * answers 404 to their routes.
- */
-function oldDaemonError(what: "traces" | "logs"): CliError {
-  return new CliError(
-    `The running Local daemon is older than this CLI and cannot read ${what}. Restart it with ${sentry`local daemon restart`}; that ends its open sessions.`,
-    1,
-  );
-}
-
-/**
- * Error for a `/traces` or `/logs` 404: the session is gone, or the daemon
- * is too old to have the route.
- */
-async function listNotFoundError(
-  session: string,
-  what: "traces" | "logs",
-  names: readonly string[] = [],
-): Promise<CliError> {
-  await controlJson(
-    `/sessions/${encodeURIComponent(session)}`,
-    {},
-    { notFound: () => sessionNotFoundError(session, names) },
-  );
-  return oldDaemonError(what);
-}
-
-/**
- * Error for a `/traces/<id>` 404: the session is gone, the daemon is too old
- * to have trace routes, or the session has no such trace.
- */
-async function traceNotFoundError(
-  session: string,
-  id: string,
-): Promise<CliError> {
-  await controlJson(
-    `/sessions/${encodeURIComponent(session)}/traces`,
-    {},
-    { notFound: () => listNotFoundError(session, "traces") },
-  );
-  return new ResolutionError(
-    `Local trace "${id}"`,
-    `not found in session "${session}"`,
-    sentry`local trace list ${commandArg(session)}`,
-    [
-      ...(id.length < EVENT_ID_PREFIX_MIN_LENGTH
-        ? [
-            `A trace ID prefix needs at least ${EVENT_ID_PREFIX_MIN_LENGTH} characters`,
-          ]
-        : []),
-      `Its envelopes may have been evicted when the session reached its envelope limit; raise it with ${sentry`local session retention ${session} --max-envelopes <count>`}`,
     ],
   );
 }
@@ -798,9 +636,6 @@ function buildSessionCommand<T extends ControlResult>(
   suffix: string,
   method: "GET" | "POST",
   output: OutputConfig<T>,
-  notFound: (
-    session: string,
-  ) => CliError | Promise<CliError> = sessionNotFoundError,
 ): ReturnType<typeof buildCommand> {
   return buildCommand({
     ...CONTROL_COMMAND_DEFAULTS,
@@ -813,83 +648,30 @@ function buildSessionCommand<T extends ControlResult>(
         await controlJson<T>(
           `/sessions/${encodeURIComponent(reference)}${suffix}`,
           { method },
-          { notFound: () => notFound(reference) },
+          { notFound: () => sessionNotFoundError(reference) },
         ),
       );
     },
   });
 }
 
-/** Event and envelope lookup both use the final argument as the telemetry ID. */
-function buildTelemetryViewCommand<T extends ControlResult>(
-  kind: "event" | "envelope",
-  brief: string,
-  output: OutputConfig<T>,
-): ReturnType<typeof buildCommand> {
-  return buildCommand({
-    ...CONTROL_COMMAND_DEFAULTS,
-    output,
-    docs: { brief },
-    parameters: {
-      flags: {},
-      positional: {
-        kind: "array",
-        parameter: {
-          brief:
-            kind === "event"
-              ? `Session and event ID, or its first ${EVENT_ID_PREFIX_MIN_LENGTH}+ characters`
-              : `Session and ${kind} ID`,
-          parse: parseLocalSession,
-          placeholder: `session ${kind}`,
-        },
-      },
-    },
-    async *func(_flags, ...parts: string[]) {
-      const session = parts.slice(0, -1).join(" ").trim();
-      const id = parts.at(-1);
-      if (!(session && id)) {
-        throw new ValidationError(`Provide a session and ${kind} ID.`, kind);
-      }
-      const result = await controlJson<T>(
-        `/sessions/${encodeURIComponent(session)}/${kind}s/${encodeURIComponent(id)}`,
-        {},
-        { notFound: () => telemetryNotFoundError(kind, session, id) },
-      );
-      yield new CommandOutput(result);
-      const traceId = kind === "event" ? result["traceId"] : undefined;
-      return typeof traceId === "string"
-        ? {
-            hint: `See its whole trace: ${sentry`local trace view ${commandArg(session)} ${commandArg(traceId)}`}`,
-          }
-        : undefined;
-    },
-  });
-}
-
-const traceViewCommand = buildCommand({
+/** The final argument is the envelope ID; the ones before it name the session. */
+const envelopeViewCommand = buildCommand({
   ...CONTROL_COMMAND_DEFAULTS,
   output: {
-    human: (data: InferOutput<typeof LocalTraceViewSchemaSource>) =>
-      formatLocalTraceView(data),
-    schema: LocalTraceViewSchema,
+    human: (data: InferOutput<typeof LocalEnvelopeSchemaSource>) =>
+      formatLocalControlResult(data),
+    schema: LocalEnvelopeSchema,
   },
-  docs: {
-    brief: "View a Local trace as a span tree",
-    fullDescription:
-      "Show one trace of a Local session as a span tree across every process\n" +
-      "that sent to the session, with each span's duration, failed spans\n" +
-      "marked, and the trace's errors and logs under the span they belong to.\n\n" +
-      "Get trace IDs from `local trace list <session>` or the [trace:…] tag\n" +
-      "in the tail.",
-  },
+  docs: { brief: "View a raw Local envelope" },
   parameters: {
     flags: {},
     positional: {
       kind: "array",
       parameter: {
-        brief: `Session and trace ID, or its first ${EVENT_ID_PREFIX_MIN_LENGTH}+ characters`,
+        brief: "Session and envelope ID",
         parse: parseLocalSession,
-        placeholder: "session trace-id",
+        placeholder: "session envelope",
       },
     },
   },
@@ -897,69 +679,20 @@ const traceViewCommand = buildCommand({
     const session = parts.slice(0, -1).join(" ").trim();
     const id = parts.at(-1);
     if (!(session && id)) {
-      throw new ValidationError("Provide a session and trace ID.", "trace");
+      throw new ValidationError(
+        "Provide a session and envelope ID.",
+        "envelope",
+      );
     }
     yield new CommandOutput(
-      await controlJson<InferOutput<typeof LocalTraceViewSchemaSource>>(
-        `/sessions/${encodeURIComponent(session)}/traces/${encodeURIComponent(id)}`,
+      await controlJson<InferOutput<typeof LocalEnvelopeSchemaSource>>(
+        `/sessions/${encodeURIComponent(session)}/envelopes/${encodeURIComponent(id)}`,
         {},
-        { notFound: () => traceNotFoundError(session, id) },
+        { notFound: () => envelopeNotFoundError(session, id) },
       ),
     );
   },
 });
-
-/** Read `--limit`: a whole number of 1 or more. */
-function parseLocalLimit(value: string): number {
-  const limit = Number(value);
-  if (!Number.isInteger(limit) || limit < 1) {
-    throw new ValidationError(
-      "--limit must be a whole number of 1 or more.",
-      "limit",
-    );
-  }
-  return limit;
-}
-
-/** `--limit` of the `local` list commands. */
-const LOCAL_LIMIT_FLAG = {
-  kind: "parsed",
-  parse: textParser(parseLocalLimit),
-  brief: "Show only the newest N",
-  optional: true,
-} as const;
-
-/** Event types `local event list --type` suggests; it takes any. */
-const EVENT_TYPES = [
-  "error",
-  "message",
-  "transaction",
-  "span",
-  "log",
-  "feedback",
-  "replay_event",
-] as const;
-
-/** Log levels `local log list --level` takes, least severe first. */
-const LOG_LEVELS = [
-  "trace",
-  "debug",
-  "info",
-  "warn",
-  "error",
-  "fatal",
-] as const;
-
-function parseLogLevel(value: string): string {
-  const level = value.toLowerCase();
-  if (levelRank(level) < 0) {
-    throw new ValidationError(
-      `Invalid level "${value}". Valid values: ${LOG_LEVELS.join(", ")} (or warning)`,
-      "level",
-    );
-  }
-  return level;
-}
 
 /** A session and the processes of its runs a command is about, if not all. */
 type SessionProcesses = { session: string; names: string[] };
@@ -984,263 +717,6 @@ const sessionProcessesPositional = (brief: string) =>
     parse: parseSessionProcesses,
     resolve: (value) => Promise.resolve(value),
   });
-
-/**
- * Says which of the named processes sent none of the session's `what`, and
- * which ones did. `senders` has the process names of each entry.
- */
-function missingProcessHint(
-  what: "events" | "logs" | "traces",
-  names: readonly string[],
-  senders: readonly (readonly string[])[],
-): string | undefined {
-  const sent = new Set(senders.flat());
-  const missing = names.filter((name) => !sent.has(name));
-  if (missing.length === 0 || senders.length === 0) {
-    return;
-  }
-  return sent.size > 0
-    ? `No ${what} from ${missing.join(", ")}. These processes sent ${what}: ${[...sent].join(", ")}.`
-    : `None of this session's ${what} name their process. Only the apps of a ${sentry`local run --session`} do, and a daemon from an older CLI doesn't record it.`;
-}
-
-/** The entries that one of the named processes sent, or all without names. */
-function sentBy<T>(
-  entries: T[],
-  names: readonly string[],
-  sendersOf: (entry: T) => readonly string[],
-): T[] {
-  return names.length === 0
-    ? entries
-    : entries.filter((entry) =>
-        sendersOf(entry).some((name) => names.includes(name)),
-      );
-}
-
-/** The process that sent an event or a log, if it has a name. */
-const senderOf = ({ process }: { process?: string | undefined }) =>
-  process ? [process] : [];
-
-type EventListFlags = {
-  readonly limit?: number;
-  readonly type?: readonly string[];
-};
-
-const eventListCommand = buildCommand({
-  ...CONTROL_COMMAND_DEFAULTS,
-  output: {
-    human: (
-      data: InferOutput<typeof LocalEventListSchemaSource> & {
-        sessionIds: string[];
-      },
-    ) => formatLocalEventList(data),
-    schema: LocalEventListSchema,
-    jsonExclude: ["sessionIds"],
-  },
-  docs: {
-    brief: "List decoded events for a Local session",
-    fullDescription:
-      "List the events of a Local session, oldest first: one row per\n" +
-      "envelope, such as an error, a transaction, or a batch of logs.\n\n" +
-      "--type keeps the events of that type, such as error or transaction,\n" +
-      "and --limit keeps the newest N of them.\n\n" +
-      "Name processes of a `local run --session` after the session to list\n" +
-      "only the events they sent. Quote a session name that has spaces.",
-  },
-  parameters: {
-    flags: {
-      type: {
-        kind: "parsed",
-        parse: choiceParser(EVENT_TYPES),
-        brief: "Only list events of this type (repeatable)",
-        variadic: true,
-        optional: true,
-      },
-      limit: LOCAL_LIMIT_FLAG,
-    },
-    aliases: { n: "limit" },
-    positional: sessionProcessesPositional(
-      "Session ID or name, then the processes whose events to list (all when none are named)",
-    ),
-  },
-  async *func(
-    flags: EventListFlags,
-    args: BoundArguments<SessionProcesses, SessionProcesses>,
-  ) {
-    const { session: reference, names } = await args.resolved;
-    const { events } = await controlJson<
-      InferOutput<typeof LocalEventListSchemaSource>
-    >(
-      `/sessions/${encodeURIComponent(reference)}/events`,
-      {},
-      { notFound: () => sessionNotFoundError(reference, names) },
-    );
-    const types = new Set(flags.type?.map((type) => type.toLowerCase()));
-    const sent = sentBy(events, names, senderOf);
-    const matching =
-      types.size > 0
-        ? sent.filter(({ type }) => type && types.has(type))
-        : sent;
-    yield new CommandOutput({
-      events:
-        flags.limit === undefined ? matching : matching.slice(-flags.limit),
-      // Shown ID prefixes must stay unique among every event in the session.
-      sessionIds: events.map(({ eventId }) => eventId),
-    });
-    const hint = missingProcessHint("events", names, events.map(senderOf));
-    return hint ? { hint } : undefined;
-  },
-});
-
-const traceListCommand = buildCommand({
-  ...CONTROL_COMMAND_DEFAULTS,
-  output: {
-    human: (
-      data: InferOutput<typeof LocalTraceListSchemaSource> & {
-        sessionIds: string[];
-      },
-    ) => formatLocalTraceList(data),
-    schema: LocalTraceListSchema,
-    jsonExclude: ["sessionIds"],
-  },
-  docs: {
-    brief: "List traces in a Local session",
-    fullDescription:
-      "List the traces of a Local session, latest first, with each trace's\n" +
-      "root, duration, span count, failed spans, and errors. --limit keeps\n" +
-      "the newest N.\n\n" +
-      "Name processes of a `local run --session` after the session to list\n" +
-      "only the traces they took part in. Quote a session name that has\n" +
-      "spaces.",
-  },
-  parameters: {
-    flags: { limit: LOCAL_LIMIT_FLAG },
-    aliases: { n: "limit" },
-    positional: sessionProcessesPositional(
-      "Session ID or name, then the processes whose traces to list (all when none are named)",
-    ),
-  },
-  async *func(
-    flags: { readonly limit?: number },
-    args: BoundArguments<SessionProcesses, SessionProcesses>,
-  ) {
-    const { session: reference, names } = await args.resolved;
-    const { traces } = await controlJson<
-      InferOutput<typeof LocalTraceListSchemaSource>
-    >(
-      `/sessions/${encodeURIComponent(reference)}/traces`,
-      {},
-      { notFound: () => listNotFoundError(reference, "traces", names) },
-    );
-    const sendersOf = ({ processes = [] }: (typeof traces)[number]) =>
-      processes;
-    const matching = sentBy(traces, names, sendersOf);
-    yield new CommandOutput({
-      traces:
-        flags.limit === undefined ? matching : matching.slice(0, flags.limit),
-      // Shown ID prefixes must stay unique among every trace in the session.
-      sessionIds: traces.map(({ traceId }) => traceId),
-    });
-    const hint = missingProcessHint("traces", names, traces.map(sendersOf));
-    return hint ? { hint } : undefined;
-  },
-});
-
-/** Logs `local log list` shows without `--limit`. */
-const DEFAULT_LOG_LIMIT = 100;
-
-type LogListFlags = {
-  readonly limit: number;
-  readonly level?: string;
-};
-
-const logListCommand = buildCommand({
-  ...CONTROL_COMMAND_DEFAULTS,
-  output: {
-    human: (
-      data: InferOutput<typeof LocalLogListSchemaSource> & {
-        sessionIds: string[];
-      },
-    ) => formatLocalLogList(data),
-    schema: LocalLogListSchema,
-    jsonExclude: ["sessionIds"],
-  },
-  docs: {
-    brief: "List logs in a Local session",
-    fullDescription:
-      "List every log of a Local session, oldest first, from every process\n" +
-      "that sent to it, with or without a trace. `local event list` shows a\n" +
-      "batch of logs as one row; this shows each log.\n\n" +
-      "--level keeps the logs at that level or more severe (warn or\n" +
-      "warning), and drops logs with a level it doesn't know. --limit keeps\n" +
-      "the newest N of them.\n\n" +
-      "Name processes of a `local run --session` after the session to list\n" +
-      "only the logs they sent: those of their SDK, and their output with\n" +
-      "--capture-output. Quote a session name that has spaces.",
-  },
-  parameters: {
-    flags: {
-      level: {
-        kind: "parsed",
-        parse: choiceParser(LOG_LEVELS, parseLogLevel),
-        brief: "Only list logs at this level or more severe",
-        optional: true,
-      },
-      limit: {
-        ...LOCAL_LIMIT_FLAG,
-        optional: false,
-        default: String(DEFAULT_LOG_LIMIT),
-      },
-    },
-    aliases: { n: "limit" },
-    positional: sessionProcessesPositional(
-      "Session ID or name, then the processes whose logs to list (all when none are named)",
-    ),
-  },
-  async *func(
-    flags: LogListFlags,
-    args: BoundArguments<SessionProcesses, SessionProcesses>,
-  ) {
-    const { session: reference, names } = await args.resolved;
-    const { logs } = await controlJson<
-      Pick<InferOutput<typeof LocalLogListSchemaSource>, "logs">
-    >(
-      `/sessions/${encodeURIComponent(reference)}/logs`,
-      {},
-      { notFound: () => listNotFoundError(reference, "logs", names) },
-    );
-    // `trace view` resolves a prefix against every trace in the session,
-    // including traces with no logs, so shown prefixes must be unique there.
-    const { traces } = await controlJson<
-      InferOutput<typeof LocalTraceListSchemaSource>
-    >(
-      `/sessions/${encodeURIComponent(reference)}/traces`,
-      {},
-      { notFound: () => listNotFoundError(reference, "traces", names) },
-    );
-    const minimum = flags.level === undefined ? -1 : levelRank(flags.level);
-    const sent = sentBy(logs, names, senderOf);
-    const matching = sent.filter(({ level }) => levelRank(level) >= minimum);
-    const shown = matching.slice(-flags.limit);
-    yield new CommandOutput({
-      logs: shown,
-      hasMore: shown.length < matching.length,
-      sessionIds: [
-        ...new Set([
-          ...traces.map(({ traceId }) => traceId),
-          ...logs.flatMap(({ traceId }) => (traceId ? [traceId] : [])),
-        ]),
-      ],
-    });
-    const hints = [
-      missingProcessHint("logs", names, logs.map(senderOf)),
-      shown.length < matching.length
-        ? `Showing the newest ${shown.length} of ${matching.length} logs. Pass --limit to see more.`
-        : undefined,
-    ].filter((hint) => hint !== undefined);
-    return hints.length > 0 ? { hint: hints.join("\n") } : undefined;
-  },
-});
 
 const sessionRetentionCommand = buildCommand({
   ...CONTROL_COMMAND_DEFAULTS,
@@ -1540,37 +1016,8 @@ export const envelopeRoute = buildRouteMap({
         schema: LocalEnvelopeListSchema,
       },
     ),
-    view: buildTelemetryViewCommand("envelope", "View a raw Local envelope", {
-      human: (data: InferOutput<typeof LocalEnvelopeSchemaSource>) =>
-        formatLocalControlResult(data),
-      schema: LocalEnvelopeSchema,
-    }),
+    view: envelopeViewCommand,
   },
   defaultCommand: "list",
   docs: { brief: "Query Local envelopes" },
-});
-export const eventRoute = buildRouteMap({
-  routes: {
-    list: eventListCommand,
-    view: buildTelemetryViewCommand("event", "View a decoded Local event", {
-      human: (data: InferOutput<typeof LocalEventSchemaSource>) =>
-        formatLocalEventView(data),
-      schema: LocalEventSchema,
-    }),
-  },
-  defaultCommand: "list",
-  docs: { brief: "Query Local decoded events" },
-});
-export const logRoute = buildRouteMap({
-  routes: { list: logListCommand },
-  defaultCommand: "list",
-  docs: { brief: "Query Local logs" },
-});
-export const traceRoute = buildRouteMap({
-  routes: {
-    list: traceListCommand,
-    view: traceViewCommand,
-  },
-  defaultCommand: "list",
-  docs: { brief: "Query Local traces" },
 });

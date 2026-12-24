@@ -6,7 +6,7 @@
  * by a browser `fetch`.
  */
 
-import { record, text, traceId as traceIdOf } from "./event-summary.js";
+import { record, text, traceId as traceIdOf } from "./payload-values.js";
 import { groupSpansBySegment, type SegmentSpan } from "./span-segments.js";
 import { envelopeReceivedAt } from "./viewer-protocol.js";
 

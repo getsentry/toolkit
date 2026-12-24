@@ -17,10 +17,8 @@ import {
   onOversizedEnvelope,
   readReceiverBody,
   receiverEnvelopeId,
-  receiverEnvelopeReceivedAt,
   reportIngestStatus,
   trackReceiverRequest,
-  type ReceiverEnvelope,
 } from "./receiver-ingest.js";
 import { type Context, Hono } from "hono";
 import { cors } from "hono/cors";
@@ -30,36 +28,18 @@ import { stringifyUnknown } from "../../lib/errors.js";
 import { SENTRY_CONTENT_TYPE } from "../../lib/formatters/local.js";
 import { formatLocalServerUrl, getLocalUiConnectionUrl } from "./ui.js";
 import {
-  AMBIGUOUS_EVENT_CODE,
-  envelopeLookupId,
-  matchEventIds,
-  replaySegmentNumber,
-} from "./event-lookup.js";
-import { summarizeEnvelope } from "./event-summary.js";
-import type { ParsedReceiverEnvelope } from "./envelope.js";
-import { AMBIGUOUS_TRACE_CODE, findTrace, listTraces } from "./trace-tree.js";
-import { listLogs } from "./log-list.js";
-import {
   isLoopbackAddressed,
   isLoopbackHost,
   LOOPBACK_ORIGIN_RE,
   normalizeLocalHostname,
 } from "./loopback.js";
 import { mountLocalSentryApi, sessionStoreSource } from "./sentry-api.js";
-import {
-  buildSSEHandler,
-  MAX_BODY_BYTES,
-  spotlightEnvelopeId,
-} from "./server.js";
+import { buildSSEHandler, MAX_BODY_BYTES } from "./server.js";
 import { logger } from "../../lib/logger.js";
 import type {
   LocalProcess,
   LocalEnvelopeListSchema,
   LocalEnvelopeSchema,
-  LocalEventSchema,
-  LocalEventSummarySchema,
-  LocalTraceListSchema,
-  LocalTraceViewSchema,
 } from "../../output-schemas/local.js";
 import type { InferOutput } from "valibot";
 import {
@@ -168,86 +148,6 @@ function hasControlCapability(request: Request, controlToken: string): boolean {
 function isLoopbackBrowserRequest(request: Request): boolean {
   const origin = request.headers.get("origin");
   return origin === null || LOOPBACK_ORIGIN_RE.test(origin);
-}
-
-/**
- * The segment number of a replay envelope. Replay SDKs send every segment of
- * a replay with the replay ID as the envelope `event_id`, so the segment is
- * what tells them apart.
- */
-function replaySegmentId(items: unknown[]): number | undefined {
-  for (const item of items) {
-    if (!Array.isArray(item)) {
-      continue;
-    }
-    const [itemHeader, payload] = item as [unknown, unknown];
-    const segmentId = replaySegmentNumber(
-      typeof payload === "object" && payload !== null
-        ? (payload as Record<string, unknown>)["segment_id"]
-        : undefined,
-    );
-    if (
-      typeof itemHeader === "object" &&
-      itemHeader !== null &&
-      (itemHeader as Record<string, unknown>)["type"] === "replay_event" &&
-      segmentId !== undefined
-    ) {
-      return segmentId;
-    }
-  }
-  return undefined;
-}
-
-/**
- * Identity of a retained envelope. `eventId` is the Sentry event ID, or
- * `<replay_id>:<segment_id>` for a replay segment, or the envelope ID when
- * the envelope has no event ID.
- */
-function eventSummary(parsed: {
-  envelope: [Record<string, unknown>, unknown[]];
-}): { envelopeId: string; eventId: string; itemTypes: string[] } {
-  const [header, items] = parsed.envelope;
-  const envelopeId = spotlightEnvelopeId(header);
-  const eventId = envelopeLookupId(
-    header,
-    items.flatMap((item) =>
-      Array.isArray(item) ? [{ header: item[0], payload: () => item[1] }] : [],
-    ),
-  );
-  const segmentId = replaySegmentId(items);
-  return {
-    envelopeId,
-    eventId:
-      eventId === undefined
-        ? envelopeId
-        : segmentId === undefined
-          ? eventId
-          : `${eventId}:${segmentId}`,
-    itemTypes: items.map((item) =>
-      Array.isArray(item) && typeof item[0] === "object" && item[0]
-        ? stringifyUnknown((item[0] as { type?: unknown }).type ?? "unknown")
-        : "unknown",
-    ),
-  };
-}
-
-/**
- * List and view entry for a retained envelope: its identity plus a decoded
- * summary and the time the receiver accepted it.
- */
-function describeEvent(
-  container: ReceiverEnvelope,
-  parsed: ParsedReceiverEnvelope,
-): InferOutput<typeof LocalEventSummarySchema> {
-  const receivedAt = receiverEnvelopeReceivedAt(container);
-  return {
-    ...eventSummary(parsed),
-    ...summarizeEnvelope(parsed),
-    ...(parsed.process && { process: parsed.process }),
-    ...(receivedAt === undefined
-      ? {}
-      : { receivedAt: new Date(receivedAt).toISOString() }),
-  };
 }
 
 /** Create the in-process HTTP application hosted by the detached Local daemon. */
@@ -935,123 +835,6 @@ export function createLocalControlPlane({
         })
         .reverse();
     return c.json({ envelopes });
-  });
-
-  app.get(`${CONTROL_PLANE_PREFIX}/sessions/:id/events`, (c) => {
-    const id = routeSessionId(c);
-    if (!id) {
-      return c.body(null, 404);
-    }
-    const events = sessionStore
-      .getBuffer(id)
-      .read({ all: true })
-      .flatMap((container) => {
-        const parsed = container.getParsedEnvelope();
-        if (!parsed) {
-          return [];
-        }
-        return [describeEvent(container, parsed)];
-      })
-      .reverse();
-    return c.json({ events });
-  });
-
-  app.get(`${CONTROL_PLANE_PREFIX}/sessions/:id/events/:eventId`, (c) => {
-    const id = routeSessionId(c);
-    if (!id) {
-      return c.body(null, 404);
-    }
-    const reference = c.req.param("eventId");
-    const events = sessionStore
-      .getBuffer(id)
-      .read({ all: true })
-      .flatMap((container) => {
-        const parsed = container.getParsedEnvelope();
-        return parsed
-          ? [{ container, parsed, eventId: eventSummary(parsed).eventId }]
-          : [];
-      });
-    const eventIds = matchEventIds(
-      events.map(({ eventId }) => eventId),
-      reference,
-    );
-    if (eventIds.length > 1) {
-      return c.json(
-        {
-          error: `Local event ID "${reference}" matches more than one event.`,
-          code: AMBIGUOUS_EVENT_CODE,
-          session: c.req.param("id"),
-          reference,
-          eventIds,
-        },
-        409,
-      );
-    }
-    const match = events.find(({ eventId }) => eventId === eventIds[0]);
-    if (!match) {
-      return c.body(null, 404);
-    }
-    const event: InferOutput<typeof LocalEventSchema> = {
-      ...describeEvent(match.container, match.parsed),
-      envelope: match.parsed.envelope,
-    };
-    return c.json(event);
-  });
-
-  /** Decoded envelopes of a session, oldest first. */
-  const parsedEnvelopes = (id: string): ParsedReceiverEnvelope[] =>
-    sessionStore
-      .getBuffer(id)
-      .read({ all: true })
-      .flatMap((container) => {
-        const parsed = container.getParsedEnvelope();
-        return parsed ? [parsed] : [];
-      })
-      .reverse();
-
-  app.get(`${CONTROL_PLANE_PREFIX}/sessions/:id/traces`, (c) => {
-    const id = routeSessionId(c);
-    if (!id) {
-      return c.body(null, 404);
-    }
-    const traces: InferOutput<typeof LocalTraceListSchema> = {
-      traces: listTraces(parsedEnvelopes(id)),
-    };
-    return c.json(traces);
-  });
-
-  app.get(`${CONTROL_PLANE_PREFIX}/sessions/:id/logs`, (c) => {
-    const id = routeSessionId(c);
-    if (!id) {
-      return c.body(null, 404);
-    }
-    return c.json({ logs: listLogs(parsedEnvelopes(id)) });
-  });
-
-  app.get(`${CONTROL_PLANE_PREFIX}/sessions/:id/traces/:traceId`, (c) => {
-    const id = routeSessionId(c);
-    if (!id) {
-      return c.body(null, 404);
-    }
-    const reference = c.req.param("traceId");
-    const found = findTrace(parsedEnvelopes(id), reference);
-    if (!found) {
-      return c.body(null, 404);
-    }
-    if ("matches" in found) {
-      return c.json(
-        {
-          error: `Local trace ID "${reference}" matches more than one trace.`,
-          code: AMBIGUOUS_TRACE_CODE,
-          session: c.req.param("id"),
-          reference,
-          traceIds: found.matches,
-        },
-        409,
-      );
-    }
-    const view: InferOutput<typeof LocalTraceViewSchema> = found.view;
-    return c.json(view);
   });
 
   app.get(`${CONTROL_PLANE_PREFIX}/sessions/:id/envelopes/:envelopeId`, (c) => {

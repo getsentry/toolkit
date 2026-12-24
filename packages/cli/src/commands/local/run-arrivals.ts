@@ -6,7 +6,7 @@
 import { sentry } from "../../lib/app-identity.js";
 import { shellQuote } from "../../lib/utils.js";
 import { isTelemetryItemType, sanitize } from "../../lib/formatters/local.js";
-import { text } from "./event-summary.js";
+import { text } from "./payload-values.js";
 import { isCapturedOutput } from "./output-capture.js";
 import type { TraceLinkEnvelope } from "./trace-links.js";
 import { envelopeReceivedAt } from "./viewer-protocol.js";

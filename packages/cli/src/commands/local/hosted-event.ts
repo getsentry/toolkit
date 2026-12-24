@@ -1,13 +1,13 @@
 /**
  * An SDK's event payload in the shape the Sentry API returns: camelCase
  * frames with numbered source lines, and `entries` for the exception, request,
- * and breadcrumbs. `local event view` draws it, and the API routes of
- * organization `@local` serve it (`sentry-api.ts`).
+ * and breadcrumbs. The API routes of organization `@local` serve it
+ * (`sentry-api.ts`).
  */
 
 import { sanitize } from "../../lib/formatters/local.js";
 import type { SentryEvent } from "../../types/index.js";
-import { isoTimestamp, record, text } from "./event-summary.js";
+import { isoTimestamp, record, text } from "./payload-values.js";
 import {
   exceptionMessage,
   exceptionValues,
@@ -57,7 +57,7 @@ function scalars(value: unknown): Record<string, string> {
 }
 
 /** Text that can't end a markdown code span it is put in. */
-export function codeSafe(value: string): string {
+function codeSafe(value: string): string {
   return sanitize(value).replaceAll("`", "'");
 }
 

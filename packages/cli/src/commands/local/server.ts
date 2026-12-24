@@ -296,19 +296,6 @@ export function parsePort(value: string): number {
 
 export { isLoopbackHost } from "./loopback.js";
 
-/**
- * Read Spotlight's `__spotlight_envelope_id` envelope header as a string.
- * Spotlight stores a `uuidv7` UUID object there, which renders through its
- * own `toString()`.
- */
-export function spotlightEnvelopeId(header: Record<string, unknown>): string {
-  const id = header["__spotlight_envelope_id"] as
-    | { toString(): string }
-    | null
-    | undefined;
-  return id == null ? "" : id.toString();
-}
-
 type LocalReceiverOptions = {
   /**
    * Set when the receiver itself is loopback-bound: enables stateful UI

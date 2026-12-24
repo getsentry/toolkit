@@ -10,7 +10,7 @@ import { decodeUuidV7Timestamp } from "../../lib/hex-id.js";
 import { omitUndefined } from "../../lib/omit-undefined.js";
 import type { ParsedReceiverEnvelope } from "./envelope.js";
 import { eventIdFrom } from "./event-lookup.js";
-import { record, text, traceId } from "./event-summary.js";
+import { record, text, traceId } from "./payload-values.js";
 import {
   exceptionMessage,
   exceptionValues,

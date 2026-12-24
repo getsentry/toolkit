@@ -3,7 +3,6 @@ import type { ParsedReceiverEnvelope } from "../../../src/commands/local/envelop
 import {
   findTrace,
   type LocalTraceSpan,
-  listTraces,
 } from "../../../src/commands/local/trace-tree.js";
 
 const TRACE_ID = "aaaaaaaa000000000000000000000001";
@@ -80,30 +79,17 @@ const gitError = envelope([
   },
 ]);
 
-const logs = envelope([
-  { type: "log" },
+const errorWithoutSpan = envelope([
+  { type: "event" },
   {
-    items: [
-      {
-        timestamp: T0 + 6.04,
-        level: "warn",
-        body: "using stale refs",
-        trace_id: TRACE_ID,
-        attributes: {
-          "sentry.trace.parent_span_id": { value: "d0", type: "string" },
-        },
-      },
-      {
-        timestamp: T0 + 7,
-        level: "info",
-        body: "no span",
-        trace_id: TRACE_ID,
-      },
-    ],
+    event_id: "err2",
+    level: "warning",
+    message: "no span",
+    contexts: { trace: { trace_id: TRACE_ID } },
   },
 ]);
 
-const session = [appTransaction, daemonSpans, gitError, logs];
+const session = [appTransaction, daemonSpans, gitError, errorWithoutSpan];
 
 /** `op — description` of each span, indented by depth. */
 function outline(spans: LocalTraceSpan[], depth = 0): string[] {
@@ -116,8 +102,7 @@ function outline(spans: LocalTraceSpan[], depth = 0): string[] {
 describe("Local traces", () => {
   test("join the spans of every process into one tree", () => {
     const found = findTrace(session, TRACE_ID);
-    if (!(found && "view" in found)) throw new Error("trace not found");
-    expect(outline(found.view.spans)).toEqual([
+    expect(outline(found?.spans ?? [])).toEqual([
       "http.server — POST /v1/threads",
       "  http.client — POST daemon/start",
       "    function — daemon: start",
@@ -125,13 +110,9 @@ describe("Local traces", () => {
     ]);
   });
 
-  test("put errors and logs under their spans, and the rest on the trace", () => {
+  test("put errors under their spans, and the rest on the trace", () => {
     const found = findTrace(session, TRACE_ID);
-    if (!(found && "view" in found)) throw new Error("trace not found");
-    const daemon = found.view.spans[0]?.children[0]?.children[0];
-    expect(daemon?.logs).toEqual([
-      { body: "using stale refs", level: "warn", timestamp: T0 + 6.04 },
-    ]);
+    const daemon = found?.spans[0]?.children[0]?.children[0];
     expect(daemon?.children[0]?.errors).toEqual([
       {
         eventId: "err1",
@@ -140,62 +121,18 @@ describe("Local traces", () => {
         timestamp: T0 + 6.03,
       },
     ]);
-    expect(found.view.logs).toEqual([
-      { body: "no span", level: "info", timestamp: T0 + 7 },
+    expect(found?.errors).toEqual([
+      { eventId: "err2", level: "warning", title: "no span" },
     ]);
   });
 
-  test("summarize each trace with its failures", () => {
-    expect(listTraces(session)).toEqual([
-      {
-        traceId: TRACE_ID,
-        root: "POST /v1/threads",
-        rootOp: "http.server",
-        startTimestamp: T0,
-        durationMs: 6200,
-        spanCount: 4,
-        failedSpanCount: 1,
-        errorCount: 1,
-        logCount: 2,
-      },
+  test("find a trace that has only logs, but not one the session lacks", () => {
+    const logs = envelope([
+      { type: "log" },
+      { items: [{ timestamp: T0, body: "started", trace_id: TRACE_ID }] },
     ]);
-  });
-
-  test("do not count cancelled or unknown spans as failed", () => {
-    const spans = envelope([
-      { type: "span" },
-      {
-        items: ["ok", "cancelled", "unknown", "unset", "deadline_exceeded"].map(
-          (status, index) => ({
-            trace_id: TRACE_ID,
-            span_id: `s${index}`,
-            name: status,
-            start_timestamp: T0,
-            end_timestamp: T0 + 1,
-            status,
-          }),
-        ),
-      },
-    ]);
-    expect(listTraces([spans])[0]?.failedSpanCount).toBe(1);
-  });
-
-  test("open a trace by a prefix, and list every trace an ambiguous prefix matches", () => {
-    const other = "aaaaaaaab0000000000000000000000f";
-    const second = envelope([
-      { type: "event" },
-      {
-        event_id: "err2",
-        message: "boom",
-        contexts: { trace: { trace_id: other, span_id: "x" } },
-      },
-    ]);
-    expect(findTrace([...session, second], "aaaaaaaa")).toEqual({
-      matches: [TRACE_ID, other],
-    });
-    const found = findTrace([...session, second], "AAAAAAAAB");
-    expect(found && "view" in found && found.view.root).toBe("boom");
-    expect(findTrace(session, "bbbbbbbb")).toBeUndefined();
+    expect(findTrace([logs], TRACE_ID)).toEqual({ spans: [], errors: [] });
+    expect(findTrace([logs], "b".repeat(32))).toBeUndefined();
   });
 
   test("show spans whose parents form a loop once, as a root", () => {
@@ -209,12 +146,11 @@ describe("Local traces", () => {
       },
     ]);
     const found = findTrace([loop], TRACE_ID);
-    if (!(found && "view" in found)) throw new Error("trace not found");
-    expect(outline(found.view.spans)).toEqual([
+    expect(outline(found?.spans ?? [])).toEqual([
       "undefined — a",
       "  undefined — b",
     ]);
-    expect(() => JSON.stringify(found.view)).not.toThrow();
+    expect(() => JSON.stringify(found)).not.toThrow();
   });
 });
 
