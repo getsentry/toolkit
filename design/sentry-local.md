@@ -294,8 +294,8 @@ account.
   without it on purpose. When no service uses Sentry, any event counts.
 - When an app is quiet for a few seconds after it answers, `--verify` visits
   its page once, because most apps send nothing before that
-  (`sentry-local#verify-visits-page`). It opens a browser only for a person at
-  a terminal, and else sends one plain request. It takes the URL that the app
+  (`sentry-local#verify-visits-page`). It sends one plain request, and opens a
+  browser only for a person at a terminal and only when a web page answers. It takes the URL that the app
   prints or the port that a Compose service publishes, never one guessed from
   the code, and only on loopback.
 - With several commands, `--verify` succeeds only when a trace that crosses

@@ -116,7 +116,7 @@ If your app uses both a Sentry SDK and OpenTelemetry and you see each span twice
 
 `sentry local run --verify -- <command>` starts your app, waits for its first event, and stops it. It exits 0 when an event arrives and fails when none does within 30 seconds. Change the limit with `--timeout <seconds>`.
 
-Most apps send nothing until someone opens their page or sends a request. If yours is quiet for a few seconds, `--verify` visits the first local URL it prints, or the port that a Docker Compose service publishes. In a terminal it opens your browser. In CI, for a coding agent, or without a browser it sends one plain request, which doesn't run browser code, so open the page of a browser app yourself. It prints no URL? Send it a request while `--verify` waits.
+Most apps send nothing until someone opens their page or sends a request. If yours is quiet for a few seconds, `--verify` visits the first local URL it prints, or the port that a Docker Compose service publishes. It sends one plain request, and if a web page answers, it opens your browser too. In CI, for a coding agent, or without a browser it can't run browser code, so open the page of a browser app yourself. It prints no URL? Send it a request while `--verify` waits.
 
 With [several apps](#run-several-apps), `--verify` waits for a trace that crosses two of them, such as a browser request and the API call it made. If none arrives, the error says what's missing.
 

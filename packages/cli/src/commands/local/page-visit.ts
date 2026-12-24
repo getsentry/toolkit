@@ -102,11 +102,6 @@ export function createPageVisitor({
     turn = turn.then(() => sleep(GRACE_MS, undefined, { signal }));
     await turn;
     if (hasSent(app)) return;
-    if (useBrowser && (await openBrowser(page.href))) {
-      opened.add(app);
-      logger.info(`Opening ${page.href} so your app sends something`);
-      return;
-    }
     logger.info(`Requesting ${page.href} so your app sends something`);
     const response = await fetch(page, {
       headers: { accept: "text/html,*/*" },
@@ -115,6 +110,14 @@ export function createPageVisitor({
       signal,
     });
     await response.arrayBuffer();
+    // A browser follows a redirect to the page, such as the one to log in.
+    const isPage =
+      response.headers.get("content-type")?.startsWith("text/html") ||
+      (response.status >= 300 && response.status < 400);
+    if (useBrowser && isPage && (await openBrowser(page.href))) {
+      opened.add(app);
+      logger.info(`Opening ${page.href} as only a browser runs its code`);
+    }
   };
   /** Visit an app's page once it answers, unless the app sends something. */
   const visit = (app: string, page: URL) => {

@@ -54,16 +54,22 @@ test.each([
 });
 
 const requests: string[] = [];
+let answer: () => Response;
+const html = () =>
+  new Response("<h1>hi</h1>", {
+    headers: { "content-type": "text/html; charset=utf-8" },
+  });
 let server: Server;
 let pages: PageVisitor | undefined;
 
 beforeEach(async () => {
   vi.mocked(openBrowser).mockReset().mockResolvedValue(true);
   requests.length = 0;
+  answer = html;
   vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
     expect(init?.redirect).toBe("manual");
     requests.push(new URL(url as URL).pathname);
-    return new Response("hi");
+    return answer();
   });
   server = createServer().listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -103,7 +109,7 @@ test("requests the first page an app prints, once", async () => {
   expect(pages.hint(["web"])).toContain("opens its page");
 });
 
-test("opens the browser for a person, and requests it when none opens", async () => {
+test("opens the browser for a person, and says so when none opens", async () => {
   const page = urlOf(server);
   pages = createPageVisitor({
     ownUrls: [],
@@ -113,12 +119,29 @@ test("opens the browser for a person, and requests it when none opens", async ()
   pages.visit("web", page);
   await vi.waitFor(() => expect(openBrowser).toHaveBeenCalledWith(page.href));
   await vi.waitFor(() => expect(pages?.hint(["web"])).toBeUndefined());
-  expect(requests).toEqual([]);
 
   vi.mocked(openBrowser).mockResolvedValue(false);
   pages.visit("api", page);
-  await vi.waitFor(() => expect(requests).toEqual(["/"]));
+  await vi.waitFor(() => expect(openBrowser).toHaveBeenCalledTimes(2));
   expect(pages.hint(["web", "api"])).toContain("opens its page");
+});
+
+test.each([
+  ["a page", html, 1],
+  ["a redirect", () => new Response(null, { status: 307 }), 1],
+  ["JSON", () => Response.json({}), 0],
+  ["plain text", () => new Response("ok"), 0],
+])("opens the browser only for a page: %s", async (_, respond, times) => {
+  answer = respond;
+  pages = createPageVisitor({
+    ownUrls: [],
+    hasSent: () => false,
+    useBrowser: true,
+  });
+  pages.visit("app", urlOf(server));
+  await vi.waitFor(() => expect(requests).toEqual(["/"]));
+  await aWhile();
+  expect(openBrowser).toHaveBeenCalledTimes(times);
 });
 
 test("leaves an app alone that sent something, or doesn't answer", async () => {
