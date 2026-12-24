@@ -287,6 +287,9 @@
         "sentry-cli/no-ad-hoc-timestamp-parse": "error",
         "sentry-cli/use-shared-upload-flags": "error",
         "sentry-cli/no-dependent-flags": "error",
+        "sentry-cli/use-poll-helper": "error",
+        "sentry-cli/no-git-host-regex": "error",
+        "sentry-cli/short-full-description": "error",
         "no-restricted-imports": [
           "error",
           {
