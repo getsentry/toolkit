@@ -80,6 +80,27 @@ const SUGGESTIONS: ReadonlyMap<
   // --- issue search/find ---
   ["issue/search", { command: () => sentry`issue list --query <search>` }],
   ["issue/find", { command: () => sentry`issue list --query <search>` }],
+
+  // --- removed `sentry local` queries; the regular commands read @local ---
+  [
+    "local/event",
+    {
+      command: () =>
+        sentry`issue list @local/<session>` +
+        " or " +
+        sentry`event view @local/<event-id>`,
+    },
+  ],
+  [
+    "local/trace",
+    {
+      command: () =>
+        sentry`trace list @local/<session>` +
+        " or " +
+        sentry`trace view @local/<trace-id>`,
+    },
+  ],
+  ["local/log", { command: () => sentry`log list @local/<session>` }],
 ]);
 
 /**

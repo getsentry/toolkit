@@ -23,7 +23,8 @@ List recent agent conversations
 
 **Flags:**
 - `-n, --limit <value> - Number of conversations (1-1000) - (default: "25")`
-- `-q, --query <value> - Any matching span selects its conversation; totals include all spans in selected projects and time range`
+- `-q, --query <value> - Any matching span selects its conversation; totals include all spans in selected projects, environments, and time range`
+- `-e, --environment <value>... - Filter by environment (repeatable, comma-separated)`
 - `-s, --sort <value> - One conversation field; prefix - for descending (default: -conversation.age; ID breaks ties)`
 - `-t, --period <value> - Time range: "7d", "2024-01-01..2024-02-01", ">=2024-01-01" - (default: "7d")`
 - `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
@@ -87,6 +88,9 @@ sentry agent-conversation list -q "conversation.toolCalls:>2"
 
 # Find conversations that used a tool
 sentry agent-conversation list -q "gen_ai.tool.name:search_issues"
+
+# Only show conversations from production
+sentry agent-conversation list my-org/my-project -e production
 
 # Paginate through project results
 sentry agent-conversation list my-org/my-project -c next

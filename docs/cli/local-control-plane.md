@@ -23,10 +23,11 @@ after, and the next session command starts it again.
 ```sh
 sentry local run --session web -- npm run dev
 sentry local session list --json
-sentry local event list web --json
-sentry local event view web <event-id> --json
-sentry local trace list web
-sentry local trace view web <trace-id>
+sentry local tail web
+sentry issue list @local/web --json
+sentry event view @local/<event-id> --json
+sentry trace list @local/web
+sentry trace view @local/<trace-id>
 sentry local envelope list web --json
 sentry local session reset web
 sentry local session close web
@@ -93,78 +94,26 @@ count of the rest, and the CLI prints a one-line note to stderr. Close, reset, a
 retention changes refuse such a name with HTTP 409 `ambiguous_session`. For control
 clients it lists every match in `sessions` with its `id`, `state`, and `createdAt`;
 viewer and SDK requests get the code only. The CLI reports it as a user error. Daemons from older CLIs answered every shared-name lookup with that 409.
-Session lookup commands accept names quoted or as separate words. For `event view` and
-`envelope view`, the final argument is the telemetry ID; preceding arguments
-form the session name. Event lookup uses the Sentry event ID from the envelope
-header, event/transaction item header, or payload, in that order; envelopes
-without an event ID retain their generated envelope ID as the lookup key.
-Replay SDKs send every segment of a replay with the replay ID as its event ID,
-so a replay segment's lookup key is `<replay_id>:<segment_id>`.
-`event view` resolves a reference in this order: the event ID equal to it; a
-bare replay ID, when every event ID that starts with it is
-`<reference>:<segment_id>`, opens the lowest segment; a prefix of 8 or more
-characters that exactly one event ID starts with. Hex references match in any
-case. A prefix that matches several events gets HTTP 409 with code
-`ambiguous_event` and every matching ID in `eventIds`; the CLI reports it as an
-error (exit code 23) that lists the first 10. A reference shorter than 8
-characters matches no prefix, so short lookup keys keep working.
+Session lookup commands accept names quoted or as separate words. For
+`envelope view`, the final argument is the envelope ID; preceding arguments
+form the session name.
 
-Without `--json`, `session list`, `event list`, and `envelope list` print
-tables. The event table shows each ID as its shortest unique prefix of at least
-8 characters, so it can be passed to `event view`. Uniqueness ignores case, like
-hex references do, so IDs that differ only in case show in full and open by the
-exact match. `--json` prints the control
-plane's response unchanged.
+Without `--json`, `session list` and `envelope list` print tables. `--json`
+prints the control plane's response unchanged. `envelope list` names each
+envelope's item types, and `envelope view` returns one envelope's raw bytes in
+base64.
 
-Each `event list` entry keeps `envelopeId`, `eventId`, and `itemTypes`, and adds
-a summary of the envelope's main item (the first event or transaction, else the
-first log or span batch, else the first item), so an agent can pick what to open
-without viewing every event. Events get the same `type`, `level`, and `title`
-as their `local tail` line: `type` is `error` for an exception, `message` for
-an event without one (`captureMessage`, Python `logging`), or the item type
-(`transaction`, `log`, `span`, `session`, …). A log batch takes its `level`,
-`title`, and `timestamp` from its most severe log. A span batch takes its
-`timestamp` from its segment root, the span marked `is_segment`, else the
-span whose parent is not in the batch, and its `title` from the tail line of
-that segment, such as `GET /ok` for a request span named only `GET`. A
-`feedback` item is titled with its message, not the page or request it was
-sent from. A `sessions` aggregate is titled like the viewer, such as
-`Session counts: 5 exited`. `level`, `title`
-(cut to 200 characters), `timestamp` (ISO 8601, read like the tail reads it), and `traceId`
-appear when the item has them, `count` gives the number of logs in a log batch,
-or the spans in a span batch that the tail counts (`[N spans]` and
-`[+N spans]`, so not the segment spans), and `receivedAt` is
-when the receiver accepted the envelope. `event view` returns the same fields with the envelope.
+The regular commands read issues, events, traces, spans, and logs through the
+Sentry-compatible API under `/api/0/`, such as `sentry log list @local/web`.
+There the daemon joins every retained transaction, span (v1 and v2), and error
+event by trace ID, whatever process sent it, so a request that crosses
+processes is one tree. A span hangs under the span its `parent_span_id` names,
+or is a root when that span is not in the session. An error goes under the span
+in its `contexts.trace.span_id`, else it stays on the trace. A span is failed
+when its status is anything but `ok`, `unset`, `cancelled`, or `unknown`, like
+Sentry's failure rate.
 
-`trace list` and `trace view` read `/sessions/<id>/traces` and
-`/sessions/<id>/traces/<trace-id>`. The daemon joins every retained
-transaction, span (v1 and v2), error event, and log by trace ID, whatever
-process sent it, so a request that crosses processes is one tree. A span hangs
-under the span its `parent_span_id` names, or is a root when that span is not in
-the session. An error goes under the span in its `contexts.trace.span_id`, and a
-log under its `span_id` or `sentry.trace.parent_span_id`; the rest stay on the
-trace. A span is failed when its status is anything but `ok`, `unset`,
-`cancelled`, or `unknown`, like Sentry's failure rate. Each list entry has
-`traceId`, `root`, `rootOp`, `startTimestamp`, `durationMs` (earliest start to
-latest end), `spanCount`, `failedSpanCount`, `errorCount`, and `logCount`;
-`trace view` adds `spans` (the tree, in the hosted trace API's span shape, plus
-`status`, `errors`, and `logs`) and the trace-level `errors` and `logs`. Trace
-IDs resolve like event IDs: the whole ID or a prefix of 8 or more characters,
-in any case. A prefix that matches several traces gets HTTP 409 with code
-`ambiguous_trace` and every match in `traceIds`. A daemon from an older CLI
-answers 404 to these routes; the CLI then asks you to run `local daemon
-restart`.
-
-`log list` reads `/sessions/<id>/logs`: every log of every retained log batch,
-with or without a trace, oldest first by the log's own time. Each has `body`
-(without ANSI codes) and, when the SDK sent them, `level`, `timestamp` (epoch
-seconds), `traceId`, and `spanId`. The CLI applies `--level` (that level or
-more severe) and `--limit` (the newest N, 100 by default) itself. `event list
---type` and `--limit`, and `trace list --limit`, also filter in the CLI, so
-they work with an older daemon; a daemon from before `log list` answers 404 to
-its route, and the CLI asks you to run `local daemon restart`.
-
-A session, event, trace, or envelope that does not exist, or that retention has
+A session or envelope that does not exist, or that retention has
 evicted, fails with a not-found error (exit code 23) that names what is missing
 and the list command to run, including with `--json`.
 
@@ -493,7 +442,7 @@ has no event ID, as Relay answers; sentry-elixir retries anything else.
 A receiver or session keeps one copy of an error, transaction, or feedback
 envelope per event ID while that copy is retained; a resent copy, such as one
 from an SDK that sends to both Spotlight and a DSN, still gets 200 but is not
-stored or streamed. The event ID is the one `local event list` shows: the
+stored or streamed. The event ID is the
 header `event_id`, else the event or transaction item's. Envelopes with no
 event ID, and other item types that reuse one (replay segments share the
 replay ID, and sentry-java and sentry-elixir give each check-in status the

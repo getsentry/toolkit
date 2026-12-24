@@ -32,6 +32,8 @@ export const releaseRoute = buildRouteMap({
     "set-commits": setCommitsCommand,
     "propose-version": proposeVersionCommand,
   },
+  // sentry-cli v3's name, so `releases info 1.0` isn't a search in `info`
+  aliases: { info: "view" },
   docs: {
     brief: topLevelBrief("release"),
     fullDescription:

@@ -34,6 +34,10 @@ import {
   type RouteMap,
 } from "../src/lib/introspect.js";
 import {
+  commandDescriptions,
+  formatDescription,
+} from "./command-descriptions.js";
+import {
   formatCommandArguments,
   formatCommandExamples,
   formatDestructiveNotice,
@@ -67,6 +71,8 @@ const GLOBAL_FLAG_NAMES = new Set([
   "helpAll",
   "log-level",
 ]);
+
+const DESCRIPTIONS = commandDescriptions(routes as unknown as RouteMap);
 
 /** Routes that don't need their own documentation page */
 const SKIP_ROUTES = new Set(["help"]);
@@ -155,7 +161,7 @@ function generateCommandSection(cmd: CommandInfo): string {
   const signature = cmd.positional ? `${cmd.path} ${cmd.positional}` : cmd.path;
   lines.push(`### \`${signature}\``);
   lines.push("");
-  lines.push(cmd.brief);
+  lines.push(formatDescription(DESCRIPTIONS.get(cmd.path) ?? cmd.brief));
 
   const destructiveNotice = formatDestructiveNotice(cmd);
   if (destructiveNotice) {

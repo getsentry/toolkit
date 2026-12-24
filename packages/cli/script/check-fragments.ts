@@ -13,6 +13,7 @@
  *   6. Fragments don't contain Examples sections (examples belong in docs.examples)
  *   7. Fragment shell code blocks don't run `sentry` commands unless marked
  *      with `<!-- allow-commands: <reason> -->` (see fragment-commands.ts)
+ *   8. Fragments don't repeat a command's description, which the page shows
  *
  * Usage:
  *   pnpm ts script/check-fragments.ts            # Warnings for missing subcommands
@@ -34,6 +35,8 @@ await writeRouteTreeStubs();
 
 const { routes } = await import("../src/app.js");
 const { extractAllRoutes } = await import("../src/lib/introspect.js");
+const { commandDescriptions, findRepeatedText } =
+  await import("./command-descriptions.js");
 
 const FRAGMENTS_DIR = `${DOCS_FRAGMENTS}/commands`;
 const GENERATED_END_MARKER = "<!-- GENERATED:END -->";
@@ -49,6 +52,7 @@ const routeMap = routes as unknown as RouteMap;
 const allRoutes = extractAllRoutes(routeMap).filter(
   (r) => !SKIP_ROUTES.has(r.name),
 );
+const descriptions = commandDescriptions(routeMap);
 const routeNames = new Set(allRoutes.map((r) => r.name));
 
 // Expected fragment files: one per route + index
@@ -124,6 +128,16 @@ for (const { file, content } of await mapBounded(
 
   for (const { line, message } of findFragmentCommandIssues(content)) {
     errors.push(`${FRAGMENTS_DIR}/${file}:${line}: ${message}`);
+  }
+
+  const route = allRoutes.find(({ name }) => `${name}.md` === file);
+  for (const cmd of route?.commands ?? []) {
+    const description = descriptions.get(cmd.path) ?? "";
+    for (const repeated of findRepeatedText(content, description)) {
+      errors.push(
+        `${FRAGMENTS_DIR}/${file}: "${repeated}" repeats the fullDescription of \`${cmd.path}\`, which the page shows; keep it in one place`,
+      );
+    }
   }
 }
 

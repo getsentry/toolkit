@@ -46,18 +46,18 @@ import type { VcsBody } from "../build/vcs.js";
 import { customFetch } from "../custom-ca.js";
 import { contentDispositionFileName } from "../download-output.js";
 import { getAuthToken } from "../db/auth.js";
-import { ApiError, TimeoutError, ValidationError } from "../errors.js";
+import { ApiError, ValidationError } from "../errors.js";
 import { logger } from "../logger.js";
+import { poll } from "../polling.js";
 import { resolveOrgRegion } from "../region.js";
 import { withTargetScope } from "../target-scope.js";
 import {
-  ASSEMBLE_MAX_WAIT_MS,
-  ASSEMBLE_POLL_INTERVAL_MS,
   AssembleResponseSchema,
   type ChunkServerOptions,
   getChunkUploadOptions,
   hashChunks,
   pickUploadEncoding,
+  pollAssemble,
   uploadMissingChunks,
 } from "./chunk-upload.js";
 import {
@@ -284,12 +284,13 @@ function buildAssembleBody(
  * protocol, polling until the server finishes assembling.
  *
  * Unlike DIF uploads there is no no-wait mode: assembly always runs to
- * completion (or {@link ASSEMBLE_MAX_WAIT_MS}) because the artifact URL is only
+ * completion (or the assembly timeout) because the artifact URL is only
  * known once the build is assembled.
  *
  * @param options - Upload configuration.
  * @returns The assembled artifact's URL.
- * @throws {ApiError} On an assembly error or timeout.
+ * @throws {ApiError} On an assembly error.
+ * @throws {TimeoutError} When assembly takes too long.
  */
 export async function uploadBuild(
   options: BuildUploadOptions,
@@ -305,7 +306,7 @@ export async function uploadBuild(
   // Chunks go to the org's region; the assemble call routes by org itself.
   const regionUrl = await resolveOrgRegion(org);
   const endpoint = `projects/${org}/${project}/files/preprodartifacts/assemble/`;
-  // This loop already re-sends the identical body to poll, and the server
+  // Polling already re-sends the identical body, and the server
   // reuses the in-progress artifact row (get_or_create), so a transport
   // retry is no riskier than the next poll.
   const config = getOrgSdkConfig({ idempotent: true });
@@ -316,9 +317,8 @@ export async function uploadBuild(
     metadata,
   );
 
-  const deadline = Date.now() + ASSEMBLE_MAX_WAIT_MS;
-  while (Date.now() < deadline) {
-    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
+  /** Sends the request and any missing chunks; the URL once assembled. */
+  const assemble = async (): Promise<string | null> => {
     const result = await assembleProjectPreprodArtifact({
       ...config,
       path: { organization_id_or_slug: org, project_id_or_slug: project },
@@ -356,7 +356,6 @@ export async function uploadBuild(
 
     const missing = new Set(data.missingChunks ?? []);
     if (missing.size > 0) {
-      // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
       await uploadMissingChunks({
         chunks,
         missingChecksums: missing,
@@ -366,19 +365,14 @@ export async function uploadBuild(
         regionUrl,
       });
     }
+    return null;
+  };
 
-    // Always pace between assemble POSTs (matches the legacy poll loop and
-    // avoids a busy loop should the server keep reporting the same chunks).
-    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
-    await new Promise((r) => setTimeout(r, ASSEMBLE_POLL_INTERVAL_MS));
-  }
-
-  throw new ApiError(
-    "Build assembly timed out",
-    408,
-    `Assembly did not complete within ${ASSEMBLE_MAX_WAIT_MS / 1000}s`,
-    endpoint,
-  );
+  return await pollAssemble({
+    assemble,
+    isDone: () => true,
+    entityName: "Build",
+  });
 }
 
 /** Strip trailing slashes without a regex (avoids ReDoS heuristics). */
@@ -655,19 +649,15 @@ export async function waitForSnapshotArchive(
   await triggerSnapshotArchiveBuild(org, snapshotId);
   onBuildStarted?.();
 
-  const deadline = Date.now() + SNAPSHOT_ARCHIVE_TIMEOUT_MS;
-  // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
-  while (!(await getSnapshotArchiveReady(org, snapshotId))) {
-    if (Date.now() >= deadline) {
-      throw new TimeoutError(
-        `Snapshot archive was not ready after ${
-          SNAPSHOT_ARCHIVE_TIMEOUT_MS / 1000
-        }s. The build may still be running; try again shortly.`,
-      );
-    }
-    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
-    await new Promise((r) => setTimeout(r, SNAPSHOT_ARCHIVE_POLL_MS));
-  }
+  await poll({
+    fetchState: () => getSnapshotArchiveReady(org, snapshotId),
+    shouldStop: (ready) => ready,
+    pollIntervalMs: SNAPSHOT_ARCHIVE_POLL_MS,
+    timeoutMs: SNAPSHOT_ARCHIVE_TIMEOUT_MS,
+    timeoutMessage: `Snapshot archive was not ready after ${
+      SNAPSHOT_ARCHIVE_TIMEOUT_MS / 1000
+    }s. The build may still be running; try again shortly.`,
+  });
 }
 
 /**

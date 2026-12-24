@@ -20,6 +20,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import {
   afterAll,
   afterEach,
@@ -32,7 +33,9 @@ import {
 import { EXIT } from "../../src/lib/errors.js";
 
 const CLI_DIR = join(import.meta.dirname, "../..");
-const PRELOAD = join(CLI_DIR, "test/fixtures/no-sqlite-driver.mjs");
+const PRELOAD = pathToFileURL(
+  join(CLI_DIR, "test/fixtures/no-sqlite-driver.mjs"),
+).href;
 
 const DRIVER_ERROR = "has no built-in SQLite (node:sqlite)";
 const MISMATCH_HINT = "likely installed with a newer Node.js";
@@ -115,7 +118,7 @@ function run(
       "--experimental-strip-types",
       "--no-warnings",
       "--import",
-      join(CLI_DIR, "script/require-shim.mjs"),
+      pathToFileURL(join(CLI_DIR, "script/require-shim.mjs")).href,
       "--import",
       PRELOAD,
       join(CLI_DIR, "src/bin.ts"),

@@ -1,24 +1,26 @@
 /**
  * Logs of a Local session: every log of every log batch, with or without a
- * trace. `local log list` lists them, and the Sentry API routes the daemon
- * serves search them (`sentry-api.ts`).
+ * trace, which the Sentry API routes the daemon serves search
+ * (`sentry-api.ts`).
  */
 
 import { decodeUuidV7Timestamp } from "../../lib/hex-id.js";
+import { stripAnsi } from "../../lib/formatters/strip-ansi.js";
 import type { ParsedReceiverEnvelope } from "./envelope.js";
+import { record, text, traceId as traceIdOf } from "./payload-values.js";
 import { type LocalAttributeValue, typedAttributes } from "./span-records.js";
-import { type LocalTraceLog, logEntries, readLog } from "./trace-tree.js";
+import { parseEventTimestamp } from "./timestamp.js";
 
-/** One `local log list` entry. */
-export type LocalLog = LocalTraceLog & {
-  traceId?: string;
-  spanId?: string;
-  /** Name of the run's process that sent it. */
-  process?: string;
+/** What a log says, and when. */
+type LocalLog = {
+  level?: string;
+  body: string;
+  /** Seconds since the epoch. */
+  timestamp?: number;
 };
 
 /** One log with its attributes, for search. */
-export type LocalLogRecord = LocalTraceLog & {
+export type LocalLogRecord = LocalLog & {
   /** 32 hex digits, the same each time the log is read. SDKs send no log ID. */
   readonly id: string;
   readonly traceId: string | undefined;
@@ -30,6 +32,39 @@ export type LocalLogRecord = LocalTraceLog & {
   readonly process: string | undefined;
   readonly attributes: Readonly<Record<string, LocalAttributeValue>>;
 };
+
+function attributeValue(log: Record<string, unknown>, key: string): unknown {
+  return record(record(log["attributes"])[key])["value"];
+}
+
+/** The entries of a `log` item, one per log. */
+export function logEntries(
+  payload: Record<string, unknown>,
+): Record<string, unknown>[] {
+  return Array.isArray(payload["items"]) ? payload["items"].map(record) : [];
+}
+
+/** One log of a log batch, with the trace and span it was written in. */
+export function readLog(entry: Record<string, unknown>): {
+  traceId: string | undefined;
+  spanId: string | undefined;
+  log: LocalLog;
+} {
+  const log: LocalLog = { body: stripAnsi(text(entry["body"]) ?? "") };
+  const level = text(entry["level"]);
+  if (level) log.level = level;
+  const timestamp = parseEventTimestamp(entry["timestamp"]);
+  if (timestamp !== undefined) log.timestamp = timestamp;
+  return {
+    traceId:
+      traceIdOf(entry["trace_id"]) ??
+      traceIdOf(attributeValue(entry, "sentry.trace.trace_id")),
+    spanId:
+      text(entry["span_id"]) ??
+      text(attributeValue(entry, "sentry.trace.parent_span_id")),
+    log,
+  };
+}
 
 /**
  * ID of the log at `index` in an envelope: the envelope's UUIDv7 with its
@@ -69,31 +104,4 @@ export function collectLogRecords(
         };
       });
   });
-}
-
-/**
- * Every log in `envelopes`, oldest first. Batches from several processes
- * arrive out of order, so logs are sorted by their own time; a log without
- * one keeps its place after the timed logs before it.
- */
-export function listLogs(
-  envelopes: readonly ParsedReceiverEnvelope[],
-): LocalLog[] {
-  const logs = collectLogRecords(envelopes).map(
-    ({ level, body, timestamp, traceId, spanId, process }): LocalLog => ({
-      body,
-      ...(level && { level }),
-      ...(timestamp !== undefined && { timestamp }),
-      ...(traceId && { traceId }),
-      ...(spanId && { spanId }),
-      ...(process && { process }),
-    }),
-  );
-  let last = Number.NEGATIVE_INFINITY;
-  const keyed = logs.map((log, index) => {
-    last = log.timestamp ?? last;
-    return { log, time: last, index };
-  });
-  keyed.sort((a, b) => a.time - b.time || a.index - b.index);
-  return keyed.map(({ log }) => log);
 }

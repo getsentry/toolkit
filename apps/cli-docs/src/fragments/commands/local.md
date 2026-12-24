@@ -140,7 +140,7 @@ Crashed processes aren't restarted. If the file uses something `sentry local run
 
 `sentry local run --detach` (`-d`) starts your app and gives you the prompt back. `sentry local run --wait` (`-w`) does the same once your app is ready, so a script or coding agent knows when to go on. The app runs in a [session](#sessions), named after the directory unless you pass `--session <name>`:
 
-- **See its output**: `sentry local log list <name>`.
+- **See its output**: `sentry local tail <name>`. It shows what your app printed and sent so far, then follows it. Add `--once` to stop after what it has.
 - **See what runs**: `sentry local session view <name>`.
 - **Stop it**: `sentry local session close <name>`.
 
@@ -193,23 +193,28 @@ By default, events are gone when `sentry local run` exits. Name a session to kee
 | Command | What it shows |
 |---------|---------------|
 | `sentry local session list` | Your sessions |
-| `sentry local event list web` | Errors, transactions, and logs, newest last |
-| `sentry local event view web <event-id>` | One event, with its stack trace |
-| `sentry local trace list web` | Traces, with their duration and errors |
-| `sentry local trace view web <trace-id>` | One trace as a tree of spans |
-| `sentry local log list web` | Log lines. `--level warn` hides less severe ones |
+| `sentry local tail web` | Everything `sentry local run` showed, then what's new. `-f error` keeps only errors |
+| `sentry issue list @local/web` | Errors and messages, grouped into issues |
+| `sentry issue view @local/<issue-id>` | One issue, with its latest stack trace |
+| `sentry event view @local/<event-id>` | One error, message, or transaction |
+| `sentry trace list @local/web` | Transactions, with their trace and duration |
+| `sentry trace view @local/<trace-id>` | One trace as a tree of spans, with its errors |
+| `sentry trace logs @local/<trace-id>` | The logs of one trace |
+| `sentry log list @local/web` | Log lines. `-q "severity:[warn,error,fatal]"` hides less severe ones |
+| `sentry local envelope list web` | Everything the SDKs sent, such as replays and check-ins. `sentry local envelope view web <id>` shows one as raw data |
 
 You can leave out `--session` and put the name first: `sentry local run web -- npm run dev`, or before `--app`. The word is part of the command instead when no `--` follows, as in `sentry local run npm start`, when an option comes after `--`, as in `sentry local run serve -- --port 3000`, or when it isn't a plain name, as in `sentry local run ./dev.sh -- build`.
 
-To see only some of your apps, name them after the session, as in `sentry local log list web api`. This works for `event list`, `trace list`, and `log list`.
+`web` in `@local/web` is the session. [Query a session with `@local`](#query-a-session-with-local) has more commands and filters.
 
-Add `--json` to any of them. You can shorten event and trace IDs to their first 8 characters.
+To see only one of your apps, filter by its name, as in `sentry log list @local/web -q "process:api"`. This works for `issue list`, `trace list`, and `log list`.
+
+Add `--json` to any of them. With the session in front, as in `@local/web/4c79f60c`, you can shorten a trace, error, or message ID to its first 8 characters.
 
 Runs that use the same name at the same time share a session, so you can start services in separate terminals and still see their traces together.
 
-A session name has letters, numbers, hyphens, underscores, and dots, such as
-`my-app`, so it also works in `@local/my-app`. Without a name, `session create`
-uses the directory's.
+Without a name, `session create` uses the directory's. A session's name also works
+in `@local/my-app`.
 
 - **Restart your app** without losing events: `sentry local session restart web`. Name an app after the session to restart only that one.
 - **Clear events**: `sentry local session reset web`.

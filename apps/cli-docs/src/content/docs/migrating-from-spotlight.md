@@ -28,7 +28,7 @@ sentry local run
 | `spotlight`, `spotlight server` | `sentry local serve`. A bare `sentry local` runs your project's dev command when it finds one |
 | `spotlight tail` | `sentry local serve` (see below) |
 | `spotlight run [command]` | `sentry local run [-- command]` |
-| `spotlight mcp` | `sentry local run --session <name>`, then `sentry local event list <name> --json`; see [Agents](#agents-instead-of-spotlight-mcp) |
+| `spotlight mcp` | `sentry local run --session <name>`, then regular commands on `@local/<name>`; see [Agents](#agents-instead-of-spotlight-mcp) |
 | Desktop app and the UI at `http://localhost:8969` | [local.sentry.dev](#viewer-instead-of-the-desktop-app), opened with `--open` |
 | `ghcr.io/getsentry/spotlight` image | `getsentry/sentry-cli` image; see [Docker](#docker) |
 
@@ -158,14 +158,16 @@ exits:
 
 ```bash
 sentry local run --session web -- npm run dev
-sentry local event list web --json
-sentry local event view web <event-id> --json
+sentry issue list @local/web --json
+sentry log list @local/web --json
+sentry trace list @local/web --json
+sentry trace view @local/<trace-id> --json
 ```
 
-`event list` covers errors, messages, transactions, and logs, which
-`search_errors`, `search_logs`, and `search_traces` returned. `event view`
-returns one event with its raw envelope, and accepts the short ID that
-`event list` prints. To watch events as they arrive, stream NDJSON instead:
+`issue list` replaces `search_errors`, `log list` replaces `search_logs`, and
+`trace list` replaces `search_traces`. `sentry issue view @local/<issue-id>`
+shows an error with its stack trace. To watch events as they arrive, stream
+NDJSON instead:
 
 ```bash
 sentry local run --json -f error -f transaction -f log -f ai -- npm run dev

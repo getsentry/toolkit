@@ -186,6 +186,12 @@ function staticText(node) {
   if (node?.type === "ConditionalExpression") {
     return `${staticText(node.consequent)}\n${staticText(node.alternate)}`;
   }
+  if (
+    node?.type === "TSAsExpression" ||
+    node?.type === "TSSatisfiesExpression"
+  ) {
+    return staticText(node.expression);
+  }
   return "";
 }
 
@@ -211,6 +217,12 @@ function hasExamplesSection(text) {
             .some((line) => EXAMPLES_LABEL_RE.test(line.trim())),
     );
 }
+
+/**
+ * Most words a `fullDescription` may have. `--help` prints it above the flags,
+ * and half of the commands need fewer than 45.
+ */
+const MAX_DESCRIPTION_WORDS = 200;
 
 /** Regex sources that match markdown headings or code fences. */
 const MARKDOWN_STRUCTURE_RE = /(?:(?<!\[)\^|\\n)\(?(?:\?:)?#|`\{3|```|~\{3|~~~/;
@@ -351,6 +363,14 @@ function parameterName(node) {
   if (placeholder?.type === "Literal" && typeof placeholder.value === "string")
     return `<${placeholder.value}>`;
   return undefined;
+}
+
+/**
+ * Whether an object literal defines a flag, such as `{ kind: "boolean" }` or
+ * `{ kind: "boolean" as const }`.
+ */
+function isFlagDefinition(node) {
+  return staticText(objectProperty(node, "kind")?.value) !== "";
 }
 
 /** Why a `parse` value declares no completion kind, or `undefined`. */
@@ -560,7 +580,7 @@ function topLevelName(node) {
  * by a path under `packages/cli/src/`. Each entry needs a reason.
  *
  * The list is frozen and only shrinks
- * (`test/lib/lint-rules/dependent-flag-exceptions.test.ts`). Fix a new case
+ * (`test/lib/lint-rules/frozen-exceptions.test.ts`). Fix a new case
  * instead: infer the missing value, let the flag imply the other one, fold
  * it into the other flag's value, or take the value as a positional.
  */
@@ -588,6 +608,16 @@ const REQUIRED_FLAG_RE =
   /(?:`?(--[a-z][\w-]*)`? (?:is|are) required|\b(?:specify|provide) (?:either |one of )?`?(--[a-z][\w-]*)`?(?: <[^>]+>)? or --)/gi;
 
 /**
+ * Matches a flag `brief` that says a command cannot run without the flag, such
+ * as "Required: GitHub organization". "Required for self-hosted" states a
+ * condition and passes.
+ */
+const REQUIRED_BRIEF_RE = /^required\b(?! (?:for|on|when|if)\b)|\(required\)/i;
+
+/** Matches a flag in what a `ContextError` says is missing. */
+const FLAG_RE = /--[a-z]/;
+
+/**
  * Flags that `text` makes required, by itself or by another flag, and
  * `allowed` does not list.
  */
@@ -599,6 +629,40 @@ function dependentFlags(text, allowed) {
     .map((match) => match[1] ?? match[2])
     .filter((flag) => !allowed?.includes(flag));
 }
+
+/**
+ * Whether `node` waits for time to pass: a sleep call, or a promised timer.
+ * `abortableSleep` paces the streams that run until Ctrl+C, so it passes.
+ */
+function isSleep(node) {
+  if (node.type === "NewExpression" && node.callee.name === "Promise")
+    return containsIdentifier(node, "setTimeout");
+  return (
+    node.type === "CallExpression" &&
+    node.callee.type === "Identifier" &&
+    /^(?:setTimeout|sleep\w*|delay)$/i.test(node.callee.name)
+  );
+}
+
+/** Whether a loop awaits a sleep itself, outside the functions it creates. */
+function sleepsInLoop(node) {
+  if (!node || typeof node !== "object" || FUNCTION_TYPES.has(node.type))
+    return false;
+  if (node.type === "AwaitExpression" && isSleep(node.argument)) return true;
+  return Object.entries(node).some(
+    ([key, value]) => key !== "parent" && [value].flat().some(sleepsInLoop),
+  );
+}
+
+/** Matches a regex source that names a git host, such as `github\\.com`. */
+const GIT_HOST_RE = /(?:github|gitlab)\\?\.com|bitbucket\\?\.org/i;
+
+/**
+ * Code that waits for API results. `sentry local` waits for processes and
+ * files instead.
+ */
+const POLLING_SCOPE_RE =
+  /\/packages\/cli\/src\/(?:commands\/(?!local\/)|lib\/api\/)/;
 
 /**
  * Whether `node`, a `new ApiError(...)`, rewords an API failure: it reports a
@@ -1270,20 +1334,69 @@ const rules = {
       };
       const checkError = (node) => {
         const { callee } = node;
+        if (callee.type !== "Identifier") return;
+        const text = staticText(node.arguments[0]);
+        if (callee.name === "ContextError" && FLAG_RE.test(text)) report(node);
         if (
-          callee.type === "Identifier" &&
-          (callee.name === "ValidationError" ||
-            callee.name === "validationError")
+          callee.name === "ValidationError" ||
+          callee.name === "validationError"
         )
-          check(node, staticText(node.arguments[0]));
+          check(node, text);
       };
       return {
         Property(node) {
-          if (!node.computed && propertyKey(node) === "brief")
-            check(node, staticText(node.value));
+          if (node.computed || propertyKey(node) !== "brief") return;
+          const text = staticText(node.value);
+          if (isFlagDefinition(node.parent) && REQUIRED_BRIEF_RE.test(text))
+            report(node);
+          else check(node, text);
         },
         NewExpression: checkError,
         CallExpression: checkError,
+      };
+    },
+  ),
+  "short-full-description": rule(
+    `Keep fullDescription to ${MAX_DESCRIPTION_WORDS} words: what the command ` +
+      "does and what the user has to do. State each fact once, and leave out " +
+      "what a flag's brief, an example, or the command's own output says.",
+    (_context, file, report) => {
+      if (!file.includes("/packages/cli/src/commands/")) return {};
+      return {
+        Property(node) {
+          if (node.computed || propertyKey(node) !== "fullDescription") return;
+          const words = staticText(node.value).match(/\S+/g)?.length ?? 0;
+          if (words > MAX_DESCRIPTION_WORDS) report(node);
+        },
+      };
+    },
+  ),
+  "no-git-host-regex": rule(
+    "Read a git remote with getRemoteHost() and parseRemoteUrl() from " +
+      "src/lib/git.ts, which handle HTTPS, SSH, and git@host:path remotes. " +
+      "For a web URL, compare `new URL(value).hostname`.",
+    (_context, file, report) => {
+      if (!file.includes("/packages/cli/src/")) return {};
+      const check = (node) => {
+        if (GIT_HOST_RE.test(regexSource(node))) report(node);
+      };
+      return { Literal: check, NewExpression: check };
+    },
+  ),
+  "use-poll-helper": rule(
+    "Wait for an API result with poll() from src/lib/polling.ts instead of " +
+      "sleeping in a loop. Return null from `fetchState` to keep waiting " +
+      "after an error that may pass.",
+    (_context, file, report) => {
+      if (!POLLING_SCOPE_RE.test(file)) return {};
+      const check = (node) => {
+        // A loop that counts up is a bounded retry.
+        if (!node.update && sleepsInLoop(node.body)) report(node);
+      };
+      return {
+        ForStatement: check,
+        WhileStatement: check,
+        DoWhileStatement: check,
       };
     },
   ),

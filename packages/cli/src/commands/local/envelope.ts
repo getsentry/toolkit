@@ -57,16 +57,8 @@ export type ReceiverBuffer = {
 };
 
 const identities = new WeakMap<ReceiverEnvelope, string>();
-/** Epoch milliseconds when each delivery received its identity. */
-const receivedTimes = new WeakMap<ReceiverEnvelope, number>();
 /** Duplicate keys of deliveries; see receiverDuplicateKey. */
 const duplicateKeys = new WeakMap<ReceiverEnvelope, string>();
-
-/** Record a delivery's identity and the time it was received. */
-function trackDelivery(container: ReceiverEnvelope, id: string): void {
-  identities.set(container, id);
-  receivedTimes.set(container, Date.now());
-}
 
 // Item payloads that are not one JSON document even without a content type:
 // replay recordings are a JSON line plus (usually gzip) rrweb bytes.
@@ -117,7 +109,7 @@ export function prepareReceiverEnvelope(container: ReceiverEnvelope): string {
   const existing = identities.get(container);
   if (existing) return existing;
   const id = uuidv7();
-  trackDelivery(container, id);
+  identities.set(container, id);
   const parse = container.getParsedEnvelope.bind(container);
   let attempted = false;
   let parsed: ParsedReceiverEnvelope | null = null;
@@ -162,17 +154,6 @@ function parseJson(bytes: Buffer): unknown {
     logger.debug("Local receiver kept a non-JSON envelope item raw.");
     return undefined;
   }
-}
-
-/**
- * Return when the receiver accepted a delivery, in epoch milliseconds, or
- * `undefined` when that was not recorded.
- */
-export function receiverEnvelopeReceivedAt(
-  container: ReceiverEnvelope,
-): number | undefined {
-  prepareReceiverEnvelope(container);
-  return receivedTimes.get(container);
 }
 
 /**
@@ -508,10 +489,10 @@ const UNIQUE_EVENT_ITEM_TYPES = new Set(["event", "transaction", "feedback"]);
 
 /**
  * `<item type>:<event ID>` for an envelope that holds an event, transaction,
- * or feedback, with the event ID `local event list` shows. An SDK that sends
- * both to Spotlight and to a DSN on the same receiver delivers each of them
- * twice with this key. Reads only the item header lines, and an item payload
- * only when the envelope header has no event ID.
+ * or feedback. An SDK that sends both to Spotlight and to a DSN on the same
+ * receiver delivers each of them twice with this key. Reads only the item
+ * header lines, and an item payload only when the envelope header has no event
+ * ID.
  */
 export function receiverDuplicateKey(
   body: Buffer,
@@ -582,7 +563,7 @@ export function createReceiverEnvelope(input: {
           header.type ? [header.type] : [],
         ) ?? null,
   };
-  trackDelivery(container, id);
+  identities.set(container, id);
   if (input.duplicateKey) duplicateKeys.set(container, input.duplicateKey);
   return container;
 }

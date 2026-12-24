@@ -348,6 +348,6 @@ async function uploadArtifactBundle(opts: {
     endpoint: assembleEndpoint,
     entityName: "Artifact bundle",
     waitForOk: wait,
-    deadlineMs: maxWaitMs,
+    timeoutMs: maxWaitMs,
   });
 }

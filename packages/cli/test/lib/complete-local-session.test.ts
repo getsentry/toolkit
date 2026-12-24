@@ -54,7 +54,7 @@ describe("getCompletions: Local sessions", () => {
       { value: "web", description: `open session ${WEB}` },
     ]);
     expect(
-      (await getCompletions(["local", "event", "list"], "w")).map(
+      (await getCompletions(["local", "envelope", "list"], "w")).map(
         (c) => c.value,
       ),
     ).toEqual(["web"]);
@@ -73,9 +73,9 @@ describe("getCompletions: Local sessions", () => {
     expect(
       await getCompletions(["local", "envelope", "view", WEB], ""),
     ).toEqual([]);
-    expect(await getCompletions(["local", "event", "view", "web"], "")).toEqual(
-      [],
-    );
+    expect(
+      await getCompletions(["local", "envelope", "view", "web"], ""),
+    ).toEqual([]);
   });
 
   test("@local/ and its sessions as an org/project target", async () => {

@@ -22,7 +22,14 @@ import type { ChildProcess } from "node:child_process";
 import { type Readable, Writable } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
 import { CLI_VERSION } from "../../lib/constants.js";
-import { SENTRY_CONTENT_TYPE } from "../../lib/formatters/local.js";
+import {
+  blue,
+  cyan,
+  green,
+  magenta,
+  yellow,
+} from "../../lib/formatters/colors.js";
+import { sanitize, SENTRY_CONTENT_TYPE } from "../../lib/formatters/local.js";
 import { stripAnsi } from "../../lib/formatters/strip-ansi.js";
 import { logger } from "../../lib/logger.js";
 import type { TraceLinkEnvelope } from "./trace-links.js";
@@ -156,15 +163,16 @@ export function isCapturedOutput(header: Record<string, unknown>): boolean {
 }
 
 /**
- * Whether a tail prints an envelope. A human tail never prints captured
- * output, since the app's terminal already shows it, and no tail prints it
- * inside a capturing run, where its lines would be captured again.
+ * Whether a tail prints an envelope. Captured output needs `showsOutput`: a
+ * human tail of `local run` or `local serve` doesn't print it, since the app's
+ * terminal already shows it. No tail prints it inside a capturing run, where
+ * its lines would be captured again.
  */
 export function tailShowsEnvelope(
   header: Record<string, unknown>,
-  useJson: boolean,
+  showsOutput: boolean,
 ): boolean {
-  return !isCapturedOutput(header) || (useJson && !insideOutputCapture());
+  return !isCapturedOutput(header) || (showsOutput && !insideOutputCapture());
 }
 
 /** {@link tailShowsEnvelope} for a buffered envelope; one that didn't parse shows. */
@@ -174,10 +182,29 @@ export function tailShowsContainer(
       envelope: [Record<string, unknown>, unknown];
     } | null;
   },
-  useJson: boolean,
+  showsOutput: boolean,
 ): boolean {
   const header = container.getParsedEnvelope()?.envelope[0];
-  return header === undefined || tailShowsEnvelope(header, useJson);
+  return header === undefined || tailShowsEnvelope(header, showsOutput);
+}
+
+/**
+ * The lines of a `log` item that {@link buildOutputEnvelope} made, as the
+ * terminal of `local run` showed them, but without the app's colors.
+ */
+export function capturedLines(
+  payload: Record<string, unknown>,
+  prefixFor: (process: string) => string,
+): string[] {
+  const items = (payload["items"] ?? []) as {
+    body: string;
+    attributes: { "service.name"?: { value: string } };
+  }[];
+  return items.map(({ body, attributes }) => {
+    // Runs of an older CLI don't name their processes.
+    const process = attributes["service.name"]?.value;
+    return `${process ? prefixFor(process) : ""}${sanitize(body)}`;
+  });
 }
 
 /**
@@ -540,6 +567,27 @@ export function createOutputCapture({
       closed = true;
       clearTimeout(timer);
     },
+  };
+}
+
+/** Colors of the process names before each line, in process order. */
+const PREFIX_COLORS = [cyan, magenta, yellow, green, blue];
+
+/**
+ * What goes before a line of each process: its name, as foreman shows them.
+ * A process that isn't in `names` is added to them. A lone command, which
+ * `local run` names "1", gets none until there are several.
+ */
+export function createProcessPrefixes(
+  names: Iterable<string>,
+): (name: string) => string {
+  const known = [...new Set(names)];
+  return (name) => {
+    if (!known.includes(name)) known.push(name);
+    if (known.length === 1 && name === "1") return "";
+    const color = PREFIX_COLORS[known.indexOf(name) % PREFIX_COLORS.length];
+    const width = Math.max(...known.map(({ length }) => length));
+    return `${(color ?? cyan)(name.padEnd(width))} | `;
   };
 }
 

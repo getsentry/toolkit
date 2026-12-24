@@ -21,9 +21,9 @@ const gitMock = vi.hoisted(() => ({
 }));
 
 vi.mock("../../../src/lib/git.js", async (importOriginal) => {
-  const { normalizeSha, SHA1_RE } =
+  const { getRemoteHost, normalizeSha, SHA1_RE } =
     await importOriginal<typeof import("../../../src/lib/git.js")>();
-  return { ...gitMock, normalizeSha, SHA1_RE };
+  return { ...gitMock, getRemoteHost, normalizeSha, SHA1_RE };
 });
 
 import { ValidationError } from "../../../src/lib/errors.js";
