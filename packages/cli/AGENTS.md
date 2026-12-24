@@ -1128,6 +1128,12 @@ capture skips the 4xx/network silencing and the `api_error` context, so user
 errors pile into one issue with no detail (CLI-10). The
 `no-raw-capture-exception` CLI Oxlint rule enforces this.
 
+To reword a failed API call, such as a 403, use
+`explainApiError(error, summary, advice)` from `src/lib/errors.ts`. It shows
+the reason Sentry gave before your advice, and leaves the advice out when it
+can't help, such as for an org policy. The `keep-api-error-reason` CLI Oxlint
+rule rejects a `new ApiError` that replaces a failure and drops its reason.
+
 ### Process Exit
 
 Do not end the CLI with `process.exit()`, including forced-exit timers. A
