@@ -1305,11 +1305,12 @@ processes:
         script,
         `const fs = require("node:fs");
 let n = 0;
-fs.writeFileSync(${JSON.stringify(count)}, "0");
 process.on("SIGINT", () => {
   fs.writeFileSync(${JSON.stringify(count)}, String(++n));
   if (n === 1) setTimeout(() => process.exit(0), 500);
 });
+// Last, as it tells the test that a signal can come.
+fs.writeFileSync(${JSON.stringify(count)}, "0");
 setInterval(() => {}, 1000);
 `,
       );
