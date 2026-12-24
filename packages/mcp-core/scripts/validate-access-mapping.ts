@@ -1,14 +1,14 @@
 /**
- * Validation script for skills-to-scopes mapping
+ * Validation script for access-to-scopes mapping
  *
  * This script verifies that:
- * 1. Each skill enables the expected set of tools
- * 2. The scopes calculated from skills match expected permissions
- * 3. No tools are left inaccessible by any skill combination
+ * 1. Each access enables the expected set of tools
+ * 2. The scopes calculated from access match expected permissions
+ * 3. No tools are left inaccessible by any access combination
  * 4. The mapping is consistent with the design document
  */
 
-import { SKILLS, getScopesForSkills, type Skill } from "../src/skills.js";
+import { ACCESS, getScopesForAccess, type Access } from "../src/access.js";
 import tools from "../src/tools/index.js";
 import {
   isCatalogInfrastructureToolName,
@@ -27,15 +27,15 @@ const colors = {
 };
 
 interface ValidationResult {
-  skill: Skill;
+  access: Access;
   enabledTools: string[];
   requiredScopes: Set<string>;
 }
 
 /**
- * Calculate which tools are enabled by a given skill
+ * Calculate which tools are enabled by a given access
  */
-function getToolsForSkill(skill: Skill): string[] {
+function getToolsForAccess(access: Access): string[] {
   const enabledTools: string[] = [];
 
   for (const [toolName, tool] of Object.entries(tools)) {
@@ -45,7 +45,7 @@ function getToolsForSkill(skill: Skill): string[] {
     ) {
       continue;
     }
-    if (tool.skills.includes(skill)) {
+    if (tool.access.includes(access)) {
       enabledTools.push(toolName);
     }
   }
@@ -54,14 +54,14 @@ function getToolsForSkill(skill: Skill): string[] {
 }
 
 /**
- * Validate skills-to-tools-to-scopes mapping
+ * Validate access-to-tools-to-scopes mapping
  */
 async function validateMapping(): Promise<ValidationResult[]> {
   const results: ValidationResult[] = await Promise.all(
-    (Object.keys(SKILLS) as Skill[]).map(async (skillId) => ({
-      skill: skillId,
-      enabledTools: getToolsForSkill(skillId),
-      requiredScopes: await getScopesForSkills(new Set([skillId])),
+    (Object.keys(ACCESS) as Access[]).map(async (accessId) => ({
+      access: accessId,
+      enabledTools: getToolsForAccess(accessId),
+      requiredScopes: await getScopesForAccess(new Set([accessId])),
     })),
   );
 
@@ -69,17 +69,17 @@ async function validateMapping(): Promise<ValidationResult[]> {
 }
 
 /**
- * Check for tools that are not accessible by any skill
+ * Check for tools that are not accessible by any access
  * Excludes tools that are intentionally wrapper/infrastructure tools or foundational
  */
 function findOrphanedTools(): string[] {
-  // Foundational tools that are always available (no skill requirement)
+  // Foundational tools that are always available (no access requirement)
   const FOUNDATIONAL_TOOLS = ["find_organizations", "find_projects", "whoami"];
 
   const orphanedTools: string[] = [];
 
   for (const [toolName, tool] of Object.entries(tools)) {
-    // Skip special surfaces that are intentionally outside skill capability reports
+    // Skip special surfaces that are intentionally outside access capability reports
     if (
       isWrapperToolName(toolName) ||
       isCatalogInfrastructureToolName(toolName)
@@ -87,13 +87,13 @@ function findOrphanedTools(): string[] {
       continue;
     }
 
-    // Skip foundational tools (they intentionally have no required skills)
+    // Skip foundational tools (they intentionally have no required access)
     if (FOUNDATIONAL_TOOLS.includes(toolName)) {
       continue;
     }
 
-    // Check if tool has no skills (orphaned)
-    if (tool.skills.length === 0) {
+    // Check if tool has no access (orphaned)
+    if (tool.access.length === 0) {
       orphanedTools.push(toolName);
     }
   }
@@ -106,19 +106,19 @@ function findOrphanedTools(): string[] {
  */
 function displayResults(results: ValidationResult[]): void {
   console.log(
-    `${colors.bright}${colors.blue}Skills-to-Tools-to-Scopes Validation${colors.reset}\n`,
+    `${colors.bright}${colors.blue}Access-to-Tools-to-Scopes Validation${colors.reset}\n`,
   );
   console.log("━".repeat(80));
 
   for (const result of results) {
-    const skill = SKILLS[result.skill];
+    const access = ACCESS[result.access];
     const scopeList = [...result.requiredScopes].sort();
 
     console.log(
-      `\n${colors.bright}${colors.cyan}Skill: ${skill.name}${colors.reset}`,
+      `\n${colors.bright}${colors.cyan}Access: ${access.name}${colors.reset}`,
     );
-    console.log(`  ID: ${result.skill}`);
-    console.log(`  Default: ${skill.defaultEnabled ? "Yes" : "No"}`);
+    console.log(`  ID: ${result.access}`);
+    console.log(`  Default: ${access.defaultEnabled ? "Yes" : "No"}`);
     console.log(
       `\n  ${colors.bright}Enabled Tools (${result.enabledTools.length}):${colors.reset}`,
     );
@@ -150,7 +150,7 @@ function displayOrphanedTools(orphanedTools: string[]): void {
     console.log(
       `\n${colors.bright}${colors.yellow}⚠️  Warning: Orphaned Tools${colors.reset}`,
     );
-    console.log("The following tools are not accessible by any skill:\n");
+    console.log("The following tools are not accessible by any access:\n");
     for (const toolName of orphanedTools) {
       console.log(`  - ${toolName}`);
     }
@@ -170,36 +170,36 @@ function displaySummary(results: ValidationResult[]): void {
   );
 
   const totalTools = Object.keys(tools).length;
-  const toolsWithSkills = new Set<string>();
+  const toolsWithAccess = new Set<string>();
 
   for (const result of results) {
     for (const tool of result.enabledTools) {
-      toolsWithSkills.add(tool);
+      toolsWithAccess.add(tool);
     }
   }
 
   // Total accessible = union of all accessible tool categories
   const allAccessibleTools = new Set<string>([
-    ...toolsWithSkills,
+    ...toolsWithAccess,
     ...FOUNDATIONAL_TOOLS,
     ...wrapperTools,
     ...specialSurfaceTools,
   ]);
   const totalAccessibleTools = allAccessibleTools.size;
 
-  const defaultSkills = Object.values(SKILLS).filter(
+  const defaultAccess = Object.values(ACCESS).filter(
     (s) => s.defaultEnabled,
   ).length;
-  const optionalSkills = Object.values(SKILLS).filter(
+  const optionalAccess = Object.values(ACCESS).filter(
     (s) => !s.defaultEnabled,
   ).length;
 
   console.log(`${colors.bright}Summary:${colors.reset}`);
   console.log(
-    `  Total Skills: ${Object.keys(SKILLS).length} (${defaultSkills} default, ${optionalSkills} optional)`,
+    `  Total Access: ${Object.keys(ACCESS).length} (${defaultAccess} default, ${optionalAccess} optional)`,
   );
   console.log(`  Total Tools: ${totalTools}`);
-  console.log(`  Tools with Skills: ${toolsWithSkills.size}`);
+  console.log(`  Tools with Access: ${toolsWithAccess.size}`);
   console.log(
     `  Foundational Tools: ${FOUNDATIONAL_TOOLS.length} (always available)`,
   );

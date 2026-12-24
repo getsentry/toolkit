@@ -313,7 +313,9 @@ describe("listCommand.func", () => {
     listTransactionsSpy = vi.spyOn(apiClient, "listTransactions");
     findProjectsBySlugSpy = vi.spyOn(apiClient, "findProjectsBySlug");
     resolveOrgAndProjectSpy = vi.spyOn(resolveTarget, "resolveOrgAndProject");
-    vi.spyOn(resolveTarget, "resolveLogProjectId").mockResolvedValue(4242);
+    vi.spyOn(resolveTarget, "resolveLogProjectId").mockImplementation(
+      async (_org, project) => (project ? 4242 : undefined),
+    );
     resolveCursorSpy = vi.spyOn(paginationDb, "resolveCursor").mockReturnValue({
       cursor: undefined,
       direction: "next" as const,
@@ -425,6 +427,57 @@ describe("listCommand.func", () => {
     const output = stdoutWrite.mock.calls.map((c) => c[0]).join("");
     expect(output).toContain("Next:");
     expect(output).toContain("-c next");
+  });
+
+  test("sends no project for @local/ and names the session it read", async () => {
+    listTransactionsSpy.mockResolvedValue({
+      data: sampleTraces.map((trace) => ({ ...trace, project: "web" })),
+      nextCursor: "0:2:0",
+    });
+
+    const { context, stdoutWrite } = createMockContext();
+    const func = await loadCommand(listCommand);
+    await func.call(
+      context,
+      { limit: 2, sort: "date", json: false, period: parsePeriod("7d") },
+      "@local/",
+    );
+
+    expect(listTransactionsSpy).toHaveBeenCalledWith(
+      "@local",
+      "",
+      expect.objectContaining({ projectId: undefined }),
+    );
+    const output = stdoutWrite.mock.calls.map((c) => c[0]).join("");
+    expect(output).toContain("Recent traces in @local/web:");
+    expect(output).toContain("sentry trace list @local/ -c next");
+  });
+
+  test("still needs a project for other organizations", async () => {
+    const { context } = createMockContext();
+    const func = await loadCommand(listCommand);
+    await expect(
+      func.call(
+        context,
+        { limit: 2, sort: "date", json: false, period: parsePeriod("7d") },
+        "my-org/",
+      ),
+    ).rejects.toThrow(ContextError);
+  });
+
+  test("keeps the local organization in the trace view tip", async () => {
+    listTransactionsSpy.mockResolvedValue({ data: sampleTraces });
+
+    const { context, stdoutWrite } = createMockContext();
+    const func = await loadCommand(listCommand);
+    await func.call(
+      context,
+      { limit: 100, sort: "date", json: false, period: parsePeriod("7d") },
+      "@local/web",
+    );
+
+    const output = stdoutWrite.mock.calls.map((c) => c[0]).join("");
+    expect(output).toContain("sentry trace view @local/<TRACE_ID>");
   });
 
   test("shows trace view tip when no nextCursor", async () => {

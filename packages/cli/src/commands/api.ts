@@ -19,6 +19,7 @@ import {
   type PreparedRawApiRequest,
   prepareRawApiRequest,
   rawApiRequest,
+  rawForbiddenHint,
 } from "../lib/api-client.js";
 import { buildCommand } from "../lib/command.js";
 import {
@@ -46,6 +47,7 @@ import { filterFields } from "../lib/formatters/json.js";
 import { CommandOutput } from "../lib/formatters/output.js";
 import { validateEndpoint } from "../lib/input-validation.js";
 import { LIST_CURSOR_FLAG } from "../lib/list-command.js";
+import { assertLocalCommand } from "../lib/local-server.js";
 import { logger } from "../lib/logger.js";
 import { buildCacheKey } from "../lib/response-cache.js";
 import { setOrgProjectContext } from "../lib/telemetry.js";
@@ -287,7 +289,13 @@ export function parseOrgProjectFromApiPath(
     : { org: scope.organization };
 }
 
+/** A path under organization `@local`, which this command would send to Sentry. */
+const LOCAL_ORG_PATH_RE = /^[^?#]*\/(?:@|%40)local(?:[/?#]|$)/;
+
 function tagOrgFromApiPath(endpoint: string): void {
+  if (LOCAL_ORG_PATH_RE.test(endpoint)) {
+    assertLocalCommand();
+  }
   const parsed = parseOrgProjectFromApiPath(endpoint);
   if (parsed) {
     setOrgProjectContext([parsed.org], parsed.project ? [parsed.project] : []);
@@ -1876,6 +1884,10 @@ export const apiCommand = buildCommand({
       );
       if (hint) {
         log.warn(hint);
+      }
+      const forbiddenHint = rawForbiddenHint(response.status, response.headers);
+      if (forbiddenHint) {
+        log.warn(forbiddenHint);
       }
     }
 

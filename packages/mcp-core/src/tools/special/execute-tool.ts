@@ -7,7 +7,7 @@ import {
 } from "../../internal/error-handling";
 import { UserInputError } from "../../errors";
 import { withRoutedCredential } from "../../internal/tool-helpers/credential-routing";
-import { ALL_SKILLS } from "../../skills";
+import { ALL_ACCESS } from "../../access";
 import type { ServerContext } from "../../types";
 import {
   getSearchableTools,
@@ -92,7 +92,7 @@ export function createExecuteTool(getTools: () => ToolRegistry) {
   return defineTool({
     name: "execute_sentry_tool",
     title: "Execute Sentry Tool",
-    skills: ALL_SKILLS,
+    access: ALL_ACCESS,
     requiredScopes: [],
     description:
       "Run a Sentry tool that search_sentry_tools returned, and return its result. The server validates the arguments against that tool's schema and applies the active organization, project, and region.",
@@ -158,7 +158,7 @@ export function createExecuteTool(getTools: () => ToolRegistry) {
         (name === SEARCH_TOOL_NAME ? tools[SEARCH_TOOL_NAME] : undefined);
 
       if (!matchedTool) {
-        // oxlint-disable-next-line toolkit/no-handler-input-checks -- availability depends on session skills and constraints
+        // oxlint-disable-next-line toolkit/no-handler-input-checks -- availability depends on session access and constraints
         throw new UserInputError(
           `Tool "${name}" is not available in this session. Use search_sentry_tools to find an executable tool.`,
         );

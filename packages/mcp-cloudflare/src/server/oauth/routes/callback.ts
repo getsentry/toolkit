@@ -1,6 +1,6 @@
 import type { AuthRequest } from "@cloudflare/workers-oauth-provider";
 import * as Sentry from "@sentry/cloudflare";
-import { getScopesForSkills, parseSkills } from "@sentry/mcp-core/skills";
+import { getScopesForAccess, parseAccess } from "@sentry/mcp-core/access";
 import { logIssue, logWarn } from "@sentry/mcp-core/telem/logging";
 import { Hono } from "hono";
 import { clientIdAlreadyApproved } from "../../lib/approval-dialog";
@@ -29,10 +29,12 @@ import { grantIdFromRedirect, recordSessionStart } from "../session-history";
 import { type OAuthState, verifyAndParseState } from "../state";
 
 /**
- * Extended AuthRequest that includes skills and resource parameter
+ * Extended AuthRequest that includes access and resource parameter
  */
-interface AuthRequestWithSkills extends AuthRequest {
-  skills?: unknown; // Skill-based authorization system
+interface AuthRequestWithAccess extends AuthRequest {
+  access?: unknown; // Access-based authorization system
+  /** @deprecated `access` before the rename, in flows started before deploy. */
+  skills?: unknown;
   resource?: string;
 }
 
@@ -88,7 +90,7 @@ export default new Hono<{ Bindings: Env }>().get("/", async (c) => {
   }
 
   // Reconstruct oauth request info exactly as provided by downstream client
-  const oauthReqInfo = parsedState.req as unknown as AuthRequestWithSkills;
+  const oauthReqInfo = parsedState.req as unknown as AuthRequestWithAccess;
 
   if (!oauthReqInfo.clientId) {
     logWarn("Missing clientId in OAuth state", {
@@ -262,29 +264,29 @@ export default new Hono<{ Bindings: Env }>().get("/", async (c) => {
   });
   if (errResponse) return errResponse;
 
-  // Parse and validate granted skills first
-  const { valid: validSkills, invalid: invalidSkills } = parseSkills(
-    oauthReqInfo.skills,
-  );
+  // Parse and validate granted access first
+  const requestedAccess = oauthReqInfo.access ?? oauthReqInfo.skills;
+  const { valid: validAccess, invalid: invalidAccess } =
+    parseAccess(requestedAccess);
 
-  // Log warning for any invalid skill names
-  if (invalidSkills.length > 0) {
-    logWarn("OAuth callback received invalid skill names", {
+  // Log warning for any invalid access names
+  if (invalidAccess.length > 0) {
+    logWarn("OAuth callback received invalid access names", {
       loggerScope: ["cloudflare", "oauth", "callback"],
       extra: {
         clientId: oauthReqInfo.clientId,
-        invalidSkills,
+        invalidAccess,
       },
     });
   }
 
-  // Validate that at least one valid skill is granted
-  if (validSkills.size === 0) {
-    logWarn("OAuth authorization rejected: No valid skills selected", {
+  // Validate that at least one valid access is granted
+  if (validAccess.size === 0) {
+    logWarn("OAuth authorization rejected: No valid access selected", {
       loggerScope: ["cloudflare", "oauth", "callback"],
       extra: {
         clientId: oauthReqInfo.clientId,
-        receivedSkills: oauthReqInfo.skills,
+        receivedAccess: requestedAccess,
       },
     });
     return c.text(
@@ -293,11 +295,11 @@ export default new Hono<{ Bindings: Env }>().get("/", async (c) => {
     );
   }
 
-  // Calculate Sentry API scopes from validated skills
-  const grantedScopes = await getScopesForSkills(validSkills);
+  // Calculate Sentry API scopes from validated access
+  const grantedScopes = await getScopesForAccess(validAccess);
 
-  // Convert valid skills Set to array for OAuth props
-  const grantedSkills = [...validSkills];
+  // Convert valid access Set to array for OAuth props
+  const grantedAccess = [...validAccess];
 
   const resource = oauthReqInfo.resource;
   const resourceScope = parseResourceMcpConstraints(
@@ -348,13 +350,13 @@ export default new Hono<{ Bindings: Env }>().get("/", async (c) => {
       clientId: oauthReqInfo.clientId,
       clientName: registeredClientName,
       scope: oauthReqInfo.scope.join(" "),
-      // Scopes derived from skills - for backward compatibility with old MCP clients
-      // that don't support grantedSkills and only understand grantedScopes
+      // Scopes derived from access - for backward compatibility with old MCP clients
+      // that don't support grantedAccess and only understand grantedScopes
       grantedScopes: [...grantedScopes],
       // Scopes Sentry actually granted on the upstream token (from the token
-      // response), which can differ from the skill-derived grantedScopes
+      // response), which can differ from the access-derived grantedScopes
       upstreamScopes: parseUpstreamScopes(payload.scope),
-      grantedSkills, // Primary authorization method
+      grantedAccess, // Primary authorization method
 
       constraintOrganizationSlug,
       constraintProjectSlug,
@@ -395,10 +397,10 @@ export default new Hono<{ Bindings: Env }>().get("/", async (c) => {
       },
     });
   }
-  for (const skill of grantedSkills) {
-    Sentry.metrics.count("app.consent.skill_granted", 1, {
+  for (const access of grantedAccess) {
+    Sentry.metrics.count("app.consent.access_granted", 1, {
       attributes: {
-        "app.consent.skill": skill,
+        "app.consent.access": access,
         "app.client.family": clientFamily,
       },
     });

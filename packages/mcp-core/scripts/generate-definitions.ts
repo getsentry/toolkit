@@ -1,5 +1,5 @@
 /**
- * Generate tool and skill definitions JSON for external consumption.
+ * Generate tool and access definitions JSON for external consumption.
  *
  * Outputs to src/ so they can be bundled and imported by clients and the Cloudflare app.
  */
@@ -16,7 +16,7 @@ const __dirname = path.dirname(__filename);
 // Lazy imports of server modules to avoid type bleed
 const toolsModule = await import("../src/tools/index.ts");
 const surfacesModule = await import("../src/tools/surfaces.ts");
-const skillsModule = await import("../src/skills.ts");
+const accessModule = await import("../src/access.ts");
 const toolTypesModule = await import("../src/tools/types.ts");
 
 function writeJson(file: string, data: unknown) {
@@ -73,8 +73,8 @@ type DefinitionTool = {
   title: string;
   inputSchema: Record<string, ZodTypeAny>;
   outputSchema?: ZodTypeAny;
-  skills: string[];
-  includeInSkillDefinitions?: boolean;
+  access: string[];
+  includeInAccessDefinitions?: boolean;
   requiredScopes: string[];
   experimental?: boolean;
   hideInExperimentalMode?: boolean;
@@ -84,15 +84,15 @@ type DefinitionTool = {
 
 type ToolSurface = "direct" | "catalog";
 
-function isEnabledByDefaultSkills(tool: { skills: string[] }): boolean {
-  const defaultSkills = skillsModule.DEFAULT_SKILLS as readonly string[];
+function isEnabledByDefaultAccess(tool: { access: string[] }): boolean {
+  const defaultAccess = accessModule.DEFAULT_ACCESS as readonly string[];
   return (
-    Array.isArray(tool.skills) &&
-    tool.skills.some((skill) => defaultSkills.includes(skill))
+    Array.isArray(tool.access) &&
+    tool.access.some((access) => defaultAccess.includes(access))
   );
 }
 
-function isSkillDefinitionTool(tool: DefinitionTool): boolean {
+function isAccessDefinitionTool(tool: DefinitionTool): boolean {
   return (
     !surfacesModule.isWrapperToolName(tool.name) &&
     !surfacesModule.isCatalogInfrastructureToolName(tool.name)
@@ -142,9 +142,9 @@ function generateToolDefinitions({
   const defs = visibleEntries.map(([, t]) => {
     const isDirect = directToolNames.has(t.name);
     const isCatalog =
-      isSkillDefinitionTool(t) &&
-      Array.isArray(t.skills) &&
-      t.skills.length > 0;
+      isAccessDefinitionTool(t) &&
+      Array.isArray(t.access) &&
+      t.access.length > 0;
     if (!isDirect && !isCatalog) {
       return null;
     }
@@ -174,8 +174,8 @@ function generateToolDefinitions({
         : undefined,
       // Preserve tool access requirements for UIs/docs
       requiredScopes: t.requiredScopes,
-      // Preserve skill catalog membership and call surface for UIs/docs.
-      skills: t.skills,
+      // Preserve access catalog membership and call surface for UIs/docs.
+      access: t.access,
       surface,
       // Omitted for tools that every distribution serves.
       distributions: t.distributions,
@@ -185,10 +185,10 @@ function generateToolDefinitions({
   return defs.filter(isNonNull).sort(byName);
 }
 
-// Skills
-async function generateSkillDefinitions() {
-  const getSkillsArrayWithCounts =
-    skillsModule.getSkillsArrayWithCounts as () => Promise<
+// Access
+async function generateAccessDefinitions() {
+  const getAccessArrayWithCounts =
+    accessModule.getAccessArrayWithCounts as () => Promise<
       Array<{
         id: string;
         name: string;
@@ -200,15 +200,15 @@ async function generateSkillDefinitions() {
       }>
     >;
 
-  if (typeof getSkillsArrayWithCounts !== "function") {
+  if (typeof getAccessArrayWithCounts !== "function") {
     throw new Error(
-      "Failed to import getSkillsArrayWithCounts from src/skills.ts",
+      "Failed to import getAccessArrayWithCounts from src/access.ts",
     );
   }
 
-  const skills = await getSkillsArrayWithCounts();
+  const access = await getAccessArrayWithCounts();
 
-  // Get tools to build tool arrays for each skill
+  // Get tools to build tool arrays for each access
   const toolsDefault = toolsModule.default as
     | Record<string, unknown>
     | undefined;
@@ -239,49 +239,51 @@ async function generateSkillDefinitions() {
     ),
   );
 
-  // Build tools array for each skill
-  const skillsWithTools = skills.map((skill) => {
-    const skillTools: Array<{
+  // Build tools array for each access
+  const accessWithTools = access.map((access) => {
+    const accessTools: Array<{
       name: string;
       description: string;
       requiredScopes: string[];
     }> = [];
 
-    const skillToolEntries = Object.entries(toolsDefault).filter(([, tool]) => {
-      if (!tool || typeof tool !== "object") {
-        return false;
-      }
+    const accessToolEntries = Object.entries(toolsDefault).filter(
+      ([, tool]) => {
+        if (!tool || typeof tool !== "object") {
+          return false;
+        }
 
-      const t = tool as DefinitionTool;
-      return (
-        isSkillDefinitionTool(t) &&
-        t.includeInSkillDefinitions !== false &&
-        Array.isArray(t.skills) &&
-        t.skills.includes(skill.id)
-      );
-    });
-    const skillToolNames = new Set(
-      skillToolEntries.flatMap(([toolKey, tool]) => {
+        const t = tool as DefinitionTool;
+        return (
+          isAccessDefinitionTool(t) &&
+          t.includeInAccessDefinitions !== false &&
+          Array.isArray(t.access) &&
+          t.access.includes(access.id)
+        );
+      },
+    );
+    const accessToolNames = new Set(
+      accessToolEntries.flatMap(([toolKey, tool]) => {
         const t = tool as DefinitionTool;
         return [toolKey, t.name];
       }),
     );
-    // Direct tools gated by other skills are not available to this skill.
+    // Direct tools gated by other access are not available to this access.
     const availableToolNames = new Set([
-      ...skillToolNames,
+      ...accessToolNames,
       ...toolNamesFromEntries(
         defaultVisibleEntries.filter(
           ([, tool]) =>
             defaultDirectToolNames.has(tool.name) &&
-            (tool.skills.includes(skill.id) ||
+            (tool.access.includes(access.id) ||
               surfacesModule.isCatalogInfrastructureToolName(tool.name)),
         ),
       ),
     ]);
 
-    for (const [, tool] of skillToolEntries) {
+    for (const [, tool] of accessToolEntries) {
       const t = tool as DefinitionTool;
-      skillTools.push({
+      accessTools.push({
         name: t.name,
         description: toolTypesModule.resolveDescription(t.description, {
           experimentalMode: false,
@@ -293,24 +295,24 @@ async function generateSkillDefinitions() {
     }
 
     // Sort tools alphabetically by name
-    skillTools.sort((a, b) => a.name.localeCompare(b.name));
+    accessTools.sort((a, b) => a.name.localeCompare(b.name));
 
     return {
-      ...skill,
-      tools: skillTools,
+      ...access,
+      tools: accessTools,
     };
   });
 
   // Return sorted by order (already sorted but being explicit)
-  return skillsWithTools.sort((a, b) => a.order - b.order);
+  return accessWithTools.sort((a, b) => a.order - b.order);
 }
 
 function isUpToDate(outDir: string): boolean {
   const toolDefsPath = path.join(outDir, "toolDefinitions.json");
-  const skillDefsPath = path.join(outDir, "skillDefinitions.json");
+  const accessDefsPath = path.join(outDir, "accessDefinitions.json");
 
   // Check if output files exist
-  if (!fs.existsSync(toolDefsPath) || !fs.existsSync(skillDefsPath)) {
+  if (!fs.existsSync(toolDefsPath) || !fs.existsSync(accessDefsPath)) {
     return false;
   }
 
@@ -325,7 +327,7 @@ function isUpToDate(outDir: string): boolean {
   // Get oldest output modification time (JSON files + agent files)
   const outputMtimes = [
     fs.statSync(toolDefsPath).mtimeMs,
-    fs.statSync(skillDefsPath).mtimeMs,
+    fs.statSync(accessDefsPath).mtimeMs,
     ...agents.map((p) => fs.statSync(p).mtimeMs),
   ];
   const oldestOutputMtime = Math.min(...outputMtimes);
@@ -355,7 +357,7 @@ function isUpToDate(outDir: string): boolean {
 
   // Check other input files
   const otherInputs = [
-    path.join(__dirname, "../src/skills.ts"),
+    path.join(__dirname, "../src/access.ts"),
     path.join(__dirname, "../src/tools/surfaces.ts"),
     path.join(__dirname, "../src/tools/types.ts"),
     path.join(
@@ -405,28 +407,28 @@ async function main() {
       return;
     }
 
-    console.log("Generating tool and skill definitions...");
+    console.log("Generating tool and access definitions...");
 
     const tools = generateToolDefinitions({ experimentalMode: false });
     const experimentalTools = generateToolDefinitions({
       experimentalMode: true,
     });
-    const skills = await generateSkillDefinitions();
+    const access = await generateAccessDefinitions();
 
     writeJson(path.join(outDir, "toolDefinitions.json"), tools);
-    writeJson(path.join(outDir, "skillDefinitions.json"), skills);
+    writeJson(path.join(outDir, "accessDefinitions.json"), access);
 
     // Sync allowedTools in agent frontmatter with the direct MCP surface.
     // With the catalog gateway, only default-grant tools are listed: optional
-    // skill tools stay reachable through execute_sentry_tool when granted.
+    // access tools stay reachable through execute_sentry_tool when granted.
     // Without the gateway (EXPOSE_ALL_TOOLS), every direct tool is listed so
-    // tools from optional skills stay callable when the session grants them.
+    // tools from optional access stay callable when the session grants them.
     const gatewayIsDirect = surfacesModule.isTopLevelToolName(
       "execute_sentry_tool",
       false,
     );
-    const isAgentAllowedTool = (tool: { skills: string[] }) =>
-      !gatewayIsDirect || isEnabledByDefaultSkills(tool);
+    const isAgentAllowedTool = (tool: { access: string[] }) =>
+      !gatewayIsDirect || isEnabledByDefaultAccess(tool);
     const directTools = tools.filter((tool) => tool.surface === "direct");
     const experimentalDirectTools = experimentalTools.filter(
       (tool) => tool.surface === "direct",
@@ -448,7 +450,7 @@ async function main() {
     }
 
     console.log(
-      `✅ Generated: tools(${tools.length}), directTools(${directTools.length}), experimentalTools(${experimentalTools.length}), experimentalDirectTools(${experimentalDirectTools.length}), skills(${skills.length}), agents(${agentsSynced})`,
+      `✅ Generated: tools(${tools.length}), directTools(${directTools.length}), experimentalTools(${experimentalTools.length}), experimentalDirectTools(${experimentalDirectTools.length}), access(${access.length}), agents(${agentsSynced})`,
     );
   } catch (error) {
     const err = error as Error;

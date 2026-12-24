@@ -2,21 +2,30 @@
  * Record the wrapped app's stdout and stderr as Sentry log items.
  *
  * `sentry local run` passes the app's output through to the terminal
- * unchanged and also sends each line, as a log, to the receiver the app sends
- * to. The viewer and the JSON tail then show the app's output next to its
- * telemetry. Lines are batched into one log envelope per flush, so a chatty
- * app uses up the receiver's envelope retention slowly, and the queue is
- * bounded, so an app that writes faster than the receiver takes loses lines
- * instead of growing memory.
+ * unchanged, except with `--json`, and sends each line, as a log, to the
+ * receiver the app sends to. The viewer and the JSON tail then show the app's
+ * output next to its telemetry. Lines go in batches of up to
+ * {@link MAX_BATCH_LINES}, one request at a time: a full batch goes as soon
+ * as the previous request is done, and a partial one after
+ * {@link FLUSH_INTERVAL_MS}. No line is dropped: when
+ * {@link MAX_PENDING_LINES} are waiting, the app's stdout and stderr pipes
+ * are paused until half of them are sent, so a chatty app waits on its
+ * writes instead of growing memory.
+ *
+ * Capture stops once a log the app sent itself repeats
+ * one of the lines it wrote: the app already logs to Sentry, and capturing
+ * would show each of those lines twice. Only a log known to come from that
+ * app counts; see {@link OutputCapture.observe}.
  */
 
 import type { ChildProcess } from "node:child_process";
-import type { Readable, Writable } from "node:stream";
+import { type Readable, Writable } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
 import { CLI_VERSION } from "../../lib/constants.js";
 import { SENTRY_CONTENT_TYPE } from "../../lib/formatters/local.js";
 import { stripAnsi } from "../../lib/formatters/strip-ansi.js";
 import { logger } from "../../lib/logger.js";
+import type { TraceLinkEnvelope } from "./trace-links.js";
 
 /** SDK name in the header of every envelope of captured output. */
 export const CAPTURED_OUTPUT_SDK_NAME = "sentry.cli.local.output";
@@ -31,20 +40,47 @@ export const CAPTURING_OUTPUT_ENV = "SENTRY_LOCAL_CAPTURING_OUTPUT";
 /** Longest line body, in UTF-16 code units; longer lines are split. */
 const MAX_LINE_LENGTH = 8192;
 
-/** Most lines in one envelope. 200 full lines stay well under the body limit. */
-export const MAX_BATCH_LINES = 200;
+/**
+ * Most lines in one envelope. 1,000 typical log lines make an envelope of
+ * a few hundred KB, so a chatty app sends few envelopes, and half of
+ * {@link MAX_PENDING_LINES} lets one batch be sent while the next fills.
+ */
+export const MAX_BATCH_LINES = 1000;
 
-/** Most lines waiting to be sent; the oldest are dropped to make room. */
+/**
+ * Most bytes of lines in one envelope, counted with their attributes. Long
+ * lines end a batch early; this stays far below the receiver's 10 MiB body
+ * limit, even with JSON escapes.
+ */
+export const MAX_BATCH_BYTES = 1024 * 1024;
+
+/** JSON of a log item besides its body and command line, in bytes, rounded up. */
+const ITEM_OVERHEAD_BYTES = 256;
+
+/** Lines waiting to be sent at which the app's output pipes are paused. */
 export const MAX_PENDING_LINES = 2000;
 
-/** How long a line waits for others before its envelope is sent. */
+/** Lines waiting to be sent at which paused output pipes resume. */
+const RESUME_PENDING_LINES = MAX_PENDING_LINES / 2;
+
+/** How long a partial batch waits for more lines before it is sent. */
 export const FLUSH_INTERVAL_MS = 1000;
+
+/**
+ * How many of the app's latest lines a log it sent itself is compared with.
+ * SDKs send logs in batches every few seconds, so this covers a few seconds
+ * of a chatty app.
+ */
+export const MAX_RECENT_LINES = 10_000;
+
+/**
+ * Shortest log body compared with the app's lines. A shorter one, like "ok",
+ * is found in too many lines to say that the app logs its output to Sentry.
+ */
+const MIN_REPEATED_LOG_LENGTH = 8;
 
 /** How long one envelope POST may take. */
 const SEND_TIMEOUT_MS = 5000;
-
-/** How long `close()` waits to send what is left. */
-const CLOSE_TIMEOUT_MS = 3000;
 
 type OutputStream = "stdout" | "stderr";
 
@@ -59,7 +95,50 @@ type CapturedLine = {
   stream: OutputStream;
   body: string;
   timestamp: number;
+  /** Bytes the line takes in an envelope, about; see {@link MAX_BATCH_BYTES} */
+  bytes: number;
 };
+
+/**
+ * The text of a log body or an output line that matching compares: no ANSI
+ * escapes or other control characters, and runs of whitespace as one space,
+ * trimmed. A colored line, or a log whose logger pads or wraps it
+ * differently, then still matches.
+ */
+export function normalizeForMatch(text: string): string {
+  return (
+    stripAnsi(text)
+      // oxlint-disable-next-line no-control-regex -- removing control characters requires matching them
+      .replace(/[\x00-\x1f\x7f-\x9f]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+  );
+}
+
+/**
+ * Whether a log the app sent itself, with `body`, repeats `line`, a line it
+ * wrote, both {@link normalizeForMatch normalized}: the line contains the
+ * body, so a logger's prefix, like `INFO:root:`, doesn't hide the repeat.
+ */
+export function logRepeatsLine(body: string, line: string): boolean {
+  return body.length >= MIN_REPEATED_LOG_LENGTH && line.includes(body);
+}
+
+/** The normalized body of each log item in an envelope. */
+function* logBodies(envelope: TraceLinkEnvelope): Generator<string> {
+  for (const [itemHeader, payload] of envelope[1]) {
+    if (itemHeader["type"] !== "log") {
+      continue;
+    }
+    const items = (payload as { items?: unknown } | null)?.items;
+    for (const item of Array.isArray(items) ? items : []) {
+      const body = (item as { body?: unknown } | null)?.body;
+      if (typeof body === "string") {
+        yield normalizeForMatch(body);
+      }
+    }
+  }
+}
 
 /** Whether this process runs inside a `local run` that captures output. */
 export function insideOutputCapture(): boolean {
@@ -132,8 +211,8 @@ export function cleanLine(raw: string): string {
 }
 
 /**
- * Split a byte stream into lines. Multi-byte characters split across chunks
- * stay whole, a partial line waits for the rest, and a line longer than
+ * Split a byte stream into lines, blank ones included. Multi-byte characters
+ * split across chunks stay whole, a partial line waits for the rest, and a line longer than
  * `maxLength` is emitted in pieces so one endless line can't grow the buffer.
  */
 export function createLineSplitter(
@@ -162,8 +241,10 @@ export function createLineSplitter(
     let start = 0;
     let newline = partial.indexOf("\n", start);
     while (newline !== -1) {
-      const rest = emitLong(partial.slice(start, newline));
-      if (rest) {
+      const line = partial.slice(start, newline);
+      const rest = emitLong(line);
+      // A blank line is a line too; only the empty rest of a long line isn't.
+      if (rest || !line) {
         onLine(rest);
       }
       start = newline + 1;
@@ -186,12 +267,13 @@ export function createLineSplitter(
 
 /**
  * Serialize captured lines as one envelope with one `log` item. Attributes
- * follow OpenTelemetry names: `log.iostream` for the stream, and
- * `process.command_line` and `process.pid` for the app.
+ * follow OpenTelemetry names: `log.iostream` for the stream,
+ * `process.command_line` and `process.pid` for the app, and `service.name`
+ * for the name of the run's process that wrote it.
  */
 function buildOutputEnvelope(
   lines: readonly CapturedLine[],
-  app: { commandLine: string; pid?: number | undefined },
+  app: { commandLine: string; name: string; pid?: number | undefined },
 ): string {
   const items = lines.map(({ stream, body, timestamp }) => {
     const { level, severity } = LEVEL_BY_STREAM[stream];
@@ -199,6 +281,7 @@ function buildOutputEnvelope(
       {
         "log.iostream": { value: stream, type: "string" },
         "process.command_line": { value: app.commandLine, type: "string" },
+        "service.name": { value: app.name, type: "string" },
       };
     if (app.pid !== undefined) {
       attributes["process.pid"] = { value: app.pid, type: "integer" };
@@ -236,6 +319,8 @@ type OutputCaptureOptions = {
   ingestUrl: string;
   /** The command the user ran, for `process.command_line`. */
   commandLine: string;
+  /** The run's name for the process, for `service.name`. */
+  name: string;
   /** Sends one envelope; POSTs to `ingestUrl` by default. */
   send?: (body: string) => Promise<void>;
   /** Current time in milliseconds; `Date.now` by default. */
@@ -244,16 +329,27 @@ type OutputCaptureOptions = {
 
 export type OutputCapture = {
   /**
-   * Pass the child's stdout and stderr through to `destinations` and record
-   * each line. The child must have been spawned with piped stdout and stderr.
+   * Record each line of the child's stdout and stderr, and pass them through
+   * to `destinations` when given. The child must have been spawned with
+   * piped stdout and stderr. A restarted process attaches its new child to
+   * the same capture.
    */
   attach: (
     child: ChildProcess,
-    destinations: { stdout: Writable; stderr: Writable },
+    destinations?: { stdout: Writable; stderr: Writable },
   ) => void;
   /** Record one raw line; `attach` calls it for every line. */
   record: (stream: OutputStream, raw: string) => void;
-  /** Send what is left, waiting at most a few seconds. */
+  /**
+   * Look at an envelope that this app is known to have sent. A log in it that
+   * repeats one of the app's recent lines stops the capture. Never pass an
+   * envelope whose sender is unknown: another app can log the same text.
+   */
+  observe: (envelope: TraceLinkEnvelope) => void;
+  /**
+   * Send what is left. Stops early only when a request fails, since the
+   * receiver is then gone or stuck.
+   */
   close: () => Promise<void>;
 };
 
@@ -261,34 +357,85 @@ export type OutputCapture = {
 export function createOutputCapture({
   ingestUrl,
   commandLine,
+  name,
   send = (body) => postEnvelope(ingestUrl, body),
   now = Date.now,
 }: OutputCaptureOptions): OutputCapture {
   const pending: CapturedLine[] = [];
+  let pendingBytes = 0;
   const splitters: { end: () => void }[] = [];
+  // Write callbacks of the output pipes, held while too many lines wait.
+  let held: ((error?: Error | null) => void)[] = [];
+  let closing = false;
+  let closed = false;
   let pid: number | undefined;
+  const commandLineBytes = Buffer.byteLength(commandLine);
   let timer: ReturnType<typeof setTimeout> | undefined;
   let inFlight: Promise<void> | undefined;
-  let dropped = 0;
   let sendFailed = false;
+  // The latest lines, normalized, oldest first from `next` on, to compare
+  // logs with.
+  const recent: string[] = [];
+  let next = 0;
+  let stopped = false;
 
+  const batchIsFull = () =>
+    pending.length >= MAX_BATCH_LINES || pendingBytes >= MAX_BATCH_BYTES;
+
+  /** Lets paused pipes go on once few enough lines wait, or on close. */
+  const release = () => {
+    if (closing || pending.length <= RESUME_PENDING_LINES) {
+      const callbacks = held;
+      held = [];
+      for (const callback of callbacks) {
+        callback();
+      }
+    }
+  };
+
+  /** Sends a full batch now, or a partial one after the flush interval. */
   const schedule = () => {
-    if (timer === undefined && inFlight === undefined && pending.length > 0) {
+    if (inFlight !== undefined || pending.length === 0) {
+      return;
+    }
+    if (batchIsFull()) {
+      flush();
+    } else if (timer === undefined) {
       timer = setTimeout(flush, FLUSH_INTERVAL_MS);
       timer.unref();
     }
+  };
+
+  /** The oldest lines that fit in one envelope, taken off `pending`. */
+  const takeBatch = (): CapturedLine[] => {
+    let count = 0;
+    let bytes = 0;
+    for (const line of pending) {
+      if (count === MAX_BATCH_LINES) {
+        break;
+      }
+      if (count > 0 && bytes + line.bytes > MAX_BATCH_BYTES) {
+        break;
+      }
+      count += 1;
+      bytes += line.bytes;
+    }
+    pendingBytes -= bytes;
+    return pending.splice(0, count);
   };
 
   // One request at a time; lines that arrive meanwhile wait in `pending`.
   function flush(): void {
     clearTimeout(timer);
     timer = undefined;
-    if (inFlight !== undefined || pending.length === 0) {
+    if (closed || inFlight !== undefined || pending.length === 0) {
       return;
     }
-    const batch = pending.splice(0, MAX_BATCH_LINES);
-    inFlight = send(buildOutputEnvelope(batch, { commandLine, pid }))
+    const batch = takeBatch();
+    inFlight = send(buildOutputEnvelope(batch, { commandLine, name, pid }))
       .catch((error: unknown) => {
+        // While closing, the receiver is gone or stuck: send nothing more.
+        closed ||= closing;
         // A receiver that went away fails every request; say so once.
         if (!sendFailed) {
           sendFailed = true;
@@ -302,76 +449,118 @@ export function createOutputCapture({
         inFlight = undefined;
         schedule();
       });
+    // Only now: resumed output can fill a batch right away, and its flush
+    // must see this request in flight.
+    release();
   }
 
   const record = (stream: OutputStream, raw: string) => {
+    if (stopped) {
+      return;
+    }
     const body = cleanLine(raw);
     if (!body.trim()) {
       return;
     }
-    if (pending.length >= MAX_PENDING_LINES) {
-      // Keep the newest lines: the last ones before a crash matter most.
-      if (dropped === 0) {
-        logger.warn(
-          "The app writes output faster than Sentry Local can record it, so some lines are missing from its logs.",
-        );
-      }
-      dropped += pending.splice(0, MAX_BATCH_LINES).length;
-    }
-    pending.push({ stream, body, timestamp: now() / 1000 });
-    // Only the timer flushes, so a chatty app adds at most one envelope a
-    // second and can't push the SDK's events out of retention quickly.
+    recent[next] = normalizeForMatch(body);
+    next = (next + 1) % MAX_RECENT_LINES;
+    const bytes =
+      Buffer.byteLength(body) + commandLineBytes + ITEM_OVERHEAD_BYTES;
+    pending.push({ stream, body, timestamp: now() / 1000, bytes });
+    pendingBytes += bytes;
     schedule();
   };
 
   const capture = (
     stream: OutputStream,
     source: Readable | null,
-    destination: Writable,
+    destination: Writable | undefined,
   ) => {
     if (!source) {
       return;
     }
-    // `pipe` handles backpressure; pausing the source also pauses `data`.
-    source.pipe(destination, { end: false });
     const splitter = createLineSplitter((line) => record(stream, line));
     splitters.push(splitter);
-    source.on("data", (chunk: Buffer) => splitter.push(chunk));
-    source.once("end", () => splitter.end());
+    // Holding the write callback makes `pipe` pause the source, as a slow
+    // terminal does; it resumes once every destination drained.
+    const sink = new Writable({
+      write(chunk: Buffer, _encoding, done) {
+        splitter.push(chunk);
+        if (closing || pending.length < MAX_PENDING_LINES) {
+          done();
+        } else {
+          held.push(done);
+        }
+      },
+      final(done) {
+        splitter.end();
+        done();
+      },
+    });
+    source.pipe(sink);
+    if (destination) {
+      source.pipe(destination, { end: false });
+    }
   };
 
   return {
     attach(child, destinations) {
       pid = child.pid;
-      capture("stdout", child.stdout, destinations.stdout);
-      capture("stderr", child.stderr, destinations.stderr);
+      capture("stdout", child.stdout, destinations?.stdout);
+      capture("stderr", child.stderr, destinations?.stderr);
     },
     record,
+    observe(envelope) {
+      if (stopped || isCapturedOutput(envelope[0])) {
+        return;
+      }
+      for (const body of logBodies(envelope)) {
+        if (recent.some((line) => logRepeatsLine(body, line))) {
+          stopped = true;
+          logger.debug(
+            "The app sends its output to Sentry as logs, so its output is no longer recorded",
+          );
+          return;
+        }
+      }
+    },
     async close() {
+      // Output still buffered in a paused pipe reaches the splitters now.
+      closing = true;
+      release();
       // `end` already fired for streams that closed; ending twice is a no-op.
       for (const splitter of splitters) {
         splitter.end();
       }
-      const drain = async () => {
-        while (pending.length > 0 || inFlight !== undefined) {
-          flush();
-          // oxlint-disable-next-line no-await-in-loop -- sequential by design (one request at a time)
-          await inFlight;
-        }
-      };
-      let deadline: ReturnType<typeof setTimeout> | undefined;
-      await Promise.race([
-        drain(),
-        new Promise<void>((done) => {
-          deadline = setTimeout(done, CLOSE_TIMEOUT_MS);
-          deadline.unref();
-        }),
-      ]);
-      clearTimeout(deadline);
-      clearTimeout(timer);
-      if (dropped > 0) {
-        logger.debug(`Dropped ${dropped} lines of app output`);
+      while (!closed && (pending.length > 0 || inFlight !== undefined)) {
+        flush();
+        // oxlint-disable-next-line no-await-in-loop -- sequential by design (one request at a time)
+        await inFlight;
       }
+      closed = true;
+      clearTimeout(timer);
     },
   };
+}
+
+/**
+ * A stream that writes each line to `destination` after `prefix`, as
+ * foreman and docker compose show the output of several processes. A line
+ * still open when its process restarts continues with the new process's
+ * output.
+ */
+export function prefixLines(destination: Writable, prefix: string): Writable {
+  const splitter = createLineSplitter((line) => {
+    destination.write(`${prefix}${line}\n`);
+  });
+  return new Writable({
+    write(chunk: Buffer, _encoding, done) {
+      splitter.push(chunk);
+      done();
+    },
+    final(done) {
+      splitter.end();
+      done();
+    },
+  });
 }

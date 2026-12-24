@@ -22,6 +22,7 @@ import {
   getLocalUiConnectionUrl,
 } from "../../commands/local/ui.js";
 import { stringifyUnknown } from "../errors.js";
+import { shellQuote } from "../utils.js";
 import { logger } from "../logger.js";
 import { blue, bold, cyan, green, muted, red, yellow } from "./colors.js";
 import { stripAnsi } from "./plain-detect.js";
@@ -76,6 +77,14 @@ export function sanitize(text: string): string {
   );
   // Strip Unicode bidirectional override/isolate characters that can reorder terminal output.
   return noCtrl.replace(BIDI_RE, "");
+}
+
+/**
+ * A session label, ID, or process name for a command in a hint: quoted
+ * unless it is a plain word, so a label with spaces stays one argument.
+ */
+export function commandArg(value: string): string {
+  return /^[\w.:-]+$/.test(value) ? value : shellQuote(sanitize(value));
 }
 
 /** Canonical content type for Sentry envelopes. */

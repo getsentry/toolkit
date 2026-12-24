@@ -202,4 +202,160 @@ describe("get_uptime_monitor_details", () => {
       { name: "X-Custom", value: "ok" },
     ]);
   });
+
+  describe("when the check list is empty", () => {
+    const monitorUrl =
+      "https://sentry.io/api/0/projects/sentry-mcp-evals/cloudflare-mcp/uptime/4509100000001001/checks/";
+    const summaryUrl =
+      "https://sentry.io/api/0/organizations/sentry-mcp-evals/uptime-summary/";
+    const summary = {
+      totalChecks: 46,
+      failedChecks: 0,
+      downtimeChecks: 0,
+      missedWindowChecks: 0,
+      avgDurationUs: 120000,
+    };
+
+    function callTool(
+      params: { period?: string; start?: string; end?: string } = {
+        period: "2h",
+      },
+    ) {
+      return getUptimeMonitorDetails.handler(
+        {
+          organizationSlug: "sentry-mcp-evals",
+          regionUrl: null,
+          projectSlug: "cloudflare-mcp",
+          uptimeMonitorId: "4509100000001001",
+          checkLimit: 10,
+          ...params,
+        },
+        context,
+      );
+    }
+
+    it("says the monitor runs checks when the summary counts them", async () => {
+      let summaryQuery: URLSearchParams | undefined;
+      mswServer.use(
+        http.get(monitorUrl, () => HttpResponse.json([])),
+        http.get(summaryUrl, ({ request }) => {
+          summaryQuery = new URL(request.url).searchParams;
+          return HttpResponse.json({ "4509100000001001": summary });
+        }),
+      );
+
+      const output = getOutput(await callTool());
+
+      expect(output.checks).toEqual([]);
+      expect(output.notes).toMatchInlineSnapshot(`
+        [
+          "Sentry listed no checks for this range, but its uptime summary counts 46 checks (0 failed) in it. The monitor is running; Sentry couldn't list the individual checks.",
+        ]
+      `);
+      expect(summaryQuery?.get("uptimeDetectorId")).toBe("4509100000001001");
+      expect(summaryQuery?.get("statsPeriod")).toBe("2h");
+    });
+
+    it("asks the summary for the same absolute range", async () => {
+      let summaryQuery: URLSearchParams | undefined;
+      mswServer.use(
+        http.get(monitorUrl, () => HttpResponse.json([])),
+        http.get(summaryUrl, ({ request }) => {
+          summaryQuery = new URL(request.url).searchParams;
+          return HttpResponse.json({ "4509100000001001": summary });
+        }),
+      );
+
+      await callTool({
+        start: "2026-12-11T00:00:00.000Z",
+        end: "2026-12-11T02:00:00.000Z",
+      });
+
+      expect(summaryQuery?.get("statsPeriod")).toBeNull();
+      expect(summaryQuery?.get("start")).toBe("2026-12-11T00:00:00.000Z");
+      expect(summaryQuery?.get("end")).toBe("2026-12-11T02:00:00.000Z");
+    });
+
+    it("adds no note when the summary counts no checks", async () => {
+      mswServer.use(
+        http.get(monitorUrl, () => HttpResponse.json([])),
+        http.get(summaryUrl, () =>
+          HttpResponse.json({
+            "4509100000001001": { ...summary, totalChecks: 0 },
+          }),
+        ),
+      );
+
+      expect(getOutput(await callTool()).notes).toBeUndefined();
+    });
+
+    it("adds no note when the summary has no entry for the monitor", async () => {
+      mswServer.use(
+        http.get(monitorUrl, () => HttpResponse.json([])),
+        http.get(summaryUrl, () => HttpResponse.json({})),
+      );
+
+      expect(getOutput(await callTool()).notes).toBeUndefined();
+    });
+
+    it("still returns the details when the summary request fails", async () => {
+      mswServer.use(
+        http.get(monitorUrl, () => HttpResponse.json([])),
+        http.get(summaryUrl, () =>
+          HttpResponse.json(
+            { detail: "error making request" },
+            { status: 400 },
+          ),
+        ),
+      );
+
+      const output = getOutput(await callTool());
+
+      expect(output.checks).toEqual([]);
+      expect(output.notes).toBeUndefined();
+    });
+  });
+
+  it("does not ask for the summary when checks are returned", async () => {
+    let summaryCalled = false;
+    mswServer.use(
+      http.get(
+        "https://sentry.io/api/0/projects/sentry-mcp-evals/cloudflare-mcp/uptime/4509100000001001/checks/",
+        () =>
+          HttpResponse.json([
+            {
+              timestamp: "2026-12-11T00:00:00Z",
+              checkStatus: "success",
+              httpStatusCode: 200,
+              durationMs: 120,
+            },
+          ]),
+      ),
+      http.get(
+        "https://sentry.io/api/0/organizations/sentry-mcp-evals/uptime-summary/",
+        () => {
+          summaryCalled = true;
+          return HttpResponse.json({});
+        },
+      ),
+    );
+
+    const output = getOutput(
+      await getUptimeMonitorDetails.handler(
+        {
+          organizationSlug: "sentry-mcp-evals",
+          regionUrl: null,
+          projectSlug: "cloudflare-mcp",
+          uptimeMonitorId: "4509100000001001",
+          period: "24h",
+          checkLimit: 10,
+        },
+        context,
+      ),
+    );
+
+    expect(output.checks).toHaveLength(1);
+    expect(output.notes).toBeUndefined();
+    expect(summaryCalled).toBe(false);
+  });
 });

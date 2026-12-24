@@ -146,6 +146,9 @@ sentry event view my-org/my-project abc123def456abc123def456abc12345
 
 # View several events, finding the project across organizations
 sentry event view my-project abc123def456abc123def456abc12345 def456abc123def456abc123def45678
+
+# View an event that Sentry Local captured, with no login
+sentry event view @local/abc123def456abc123def456abc12345
 ```
 
 ### `sentry event list <issue>`
@@ -537,6 +540,9 @@ sentry event explore my-org/cli --time-series 15m --period 1h
 
 # Pipe JSON to jq
 sentry event explore my-org/cli -F title -F "count()" --json | jq '.table.data[:5]'
+
+# List errors that Sentry Local captured, with no login
+sentry event explore @local/web -F id -F title -F timestamp
 ```
 
 All commands also support `--json`, `--fields`, `--help`, `--log-level`, and `--verbose` flags.

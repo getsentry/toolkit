@@ -83,6 +83,9 @@ jobs:
       # Type-aware lint resolves workspace packages through their built types;
       # without them, imports from these packages read as error-typed values.
       - run: pnpm --filter '@sentry/mcp-core...' --filter @sentry/logger --if-present run build
+      # The CLI imports its gitignored `src/generated/` outputs, such as the
+      # OTLP messages, which read as error-typed values until generated.
+      - run: pnpm --filter sentry run generate
       - run: pnpm run lint
       - run: pnpm run check:generated
       # A merge queue run checks what two green pull requests can break

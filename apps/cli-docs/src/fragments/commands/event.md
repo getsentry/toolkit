@@ -75,3 +75,8 @@ Event IDs can be found:
 ## Explore
 
 `sentry event explore` queries aggregate data, as a table with a chart, like the Explore page. See [Explore Queries](/explore-queries/) for the shared flags, charts, and target patterns. It queries error events.
+
+## Sentry Local
+
+`event view @local/<event-id>` shows an event that Sentry Local captured, with
+no login: see [Query a session](./local/#query-a-session-with-local).

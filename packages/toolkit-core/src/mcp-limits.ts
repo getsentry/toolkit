@@ -43,7 +43,7 @@ export async function readBoundedBody(
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
   let received = 0;
-  for (;;) {
+  while (true) {
     // oxlint-disable-next-line no-await-in-loop -- reads the request body stream chunk by chunk
     const { done, value } = await reader.read();
     if (done) {

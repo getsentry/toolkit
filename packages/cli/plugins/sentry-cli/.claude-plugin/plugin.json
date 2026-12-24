@@ -1,5 +1,11 @@
 {
   "name": "sentry-cli",
   "version": "4.10.0",
-  "description": "Skills for using the Sentry CLI to interact with Sentry from the command line"
+  "description": "Skills for using the Sentry CLI to interact with Sentry from the command line",
+  "author": {
+    "name": "Sentry"
+  },
+  "homepage": "https://cli.sentry.dev",
+  "repository": "https://github.com/getsentry/toolkit",
+  "license": "FSL-1.1-Apache-2.0"
 }

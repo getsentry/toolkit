@@ -89,7 +89,7 @@ function mapInboxItem(item: InboxItem): InboxItemOutput {
 export default defineTool({
   name: "find_inbox_items",
   title: "Find Inbox Items",
-  skills: ["inspect", "triage"],
+  access: ["inspect", "triage"],
   requiredScopes: ["inbox:read"],
   experimental: true,
   description:

@@ -85,7 +85,7 @@ describe("Local control plane", () => {
     reader: ReadableStreamDefaultReader<Uint8Array>,
     buffered: { text: string },
   ): Promise<{ sessions: Record<string, unknown>[] }> {
-    for (;;) {
+    while (true) {
       const end = buffered.text.indexOf("\n\n");
       if (end !== -1) {
         const frame = buffered.text.slice(0, end);

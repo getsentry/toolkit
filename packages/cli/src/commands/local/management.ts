@@ -1,6 +1,5 @@
 /** Local control-plane management and agent query commands. */
 
-import { basename } from "node:path";
 import type { InferOutput } from "valibot";
 import type { SentryContext } from "../../context.js";
 import {
@@ -13,9 +12,11 @@ import {
   LocalEventSchema,
   LocalLogListSchema,
   LocalOkSchema,
+  LocalProcessListSchema,
   LocalRetentionSchema,
   LocalSessionListSchema,
   LocalSessionSchema,
+  LocalSessionViewSchema,
   LocalSessionWithUrlsSchema,
   LocalTraceListSchema,
   LocalTraceViewSchema,
@@ -23,6 +24,7 @@ import {
 import { buildCommand } from "../../lib/command.js";
 import {
   choiceParser,
+  LOCAL_SESSION_TARGET,
   parseLocalSession,
   parseText,
   textParser,
@@ -30,18 +32,19 @@ import {
 import { sentry } from "../../lib/app-identity.js";
 import {
   CliError,
+  EXIT,
   HOST_NOT_LOOPBACK_FIELD,
   ResolutionError,
   ValidationError,
 } from "../../lib/errors.js";
 import { formatLocalControlResult } from "../../lib/formatters/local.js";
 import { formatRelativeTime } from "../../lib/formatters/time-utils.js";
-import { sanitize } from "../../lib/formatters/local.js";
-import { shellQuote } from "../../lib/utils.js";
+import { commandArg } from "../../lib/formatters/local.js";
 import {
   formatLocalEnvelopeList,
   formatLocalEventList,
   formatLocalLogList,
+  formatLocalProcessList,
   formatLocalSessionList,
   formatLocalTraceList,
 } from "../../lib/formatters/local-lists.js";
@@ -52,6 +55,10 @@ import {
   type OutputConfig,
 } from "../../lib/formatters/output.js";
 import { buildRouteMap } from "../../lib/route-map.js";
+import {
+  type BoundArguments,
+  boundArguments,
+} from "../../lib/positional-parse.js";
 import { joinTextWords, textPositional } from "../../lib/text-positional.js";
 import {
   ensureLocalDaemon,
@@ -61,14 +68,17 @@ import {
   runLocalDaemonForeground,
   waitForLocalDaemonShutdown,
 } from "./daemon.js";
+import { describeLeftovers, leftoversOf } from "./leftover-apps.js";
 import {
   AMBIGUOUS_EVENT_CODE,
   EVENT_ID_PREFIX_MIN_LENGTH,
 } from "./event-lookup.js";
-import { parsePort } from "./server.js";
+import { parseTimeout } from "./run.js";
+import { DEFAULT_PORT, parsePort } from "./server.js";
 import { levelRank } from "./event-summary.js";
 import { AMBIGUOUS_TRACE_CODE } from "./trace-tree.js";
 import { logger } from "../../lib/logger.js";
+import { isProcessRunning } from "../../lib/process-utils.js";
 import type {
   LocalDaemonPublicState,
   LocalDaemonStatusSchema as LocalDaemonStatusSchemaSource,
@@ -79,7 +89,9 @@ import type {
   LocalEventSchema as LocalEventSchemaSource,
   LocalLogListSchema as LocalLogListSchemaSource,
   LocalOkSchema as LocalOkSchemaSource,
+  LocalProcess,
   LocalSessionListSchema as LocalSessionListSchemaSource,
+  LocalSessionViewSchema as LocalSessionViewSchemaSource,
   LocalSessionWithUrlsSchema as LocalSessionWithUrlsSchemaSource,
   LocalTraceListSchema as LocalTraceListSchemaSource,
   LocalTraceViewSchema as LocalTraceViewSchemaSource,
@@ -97,17 +109,18 @@ import {
   type LocalSession,
   SESSION_CHOICE_HEADER,
 } from "./session-store.js";
+import { defaultSessionName, validateSessionName } from "./session-name.js";
 
 type DaemonFlags = {
   readonly foreground: boolean;
   readonly host: string;
-  readonly port: number;
+  readonly port?: number;
 };
 type SessionFlags = {
   readonly "max-envelopes": number;
   readonly clientId?: string;
   readonly host: string;
-  readonly port: number;
+  readonly port?: number;
 };
 type ControlResult = Record<string, unknown>;
 
@@ -122,7 +135,7 @@ function publicDaemonState({
 
 // These commands talk only to the loopback daemon, never to Sentry, so a
 // `.sentryclirc` URL is never used and refusing it protects nothing.
-const CONTROL_COMMAND_DEFAULTS = {
+export const CONTROL_COMMAND_DEFAULTS = {
   auth: false,
   skipRcUrlCheck: true,
   output: { human: formatLocalControlResult },
@@ -149,8 +162,8 @@ const DAEMON_CONNECTION_FLAGS = {
   port: {
     kind: "parsed",
     parse: textParser(parsePort),
-    brief: "Control-plane port",
-    default: "8969",
+    brief: `Control-plane port (default: ${DEFAULT_PORT}, or a free port if it is taken)`,
+    optional: true,
   },
 } as const;
 
@@ -174,7 +187,7 @@ type ControlOptions = {
   notFound?: () => CliError | Promise<CliError>;
 };
 
-async function controlJson<T extends ControlResult = ControlResult>(
+export async function controlJson<T extends ControlResult = ControlResult>(
   path: string,
   init: RequestInit = {},
   { notFound, ...daemon }: ControlOptions = {},
@@ -373,7 +386,7 @@ function ambiguousEventError(body: unknown): ResolutionError | undefined {
   return new ResolutionError(
     `Local event ID "${redactCredentialText(body.reference)}"`,
     `matches more than one event in session "${session}"`,
-    sentry`local event list ${session}`,
+    sentry`local event list ${commandArg(session)}`,
     hints,
   );
 }
@@ -404,18 +417,30 @@ function ambiguousTraceError(body: unknown): ResolutionError | undefined {
   return new ResolutionError(
     `Local trace ID "${redactCredentialText(body.reference)}"`,
     `matches more than one trace in session "${session}"`,
-    sentry`local trace list ${session}`,
+    sentry`local trace list ${commandArg(session)}`,
     ambiguityHints(traceIds.map((id) => `Use trace ID ${id}`)),
   );
 }
 
-/** A session reference that matches no session, open or closed, on the daemon. */
-function sessionNotFoundError(reference: string): ResolutionError {
+/**
+ * A session reference that matches no session, open or closed, on the daemon.
+ * `names` are the process names given after it, which may be the rest of an
+ * unquoted session name.
+ */
+export function sessionNotFoundError(
+  reference: string,
+  names: readonly string[] = [],
+): ResolutionError {
   return new ResolutionError(
     `Local session "${reference}"`,
     "not found",
     sentry`local session list`,
     [
+      ...(names.length > 0
+        ? [
+            `If the session's name has spaces, quote it: ${commandArg([reference, ...names].join(" "))}`,
+          ]
+        : []),
       "Closed sessions are kept for three hours, and every session ends when the Local daemon stops",
     ],
   );
@@ -441,8 +466,8 @@ async function telemetryNotFoundError(
     `Local ${kind} "${id}"`,
     `not found in session "${session}"`,
     kind === "event"
-      ? sentry`local event list ${session}`
-      : sentry`local envelope list ${session}`,
+      ? sentry`local event list ${commandArg(session)}`
+      : sentry`local envelope list ${commandArg(session)}`,
     [
       ...(tooShort
         ? [
@@ -472,11 +497,12 @@ function oldDaemonError(what: "traces" | "logs"): CliError {
 async function listNotFoundError(
   session: string,
   what: "traces" | "logs",
+  names: readonly string[] = [],
 ): Promise<CliError> {
   await controlJson(
     `/sessions/${encodeURIComponent(session)}`,
     {},
-    { notFound: () => sessionNotFoundError(session) },
+    { notFound: () => sessionNotFoundError(session, names) },
   );
   return oldDaemonError(what);
 }
@@ -497,7 +523,7 @@ async function traceNotFoundError(
   return new ResolutionError(
     `Local trace "${id}"`,
     `not found in session "${session}"`,
-    sentry`local trace list ${session}`,
+    sentry`local trace list ${commandArg(session)}`,
     [
       ...(id.length < EVENT_ID_PREFIX_MIN_LENGTH
         ? [
@@ -698,6 +724,12 @@ const SESSION_WITH_URLS_OUTPUT = {
   schema: LocalSessionWithUrlsSchema,
 };
 
+const SESSION_VIEW_OUTPUT = {
+  human: (data: InferOutput<typeof LocalSessionViewSchemaSource>) =>
+    formatLocalControlResult(data),
+  schema: LocalSessionViewSchema,
+};
+
 const sessionCreateCommand = buildCommand({
   docs: { brief: "Create a Local telemetry session" },
   ...CONTROL_COMMAND_DEFAULTS,
@@ -715,11 +747,14 @@ const sessionCreateCommand = buildCommand({
     },
     positional: textPositional({
       placeholder: "name",
-      brief: "Optional session label",
+      brief: "Session name (default: the directory name)",
     }),
   },
   async *func(this: SentryContext, flags: SessionFlags, ...parts: string[]) {
-    const label = joinTextWords(parts) || basename(this.cwd);
+    const name = joinTextWords(parts);
+    const label = name
+      ? validateSessionName(name)
+      : defaultSessionName(this.cwd);
     yield new CommandOutput(
       await controlJson<SessionWithUrls>(
         "/sessions",
@@ -926,6 +961,66 @@ function parseLogLevel(value: string): string {
   return level;
 }
 
+/** A session and the processes of its runs a command is about, if not all. */
+type SessionProcesses = { session: string; names: string[] };
+
+function parseSessionProcesses(raw: readonly string[]): SessionProcesses {
+  const [session, ...names] = raw.map((word) => word.trim()).filter(Boolean);
+  if (!session) {
+    throw new ValidationError("Provide a Local session.", "session.id_missing");
+  }
+  return { session, names: [...new Set(names)] };
+}
+
+/** `<session> [<process>...]`: a session name with spaces needs quotes. */
+const sessionProcessesPositional = (brief: string) =>
+  boundArguments({
+    args: [
+      { name: "session" },
+      { name: "process", optional: true, variadic: true },
+    ],
+    brief,
+    kind: LOCAL_SESSION_TARGET,
+    parse: parseSessionProcesses,
+    resolve: (value) => Promise.resolve(value),
+  });
+
+/**
+ * Says which of the named processes sent none of the session's `what`, and
+ * which ones did. `senders` has the process names of each entry.
+ */
+function missingProcessHint(
+  what: "events" | "logs" | "traces",
+  names: readonly string[],
+  senders: readonly (readonly string[])[],
+): string | undefined {
+  const sent = new Set(senders.flat());
+  const missing = names.filter((name) => !sent.has(name));
+  if (missing.length === 0 || senders.length === 0) {
+    return;
+  }
+  return sent.size > 0
+    ? `No ${what} from ${missing.join(", ")}. These processes sent ${what}: ${[...sent].join(", ")}.`
+    : `None of this session's ${what} name their process. Only the apps of a ${sentry`local run --session`} do, and a daemon from an older CLI doesn't record it.`;
+}
+
+/** The entries that one of the named processes sent, or all without names. */
+function sentBy<T>(
+  entries: T[],
+  names: readonly string[],
+  sendersOf: (entry: T) => readonly string[],
+): T[] {
+  return names.length === 0
+    ? entries
+    : entries.filter((entry) =>
+        sendersOf(entry).some((name) => names.includes(name)),
+      );
+}
+
+/** The process that sent an event or a log, if it has a name. */
+const senderOf = ({ process }: { process?: string | undefined }) =>
+  process ? [process] : [];
+
 type EventListFlags = {
   readonly limit?: number;
   readonly type?: readonly string[];
@@ -948,7 +1043,9 @@ const eventListCommand = buildCommand({
       "List the events of a Local session, oldest first: one row per\n" +
       "envelope, such as an error, a transaction, or a batch of logs.\n\n" +
       "--type keeps the events of that type, such as error or transaction,\n" +
-      "and --limit keeps the newest N of them.",
+      "and --limit keeps the newest N of them.\n\n" +
+      "Name processes of a `local run --session` after the session to list\n" +
+      "only the events they sent. Quote a session name that has spaces.",
   },
   parameters: {
     flags: {
@@ -962,28 +1059,36 @@ const eventListCommand = buildCommand({
       limit: LOCAL_LIMIT_FLAG,
     },
     aliases: { n: "limit" },
-    positional: SESSION_REFERENCE_POSITIONAL,
+    positional: sessionProcessesPositional(
+      "Session ID or name, then the processes whose events to list (all when none are named)",
+    ),
   },
-  async *func(flags: EventListFlags, ...parts: string[]) {
-    const reference = singleReference(parts);
+  async *func(
+    flags: EventListFlags,
+    args: BoundArguments<SessionProcesses, SessionProcesses>,
+  ) {
+    const { session: reference, names } = await args.resolved;
     const { events } = await controlJson<
       InferOutput<typeof LocalEventListSchemaSource>
     >(
       `/sessions/${encodeURIComponent(reference)}/events`,
       {},
-      { notFound: () => sessionNotFoundError(reference) },
+      { notFound: () => sessionNotFoundError(reference, names) },
     );
     const types = new Set(flags.type?.map((type) => type.toLowerCase()));
+    const sent = sentBy(events, names, senderOf);
     const matching =
       types.size > 0
-        ? events.filter(({ type }) => type && types.has(type))
-        : events;
+        ? sent.filter(({ type }) => type && types.has(type))
+        : sent;
     yield new CommandOutput({
       events:
         flags.limit === undefined ? matching : matching.slice(-flags.limit),
       // Shown ID prefixes must stay unique among every event in the session.
       sessionIds: events.map(({ eventId }) => eventId),
     });
+    const hint = missingProcessHint("events", names, events.map(senderOf));
+    return hint ? { hint } : undefined;
   },
 });
 
@@ -1003,27 +1108,41 @@ const traceListCommand = buildCommand({
     fullDescription:
       "List the traces of a Local session, latest first, with each trace's\n" +
       "root, duration, span count, failed spans, and errors. --limit keeps\n" +
-      "the newest N.",
+      "the newest N.\n\n" +
+      "Name processes of a `local run --session` after the session to list\n" +
+      "only the traces they took part in. Quote a session name that has\n" +
+      "spaces.",
   },
   parameters: {
     flags: { limit: LOCAL_LIMIT_FLAG },
     aliases: { n: "limit" },
-    positional: SESSION_REFERENCE_POSITIONAL,
+    positional: sessionProcessesPositional(
+      "Session ID or name, then the processes whose traces to list (all when none are named)",
+    ),
   },
-  async *func(flags: { readonly limit?: number }, ...parts: string[]) {
-    const reference = singleReference(parts);
+  async *func(
+    flags: { readonly limit?: number },
+    args: BoundArguments<SessionProcesses, SessionProcesses>,
+  ) {
+    const { session: reference, names } = await args.resolved;
     const { traces } = await controlJson<
       InferOutput<typeof LocalTraceListSchemaSource>
     >(
       `/sessions/${encodeURIComponent(reference)}/traces`,
       {},
-      { notFound: () => listNotFoundError(reference, "traces") },
+      { notFound: () => listNotFoundError(reference, "traces", names) },
     );
+    const sendersOf = ({ processes = [] }: (typeof traces)[number]) =>
+      processes;
+    const matching = sentBy(traces, names, sendersOf);
     yield new CommandOutput({
-      traces: flags.limit === undefined ? traces : traces.slice(0, flags.limit),
+      traces:
+        flags.limit === undefined ? matching : matching.slice(0, flags.limit),
       // Shown ID prefixes must stay unique among every trace in the session.
       sessionIds: traces.map(({ traceId }) => traceId),
     });
+    const hint = missingProcessHint("traces", names, traces.map(sendersOf));
+    return hint ? { hint } : undefined;
   },
 });
 
@@ -1054,7 +1173,10 @@ const logListCommand = buildCommand({
       "batch of logs as one row; this shows each log.\n\n" +
       "--level keeps the logs at that level or more severe (warn or\n" +
       "warning), and drops logs with a level it doesn't know. --limit keeps\n" +
-      "the newest N of them.",
+      "the newest N of them.\n\n" +
+      "Name processes of a `local run --session` after the session to list\n" +
+      "only the logs they sent: those of their SDK, and their output with\n" +
+      "--capture-output. Quote a session name that has spaces.",
   },
   parameters: {
     flags: {
@@ -1071,16 +1193,21 @@ const logListCommand = buildCommand({
       },
     },
     aliases: { n: "limit" },
-    positional: SESSION_REFERENCE_POSITIONAL,
+    positional: sessionProcessesPositional(
+      "Session ID or name, then the processes whose logs to list (all when none are named)",
+    ),
   },
-  async *func(flags: LogListFlags, ...parts: string[]) {
-    const reference = singleReference(parts);
+  async *func(
+    flags: LogListFlags,
+    args: BoundArguments<SessionProcesses, SessionProcesses>,
+  ) {
+    const { session: reference, names } = await args.resolved;
     const { logs } = await controlJson<
       Pick<InferOutput<typeof LocalLogListSchemaSource>, "logs">
     >(
       `/sessions/${encodeURIComponent(reference)}/logs`,
       {},
-      { notFound: () => listNotFoundError(reference, "logs") },
+      { notFound: () => listNotFoundError(reference, "logs", names) },
     );
     // `trace view` resolves a prefix against every trace in the session,
     // including traces with no logs, so shown prefixes must be unique there.
@@ -1089,10 +1216,11 @@ const logListCommand = buildCommand({
     >(
       `/sessions/${encodeURIComponent(reference)}/traces`,
       {},
-      { notFound: () => listNotFoundError(reference, "traces") },
+      { notFound: () => listNotFoundError(reference, "traces", names) },
     );
     const minimum = flags.level === undefined ? -1 : levelRank(flags.level);
-    const matching = logs.filter(({ level }) => levelRank(level) >= minimum);
+    const sent = sentBy(logs, names, senderOf);
+    const matching = sent.filter(({ level }) => levelRank(level) >= minimum);
     const shown = matching.slice(-flags.limit);
     yield new CommandOutput({
       logs: shown,
@@ -1104,18 +1232,15 @@ const logListCommand = buildCommand({
         ]),
       ],
     });
-    return shown.length < matching.length
-      ? {
-          hint: `Showing the newest ${shown.length} of ${matching.length} logs. Pass --limit to see more.`,
-        }
-      : undefined;
+    const hints = [
+      missingProcessHint("logs", names, logs.map(senderOf)),
+      shown.length < matching.length
+        ? `Showing the newest ${shown.length} of ${matching.length} logs. Pass --limit to see more.`
+        : undefined,
+    ].filter((hint) => hint !== undefined);
+    return hints.length > 0 ? { hint: hints.join("\n") } : undefined;
   },
 });
-
-/** A session label or ID for a hint: quoted unless it is a plain word. */
-function commandArg(value: string): string {
-  return /^[\w.:-]+$/.test(value) ? value : shellQuote(sanitize(value));
-}
 
 const sessionRetentionCommand = buildCommand({
   ...CONTROL_COMMAND_DEFAULTS,
@@ -1161,26 +1286,234 @@ export const daemonRoute = buildRouteMap({
   defaultCommand: "status",
   docs: { brief: "Manage the Local control plane" },
 });
+type ProcessList = { processes: LocalProcess[] };
+
+/** How often `session restart` reads the process states. */
+const RESTART_POLL_MS = 200;
+
+/** How long `session restart` waits when --timeout is not set, in seconds. */
+const DEFAULT_RESTART_TIMEOUT_S = 30;
+
+/** Longer than a run gives its processes to stop before it kills them. */
+const STOP_RUNS_TIMEOUT_MS = 10_000;
+const STOP_RUNS_POLL_MS = 50;
+
+function listProcesses(session: string): Promise<ProcessList> {
+  return controlJson<ProcessList>(
+    `/sessions/${encodeURIComponent(session)}/processes`,
+    {},
+    { notFound: () => sessionNotFoundError(session) },
+  );
+}
+
+/** The process `name` of the session. */
+function pickProcess(
+  processes: readonly LocalProcess[],
+  session: string,
+  name: string,
+): LocalProcess {
+  const process = processes.find((candidate) => candidate.name === name);
+  if (!process) {
+    const names = processes.map((candidate) => candidate.name);
+    throw new ResolutionError(
+      `Local process "${name}" in session "${session}"`,
+      "not found",
+      sentry`local session view ${session}`,
+      [
+        names.length > 0
+          ? `Its processes are ${names.join(", ")}`
+          : `Start them with ${sentry`local run --session ${commandArg(session)}`}`,
+      ],
+    );
+  }
+  return process;
+}
+
+/** An error for a process that exited while `restart` waited for it. */
+function exitedError(session: string, process: LocalProcess): CliError {
+  const how =
+    process.signal === undefined
+      ? `with code ${process.exitCode ?? "unknown"}`
+      : `from ${process.signal}`;
+  return new CliError(
+    `Process ${process.name} exited ${how}. Fix it, then run ${sentry`local session restart ${commandArg(session)} ${commandArg(process.name)}`} again.`,
+    EXIT.GENERAL,
+  );
+}
+
+/**
+ * Read the session's processes until each of `before` has restarted and runs
+ * again. Until the run takes a restart, it still reports the process's old
+ * state, such as an earlier exit, so only a state after the restart counts.
+ */
+async function waitForRestarts(
+  session: string,
+  before: readonly LocalProcess[],
+  timeoutS: number,
+): Promise<LocalProcess[]> {
+  const deadline = timeoutS > 0 ? Date.now() + timeoutS * 1000 : Infinity;
+  for (;;) {
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
+    const { processes } = await listProcesses(session);
+    const current = before.map((old) => {
+      const process = pickProcess(processes, session, old.name);
+      return { process, restarted: process.restarts > old.restarts };
+    });
+    const exited = current.find(
+      ({ process, restarted }) => restarted && process.state === "exited",
+    );
+    if (exited) {
+      throw exitedError(session, exited.process);
+    }
+    if (
+      current.every(
+        ({ process, restarted }) => restarted && process.state === "running",
+      )
+    ) {
+      return current.map(({ process }) => process);
+    }
+    if (Date.now() >= deadline) {
+      throw new CliError(
+        `Timed out after ${timeoutS}s waiting for session ${session} to restart.`,
+        EXIT.RUN_TIMEOUT,
+      );
+    }
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
+    await new Promise((resolve) => setTimeout(resolve, RESTART_POLL_MS));
+  }
+}
+
+const sessionRestartCommand = buildCommand({
+  ...CONTROL_COMMAND_DEFAULTS,
+  docs: {
+    brief: "Restart the processes of a Local session's runs",
+    fullDescription:
+      "Stop the processes that 'sentry local run --session' started, each\n" +
+      "with its whole process group, and start their commands again with the\n" +
+      "same environment. Name processes to restart only those; the run and\n" +
+      "its other processes keep going. The session keeps its name and its\n" +
+      "telemetry ('sentry local session reset' clears it). Returns once every\n" +
+      "restarted process is running again.\n\n" +
+      "A restarted process that exits later does not end the run; restart it\n" +
+      "again once it is fixed.",
+  },
+  output: {
+    human: (data: ProcessList) => formatLocalProcessList(data),
+    schema: LocalProcessListSchema,
+  },
+  parameters: {
+    flags: {
+      timeout: {
+        kind: "parsed",
+        parse: textParser(parseTimeout),
+        brief: `Give up after N seconds and exit ${EXIT.RUN_TIMEOUT} (0 = wait as long as it takes; defaults to ${DEFAULT_RESTART_TIMEOUT_S} s)`,
+        optional: true,
+      },
+    },
+    positional: sessionProcessesPositional(
+      "Session ID or name, then the processes to restart (all when none are named)",
+    ),
+  },
+  async *func(
+    flags: { readonly timeout?: number },
+    args: BoundArguments<SessionProcesses, SessionProcesses>,
+  ) {
+    const { session, names } = await args.resolved;
+    const { processes } = await listProcesses(session);
+    const before =
+      names.length > 0
+        ? names.map((name) => pickProcess(processes, session, name))
+        : processes;
+    if (before.length === 0) {
+      throw new ResolutionError(
+        `A process in Local session "${session}"`,
+        "not found",
+        sentry`local run --session ${session} -- <command>`,
+      );
+    }
+    await Promise.all(
+      before.map(({ name }) =>
+        controlJson(
+          `/sessions/${encodeURIComponent(session)}/processes/${encodeURIComponent(name)}/restart`,
+          { method: "POST" },
+          { notFound: () => sessionNotFoundError(session) },
+        ),
+      ),
+    );
+    yield new CommandOutput({
+      processes: await waitForRestarts(
+        session,
+        before,
+        flags.timeout ?? DEFAULT_RESTART_TIMEOUT_S,
+      ),
+    });
+  },
+});
+
+/** Wait until the background runs `pids` have stopped their processes. */
+async function waitForRunsToStop(pids: ReadonlySet<number>): Promise<void> {
+  const deadline = Date.now() + STOP_RUNS_TIMEOUT_MS;
+  while ([...pids].some(isProcessRunning)) {
+    if (Date.now() >= deadline) {
+      logger.warn("The session's background run is still stopping.");
+      return;
+    }
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
+    await new Promise((resolve) => setTimeout(resolve, STOP_RUNS_POLL_MS));
+  }
+}
+
+const sessionCloseCommand = buildCommand({
+  ...CONTROL_COMMAND_DEFAULTS,
+  docs: {
+    brief: "Close a Local telemetry session",
+    fullDescription:
+      "Close a session. Its telemetry stays readable for three hours.\n\n" +
+      "This also stops the processes that 'sentry local run --detach' started\n" +
+      "in it, and returns once they have stopped. A run in a terminal keeps\n" +
+      "its processes going.",
+  },
+  output: {
+    human: (data: LocalSession) => formatLocalControlResult(data),
+    schema: LocalSessionSchema,
+  },
+  parameters: { flags: {}, positional: SESSION_REFERENCE_POSITIONAL },
+  async *func(_flags, ...parts: string[]) {
+    const reference = singleReference(parts);
+    const path = `/sessions/${encodeURIComponent(reference)}`;
+    const notFound = () => sessionNotFoundError(reference);
+    const { processes = [] } = await controlJson<
+      InferOutput<typeof LocalSessionViewSchemaSource>
+    >(path, {}, { notFound });
+    const closed = await controlJson<LocalSession>(
+      `${path}/close`,
+      { method: "POST" },
+      { notFound },
+    );
+    await waitForRunsToStop(
+      new Set(processes.flatMap(({ runPid }) => runPid ?? [])),
+    );
+    const leftovers = leftoversOf(processes);
+    if (leftovers.length > 0) {
+      logger.warn(describeLeftovers(leftovers));
+    }
+    yield new CommandOutput(closed);
+  },
+});
+
 export const sessionRoute = buildRouteMap({
   routes: {
     create: sessionCreateCommand,
     retention: sessionRetentionCommand,
     list: sessionListCommand,
     view: buildSessionCommand(
-      "View a Local telemetry session",
+      "View a Local telemetry session and the processes of its runs",
       "",
       "GET",
-      SESSION_WITH_URLS_OUTPUT,
+      SESSION_VIEW_OUTPUT,
     ),
-    close: buildSessionCommand(
-      "Close a Local telemetry session",
-      "/close",
-      "POST",
-      {
-        human: (data: LocalSession) => formatLocalControlResult(data),
-        schema: LocalSessionSchema,
-      },
-    ),
+    close: sessionCloseCommand,
+    restart: sessionRestartCommand,
     reset: buildSessionCommand(
       "Clear a Local telemetry session",
       "/reset",

@@ -12,6 +12,7 @@ import {
 } from "../../../../src/lib/wizard/utils/answers.js";
 import { getOrAskForProjectData } from "../../../../src/lib/wizard/utils/clack/index.js";
 import { terminal } from "../../../../src/lib/wizard/utils/clack/prompts.js";
+import { DEFAULT_REPLAY_SAMPLE_RATES } from "../../../../src/lib/wizard/utils/replay-sample-rates.js";
 
 vi.mock("../../../../src/lib/wizard/utils/clack/index.js", async () => ({
   ...(await vi.importActual<object>(
@@ -59,6 +60,7 @@ describe("runReactNativeWizardWithTelemetry questions", () => {
     setTag = vi.spyOn(Sentry, "setTag");
     vi.mocked(getOrAskForProjectData).mockResolvedValue({
       spotlight: false,
+      replaySampleRates: DEFAULT_REPLAY_SAMPLE_RATES,
       selfHosted: false,
       sentryUrl: "https://sentry.io/",
       authToken: "sntrys_token",

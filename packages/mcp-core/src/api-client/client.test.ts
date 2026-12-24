@@ -557,30 +557,44 @@ describe("updateTraceItemAttributeContext", () => {
       }),
     ).rejects.toThrow(/was not found in logs/);
   });
+});
 
-  /** Answers like Sentry: 204 whether or not there was context to delete. */
-  function captureDelete() {
+describe("deleteTraceItemAttributeContext", () => {
+  afterEach(() => mswServer.resetHandlers());
+
+  const CONTEXT_URL =
+    "https://sentry.io/api/0/organizations/test-org/trace-items/attributes/:key/context/";
+
+  /**
+   * Answers like Sentry: 204 when every dataset had context, or 200 listing
+   * the ones that didn't.
+   */
+  function captureDelete(missingDatasets?: string[]) {
     const captured: { url?: URL; body?: string } = {};
     mswServer.use(
       http.delete(CONTEXT_URL, async ({ request }) => {
         captured.url = new URL(request.url);
         captured.body = await request.text();
-        return new HttpResponse(null, { status: 204 });
+        return missingDatasets
+          ? HttpResponse.json({ missingDatasets })
+          : new HttpResponse(null, { status: 204 });
       }),
     );
     return captured;
   }
 
+  const api = () =>
+    new SentryApiService({ host: "sentry.io", accessToken: "test-token" });
+
   it("deletes the context from each dataset for the key and project", async () => {
     const captured = captureDelete();
 
-    const result = await api().updateTraceItemAttributeContext({
+    const result = await api().deleteTraceItemAttributeContext({
       organizationSlug: "test-org",
       attributeKey: "payment.provider",
       datasets: ["spans", "logs"],
       attributeType: "string",
       project: "4505281256090153",
-      delete: true,
     });
 
     expect(captured.url?.pathname).toBe(
@@ -593,19 +607,18 @@ describe("updateTraceItemAttributeContext", () => {
       "logs",
     ]);
     expect(captured.body).toBe("");
-    expect(result).toEqual([]);
+    expect(result).toEqual({});
   });
 
   it("deletes org-wide context", async () => {
     const captured = captureDelete();
 
-    const result = await api().updateTraceItemAttributeContext({
+    const result = await api().deleteTraceItemAttributeContext({
       organizationSlug: "test-org",
       attributeKey: "checkout.retries",
       datasets: ["tracemetrics"],
       attributeType: "number",
       project: "-1",
-      delete: true,
     });
 
     expect(captured.url?.searchParams.get("project")).toBe("-1");
@@ -613,7 +626,57 @@ describe("updateTraceItemAttributeContext", () => {
     expect(captured.url?.searchParams.getAll("dataset")).toEqual([
       "tracemetrics",
     ]);
-    expect(result).toEqual([]);
+    expect(result).toEqual({});
+  });
+
+  it("returns the datasets that had no context to delete", async () => {
+    captureDelete(["logs", "tracemetrics"]);
+
+    const result = await api().deleteTraceItemAttributeContext({
+      organizationSlug: "test-org",
+      attributeKey: "payment.provider",
+      datasets: ["spans", "logs", "tracemetrics"],
+      attributeType: "string",
+      project: "4505281256090153",
+    });
+
+    expect(result).toEqual({ missingDatasets: ["logs", "tracemetrics"] });
+  });
+
+  it("fails when Sentry lists a dataset it can't have been sent", async () => {
+    captureDelete(["errors"]);
+
+    await expect(
+      api().deleteTraceItemAttributeContext({
+        organizationSlug: "test-org",
+        attributeKey: "payment.provider",
+        datasets: ["spans", "logs"],
+        attributeType: "string",
+        project: "4505281256090153",
+      }),
+    ).rejects.toBeInstanceOf(z.ZodError);
+  });
+
+  it("fails when Sentry's 200 body is cut off", async () => {
+    mswServer.use(
+      http.delete(
+        CONTEXT_URL,
+        () =>
+          new HttpResponse('{"missingDatasets": ["lo', {
+            headers: { "Content-Type": "application/json" },
+          }),
+      ),
+    );
+
+    await expect(
+      api().deleteTraceItemAttributeContext({
+        organizationSlug: "test-org",
+        attributeKey: "payment.provider",
+        datasets: ["spans", "logs"],
+        attributeType: "string",
+        project: "4505281256090153",
+      }),
+    ).rejects.toThrow(/Failed to parse JSON response/);
   });
 
   it.each([
@@ -628,7 +691,12 @@ describe("updateTraceItemAttributeContext", () => {
       detail: "You do not have permission to perform this action.",
       errorClass: ApiPermissionError,
     },
-    { status: 404, detail: "Not found", errorClass: ApiNotFoundError },
+    {
+      status: 404,
+      detail:
+        "No context found for `payment.provider` in `spans` with attributeType `string` for project `checkout`.",
+      errorClass: ApiNotFoundError,
+    },
   ])(
     "passes on Sentry's $status error when the delete is rejected",
     async ({ status, detail, errorClass }) => {
@@ -639,13 +707,12 @@ describe("updateTraceItemAttributeContext", () => {
       );
 
       const error = await api()
-        .updateTraceItemAttributeContext({
+        .deleteTraceItemAttributeContext({
           organizationSlug: "test-org",
           attributeKey: "payment.provider",
           datasets: ["spans"],
           attributeType: "string",
           project: "4505281256090153",
-          delete: true,
         })
         .catch((cause: unknown) => cause);
 
@@ -653,6 +720,29 @@ describe("updateTraceItemAttributeContext", () => {
       expect(error).toMatchObject({ status, detail });
     },
   );
+
+  it("explains a 404 without a message as missing features", async () => {
+    mswServer.use(
+      http.delete(CONTEXT_URL, () => new HttpResponse(null, { status: 404 })),
+    );
+
+    const error = await api()
+      .deleteTraceItemAttributeContext({
+        organizationSlug: "test-org",
+        attributeKey: "payment.provider",
+        datasets: ["spans"],
+        attributeType: "string",
+        project: "4505281256090153",
+      })
+      .catch((cause: unknown) => cause);
+
+    expect(error).toBeInstanceOf(ApiNotFoundError);
+    expect(error).toMatchObject({
+      status: 404,
+      message:
+        "This organization can't delete attribute context. Context editing is not enabled for this organization OR this organization does not have traces, logs or metrics set up.",
+    });
+  });
 });
 
 describe("getIssueUrl", () => {
@@ -1427,29 +1517,6 @@ describe("getProject", () => {
     accessToken: "test-token",
   });
 
-  it("keeps the default request and full organization response", async () => {
-    const requests: string[] = [];
-    mswServer.use(
-      http.get(
-        "https://sentry.io/api/0/projects/test-org/backend/",
-        ({ request }) => {
-          requests.push(request.url);
-          return HttpResponse.json(project);
-        },
-      ),
-    );
-
-    const result = await api.getProject({
-      organizationSlug: "test-org",
-      projectSlugOrId: "backend",
-    });
-
-    expect(requests).toEqual([
-      "https://sentry.io/api/0/projects/test-org/backend/",
-    ]);
-    expect(result).toEqual(project);
-  });
-
   it("collapses organization on the regional host and preserves project capabilities", async () => {
     const collapsedProject = {
       ...project,
@@ -1470,7 +1537,6 @@ describe("getProject", () => {
       {
         organizationSlug: "test-org",
         projectSlugOrId: "backend",
-        collapse: "organization",
       },
       { host: "eu.sentry.io" },
     );

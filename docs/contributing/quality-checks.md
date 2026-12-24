@@ -35,6 +35,6 @@ happy-path inline snapshot test. Review tool output snapshots against
 - [ ] Quality checks pass (`pnpm run typecheck && pnpm run lint && pnpm run test`)
 - [ ] Tool count within limits
 - [ ] New tools have tests with inline snapshots
-- [ ] Tool/skill definitions regenerated if tools changed (`pnpm run --filter @sentry/mcp-core generate-definitions`)
+- [ ] Tool/access definitions regenerated if tools changed (`pnpm run --filter @sentry/mcp-core generate-definitions`)
 - [ ] Package-specific CI checks are in `package.json#sentryCi`, not a new workflow
 - [ ] Documentation updated if patterns changed

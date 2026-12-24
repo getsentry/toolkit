@@ -174,7 +174,7 @@
       },
       {
         "name": "get_sentry_mcp_info",
-        "description": "Get the version and details of the running Sentry MCP server, e.g. to check compatibility with a skill or integration.",
+        "description": "Get the version and details of the running Sentry MCP server, e.g. to check compatibility with an integration.",
         "requiredScopes": []
       },
       {
@@ -274,7 +274,7 @@
       },
       {
         "name": "whoami",
-        "description": "Identify the authenticated Sentry user: name and email.",
+        "description": "Identify the authenticated Sentry user: name, email, and the scopes their token has.",
         "requiredScopes": []
       }
     ]
@@ -324,7 +324,7 @@
       },
       {
         "name": "get_sentry_mcp_info",
-        "description": "Get the version and details of the running Sentry MCP server, e.g. to check compatibility with a skill or integration.",
+        "description": "Get the version and details of the running Sentry MCP server, e.g. to check compatibility with an integration.",
         "requiredScopes": []
       },
       {
@@ -384,7 +384,7 @@
       },
       {
         "name": "whoami",
-        "description": "Identify the authenticated Sentry user: name and email.",
+        "description": "Identify the authenticated Sentry user: name, email, and the scopes their token has.",
         "requiredScopes": []
       }
     ]
@@ -415,7 +415,7 @@
       },
       {
         "name": "get_sentry_mcp_info",
-        "description": "Get the version and details of the running Sentry MCP server, e.g. to check compatibility with a skill or integration.",
+        "description": "Get the version and details of the running Sentry MCP server, e.g. to check compatibility with an integration.",
         "requiredScopes": []
       },
       {
@@ -430,7 +430,7 @@
       },
       {
         "name": "whoami",
-        "description": "Identify the authenticated Sentry user: name and email.",
+        "description": "Identify the authenticated Sentry user: name, email, and the scopes their token has.",
         "requiredScopes": []
       }
     ]
@@ -510,7 +510,7 @@
       },
       {
         "name": "get_sentry_mcp_info",
-        "description": "Get the version and details of the running Sentry MCP server, e.g. to check compatibility with a skill or integration.",
+        "description": "Get the version and details of the running Sentry MCP server, e.g. to check compatibility with an integration.",
         "requiredScopes": []
       },
       {
@@ -590,7 +590,7 @@
       },
       {
         "name": "whoami",
-        "description": "Identify the authenticated Sentry user: name and email.",
+        "description": "Identify the authenticated Sentry user: name, email, and the scopes their token has.",
         "requiredScopes": []
       }
     ]
@@ -700,7 +700,7 @@
       },
       {
         "name": "get_sentry_mcp_info",
-        "description": "Get the version and details of the running Sentry MCP server, e.g. to check compatibility with a skill or integration.",
+        "description": "Get the version and details of the running Sentry MCP server, e.g. to check compatibility with an integration.",
         "requiredScopes": []
       },
       {
@@ -754,7 +754,7 @@
       },
       {
         "name": "whoami",
-        "description": "Identify the authenticated Sentry user: name and email.",
+        "description": "Identify the authenticated Sentry user: name, email, and the scopes their token has.",
         "requiredScopes": []
       }
     ]
@@ -784,7 +784,7 @@
       },
       {
         "name": "get_sentry_mcp_info",
-        "description": "Get the version and details of the running Sentry MCP server, e.g. to check compatibility with a skill or integration.",
+        "description": "Get the version and details of the running Sentry MCP server, e.g. to check compatibility with an integration.",
         "requiredScopes": []
       },
       {
@@ -799,7 +799,7 @@
       },
       {
         "name": "whoami",
-        "description": "Identify the authenticated Sentry user: name and email.",
+        "description": "Identify the authenticated Sentry user: name, email, and the scopes their token has.",
         "requiredScopes": []
       }
     ]

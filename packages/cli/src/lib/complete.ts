@@ -155,6 +155,8 @@ const GENERATED = generatedTargets as {
 
 /** What a completer reads besides the partial. */
 type CompleterContext = {
+  /** The command's path, such as `trace list`. */
+  command: string;
   /** Positionals before the word being completed, flags removed. */
   positionals: string[];
   /**
@@ -233,7 +235,8 @@ function remainingFlagNames(
  */
 function findSlot(words: string[]): CompletionSlot | undefined {
   for (let length = 1; length <= words.length; length++) {
-    const command = GENERATED.commands[words.slice(0, length).join(" ")];
+    const path = words.slice(0, length).join(" ");
+    const command = GENERATED.commands[path];
     if (!command) {
       continue;
     }
@@ -258,6 +261,7 @@ function findSlot(words: string[]): CompletionSlot | undefined {
     const flagNames = remainingFlagNames(command, words.slice(length));
     if (flag !== undefined) {
       return {
+        command: path,
         kind: command.flags[flag] ?? null,
         positionals,
         flagValues,
@@ -275,6 +279,7 @@ function findSlot(words: string[]): CompletionSlot | undefined {
         ? undefined
         : command.choices?.[index];
     return {
+      command: path,
       kind: command.positionals[index] ?? null,
       positionals,
       flagValues,
@@ -302,23 +307,36 @@ const completeCachedIssues = entityCompleter("issue", completeOrgSlashProject);
  * after `org/`, which is no target to extend; otherwise
  * {@link completeCachedIssues}.
  */
-async function completeIssues(partial: string): Promise<Completion[]> {
+async function completeIssues(
+  partial: string,
+  { command }: CompleterContext,
+): Promise<Completion[]> {
+  const isLocal = partial.startsWith("@local/");
+  if (isLocal && !GENERATED.commands[command]?.supportsLocal) {
+    return [];
+  }
+  // A session goes before an event ID, but selects no issue.
+  const local =
+    partial.startsWith("@") && (!isLocal || command === "event view")
+      ? await completeLocalTarget(partial, command)
+      : [];
   const slash = partial.indexOf("/");
   const prefix = partial.slice(0, slash + 1);
   const rest = partial.slice(slash + 1);
-  if (!rest.startsWith("@")) {
+  if (!(rest.startsWith("@") || isLocal)) {
     return await completeCachedIssues(partial);
   }
   if (rest.includes("/")) {
     return [];
   }
   const { ISSUE_SELECTORS } = await import("./arg-parsing.js");
-  return Object.entries(ISSUE_SELECTORS)
+  const selectors = Object.entries(ISSUE_SELECTORS)
     .filter(([selector]) => selector.startsWith(rest.toLowerCase()))
     .map(([selector, picks]) => ({
       value: `${prefix}${selector}`,
       description: picks,
     }));
+  return [...selectors, ...local];
 }
 
 /**
@@ -339,13 +357,19 @@ const completeDashboards = entityCompleter(
 const COMPLETERS = Object.freeze({
   /** Organization slugs only (e.g. `org`, `org/version`, `org/id`). */
   org: (partial) => completeOrgSlugs(partial),
-  /** `org/` prefixes, `org/project` pairs, and project aliases. */
-  "org/project": (partial) => completeOrgSlashProject(partial),
+  /**
+   * `org/` prefixes, `org/project` pairs, and project aliases, or
+   * `@local/<session>` for a partial that starts with `@`.
+   */
+  "org/project": (partial, { command }) =>
+    partial.startsWith("@")
+      ? completeLocalTarget(partial, command)
+      : completeOrgSlashProject(partial),
   /**
    * What `org/project` does plus cached issue short IDs, or magic selectors
    * (`@latest`, `org/@latest`) for a partial that starts one.
    */
-  issue: (partial) => completeIssues(partial),
+  issue: completeIssues,
   /**
    * `org/` prefixes and cached dashboards (`org/<id>`), in the first word
    * only: in `<org/project> <id-or-title>`, the org of the second word is
@@ -1139,6 +1163,31 @@ async function completeLocalSessions(partial: string): Promise<Completion[]> {
     value,
     description,
   })).filter(({ value }) => value.startsWith(partial));
+}
+
+/**
+ * `@local/`, then the running Local daemon's sessions after it, for a command
+ * that reads them.
+ */
+async function completeLocalTarget(
+  partial: string,
+  command: string,
+): Promise<Completion[]> {
+  if (!GENERATED.commands[command]?.supportsLocal) {
+    return [];
+  }
+  const { LOCAL_ORG } = await import("./local-server.js");
+  const prefix = `${LOCAL_ORG}/`;
+  if (!partial.startsWith(prefix)) {
+    return prefix.startsWith(partial)
+      ? [{ value: prefix, description: "Sentry Local" }]
+      : [];
+  }
+  const sessions = await completeLocalSessions(partial.slice(prefix.length));
+  return sessions.map(({ value, description }) => ({
+    value: `${prefix}${value}`,
+    description,
+  }));
 }
 
 /** Servers of stored accounts, described by the accounts on each. */

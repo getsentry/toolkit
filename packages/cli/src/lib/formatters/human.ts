@@ -349,6 +349,11 @@ export function formatShortId(
   const opts: FormatShortIdOptions =
     typeof options === "string" ? { projectSlug: options } : (options ?? {});
 
+  // An issue without a short ID like Sentry's has a target: `@local/<id>`.
+  if (shortId.includes("/")) {
+    return shortId;
+  }
+
   const { projectSlug, projectAlias, isMultiProject } = opts;
   const upperShortId = shortId.toUpperCase();
 
@@ -680,7 +685,10 @@ export function writeIssueTable(
     // USERS — affected user count
     {
       header: "USERS",
-      value: ({ issue }) => abbreviateCount(`${issue.userCount ?? 0}`),
+      value: ({ issue }) =>
+        issue.userCount === undefined
+          ? ""
+          : abbreviateCount(`${issue.userCount}`),
       align: "right",
     },
     // TRIAGE — combined priority + fixability for actionability
@@ -898,7 +906,9 @@ export function formatIssueDetails(issue: SentryIssue): string {
   }
 
   kvRows.push(["Events", String(issue.count ?? 0)]);
-  kvRows.push(["Users", String(issue.userCount ?? 0)]);
+  if (issue.userCount !== undefined) {
+    kvRows.push(["Users", String(issue.userCount)]);
+  }
 
   if (issue.firstSeen) {
     let firstSeenLine = formatLocalDateTime(issue.firstSeen);
@@ -2033,6 +2043,14 @@ function buildAuthDetailRows(data: AuthStatusData): [string, string][] {
         data.token.refreshEnabled ? "enabled" : "disabled (no refresh token)",
       ]);
     }
+  }
+  if (data.scopes) {
+    rows.push([
+      "Scopes",
+      data.scopes.length > 0
+        ? data.scopes.map((scope) => inlineCode(scope)).join(", ")
+        : "none",
+    ]);
   }
   return rows;
 }

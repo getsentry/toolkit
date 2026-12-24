@@ -12,32 +12,32 @@ This package holds the MCP tools and server shared by the hosted service and the
 
 ## Authorization
 
-The MCP server uses a **skills-based authorization system** that maps user-friendly capabilities to technical API permissions.
+The MCP server uses a **access-based authorization system** that maps user-friendly capabilities to technical API permissions.
 
-### Available Skills
+### Available Access
 
-By default (no `--skills` flag), the MCP server grants active, non-deprecated skills for non-interactive convenience:
+By default (no `--access` flag), the MCP server grants active, non-deprecated access for non-interactive convenience:
 
 - **`inspect`** (default) - View organizations, projects, teams, issues, traces, and search for errors
 - **`seer`** (default) - Use Seer to analyze issues and generate fix recommendations
 - **`triage`** - Resolve, assign, and update issues
 - **`project-management`** - Create and modify projects, teams, and DSNs
 
-Documentation tools (`search_docs`, `get_doc`) are available through the `inspect` skill. The legacy `docs` skill can still be requested explicitly for docs-only catalog access, but it is not granted by default.
+Documentation tools (`search_docs`, `get_doc`) are available through the `inspect` access. The legacy `docs` access can still be requested explicitly for docs-only catalog access, but it is not granted by default.
 
-### Customizing Skills
+### Customizing Access
 
-You can limit which skills are granted using the `--skills` flag:
+You can limit which access is granted using the `--access` flag:
 
 ```shell
-# Default: active skills (inspect, seer, triage, project-management)
+# Default: active access (inspect, seer, triage, project-management)
 npx @sentry/mcp-server@latest
 
-# Limit to specific skills only
-npx @sentry/mcp-server@latest --skills=inspect,docs
+# Limit to specific access only
+npx @sentry/mcp-server@latest --access=inspect,docs
 
-# Grant all active, non-deprecated skills, overriding MCP_SKILLS
-npx @sentry/mcp-server@latest --all-skills
+# Grant all active, non-deprecated access, overriding MCP_ACCESS
+npx @sentry/mcp-server@latest --all-access
 
 # Self-hosted Sentry
 SENTRY_HOST=sentry.example.com npx @sentry/mcp-server@latest
@@ -66,7 +66,7 @@ When a session is scoped to a specific organization or project (tenant-bound con
 - **`find_projects`** is hidden when the session is constrained to a specific project (`projectSlug` constraint)
 - **`create_project`** is hidden when the session is constrained to a specific project (`projectSlug` constraint)
 
-This ensures that only relevant tools are available in constrained contexts. When constraints are not set, all tools are available based on your granted skills.
+This ensures that only relevant tools are available in constrained contexts. When constraints are not set, all tools are available based on your granted access.
 
 ### Environment Variables
 
@@ -76,9 +76,9 @@ You can also use environment variables:
 SENTRY_AUTH_TOKEN=your-token          # Optional after `auth login`; wins over it
 # Optional overrides. Leave unset to use the default SaaS host
 SENTRY_HOST=sentry.example.com         # Self-hosted Sentry hostname
-MCP_SKILLS=inspect,docs,triage         # Limit to specific skills
-MCP_SCOPES=org:read,event:read         # Override default scopes (replaces defaults) - DEPRECATED, use MCP_SKILLS
-MCP_ADD_SCOPES=event:write             # Add to default scopes (keeps defaults) - DEPRECATED, use MCP_SKILLS
+MCP_ACCESS=inspect,docs,triage         # Limit to specific access
+MCP_SCOPES=org:read,event:read         # Override default scopes (replaces defaults) - DEPRECATED, use MCP_ACCESS
+MCP_ADD_SCOPES=event:write             # Add to default scopes (keeps defaults) - DEPRECATED, use MCP_ACCESS
 
 # LLM provider configuration for AI-powered search tools
 OPENAI_API_KEY=your-openai-key         # Use OpenAI for AI-powered search tools
@@ -107,14 +107,14 @@ To utilize the `stdio` transport, create a User Auth Token in Sentry with these 
 
 **Additional (for write operations)**:
 
-- `event:write` - Required for `triage` skill
-- `project:write`, `team:write` - Required for `project-management` skill
+- `event:write` - Required for `triage` access
+- `project:write`, `team:write` - Required for `project-management` access
 
-The MCP server will automatically request the appropriate scopes based on your granted skills.
+The MCP server will automatically request the appropriate scopes based on your granted access.
 
 ### Migration from Scopes (Deprecated)
 
-> ⚠️ **Deprecated**: The `--scopes` and `--add-scopes` flags are deprecated. Use `--skills` instead.
+> ⚠️ **Deprecated**: The `--scopes` and `--add-scopes` flags are deprecated. Use `--access` instead.
 
 If you're currently using scopes:
 
@@ -123,7 +123,7 @@ If you're currently using scopes:
 npx @sentry/mcp-server@latest --scopes=org:read,event:write
 
 # NEW (recommended)
-npx @sentry/mcp-server@latest --skills=inspect,triage
+npx @sentry/mcp-server@latest --access=inspect,triage
 ```
 
 The host configuration accepts two distinct formats:

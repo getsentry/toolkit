@@ -41,6 +41,7 @@ function detectSpansNeverSent({
   return {
     rank: 0,
     id: TRACE_SIDE_QUEST_IDS.traceSpansNeverSent,
+    projectIds: projects.map(({ id }) => String(id)),
     tip: [
       `${only ? `Project ${inlineCode(only.slug)} has` : "These projects have"} never sent spans to Sentry, so this trace has no spans.`,
       "To see the requests and calls around an error, turn on tracing.",

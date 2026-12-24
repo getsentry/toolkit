@@ -43,11 +43,12 @@ import {
   getMainActivity,
   isSentryConfigured,
 } from "./manifest.js";
+import { type ManifestOptions } from "./templates.js";
 import {
-  type ManifestOptions,
-  replayOnErrorSampleRate,
-  replaySessionSampleRate,
-} from "./templates.js";
+  formatSampleRate,
+  getReplaySettingsMessage,
+  type ReplaySampleRates,
+} from "../utils/replay-sample-rates.js";
 
 const GRADLE_PLUGIN_DOCS = "https://docs.sentry.io/platforms/android/#install";
 /** Env var that gives the Gradle plugin an auth token where `sentry.properties` has none. */
@@ -120,7 +121,9 @@ async function runAndroidWizardWithTelemetry(
       `${chalk.cyan("AndroidManifest.xml")} already configures the Sentry SDK, so the Tracing, Logs, Profiling and Session Replay options stay as they are.`,
     );
   }
-  const features = sentryConfigured ? NO_FEATURES : await askFeatures();
+  const features = sentryConfigured
+    ? NO_FEATURES
+    : await askFeatures(projectData.replaySampleRates);
 
   // ======== STEP 1. Add Sentry Gradle Plugin to build.gradle(.kts) ============
   clack.log.step(
@@ -286,7 +289,9 @@ const NO_FEATURES: Features = {
 };
 
 /** Ask which features to set up, or take the answers from flags. */
-async function askFeatures(): Promise<Features> {
+async function askFeatures(
+  replaySampleRates: ReplaySampleRates,
+): Promise<Features> {
   const enableTracing = await askFlagQuestion("tracing", {
     enabledHint: "recommended",
   });
@@ -326,14 +331,23 @@ async function askFeatures(): Promise<Features> {
 
   if (enableReplay) {
     clack.log.info(
-      `Session Replay will be enabled with default settings (session-sample-rate: ${replaySessionSampleRate}, on-error-sample-rate: ${replayOnErrorSampleRate}).`,
+      getReplaySettingsMessage(
+        replaySampleRates,
+        `session-sample-rate: ${formatSampleRate(replaySampleRates.sessionSampleRate)}, on-error-sample-rate: ${formatSampleRate(replaySampleRates.onErrorSampleRate)}`,
+      ),
     );
     clack.log.message(
       "By default, all text content and images will be masked for privacy. You can customize this later.",
     );
   }
 
-  return { enableLogs, enableTracing, enableProfiling, enableReplay };
+  return {
+    enableLogs,
+    enableTracing,
+    enableProfiling,
+    enableReplay,
+    replaySampleRates,
+  };
 }
 
 /**

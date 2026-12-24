@@ -435,6 +435,52 @@ export function createSourceBundle(
   });
 }
 
+/**
+ * Build a source bundle from a list of source paths, for a debug file too
+ * large for {@link createSourceBundle} to parse.
+ *
+ * @param object - The object the bundle is for.
+ * @param objectName - Name stamped on the bundle (typically the input file name).
+ * @param paths - The source paths the object references, each once, as
+ *   symbolic reports them (see `listPdbSourcePaths`).
+ * @param readSource - Supplies source content for a path, or `null` to skip.
+ */
+export function createSourceBundleFromPaths(
+  object: Pick<DifObjectInfo, "arch" | "debugId">,
+  objectName: string,
+  paths: Iterable<string>,
+  readSource: (path: string) => Uint8Array | null,
+): SourceBundleResult {
+  return withParser(() => {
+    const { debugId } = object;
+    const writer = new SourceBundleWriter();
+    let finishing = false;
+    try {
+      // The attributes `writeObject` sets.
+      writer.setAttribute("arch", object.arch);
+      writer.setAttribute("debug_id", debugId);
+      writer.setAttribute("object_name", objectName);
+      let fileCount = 0;
+      for (const path of paths) {
+        const content = readSource(path);
+        if (content !== null && writer.addFile(path, content)) {
+          fileCount += 1;
+        }
+      }
+      if (fileCount === 0) {
+        return { bundle: null, debugId, fileCount, objectCount: 1 };
+      }
+      // finish() consumes the writer, so it must not be freed after this.
+      finishing = true;
+      return { bundle: writer.finish(), debugId, fileCount, objectCount: 1 };
+    } finally {
+      if (!finishing) {
+        freeHandles([writer]);
+      }
+    }
+  });
+}
+
 /** Result of computing a Unity IL2CPP line mapping for a debug information file. */
 export type Il2cppMappingResult = {
   /** The serialized IL2CPP C++→C# line-mapping JSON document bytes. */

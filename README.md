@@ -99,19 +99,19 @@ deployments that only expose plain HTTP, use an <code>http://</code>
 <code>SENTRY_URL</code> instead. See the
 [CLI self-hosted guide](https://cli.sentry.dev/self-hosted/).
 
-Seer is not part of self-hosted Sentry, so the `seer` skill is left out of the
-default skill set whenever the host is not `sentry.io`. If your
+Seer is not part of self-hosted Sentry, so the `seer` access is left out of the
+default access set whenever the host is not `sentry.io`. If your
 self-hosted deployment does run Seer, opt back in explicitly:
 
 ```shell
-SENTRY_HOST=sentry.example.com sentry mcp --skills=inspect,seer
+SENTRY_HOST=sentry.example.com sentry mcp --access=inspect,seer
 ```
 
-You can also disable any other skill to prevent unsupported tools from being
+You can also disable any other kind of access to prevent unsupported tools from being
 exposed:
 
 ```shell
-SENTRY_HOST=sentry.example.com sentry mcp --disable-skills=project-management
+SENTRY_HOST=sentry.example.com sentry mcp --disable-access=project-management
 ```
 
 For self-hosted instances without TLS:
@@ -160,8 +160,8 @@ validate, exchange, or refresh the upstream token. It forwards the token through
 the same Sentry API calls used by OAuth-backed sessions, and the client or
 upstream provider remains responsible for token lifetime and refresh.
 
-Direct remote auth defaults to all active MCP skills. You can narrow the exposed
-tools with `?skills=inspect,triage` or `?disable-skills=seer`.
+Direct remote auth defaults to all active MCP access. You can narrow the exposed
+tools with `?access=inspect,triage` or `?disable-access=seer`.
 
 #### Environment Variables
 
@@ -177,10 +177,14 @@ OPENROUTER_MODEL=            # Optional OpenRouter model, defaults to 'openai/gp
 OPENROUTER_REASONING_EFFORT= # Optional OpenRouter reasoning effort, defaults to 'high'
 
 # Optional overrides
-SENTRY_HOST=                 # For self-hosted deployments (drops 'seer' from the default skills)
-MCP_SKILLS=                  # Grant specific skills (comma-separated, e.g. 'inspect,seer')
-MCP_DISABLE_SKILLS=          # Disable specific skills (comma-separated, e.g. 'project-management')
+SENTRY_HOST=                 # For self-hosted deployments (drops 'seer' from the default access)
+MCP_ACCESS=                  # Grant specific access (comma-separated, e.g. 'inspect,seer')
+MCP_DISABLE_ACCESS=          # Disable specific access (comma-separated, e.g. 'project-management')
 ```
+
+Access used to be called skills. The old names (`--skills`,
+`--disable-skills`, `--all-skills`, `MCP_SKILLS`, `MCP_DISABLE_SKILLS`, and
+the `skills` and `disable-skills` query parameters) still work.
 
 **Important:** Always set `EMBEDDED_AGENT_PROVIDER` to explicitly specify your LLM provider. Auto-detection based on API keys alone is deprecated and will be removed in a future release. See [docs/operations/embedded-agents.md](docs/operations/embedded-agents.md) for detailed configuration options.
 
@@ -204,9 +208,9 @@ MCP_DISABLE_SKILLS=          # Disable specific skills (comma-separated, e.g. 'p
 If you leave the host variable unset, the CLI automatically targets the Sentry
 SaaS service. Only set the override when you operate self-hosted Sentry.
 
-Setting `SENTRY_HOST` to a self-hosted host also drops the `seer` skill from
+Setting `SENTRY_HOST` to a self-hosted host also drops the `seer` access from
 the default set, since Seer is not available on self-hosted Sentry. For a
-self-hosted deployment that does run Seer, opt in with `MCP_SKILLS`:
+self-hosted deployment that does run Seer, opt in with `MCP_ACCESS`:
 
 ```json
 {
@@ -216,7 +220,7 @@ self-hosted deployment that does run Seer, opt in with `MCP_SKILLS`:
       "args": ["mcp"],
       "env": {
         "SENTRY_HOST": "sentry.example.com",
-        "MCP_SKILLS": "inspect,seer"
+        "MCP_ACCESS": "inspect,seer"
       }
     }
   }

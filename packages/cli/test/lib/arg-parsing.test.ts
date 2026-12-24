@@ -368,6 +368,29 @@ describe("parseOrgProjectArg", () => {
         "starts with '@'",
       );
     });
+
+    test("@local passes as the organization only", () => {
+      expect(parseOrgProjectArg("@local/web")).toEqual({
+        type: "explicit",
+        org: "@local",
+        project: "web",
+      });
+      expect(parseOrgProjectArg("@local/")).toEqual({
+        type: "org-all",
+        org: "@local",
+      });
+      for (const target of ["@local", "/@local", "acme/@local"]) {
+        expect(() => parseOrgProjectArg(target)).toThrow(
+          "'@local' is the Sentry Local organization",
+        );
+      }
+      expect(() => parseOrgProjectArg("@local/my app")).toThrow(
+        "Invalid session name: contains a space",
+      );
+      for (const target of ["@locl/web", "@LOCAL/web", "@local2/"]) {
+        expect(() => parseOrgProjectArg(target)).toThrow("starts with '@'");
+      }
+    });
   });
 });
 

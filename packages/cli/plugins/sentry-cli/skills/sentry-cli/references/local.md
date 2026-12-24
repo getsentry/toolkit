@@ -18,7 +18,7 @@ Start the Local control-plane daemon
 **Flags:**
 - `--foreground - Run in the foreground`
 - `--host <value> - Loopback host - (default: "localhost")`
-- `--port <value> - Control-plane port - (default: "8969")`
+- `--port <value> - Control-plane port (default: 8969, or a free port if it is taken)`
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
@@ -107,7 +107,7 @@ View a raw Local envelope
 | `contentType` | string | Content type it was sent with |
 | `data` | string | The raw envelope, base64-encoded |
 
-### `sentry local event list <session...>`
+### `sentry local event list <session> [<process>...]`
 
 List decoded events for a Local session
 
@@ -115,7 +115,7 @@ List decoded events for a Local session
 
 | Argument | Description |
 |----------|-------------|
-| `<session...>` | Session ID or name |
+| `<session> [<process>...]` | Session ID or name, then the processes whose events to list (all when none are named) |
 
 **Flags:**
 - `--type <value>... - Only list events of this type (repeatable)`
@@ -137,6 +137,7 @@ List decoded events for a Local session
 | `events[].timestamp` | string | When the SDK recorded it, ISO 8601 |
 | `events[].traceId` | string | Trace ID, when the item or envelope header has one |
 | `events[].count` | number | Logs in a log batch, or spans in a span batch |
+| `events[].process` | string | Process of a `local run --session` that sent it: its --app name, or its position |
 | `events[].receivedAt` | string | When the receiver accepted it, ISO 8601 |
 
 ### `sentry local event view <session event...>`
@@ -162,10 +163,11 @@ View a decoded Local event
 | `timestamp` | string | When the SDK recorded it, ISO 8601 |
 | `traceId` | string | Trace ID, when the item or envelope header has one |
 | `count` | number | Logs in a log batch, or spans in a span batch |
+| `process` | string | Process of a `local run --session` that sent it: its --app name, or its position |
 | `receivedAt` | string | When the receiver accepted it, ISO 8601 |
 | `envelope` | unknown | The decoded envelope: [header, [[item header, payload], …]] |
 
-### `sentry local log list <session...>`
+### `sentry local log list <session> [<process>...]`
 
 List logs in a Local session
 
@@ -173,7 +175,7 @@ List logs in a Local session
 
 | Argument | Description |
 |----------|-------------|
-| `<session...>` | Session ID or name |
+| `<session> [<process>...]` | Session ID or name, then the processes whose logs to list (all when none are named) |
 
 **Flags:**
 - `--level <value> - Only list logs at this level or more severe`
@@ -191,6 +193,7 @@ List logs in a Local session
 | `logs[].timestamp` | number | When the SDK wrote it, epoch seconds |
 | `logs[].traceId` | string | Trace it was written in |
 | `logs[].spanId` | string | Span it was written in |
+| `logs[].process` | string | Process of a `local run --session` that sent it: its --app name, or its position |
 | `hasMore` | boolean | Whether --limit left out older logs |
 
 ### `sentry local serve`
@@ -198,7 +201,7 @@ List logs in a Local session
 Start the local dev server and tail events
 
 **Flags:**
-- `-p, --port <value> - Port to listen on - (default: "8969")`
+- `-p, --port <value> - Port to listen on (default: 8969)`
 - `-H, --host <value> - Hostname to bind to - (default: "localhost")`
 - `-q, --quiet - Suppress per-envelope tail output`
 - `-f, --filter <value>... - Only show items of this type (repeatable: error, transaction, log, ai)`
@@ -206,7 +209,7 @@ Start the local dev server and tail events
 - `-o, --open - Open Sentry Local UI in the browser`
 - `--max-envelopes <value> - Maximum envelopes retained by this receiver or session`
 - `-A, --allowed-origin <value>... - Also let browser pages from this origin or hostname reach the receiver (repeatable)`
-- `--session <value> - Create a daemon-owned telemetry session with this label`
+- `--session <value> - Create a daemon-owned telemetry session with this name`
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
@@ -243,31 +246,31 @@ Start the local dev server and tail events
 
 ```bash
 # Start the server and tail events
-sentry local
+sentry local serve
 
 # Use a custom port
-sentry local --port 9000
+sentry local serve --port 9000
 
 # Receive into a daemon session that outlives this terminal
 sentry local serve --session worker
 
 # Only show errors and logs (filter out transactions)
-sentry local -f error -f log
+sentry local serve -f error -f log
 
 # Only show AI/agent spans
-sentry local -f ai
+sentry local serve -f ai
 
 # Suppress per-envelope tail output
-sentry local --quiet
+sentry local serve --quiet
 
 # Stream JSON records for scripts and agents
-sentry local --json
+sentry local serve --json
 
 # Let a browser app on a custom dev origin send events
-sentry local -A https://myapp.local
+sentry local serve -A https://myapp.local
 
 # Start the server and open the Sentry Local UI
-sentry local --open
+sentry local serve --open
 ```
 
 ### `sentry local session create <name...>`
@@ -278,12 +281,12 @@ Create a Local telemetry session
 
 | Argument | Description |
 |----------|-------------|
-| `<name...>` | Optional session label |
+| `<name...>` | Session name (default: the directory name) |
 
 **Flags:**
 - `--clientId <value> - Idempotency key for retried agent session creation`
 - `--host <value> - Loopback host - (default: "localhost")`
-- `--port <value> - Control-plane port - (default: "8969")`
+- `--port <value> - Control-plane port (default: 8969, or a free port if it is taken)`
 - `--max-envelopes <value> - Maximum envelopes retained by this receiver or session - (default: "500")`
 
 **JSON Fields** (use `--json --fields` to select specific fields):
@@ -346,7 +349,7 @@ List Local telemetry sessions
 
 ### `sentry local session view <session...>`
 
-View a Local telemetry session
+View a Local telemetry session and the processes of its runs
 
 **Arguments:**
 
@@ -355,6 +358,8 @@ View a Local telemetry session
 | `<session...>` | Session ID or name |
 
 **JSON Fields** (use `--json --fields` to select specific fields):
+
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
 
 | Field | Type | Description |
 |-------|------|-------------|
@@ -370,6 +375,17 @@ View a Local telemetry session
 | `ingestUrl` | string | URL that takes its envelopes |
 | `streamUrl` | string | URL that streams its telemetry |
 | `dsn` | string | DSN that sends to it |
+| `processes` | array | Processes of the session's runs, in start order; missing from an older daemon |
+| `processes[].name` | string | Process name: its --app name, or its position |
+| `processes[].command` | string | Command line it runs |
+| `processes[].state` | string | starting, running, restarting, or exited |
+| `processes[].pid` | number | Process ID while it runs |
+| `processes[].startedAt` | number | When it last started, epoch milliseconds |
+| `processes[].restarts` | number | How often it was restarted |
+| `processes[].exitCode` | number | Exit code once it exited on its own |
+| `processes[].signal` | string | Signal that ended it |
+| `processes[].ready` | boolean | Whether it runs and its readiness_probe, if any, passes, or it exited with success; missing from an older run |
+| `processes[].runPid` | number | Process ID of its run, when `run --detach` started it |
 
 ### `sentry local session close <session...>`
 
@@ -395,6 +411,37 @@ Close a Local telemetry session
 | `expiresAt` | number | When a retained session is deleted, epoch milliseconds |
 | `maxEnvelopes` | number | Envelopes it retains at most |
 
+### `sentry local session restart <session> [<process>...]`
+
+Restart the processes of a Local session's runs
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `<session> [<process>...]` | Session ID or name, then the processes to restart (all when none are named) |
+
+**Flags:**
+- `--timeout <value> - Give up after N seconds and exit 124 (0 = wait as long as it takes; defaults to 30 s)`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `processes` | array | Processes of the session's runs, in start order |
+| `processes[].name` | string | Process name: its --app name, or its position |
+| `processes[].command` | string | Command line it runs |
+| `processes[].state` | string | starting, running, restarting, or exited |
+| `processes[].pid` | number | Process ID while it runs |
+| `processes[].startedAt` | number | When it last started, epoch milliseconds |
+| `processes[].restarts` | number | How often it was restarted |
+| `processes[].exitCode` | number | Exit code once it exited on its own |
+| `processes[].signal` | string | Signal that ended it |
+| `processes[].ready` | boolean | Whether it runs and its readiness_probe, if any, passes, or it exited with success; missing from an older run |
+| `processes[].runPid` | number | Process ID of its run, when `run --detach` started it |
+
 ### `sentry local session reset <session...>`
 
 Clear a Local telemetry session
@@ -411,7 +458,7 @@ Clear a Local telemetry session
 |-------|------|-------------|
 | `ok` | boolean | Always true |
 
-### `sentry local trace list <session...>`
+### `sentry local trace list <session> [<process>...]`
 
 List traces in a Local session
 
@@ -419,7 +466,7 @@ List traces in a Local session
 
 | Argument | Description |
 |----------|-------------|
-| `<session...>` | Session ID or name |
+| `<session> [<process>...]` | Session ID or name, then the processes whose traces to list (all when none are named) |
 
 **Flags:**
 - `-n, --limit <value> - Show only the newest N`
@@ -440,6 +487,7 @@ List traces in a Local session
 | `traces[].failedSpanCount` | number | Spans with a failed status |
 | `traces[].errorCount` | number | Error and message events |
 | `traces[].logCount` | number | Logs |
+| `traces[].processes` | array | Processes of a `local run --session` that sent some of it, by --app name or position |
 
 ### `sentry local trace view <session trace-id...>`
 
@@ -466,6 +514,7 @@ View a Local trace as a span tree
 | `failedSpanCount` | number | Spans with a failed status |
 | `errorCount` | number | Error and message events |
 | `logCount` | number | Logs |
+| `processes` | array | Processes of a `local run --session` that sent some of it, by --app name or position |
 | `spans` | array | Root spans in the shape of the trace API's spans (span_id, op, description, start_timestamp, duration, status), each with its children, errors and logs nested |
 | `errors` | array | Errors whose span is not in the session |
 | `errors[].eventId` | string | Event ID |
@@ -485,20 +534,23 @@ Run a command with the local dev server enabled
 
 | Argument | Description |
 |----------|-------------|
-| `<command...>` | Command to run, or several quoted commands to start together |
+| `<command...>` | Command to run, or several quoted commands to start together. One word before -- or with --app names the session |
 
 **Flags:**
 - `-p, --port <value> - Port for the local server (default: 8969)`
 - `--host <value> - Hostname for the local server - (default: "localhost")`
 - `-f, --filter <value>... - Only show items of this type (repeatable: error, transaction, log, ai)`
 - `-V, --verify - Wait for the app's first event (of the --filter types, if set), or, with several commands or --session, for a trace that links two services, then exit`
-- `-t, --timeout <value> - Stop the child after N seconds and exit 124 (0 = no timeout; defaults to 30 s in --verify mode, which exits 64) - (default: "0")`
+- `-t, --timeout <value> - Stop the child after N seconds and exit 124 (0 = no timeout; defaults to 30 s in --verify mode, which exits 64). With --detach or --wait, stop waiting and leave the run going - (default: "0")`
 - `-a, --attributes - Also show SDK attributes, under each transaction, span and log or in JSON`
 - `-o, --open - Open Sentry Local UI in the browser`
 - `--max-envelopes <value> - Maximum envelopes retained by this receiver or session`
-- `--capture-output - Record the app's stdout and stderr as logs (the app loses its terminal)`
+- `--capture-output - Record the app's output as logs; --no-capture-output gives the app its terminal back`
 - `-A, --allowed-origin <value>... - Also let browser pages from this origin or hostname reach the receiver (repeatable)`
-- `--session <value> - Capture into the open daemon session with this label, or create one`
+- `--app <value>... - Start a named app through the shell, as in --app web='npm run dev' (repeatable)`
+- `--session <value> - Capture into the open daemon session with this name, or create one`
+- `-d, --detach - Leave the run in the background once its processes have started`
+- `-w, --wait - Like --detach, but return only once every process is ready, by its readiness_probe if it has one`
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
@@ -541,7 +593,7 @@ sentry local run -- npm run dev
 sentry local run -- python manage.py runserver
 
 # Capture into a daemon session, inspect it after the app exits, then clean up
-sentry local run --session web -- npm run dev
+sentry local run web -- npm run dev
 sentry local session list --json
 sentry local session view web --json
 sentry local session retention web --max-envelopes 2000
@@ -555,7 +607,16 @@ sentry local daemon status
 sentry local daemon stop
 
 # Start two services and check that a trace crosses them (send a request that does while it waits)
-sentry local run --verify --timeout 120 -- 'npm run dev' 'python manage.py runserver'
+sentry local run --verify --timeout 120 --app web='npm run dev' --app api='python manage.py runserver'
+
+# Name two services in a session, then restart one after a fix
+sentry local run app --app api='python manage.py runserver' --app web='npm run dev'
+sentry local session restart app api
+
+# Start the project's processes in the background, wait until they are ready, then read their logs and stop them
+sentry local run --wait --timeout 60 --session app
+sentry local log list app
+sentry local session close app
 
 # Run your app and open the Sentry Local UI
 sentry local run --open -- npm run dev

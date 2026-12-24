@@ -67,7 +67,7 @@ export function getCliCommand(): [string, ...string[]] {
   // Absolute, so a test can run the CLI in a directory of its own
   const cliDir = join(import.meta.dirname, "..");
   return [
-    "node",
+    process.execPath,
     "--experimental-strip-types",
     "--import",
     join(cliDir, "script/require-shim.mjs"),

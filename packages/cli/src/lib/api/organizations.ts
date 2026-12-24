@@ -7,6 +7,8 @@
 import {
   getOrganization as sdkGetOrganization,
   listOrganizations as sdkListOrganizations,
+  retrieveOrganizationSdkDefaults as sdkRetrieveOrganizationSdkDefaults,
+  type SdkDefaultsResponse,
 } from "@sentry/api";
 
 import type { SentryOrganization } from "../../types/index.js";
@@ -272,4 +274,22 @@ export async function getOrganization(
   });
 
   return unwrapResult<SentryOrganization>(result, "Failed to get organization");
+}
+
+/**
+ * Get the defaults Sentry picks for a new SDK setup in an organization, such
+ * as the Session Replay sample rates for its plan.
+ */
+export async function getOrganizationSdkDefaults(
+  orgSlug: string,
+): Promise<SdkDefaultsResponse> {
+  const result = await sdkRetrieveOrganizationSdkDefaults({
+    ...getOrgSdkConfig(),
+    path: { organization_id_or_slug: orgSlug },
+  });
+
+  return unwrapResult<SdkDefaultsResponse>(
+    result,
+    "Failed to get SDK defaults",
+  );
 }

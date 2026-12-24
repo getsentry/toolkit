@@ -60,6 +60,12 @@ sentry trace list my-org/backend -c next
 
 # Find a project across organizations
 sentry trace list backend
+
+# List slow traces from the Sentry Local session 'web', with no login
+sentry trace list @local/web -q "span.duration:>100ms"
+
+# List traces from the newest open Sentry Local session
+sentry trace list @local/
 ```
 
 ### `sentry trace view [<org>/<project>/]<trace-id>`
@@ -98,6 +104,9 @@ sentry trace view abc123def456abc123def456abc12345 -w
 
 # Find a project across organizations
 sentry trace view cli-server abc123def456abc123def456abc12345
+
+# View a trace that Sentry Local captured, with no login
+sentry trace view @local/abc123def456abc123def456abc12345
 
 # Select the trace ID and an attribute across the whole span tree
 sentry trace view abc123def456abc123def456abc12345 --json --fields traceId,http.method
@@ -153,6 +162,9 @@ sentry trace logs --json abc123def456abc123def456abc12345
 
 # Logs for a trace in an explicit organization
 sentry trace logs my-org/abc123def456abc123def456abc12345
+
+# View the logs of a trace that Sentry Local captured, with no login
+sentry trace logs @local/abc123def456abc123def456abc12345
 ```
 
 All commands also support `--json`, `--fields`, `--help`, `--log-level`, and `--verbose` flags.

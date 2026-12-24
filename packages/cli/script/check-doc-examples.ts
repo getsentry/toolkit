@@ -75,6 +75,7 @@ const EXTRA_DOC_FILES = [
   "DEVELOPMENT.md",
   "init.md",
   "plugins/README.md",
+  "plugins/sentry-cli/README.md",
 ];
 
 /** Source files whose JSDoc shows `sdk.run(…)` examples. */

@@ -45,7 +45,8 @@ interface OAuthProps {
   refreshToken: string;
   sessionStartedAt?: number;
   upstreamExpiresAt?: number;
-  grantedSkills: string[];
+  grantedAccess?: string[] | undefined;
+  grantedSkills?: string[];
   grantedScopes?: string[];
   constraintOrganizationSlug?: string | null;
   constraintProjectSlug?: string | null;
@@ -56,7 +57,7 @@ const DEFAULT_OAUTH_PROPS: OAuthProps = {
   clientId: "test-client",
   accessToken: "test-access-token",
   refreshToken: "test-refresh-token",
-  grantedSkills: ["inspect", "docs"],
+  grantedAccess: ["inspect", "docs"],
 };
 
 function createMcpContext(
@@ -154,7 +155,7 @@ describe("MCP Handler", () => {
       ).rejects.toThrow("No authentication context");
     });
 
-    it("should reject legacy tokens without grantedSkills", async () => {
+    it("should reject legacy tokens without grantedAccess", async () => {
       const now = Date.now();
       const request = createMcpRequest(
         "tools/list",
@@ -164,7 +165,7 @@ describe("MCP Handler", () => {
         },
       );
       const ctx = createMcpContext({
-        grantedSkills: undefined as unknown as string[],
+        grantedAccess: undefined,
         grantedScopes: ["org:read", "project:read"],
         sessionStartedAt: now - 2 * 24 * 60 * 60 * 1000,
         upstreamExpiresAt: now + 3 * 24 * 60 * 60 * 1000,
@@ -279,19 +280,38 @@ describe("MCP Handler", () => {
       expect(env.OAUTH_PROVIDER.revokeGrant).not.toHaveBeenCalled();
     });
 
-    it("should reject tokens with no valid skills", async () => {
+    it("should reject tokens with no valid access", async () => {
       const request = createMcpRequest("tools/list");
-      const ctx = createMcpContext({ grantedSkills: [] });
+      const ctx = createMcpContext({ grantedAccess: [] });
 
       const response = await mcpHandler.fetch(request, createTestEnv(), ctx);
 
       expect(response.status).toBe(400);
-      expect(await response.text()).toContain("No valid skills");
+      expect(await response.text()).toContain("No valid access");
+    });
+
+    it("serves grants stored before the rename from skills to access", async () => {
+      const request = createMcpRequest("tools/list");
+      const ctx = createMcpContext({
+        grantedAccess: undefined,
+        grantedSkills: ["inspect"],
+      });
+
+      const response = await mcpHandler.fetch(request, createTestEnv(), ctx);
+
+      expect(response.status).toBe(200);
+      const body = await parseSSEResponse<{
+        result?: { tools: Array<{ name: string }> };
+      }>(response);
+      const toolNames = body.result?.tools.map((tool) => tool.name) ?? [];
+
+      expect(toolNames).toContain("search_traces");
+      expect(toolNames).not.toContain("update_issue");
     });
 
     it("accepts legacy preprod grants as inspect", async () => {
       const request = createMcpRequest("tools/list");
-      const ctx = createMcpContext({ grantedSkills: ["preprod"] });
+      const ctx = createMcpContext({ grantedAccess: ["preprod"] });
 
       const response = await mcpHandler.fetch(request, createTestEnv(), ctx);
 
@@ -488,11 +508,11 @@ describe("MCP Handler", () => {
       );
     });
 
-    it("narrows Sentry-Bearer tools with direct skills query params", async () => {
+    it("narrows Sentry-Bearer tools with direct access query params", async () => {
       const request = createMcpRequest(
         "tools/list",
         {},
-        { path: "/mcp?skills=inspect" },
+        { path: "/mcp?access=inspect" },
       );
       const ctx = {
         waitUntil: vi.fn(),
@@ -516,11 +536,11 @@ describe("MCP Handler", () => {
       expect(toolNames).not.toContain("update_issue");
     });
 
-    it("removes Sentry-Bearer tools with direct disable-skills query params", async () => {
+    it("removes Sentry-Bearer tools with direct disable-access query params", async () => {
       const request = createMcpRequest(
         "tools/list",
         {},
-        { path: "/mcp?disable-skills=triage" },
+        { path: "/mcp?disable-access=triage" },
       );
       const ctx = {
         waitUntil: vi.fn(),
@@ -544,11 +564,45 @@ describe("MCP Handler", () => {
       expect(toolNames).not.toContain("update_issue");
     });
 
-    it("rejects invalid Sentry-Bearer skills query params", async () => {
+    it.each([
+      ["skills=inspect", "search_traces", "update_issue"],
+      ["disable-skills=triage", "search_traces", "update_issue"],
+    ])(
+      "still accepts the pre-rename Sentry-Bearer query param %s",
+      async (query, listed, unlisted) => {
+        const request = createMcpRequest(
+          "tools/list",
+          {},
+          { path: `/mcp?${query}` },
+        );
+        const ctx = {
+          waitUntil: vi.fn(),
+          passThroughOnException: vi.fn(),
+        } as unknown as ExecutionContext;
+
+        const response = await handleSentryBearerMcpRequest(
+          request,
+          createTestEnv(),
+          ctx,
+          "sntryu_test-token",
+        );
+
+        expect(response.status).toBe(200);
+        const body = await parseSSEResponse<{
+          result?: { tools: Array<{ name: string }> };
+        }>(response);
+        const toolNames = body.result?.tools.map((tool) => tool.name) ?? [];
+
+        expect(toolNames).toContain(listed);
+        expect(toolNames).not.toContain(unlisted);
+      },
+    );
+
+    it("rejects invalid Sentry-Bearer access query params", async () => {
       const request = createMcpRequest(
         "tools/list",
         {},
-        { path: "/mcp?skills=bogus" },
+        { path: "/mcp?access=bogus" },
       );
       const ctx = {
         waitUntil: vi.fn(),
@@ -563,14 +617,14 @@ describe("MCP Handler", () => {
       );
 
       expect(response.status).toBe(400);
-      expect(await response.text()).toContain("invalid skills");
+      expect(await response.text()).toContain("invalid access");
     });
 
-    it("rejects empty Sentry-Bearer skills query params", async () => {
+    it("rejects empty Sentry-Bearer access query params", async () => {
       const request = createMcpRequest(
         "tools/list",
         {},
-        { path: "/mcp?skills=" },
+        { path: "/mcp?access=" },
       );
       const ctx = {
         waitUntil: vi.fn(),
@@ -586,7 +640,7 @@ describe("MCP Handler", () => {
 
       expect(response.status).toBe(400);
       expect(await response.text()).toContain(
-        "skills must include at least one valid skill",
+        "access must include at least one valid access",
       );
     });
   });
@@ -610,7 +664,7 @@ describe("MCP Handler", () => {
       } as Partial<KVNamespace> as KVNamespace;
       const ctx = createMcpContext({
         accessToken: "test-current-user-token",
-        grantedSkills: ["inspect"],
+        grantedAccess: ["inspect"],
         constraintOrganizationSlug: "test-org",
         constraintProjectSlug: "test-project",
       });
@@ -907,9 +961,9 @@ describe("MCP Handler", () => {
       expect(body.result?.tools.length).toBeGreaterThan(0);
     });
 
-    it("should filter tools based on granted skills", async () => {
+    it("should filter tools based on granted access", async () => {
       const request = createMcpRequest("tools/list");
-      const ctx = createMcpContext({ grantedSkills: ["docs"] });
+      const ctx = createMcpContext({ grantedAccess: ["docs"] });
 
       const response = await mcpHandler.fetch(request, createTestEnv(), ctx);
 

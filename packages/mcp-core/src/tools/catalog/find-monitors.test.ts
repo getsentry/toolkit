@@ -67,7 +67,7 @@ describe("find_monitors", () => {
             },
             "slug": "nightly-import",
             "status": "ok",
-            "webUrl": "https://sentry-mcp-evals.sentry.io/crons/cloudflare-mcp/nightly-import/",
+            "webUrl": "https://sentry-mcp-evals.sentry.io/alerts/rules/crons/cloudflare-mcp/nightly-import/details/",
           },
         ],
       }
@@ -244,7 +244,7 @@ describe("find_monitors", () => {
         {
           projectSlug: "cloudflare-mcp",
           webUrl:
-            "https://sentry-mcp-evals.sentry.io/crons/cloudflare-mcp/nightly%2Fimport%201/",
+            "https://sentry-mcp-evals.sentry.io/alerts/rules/crons/cloudflare-mcp/nightly%2Fimport%201/details/",
         },
       ],
     });

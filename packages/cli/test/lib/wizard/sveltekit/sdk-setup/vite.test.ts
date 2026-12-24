@@ -25,6 +25,7 @@ vi.mock("../../../../../src/lib/wizard/utils/clack/index.js", () => ({
 import { log } from "@clack/prompts";
 import { modifyViteConfig } from "../../../../../src/lib/wizard/sveltekit/sdk-setup/vite.js";
 import type { ProjectInfo } from "../../../../../src/lib/wizard/sveltekit/sdk-setup/types.js";
+import { DEFAULT_REPLAY_SAMPLE_RATES } from "../../../../../src/lib/wizard/utils/replay-sample-rates.js";
 
 const baseViteConfig = `import { sveltekit } from '@sveltejs/kit/vite';
 import { defineConfig } from 'vite';
@@ -43,6 +44,7 @@ describe("modifyViteConfig", () => {
     org: "my-org",
     project: "my-project",
     selfHosted: false,
+    replaySampleRates: DEFAULT_REPLAY_SAMPLE_RATES,
     url: "https://sentry.io/",
     vitePluginImportPath: "@sentry/sveltekit/vite",
     reduceDataCollection: false,

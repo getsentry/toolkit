@@ -111,6 +111,7 @@ const detectSpansNeverSent: SideQuestDetector<NetworkErrorSideQuestInput> = ({
     id: NETWORK_ERROR_SPANS_NEVER_SENT,
     repeat: { every: "30d", scope: String(project.id) },
     heldOut: tracingHeldOut === true,
+    projectIds: [String(project.id)],
     tip: [
       `Project ${inlineCode(project.slug)} has never sent spans, so this error's trace has no spans.`,
       "With tracing, a failed request becomes a span with its URL, status, and timing, linked to the backend's spans when the backend sends them.",

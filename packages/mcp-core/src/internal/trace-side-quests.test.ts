@@ -89,6 +89,7 @@ describe("buildTraceSideQuests", () => {
       "app.side_quests.detected": 1,
       "app.side_quests.shown": 0,
       "app.side_quest.trace_spans_never_sent": "held_out",
+      "app.side_quest.trace_spans_never_sent.project_ids": "app",
     });
   });
 });
