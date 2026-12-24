@@ -1664,6 +1664,35 @@ describe("project create", () => {
       expect(output).toContain("linked");
       expect(output).toContain("Set up Python");
       expect(output).toContain("(recommended)");
+      expect(output).not.toContain("Wizard:");
+    });
+
+    test("gives the wizard command for a platform that has a wizard", async () => {
+      const { context, stdoutWrite } = createMockContext();
+      const func = await loadCommand(createCommand);
+      await func.call(context, { json: true }, "my-app:javascript-nextjs");
+
+      expect(jsonOutput(stdoutWrite).setup?.wizard).toBe(
+        "sentry wizard acme-corp/my-app nextjs",
+      );
+    });
+
+    test("gives no wizard command for a platform without one", async () => {
+      const { context, stdoutWrite } = createMockContext();
+      const func = await loadCommand(createCommand);
+      await func.call(context, { json: true }, "my-app:python");
+
+      expect(jsonOutput(stdoutWrite).setup).not.toHaveProperty("wizard");
+    });
+
+    test("shows the wizard command in human output", async () => {
+      const { context, stdoutWrite } = createMockContext();
+      const func = await loadCommand(createCommand);
+      await func.call(context, { json: false }, "my-app:apple-ios");
+
+      const output = stdoutWrite.mock.calls.map((c) => c[0]).join("");
+      expect(output).toContain("Wizard:");
+      expect(output).toContain("sentry wizard acme-corp/my-app ios");
     });
   });
 });

@@ -2253,20 +2253,29 @@ export type ProjectCreatedResult = {
   /** Repository from `--repo`, and whether its root code mapping was created */
   repository?: { name: string; linked: boolean } | null;
   /** Setup guide and supported signals of the project's platform */
-  setup?: ProjectSetup;
+  setup?: ProjectCreateSetup;
 };
+
+/**
+ * The setup of a created project's platform, with the `sentry wizard`
+ * command that sets the project up when the platform has a wizard.
+ */
+export type ProjectCreateSetup =
+  | (NonNullable<ProjectSetup> & { wizard?: string })
+  | null;
 
 /**
  * Render a platform's setup guide and the signals it supports, each with
  * its docs link, as markdown lines.
  */
-function formatProjectSetupLines(setup: NonNullable<ProjectSetup>): string[] {
-  const lines = [
-    `### Set up ${text(setup.platform)}`,
-    "",
-    `Guide: ${setup.docsUrl}`,
-    "",
-  ];
+function formatProjectSetupLines(
+  setup: NonNullable<ProjectCreateSetup>,
+): string[] {
+  const lines = [`### Set up ${text(setup.platform)}`, ""];
+  if (setup.wizard) {
+    lines.push(`Wizard: ${inlineCode(setup.wizard)}`, "");
+  }
+  lines.push(`Guide: ${setup.docsUrl}`, "");
   for (const signal of setup.signals) {
     const recommended = signal.recommended ? " (recommended)" : "";
     lines.push(
