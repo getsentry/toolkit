@@ -781,7 +781,7 @@ async function tryGoMod(cwd: string): Promise<DetectedCommand | null> {
 }
 
 /** The file names `docker compose` reads by default, in its own order. */
-const COMPOSE_FILENAMES = [
+export const COMPOSE_FILENAMES = [
   "compose.yaml",
   "compose.yml",
   "docker-compose.yml",

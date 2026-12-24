@@ -127,7 +127,6 @@ Change your setup when:
   no longer go to Sentry too. Set `SENTRY_DSN` in the environment to keep it.
 - **Your page isn't served from `localhost`.** See
   [Browser origins](#browser-origins).
-- **Your app runs in Docker Compose.** See [Docker](#docker).
 
 [SDK setup](/commands/local/#sdk-setup) covers each runtime, including the
 ones that need a line of config.
@@ -191,10 +190,9 @@ image. With a non-loopback `--host`, `sentry local` prints no **View events
 at** link and `--open` is not available.
 :::
 
-`sentry local run -- docker compose up` sets its variables on the
-`docker compose` process only, not inside your containers. Spotlight's `run`
-passed `SENTRY_SPOTLIGHT` into each service, pointed at `host.docker.internal`.
-`sentry local run` doesn't, so apps in your containers don't get the URL.
+`sentry local run -- docker compose up` passes `SENTRY_SPOTLIGHT` into each
+service, as Spotlight's `run` did. See
+[Docker Compose](/commands/local/#use-docker-compose).
 
 ## Android emulators
 

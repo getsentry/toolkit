@@ -1,0 +1,377 @@
+/**
+ * Docker Compose for `sentry local run`: gives each service the variables that
+ * send its events to the run, in a Compose file added after the user's own.
+ *
+ * A container can't use the loopback address that other apps get. Docker
+ * Desktop and its macOS and Windows alternatives name the host
+ * `host.docker.internal` and pass it on to loopback. Docker Engine on Linux
+ * doesn't, so there the run listens on the address of Docker's own bridge.
+ */
+
+import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import {
+  basename,
+  delimiter,
+  dirname,
+  join,
+  relative,
+  resolve,
+} from "node:path";
+import { promisify } from "node:util";
+import { sentry } from "../../lib/app-identity.js";
+import { COMPOSE_FILENAMES } from "../../lib/dev-script.js";
+import { detectFromEnv, SENTRY_DSN_ENV } from "../../lib/dsn/env.js";
+import { stringifyUnknown } from "../../lib/errors.js";
+import { sanitize } from "../../lib/formatters/local.js";
+import { logger } from "../../lib/logger.js";
+import { whichSync } from "../../lib/which.js";
+import type { AppPortForContainer } from "./app-port.js";
+
+const execFileAsync = promisify(execFile);
+
+/** The files Compose adds to its default one, in its own order. */
+const OVERRIDE_FILENAMES = [
+  "compose.override.yml",
+  "compose.override.yaml",
+  "docker-compose.override.yml",
+  "docker-compose.override.yaml",
+];
+
+/** Compose's options before the subcommand that take a value. */
+const VALUE_OPTIONS = new Set([
+  "-f",
+  "--file",
+  "-p",
+  "--project-name",
+  "--project-directory",
+  "--env-file",
+  "--profile",
+  "--parallel",
+  "--ansi",
+  "--progress",
+]);
+
+/** The subcommands that start new containers. Others use those that exist. */
+const STARTING_SUBCOMMANDS = new Set(["up", "run", "watch"]);
+
+/** The options that make `up` return while its containers go on. */
+const BACKGROUND_OPTIONS = ["-d", "--detach", "--wait"];
+
+/** A service, with what its environment has before the run adds to it. */
+export type ComposeService = {
+  name: string;
+  env: Record<string, string>;
+  /** Where its code is, when the project builds it. */
+  cwd?: string;
+  /** The dotenv file its DSN comes from, which the run's DSN beats. */
+  dsnFile?: string | undefined;
+};
+
+export type ComposeProject = {
+  services: ComposeService[];
+  /** The bridge address its containers send to, unless they reach loopback. */
+  bridgeAddress: string | undefined;
+  /** How a service's port is reached. */
+  portFor: (service: string) => AppPortForContainer;
+  /** The command and variables that add a Compose file to the user's. */
+  withFile: (file: string) => {
+    args: string[];
+    env: Record<string, string>;
+  };
+};
+
+/** The command and variables to run a project with, and its cleanup. */
+export type InjectedCompose = ReturnType<ComposeProject["withFile"]> & {
+  cleanup: () => Promise<void>;
+};
+
+type ComposeCommand = {
+  /** `docker compose` or `docker-compose`, with the options before `rest`. */
+  prefix: string[];
+  /** The subcommand and its arguments. */
+  rest: string[];
+  /** Whether the user names the files, with `-f`. */
+  namesFiles: boolean;
+  projectDirectory?: string | undefined;
+};
+
+/** Read a command that runs Docker Compose, or undefined for any other. */
+export function parseComposeCommand(
+  args: readonly string[],
+): ComposeCommand | undefined {
+  const [program = "", next] = args;
+  const name = basename(program).replace(/\.exe$/i, "");
+  let index: number;
+  if (name === "docker-compose") index = 1;
+  else if (name === "docker" && next === "compose") index = 2;
+  else return undefined;
+
+  let namesFiles = false;
+  let projectDirectory: string | undefined;
+  for (; args[index]?.startsWith("-"); index += 1) {
+    const [option = "", inline] = (args[index] ?? "").split(/=(.*)/s);
+    const value = inline ?? args[index + 1];
+    if (option === "-f" || option === "--file") namesFiles = true;
+    if (option === "--project-directory") projectDirectory = value;
+    if (inline === undefined && VALUE_OPTIONS.has(option)) index += 1;
+  }
+  return {
+    prefix: args.slice(0, index),
+    rest: args.slice(index),
+    namesFiles,
+    projectDirectory,
+  };
+}
+
+/** The files Compose reads without `-f`, in `directory` or the nearest parent. */
+export function defaultComposeFiles(directory: string): string[] {
+  const inDirectory = (names: readonly string[]) =>
+    names.map((name) => join(directory, name)).find((path) => existsSync(path));
+  const file = inDirectory(COMPOSE_FILENAMES);
+  if (file) {
+    const override = inDirectory(OVERRIDE_FILENAMES);
+    return override ? [file, override] : [file];
+  }
+  const parent = dirname(directory);
+  return parent === directory ? [] : defaultComposeFiles(parent);
+}
+
+/** Where containers reach a port of this machine. */
+async function containerRoute(
+  cwd: string,
+): Promise<Pick<AppPortForContainer, "address" | "host">> {
+  const desktop = { address: "127.0.0.1", host: "host.docker.internal" };
+  if (process.platform !== "linux") return desktop;
+  const docker = async (...args: string[]): Promise<string> =>
+    (await execFileAsync("docker", args, { cwd, timeout: 10_000 })).stdout;
+  const info = await docker(
+    "info",
+    "--format",
+    "{{.OperatingSystem}} {{.SecurityOptions}}",
+  );
+  if (info.startsWith("Docker Desktop")) return desktop;
+  if (info.includes("name=rootless")) {
+    throw new Error("rootless Docker can't reach this machine");
+  }
+  // Any other name is a bridge of the user's own, which may be on the LAN.
+  const address = await docker(
+    "network",
+    "inspect",
+    "bridge",
+    "--format",
+    '{{if eq (index .Options "com.docker.network.bridge.name") "docker0"}}{{(index .IPAM.Config 0).Gateway}}{{end}}',
+  ).catch((error: unknown) => {
+    logger.debug("Could not read Docker's bridge network", error);
+    return "";
+  });
+  if (!address.trim()) {
+    throw new Error("Docker has no default bridge network");
+  }
+  return { address: address.trim(), host: address.trim() };
+}
+
+/**
+ * A port that stays the same across runs: Compose recreates a container when
+ * its environment changes, and drops the files it wrote.
+ */
+function usualPort(cwd: string, service: string): number {
+  const hash = createHash("sha256").update(`${cwd}\0${service}`).digest();
+  // Below the ports that systems hand out on their own.
+  return 20_000 + (hash.readUInt32BE(0) % 12_000);
+}
+
+/** One service in `docker compose config --format json`. */
+type ServiceConfig = {
+  environment?: Record<string, string | null> | string[] | null;
+  env_file?: { path?: string }[] | null;
+  build?: { context?: string } | null;
+};
+type ProjectConfig = { services?: Record<string, ServiceConfig> };
+
+/**
+ * The dotenv file that a service's DSN comes from: one in its `env_file`, or
+ * the one Compose fills in `${SENTRY_DSN}` from. None when the Compose file or
+ * the shell sets it.
+ */
+function dsnFileOf(
+  env: Record<string, string>,
+  written: ServiceConfig | undefined,
+  interpolation: Record<string, string>,
+  cwd: string,
+): string | undefined {
+  const variable = env[SENTRY_DSN_ENV]
+    ? SENTRY_DSN_ENV
+    : detectFromEnv(env)?.sourcePath;
+  if (!variable) return undefined;
+  const names = [written?.environment ?? []]
+    .flat()
+    .flatMap((entry) =>
+      typeof entry === "string" ? [entry.split("=", 1)[0]] : Object.keys(entry),
+    );
+  if (!names.includes(variable)) {
+    const path = written?.env_file?.at(-1)?.path;
+    return path ? relative(cwd, path) : "an env_file";
+  }
+  const value = env[variable];
+  const isIn = (vars: Record<string, string | undefined>) =>
+    Object.values(vars).includes(value);
+  return isIn(interpolation) && !isIn(process.env) ? ".env" : undefined;
+}
+
+/** Read the project of a Compose command, as Compose itself resolves it. */
+async function readProject(
+  { prefix, rest, namesFiles, projectDirectory }: ComposeCommand,
+  cwd: string,
+): Promise<ComposeProject> {
+  const [program = "", ...options] = prefix;
+  const executable = whichSync(program) ?? program;
+  const config = async (
+    args: string[],
+    env: Record<string, string> = {},
+  ): Promise<string> => {
+    const reading = execFileAsync(executable, [...options, "config", ...args], {
+      cwd,
+      env: { ...process.env, ...env },
+      timeout: 30_000,
+      maxBuffer: 64 * 1024 * 1024,
+    });
+    // A file given as `-f -` is for the command itself, so don't wait for it.
+    reading.child.stdin?.end();
+    return (await reading).stdout;
+  };
+  const [route, environment] = await Promise.all([
+    containerRoute(cwd),
+    config(["--environment"]),
+  ]);
+  const interpolation = Object.fromEntries(
+    environment.split("\n").map((line) => {
+      const [name = "", value = ""] = line.split(/=(.*)/s);
+      return [name, value];
+    }),
+  );
+  const separator = interpolation["COMPOSE_PATH_SEPARATOR"] || delimiter;
+  const files =
+    interpolation["COMPOSE_FILE"] ||
+    defaultComposeFiles(resolve(cwd, projectDirectory ?? "")).join(separator);
+  const filesEnv = (list: string): Record<string, string> =>
+    namesFiles ? {} : { COMPOSE_FILE: list };
+
+  // Services of every profile, as `up <service>` starts one without its profile.
+  options.push("--profile", "*");
+  const [resolved, written] = (
+    await Promise.all([
+      config(["--format", "json"], filesEnv(files)),
+      config(
+        ["--format", "json", "--no-interpolate", "--no-env-resolution"],
+        filesEnv(files),
+      ),
+    ])
+  ).map((json) => (JSON.parse(json) as ProjectConfig).services ?? {});
+
+  return {
+    services: Object.entries(resolved ?? {}).map(([name, service]) => {
+      const env = Object.fromEntries(
+        Object.entries(service.environment ?? {}).filter(
+          (entry): entry is [string, string] => typeof entry[1] === "string",
+        ),
+      );
+      return {
+        name,
+        env,
+        ...(service.build?.context && { cwd: service.build.context }),
+        dsnFile: dsnFileOf(env, written?.[name], interpolation, cwd),
+      };
+    }),
+    bridgeAddress: route.address === route.host ? route.address : undefined,
+    portFor: (service) => ({ ...route, port: usualPort(cwd, service) }),
+    withFile: (file) => ({
+      args: [...prefix, ...(namesFiles ? ["-f", file] : []), ...rest],
+      env: filesEnv([files, file].join(separator)),
+    }),
+  };
+}
+
+/** The last line of what a failed Docker command said, or the error itself. */
+function failureReason(error: unknown): string {
+  const stderr =
+    error instanceof Error && "stderr" in error ? String(error.stderr) : "";
+  return sanitize(
+    stderr.trim().split("\n").at(-1) || stringifyUnknown(error),
+  ).trim();
+}
+
+const NOT_REACHED = "Events from the containers won't reach Sentry Local";
+
+/**
+ * The project that a command starts with Docker Compose, or undefined when it
+ * starts none or its containers can't reach the run. The command then runs as
+ * it is, and a warning says why.
+ */
+export async function readComposeProject(
+  args: readonly string[],
+  cwd: string,
+): Promise<ComposeProject | undefined> {
+  const command = parseComposeCommand(args);
+  const [subcommand = "", ...rest] = command?.rest ?? [];
+  if (!(command && STARTING_SUBCOMMANDS.has(subcommand))) return undefined;
+  const inBackground =
+    subcommand === "up" &&
+    BACKGROUND_OPTIONS.find((option) => rest.includes(option));
+  if (inBackground) {
+    logger.warn(
+      `${NOT_REACHED}: with ${inBackground}, Docker Compose returns while they run, and this run ends. Pass --detach to ${sentry`local run`} instead.`,
+    );
+    return undefined;
+  }
+  try {
+    return await readProject(command, cwd);
+  } catch (error) {
+    logger.debug("Could not read the Docker Compose project", error);
+    logger.warn(`${NOT_REACHED}: ${failureReason(error)}`);
+    return undefined;
+  }
+}
+
+/**
+ * Add a Compose file that gives each service what `envFor` returns. Returns
+ * the command and variables to run with, and removes the file with `cleanup`.
+ * Undefined, with a warning, when the containers can't get a port.
+ */
+export async function injectComposeEnv(
+  project: ComposeProject,
+  envFor: (
+    service: ComposeService,
+  ) => Promise<Record<string, string | undefined>>,
+): Promise<InjectedCompose | undefined> {
+  let services: Record<string, unknown>;
+  try {
+    services = Object.fromEntries(
+      await Promise.all(
+        project.services.map(async (service) => {
+          const added = Object.entries(await envFor(service)).flatMap(
+            ([name, value]) =>
+              value === undefined || value === service.env[name]
+                ? []
+                : // Compose fills in a single `$`.
+                  [[name, value.replaceAll("$", "$$$$")]],
+          );
+          return [service.name, { environment: Object.fromEntries(added) }];
+        }),
+      ),
+    );
+  } catch (error) {
+    logger.warn(`${NOT_REACHED}: ${failureReason(error)}`);
+    return undefined;
+  }
+  const directory = await mkdtemp(join(tmpdir(), "sentry-local-compose-"));
+  const file = join(directory, "sentry-local.json");
+  await writeFile(file, JSON.stringify({ services }));
+  return {
+    ...project.withFile(file),
+    cleanup: () => rm(directory, { recursive: true, force: true }),
+  };
+}
