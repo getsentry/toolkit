@@ -35,7 +35,7 @@ import {
 import { logWarn } from "../../../telem/logging";
 import { scrubSensitiveText } from "../../../telem/sentry";
 import type { Scope } from "../../../permissions";
-import type { Skill } from "../../../skills";
+import type { Access } from "../../../access";
 import type { ServerContext } from "../../../types";
 import type { StructuredToolOutput } from "../../types";
 import { formatInterval } from "../chart/series";
@@ -531,7 +531,7 @@ export const SEARCH_EVENTS_ANNOTATIONS = {
  * Shared config for search_events and the dataset-specific search tools.
  */
 export function searchToolBase(toolName: string): {
-  skills: Skill[];
+  access: Access[];
   requiredScopes: Scope[];
   annotations: typeof SEARCH_EVENTS_ANNOTATIONS;
   onError(
@@ -541,7 +541,7 @@ export function searchToolBase(toolName: string): {
   ): void;
 } {
   return {
-    skills: ["inspect", "triage", "seer"],
+    access: ["inspect", "triage", "seer"],
     requiredScopes: ["event:read"],
     annotations: SEARCH_EVENTS_ANNOTATIONS,
     onError(error, params, context) {
@@ -616,6 +616,7 @@ export async function runSearchEvents(
     experimentalMode: context.experimentalMode ?? false,
     availableToolNames: context.availableToolNames,
     directToolNames: context.directToolNames,
+    tipHistory: context.tipHistory,
   };
 
   setTargetTagsAndAttributes(params);
@@ -674,7 +675,7 @@ export async function runSearchEvents(
           });
     const sideQuests =
       usage &&
-      buildNotStoredSideQuests(
+      (await buildNotStoredSideQuests(
         {
           dataset: sideQuestDataset,
           organizationSlug,
@@ -682,7 +683,7 @@ export async function runSearchEvents(
           usage,
         },
         toolSession,
-      );
+      ));
     const searchedSeconds = statsPeriodToSeconds(statsPeriod ?? "") ?? Infinity;
     return {
       sideQuests,

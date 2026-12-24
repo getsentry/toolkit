@@ -73,7 +73,7 @@ export function resolveDocUrl(
 export default defineTool({
   name: "get_doc",
   title: "Get Sentry Doc",
-  skills: ["inspect", "docs"], // Docs is retained for legacy docs-only grants.
+  access: ["inspect", "docs"], // Docs is retained for legacy docs-only grants.
   requiredScopes: [],
   description:
     "Fetch the full markdown content of a Sentry documentation page.",

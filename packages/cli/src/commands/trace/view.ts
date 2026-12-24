@@ -17,7 +17,6 @@ import {
 } from "../../lib/api-client.js";
 import { sentry } from "../../lib/app-identity.js";
 import { looksLikeIssueShortId, spansFlag } from "../../lib/arg-parsing.js";
-import { openInBrowser } from "../../lib/browser.js";
 import { buildCommand } from "../../lib/command.js";
 import { ORG_PROJECT_TARGET } from "../../lib/completion-target.js";
 import {
@@ -49,7 +48,7 @@ import {
   type PositionalArg,
 } from "../../lib/positional-parse.js";
 import { resolveOrg } from "../../lib/resolve-target.js";
-import { buildTraceUrl } from "../../lib/sentry-web-urls.js";
+import { buildTraceUrl, openOrgPage } from "../../lib/sentry-web-urls.js";
 import { setOrgProjectContext } from "../../lib/telemetry.js";
 import {
   parseTraceArgumentsInput,
@@ -92,7 +91,7 @@ function buildViewHint(
     const firstProject = summary.projects[0];
     return `This trace spans ${summary.projects.length} projects (${projectList}). Filter: ${sentry`trace view ${org}/${firstProject}/${traceId}`}`;
   }
-  return `Tip: Open in browser with '${sentry`trace view --web ${traceId}`}'`;
+  return `Tip: Open in browser with '${sentry`trace view --web ${org}/${traceId}`}'`;
 }
 
 /**
@@ -474,6 +473,7 @@ function fetchTraceSpanDetails(
 }
 
 export const viewCommand = buildCommand({
+  supportsLocal: true,
   docs: {
     brief: "View details of a specific trace",
     fullDescription:
@@ -503,6 +503,10 @@ export const viewCommand = buildCommand({
       {
         description: "Find a project across organizations",
         run: "trace view cli-server abc123def456abc123def456abc12345",
+      },
+      {
+        description: "View a trace that Sentry Local captured, with no login",
+        run: "trace view @local/abc123def456abc123def456abc12345",
       },
       {
         description:
@@ -562,7 +566,7 @@ export const viewCommand = buildCommand({
     const { traceId, org, project, projectFilter } = await target.resolved;
 
     if (flags.web) {
-      await openInBrowser(buildTraceUrl(org, traceId), "trace");
+      await openOrgPage(org, () => buildTraceUrl(org, traceId), "trace");
       return;
     }
 

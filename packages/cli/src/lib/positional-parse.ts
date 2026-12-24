@@ -36,14 +36,19 @@ import { ArgumentParseError } from "@stricli/core";
 import type { SentryContext } from "../context.js";
 import {
   type CompletionTarget,
+  getCompletionTarget,
   withCompletionTarget,
 } from "./completion-target.js";
+import { namesLocal } from "./local-server.js";
 
 /** Destructive-command checks of {@link boundPositional} values. */
 const destructiveChecks = new WeakMap<object, () => void>();
 
-/** Parsers made by {@link boundPositional}. */
-const boundParsers = new WeakSet<object>();
+/** Binds one raw argument; what a {@link boundPositional} parser does. */
+type Bind = (this: unknown, input?: string) => unknown;
+
+/** The {@link Bind} of each parser made by {@link boundPositional}. */
+const boundParsers = new WeakMap<object, Bind>();
 
 /**
  * Parses every argument of a {@link boundArguments} positional at once, into
@@ -178,7 +183,7 @@ export function boundPositional<T, R, C>(
   resolve: (value: T, context: C, raw: string | undefined) => Promise<R>,
   checkDestructive?: (value: T, context: C) => void,
 ): (this: C, input?: string) => BoundPositional<T, R> {
-  const parser = withCompletionTarget(kind, function (this: C, input?: string) {
+  const bind = function (this: C, input?: string): BoundPositional<T, R> {
     const value = new BoundPositional(input, parse(input), (parsed: T) =>
       resolve(parsed, this, input),
     );
@@ -186,8 +191,15 @@ export function boundPositional<T, R, C>(
       destructiveChecks.set(value, () => checkDestructive(value.parsed, this));
     }
     return value;
+  };
+  const parser = withCompletionTarget(kind, function (this: C, input?: string) {
+    // `buildCommand` binds `@local` after it refuses commands that don't read
+    // it, so there it never fails here as a malformed argument
+    return namesLocal(input)
+      ? (input as unknown as BoundPositional<T, R>)
+      : bind.call(this, input);
   });
-  boundParsers.add(parser);
+  boundParsers.set(parser, bind as Bind);
   return parser;
 }
 
@@ -341,19 +353,16 @@ export function sdkParamsOf(
 
 /** A Stricli positional definition — the subset that carries the parsers. */
 type PositionalDef =
-  | { kind: "tuple"; parameters: readonly { parse?: unknown }[] }
-  | { kind: "array"; parameter: { parse?: unknown } };
+  | { kind: "tuple"; parameters: readonly PositionalParam[] }
+  | { kind: "array"; parameter: PositionalParam };
 
-/** The {@link boundPositional} parser at a positional index, if any. */
-function boundParserAt(
-  def: PositionalDef,
-  index: number,
-): ((this: unknown, input?: string) => unknown) | undefined {
+type PositionalParam = { parse?: unknown; placeholder?: string };
+
+/** The {@link Bind} of the positional at an index, if it has one. */
+function bindAt(def: PositionalDef, index: number): Bind | undefined {
   const parse =
     def.kind === "array" ? def.parameter.parse : def.parameters[index]?.parse;
-  return typeof parse === "function" && boundParsers.has(parse)
-    ? (parse as (this: unknown, input?: string) => unknown)
-    : undefined;
+  return typeof parse === "function" ? boundParsers.get(parse) : undefined;
 }
 
 /**
@@ -363,9 +372,9 @@ function boundParserAt(
  *
  * Stricli already ran the {@link boundPositional} parsers for typed input.
  * This covers callers that skip its scanner (the SDK invoke path, tests
- * calling the loaded func), which pass raw strings, and omitted optional
- * positionals, which Stricli leaves `undefined`. Other positionals are left
- * as they are.
+ * calling the loaded func), which pass raw strings, `@local` targets, and
+ * omitted optional positionals, which Stricli leaves `undefined`. Other
+ * positionals are left as they are.
  *
  * @param context - Passed to each parser as `this`, as Stricli does
  * @throws The parser's error for an invalid raw string, or an
@@ -394,11 +403,50 @@ export function applyBoundPositionals(
       : args.length;
   return Array.from({ length: count }, (_, index) => {
     const arg = args[index];
-    const parse = boundParserAt(def, index);
+    const bind = bindAt(def, index);
     const missing = arg === undefined && def.kind === "tuple";
-    return parse && (typeof arg === "string" || missing)
-      ? parse.call(context, arg)
-      : arg;
+    if (!bind || !(typeof arg === "string" || missing)) {
+      return arg;
+    }
+    try {
+      return bind.call(context, arg);
+    } catch (error) {
+      if (!namesLocal(arg)) {
+        throw error;
+      }
+      // Stricli's scanner left it unparsed, so fail as its parser would
+      const { placeholder = "argument" } =
+        (def.kind === "array" ? def.parameter : def.parameters[index]) ?? {};
+      throw new ArgumentParseError(
+        placeholder as ConstructorParameters<typeof ArgumentParseError>[0],
+        arg as string,
+        error,
+      );
+    }
+  });
+}
+
+/** Completion kinds of positionals that can name an organization. */
+const ORG_KINDS: ReadonlySet<CompletionTarget | undefined> = new Set([
+  "org",
+  "org/project",
+  "issue",
+  "dashboard",
+  "project-spec",
+] as const);
+
+/** What the user typed for the positionals that can name an organization. */
+export function orgArguments(
+  args: readonly unknown[],
+  positional: unknown,
+): unknown[] {
+  const def = positional as PositionalDef | undefined;
+  return args.flatMap((arg, index) => {
+    const parse =
+      def?.kind === "array"
+        ? def.parameter.parse
+        : def?.parameters[index]?.parse;
+    return ORG_KINDS.has(getCompletionTarget(parse)) ? rawPositional(arg) : [];
   });
 }
 

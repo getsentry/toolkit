@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-auth
-version: 4.9.0-dev.0
+version: 4.10.0-dev.0
 description: Authenticate with Sentry
 requires:
   bins: ["sentry"]
@@ -129,12 +129,24 @@ Log out of Sentry
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `loggedOut` | boolean | Whether credentials were removed |
 | `message` | string | Why nothing was removed |
 | `configPath` | string | Path the credentials were stored in |
 | `removed` | array | Accounts removed |
+| `removed[].id` | string | Account ID |
+| `removed[].active` | boolean | Whether commands use this account |
+| `removed[].host` | string | Sentry server URL |
+| `removed[].userId` | string | User ID |
+| `removed[].email` | string | User email |
+| `removed[].username` | string | Username |
+| `removed[].name` | string | User display name |
+| `removed[].usable` | boolean | Whether the credential can still be used or refreshed |
+| `removed[].expiresAt` | number | Token expiry (Unix milliseconds) |
+| `removed[].envVar` | string | Env var providing the token, if not stored |
 | `activeAccount` | object | Account in use afterwards, if any remain |
 | `all` | boolean | Set when all was given |
 
@@ -214,6 +226,7 @@ View authentication status
 | `host` | string | Server of the active stored account |
 | `accounts` | number | Number of stored accounts |
 | `token` | object | The token in use |
+| `scopes` | array | Scopes the API grants the token |
 | `defaults` | object | Default organization and project |
 | `verification` | object | Result of checking the credentials against the API |
 | `envToken` | object | Token from SENTRY_AUTH_TOKEN or SENTRY_TOKEN, when set |

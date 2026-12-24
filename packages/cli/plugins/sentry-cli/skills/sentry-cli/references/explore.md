@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-explore
-version: 4.9.0-dev.0
+version: 4.10.0-dev.0
 description: Query aggregate event data (Explore)
 requires:
   bins: ["sentry"]
@@ -120,6 +120,9 @@ sentry explore my-org/cli -F severity -F "count()" --dataset logs --period 1h
 
 # Pipe JSON to jq
 sentry explore my-org/cli -F title -F "count()" --json | jq '.data[:5]'
+
+# List errors that Sentry Local captured, with no login
+sentry explore @local/web -F id -F title -F timestamp
 ```
 
 All commands also support `--json`, `--fields`, `--help`, `--log-level`, and `--verbose` flags.

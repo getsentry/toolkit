@@ -956,7 +956,7 @@ function getAssigneeKey(assignedTo: AssignedTo): string {
 export default defineTool({
   name: "update_issue",
   title: "Update Issue",
-  skills: ["triage"], // Only available in triage skill
+  access: ["triage"], // Only available in triage access
   requiredScopes: ["event:write"],
   description:
     "Update a Sentry issue: resolve, ignore (archive), or reopen it, assign it to a user or team, or change its priority.",
@@ -979,6 +979,7 @@ export default defineTool({
     inCommitRepository: ParamInCommitRepository.optional(),
     reason: ParamReason.optional(),
   },
+  undo: "self",
   annotations: {
     readOnlyHint: false,
     destructiveHint: true,
@@ -1170,7 +1171,7 @@ export default defineTool({
     ]);
     const sideQuests =
       relatedIssues &&
-      buildUpdateIssueSideQuests(
+      (await buildUpdateIssueSideQuests(
         {
           organizationSlug: orgSlug,
           relatedIssues,
@@ -1180,8 +1181,9 @@ export default defineTool({
           experimentalMode: context.experimentalMode ?? false,
           availableToolNames: context.availableToolNames,
           directToolNames: context.directToolNames,
+          tipHistory: context.tipHistory,
         },
-      );
+      ));
 
     const updatedIgnoreState = getIgnoreState(updatedIssue, ignoreUpdate);
     const currentStatusDisplay = getIssueStatusDisplay(currentIssue);

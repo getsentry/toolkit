@@ -64,12 +64,11 @@ import {
 } from "./gradle.js";
 import {
   addSentryInit,
-  sessionReplayOnErrorSampleRate,
-  sessionReplaySampleRate,
   shouldSetUpReactNavigation,
   wrapRootComponent,
 } from "./javascript.js";
 import { patchMetroWithSentryConfig } from "./metro.js";
+import { getReplaySettingsMessage } from "../utils/replay-sample-rates.js";
 import { type ReactNativeWizardOptions } from "./options.js";
 import {
   addDebugFilesUploadPhaseWithBundledScripts,
@@ -330,7 +329,10 @@ Or setup using ${chalk.cyan(
 
   if (enableSessionReplay) {
     clack.log.info(
-      `Session Replay will be enabled with default settings (replaysSessionSampleRate: ${sessionReplaySampleRate}, replaysOnErrorSampleRate: ${sessionReplayOnErrorSampleRate}).`,
+      getReplaySettingsMessage(
+        projectData.replaySampleRates,
+        `replaysSessionSampleRate: ${projectData.replaySampleRates.sessionSampleRate}, replaysOnErrorSampleRate: ${projectData.replaySampleRates.onErrorSampleRate}`,
+      ),
     );
     clack.log.message(
       "By default, all text content, images, and webviews will be masked for privacy. You can customize this in your code later.",
@@ -361,6 +363,7 @@ Or setup using ${chalk.cyan(
       {
         dsn: selectedProject.keys[0].dsn.public,
         enableSessionReplay,
+        replaySampleRates: projectData.replaySampleRates,
         enableFeedbackWidget,
         enableLogs,
         enableTracing,
@@ -529,7 +532,7 @@ export async function patchNativeFiles({
   if (patchIos) {
     Sentry.setTag("patch-ios", true);
     await traceStep("patch-xcode-files", () =>
-      patchXcodeFiles(propertiesConfig, rnVersion),
+      patchXcodeFiles(propertiesConfig, rnVersion, sdkVersion),
     );
   }
   if (patchAndroid) {
@@ -601,6 +604,7 @@ function hasAuthTokenLine(file: string): boolean {
 async function patchXcodeFiles(
   config: CliSetupConfigContent,
   rnVersion: string | undefined,
+  sdkVersion: string | undefined,
 ) {
   await addSentryCliConfig(config, {
     ...propertiesCliSetupConfig,
@@ -629,11 +633,11 @@ async function patchXcodeFiles(
       )} and does not run ${chalk.cyan("pod install")}.`,
     );
   } else {
-    // The RNSentry pod is a Swift pod. Below React Native 0.79 it needs
-    // `use_modular_headers!` in the Podfile to integrate as a static library.
-    // Patch it before `pod install` so the install succeeds now and any later
-    // manual `pod install` keeps working.
-    if (usesCocoaPod("ios") && needsModularHeaders(rnVersion)) {
+    // The RNSentry pod is a Swift pod. Before SDK 8.40.0, below React Native
+    // 0.79 it needs `use_modular_headers!` in the Podfile to integrate as a
+    // static library. Patch it before `pod install` so the install succeeds
+    // now and any later manual `pod install` keeps working.
+    if (usesCocoaPod("ios") && needsModularHeaders(rnVersion, sdkVersion)) {
       traceStep("add-modular-headers", () => addModularHeaders("ios"));
     }
 

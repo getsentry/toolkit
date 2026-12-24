@@ -82,7 +82,7 @@ export function traceId(value: unknown): string | undefined {
  * use: epoch seconds, numeric strings, and ISO strings, with a time that has
  * no timezone read as UTC.
  */
-function isoTimestamp(value: unknown): string | undefined {
+export function isoTimestamp(value: unknown): string | undefined {
   const seconds = parseEventTimestamp(value);
   if (seconds === undefined) {
     return;
@@ -118,10 +118,10 @@ function logTraceId(log: Record<string, unknown>): string | undefined {
 }
 
 /**
- * Severity rank of a log level; unknown levels rank lowest. Logs send `warn`
- * and events send `warning`; both rank the same.
+ * Severity rank of a log or event level, or -1 for an unknown level. Logs
+ * send `warn` and events send `warning`; both rank the same.
  */
-function levelRank(level: unknown): number {
+export function levelRank(level: unknown): number {
   if (typeof level !== "string") {
     return -1;
   }

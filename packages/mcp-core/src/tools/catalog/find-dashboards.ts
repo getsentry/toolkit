@@ -87,7 +87,7 @@ async function listVisibleDashboards({
 export default defineTool({
   name: "find_dashboards",
   title: "Find Dashboards",
-  skills: ["inspect"],
+  access: ["inspect"],
   requiredScopes: ["org:read"],
   description:
     "List or search Sentry dashboards in an organization by title, returning dashboard IDs and titles. Open one with get_dashboard_details.",

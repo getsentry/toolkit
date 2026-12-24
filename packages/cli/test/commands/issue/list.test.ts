@@ -9,6 +9,10 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { listCommand } from "../../../src/commands/issue/list.js";
+import {
+  disableResponseCache,
+  resetCacheState,
+} from "../../../src/lib/response-cache.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- namespace needed for vi.spyOn on mocked module
 import * as issueUtils from "../../../src/commands/issue/utils.js";
 
@@ -2520,11 +2524,18 @@ describe("issue list: DSN projects missing from the cache", () => {
 
     getProjectMock.mockClear();
     issueCursors.length = 0;
-    await func.call(
-      createContext().context,
-      { ...flags, cursor: "next" },
-      undefined,
-    );
+    // The first page already fetched these cursor URLs; make the next page
+    // reach the API so the cursors it sends are visible.
+    disableResponseCache();
+    try {
+      await func.call(
+        createContext().context,
+        { ...flags, cursor: "next" },
+        undefined,
+      );
+    } finally {
+      resetCacheState();
+    }
 
     expect(getProjectMock).not.toHaveBeenCalled();
     expect(issueCursors.length).toBeGreaterThan(0);

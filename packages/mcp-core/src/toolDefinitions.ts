@@ -1,6 +1,6 @@
 import toolDefinitionsData from "./toolDefinitions.json" with { type: "json" };
 import type { Scope } from "./permissions";
-import type { Skill } from "./skills";
+import type { Access } from "./access";
 import type { Distribution } from "./types";
 
 // Tool definition for UI/external consumption
@@ -17,8 +17,8 @@ export interface ToolDefinition {
   outputSchema?: unknown;
   // Sentry API scopes required to use the tool
   requiredScopes: Scope[];
-  // User-facing skill catalog memberships
-  skills: Skill[];
+  // User-facing access catalog memberships
+  access: Access[];
   // Whether this tool is exposed directly or through the catalog.
   surface: ToolDefinitionSurface;
   // Programs that serve the tool; omitted when every distribution does.

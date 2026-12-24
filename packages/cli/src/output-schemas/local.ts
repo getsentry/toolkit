@@ -206,6 +206,9 @@ export const LocalEventSummarySchema = object({
   timestamp: text("When the SDK recorded it, ISO 8601"),
   traceId: text("Trace ID, when the item or envelope header has one"),
   count: count("Logs in a log batch, or spans in a span batch"),
+  process: text(
+    "Process of a `local run --session` that sent it: its --app name, or its position",
+  ),
   receivedAt: text("When the receiver accepted it, ISO 8601"),
 });
 
@@ -213,7 +216,9 @@ export const LocalEventSummarySchema = object({
 export const LocalEventListSchema = object({
   events: pipe(
     array(LocalEventSummarySchema),
-    description("Decoded envelopes, oldest first"),
+    description(
+      "Decoded envelopes, oldest first; with --limit, the newest of them",
+    ),
   ),
 });
 
@@ -254,13 +259,21 @@ export const LocalTraceSummarySchema = object({
   failedSpanCount: pipe(number(), description("Spans with a failed status")),
   errorCount: pipe(number(), description("Error and message events")),
   logCount: pipe(number(), description("Logs")),
+  processes: pipe(
+    optional(array(string())),
+    description(
+      "Processes of a `local run --session` that sent some of it, by --app name or position",
+    ),
+  ),
 });
 
 /** `local trace list`. */
 export const LocalTraceListSchema = object({
   traces: pipe(
     array(LocalTraceSummarySchema),
-    description("Traces of the session, latest start first"),
+    description(
+      "Traces of the session, latest start first; with --limit, the newest of them",
+    ),
   ),
 });
 
@@ -281,4 +294,71 @@ export const LocalTraceViewSchema = object({
     array(LocalTraceLogSchema),
     description("Logs whose span is not in the session"),
   ),
+});
+
+/** One process a `local run --session` started, as the daemon reports it. */
+export const LocalProcessSchema = object({
+  name: pipe(
+    string(),
+    description("Process name: its --app name, or its position"),
+  ),
+  command: pipe(string(), description("Command line it runs")),
+  state: pipe(
+    picklist(["starting", "running", "restarting", "exited"]),
+    description("starting, running, restarting, or exited"),
+  ),
+  pid: count("Process ID while it runs"),
+  startedAt: count("When it last started, epoch milliseconds"),
+  restarts: pipe(number(), description("How often it was restarted")),
+  exitCode: count("Exit code once it exited on its own"),
+  signal: text("Signal that ended it"),
+  ready: pipe(
+    optional(boolean()),
+    description(
+      "Whether it runs and its readiness_probe, if any, passes, or it exited with success; missing from an older run",
+    ),
+  ),
+  runPid: count("Process ID of its run, when `run --detach` started it"),
+});
+
+/** `local session view`: the session, with the processes of its runs. */
+export const LocalSessionViewSchema = object({
+  ...LocalSessionWithUrlsSchema.entries,
+  processes: pipe(
+    optional(array(LocalProcessSchema)),
+    description(
+      "Processes of the session's runs, in start order; missing from an older daemon",
+    ),
+  ),
+});
+
+/** `local session restart`. */
+export const LocalProcessListSchema = object({
+  processes: pipe(
+    array(LocalProcessSchema),
+    description("Processes of the session's runs, in start order"),
+  ),
+});
+
+/** One process of a `local run`, as the run reports it to the daemon. */
+export type LocalProcess = InferOutput<typeof LocalProcessSchema>;
+
+/** `local log list`. */
+export const LocalLogListSchema = object({
+  logs: pipe(
+    array(
+      object({
+        body: pipe(string(), description("Log text, without ANSI codes")),
+        level: text("Level the SDK sent, such as info, warn, or error"),
+        timestamp: count("When the SDK wrote it, epoch seconds"),
+        traceId: text("Trace it was written in"),
+        spanId: text("Span it was written in"),
+        process: text(
+          "Process of a `local run --session` that sent it: its --app name, or its position",
+        ),
+      }),
+    ),
+    description("Logs, oldest first; with --limit, the newest of them"),
+  ),
+  hasMore: pipe(boolean(), description("Whether --limit left out older logs")),
 });

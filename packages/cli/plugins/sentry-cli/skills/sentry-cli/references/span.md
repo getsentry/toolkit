@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-span
-version: 4.9.0-dev.0
+version: 4.10.0-dev.0
 description: List and view spans in projects or traces
 requires:
   bins: ["sentry"]
@@ -78,6 +78,9 @@ sentry span list cli-server abc123def456abc123def456abc12345
 
 # Fetch the next page of a trace
 sentry span list abc123def456abc123def456abc12345 -c next
+
+# List DB spans from the Sentry Local session 'web', with no login
+sentry span list @local/web -q "op:db"
 ```
 
 ### `sentry span view [<org>/<project>/]<trace-id> <span-id...>`
@@ -96,6 +99,8 @@ View details of specific spans
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `span_id` | string | Span ID |
@@ -110,7 +115,13 @@ View details of specific spans
 | `transaction` | string | Transaction name |
 | `depth` | number | Depth in the span tree |
 | `ancestors` | array | Ancestor spans, root first: span_id, op, description |
+| `ancestors[].span_id` | string |  |
+| `ancestors[].op` | string |  |
+| `ancestors[].description` | string \| null |  |
 | `children` | array | Direct children: span_id, op, description |
+| `children[].span_id` | string |  |
+| `children[].op` | string |  |
+| `children[].description` | string \| null |  |
 | `data` | object | The span's attributes, when fetched |
 
 **Examples:**
@@ -124,6 +135,9 @@ sentry span view abc123def456abc123def456abc12345 a1b2c3d4e5f67890 b2c3d4e5f6789
 
 # Specify the organization and project explicitly
 sentry span view my-org/backend/abc123def456abc123def456abc12345 a1b2c3d4e5f67890
+
+# View a span that Sentry Local captured, with no login
+sentry span view @local/abc123def456abc123def456abc12345 a1b2c3d4e5f67890
 ```
 
 All commands also support `--json`, `--fields`, `--help`, `--log-level`, and `--verbose` flags.

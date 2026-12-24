@@ -13,6 +13,8 @@ import {
   type ListOrganizationTraceItemAttributesResponse,
   listOrganizationEvents,
   listOrganizationTraceItemAttributes,
+  type RetrieveOrganizationTraceItemAttributeDetailsQueryDataset,
+  retrieveOrganizationTraceItemAttributeDetails,
   retrieveProjectTraceItem,
 } from "@sentry/api";
 import pLimit from "p-limit";
@@ -45,7 +47,6 @@ import { getSdkClientConfig } from "../sentry-sdk-client.js";
 import { isAllDigits } from "../utils.js";
 
 import {
-  apiRequestToRegion,
   getOrgSdkConfig,
   paginate,
   type PaginatedResponse,
@@ -396,7 +397,9 @@ export type GetTraceItemAttributeDetailsOptions = {
     | TraceItemAttributeDefinition["attributeSource"]["source_type"]
     | undefined;
   /** Datasets to search (default: all) */
-  datasets?: TraceItemAttributeDataset[] | undefined;
+  datasets?:
+    | RetrieveOrganizationTraceItemAttributeDetailsQueryDataset[]
+    | undefined;
   /** Project ID or slug to scope to */
   project: string;
   /** Relative window, e.g. "14d" */
@@ -420,25 +423,23 @@ export async function getTraceItemAttributeDetails(
   orgSlug: string,
   options: GetTraceItemAttributeDetailsOptions,
 ): Promise<TraceItemAttributeDetails | undefined> {
-  const regionUrl = await resolveOrgRegion(orgSlug);
+  const result = await retrieveOrganizationTraceItemAttributeDetails({
+    ...getOrgSdkConfig(),
+    path: { organization_id_or_slug: orgSlug },
+    query: omitUndefined({
+      attributeName: options.attributeName,
+      attributeType: options.attributeType,
+      attributeSource: options.attributeSource,
+      dataset: options.datasets?.length ? options.datasets : undefined,
+      project: [options.project],
+      statsPeriod: options.statsPeriod,
+      start: options.start,
+      end: options.end,
+    }),
+  });
   let data: unknown;
   try {
-    ({ data } = await apiRequestToRegion<unknown>(
-      regionUrl,
-      `/organizations/${encodeURIComponent(orgSlug)}/trace-items/attributes/details/`,
-      {
-        params: {
-          attributeName: options.attributeName,
-          attributeType: options.attributeType,
-          attributeSource: options.attributeSource,
-          dataset: options.datasets?.length ? options.datasets : undefined,
-          project: options.project,
-          statsPeriod: options.statsPeriod,
-          start: options.start,
-          end: options.end,
-        },
-      },
-    ));
+    data = unwrapResult<unknown>(result, "Failed to get attribute details");
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) {
       return;
@@ -660,7 +661,9 @@ async function fetchTransactionsPage(
     options.projectId,
   );
   const projectFilter =
-    numericProjectId === undefined ? `project:${projectSlug}` : "";
+    numericProjectId === undefined && projectSlug
+      ? `project:${projectSlug}`
+      : "";
   const fullQuery = ["is_transaction:true", projectFilter, options.query]
     .filter(Boolean)
     .join(" ");
@@ -711,6 +714,7 @@ async function fetchTransactionsPage(
  * Handles project slug vs numeric ID automatically:
  * - Numeric IDs (or `options.projectId`) are passed as the `project` parameter
  * - Slugs fall back to `project:{slug}` in the query string when no ID is known
+ * - An empty slug sends no project, for `trace list @local/`
  *
  * When `limit` exceeds {@link API_MAX_PER_PAGE}, transparently fetches multiple
  * pages using cursor-based pagination (bounded by {@link MAX_PAGINATION_PAGES}).
@@ -800,7 +804,7 @@ async function fetchSpansPage(
     ? undefined
     : resolveNumericProjectId(projectSlug, options.projectId);
   const projectFilter =
-    options.allProjects || numericProjectId !== undefined
+    options.allProjects || numericProjectId !== undefined || !projectSlug
       ? ""
       : `project:${projectSlug}`;
   const fullQuery = [projectFilter, options.query].filter(Boolean).join(" ");

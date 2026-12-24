@@ -5,6 +5,12 @@
 import chalk from "chalk";
 import { makeCodeSnippet } from "../utils/clack/index.js";
 import { getDataCollectionSnippet } from "../utils/data-collection.js";
+import {
+  DEFAULT_REPLAY_SAMPLE_RATES,
+  formatSampleRate,
+  getOnErrorOnlyComment,
+  type ReplaySampleRates,
+} from "../utils/replay-sample-rates.js";
 
 const DATA_COLLECTION_HINT = `  dataCollection: {
     // To disable sending user data and HTTP bodies, uncomment the lines below. For more info visit:
@@ -212,6 +218,7 @@ export function getInstrumentationClientFileContents(
   },
   reduceDataCollection: boolean,
   spotlight = false,
+  replaySampleRates: ReplaySampleRates = DEFAULT_REPLAY_SAMPLE_RATES,
 ): string {
   const integrationsOptions = getClientIntegrationsSnippet({
     replay: selectedFeaturesMap.replay,
@@ -220,15 +227,20 @@ export function getInstrumentationClientFileContents(
   let replayOptions = "";
 
   if (selectedFeaturesMap.replay) {
+    const { sessionSampleRate, onErrorSampleRate } = replaySampleRates;
+    const sessionComment =
+      sessionSampleRate === 0
+        ? getOnErrorOnlyComment("  ")
+        : `  // Define how likely Replay events are sampled.
+  // This sets the sample rate to be ${Math.round(sessionSampleRate * 100)}%. You may want this to be 100% while
+  // in development and sample at a lower rate in production`;
     replayOptions += `
 
-  // Define how likely Replay events are sampled.
-  // This sets the sample rate to be 10%. You may want this to be 100% while
-  // in development and sample at a lower rate in production
-  replaysSessionSampleRate: 0.1,
+${sessionComment}
+  replaysSessionSampleRate: ${formatSampleRate(sessionSampleRate)},
 
   // Define how likely Replay events are sampled when an error occurs.
-  replaysOnErrorSampleRate: 1.0,`;
+  replaysOnErrorSampleRate: ${formatSampleRate(onErrorSampleRate)},`;
   }
 
   let performanceOptions = "";
@@ -761,6 +773,7 @@ export function getInstrumentationClientHookCopyPasteSnippet(
   },
   reduceDataCollection: boolean,
   spotlight = false,
+  replaySampleRates: ReplaySampleRates = DEFAULT_REPLAY_SAMPLE_RATES,
 ) {
   return makeCodeSnippet(true, (_unchanged, plus) => {
     return plus(
@@ -769,6 +782,7 @@ export function getInstrumentationClientHookCopyPasteSnippet(
         selectedFeaturesMap,
         reduceDataCollection,
         spotlight,
+        replaySampleRates,
       ),
     );
   });

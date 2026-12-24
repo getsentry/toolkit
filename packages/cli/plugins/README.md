@@ -56,6 +56,7 @@ packages/cli/.cursor/skills/sentry-cli/SKILL.md               # Symlink to the p
 packages/cli/.cursor/skills/sentry-cli/references             # Symlink to the plugin references
 packages/cli/plugins/README.md                                # This file
 packages/cli/plugins/sentry-cli/.claude-plugin/plugin.json    # Plugin manifest
+packages/cli/plugins/sentry-cli/README.md                     # Plugin directory listing
 packages/cli/plugins/sentry-cli/skills/sentry-cli/SKILL.md    # CLI usage skill (generated)
 packages/cli/plugins/sentry-cli/skills/sentry-cli/references  # One file per command group (generated)
 packages/cli/script/generate-skill.ts                         # Generates SKILL.md and references/

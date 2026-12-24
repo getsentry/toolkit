@@ -366,7 +366,7 @@ async function waitForOutput(
       exitCode = -1;
     },
   );
-  for (;;) {
+  while (true) {
     const index = read().indexOf(step.output, cursor);
     if (index !== -1) {
       return index + step.output.length;

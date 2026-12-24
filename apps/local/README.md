@@ -53,11 +53,11 @@ receiver's envelope retention limit when replaying a large corpus.
 
 ## Error reporting
 
-Deployed builds report the viewer's own errors to the `cli-local-website`
-Sentry project. Only errors are sent: no tracing or replay, and no captured
-telemetry, network calls, console output, or receiver URLs. `vite dev` and
-tests report nothing. Vercel builds upload source maps when `SENTRY_AUTH_TOKEN`
-is set.
+Vercel builds report the viewer's own errors to the `cli-local-website`
+Sentry project and load Vercel Analytics. Only errors are sent: no tracing or
+replay, and no captured telemetry, network calls, console output, or receiver
+URLs. `vite dev`, tests, and builds served outside Vercel report nothing.
+Vercel builds upload source maps when `SENTRY_AUTH_TOKEN` is set.
 
 ## Investigation views
 

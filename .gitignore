@@ -6,6 +6,8 @@ agents.lock
 # Logs
 
 logs
+# The OTLP logs protos that sentry local vendors are source, not logs.
+!/packages/cli/vendor/opentelemetry-proto/**/logs/
 _.log
 npm-debug.log_
 yarn-debug.log*

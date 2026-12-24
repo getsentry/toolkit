@@ -274,6 +274,7 @@ Please create your entry files manually using React Router v7 commands.`);
         reduceDataCollection,
         useInstrumentationAPI,
         useOnError,
+        projectData.replaySampleRates,
       );
     } catch (e) {
       clack.log.warn(
@@ -292,6 +293,7 @@ Please create your entry files manually using React Router v7 commands.`);
         reduceDataCollection,
         useInstrumentationAPI,
         useOnError,
+        projectData.replaySampleRates,
       );
 
       await showCopyPasteInstructions({

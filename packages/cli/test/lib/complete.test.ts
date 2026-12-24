@@ -605,11 +605,14 @@ describe("getCompletions: issues", () => {
   });
 
   test.each([
-    ["issue", "view"],
-    ["event", "view"],
+    { command: ["issue", "resolve"], local: [] },
+    {
+      command: ["issue", "view"],
+      local: [{ value: "@local/", description: "Sentry Local" }],
+    },
   ])(
-    "%s %s completes magic selectors, bare or after an org",
-    async (...command) => {
+    "$command completes magic selectors, bare or after an org",
+    async ({ command, local }) => {
       await seedOrgs([{ slug: "acme", name: "Acme" }]);
       cacheCompletionEntities("issue", "acme", [{ value: "CLI-1A" }]);
 
@@ -619,6 +622,7 @@ describe("getCompletions: issues", () => {
           value: "@most_frequent",
           description: "Issue with highest event frequency",
         },
+        ...local,
       ]);
       expect(await getCompletions(command, "acme/@M")).toEqual([
         {

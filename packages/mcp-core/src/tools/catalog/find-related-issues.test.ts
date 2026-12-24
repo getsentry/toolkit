@@ -5,7 +5,7 @@ import { http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 import { buildServer } from "../../server.js";
-import type { Skill } from "../../skills.js";
+import type { Access } from "../../access.js";
 import {
   assertStructuredOnlyResult,
   getStructuredContent,
@@ -341,7 +341,7 @@ describe("find_related_issues", () => {
 describe("find_related_issues through the MCP server", () => {
   const serverContext: ServerContext = {
     accessToken: "test-token",
-    grantedSkills: new Set<Skill>(["inspect", "triage"]),
+    grantedAccess: new Set<Access>(["inspect", "triage"]),
     constraints: { organizationSlug: null, projectSlug: null },
     sentryHost: "sentry.io",
   };

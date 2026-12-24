@@ -176,7 +176,7 @@ Set the ${chalk.cyan(
   const [mainFile] = findFilesWithName(`${projectDir}/lib`, "main.dart");
   const dsn = selectedProject.keys[0].dsn.public;
   const mainPatched = await traceStep("Patch main.dart", () =>
-    patchMain(mainFile, dsn),
+    patchMain(mainFile, dsn, projectData.replaySampleRates),
   );
   if (!mainPatched) {
     clack.log.warn(

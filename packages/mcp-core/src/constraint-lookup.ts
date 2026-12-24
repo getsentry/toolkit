@@ -161,7 +161,6 @@ export async function lookupConstraints(
         {
           organizationSlug,
           projectSlugOrId: projectSlug,
-          collapse: "organization",
         },
         host ? { host } : undefined,
       );

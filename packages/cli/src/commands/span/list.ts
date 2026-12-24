@@ -51,6 +51,7 @@ import {
   paginationHint,
   TARGET_PATTERN_NOTE,
 } from "../../lib/list-command.js";
+import { targetPrefix } from "../../lib/local-server.js";
 import type { ListEnvelope } from "../../lib/org-list.js";
 import { withProgress } from "../../lib/polling.js";
 import {
@@ -295,7 +296,7 @@ function traceNextPageHint(
   flags: Pick<ListFlags, "sort" | "query" | "period">,
 ): string {
   return appendFlagHints(
-    sentry`span list ${org}/${project}/${traceId} -c next`,
+    sentry`span list ${targetPrefix(org, project)}${traceId} -c next`,
     flags,
   );
 }
@@ -308,7 +309,7 @@ function tracePrevPageHint(
   flags: Pick<ListFlags, "sort" | "query" | "period">,
 ): string {
   return appendFlagHints(
-    sentry`span list ${org}/${project}/${traceId} -c prev`,
+    sentry`span list ${targetPrefix(org, project)}${traceId} -c prev`,
     flags,
   );
 }
@@ -373,7 +374,11 @@ function formatSpanListHuman(data: SpanListData): string {
   if (data.traceId) {
     parts.push(renderMarkdown(`Spans in trace \`${data.traceId}\`:\n`));
   } else {
-    parts.push(`Spans in ${data.org}/${data.project}:\n\n`);
+    // `@local/` names no session, so say which ones the spans are from.
+    const shown =
+      data.project ||
+      [...new Set(data.flatSpans.map((s) => s.project_slug))].join(", ");
+    parts.push(`Spans in ${data.org}/${shown}:\n\n`);
   }
   // If trace mode is active, the trace ID is already in the header
   // so skip rendering the trace ID column
@@ -495,7 +500,7 @@ async function handleTraceMode(
     const countText = `Showing ${flatSpans.length} span${flatSpans.length === 1 ? "" : "s"}.`;
     hint = nav
       ? `${countText} ${nav}`
-      : `${countText} Use '${sentry`span view ${traceId} <span-id>`}' to view span details.`;
+      : `${countText} Use '${sentry`span view ${targetPrefix(org, project)}${traceId} <span-id>`}' to view span details.`;
   }
 
   return {
@@ -582,7 +587,7 @@ async function handleProjectMode(
     const countText = `Showing ${flatSpans.length} span${flatSpans.length === 1 ? "" : "s"}.`;
     hint = nav
       ? `${countText} ${nav}`
-      : `${countText} Use '${sentry`span view <trace-id> <span-id>`}' to view span details.`;
+      : `${countText} Use '${sentry`span view ${targetPrefix(org, project)}<trace-id> <span-id>`}' to view span details.`;
   }
 
   return {
@@ -604,6 +609,7 @@ async function handleProjectMode(
 // ---------------------------------------------------------------------------
 
 export const listCommand = buildListCommand("span", {
+  supportsLocal: true,
   docs: {
     brief: "List spans in a project or trace",
     fullDescription:
@@ -655,6 +661,11 @@ export const listCommand = buildListCommand("span", {
       {
         description: "Fetch the next page of a trace",
         run: "span list abc123def456abc123def456abc12345 -c next",
+      },
+      {
+        description:
+          "List DB spans from the Sentry Local session 'web', with no login",
+        run: 'span list @local/web -q "op:db"',
       },
     ],
   },

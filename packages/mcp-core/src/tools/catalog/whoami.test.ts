@@ -1,6 +1,6 @@
 import { http, HttpResponse } from "msw";
 import { mswServer } from "@sentry/mcp-server-mocks";
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect } from "vitest";
 import whoami, { whoamiOutputSchema } from "./whoami.js";
 import {
   createTestContext,
@@ -12,6 +12,10 @@ import {
 } from "../../test-utils/structured-content.js";
 
 describe("whoami", () => {
+  afterEach(() => {
+    mswServer.resetHandlers();
+  });
+
   it.each([
     ["sentry.io", "sentry.io"],
     ["us.sentry.io", "sentry.io"],
@@ -43,12 +47,19 @@ describe("whoami", () => {
         }),
       );
 
-      expect(requests).toEqual([
-        {
-          url: `https://${expectedHost}/api/0/auth/`,
-          authorization: "Bearer test-token",
-        },
-      ]);
+      expect(requests).toEqual(
+        expect.arrayContaining([
+          {
+            url: `https://${expectedHost}/api/0/auth/`,
+            authorization: "Bearer test-token",
+          },
+          {
+            url: `https://${expectedHost}/api/0/`,
+            authorization: "Bearer test-token",
+          },
+        ]),
+      );
+      expect(requests).toHaveLength(2);
       expect(getStructuredContent(result)).toEqual({
         user: { ...user, id: String(user.id) },
         sessionConstraints: constraints,
@@ -82,6 +93,11 @@ describe("whoami", () => {
     expect(whoamiOutputSchema.safeParse(structuredContent).success).toBe(true);
     expect(structuredContent).toMatchInlineSnapshot(`
       {
+        "scopes": [
+          "event:read",
+          "org:read",
+          "project:read",
+        ],
         "sessionConstraints": null,
         "user": {
           "email": "test@example.com",
@@ -112,6 +128,11 @@ describe("whoami", () => {
     expect(whoamiOutputSchema.safeParse(structuredContent).success).toBe(true);
     expect(structuredContent).toMatchInlineSnapshot(`
       {
+        "scopes": [
+          "event:read",
+          "org:read",
+          "project:read",
+        ],
         "sessionConstraints": {
           "organizationSlug": "sentry",
           "projectSlug": "mcp-server",
@@ -144,6 +165,11 @@ describe("whoami", () => {
     expect(whoamiOutputSchema.safeParse(structuredContent).success).toBe(true);
     expect(structuredContent).toMatchInlineSnapshot(`
       {
+        "scopes": [
+          "event:read",
+          "org:read",
+          "project:read",
+        ],
         "sessionConstraints": {
           "organizationSlug": "sentry",
         },
@@ -175,6 +201,27 @@ describe("whoami", () => {
         message: expect.stringContaining("not tied to a user"),
       }),
     );
+  });
+
+  it("omits scopes when the API root fails", async () => {
+    mswServer.use(
+      http.get("https://sentry.io/api/0/auth/", () =>
+        HttpResponse.json({ id: 1, name: "A", email: "test@example.com" }),
+      ),
+      http.get(
+        "https://sentry.io/api/0/",
+        () => new HttpResponse(null, { status: 500 }),
+      ),
+    );
+
+    const result = await whoami.handler(
+      {},
+      createTestContext({ constraints: {}, accessToken: "access-token" }),
+    );
+
+    const content = whoamiOutputSchema.parse(getStructuredContent(result));
+    expect(content.user.email).toBe("test@example.com");
+    expect(content.scopes).toBeUndefined();
   });
 
   it("lists every signed-in user with several logins", async () => {

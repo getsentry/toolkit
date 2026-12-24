@@ -1,0 +1,193 @@
+{
+  "javascript-xbrowser-chrome": {
+    "platform": "javascript",
+    "fingerprint": ["{{ default }}"],
+    "exception": {
+      "values": [
+        {
+          "type": "Error",
+          "value": "bad",
+          "stacktrace": {
+            "frames": [
+              {
+                "filename": "/tmp/test.html",
+                "function": "callAnotherThing",
+                "lineno": 19,
+                "in_app": false
+              },
+              {
+                "filename": "/tmp/test.html",
+                "function": "Object.aha",
+                "lineno": 18,
+                "in_app": false
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "minified-javascript": {
+    "platform": "javascript",
+    "fingerprint": ["{{ default }}"],
+    "exception": {
+      "values": [
+        {
+          "type": "NS_ERROR_NOT_INITIALIZED",
+          "stacktrace": {
+            "frames": [
+              {
+                "module": "sentry/dist/app",
+                "filename": "/_static/5788ef38fefa0df624cb96af56fd1435/sentry/dist/app.js",
+                "function": "o.e",
+                "lineno": 1,
+                "in_app": false
+              },
+              {
+                "module": "sentry/dist/vendor",
+                "filename": "/_static/5788ef38fefa0df624cb96af56fd1435/sentry/dist/vendor.js",
+                "function": "Pt</t.prototype.wrapTimeFunction/<",
+                "lineno": 14,
+                "in_app": false
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "python-http-error": {
+    "platform": "python",
+    "logentry": {
+      "message": "%s.process_error",
+      "params": ["send_notification"],
+      "formatted": "send_notification.process_error"
+    },
+    "exception": {
+      "values": [
+        {
+          "type": "HTTPError",
+          "value": "429 Client Error: Too Many Requests for url: https://slack.com/api/chat.postMessage",
+          "stacktrace": {
+            "frames": [
+              {
+                "module": "sentry.integrations.slack.notify_action",
+                "filename": "sentry/integrations/slack/notify_action.py",
+                "function": "send_notification",
+                "lineno": 119,
+                "in_app": true
+              },
+              {
+                "module": "requests.models",
+                "filename": "requests/models.py",
+                "function": "raise_for_status",
+                "lineno": 940,
+                "in_app": false
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "java-chained": {
+    "platform": "java",
+    "logentry": {
+      "formatted": "Failed to start connector [Connector[HTTP/1.1-8080]]"
+    },
+    "exception": {
+      "values": [
+        {
+          "type": "BindException",
+          "value": "Address already in use",
+          "stacktrace": {
+            "frames": [
+              {
+                "module": "sun.nio.ch.Net",
+                "filename": "Net.java",
+                "function": "bind",
+                "lineno": 433,
+                "in_app": false
+              },
+              {
+                "module": "sun.nio.ch.Net",
+                "filename": "Net.java",
+                "function": "bind0",
+                "in_app": false
+              }
+            ]
+          }
+        },
+        {
+          "type": "LifecycleException",
+          "value": "service.getName(): \"Tomcat\";  Protocol handler start failed",
+          "stacktrace": {
+            "frames": [
+              {
+                "module": "org.apache.catalina.util.LifecycleBase",
+                "filename": "LifecycleBase.java",
+                "function": "start",
+                "lineno": 150,
+                "in_app": false
+              },
+              {
+                "module": "org.apache.catalina.connector.Connector",
+                "filename": "Connector.java",
+                "function": "startInternal",
+                "lineno": 1000,
+                "in_app": false
+              }
+            ]
+          }
+        },
+        {
+          "type": "LifecycleException",
+          "value": "Failed to start component [Connector[HTTP/1.1-8080]]",
+          "stacktrace": {
+            "frames": [
+              {
+                "module": "io.sentry.example.Application",
+                "filename": "Application.java",
+                "function": "main",
+                "lineno": 86,
+                "in_app": true
+              },
+              {
+                "module": "org.apache.catalina.core.StandardService",
+                "filename": "StandardService.java",
+                "function": "addConnector",
+                "lineno": 225,
+                "in_app": false
+              },
+              {
+                "module": "org.apache.catalina.util.LifecycleBase",
+                "filename": "LifecycleBase.java",
+                "function": "start",
+                "lineno": 167,
+                "in_app": false
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "hybrid-fingerprint-base": {
+    "platform": "javascript",
+    "fingerprint": ["{{ default }}", "dogs are great"],
+    "exception": {
+      "values": [
+        {
+          "type": "FailedToFetchError",
+          "value": "FailedToFetchError: Charlie didn't bring the ball back!"
+        }
+      ]
+    }
+  },
+  "javascript-message-parameterization": {
+    "platform": "javascript",
+    "logentry": {
+      "formatted": "testing testing 1, 2, 3"
+    }
+  }
+}

@@ -1128,6 +1128,12 @@ capture skips the 4xx/network silencing and the `api_error` context, so user
 errors pile into one issue with no detail (CLI-10). The
 `no-raw-capture-exception` CLI Oxlint rule enforces this.
 
+To reword a failed API call, such as a 403, use
+`explainApiError(error, summary, advice)` from `src/lib/errors.ts`. It shows
+the reason Sentry gave before your advice, and leaves the advice out when it
+can't help, such as for an org policy. The `keep-api-error-reason` CLI Oxlint
+rule rejects a `new ApiError` that replaces a failure and drops its reason.
+
 ### Process Exit
 
 Do not end the CLI with `process.exit()`, including forced-exit timers. A
@@ -1382,7 +1388,7 @@ Tests that need a database or config directory **must** use `useTestConfigDir()`
 - `const baseDir = process.env[CONFIG_DIR_ENV_VAR]!` at module scope — This captures a value that may be stale
 - Manual `beforeEach`/`afterEach` that sets/deletes `SENTRY_CONFIG_DIR`
 
-**Why**: Vitest runs each test file in a worker pool (see `test:unit` in `package.json`), so each file runs in its own worker process. That bounds most cross-file leaks to a single worker, but `process.env` is still shared within a file's lifecycle — if your `afterEach` deletes the env var, the next describe/test's module-level code (or a beforeEach that re-reads env) gets `undefined`, causing `TypeError: The "paths[0]" property must be of type string`. Also, `TEST_TMP_DIR` is namespaced by `VITEST_POOL_ID` in `test/constants.ts` so parallel workers don't wipe each other's temp state during preload.
+**Why**: Vitest runs each test file in a worker pool (see `test:unit` in `package.json`), so each file runs in its own worker process. That bounds most cross-file leaks to a single worker, but `process.env` is still shared within a file's lifecycle — if your `afterEach` deletes the env var, the next describe/test's module-level code (or a beforeEach that re-reads env) gets `undefined`, causing `TypeError: The "paths[0]" property must be of type string`. Also, `TEST_TMP_DIR` is namespaced by the Vitest run and `VITEST_POOL_ID` in `test/constants.ts`, so parallel workers and parallel runs don't wipe each other's temp state during preload.
 
 ```typescript
 // CORRECT: Use the helper

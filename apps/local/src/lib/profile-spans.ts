@@ -177,7 +177,7 @@ function traceIntervals(trace: TraceGroup): Interval[] {
       if (last === undefined || !heap.length) break;
       heap[0] = last;
       let index = 0;
-      for (;;) {
+      while (true) {
         const left = index * 2 + 1,
           right = left + 1;
         const leftDepth = heap[left],

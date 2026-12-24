@@ -11,6 +11,15 @@
 import { type GenericSchema, getDescription } from "valibot";
 import type { SchemaFieldInfo } from "../../src/lib/formatters/output.js";
 
+/**
+ * A field with the fields of each item when it is an array of objects. Only
+ * the skill generator reads item fields; the CLI ships top-level fields only.
+ */
+export type DocFieldInfo = SchemaFieldInfo & {
+  /** Fields of each item, listed as `name[].field` rows */
+  readonly items?: readonly DocFieldInfo[];
+};
+
 /** Minimal structural view of a valibot schema's runtime shape. */
 type ValibotSchemaNode = {
   type: string;
@@ -135,63 +144,9 @@ function valibotTypeToString(input: ValibotSchemaNode): {
   return { type: VALIBOT_TYPE_MAP[schema.type] ?? "unknown", optional: false };
 }
 
-/** The field metadata of one object schema's entries. */
-function objectFields(
-  entries: Record<string, ValibotSchemaNode>,
-): SchemaFieldInfo[] {
-  return Object.entries(entries).map(([name, fieldSchema]) => {
-    const { type, optional } = valibotTypeToString(fieldSchema);
-    return {
-      name,
-      type,
-      description: findDescription(fieldSchema),
-      optional,
-    };
-  });
-}
-
-/**
- * The fields of a union or variant of object schemas, such as the records
- * of a stream told apart by `type`: every member's fields, in the order
- * they first appear. A field is optional unless every member has it, its
- * type joins the members' types, and its description is the first one.
- */
-function mergedFields(members: ValibotSchemaNode[]): SchemaFieldInfo[] {
-  const merged = new Map<string, SchemaFieldInfo>();
-  const fieldsOfMembers = members.map((member) =>
-    objectFields(member.entries ?? {}),
-  );
-  for (const fields of fieldsOfMembers) {
-    for (const field of fields) {
-      const seen = merged.get(field.name);
-      if (!seen) {
-        merged.set(field.name, { ...field });
-        continue;
-      }
-      const types = new Set([
-        ...seen.type.split(" | "),
-        ...field.type.split(" | "),
-      ]);
-      seen.type = [...types].join(" | ");
-      seen.optional ||= field.optional;
-      seen.description ??= field.description;
-    }
-  }
-  for (const field of merged.values()) {
-    if (
-      fieldsOfMembers.some(
-        (fields) => !fields.some((f) => f.name === field.name),
-      )
-    ) {
-      field.optional = true;
-    }
-  }
-  return [...merged.values()];
-}
-
 /**
  * Extract field metadata from a valibot object schema, or from a union or
- * variant of object schemas (see {@link mergedFields}).
+ * variant of object schemas (merged as {@link fieldsOf} describes).
  *
  * Returns an array of {@link SchemaFieldInfo} describing each top-level
  * field's name, type, description, and optionality. Returns an empty
@@ -200,19 +155,36 @@ function mergedFields(members: ValibotSchemaNode[]): SchemaFieldInfo[] {
  * @param schema - A valibot schema (typically `object({...})`)
  */
 export function extractSchemaFields(schema: GenericSchema): SchemaFieldInfo[] {
-  const node = schema as unknown as ValibotSchemaNode;
+  return fieldsOfSchema(schema, false);
+}
 
+/**
+ * {@link extractSchemaFields}, plus the item fields of arrays of objects,
+ * for the skill references.
+ *
+ * @param schema - A valibot schema (typically `object({...})`)
+ */
+export function extractDocFields(schema: GenericSchema): DocFieldInfo[] {
+  return fieldsOfSchema(schema, true);
+}
+
+function fieldsOfSchema(
+  schema: GenericSchema,
+  withItems: boolean,
+): DocFieldInfo[] {
+  const node = schema as unknown as ValibotSchemaNode;
   if (node.type === "object" || node.type === "loose_object") {
-    return node.entries ? objectFields(node.entries) : [];
+    return fieldsOf([node], withItems);
   }
   if (node.type === "union" || node.type === "variant") {
-    const members = (node.options ?? []) as ValibotSchemaNode[];
-    const objects = members.map(unwrapPipe);
+    const objects = ((node.options ?? []) as ValibotSchemaNode[]).map(
+      unwrapPipe,
+    );
     if (
       objects.length > 0 &&
       objects.every((member) => member.entries !== undefined)
     ) {
-      return mergedFields(objects);
+      return fieldsOf(objects, withItems);
     }
   }
   return [];
@@ -236,6 +208,76 @@ function objectsOf(schema: ValibotSchemaNode): ValibotSchemaNode[] {
     return (node.options as ValibotSchemaNode[]).flatMap(objectsOf);
   }
   return node.entries ? [node] : [];
+}
+
+/**
+ * The fields of `objects`, such as the members of a union of records told
+ * apart by `type`: once per name, in first-seen order. A field is optional
+ * unless every object has it, its type joins the objects' types, and its
+ * description is the first one. With `withItems`, each also gets the item
+ * fields of its arrays of objects in {@link DocFieldInfo.items}.
+ */
+function fieldsOf(
+  objects: ValibotSchemaNode[],
+  withItems: boolean,
+): DocFieldInfo[] {
+  const fields = new Map<string, SchemaFieldInfo>();
+  const schemas = new Map<string, ValibotSchemaNode[]>();
+  for (const { entries = {} } of objects) {
+    for (const [name, fieldSchema] of Object.entries(entries)) {
+      const { type, optional } = valibotTypeToString(fieldSchema);
+      const seen = fields.get(name);
+      if (seen) {
+        const types = new Set([
+          ...seen.type.split(" | "),
+          ...type.split(" | "),
+        ]);
+        seen.type = [...types].join(" | ");
+        seen.optional ||= optional;
+        seen.description ??= findDescription(fieldSchema);
+        schemas.get(name)?.push(fieldSchema);
+        continue;
+      }
+      fields.set(name, {
+        name,
+        type,
+        description: findDescription(fieldSchema),
+        optional,
+      });
+      schemas.set(name, [fieldSchema]);
+    }
+  }
+  return [...fields.values()].map((field): DocFieldInfo => {
+    if (objects.some(({ entries = {} }) => !(field.name in entries))) {
+      field.optional = true;
+    }
+    const items = withItems
+      ? fieldsOf(
+          (schemas.get(field.name) ?? [])
+            .flatMap(arrayItemsOf)
+            .flatMap(objectsOf),
+          true,
+        )
+      : [];
+    return items.length > 0 ? { ...field, items } : field;
+  });
+}
+
+/**
+ * The item schemas of an array field, through pipes, wrappers and unions:
+ * one per array a union can hold, none when the field is no array.
+ */
+function arrayItemsOf(schema: ValibotSchemaNode): ValibotSchemaNode[] {
+  const node = unwrapPipe(schema);
+  if (node.type === "array") {
+    return node.item ? [node.item] : [];
+  }
+  if (node.type === "union" || node.type === "variant") {
+    return (node.options as ValibotSchemaNode[]).flatMap(arrayItemsOf);
+  }
+  return node.wrapped && WRAPPER_TYPES.has(node.type)
+    ? arrayItemsOf(node.wrapped)
+    : [];
 }
 
 /**

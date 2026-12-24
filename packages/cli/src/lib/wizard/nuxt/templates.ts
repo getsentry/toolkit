@@ -4,6 +4,12 @@
  */
 
 import { getDataCollectionSnippet } from "../utils/data-collection.js";
+import {
+  DEFAULT_REPLAY_SAMPLE_RATES,
+  formatSampleRate,
+  getOnErrorOnlyComment,
+  type ReplaySampleRates,
+} from "../utils/replay-sample-rates.js";
 import { buildProjectIssuesUrl } from "../../sentry-web-urls.js";
 
 type SelectedSentryFeatures = {
@@ -64,12 +70,14 @@ export function getSentryConfigContents(
   config: "client" | "server",
   selectedFeatures: SelectedSentryFeatures,
   reduceDataCollection: boolean,
+  replaySampleRates: ReplaySampleRates = DEFAULT_REPLAY_SAMPLE_RATES,
 ): string {
   if (config === "client") {
     return getSentryClientConfigContents(
       dsn,
       selectedFeatures,
       reduceDataCollection,
+      replaySampleRates,
     );
   }
 
@@ -80,25 +88,43 @@ export function getSentryConfigContents(
   );
 }
 
-const featuresConfigMap: Record<keyof SelectedSentryFeatures, string> = {
-  performance: [
-    "  // We recommend adjusting this value in production, or using tracesSampler",
-    "  // for finer control",
-    "  tracesSampleRate: 1.0,",
-  ].join("\n"),
-  replay: [
-    "  // This sets the sample rate to be 10%. You may want this to be 100% while",
-    "  // in development and sample at a lower rate in production",
-    "  replaysSessionSampleRate: 0.1,",
+function getReplayConfig({
+  sessionSampleRate,
+  onErrorSampleRate,
+}: ReplaySampleRates): string {
+  const sessionComment =
+    sessionSampleRate === 0
+      ? getOnErrorOnlyComment("  ")
+      : [
+          `  // This sets the sample rate to be ${Math.round(sessionSampleRate * 100)}%. You may want this to be 100% while`,
+          "  // in development and sample at a lower rate in production",
+        ].join("\n");
+  return [
+    sessionComment,
+    `  replaysSessionSampleRate: ${formatSampleRate(sessionSampleRate)},`,
     "  ",
     "  // If the entire session is not sampled, use the below sample rate to sample",
     "  // sessions when an error occurs.",
-    "  replaysOnErrorSampleRate: 1.0,",
+    `  replaysOnErrorSampleRate: ${formatSampleRate(onErrorSampleRate)},`,
     "  ",
     "  // If you don't want to use Session Replay, just remove the line below:",
     "  integrations: [Sentry.replayIntegration()],",
-  ].join("\n"),
-};
+  ].join("\n");
+}
+
+function getFeatureConfig(
+  feature: keyof SelectedSentryFeatures,
+  replaySampleRates: ReplaySampleRates,
+): string {
+  if (feature === "replay") {
+    return getReplayConfig(replaySampleRates);
+  }
+  return [
+    "  // We recommend adjusting this value in production, or using tracesSampler",
+    "  // for finer control",
+    "  tracesSampleRate: 1.0,",
+  ].join("\n");
+}
 
 const featuresMap: Record<
   "client" | "server",
@@ -112,6 +138,7 @@ export function getConfigBody(
   dsn: string,
   variant: "client" | "server",
   selectedFeatures: SelectedSentryFeatures,
+  replaySampleRates: ReplaySampleRates = DEFAULT_REPLAY_SAMPLE_RATES,
 ): string {
   const features = Object.keys(selectedFeatures) as Array<
     keyof SelectedSentryFeatures
@@ -122,7 +149,7 @@ export function getConfigBody(
       .map((feature) => {
         return featuresMap[variant].includes(feature) &&
           selectedFeatures[feature]
-          ? featuresConfigMap[feature]
+          ? getFeatureConfig(feature, replaySampleRates)
           : null;
       })
       .filter(Boolean)
@@ -136,13 +163,14 @@ function getSentryClientConfigContents(
   dsn: string,
   selectedFeatures: SelectedSentryFeatures,
   reduceDataCollection: boolean,
+  replaySampleRates: ReplaySampleRates,
 ): string {
   return `import * as Sentry from "@sentry/nuxt";
 
 Sentry.init({
   // If set up, you can use your runtime config here
   // dsn: useRuntimeConfig().public.sentry.dsn,
-  ${getConfigBody(dsn, "client", selectedFeatures)}
+  ${getConfigBody(dsn, "client", selectedFeatures, replaySampleRates)}
 
 ${getDataCollectionBlock(reduceDataCollection)}
 

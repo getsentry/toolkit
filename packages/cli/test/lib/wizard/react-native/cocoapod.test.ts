@@ -61,15 +61,27 @@ describe("needsModularHeaders", () => {
     ["^0.81.6", false],
     ["0.88.1", false],
   ])("for react-native %s: %s", (range, expected) => {
-    expect(needsModularHeaders(range)).toBe(expected);
+    expect(needsModularHeaders(range, "8.39.0")).toBe(expected);
   });
 
   it.each([undefined, "latest", "workspace:*"])(
-    "adds it when the version is unknown (%s)",
+    "adds it when the react-native version is unknown (%s)",
     (range) => {
-      expect(needsModularHeaders(range)).toBe(true);
+      expect(needsModularHeaders(range, "8.39.0")).toBe(true);
     },
   );
+
+  it.each([
+    ["8.40.0", false],
+    ["^8.40.1", false],
+    ["9.0.0", false],
+    ["^8.39.0", true],
+    [">=8.19.0", true],
+    [undefined, true],
+    ["latest", true],
+  ])("for react-native 0.75.5 and the SDK %s: %s", (sdkRange, expected) => {
+    expect(needsModularHeaders("0.75.5", sdkRange)).toBe(expected);
+  });
 });
 
 describe("cocoapod", () => {

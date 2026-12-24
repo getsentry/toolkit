@@ -62,6 +62,9 @@ function createRefreshOptions(
     userId: "test-user-id",
     scope: ["org:read", "project:read"],
     requestedScope: ["org:read", "project:read"],
+    subjectClientId: "test-client-id",
+    resource: "https://mcp.sentry.dev/mcp",
+    env: {},
     props: {
       id: "user-id",
       clientId: "test-client-id",
@@ -114,6 +117,9 @@ describe("tokenExchangeCallback", () => {
       userId: "test-user-id",
       scope: ["org:read", "project:read"],
       requestedScope: ["org:read", "project:read"],
+      subjectClientId: "test-client-id",
+      resource: "https://mcp.sentry.dev/mcp",
+      env: {},
       props: {} as WorkerProps,
     };
 

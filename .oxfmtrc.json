@@ -7,6 +7,7 @@
     "**/CHANGELOG.md",
     "apps/cli-docs/**",
     "packages/cli/plugins/**",
+    "skills/**",
     "packages/cli/README.md",
     "packages/cli/DEVELOPMENT.md",
     "packages/cli/CONTRIBUTING.md",

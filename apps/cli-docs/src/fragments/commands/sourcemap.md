@@ -44,7 +44,7 @@ debug IDs, the module you deploy must carry the id, so run `inject` (or
 The target is optional: a lone argument is always the directory, so
 `sourcemap upload dist --allow-empty` never looks up a project named `dist`.
 Without a target, the org and project come from `SENTRY_ORG`/`SENTRY_PROJECT`,
-`.sentryclirc`, defaults, or a DSN.
+`.sentryclirc`, a DSN, or defaults.
 
 ## Resolving sourcemap linkage
 

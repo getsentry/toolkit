@@ -15,7 +15,9 @@ import {
 import { getOrgByNumericId, getOrgRegion, setOrgRegion } from "./db/regions.js";
 import { stripDsnOrgPrefix } from "./dsn/index.js";
 import { AuthError, withAuthGuard } from "./errors.js";
+import { refuseLocal } from "./local-server.js";
 import { logger } from "./logger.js";
+import { serverOf } from "./org-server.js";
 import {
   getApiBaseUrl,
   getResponseCredentialIdentity,
@@ -72,6 +74,11 @@ const fallbackExpiresAt = new Map<string, number>();
  * @returns The region URL for the organization
  */
 export function resolveOrgRegion(orgSlug: string): Promise<string> {
+  // A built-in server needs no account, and none may serve it.
+  const { resolveUrl } = serverOf(orgSlug);
+  if (resolveUrl) {
+    return resolveUrl();
+  }
   useAccountForOrg(orgSlug);
   const credential = getCredentialContext();
   if (!credential) {
@@ -110,6 +117,7 @@ const NUMERIC_ORG_ID = /^\d+$/;
  * base URL is the server of the org's account.
  */
 export function useAccountForOrg(orgSlug: string): void {
+  refuseLocal([orgSlug]);
   const numericId = stripDsnOrgPrefix(orgSlug);
   const orgId =
     numericId !== orgSlug || NUMERIC_ORG_ID.test(orgSlug)
