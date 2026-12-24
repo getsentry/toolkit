@@ -27,7 +27,10 @@ for every other CLI command.
 Both go through the CLI's `refreshToken()`, which enforces the same host
 scoping as every CLI command. When a tool call gets a 401 from Sentry, the
 server forces a refresh and later calls use the new token, so a long-running
-server survives token rotation without a restart. An env token is never
+server survives token rotation without a restart. Processes that share a login
+refresh it one at a time, under a lock file in the config directory: when
+another process has already rotated the login, the server uses that
+process's tokens instead of refreshing again. An env token is never
 refreshed; the forced refresh re-reads it.
 
 To run the server with a token instead of a login, configure the MCP client

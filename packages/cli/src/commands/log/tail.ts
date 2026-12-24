@@ -17,6 +17,7 @@ import {
   toSearchQueryError,
   ValidationError,
 } from "../../lib/errors.js";
+import { getLogId } from "../../lib/formatters/log.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
 import {
   LIST_MAX_LIMIT,
@@ -24,10 +25,12 @@ import {
   TARGET_PATTERN_NOTE,
 } from "../../lib/list-command.js";
 import { logger } from "../../lib/logger.js";
+import { serverOf } from "../../lib/org-server.js";
 import { abortableSleep, parsePollInterval } from "../../lib/polling.js";
 import { resolveLogProjectId } from "../../lib/resolve-target.js";
 import { sanitizeQuery } from "../../lib/search-query.js";
 import { getUpdateNotification } from "../../lib/version-check.js";
+import type { SentryLog, TraceLog } from "../../types/index.js";
 import { SentryLogSchema } from "../../generated/output-schemas/log.js";
 import { reportCliError } from "../../lib/error-reporting.js";
 import {
@@ -56,6 +59,7 @@ const DEFAULT_POLL_INTERVAL = 2;
  * opens with recent context instead of a blank screen.
  */
 const BACKFILL_PERIOD = "1m";
+const BACKFILL_MS = 60_000;
 
 /**
  * Window of each poll. `afterTimestamp` already filters to logs newer than
@@ -63,6 +67,29 @@ const BACKFILL_PERIOD = "1m";
  * interval so logs that arrive late from ingestion still show up.
  */
 const POLL_PERIOD = "10m";
+
+/**
+ * How to tell new logs on a server that gets them out of order: a log may
+ * arrive after newer ones of another process. The last timestamp would
+ * skip it: new logs are told by their IDs instead.
+ */
+function newLogsById<T extends LogLike>(): Pick<
+  FollowGeneratorConfig<T>,
+  "extractNew" | "onInitialLogs"
+> {
+  // Polls look back further than the first fetch, which left older logs out.
+  const start = (Date.now() - BACKFILL_MS) * 1_000_000;
+  const seen = new Set<string>();
+  const extractNew = (logs: T[]) => {
+    const unseen = logs.filter(
+      (log) =>
+        (log.timestamp_precise ?? start) >= start && !seen.has(getLogId(log)),
+    );
+    for (const log of unseen) seen.add(getLogId(log));
+    return unseen;
+  };
+  return { extractNew, onInitialLogs: extractNew };
+}
 
 /** Parse --limit, delegating range validation to the shared utility. */
 function parseLimit(value: string): number {
@@ -196,7 +223,7 @@ async function* generateFollowLogs<T extends LogLike>(
     config.onInitialLogs?.(initialLogs);
 
     // Poll loop — exits when SIGINT fires
-    for (;;) {
+    while (true) {
       // oxlint-disable-next-line no-await-in-loop -- polls for new logs; each request starts after the last timestamp
       await abortableSleep(pollIntervalMs, controller.signal);
       if (controller.signal.aborted) {
@@ -261,6 +288,7 @@ function writeFollowBanner(
 }
 
 export const tailCommand = buildCommand({
+  supportsLocal: true,
   streams: true,
   docs: {
     brief: "Stream new logs from a project or trace",
@@ -284,6 +312,11 @@ export const tailCommand = buildCommand({
       {
         description: "Stream the logs of a trace",
         run: "log tail abc123def456abc123def456abc12345",
+      },
+      {
+        description:
+          "Stream the logs of the Sentry Local session 'web', with no login",
+        run: "log tail @local/web",
       },
       {
         description: "Stream JSONL for another tool",
@@ -390,6 +423,7 @@ export const tailCommand = buildCommand({
             }
           }
         },
+        ...(!serverOf(org).logsInOrder && newLogsById<TraceLog>()),
       });
 
       yield* yieldLogItems(generator, { traceId });
@@ -401,6 +435,7 @@ export const tailCommand = buildCommand({
     // via the `project` param. The `project:<slug>` filter only matches
     // actively-selected projects and can otherwise return no logs (#1317).
     const projectId = await resolveLogProjectId(org, project);
+    const { logsInOrder } = serverOf(org);
     writeFollowBanner(flags.interval, "Streaming logs...", flags.json);
 
     const generator = generateFollowLogs({
@@ -412,7 +447,7 @@ export const tailCommand = buildCommand({
           query: flags.query,
           limit: flags.limit,
           statsPeriod,
-          afterTimestamp,
+          afterTimestamp: logsInOrder ? afterTimestamp : undefined,
           extraFields: flags.fields,
           projectId,
         }).catch((error: unknown): never => {
@@ -421,6 +456,7 @@ export const tailCommand = buildCommand({
           throw toSearchQueryError(error, flags.query);
         }),
       extractNew: (logs) => logs,
+      ...(!logsInOrder && newLogsById<SentryLog>()),
     });
 
     yield* yieldLogItems(generator, { extraFields: flags.fields });

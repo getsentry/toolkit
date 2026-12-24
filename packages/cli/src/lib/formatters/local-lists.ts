@@ -28,6 +28,8 @@ type LocalEventListEntry = {
   readonly receivedAt?: string;
   /** Logs in a log batch, or the spans of a span batch the tail counts. */
   readonly count?: number;
+  /** Name of the run's process that sent it. */
+  readonly process?: string;
 };
 
 /** One `local envelope list` entry. */
@@ -59,6 +61,18 @@ function idPrefixes(
       : shown,
   );
 }
+
+type SentByProcess = { readonly process?: string | undefined };
+
+const PROCESS_COLUMN: Column<SentByProcess> = {
+  header: "PROCESS",
+  value: ({ process }) => cell(process),
+  shrinkable: false,
+};
+
+/** Whether the entries come from more than one process, or some from none. */
+const severalProcesses = (entries: readonly SentByProcess[]) =>
+  new Set(entries.map(({ process }) => process)).size > 1;
 
 /** The array at `data[key]`, or none when the daemon sent something else. */
 function listOf<T>(data: Record<string, unknown>, key: string): T[] {
@@ -124,6 +138,7 @@ export function formatLocalEventList(data: Record<string, unknown>): string {
         count ? `${cell(type)} (${count})` : cell(type),
     },
     { header: "LEVEL", value: ({ level }) => cell(level) },
+    ...(severalProcesses(events) ? [PROCESS_COLUMN] : []),
     { header: "TITLE", value: ({ title }) => cell(title) },
     {
       header: "TIME",
@@ -184,8 +199,14 @@ export function formatLocalTraceList(data: Record<string, unknown>): string {
   return formatTable(traces, columns, { truncate: true });
 }
 
-/** The log table's columns; TRACE shows the prefix `trace view` opens. */
-const logColumns = (prefixes: Map<string, string>): Column<LocalLog>[] => [
+/**
+ * The log table's columns; TRACE shows the prefix `trace view` opens, and
+ * PROCESS shows only when the logs come from more than one.
+ */
+const logColumns = (
+  prefixes: Map<string, string>,
+  showProcess: boolean,
+): Column<LocalLog>[] => [
   {
     header: "TIME",
     value: ({ timestamp }) =>
@@ -193,6 +214,7 @@ const logColumns = (prefixes: Map<string, string>): Column<LocalLog>[] => [
     shrinkable: false,
   },
   { header: "LEVEL", value: ({ level }) => cell(level), shrinkable: false },
+  ...(showProcess ? [PROCESS_COLUMN] : []),
   { header: "MESSAGE", value: ({ body }) => cell(body) },
   {
     header: "TRACE",
@@ -211,7 +233,9 @@ export function formatLocalLogList(data: Record<string, unknown>): string {
     data,
     logs.flatMap(({ traceId }) => (traceId ? [traceId] : [])),
   );
-  return formatTable(logs, logColumns(prefixes), { truncate: true });
+  return formatTable(logs, logColumns(prefixes, severalProcesses(logs)), {
+    truncate: true,
+  });
 }
 
 const ENVELOPE_COLUMNS: Column<LocalEnvelopeListEntry>[] = [
@@ -229,4 +253,47 @@ export function formatLocalEnvelopeList(data: Record<string, unknown>): string {
     return "No envelopes found.";
   }
   return formatTable(envelopes, ENVELOPE_COLUMNS, { truncate: true });
+}
+
+/** One `local session restart` entry. */
+type LocalProcessListEntry = {
+  readonly name: string;
+  readonly command: string;
+  readonly state: string;
+  readonly pid?: number;
+  readonly restarts: number;
+  readonly exitCode?: number;
+  readonly ready?: boolean;
+};
+
+/** Its state, with the exit code or that its readiness check fails. */
+function describeState(process: LocalProcessListEntry): string {
+  const { state, exitCode, ready } = process;
+  if (exitCode !== undefined) return `${state} (${exitCode})`;
+  return state === "running" && ready === false
+    ? `${state} (not ready)`
+    : state;
+}
+
+const PROCESS_COLUMNS: Column<LocalProcessListEntry>[] = [
+  { header: "NAME", value: ({ name }) => cell(name), shrinkable: false },
+  {
+    header: "STATE",
+    value: describeState,
+  },
+  {
+    header: "PID",
+    value: ({ pid }) => (pid === undefined ? MISSING : String(pid)),
+  },
+  { header: "RESTARTS", value: ({ restarts }) => String(restarts) },
+  { header: "COMMAND", value: ({ command }) => cell(command) },
+];
+
+/** Format a session's processes as a table. */
+export function formatLocalProcessList(data: Record<string, unknown>): string {
+  const processes = listOf<LocalProcessListEntry>(data, "processes");
+  if (processes.length === 0) {
+    return "No processes found.";
+  }
+  return formatTable(processes, PROCESS_COLUMNS, { truncate: true });
 }

@@ -233,6 +233,59 @@ describe("side quest telemetry", () => {
     expect(record).not.toHaveBeenCalled();
   });
 
+  it("records the projects a shown or held-out quest is about", async () => {
+    await buildSideQuests(
+      null,
+      [
+        detector({
+          rank: 0,
+          id: "first",
+          tip: "First.",
+          projectIds: ["1", "2"],
+        }),
+        detector({
+          rank: 1,
+          id: "control",
+          tip: "Control.",
+          heldOut: true,
+          projectIds: ["3"],
+        }),
+      ],
+      session,
+    );
+
+    expect(setAttributes).toHaveBeenCalledWith(
+      expect.objectContaining({
+        "app.side_quest.first.project_ids": "1,2",
+        "app.side_quest.control.project_ids": "3",
+      }),
+    );
+    expect(vi.mocked(metrics.count).mock.calls).toEqual(
+      expect.arrayContaining([
+        [
+          "app.side_quest.shown",
+          1,
+          {
+            attributes: {
+              "side_quest.id": "first",
+              "side_quest.project_ids": "1,2",
+            },
+          },
+        ],
+        [
+          "app.side_quest.held_out",
+          1,
+          {
+            attributes: {
+              "side_quest.id": "control",
+              "side_quest.project_ids": "3",
+            },
+          },
+        ],
+      ]),
+    );
+  });
+
   it("doesn't record a repeat quest the cap cut", async () => {
     const { history } = createMemoryTipHistory();
     const record = vi.spyOn(history, "record");

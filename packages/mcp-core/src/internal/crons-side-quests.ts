@@ -182,6 +182,7 @@ function detectNeverSetUp({
   return {
     rank: 0,
     id: CRONS_NEVER_SET_UP,
+    projectIds: projects.map(({ id }) => String(id)),
     tip: [
       `This ${scope} has no cron monitors, so this search can't find any.`,
       "A cron monitor alerts when a scheduled job fails, runs too long, or doesn't run.",

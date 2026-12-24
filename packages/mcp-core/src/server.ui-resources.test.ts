@@ -8,7 +8,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { describe, expect, it, vi } from "vitest";
 import { buildServer } from "./server";
-import type { Skill } from "./skills";
+import type { Access } from "./access";
 import type { ServerContext } from "./types";
 
 vi.mock("@sentry/core/server", () => ({
@@ -18,10 +18,10 @@ vi.mock("@sentry/core/server", () => ({
 const CHART_URI = "ui://sentry/chart/v8.html";
 const MCP_APP_MIME_TYPE = "text/html;profile=mcp-app";
 
-async function connect(skills: Skill[]) {
+async function connect(access: Access[]) {
   const context: ServerContext = {
     accessToken: "test-token",
-    grantedSkills: new Set(skills),
+    grantedAccess: new Set(access),
     constraints: { organizationSlug: null, projectSlug: null },
     sentryHost: "sentry.io",
   };
@@ -84,6 +84,7 @@ describe("MCP Apps chart view", () => {
     const { tools } = await session.client.listTools();
 
     expect(tools.map((tool) => tool.name)).not.toContain("render_sentry_chart");
-    expect(session.client.getServerCapabilities()?.resources).toBeUndefined();
+    const { resources } = await session.client.listResources();
+    expect(resources.map((resource) => resource.uri)).not.toContain(CHART_URI);
   });
 });

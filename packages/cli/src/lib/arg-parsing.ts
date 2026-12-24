@@ -12,6 +12,7 @@ import { sentry } from "./app-identity.js";
 import { ContextError, ValidationError, validationError } from "./errors.js";
 import { validateResourceId } from "./input-validation.js";
 import { isGlobFilter } from "./list-filter.js";
+import { LOCAL_ORG } from "./local-server.js";
 
 import type { ParsedSentryUrl } from "./sentry-url-parser.js";
 import { applySentryUrlContext, parseSentryUrl } from "./sentry-url-parser.js";
@@ -665,12 +666,24 @@ function orgProjectFromUrl(parsed: ParsedSentryUrl): ParsedOrgProject {
  * valid project slugs. This guard provides a helpful redirect instead of
  * the confusing "Project '@latest' not found" resolution error.
  *
- * Unknown `@`-prefixed values are also rejected — `@` is never valid in
- * Sentry slugs.
+ * `@local` is the organization that selects Sentry Local, so it passes there
+ * and nowhere else. Unknown `@`-prefixed values are also rejected — `@` is
+ * never valid in Sentry slugs.
  */
 function rejectAtSelector(value: string, label: string): void {
   if (!value.startsWith("@")) {
     return;
+  }
+
+  if (value === LOCAL_ORG) {
+    if (label === "organization slug") {
+      return;
+    }
+    throw new ValidationError(
+      `Invalid ${label}: '${value}' is the Sentry Local organization.\n` +
+        `  Use: ${value}/<session>, or ${value}/ without a session`,
+      label,
+    );
   }
 
   const selector = parseSelector(value);

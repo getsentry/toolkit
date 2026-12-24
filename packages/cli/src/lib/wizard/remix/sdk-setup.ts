@@ -37,6 +37,10 @@ import { instrumentRoot } from "./codemods/root.js";
 import { instrumentHandleError } from "./codemods/handle-error.js";
 import { getPackageDotJson } from "../utils/clack/index.js";
 import { findCustomExpressServerImplementation } from "./codemods/express-server.js";
+import {
+  DEFAULT_REPLAY_SAMPLE_RATES,
+  type ReplaySampleRates,
+} from "../utils/replay-sample-rates.js";
 
 export type PartialRemixConfig = {
   unstable_dev?: boolean;
@@ -85,6 +89,7 @@ function getInitCallArgs(
     performance: boolean;
     replay: boolean;
   },
+  replaySampleRates: ReplaySampleRates = DEFAULT_REPLAY_SAMPLE_RATES,
 ) {
   const initCallArgs: SdkAstOptions = {
     dsn,
@@ -119,8 +124,10 @@ function getInitCallArgs(
         }),
       );
 
-      initCallArgs.replaysSessionSampleRate = 0.1;
-      initCallArgs.replaysOnErrorSampleRate = 1.0;
+      initCallArgs.replaysSessionSampleRate =
+        replaySampleRates.sessionSampleRate;
+      initCallArgs.replaysOnErrorSampleRate =
+        replaySampleRates.onErrorSampleRate;
     }
   }
 
@@ -154,8 +161,14 @@ function insertClientInitCall(
     replay: boolean;
   },
   reduceDataCollection: boolean,
+  replaySampleRates: ReplaySampleRates,
 ): void {
-  const initCallArgs = getInitCallArgs(dsn, "client", selectedFeatures);
+  const initCallArgs = getInitCallArgs(
+    dsn,
+    "client",
+    selectedFeatures,
+    replaySampleRates,
+  );
   const initCall = builders.functionCall("init", initCallArgs);
 
   const generatedInitCode = withDataCollectionPreset(
@@ -417,6 +430,7 @@ export function updateEntryClientMod(
     replay: boolean;
   },
   reduceDataCollection: boolean,
+  replaySampleRates: ReplaySampleRates = DEFAULT_REPLAY_SAMPLE_RATES,
 ): ProxifiedModule {
   const imports = ["init"];
   if (selectedFeatures.replay) {
@@ -455,6 +469,7 @@ export function updateEntryClientMod(
     originalEntryClientMod,
     selectedFeatures,
     reduceDataCollection,
+    replaySampleRates,
   );
 
   return originalEntryClientMod;
@@ -468,6 +483,7 @@ export async function initializeSentryOnEntryClient(
     replay: boolean;
   },
   reduceDataCollection: boolean,
+  replaySampleRates: ReplaySampleRates,
 ): Promise<void> {
   const clientEntryFilename = `entry.client.${isTS ? "tsx" : "jsx"}`;
 
@@ -488,6 +504,7 @@ export async function initializeSentryOnEntryClient(
     dsn,
     selectedFeatures,
     reduceDataCollection,
+    replaySampleRates,
   );
 
   await writeFile(

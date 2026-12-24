@@ -43,8 +43,8 @@ import type {
   SentryNamedResource,
 } from "@sentry/toolkit-core/resource-identity";
 import {
-  vListOrganizationTraceItemAttributesResponse,
   vOrganizationTraceMetaResponse,
+  vRetrieveOrganizationTraceItemAttributeDetailsResponse,
 } from "@sentry/api/valibot";
 import {
   array,
@@ -58,6 +58,7 @@ import {
   nullish,
   number,
   object,
+  omit,
   optional,
   pipe,
   record,
@@ -837,33 +838,18 @@ export type TraceItemDetail = InferOutput<typeof TraceItemDetailSchema>;
 
 // Trace item attribute details
 
-const sdkTraceItemAttribute =
-  vListOrganizationTraceItemAttributesResponse.item.entries;
-
-/** Response from the `trace-items/attributes/details/` endpoint. */
-export const TraceItemAttributeDetailsSchema = looseObject({
-  name: sdkTraceItemAttribute.name,
-  attributeType: sdkTraceItemAttribute.attributeType,
-  attributeSource: sdkTraceItemAttribute.attributeSource,
-  datasets: array(string()),
-  context: fallback(sdkTraceItemAttribute.context, undefined),
-  stats: record(
-    string(),
-    looseObject({
-      lastSeen: nullable(string()),
-      cardinality: nullable(number()),
-      modifiedCount: optional(nullable(number())),
-    }),
-  ),
-  lastSeen: nullable(string()),
-  changelog: optional(
-    array(
-      looseObject({
-        version: string(),
-        prs: optional(array(number())),
-        description: optional(string()),
-      }),
-    ),
+/**
+ * The generated `trace-items/attributes/details/` response, without
+ * `isEditable`: older self-hosted servers don't send it and the CLI doesn't
+ * read it. A `context` it doesn't know is dropped, not the whole response.
+ */
+export const TraceItemAttributeDetailsSchema = object({
+  ...omit(vRetrieveOrganizationTraceItemAttributeDetailsResponse, [
+    "isEditable",
+  ]).entries,
+  context: fallback(
+    vRetrieveOrganizationTraceItemAttributeDetailsResponse.entries.context,
+    undefined,
   ),
 });
 export type TraceItemAttributeDetails = InferOutput<

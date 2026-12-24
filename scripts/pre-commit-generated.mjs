@@ -9,11 +9,11 @@ import { existsSync } from "node:fs";
 
 const GENERATED_TASKS = [
   {
-    name: "MCP tool and skill definitions",
+    name: "MCP tool and access definitions",
     command: ["pnpm", "--filter", "@sentry/mcp-core", "generate-definitions"],
     inputs: [
       /^packages\/mcp-core\/src\/tools\/(?!.*\.test\.ts$).*\.ts$/,
-      /^packages\/mcp-core\/src\/skills\.ts$/,
+      /^packages\/mcp-core\/src\/access\.ts$/,
       /^packages\/mcp-core\/src\/internal\/tool-helpers\/tool-call-formatting\.ts$/,
       /^packages\/mcp-core\/scripts\/generate-definitions\.ts$/,
       /^plugins\/sentry-mcp\/agents\/sentry-mcp\.md$/,
@@ -21,10 +21,25 @@ const GENERATED_TASKS = [
     ],
     outputs: [
       "packages/mcp-core/src/toolDefinitions.json",
-      "packages/mcp-core/src/skillDefinitions.json",
+      "packages/mcp-core/src/accessDefinitions.json",
       "plugins/sentry-mcp/agents/sentry-mcp.md",
       "plugins/sentry-mcp-experimental/agents/sentry-mcp.md",
     ],
+  },
+  {
+    name: "MCP agent skills",
+    command: [
+      "pnpm",
+      "--filter",
+      "@sentry/mcp-core",
+      "run",
+      "generate-agent-skills",
+    ],
+    inputs: [
+      /^skills\//,
+      /^packages\/mcp-core\/scripts\/generate-agent-skills\.ts$/,
+    ],
+    outputs: ["packages/mcp-core/src/agentSkills.json"],
   },
   {
     name: "CLI wizard integrations",

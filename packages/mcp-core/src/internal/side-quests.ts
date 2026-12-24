@@ -43,6 +43,8 @@ export interface SideQuestCandidate extends SideQuest {
   repeat?: SideQuestRepeat;
   /** The org is in an experiment's control group, so the quest is only counted. */
   heldOut?: boolean;
+  /** The projects the quest is about. Analytics compare their setup across the experiment's halves. */
+  projectIds?: string[];
 }
 
 export interface SideQuestRepeat {
@@ -128,11 +130,7 @@ export async function buildSideQuests<Input>(
     )),
   ]);
   const visible = ranked.filter(({ id }) => !hidden.has(id));
-  recordSideQuests(
-    visible.map(({ id }) => id),
-    max,
-    hidden,
-  );
+  recordSideQuests(ranked, visible, max, hidden);
   const shown = visible.slice(0, max);
   await recordRepeats(shown, session.tipHistory);
   const quests = shown.map(({ id, tip, next, docs, details }) => {
@@ -245,19 +243,13 @@ export function recordHeldOutSideQuests<Input>(
   input: Input,
   detectors: readonly SideQuestDetector<Input>[],
 ) {
-  const ids = detectors.flatMap((detect) => detect(input)?.id ?? []);
-  getActiveSpan()?.setAttributes({
-    "app.side_quests.detected": ids.length,
-    "app.side_quests.shown": 0,
-    ...Object.fromEntries(
-      ids.map((id) => [`app.side_quest.${id}`, "held_out"]),
-    ),
-  });
-  for (const id of ids) {
-    metrics.count("app.side_quest.held_out", 1, {
-      attributes: { "side_quest.id": id },
-    });
-  }
+  const candidates = detectors.flatMap((detect) => detect(input) ?? []);
+  recordSideQuests(
+    candidates,
+    [],
+    0,
+    new Map(candidates.map(({ id }) => [id, "held_out"])),
+  );
 }
 
 /**
@@ -265,30 +257,44 @@ export function recordHeldOutSideQuests<Input>(
  * shown or hidden quest that trace sampling doesn't drop. Analytics query these ids.
  */
 function recordSideQuests(
-  ids: string[],
+  candidates: readonly SideQuestCandidate[],
+  visible: readonly SideQuestCandidate[],
   max: number,
   hidden: ReadonlyMap<string, HiddenState>,
 ) {
-  const shown = ids.slice(0, max);
+  const projectIds = new Map(
+    candidates.flatMap(({ id, projectIds: ids }) =>
+      ids?.length ? [[id, ids.join(",")] as const] : [],
+    ),
+  );
+  const shown = visible.slice(0, max).map(({ id }) => id);
   const attributes: Record<string, string | number> = {
-    "app.side_quests.detected": ids.length + hidden.size,
+    "app.side_quests.detected": visible.length + hidden.size,
     "app.side_quests.shown": shown.length,
   };
-  for (const [index, id] of ids.entries()) {
+  const count = (id: string, state: string) => {
+    const ids = projectIds.get(id);
+    if (ids) {
+      attributes[`app.side_quest.${id}.project_ids`] = ids;
+    }
+    metrics.count(`app.side_quest.${state}`, 1, {
+      attributes: {
+        "side_quest.id": id,
+        ...(ids && { "side_quest.project_ids": ids }),
+      },
+    });
+  };
+  for (const [index, { id }] of visible.entries()) {
     attributes[`app.side_quest.${id}`] = index < max ? "shown" : "capped";
   }
   for (const [id, state] of hidden) {
     attributes[`app.side_quest.${id}`] = state;
-    metrics.count(`app.side_quest.${state}`, 1, {
-      attributes: { "side_quest.id": id },
-    });
+    count(id, state);
+  }
+  for (const id of shown) {
+    count(id, "shown");
   }
   getActiveSpan()?.setAttributes(attributes);
-  for (const id of shown) {
-    metrics.count("app.side_quest.shown", 1, {
-      attributes: { "side_quest.id": id },
-    });
-  }
 }
 
 /** The `## Concerns Identified` markdown section, or an empty string. */

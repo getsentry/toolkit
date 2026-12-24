@@ -13,3 +13,8 @@ not implicitly recurse into `children`; include `children` in the path to
 select that level. Attribute names keep their literal dots in the output.
 To request an attribute whose name starts with `spans.`, use its full path,
 such as `spans.additional_attributes.spans.foo`.
+
+## Sentry Local
+
+`@local` as the organization reads traces that Sentry Local captured, with no
+login: see [Query a session](./local/#query-a-session-with-local).

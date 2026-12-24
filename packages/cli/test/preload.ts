@@ -57,13 +57,12 @@ if (existsSync(envLocalPath)) {
 
 import { TEST_TMP_DIR } from "./constants.js";
 
-// Wipe stale test temp leftovers from previous runs (or crashes).
-// This is the primary cleanup mechanism — individual test afterEach hooks
-// clean up on success, but crashes/SIGKILL leave dirs behind.
+// Wipe what an earlier test file left in this worker's directory. Test
+// afterEach hooks clean up on success, but crashes/SIGKILL leave dirs behind.
 try {
   rmSync(TEST_TMP_DIR, { recursive: true, force: true });
 } catch {
-  // Ignore — directory may not exist on first run
+  // Ignore — a leftover file may still be in use
 }
 mkdirSync(TEST_TMP_DIR, { recursive: true });
 

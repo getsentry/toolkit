@@ -7,6 +7,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { useEnvSandbox, useTestConfigDir } from "../helpers.js";
 
 vi.mock("../../src/lib/api-client.js", async (importOriginal) => {
   const actual =
@@ -49,6 +50,28 @@ const VALID_TRACE_ID = "aaaa1111bbbb2222cccc3333dddd4444";
 const defaultIdentity = getAppIdentity();
 
 /** The target {@link parseTraceTargetInput} parses `args` into. */
+describe("resolveTraceOrgOptionalProject auto-detect", () => {
+  useTestConfigDir("trace-target-auto-");
+  useEnvSandbox(["SENTRY_ORG", "SENTRY_PROJECT"]);
+
+  test("needs only the org", async () => {
+    process.env["SENTRY_ORG"] = "acme";
+    const parsed = parsedTraceTarget(
+      [VALID_TRACE_ID],
+      "sentry trace view <trace-id>",
+    );
+
+    expect(
+      await resolveTraceOrgOptionalProject(
+        parsed,
+        "/tmp",
+        "trace view",
+        "sentry trace view [<org>/<project>/]<trace-id>",
+      ),
+    ).toEqual({ traceId: VALID_TRACE_ID, org: "acme" });
+  });
+});
+
 function parsedTraceTarget(
   args: readonly string[],
   usageHint: string,

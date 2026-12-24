@@ -41,7 +41,7 @@ describe("/.mcp discovery routes", () => {
       Array<{
         name: string;
         inputSchema: unknown;
-        skills: string[];
+        access: string[];
         surface: "direct" | "catalog";
         deprecated?: { replacedBy: string[] };
       }>
@@ -59,7 +59,7 @@ describe("/.mcp discovery routes", () => {
     expect(toolsByName.get("get_issue_details")).toEqual(
       expect.objectContaining({
         inputSchema: expect.any(Object),
-        skills: expect.arrayContaining(["inspect"]),
+        access: expect.arrayContaining(["inspect"]),
         surface: "direct",
       }),
     );

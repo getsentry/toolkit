@@ -111,7 +111,7 @@ export function parseXml(xml: string): XmlElement {
     const element: XmlElement = { name, attributes: {}, children: [] };
     let cursor = NAME_PATTERN.lastIndex;
 
-    for (;;) {
+    while (true) {
       ATTRIBUTE_PATTERN.lastIndex = cursor;
       const attribute = ATTRIBUTE_PATTERN.exec(xml);
       if (!attribute) {

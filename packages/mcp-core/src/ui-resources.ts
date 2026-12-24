@@ -131,8 +131,4 @@ export function registerUiResources(
       }),
     );
   }
-  // Registration enables this by default, but the set of views is fixed.
-  if (resources.length > 0) {
-    server.server.registerCapabilities({ resources: { listChanged: false } });
-  }
 }

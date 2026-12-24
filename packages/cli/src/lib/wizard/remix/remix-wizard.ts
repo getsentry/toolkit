@@ -212,6 +212,7 @@ async function runRemixWizardWithTelemetry(
         isTS,
         selectedFeatures,
         reduceDataCollection,
+        projectData.replaySampleRates,
       );
     } catch (e) {
       clack.log.warn(`Could not initialize Sentry on client entry.

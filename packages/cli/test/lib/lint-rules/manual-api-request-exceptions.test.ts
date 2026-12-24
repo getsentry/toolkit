@@ -15,7 +15,6 @@ const FROZEN: ReadonlyMap<string, readonly string[]> = new Map([
   ["lib/api/users.ts", ["getCurrentUser"]],
   ["lib/api/projects.ts", ["findProjectByDsnKeyOnOldServer"]],
   ["lib/api/replays.ts", ["fetchReplayPage"]],
-  ["lib/api/traces.ts", ["getTraceItemAttributeDetails"]],
   ["lib/api/trials.ts", ["getCustomerTrialInfo", "startProductTrial"]],
   [
     "lib/api/preprod-artifacts.ts",

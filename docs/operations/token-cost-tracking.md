@@ -92,7 +92,7 @@ GitHub Actions workflow runs on every PR and push to main:
 
 The same workflow measures each MCP Apps view, the `ui://` HTML that a host
 such as Claude, VS Code, or ChatGPT downloads to render a tool result. The
-script builds the server with every skill, lists its resources, and reads each
+script builds the server with every access, lists its resources, and reads each
 `ui://` resource through `resources/read`, so a new view shows up without a
 script change.
 

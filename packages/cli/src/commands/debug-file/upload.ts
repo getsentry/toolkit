@@ -6,8 +6,8 @@
  * upload them to Sentry via the DIF chunk-upload protocol.
  *
  * The target is an optional first argument (`upload-target.ts`); without it,
- * org/project are resolved via the standard cascade (env vars, config
- * defaults, DSN auto-detection). `--no-upload` (dry-run) resolves neither, so
+ * org/project are resolved via the standard cascade (env vars, DSN
+ * auto-detection, config defaults). `--no-upload` (dry-run) resolves neither, so
  * it needs no credentials.
  *
  * Honors the server-advertised `max_file_size` (oversized files are skipped)
@@ -46,8 +46,11 @@ import { reportCliError } from "../../lib/error-reporting.js";
 import {
   createIl2cppLineMapping,
   createSourceBundle,
+  createSourceBundleFromPaths,
   isParserTrap,
+  type SourceBundleResult,
 } from "../../lib/dif/index.js";
+import { listPdbSourcePaths } from "../../lib/dif/probe.js";
 import {
   buildDifFilters,
   debugIdMatches,
@@ -291,6 +294,58 @@ function appendIl2cppMapping(
   });
 }
 
+/** Append a file's source bundle as a separate DIF, unless it has no files. */
+function appendSourceBundle(
+  difs: DebugFileUpload[],
+  file: PreparedDif,
+  result: SourceBundleResult,
+): void {
+  if (!result.bundle || result.fileCount === 0) {
+    return;
+  }
+  // Stamp the bundle with the filter-passing primary object's debug id so it
+  // matches the main DIF's advisory id, even when filters dropped the slice
+  // `createSourceBundle` would otherwise have picked.
+  const bundleDebugId = file.debugId ?? result.debugId ?? undefined;
+  difs.push({
+    name: `${bundleDebugId ?? basename(file.path)}.src.zip`,
+    debugId: bundleDebugId,
+    content: Buffer.from(result.bundle),
+  });
+}
+
+/**
+ * Build the source bundle of a PDB that is too large to parse, from the list
+ * of source files it stores in one place. Unlike a full parse, this can't add
+ * the C# sources that IL2CPP `source_info` markers reference.
+ *
+ * @returns The bundle, or `null` when `file` is not a PDB on disk or its list
+ *   can't be read.
+ */
+async function bundleLargePdb(
+  file: PreparedDif,
+): Promise<SourceBundleResult | null> {
+  const [object] = file.objects;
+  if (Buffer.isBuffer(file.content) || object?.fileFormat !== "pdb") {
+    return null;
+  }
+  try {
+    const paths = await listPdbSourcePaths(file.content.path);
+    return (
+      paths &&
+      createSourceBundleFromPaths(
+        object,
+        basename(file.path),
+        paths,
+        readSourceFile,
+      )
+    );
+  } catch (err) {
+    log.debug(`Could not bundle the sources of ${file.path} by path`, err);
+    return null;
+  }
+}
+
 /**
  * Warn that a file's source bundle or IL2CPP line mapping was not built, so
  * the file uploads without it.
@@ -351,10 +406,22 @@ async function buildDifList(
       // oxlint-disable-next-line no-await-in-loop -- one file's bytes in memory at a time
       data = await readDifContent(file.content);
     } catch (err) {
-      log.warn(
-        `Could not read ${file.path} again, skipping its source bundle and IL2CPP line mapping`,
-        err,
-      );
+      // Node can't read a file over 2 GiB whole.
+      // oxlint-disable-next-line no-await-in-loop -- one bundle at a time
+      const result = includeSources ? await bundleLargePdb(file) : null;
+      if (result) {
+        appendSourceBundle(difs, file, result);
+      }
+      const skipped = [
+        ...(includeSources && !result ? ["source bundle"] : []),
+        ...(il2cppMapping ? ["IL2CPP line mapping"] : []),
+      ];
+      if (skipped.length > 0) {
+        log.warn(
+          `Could not read ${file.path} again, skipping its ${skipped.join(" and ")}`,
+          err,
+        );
+      }
       continue;
     }
 
@@ -366,27 +433,21 @@ async function buildDifList(
       continue;
     }
 
-    let result: ReturnType<typeof createSourceBundle>;
+    let result: SourceBundleResult | null;
     try {
       result = createSourceBundle(data, basename(file.path), readSourceFile, {
         collectIl2cppSources: il2cppMapping,
       });
     } catch (err) {
-      warnSkippedCompanion("source bundle", "source-bundle", file, err);
-      continue;
+      // A trap means the file didn't fit in the parser's memory.
+      // oxlint-disable-next-line no-await-in-loop -- one bundle at a time
+      result = isParserTrap(err) ? await bundleLargePdb(file) : null;
+      if (!result) {
+        warnSkippedCompanion("source bundle", "source-bundle", file, err);
+        continue;
+      }
     }
-
-    if (result.bundle && result.fileCount > 0) {
-      // Stamp the bundle with the filter-passing primary object's debug id so
-      // it matches the main DIF's advisory id, even when filters dropped the
-      // slice `createSourceBundle` would otherwise have picked.
-      const bundleDebugId = file.debugId ?? result.debugId ?? undefined;
-      difs.push({
-        name: `${bundleDebugId ?? basename(file.path)}.src.zip`,
-        debugId: bundleDebugId,
-        content: Buffer.from(result.bundle),
-      });
-    }
+    appendSourceBundle(difs, file, result);
   }
   return difs;
 }

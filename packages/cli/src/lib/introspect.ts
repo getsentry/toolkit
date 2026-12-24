@@ -76,6 +76,8 @@ export type Command = {
   __examples?: readonly CommandExample[];
   /** Set by `buildCommand({ destructive: true })` and `buildDeleteCommand`. */
   __destructive?: boolean;
+  /** Set by `buildCommand({ supportsLocal: true })`. */
+  __supportsLocal?: true;
 };
 
 /** Positional parameter definitions — either fixed-length tuple or variadic array */
@@ -443,6 +445,8 @@ type CommandCompletion = {
    * completing flag names. Omitted when the command has none.
    */
   flagNames?: Record<string, FlagName>;
+  /** Whether an org or project argument may be `@local`. */
+  supportsLocal?: true;
 };
 
 /** What flag-name completion shows for one flag. */
@@ -552,6 +556,7 @@ function getCommandCompletion(command: Command): CommandCompletion {
     ...(Object.keys(flagNames).length > 0
       ? { flagNames: sortedByKey(flagNames) }
       : {}),
+    ...(command.__supportsLocal && { supportsLocal: true }),
   };
 }
 

@@ -1,12 +1,12 @@
 /**
- * Skills: User-facing authorization system for MCP server capabilities
+ * Access: User-facing authorization system for MCP server capabilities
  *
- * Skills bundle related tools into functional capabilities that users can enable.
+ * Access bundle related tools into functional capabilities that users can enable.
  * They coexist with traditional Sentry API scopes during the transition period.
  */
 
-// Skill type
-export type Skill =
+// Access type
+export type Access =
   | "inspect"
   | "triage"
   | "project-management"
@@ -15,17 +15,17 @@ export type Skill =
   | "snapshots";
 
 // Central registry with metadata (used by OAuth UI)
-export interface SkillDefinition {
-  id: Skill;
+export interface AccessDefinition {
+  id: Access;
   name: string;
   description: string;
   defaultEnabled: boolean;
   deprecated?: boolean;
   order: number;
-  toolCount?: number; // Number of tools enabled by this skill (calculated dynamically)
+  toolCount?: number; // Number of tools enabled by this access (calculated dynamically)
 }
 
-export const SKILLS: Record<Skill, SkillDefinition> = {
+export const ACCESS: Record<Access, AccessDefinition> = {
   inspect: {
     id: "inspect",
     name: "Inspect Issues & Events",
@@ -76,12 +76,12 @@ export const SKILLS: Record<Skill, SkillDefinition> = {
 };
 
 // Sorted array for UI ordering
-export const SKILLS_ARRAY: SkillDefinition[] = Object.values(SKILLS).sort(
+export const ACCESS_ARRAY: AccessDefinition[] = Object.values(ACCESS).sort(
   (a, b) => a.order - b.order,
 );
 
-// Get skills with tool counts (used by build script only)
-export async function getSkillsArrayWithCounts(): Promise<SkillDefinition[]> {
+// Get access with tool counts (used by build script only)
+export async function getAccessArrayWithCounts(): Promise<AccessDefinition[]> {
   // Dynamically import to avoid circular dependency
   const toolsModule = await import("./tools");
   const surfacesModule = await import("./tools/surfaces");
@@ -90,99 +90,99 @@ export async function getSkillsArrayWithCounts(): Promise<SkillDefinition[]> {
     surfacesModule.isCatalogInfrastructureToolName;
   const isWrapperTool = surfacesModule.isWrapperToolName;
 
-  const counts = new Map<Skill, number>();
+  const counts = new Map<Access, number>();
 
   // Initialize counts
-  for (const skill of Object.keys(SKILLS)) {
-    counts.set(skill as Skill, 0);
+  for (const access of Object.keys(ACCESS)) {
+    counts.set(access as Access, 0);
   }
 
-  // Count tools for each skill
+  // Count tools for each access
   for (const [toolName, tool] of Object.entries(tools)) {
     if (isWrapperTool(toolName) || isCatalogInfrastructureTool(toolName)) {
       continue;
     }
-    if (tool.includeInSkillDefinitions === false) {
+    if (tool.includeInAccessDefinitions === false) {
       continue;
     }
-    if (Array.isArray(tool.skills)) {
-      for (const skill of tool.skills) {
-        counts.set(skill, (counts.get(skill) || 0) + 1);
+    if (Array.isArray(tool.access)) {
+      for (const access of tool.access) {
+        counts.set(access, (counts.get(access) || 0) + 1);
       }
     }
   }
 
-  return SKILLS_ARRAY.map((skill) => ({
-    ...skill,
-    toolCount: counts.get(skill.id) || 0,
+  return ACCESS_ARRAY.map((access) => ({
+    ...access,
+    toolCount: counts.get(access.id) || 0,
   }));
 }
 
-// All skills (for foundational tools that should be available to all skills)
-export const ALL_SKILLS: Skill[] = Object.keys(SKILLS) as Skill[];
+// All access (for foundational tools that should be available to all access)
+export const ALL_ACCESS: Access[] = Object.keys(ACCESS) as Access[];
 
-// Active skills (for default grants that should exclude deprecated legacy skills)
-export const ACTIVE_SKILLS: Skill[] = SKILLS_ARRAY.filter(
+// Active access (for default grants that should exclude deprecated legacy access)
+export const ACTIVE_ACCESS: Access[] = ACCESS_ARRAY.filter(
   (s) => !s.deprecated,
 ).map((s) => s.id);
 
-// Default skills
-export const DEFAULT_SKILLS: Skill[] = SKILLS_ARRAY.filter(
+// Default access
+export const DEFAULT_ACCESS: Access[] = ACCESS_ARRAY.filter(
   (s) => s.defaultEnabled,
 ).map((s) => s.id);
 
 // Validation
-export function isValidSkill(skill: string): skill is Skill {
-  return Object.hasOwn(SKILLS, skill);
+export function isValidAccess(access: string): access is Access {
+  return Object.hasOwn(ACCESS, access);
 }
 
-// Check if tool is enabled by granted skills (ANY match = enabled)
-export function isEnabledBySkills(
-  grantedSkills: Set<Skill> | undefined,
-  toolSkills: Skill[],
+// Check if tool is enabled by granted access (ANY match = enabled)
+export function isEnabledByAccess(
+  grantedAccess: Set<Access> | undefined,
+  toolAccess: Access[],
 ): boolean {
-  if (!grantedSkills || toolSkills.length === 0) return false;
-  return toolSkills.some((skill) => grantedSkills.has(skill));
+  if (!grantedAccess || toolAccess.length === 0) return false;
+  return toolAccess.some((access) => grantedAccess.has(access));
 }
 
-/** Tools a disabled skill leaves enabled, and the granted skills keeping them. */
-export interface RetainedSkillTools {
+/** Tools a disabled access leaves enabled, and the granted access keeping them. */
+export interface RetainedAccessTools {
   tools: string[];
-  grantedBy: Skill[];
+  grantedBy: Access[];
 }
 
 /**
- * Report a disabled skill that removes none of its tools.
+ * Report a disabled access that removes none of its tools.
  *
- * A tool stays enabled while any granted skill lists it, so disabling a skill
- * whose tools all belong to another granted skill changes nothing. Returns
- * the tools that stay enabled, or `undefined` when disabling the skill
- * removes at least one tool. Foundational tools, which list every skill, are
- * ignored because no skill grant can remove them.
+ * A tool stays enabled while any granted access lists it, so disabling an access
+ * whose tools all belong to another granted access changes nothing. Returns
+ * the tools that stay enabled, or `undefined` when disabling the access
+ * removes at least one tool. Foundational tools, which list every access, are
+ * ignored because no access grant can remove them.
  */
-export function findRetainedSkillTools(
-  tools: Record<string, { skills: readonly Skill[] }>,
-  grantedSkills: ReadonlySet<Skill>,
-  disabledSkill: Skill,
-): RetainedSkillTools | undefined {
+export function findRetainedAccessTools(
+  tools: Record<string, { access: readonly Access[] }>,
+  grantedAccess: ReadonlySet<Access>,
+  disabledAccess: Access,
+): RetainedAccessTools | undefined {
   const retained: string[] = [];
-  const grantedBy = new Set<Skill>();
+  const grantedBy = new Set<Access>();
   for (const [name, tool] of Object.entries(tools)) {
     if (
-      !tool.skills.includes(disabledSkill) ||
-      ALL_SKILLS.every((skill) => tool.skills.includes(skill))
+      !tool.access.includes(disabledAccess) ||
+      ALL_ACCESS.every((access) => tool.access.includes(access))
     ) {
       continue;
     }
-    const keeping = tool.skills.filter(
-      (skill) => skill !== disabledSkill && grantedSkills.has(skill),
+    const keeping = tool.access.filter(
+      (access) => access !== disabledAccess && grantedAccess.has(access),
     );
     if (keeping.length === 0) {
       return undefined;
     }
     retained.push(name);
-    for (const skill of keeping) {
-      grantedBy.add(skill);
+    for (const access of keeping) {
+      grantedBy.add(access);
     }
   }
   if (retained.length === 0) {
@@ -190,31 +190,31 @@ export function findRetainedSkillTools(
   }
   return {
     tools: retained.sort(),
-    grantedBy: ALL_SKILLS.filter((skill) => grantedBy.has(skill)),
+    grantedBy: ALL_ACCESS.filter((access) => grantedBy.has(access)),
   };
 }
 
-// Parse and validate skills from input
-export function parseSkills(input: unknown): {
-  valid: Set<Skill>;
+// Parse and validate access from input
+export function parseAccess(input: unknown): {
+  valid: Set<Access>;
   invalid: string[];
 } {
-  const valid = new Set<Skill>();
+  const valid = new Set<Access>();
   const invalid: string[] = [];
 
   if (!input) return { valid, invalid };
 
-  // Parse skills from string (comma-separated) or array (from JSON)
-  let skills: string[] = [];
+  // Parse access from string (comma-separated) or array (from JSON)
+  let entries: string[] = [];
   if (typeof input === "string") {
-    skills = input.split(",");
+    entries = input.split(",");
   } else if (Array.isArray(input)) {
-    skills = input.map((v) => (typeof v === "string" ? v : ""));
+    entries = input.map((v) => (typeof v === "string" ? v : ""));
   }
 
-  for (const skill of skills) {
-    const trimmed = String(skill).trim();
-    if (isValidSkill(trimmed)) {
+  for (const entry of entries) {
+    const trimmed = String(entry).trim();
+    if (isValidAccess(trimmed)) {
       valid.add(trimmed);
     } else if (trimmed) {
       invalid.push(trimmed);
@@ -224,9 +224,9 @@ export function parseSkills(input: unknown): {
   return { valid, invalid };
 }
 
-// Calculate required scopes from granted skills
-export async function getScopesForSkills(
-  grantedSkills: Set<Skill>,
+// Calculate required scopes from granted access
+export async function getScopesForAccess(
+  grantedAccess: Set<Access>,
 ): Promise<Set<string>> {
   // Import here to avoid circular dependency at module load time
   const { DEFAULT_SCOPES } = await import("./constants.js");
@@ -239,15 +239,15 @@ export async function getScopesForSkills(
 
   const scopes = new Set<string>(DEFAULT_SCOPES);
 
-  // Iterate through all tools and collect required scopes for tools enabled by granted skills
+  // Iterate through all tools and collect required scopes for tools enabled by granted access
   for (const [toolName, tool] of Object.entries(tools)) {
     if (isWrapperTool(toolName) || isCatalogInfrastructureTool(toolName)) {
       continue;
     }
-    // Check if any of the tool's skills are granted
-    const toolEnabled = tool.skills.some((skill) => grantedSkills.has(skill));
+    // Check if any of the tool's access is granted
+    const toolEnabled = tool.access.some((access) => grantedAccess.has(access));
 
-    // If tool is enabled by granted skills, add its required scopes
+    // If tool is enabled by granted access, add its required scopes
     if (toolEnabled) {
       for (const scope of tool.requiredScopes) {
         scopes.add(scope);

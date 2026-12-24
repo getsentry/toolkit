@@ -33,7 +33,7 @@ function findSentryBin() {
   } catch {
     return undefined;
   }
-  for (;;) {
+  while (true) {
     const manifestPath = join(dir, "package.json");
     if (existsSync(manifestPath)) {
       /** @type {{ name?: string, bin?: string | Record<string, string> }} */

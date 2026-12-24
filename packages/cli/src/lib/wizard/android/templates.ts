@@ -2,6 +2,12 @@
  * Code and config snippets the Android wizard writes.
  */
 
+import {
+  DEFAULT_REPLAY_SAMPLE_RATES,
+  formatSampleRate,
+  type ReplaySampleRates,
+} from "../utils/replay-sample-rates.js";
+
 /**
  * The Sentry Android Gradle plugin version written when the release registry
  * can't be reached: the latest release when this was set. It must be 6.23.0
@@ -55,11 +61,9 @@ export type ManifestOptions = {
    */
   enableProfiling: boolean;
   enableReplay: boolean;
+  /** Session Replay sample rates for the org's plan. */
+  replaySampleRates?: ReplaySampleRates | undefined;
 };
-
-/** Session Replay sample rates, the same as the React Native and Flutter wizards set. */
-export const replaySessionSampleRate = "0.1";
-export const replayOnErrorSampleRate = "1.0";
 
 const userInteractionTracingLines = [
   "<!-- enable automatic transactions for user interactions (clicks, swipes, scrolls) -->",
@@ -86,11 +90,16 @@ const profilingLines = [
   '<meta-data android:name="io.sentry.traces.profiling.lifecycle" android:value="trace" />',
 ];
 
-const replayLines = [
+const replayLines = ({
+  sessionSampleRate,
+  onErrorSampleRate,
+}: ReplaySampleRates) => [
   "<!-- Session Replay: session-sample-rate is the share of all sessions recorded, on-error-sample-rate the share of sessions with an error. -->",
-  "<!-- Text and images are masked by default. Adjust the sample rates in production. -->",
-  `<meta-data android:name="io.sentry.session-replay.session-sample-rate" android:value="${replaySessionSampleRate}" />`,
-  `<meta-data android:name="io.sentry.session-replay.on-error-sample-rate" android:value="${replayOnErrorSampleRate}" />`,
+  sessionSampleRate === 0
+    ? "<!-- Only sessions with an error are recorded, so your plan's included replays go to errors. Raise session-sample-rate once you add replay volume. -->"
+    : "<!-- Text and images are masked by default. Adjust the sample rates in production. -->",
+  `<meta-data android:name="io.sentry.session-replay.session-sample-rate" android:value="${formatSampleRate(sessionSampleRate)}" />`,
+  `<meta-data android:name="io.sentry.session-replay.on-error-sample-rate" android:value="${formatSampleRate(onErrorSampleRate)}" />`,
 ];
 
 const logsLines = [
@@ -113,6 +122,7 @@ export const manifest = (
     enableTracing,
     enableProfiling,
     enableReplay,
+    replaySampleRates = DEFAULT_REPLAY_SAMPLE_RATES,
   }: ManifestOptions,
   indent: string,
 ) => {
@@ -126,7 +136,7 @@ export const manifest = (
     ...attachmentLines,
     ...(enableTracing ? tracingLines : []),
     ...(enableTracing && enableProfiling ? profilingLines : []),
-    ...(enableReplay ? replayLines : []),
+    ...(enableReplay ? replayLines(replaySampleRates) : []),
     ...(enableLogs ? logsLines : []),
   ];
   return `\n${lines.map((line) => (line ? `${indent}${line}\n` : "\n")).join("")}`;

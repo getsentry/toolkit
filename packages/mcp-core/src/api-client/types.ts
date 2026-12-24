@@ -142,6 +142,7 @@ import type {
   UnknownEventSchema,
   UptimeCheckListSchema,
   UptimeCheckSchema,
+  UptimeSummarySchema,
   UptimeMonitorListSchema,
   UptimeMonitorSchema,
   UserReportListSchema,
@@ -239,6 +240,7 @@ export type MonitorCheckIn = z.infer<typeof MonitorCheckInSchema>;
 export type MonitorStat = z.infer<typeof MonitorStatSchema>;
 export type UptimeMonitor = z.infer<typeof UptimeMonitorSchema>;
 export type UptimeCheck = z.infer<typeof UptimeCheckSchema>;
+export type UptimeSummary = z.infer<typeof UptimeSummarySchema>;
 
 // Individual event types
 export type ErrorEvent = z.infer<typeof ErrorEventSchema>;

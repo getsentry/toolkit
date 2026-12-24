@@ -20,6 +20,25 @@ import {
 
 describe("Next.js code templates", () => {
   describe("getInstrumentationClientFileContents", () => {
+    it("records replays only on errors for a plan with only the included replays", () => {
+      const template = getInstrumentationClientFileContents(
+        "my-dsn",
+        { performance: false, replay: true },
+        false,
+        false,
+        { sessionSampleRate: 0, onErrorSampleRate: 1 },
+      );
+
+      expect(template).toContain(
+        "  // Record replays only for sessions with an error, so your plan's included\n" +
+          "  // replays go to errors. Raise this once you add replay volume to also\n" +
+          "  // record full sessions.\n" +
+          "  replaysSessionSampleRate: 0.0,",
+      );
+      expect(template).toContain("replaysOnErrorSampleRate: 1.0,");
+      expect(template).not.toContain("10%");
+    });
+
     it("generates client-side Sentry config with all features enabled", () => {
       const template = getInstrumentationClientFileContents(
         "my-dsn",

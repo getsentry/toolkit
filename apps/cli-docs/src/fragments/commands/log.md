@@ -26,3 +26,8 @@ With `sentry log tail --json`, each log entry is output as a separate JSON objec
 ## Explore
 
 `sentry log explore` queries aggregate data, as tables or time series. See [Explore Queries](/explore-queries/) for the shared flags, time series, and target patterns.
+
+## Sentry Local
+
+`@local` as the organization reads logs that Sentry Local captured, with no
+login: see [Query a session](./local/#query-a-session-with-local).

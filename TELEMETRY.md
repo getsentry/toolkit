@@ -32,46 +32,46 @@ Read it alongside `validationIssues`; another field may have failed.
 
 ## Investigation Pivots
 
-| Pivot                               | Meaning                                                            | Found In              | First Query                                          |
-| ----------------------------------- | ------------------------------------------------------------------ | --------------------- | ---------------------------------------------------- |
-| `trace_id`                          | one request, tool call, or agent run trace                         | issues, logs, spans   | open trace                                           |
-| `span_id`                           | one request, tool, model, or API span                              | logs, spans           | inspect span                                         |
-| `event_id`                          | captured Sentry error                                              | Sentry issue/event    | open event                                           |
-| `user.id`                           | authenticated Sentry user ID                                       | events, logs, metrics | user request or OAuth history                        |
-| `http.route`                        | normalized Cloudflare route template                               | metrics, logs, spans  | route health                                         |
-| `http.response.status_code`         | final HTTP response code                                           | metrics, logs, spans  | response distribution                                |
-| `app.response.reason`               | application local response reason                                  | metrics               | local rate-limit diagnosis                           |
-| `app.rate_limit.scope`              | local rate-limit scope                                             | metrics               | IP vs user rate limits                               |
-| `app.route.group`                   | coarse route family                                                | metrics               | `mcp`, `oauth`, `chat`, `search`                     |
-| `app.transport`                     | MCP transport                                                      | tags, spans           | `http`, `sse`, or `stdio`                            |
-| `app.server.mode.experimental`      | experimental-mode flag                                             | metrics, spans, tags  | `?experimental=1` or stdio `--experimental` adoption |
-| `mcp.session.id`                    | MCP session identity                                               | spans                 | session timeline                                     |
-| `gen_ai.tool.name`                  | MCP tool being called                                              | spans, issues         | tool timeline                                        |
-| `mcp.tool.name`                     | canonical MCP tool name on the span                                | spans                 | tool timeline for renamed tools                      |
-| `gen_ai.tool.call.result`           | JSON tool result payload                                           | spans                 | returned tool output                                 |
-| `gen_ai.tool.call.result.count`     | number of results returned by a tool                               | spans                 | zero-result tool calls                               |
-| `gen_ai.tool.call.result.size`      | UTF-8 bytes of the tool result text sent to the client             | spans                 | results too large for client output limits           |
-| `app.resource.type`                 | resolved Sentry resource type                                      | spans                 | resource dispatch                                    |
-| `app.constraint.organization_slug`  | active organization constraint                                     | spans                 | constrained session behavior                         |
-| `app.constraint.project_slug`       | active project constraint                                          | spans                 | constrained session behavior                         |
-| `gen_ai.tool.call.arguments.<key>`  | effective tool arguments                                           | spans                 | called tool input                                    |
-| `app.client.family`                 | bucketed MCP client family                                         | metrics, spans, logs  | client-specific OAuth behavior                       |
-| `app.access.method`                 | how an `/mcp` request authenticates, rejected requests included    | metrics, spans, logs  | `mcp_grant`, `sentry_access`, `none`, or `other`     |
-| `app.access.upstream.kind`          | Sentry token kind behind an authenticated `/mcp` request           | metrics, spans, logs  | `user`, `org`, `user_app`, `service_account`, ...    |
-| `app.client.registration.method`    | CIMD vs DCR client registration method                             | metrics, auth spans   | `cimd`, `dcr`, or `unknown` on auth paths only       |
-| `app.access.refresh.outcome`        | OAuth refresh outcome                                              | metrics               | token refresh diagnosis                              |
-| `app.access.grant.revoked_reason`   | wrapper grant revoke reason                                        | metrics               | sign-out diagnosis                                   |
-| `app.consent.skill`                 | skill granted during approval                                      | metrics               | per-skill adoption                                   |
-| `app.consent.skill.<skill>.granted` | skill granted on an MCP request                                    | spans                 | tool behavior by enabled skills                      |
-| `app.access.probe.status_code`      | upstream probe HTTP status                                         | metrics               | Sentry token validity probe result                   |
-| `app.access.probe.reason`           | indeterminate probe bucket                                         | metrics               | upstream instability                                 |
-| `app.upstream.host`                 | configured Sentry host                                             | tags, spans           | host-specific behavior                               |
-| `app.server.version`                | MCP server package version                                         | tags, spans           | release/version behavior                             |
-| `app.utm_source`                    | sanitized `X-Sentry-Utm-Source` header or `utm_source` query param | spans                 | in-product / plugin attribution                      |
-| `app.referrer.family`               | low-cardinality bucket of the `Referer` host                       | spans                 | external traffic attribution                         |
-| `gen_ai.provider.name`              | GenAI provider                                                     | spans, tags           | provider-specific model behavior                     |
-| `gen_ai.request.model`              | requested GenAI model                                              | spans                 | model-specific behavior                              |
-| `user_agent.original`               | original HTTP user agent                                           | request data, spans   | client identification                                |
+| Pivot                                 | Meaning                                                            | Found In              | First Query                                          |
+| ------------------------------------- | ------------------------------------------------------------------ | --------------------- | ---------------------------------------------------- |
+| `trace_id`                            | one request, tool call, or agent run trace                         | issues, logs, spans   | open trace                                           |
+| `span_id`                             | one request, tool, model, or API span                              | logs, spans           | inspect span                                         |
+| `event_id`                            | captured Sentry error                                              | Sentry issue/event    | open event                                           |
+| `user.id`                             | authenticated Sentry user ID                                       | events, logs, metrics | user request or OAuth history                        |
+| `http.route`                          | normalized Cloudflare route template                               | metrics, logs, spans  | route health                                         |
+| `http.response.status_code`           | final HTTP response code                                           | metrics, logs, spans  | response distribution                                |
+| `app.response.reason`                 | application local response reason                                  | metrics               | local rate-limit diagnosis                           |
+| `app.rate_limit.scope`                | local rate-limit scope                                             | metrics               | IP vs user rate limits                               |
+| `app.route.group`                     | coarse route family                                                | metrics               | `mcp`, `oauth`, `chat`, `search`                     |
+| `app.transport`                       | MCP transport                                                      | tags, spans           | `http`, `sse`, or `stdio`                            |
+| `app.server.mode.experimental`        | experimental-mode flag                                             | metrics, spans, tags  | `?experimental=1` or stdio `--experimental` adoption |
+| `mcp.session.id`                      | MCP session identity                                               | spans                 | session timeline                                     |
+| `gen_ai.tool.name`                    | MCP tool being called                                              | spans, issues         | tool timeline                                        |
+| `mcp.tool.name`                       | canonical MCP tool name on the span                                | spans                 | tool timeline for renamed tools                      |
+| `gen_ai.tool.call.result`             | JSON tool result payload                                           | spans                 | returned tool output                                 |
+| `gen_ai.tool.call.result.count`       | number of results returned by a tool                               | spans                 | zero-result tool calls                               |
+| `gen_ai.tool.call.result.size`        | UTF-8 bytes of the tool result text sent to the client             | spans                 | results too large for client output limits           |
+| `app.resource.type`                   | resolved Sentry resource type                                      | spans                 | resource dispatch                                    |
+| `app.constraint.organization_slug`    | active organization constraint                                     | spans                 | constrained session behavior                         |
+| `app.constraint.project_slug`         | active project constraint                                          | spans                 | constrained session behavior                         |
+| `gen_ai.tool.call.arguments.<key>`    | effective tool arguments                                           | spans                 | called tool input                                    |
+| `app.client.family`                   | bucketed MCP client family                                         | metrics, spans, logs  | client-specific OAuth behavior                       |
+| `app.access.method`                   | how an `/mcp` request authenticates, rejected requests included    | metrics, spans, logs  | `mcp_grant`, `sentry_access`, `none`, or `other`     |
+| `app.access.upstream.kind`            | Sentry token kind behind an authenticated `/mcp` request           | metrics, spans, logs  | `user`, `org`, `user_app`, `service_account`, ...    |
+| `app.client.registration.method`      | CIMD vs DCR client registration method                             | metrics, auth spans   | `cimd`, `dcr`, or `unknown` on auth paths only       |
+| `app.access.refresh.outcome`          | OAuth refresh outcome                                              | metrics               | token refresh diagnosis                              |
+| `app.access.grant.revoked_reason`     | wrapper grant revoke reason                                        | metrics               | sign-out diagnosis                                   |
+| `app.consent.access`                  | access granted during approval                                     | metrics               | per-access adoption                                  |
+| `app.consent.access.<access>.granted` | access granted on an MCP request                                   | spans                 | tool behavior by enabled access                      |
+| `app.access.probe.status_code`        | upstream probe HTTP status                                         | metrics               | Sentry token validity probe result                   |
+| `app.access.probe.reason`             | indeterminate probe bucket                                         | metrics               | upstream instability                                 |
+| `app.upstream.host`                   | configured Sentry host                                             | tags, spans           | host-specific behavior                               |
+| `app.server.version`                  | MCP server package version                                         | tags, spans           | release/version behavior                             |
+| `app.utm_source`                      | sanitized `X-Sentry-Utm-Source` header or `utm_source` query param | spans                 | in-product / plugin attribution                      |
+| `app.referrer.family`                 | low-cardinality bucket of the `Referer` host                       | spans                 | external traffic attribution                         |
+| `gen_ai.provider.name`                | GenAI provider                                                     | spans, tags           | provider-specific model behavior                     |
+| `gen_ai.request.model`                | requested GenAI model                                              | spans                 | model-specific behavior                              |
+| `user_agent.original`                 | original HTTP user agent                                           | request data, spans   | client identification                                |
 
 ## Query Recipes
 
@@ -152,12 +152,12 @@ fields=timestamp,trace,span_id,http.route,app.client.registration.method,app.cli
 aggregate=count() by app.client.registration.method,app.client.family,http.route
 ```
 
-OAuth skill adoption by client family.
+OAuth access adoption by client family.
 
 ```text
-dataset=tracemetrics query='metric:app.consent.skill_granted'
-fields=timestamp,metric,app.consent.skill,app.client.family,value
-aggregate=sum(value) by app.consent.skill,app.client.family
+dataset=tracemetrics query='metric:app.consent.access_granted'
+fields=timestamp,metric,app.consent.access,app.client.family,value
+aggregate=sum(value) by app.consent.access,app.client.family
 ```
 
 Zero-result `search_sentry_tools` catalog discovery queries.
@@ -180,12 +180,12 @@ sort=-p95(gen_ai.tool.call.result.size)
 Tool execution timeline for a slow or failing tool.
 
 ```text
-dataset=spans query='gen_ai.tool.name:"<tool_name>" app.consent.skill.<skill>.granted:true'
+dataset=spans query='gen_ai.tool.name:"<tool_name>" app.consent.access.<access>.granted:true'
 sort=-timestamp
 ```
 
-Use the skill id with `-` replaced by `_` in span attribute keys, such as
-`app.consent.skill.project_management.granted`.
+Use the access id with `-` replaced by `_` in span attribute keys, such as
+`app.consent.access.project_management.granted`.
 
 Calls to tool names the server does not register.
 
@@ -240,12 +240,12 @@ imbalance.
 
 Metrics: `app.oauth.token_exchange`, `app.oauth.grant_revoked`,
 `app.oauth.consent_prompted`, `app.oauth.consent_granted`,
-`app.oauth.callback_completed`, `app.consent.skill_granted`,
+`app.oauth.callback_completed`, `app.consent.access_granted`,
 `app.oauth.register`
 
 Attributes: `app.access.method`, `app.access.refresh.outcome`, `app.access.grant.shape`,
 `app.access.probe.status_code`, `app.access.probe.reason`,
-`app.access.grant.revoked_reason`, `app.consent.skill`,
+`app.access.grant.revoked_reason`, `app.consent.access`,
 `app.client.family`, `app.client.registration.method`, `user.id`
 
 `app.client.registration.method` is auth-path only (`cimd` | `dcr` |
@@ -276,7 +276,7 @@ Spans: tool call spans and downstream Sentry API spans
 Attributes: `gen_ai.tool.name`, `mcp.tool.name`, `gen_ai.tool.call.arguments.<key>`,
 `gen_ai.tool.call.result.count`, `gen_ai.tool.call.result.size`, `mcp.session.id`,
 `app.constraint.organization_slug`, `app.constraint.project_slug`,
-`app.consent.skill.<skill>.granted`, `app.transport`, `user.id`
+`app.consent.access.<access>.granted`, `app.transport`, `user.id`
 
 For `search_sentry_tools`, inspect `gen_ai.tool.call.arguments.query` and
 `gen_ai.tool.call.result.count` to identify zero-result catalog searches.

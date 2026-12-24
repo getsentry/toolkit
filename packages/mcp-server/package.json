@@ -45,6 +45,6 @@
     "typecheck": "tsc"
   },
   "devDependencies": {
-    "esbuild": "^0.28.1"
+    "esbuild": "catalog:"
   }
 }

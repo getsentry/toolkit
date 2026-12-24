@@ -732,6 +732,21 @@ export const UptimeCheckSchema = z
 
 export const UptimeCheckListSchema = z.array(UptimeCheckSchema);
 
+/**
+ * One monitor's entry in GET /organizations/{org}/uptime-summary/, from
+ * UptimeSummarySerializer in getsentry/sentry
+ * (src/sentry/uptime/endpoints/serializers.py).
+ */
+export const UptimeSummarySchema = z.object({
+  totalChecks: z.number(),
+  failedChecks: z.number(),
+  downtimeChecks: z.number(),
+  missedWindowChecks: z.number(),
+});
+
+/** The uptime-summary response maps each uptime detector ID to its summary. */
+export const UptimeSummaryMapSchema = z.record(z.string(), UptimeSummarySchema);
+
 export const ReleaseDetailsSchema = ReleaseSchema.extend({
   adoptionStages: z.unknown().optional(),
   authors: z.array(ApiActorSchema).optional(),
