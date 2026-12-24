@@ -32,6 +32,8 @@ account.
 - `--session <name>` on `run` and `serve`, and the `sentry local session`,
   and `sentry local envelope` commands that list a session's processes and raw
   envelopes.
+- `sentry local tail <session>`, which prints what a session holds as the
+  terminal of `local run` showed it, then follows it.
 - The organization `@local` in the regular CLI, as in
   `sentry log list @local/<session>` and `sentry trace view @local/<trace-id>`,
   which reads the daemon through a Sentry-compatible API under `/api/0/`.
@@ -190,14 +192,17 @@ account.
   whatever interface it listens on, like its stream.
 - `local run` records each line the app writes to stdout or stderr as a log
   in its session or receiver, and still passes the output to the terminal;
-  `--no-capture-output` leaves the app the terminal. Human tails don't print
-  those logs, so no line shows twice. With `--json`, the output reaches no
-  terminal, and its lines are the log records.
+  `--no-capture-output` leaves the app the terminal. The human tails of
+  `local run` and `local serve` don't print those logs, so no line shows twice;
+  `local tail` prints them as plain lines, because no terminal shows them. With
+  `--json`, the output reaches no terminal, and its lines are the log records.
 - Captured output never drops a line: when 2,000 lines wait to be sent,
   `local run` pauses the app's stdout and stderr pipes until half are sent,
   and the exit wait sends the rest. Full batches of 1,000 lines go
   back-to-back and partial ones once a second, so captured output adds an
   envelope per second or per 1,000 lines, whichever comes first.
+- `local tail` only reads: it creates no session, and takes no lease, so it
+  never keeps one open. On a closed session it prints what is left and exits.
 - Once a log the app sent itself repeats a line it wrote, `local run` stops
   recording its output, so an app that already logs to Sentry doesn't log
   each line twice. The match is a substring of at least 8 characters, after

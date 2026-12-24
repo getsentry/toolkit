@@ -140,7 +140,7 @@ Crashed processes aren't restarted. If the file uses something `sentry local run
 
 `sentry local run --detach` (`-d`) starts your app and gives you the prompt back. `sentry local run --wait` (`-w`) does the same once your app is ready, so a script or coding agent knows when to go on. The app runs in a [session](#sessions), named after the directory unless you pass `--session <name>`:
 
-- **See its output**: `sentry log list @local/<name>`.
+- **See its output**: `sentry local tail <name>`. It shows what your app printed and sent so far, then follows it. Add `--once` to stop after what it has.
 - **See what runs**: `sentry local session view <name>`.
 - **Stop it**: `sentry local session close <name>`.
 
@@ -193,6 +193,7 @@ By default, events are gone when `sentry local run` exits. Name a session to kee
 | Command | What it shows |
 |---------|---------------|
 | `sentry local session list` | Your sessions |
+| `sentry local tail web` | Everything `sentry local run` showed, then what's new. `-f error` keeps only errors |
 | `sentry issue list @local/web` | Errors and messages, grouped into issues |
 | `sentry issue view @local/<issue-id>` | One issue, with its latest stack trace |
 | `sentry event view @local/<event-id>` | One error, message, or transaction |

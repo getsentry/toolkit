@@ -146,7 +146,7 @@ const DAEMON_CONNECTION_FLAGS = {
   },
 } as const;
 
-const SESSION_REFERENCE_POSITIONAL = {
+export const SESSION_REFERENCE_POSITIONAL = {
   kind: "array",
   parameter: {
     brief: "Session ID or name",
@@ -212,7 +212,7 @@ type SessionChoice = {
 };
 
 /** A session's state and when it started, such as `open, started 4m ago`. */
-function describeSession(state: unknown, createdAt: number): string {
+export function describeSession(state: unknown, createdAt: number): string {
   return `${state === "open" ? "open" : "closed"}, started ${formatRelativeTime(new Date(createdAt).toISOString())}`;
 }
 
@@ -373,7 +373,7 @@ async function envelopeNotFoundError(
   );
 }
 
-function singleReference(parts: string[]): string {
+export function singleReference(parts: string[]): string {
   const reference = parts.join(" ").trim();
   if (!reference) {
     throw new ValidationError(
