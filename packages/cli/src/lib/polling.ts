@@ -5,7 +5,6 @@
  * Used by commands that need to wait for async operations to complete.
  */
 
-import { setTimeout as sleepMs } from "node:timers/promises";
 import { TimeoutError } from "./errors.js";
 import { isPlainOutput } from "./formatters/plain-detect.js";
 import {
@@ -33,8 +32,8 @@ export type PollOptions<T> = {
   fetchState: () => Promise<T | null>;
   /** Predicate to determine if polling should stop */
   shouldStop: (state: T) => boolean;
-  /** Get progress message from state */
-  getProgressMessage: (state: T) => string;
+  /** Get progress message from state. Without it, nothing is shown. */
+  getProgressMessage?: (state: T) => string;
   /** Suppress progress output (JSON mode) */
   json?: boolean;
   /** Poll interval in ms (default: 1000) */
@@ -87,7 +86,7 @@ export async function poll<T>(options: PollOptions<T>): Promise<T> {
   } = options;
 
   const startTime = Date.now();
-  const suppress = json || isPlainOutput();
+  const suppress = json || !getProgressMessage || isPlainOutput();
   const spinner = suppress ? null : startSpinner(initialMessage);
 
   try {
@@ -98,8 +97,8 @@ export async function poll<T>(options: PollOptions<T>): Promise<T> {
       if (state) {
         // Always call getProgressMessage (callers may rely on the callback
         // being invoked), but only forward the result to the spinner.
-        const msg = getProgressMessage(state);
-        spinner?.setMessage(msg);
+        const msg = getProgressMessage?.(state);
+        if (msg !== undefined) spinner?.setMessage(msg);
 
         if (shouldStop(state)) {
           return state;
@@ -107,7 +106,7 @@ export async function poll<T>(options: PollOptions<T>): Promise<T> {
       }
 
       // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
-      await sleepMs(pollIntervalMs);
+      await new Promise((resolve) => setTimeout(resolve, pollIntervalMs));
     }
 
     throw new TimeoutError(timeoutMessage, timeoutHint);

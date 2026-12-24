@@ -310,47 +310,23 @@ export const runCommand = buildCommand({
 Run a command and report its execution to a Sentry cron monitor.
 
 An \`in_progress\` check-in is sent when the command starts, then an \`ok\` or
-\`error\` check-in (with duration) is sent when it finishes, based on the exit
-code. The wrapped command's stdio and signals are forwarded and its exit code
-is preserved.
+\`error\` check-in (with duration) when it finishes, based on its exit code.
+The command's stdio, signals, and exit code are passed through, and it
+receives the \`SENTRY_MONITOR_SLUG\` environment variable.
 
-Check-ins are sent via DSN — no \`sentry auth login\` required. The DSN is
-resolved from \`--dsn\`, the \`SENTRY_DSN\` environment variable, or by
-auto-detecting it from your project sources.
+Check-ins need no login. They go to the DSN from \`--dsn\`, \`SENTRY_DSN\`, or
+your project's sources.
 
-## Usage
+Put \`--\` before the command, so that its flags aren't read as flags of
+\`monitor run\`. A command without flags doesn't need it.
 
-\`\`\`
-sentry monitor run <monitor-slug> -- <command>
-\`\`\`
+Pass \`--schedule\` to create the monitor or update it, along with the other
+monitor settings. When you are logged in, the settings also work without
+\`--schedule\`, and the monitor keeps its current one.
 
-The \`--\` separator is recommended so flags belonging to your command are not
-interpreted by \`monitor run\`. It is optional when your command has no flags:
-
-\`\`\`
-sentry monitor run nightly-job -- python manage.py cron
-sentry monitor run nightly-job npm run task        # -- optional here
-\`\`\`
-
-## Creating/updating the monitor
-
-Pass \`--schedule\` (crontab format) to upsert the monitor on the first
-check-in, along with the other monitor settings. When you are logged in
-(\`sentry auth login\`), the settings also work without \`--schedule\`: the
-CLI reads the monitor's current schedule from Sentry and keeps it. Without a
-login, they need \`--schedule\`.
-
-\`\`\`
-sentry monitor run nightly-job -s "0 0 * * *" --max-runtime 30 --timezone UTC -- ./backup.sh
-\`\`\`
-
-The wrapped command receives the \`SENTRY_MONITOR_SLUG\` environment variable.
-
-With \`--json\`, the command's output is collected instead of reaching the
-terminal, and one JSON object is written after it exits: the status, exit
-code, duration and check-in ID, and \`output\`, the lines the command wrote
-in order, each with its stream (\`stdout\` or \`stderr\`) and text. Nothing
-the command writes is sent to Sentry.`,
+With \`--json\`, the command's output is collected instead of printed, and one
+JSON object with the result and the output is written after it exits. The
+output is not sent to Sentry.`,
     examples: [
       {
         description: "Wrap a command with cron monitor check-ins (DSN-based)",

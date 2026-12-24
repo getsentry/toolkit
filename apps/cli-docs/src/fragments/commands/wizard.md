@@ -7,7 +7,9 @@ directory. It asks a few questions, installs the SDK for your framework,
 writes its configuration, and sets up source map or debug file uploads. It
 takes an optional `<org>/<project>` first, then an optional integration:
 
-- Pass an integration, such as `nextjs`, to skip the integration picker.
+- Pass an integration, such as `nextjs`, to skip the integration picker. Any
+  case and `-`, `_` or `.` separators work: `reactNative` and `react_native`
+  are `react-native`, and `next.js` is `nextjs`.
 - Pass `<org>/<project>` first to skip the org and project pickers, or
   `<org>/` to pick only the project. Without it, the wizard asks; it doesn't
   detect a project from your files.

@@ -890,22 +890,14 @@ export const runCommand = buildCommand({
       "stay on your machine. To send them to Sentry too, set SENTRY_DSN in\n" +
       "the environment.\n\n" +
       "Each line the app prints also becomes a log, until the app sends its\n" +
-      "own logs to Sentry. Pass --no-capture-output to turn that off and give\n" +
-      "the app its terminal back.\n\n" +
-      "Use --verify to check your setup, --app to start several apps\n" +
-      "together, --session to keep events after the app exits, and --open to\n" +
-      "see them in the browser.\n\n" +
+      "own logs to Sentry.\n\n" +
       "One word before -- or with --app is short for --session: 'local run\n" +
-      "web -- npm run dev' runs in the session web. A word that isn't only\n" +
-      "letters, numbers, hyphens, underscores and dots, such as ./dev.sh, is\n" +
-      "the command, and so is one with an option after --.\n\n" +
-      "Use --detach to leave the run in the background once its processes have\n" +
-      "started, or --wait once they are ready: each runs and passes its\n" +
-      "readiness_probe, if it has one, or has exited with success. The run is\n" +
-      "then in a session, named after the directory without --session.\n" +
-      "'sentry local session close' stops it.\n\n" +
-      "Use --json to stream JSON records to stdout. The app's output is then\n" +
-      "part of that stream, as log records, and not printed.",
+      "web -- npm run dev' runs in the session web. A word with other\n" +
+      "characters than letters, numbers, hyphens, underscores and dots, such\n" +
+      "as ./dev.sh, is the command, and so is one with an option after --.\n\n" +
+      "With --detach or --wait, the run stays in a session, named after the\n" +
+      "directory without --session. 'sentry local session close' stops it.\n\n" +
+      "With --json, the app's output is in the JSON stream, as log records.",
     examples: [
       {
         description: "Run a Node.js dev server with the local server enabled",

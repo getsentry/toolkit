@@ -247,25 +247,20 @@ export const uploadCommand = buildCommand({
   docs: {
     brief: "Upload sourcemaps to Sentry",
     fullDescription:
-      "Upload JavaScript sourcemaps and source files to Sentry using " +
-      "debug-ID-based matching.\n\n" +
-      "Automatically injects missing debug IDs and runtime registration snippets, preserving existing IDs.\n" +
-      "Hermes bytecode bundles are never modified; one without a debug ID is " +
-      "uploaded without one, so events match it by release and dist (and " +
-      "nothing matches it without --release).\n" +
+      "Upload JavaScript sourcemaps and source files to Sentry, which matches " +
+      "them to events by debug ID.\n\n" +
+      "Files without a debug ID get one first, along with the snippet that " +
+      "registers it at runtime. Hermes bytecode is never modified: a bundle " +
+      "without a debug ID matches events only by --release and --dist.\n\n" +
       `${uploadTargetDescription(true)}\n\n` +
       "WebAssembly modules with a source map next to them (app.wasm + " +
-      "app.wasm.map) are uploaded too, as debug files, so Sentry can " +
-      "symbolicate their frames. A module without a build id gets one, " +
-      "unless --no-rewrite is set.\n\n" +
-      "Exits with an error if zero JS + sourcemap pairs and no WebAssembly " +
-      "module with a source map are discovered " +
-      "(typical cause: bundler not emitting .map files). Pass " +
-      "--allow-empty to suppress this check for directories that may " +
-      "legitimately be empty or missing.\n\n" +
-      "Sentry keeps a distribution only under a release, so --dist without " +
-      "--release uses the release `sentry release propose-version` " +
-      "detects.\n\n" +
+      "app.wasm.map) are uploaded too, as debug files. A module without a " +
+      "build id gets one, unless --no-rewrite is set.\n\n" +
+      "Finding no sourcemaps is an error, usually because the bundler emits " +
+      "no .map files. Pass --allow-empty for a directory that may be empty " +
+      "or missing.\n\n" +
+      "--dist without --release uses the release that `sentry release " +
+      "propose-version` detects.\n\n" +
       "In CI, the command waits up to five minutes for Sentry to finish " +
       "processing the upload and exits with an error if processing fails. " +
       "Elsewhere it exits once Sentry accepts the upload. Pass --wait or " +
