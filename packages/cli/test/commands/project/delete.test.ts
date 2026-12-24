@@ -326,7 +326,41 @@ describe("project delete", () => {
       expect(apiErr.message).toContain("Manager, Owner, or Admin");
       expect(apiErr.message).toContain("sentry org view");
       expect(apiErr.message).not.toContain("sentry auth login");
+      expect(fakeLog.debug).toHaveBeenCalledWith(
+        "Failed to fetch org role for permission hint",
+        expect.objectContaining({ orgSlug: "acme-corp" }),
+      );
     }
+  });
+
+  test("403 matches org roles case-insensitively and ignores non-string orgRole", async () => {
+    deleteProjectSpy.mockRejectedValue(
+      new ApiError("Forbidden", 403, "You do not have permission"),
+    );
+    getOrganizationSpy.mockResolvedValue({
+      id: "1",
+      slug: "acme-corp",
+      name: "Acme Corp",
+      orgRole: " Owner ",
+    });
+
+    const { context } = createMockContext();
+    const func = await loadCommand(deleteCommand);
+
+    await expect(
+      func.call(context, defaultFlags, "acme-corp/my-app"),
+    ).rejects.toThrow("Your org role ('owner') should have permission.");
+
+    getOrganizationSpy.mockResolvedValue({
+      id: "1",
+      slug: "acme-corp",
+      name: "Acme Corp",
+      orgRole: 42 as unknown as string,
+    });
+
+    await expect(
+      func.call(context, defaultFlags, "acme-corp/my-app"),
+    ).rejects.toThrow("This requires a Manager, Owner, or Admin role");
   });
 
   test("verifies project exists before attempting delete", async () => {
