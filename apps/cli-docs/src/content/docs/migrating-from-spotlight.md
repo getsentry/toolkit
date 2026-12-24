@@ -32,9 +32,9 @@ sentry local run
 | Desktop app and the UI at `http://localhost:8969` | [local.sentry.dev](#viewer-instead-of-the-desktop-app), opened with `--open` |
 | `ghcr.io/getsentry/spotlight` image | `getsentry/sentry-cli` image; see [Docker](#docker) |
 
-There is no `sentry local tail`. `sentry local serve` tails events, and when a
-Local or Spotlight server already holds the port, it connects to that server
-and tails its events instead of starting another one. That includes a running
+`sentry local serve` tails events. When a Local or Spotlight server already
+holds the port, it connects to that server and tails its events instead of
+starting another one, and so does `sentry local run`. That includes a running
 Spotlight sidecar, so you can switch one terminal at a time.
 
 Pass the command for `sentry local run` after `--` when it has flags of its
@@ -143,7 +143,7 @@ receiver over loopback:
   **Local network access** when it asks.
 
 Quit the desktop app before you switch. Its sidecar holds port 8969, so
-`sentry local` would listen on another one. See
+`sentry local` would use that one and keep no session. See
 [Browser UI](/commands/local/#browser-ui) for the rest.
 
 ## Agents instead of `spotlight mcp`

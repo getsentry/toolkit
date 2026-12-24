@@ -48,12 +48,16 @@ account.
 - The daemon listens only on loopback addresses and answers only requests
   addressed to loopback, so `--session` takes only a loopback `--host`. SDK
   ingest at its plain URL is the exception, as at a receiver.
-- `local run` and `local serve` always capture into a session, so everything
-  that reads one works on every run, also after it ended. Without `--session`,
+- `local run` and `local serve` capture into a session, so everything that
+  reads one works on every run, also after it ended. Without `--session`,
   it's the open one named after the directory. They start a receiver of their
   own only for what the daemon can't do: another interface, listed origins, or
   a port the user chose; when no daemon can start; and for a `--verify` that
   needs only one event.
+- Without `--session`, `local run` and `local serve` connect to a receiver that
+  already runs on their port, such as one in a container, and say that there is
+  no session. Other services may send there, and a session next to it would
+  split their events (`sentry-local#existing-receiver`).
 - What an SDK sends to the daemon's port without a session goes to the newest
   open one, which `@local` also reads by default. An SDK that knows only port
   8969 then works without setup. With several sessions open, that can be the

@@ -43,6 +43,11 @@ daemon can't start, for example because the daemon of another config directory
 holds 8969. With `--session`, each of these is an error instead
 (`joinCommandSession` in `command-session.ts`).
 
+Without `--session`, both commands connect to a plain receiver or an older
+Spotlight that already runs on their port, and use no session. Sentry's
+devservices runs one in a container, and the events of all services stay
+together there.
+
 `local run --verify` uses an ephemeral receiver and cannot be combined with
 `--session` or `--open`. Invalid combinations are rejected before a receiver or
 application is started. Omit `--verify` to capture into a retained daemon session.
@@ -159,7 +164,7 @@ process dies during that critical section, startup preserves the guard and repor
 its path; confirm the owning process has stopped before removing the guard and
 retrying.
 Startup waits through the listener retry window and preserves active startup locks.
-If a server that is not a Local daemon, such as an older Spotlight, a foreground
+If a server that is not a Local daemon, such as an older Spotlight or a foreground
 `local serve --host 0.0.0.0`, already holds port 8969, the
 daemon starts on a free port instead and prints which one. Commands find it
 through the discovery file, and session URLs and DSNs carry that port. With an

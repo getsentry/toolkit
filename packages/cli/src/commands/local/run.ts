@@ -89,6 +89,7 @@ import {
   isLoopbackHost,
   isServerRunning,
   configureExistingRetention,
+  reportExistingServer,
   type JsonOutput,
   LOCAL_ATTRIBUTES_FLAG,
   LOCAL_FILTER_FLAG,
@@ -582,7 +583,7 @@ async function openEventTail({
 
   const first = await probe();
   if (first.running) {
-    logger.info(`Connected to existing server at ${bold(url)}`);
+    reportExistingServer(url);
     return await attach();
   }
   if (!first.heldNotice) {
