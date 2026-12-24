@@ -24,6 +24,7 @@ List dashboards
 **Flags:**
 - `-w, --web - Open in browser`
 - `-n, --limit <value> - Maximum number of dashboards to list - (default: "25")`
+- `-s, --sort <value> - Sort by title (A to Z) or date created (newest first) - (default: "title")`
 - `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
 - `-c, --cursor <value> - Navigate pages: "next", "prev", "first" (or raw cursor string)`
 
@@ -54,6 +55,9 @@ sentry dashboard list 'Backend*'
 
 # Filter within an organization
 sentry dashboard list my-org/ '*API*'
+
+# Show the newest dashboards first
+sentry dashboard list --sort date
 
 # Fetch the next page
 sentry dashboard list -c next
