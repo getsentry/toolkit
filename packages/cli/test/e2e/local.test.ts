@@ -415,6 +415,85 @@ describe("Local daemon E2E", () => {
     expect((await run).exitCode).toBe(0);
   }, 90_000);
 
+  // Only Linux runners have a Docker that runs Linux containers.
+  test.skipIf(
+    process.platform !== "linux" ||
+      spawnSync("docker", ["compose", "version"]).status !== 0 ||
+      spawnSync("docker", ["info"]).status !== 0,
+  )(
+    "docker compose services send to the run by name",
+    { timeout: 120_000 },
+    async () => {
+      const cwd = join(getConfigDir(), `compose-${process.pid}`);
+      await mkdir(cwd, { recursive: true });
+      const send = (service: string) =>
+        [
+          "{}",
+          '{"type":"event"}',
+          JSON.stringify({
+            event_id: service.padEnd(32, "0"),
+            message: `from ${service}`,
+          }),
+        ].join("\n");
+      const service = (name: string, more: object = {}) => ({
+        image: "busybox:1.37",
+        command: [
+          "sh",
+          "-c",
+          `wget -q -O- --header 'Content-Type: application/x-sentry-envelope' --post-data '${send(name)}' $$SENTRY_SPOTLIGHT`,
+        ],
+        ...more,
+      });
+      await writeFile(
+        join(cwd, "compose.yaml"),
+        JSON.stringify({
+          services: {
+            aa: service("aa"),
+            // Docker takes no extra_hosts with it.
+            bb: service("bb", { network_mode: "host" }),
+          },
+        }),
+      );
+      const options = {
+        cwd,
+        env: {
+          SENTRY_CONFIG_DIR: getConfigDir(),
+          SENTRY_CLI_NO_TELEMETRY: "1",
+          SENTRY_AUTH_TOKEN: "",
+          SENTRY_TOKEN: "",
+        },
+      };
+      try {
+        const port = String(await availablePort());
+        const run = await runCli(
+          ["local", "run", "--session", "stack", "--port", port],
+          options,
+        );
+        expect(run).toMatchObject({ exitCode: 0 });
+        for (const name of ["aa", "bb"]) {
+          // oxlint-disable-next-line no-await-in-loop -- one query per service
+          const { stdout } = await runCli(
+            [
+              "issue",
+              "list",
+              "@local/stack",
+              "-q",
+              `process:${name}`,
+              "--json",
+            ],
+            options,
+          );
+          const titles = (
+            JSON.parse(stdout) as { data: { title: string }[] }
+          ).data.map(({ title }) => title);
+          expect(titles).toEqual([`from ${name}`]);
+        }
+      } finally {
+        spawnSync("docker", ["compose", "down", "-t", "0"], { cwd });
+      }
+    },
+  );
+
   describe("run --detach and --wait", () => {
     /** Run `local run --json` in a new directory with these process-compose processes. */
     async function detach(

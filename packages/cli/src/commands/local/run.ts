@@ -80,7 +80,7 @@ import {
   releaseLocalDaemonSession,
   reportLocalDaemonProcesses,
 } from "./daemon.js";
-import { startAppPort } from "./app-port.js";
+import { type AppPortForContainer, startAppPort } from "./app-port.js";
 import {
   buildApp,
   consumeSSE,
@@ -139,6 +139,13 @@ import {
   SETTLE_MS,
   tailShowsContainer,
 } from "./output-capture.js";
+import {
+  type ComposeProject,
+  type InjectedCompose,
+  injectComposeEnv,
+  parseComposeCommand,
+  readComposeProject,
+} from "./docker-compose.js";
 import { readProcessCompose } from "./process-compose.js";
 import {
   type DependencyState,
@@ -160,7 +167,7 @@ import {
   takeDetachedMarker,
   validateDetach,
 } from "./detached-run.js";
-import { gracefulKill } from "./stop-app.js";
+import { COMPOSE_STOP_GRACE_MS, gracefulKill } from "./stop-app.js";
 import type { LocalProcess } from "../../output-schemas/local.js";
 
 type RunFlags = {
@@ -663,14 +670,23 @@ function autoDetectErrorMessage(): string {
  * @param own - The process's own vars, over the CLI's
  * @param browserUrl - Where browser code sends. Bundlers inline it, so it
  *   should not change with every run.
+ * @param inherited - What the process gets besides its own vars
  */
-function buildChildEnv(
-  spotlightUrl: string,
-  commandSource: string,
-  cwd: string,
-  own: Record<string, string> = {},
-  browserUrl = spotlightUrl,
-): Record<string, string | undefined> {
+function buildChildEnv({
+  spotlightUrl,
+  commandSource,
+  cwd,
+  own = {},
+  browserUrl,
+  inherited,
+}: {
+  spotlightUrl: string;
+  commandSource: string;
+  cwd: string;
+  own?: Record<string, string> | undefined;
+  browserUrl: string;
+  inherited: Record<string, string | undefined>;
+}): Record<string, string | undefined> {
   const clientSpotlightVars = Object.fromEntries(
     CLIENT_SPOTLIGHT_PREFIXES.map((prefix) => [
       `${prefix}SENTRY_SPOTLIGHT`,
@@ -678,7 +694,7 @@ function buildChildEnv(
     ]),
   );
   let env: Record<string, string | undefined> = {
-    ...process.env,
+    ...inherited,
     ...own,
     ...clientSpotlightVars,
     SENTRY_SPOTLIGHT: spotlightUrl,
@@ -725,6 +741,7 @@ async function buildAppEnv({
   cwd,
   named = {},
   onEnvelope = () => {},
+  container,
 }: {
   ingestUrl: string;
   /** Reaches `ingestUrl` when the app gets no port. */
@@ -733,19 +750,37 @@ async function buildAppEnv({
   cwd: string;
   named?: Partial<NamedCommand> | undefined;
   onEnvelope?: (envelope: TraceLinkEnvelope) => void;
+  /** Set for a container, which reaches the run only through its port. */
+  container?: AppPortForContainer;
 }): Promise<Pick<AppCommand, "env" | "childDsn" | "dsnBlockedBy">> {
-  const port = await startAppPort(ingestUrl, onEnvelope);
+  const port = await startAppPort(ingestUrl, onEnvelope, container);
+  if (container && port === undefined) {
+    throw new CliError(`can't listen on ${container.address}`);
+  }
   const appUrl =
     port === undefined
       ? undefined
-      : `${formatLocalServerUrl("127.0.0.1", port)}/stream`;
-  const env = buildChildEnv(
-    appUrl ?? ingestUrl,
+      : `${formatLocalServerUrl(container?.host ?? "127.0.0.1", port)}/stream`;
+  // Browser code can't use a container's address, and Compose recreates a
+  // container whose environment changes, so it gets the same port on loopback.
+  const browserPort =
+    !container || container.address === "127.0.0.1"
+      ? container && port
+      : await startAppPort(ingestUrl, onEnvelope, {
+          ...container,
+          address: "127.0.0.1",
+        });
+  const env = buildChildEnv({
+    spotlightUrl: appUrl ?? ingestUrl,
     commandSource,
     cwd,
-    named.env,
-    ingestUrl,
-  );
+    own: named.env,
+    browserUrl:
+      browserPort === undefined
+        ? ingestUrl
+        : `${formatLocalServerUrl("localhost", browserPort)}/stream`,
+    inherited: container ? {} : process.env,
+  });
   const dsnBlockedBy = dsnBlocker(env, named.dsnFile);
   const ownDsn = appUrl ? localDsn(appUrl) : sessionDsn;
   const directory = named.cwd ?? cwd;
@@ -762,6 +797,27 @@ async function buildAppEnv({
   const childDsn = dsnBlockedBy ? undefined : ownDsn;
   if (childDsn) env["SENTRY_DSN"] = childDsn;
   return { env, childDsn, dsnBlockedBy };
+}
+
+/** Give each service of a Compose project a port of its own on the run. */
+async function startCompose(
+  project: ComposeProject,
+  ingestUrlOf: (service: string) => string,
+  cwd: string,
+): Promise<(InjectedCompose & Pick<AppCommand, "dsnBlockedBy">) | undefined> {
+  let dsnBlockedBy: string | undefined;
+  const injected = await injectComposeEnv(project, async (service) => {
+    const app = await buildAppEnv({
+      ingestUrl: ingestUrlOf(service.name),
+      commandSource: "",
+      cwd,
+      named: service,
+      container: project.portFor(service.name),
+    });
+    dsnBlockedBy ??= app.dsnBlockedBy;
+    return app.env;
+  });
+  return injected && { ...injected, dsnBlockedBy };
 }
 
 /** Whitespace, which a quoted shell command has and a lone argument rarely does. */
@@ -1086,9 +1142,15 @@ export const runCommand = buildCommand({
         verify: flags.verify,
       },
     );
+    const composeProject = shellCommands
+      ? undefined
+      : await readComposeProject(args, this.cwd);
     // A background run has no terminal to warn on, so the run that starts it does.
     if (!inBackground) {
-      await warnReplacedDsns(shellCommands ?? [{}], this.cwd);
+      await warnReplacedDsns(
+        composeProject?.services ?? shellCommands ?? [{}],
+        this.cwd,
+      );
     }
     if (detach) {
       const exitCode = yield* runDetached({
@@ -1116,13 +1178,12 @@ export const runCommand = buildCommand({
       flags.session === undefined &&
       (!shellCommands || single)
     ) {
-      yield* runWithVerify(
-        single ? [single.command] : args,
-        flags,
-        single?.cwd ?? this.cwd,
+      yield* runWithVerify(single ? [single.command] : args, flags, {
+        cwd: single?.cwd ?? this.cwd,
         commandSource,
-        single,
-      );
+        named: single,
+        composeProject,
+      });
       return;
     }
 
@@ -1245,6 +1306,7 @@ export const runCommand = buildCommand({
     // DSN, and whether the app is a Worker.
     let dsnBlockedBy: string | undefined;
     let worker = false;
+    let compose: Awaited<ReturnType<typeof startCompose>>;
     // Whether the daemon takes this run's process states, for restarts.
     let reportsProcesses = false;
     const runPid = inBackground ? process.pid : undefined;
@@ -1338,14 +1400,23 @@ export const runCommand = buildCommand({
           logger.info(wranglerInjectedMessage());
           worker = true;
         }
+        compose =
+          composeProject &&
+          (await startCompose(
+            composeProject,
+            (service) => urlsFor(service).ingestUrl,
+            this.cwd,
+          ));
         apps = [
           {
             name: SINGLE_COMMAND_NAME,
-            args: wrangler.args,
+            args: compose?.args ?? wrangler.args,
             shell: false,
             cwd: this.cwd,
             ...app,
+            env: { ...app.env, ...compose?.env },
             endsRun: "always",
+            stopGraceMs: parseComposeCommand(args) && COMPOSE_STOP_GRACE_MS,
           },
         ];
       }
@@ -1357,7 +1428,9 @@ export const runCommand = buildCommand({
             : `Starting: ${bold(app.args.join(" "))}`,
         );
       }
-      dsnBlockedBy = apps.find((app) => app.dsnBlockedBy)?.dsnBlockedBy;
+      dsnBlockedBy = compose
+        ? compose.dsnBlockedBy
+        : apps.find((app) => app.dsnBlockedBy)?.dsnBlockedBy;
       const anyDsn = apps.some((app) => app.childDsn);
       logger.info(
         daemonSessionId
@@ -1365,6 +1438,7 @@ export const runCommand = buildCommand({
           : `Receiving events at ${spotlightUrl}`,
       );
     } catch (err) {
+      await compose?.cleanup();
       await tail.cleanup();
       await releaseSession(true);
       throw err;
@@ -1684,7 +1758,7 @@ export const runCommand = buildCommand({
       reportProcesses();
       logger.info(`Restarting ${bold(proc.app.name)}…`);
       if (proc.child) {
-        await gracefulKill(proc.child, ownGroup);
+        await gracefulKill(proc.child, ownGroup, proc.app.stopGraceMs);
       }
       proc.forwarder?.dispose();
       // oxlint-disable-next-line typescript/no-unnecessary-condition -- the run can end while the stop is awaited; TS keeps the earlier narrowing
@@ -1728,8 +1802,8 @@ export const runCommand = buildCommand({
     };
     const stopApps = () =>
       Promise.all(
-        procs.flatMap(({ child }) =>
-          child ? [gracefulKill(child, ownGroup)] : [],
+        procs.flatMap(({ app, child }) =>
+          child ? [gracefulKill(child, ownGroup, app.stopGraceMs)] : [],
         ),
       );
 
@@ -1823,6 +1897,7 @@ export const runCommand = buildCommand({
       ) {
         await stopApps();
       }
+      await compose?.cleanup();
       for (const { forwarder } of procs) {
         forwarder?.dispose();
       }
@@ -1868,6 +1943,7 @@ export const runCommand = buildCommand({
           housekeeping: arrivals.housekeeping,
           worker,
           dsnBlockedBy,
+          bridgeAddress: compose && composeProject?.bridgeAddress,
           session: daemonSession?.label,
           workerHint: `A Worker sends nothing until it handles a request. ${wranglerSetupHint()}`,
           agent: detectAgent() !== undefined,
@@ -1927,6 +2003,8 @@ type AppCommand = {
   endsRun: NonNullable<NamedCommand["endsRun"]>;
   /** The shell command it came from, with its dependencies and probe. */
   named?: NamedCommand;
+  /** How long it gets to stop, when it needs more than most. */
+  stopGraceMs?: number | undefined;
 };
 
 /** The error for an app that could not start, naming its shell if it has one. */
@@ -2193,10 +2271,18 @@ async function listenForVerify(
 async function* runWithVerify(
   args: string[],
   flags: RunFlags,
-  cwd: string,
-  commandSource: string,
-  /** The named command that `args` holds as one shell command line, if any. */
-  named?: NamedCommand,
+  {
+    cwd,
+    commandSource,
+    named,
+    composeProject,
+  }: {
+    cwd: string;
+    commandSource: string;
+    /** The named command that `args` holds as one shell command line, if any. */
+    named: NamedCommand | undefined;
+    composeProject: ComposeProject | undefined;
+  },
 ): AsyncGenerator<never, void, unknown> {
   const shell = named ? (named.shell ?? true) : false;
   const retention = createLocalRetentionBuffer(flags["max-envelopes"]);
@@ -2265,6 +2351,10 @@ async function* runWithVerify(
     logger.info(wranglerInjectedMessage());
   }
 
+  const compose =
+    composeProject &&
+    (await startCompose(composeProject, () => spotlightUrl, cwd));
+
   let child: ChildProcess;
   const useJson = flags.json;
   // The shell passes no signal on, so its app gets its own group to stop.
@@ -2272,10 +2362,10 @@ async function* runWithVerify(
     ? process.platform !== "win32"
     : startsOwnProcessGroup();
   try {
-    const [cmd = "", ...cmdArgs] = wrangler.args;
+    const [cmd = "", ...cmdArgs] = compose?.args ?? wrangler.args;
     const options = {
       cwd,
-      env: childEnv,
+      env: { ...childEnv, ...compose?.env },
       stdio: childStdio(useJson),
       detached: ownGroup,
     };
@@ -2284,6 +2374,7 @@ async function* runWithVerify(
       : spawnUserCommand(cmd, cmdArgs, { ...options, resolveCwd: cwd });
     forwardChildOutput(child, useJson);
   } catch (err) {
+    await compose?.cleanup();
     await shutdownServer(server);
     throw appSpawnError({ args: wrangler.args, shell, cwd }, err);
   }
@@ -2362,8 +2453,13 @@ async function* runWithVerify(
 
   // Clean up — keep signal handlers active during graceful kill
   try {
-    await gracefulKill(child, ownGroup);
+    await gracefulKill(
+      child,
+      ownGroup,
+      parseComposeCommand(args) && COMPOSE_STOP_GRACE_MS,
+    );
   } finally {
+    await compose?.cleanup();
     if (subscriptionId) {
       buffer.unsubscribe(subscriptionId);
     }
@@ -2401,7 +2497,7 @@ async function* runWithVerify(
           `A Worker sends nothing until it handles a request, so send one to it while --verify waits. ${wranglerSetupHint()}`,
         );
       } else {
-        logger.warn(dsnHint(dsnBlockedBy));
+        logger.warn(dsnHint(compose ? compose.dsnBlockedBy : dsnBlockedBy));
       }
       if (fellBack) {
         // An SDK that ignores SENTRY_SPOTLIGHT still sends to the busy default

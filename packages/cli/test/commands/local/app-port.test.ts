@@ -2,7 +2,10 @@ import { createServer, request, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { describe, expect, test, vi } from "vitest";
-import { startAppPort } from "../../../src/commands/local/app-port.js";
+import {
+  type AppPortForContainer,
+  startAppPort,
+} from "../../../src/commands/local/app-port.js";
 import { shutdownServer } from "../../../src/commands/local/run.js";
 import { originalFetch } from "../../helpers.js";
 
@@ -22,6 +25,7 @@ async function withAppPort(
     onEnvelope: ReturnType<typeof vi.fn>;
     stop: () => Promise<void>;
   }) => Promise<void>,
+  container?: AppPortForContainer,
 ): Promise<void> {
   const server = createServer(handler);
   await new Promise<void>((done) => {
@@ -34,6 +38,7 @@ async function withAppPort(
     const appPort = await startAppPort(
       `http://127.0.0.1:${port}/ingest/process/web`,
       onEnvelope,
+      container,
     );
     await use({ origin: `http://127.0.0.1:${appPort}`, onEnvelope, stop });
   } finally {
@@ -151,6 +156,61 @@ describe("startAppPort", () => {
         ]);
       },
     );
+  });
+
+  test("takes only deliveries from a container, and names loopback", async () => {
+    const received: string[] = [];
+    await withAppPort(
+      (req, res) => {
+        received.push(`${req.method} ${req.url} ${req.headers.host}`);
+        req.resume();
+        res.end("{}");
+      },
+      async ({ origin }) => {
+        const send = async (method: string, path: string) =>
+          (await originalFetch()(origin + path, { method })).status;
+        const refused = await Promise.all([
+          send("GET", "/"),
+          send("GET", "/stream"),
+          send("GET", "/api/0/organizations/"),
+          send("DELETE", "/stream"),
+          send("POST", "/_local/daemon/stop"),
+          send("POST", "/retention"),
+        ]);
+        expect(refused).toEqual(refused.map(() => 404));
+        expect(received).toEqual([]);
+
+        await post(`${origin}/stream`);
+        await send("POST", "/stream/v1/logs");
+        await send("OPTIONS", "/stream");
+        expect(received).toEqual([
+          expect.stringMatching(/^POST \/ingest\/process\/web 127\.0\.0\.1:/),
+          expect.stringMatching(/^POST \/ingest\/process\/web\/v1\/logs 127/),
+          expect.stringMatching(/^OPTIONS \/ingest\/process\/web 127/),
+        ]);
+        expect(received[0]).not.toContain(new URL(origin).host);
+      },
+      { address: "127.0.0.1", port: 0, host: "host.docker.internal" },
+    );
+  });
+
+  test("uses the port it is given, or a free one when that is taken", async () => {
+    const taken = createServer();
+    await new Promise<void>((done) => {
+      taken.listen(0, "127.0.0.1", done);
+    });
+    const { port } = taken.address() as AddressInfo;
+    const start = () =>
+      startAppPort("http://127.0.0.1:1/stream", vi.fn(), {
+        address: "127.0.0.1",
+        host: "host.docker.internal",
+        port,
+      });
+    const other = await start();
+    expect(other).toBeGreaterThan(0);
+    expect(other).not.toBe(port);
+    await shutdownServer(taken);
+    expect(await start()).toBe(port);
   });
 
   test("forwards to the receiver whatever host the request names", async () => {

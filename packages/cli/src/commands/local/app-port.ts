@@ -36,6 +36,15 @@ const DSN_PATH_RE = /\/api\/[^/]+\/envelope\/?$/;
 /** What OTLP exporters append to the URL they got. */
 const OTLP_PATH_RE = /\/v1\/(traces|logs)\/?$/;
 
+/** Where the app port of a container listens, and how the container names it. */
+export type AppPortForContainer = {
+  address: string;
+  /** The port to use when it is free. */
+  port: number;
+  /** The host in the URL that the container gets. */
+  host: string;
+};
+
 /** Read what an app sent, as a receiver does, and pass each envelope on. */
 function envelopeReader(
   onEnvelope: (envelope: TraceLinkEnvelope) => void,
@@ -121,11 +130,17 @@ async function readBody(req: IncomingMessage): Promise<Buffer | undefined> {
  * the one the app used: the receiver recognizes spans of the app's own
  * deliveries by it.
  *
+ * A container's port can be reached from every container on the machine, so it
+ * takes only what SDKs and exporters post, and a browser's preflight. The
+ * receiver answers only loopback, so what it forwards names loopback as its
+ * Host.
+ *
  * Returns the port, or undefined when it can't listen.
  */
 export function startAppPort(
   ingestUrl: string,
   onEnvelope: (envelope: TraceLinkEnvelope) => void,
+  container?: AppPortForContainer,
 ): Promise<number | undefined> {
   const read = envelopeReader(onEnvelope);
   const isCopy = createCopyFilter();
@@ -156,6 +171,11 @@ export function startAppPort(
     // would let `//host/` pick where the request goes.
     const [path = "/", ...query] = (req.url ?? "/").split(/(?=\?)/);
     const isDelivery = INGEST_PATH_RE.test(path) && req.method === "POST";
+    const isPreflight = INGEST_PATH_RE.test(path) && req.method === "OPTIONS";
+    if (container && !(isDelivery || isPreflight)) {
+      res.writeHead(404).end();
+      return;
+    }
     const otlpPath = OTLP_PATH_RE.exec(path)?.[0] ?? "";
     const targetPath = INGEST_PATH_RE.test(path)
       ? receiver.pathname + otlpPath
@@ -181,7 +201,9 @@ export function startAppPort(
         // A kept-alive connection can close just as it is reused, which would
         // lose the envelope.
         agent: false,
-        headers: req.headers,
+        headers: container
+          ? { ...req.headers, host: receiver.host }
+          : req.headers,
         method: req.method,
       },
       (answer) => {
@@ -215,5 +237,5 @@ export function startAppPort(
       logger.debug("Could not read a request of the app", error);
       res.destroy();
     });
-  });
+  }, container);
 }

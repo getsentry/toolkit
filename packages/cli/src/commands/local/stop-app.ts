@@ -5,14 +5,21 @@ import { promisify } from "node:util";
 import { appIsRunning, signalApp } from "../../lib/child-signals.js";
 import { logger } from "../../lib/logger.js";
 
-/** Grace period before escalating SIGTERM to SIGKILL. */
+/** Default grace period before escalating SIGTERM to SIGKILL. */
 const KILL_GRACE_MS = 5000;
+
+/**
+ * How long Compose gets to stop its containers. Each one has 10 seconds by
+ * default, and those that others depend on stop later. A Compose that is
+ * killed leaves its containers running.
+ */
+export const COMPOSE_STOP_GRACE_MS = 60_000;
 
 /** How often to check whether the app's process group has exited. */
 const GROUP_POLL_MS = 50;
 
 /**
- * Send SIGTERM, wait up to {@link KILL_GRACE_MS}, then SIGKILL if still alive.
+ * Send SIGTERM, wait up to `graceMs`, then SIGKILL if still alive.
  * With its own process group the whole group is signalled, so a wrapper that
  * exited early does not leave the app it started running. Windows has no
  * groups and no SIGTERM, so there the app's process tree is ended at once.
@@ -20,9 +27,10 @@ const GROUP_POLL_MS = 50;
 export async function gracefulKill(
   child: ChildProcess,
   ownGroup: boolean,
+  graceMs = KILL_GRACE_MS,
 ): Promise<void> {
   if (ownGroup) {
-    await stopProcessGroup(child);
+    await stopProcessGroup(child, graceMs);
     return;
   }
   // No pid means the spawn failed: there is nothing to kill, and `close` may
@@ -43,7 +51,7 @@ export async function gracefulKill(
   const exited = await Promise.race([
     closed,
     new Promise<false>((r) => {
-      graceTimer = setTimeout(() => r(false), KILL_GRACE_MS);
+      graceTimer = setTimeout(() => r(false), graceMs);
     }),
   ]);
   clearTimeout(graceTimer);
@@ -73,13 +81,16 @@ async function endProcessTree(pid: number): Promise<boolean> {
 }
 
 /** SIGTERM the app's process group, then SIGKILL whatever is left after the grace period. */
-async function stopProcessGroup(child: ChildProcess): Promise<void> {
+async function stopProcessGroup(
+  child: ChildProcess,
+  graceMs: number,
+): Promise<void> {
   const pid = child.pid;
   if (pid === undefined || !appIsRunning(pid)) {
     return;
   }
   signalApp(child, "SIGTERM", true);
-  if (!(await waitForAppExit(pid, KILL_GRACE_MS))) {
+  if (!(await waitForAppExit(pid, graceMs))) {
     signalApp(child, "SIGKILL", true);
     await waitForAppExit(pid, KILL_GRACE_MS);
   }

@@ -137,6 +137,22 @@ If your project has a `process-compose.yaml`, `sentry local run` starts its proc
 
 Crashed processes aren't restarted. If the file uses something `sentry local run` can't do, it tells you and, when that changes what starts, stops. To start without the file, pass a command after `--` or use `--app`.
 
+### Use Docker Compose
+
+`sentry local run -- docker compose up` sends events from every service, with no change to your Compose files. The services are named in your events, so `sentry log list @local/<session> -q process:web` shows only what `web` sent.
+
+A service keeps a DSN that you set in the Compose file itself. One that comes from a `.env` file isn't used, as with other apps.
+
+If nothing arrives:
+
+- **You use `docker compose up -d`?** Run `sentry local run --detach -- docker compose up` instead.
+- **You're on Linux with a firewall such as `ufw`?** Allow Docker's networks to reach your machine at `172.17.0.1`.
+- **Your service is only on an `internal` network?** It can't reach your machine, so add it to another network while you develop.
+- **Your Docker Compose is older than 2.35?** Update it.
+- **You use rootless Docker or Podman on Linux?** This doesn't work yet. The output says so.
+
+Browser code that's bundled while an image builds doesn't get the URL. Build it when the container starts, as a dev server does.
+
 ## Run in the background
 
 `sentry local run --detach` (`-d`) starts your app and gives you the prompt back. `sentry local run --wait` (`-w`) does the same once your app is ready, so a script or coding agent knows when to go on. The app runs in a [session](#sessions), named after the directory:
