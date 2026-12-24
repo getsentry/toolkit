@@ -501,7 +501,6 @@ Query aggregate error data
 - `-F, --field <value>... - API field or aggregate (repeatable). E.g., title, "count()", "p50(span.duration)"`
 - `-q, --query <value> - Search query (Sentry search syntax)`
 - `-s, --sort <value> - Sort field (prefix with - for desc, e.g., "-count()")`
-- `-e, --environment <value>... - Environment filter (repeatable, comma-separated)`
 - `-n, --limit <value> - Number of table rows (1-1000, default: 25); the chart shows up to 10 groups (default: 9)`
 - `-b, --time-series <value> - Chart bucket size (default: auto, e.g., 15m)`
 - `-t, --period <value> - Time range: "7d", "2024-01-01..2024-02-01", ">=2024-01-01" - (default: "24h")`
@@ -528,6 +527,9 @@ sentry event explore my-org/cli -F title -F "count()" -F "count_unique(user)" --
 
 # Filter by error type (combined with the project filter)
 sentry event explore my-org/cli -F title -F "count()" -q "error.type:TypeError" --period 1h
+
+# Errors of one environment
+sentry event explore my-org/cli -q "environment:production"
 
 # Hourly errors for the 9 releases with the most errors
 sentry event explore my-org/cli -F release -F "count()" --time-series 1h --period 24h

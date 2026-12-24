@@ -9,6 +9,7 @@ import {
   ContextError,
   DeviceFlowError,
   EXIT,
+  explainApiError,
   formatError,
   getExitCode,
   HostScopeError,
@@ -97,6 +98,66 @@ describe("ApiError", () => {
     const err = new ApiError("Request failed", 503);
     expect(err.format()).toBe("Request failed");
   });
+});
+
+describe("explainApiError", () => {
+  const explain = (error: ApiError) =>
+    explainApiError(error, "Not allowed to delete this", "Ask an owner.");
+
+  test("shows Sentry's reason before the advice", () => {
+    const error = explain(
+      new ApiError("API error: 403", 403, "SSO session required", "/api/0/x/"),
+    );
+    expect(error).toMatchObject({ status: 403, endpoint: "/api/0/x/" });
+    expect(error.format()).toBe(
+      "Not allowed to delete this\n  Endpoint: /api/0/x/\n  SSO session required\n  Ask an owner.",
+    );
+  });
+
+  test("replaces the generic 403 advice, not the reason", () => {
+    const error = explain(
+      new ApiError(
+        "API error: 403",
+        403,
+        "No access\n  Re-authenticate with: sentry auth login",
+        undefined,
+        {
+          enriched403: true,
+          denialReason: "access_denied",
+          reason: "No access",
+        },
+      ),
+    );
+    expect(error.detail).toBe("No access\n  Ask an owner.");
+  });
+
+  test("shows only the advice when Sentry gave no reason", () => {
+    const error = explain(
+      new ApiError(
+        "API error: 403",
+        403,
+        "You may not have access to this resource.",
+        undefined,
+        { enriched403: true, denialReason: "access_denied" },
+      ),
+    );
+    expect(error.detail).toBe("Ask an owner.");
+  });
+
+  test.each(["org_mismatch", "member_policy"] as const)(
+    "leaves out advice that can't help for %s",
+    (denialReason) => {
+      const detail = "Disabled for members\n  This is an org-level policy.";
+      const error = explain(
+        new ApiError("API error: 403", 403, detail, undefined, {
+          enriched403: true,
+          denialReason,
+          reason: "Disabled for members",
+        }),
+      );
+      expect(error.detail).toBe(detail);
+    },
+  );
 });
 
 describe("ConfigError", () => {

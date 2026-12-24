@@ -13,6 +13,7 @@ import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { pathToFileURL } from "node:url";
 import { createEnvelope } from "@sentry/core";
 import { beforeEach, describe, expect, test } from "vitest";
 
@@ -48,10 +49,9 @@ async function spawnWorker(
   workerId: string,
   operation: string,
 ): Promise<WorkerResult> {
-  const requireShim = join(
-    import.meta.dirname,
-    "../../../script/require-shim.mjs",
-  );
+  const requireShim = pathToFileURL(
+    join(import.meta.dirname, "../../../script/require-shim.mjs"),
+  ).href;
   const proc = spawn(
     process.execPath,
     [

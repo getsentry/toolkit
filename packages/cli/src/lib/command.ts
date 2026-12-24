@@ -1083,6 +1083,11 @@ export function buildCommand<
   if (usage) {
     (cmd as unknown as Record<string, unknown>)["__primaryUsage"] = usage;
   }
+  // Stricli's copy also holds the JSON fields and examples, for `--help`.
+  if (builderArgs.docs.fullDescription) {
+    (cmd as unknown as Record<string, unknown>)["__fullDescription"] =
+      builderArgs.docs.fullDescription;
+  }
   if (builderArgs.docs.examples?.length) {
     (cmd as unknown as Record<string, unknown>)["__examples"] =
       builderArgs.docs.examples;

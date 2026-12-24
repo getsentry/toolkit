@@ -14,7 +14,8 @@
  * 4. For each name: resolve team + create project (fetch DSN, build URL),
  *    then link the repository with a root code mapping
  * 5. Display results (one block per project), with the platform's setup
- *    guide and supported signals
+ *    guide, supported signals, and `sentry wizard` command when it has one
+ * 6. In a terminal, offer to run the wizard for a single new project
  *
  * Every project is a `name:platform` pair (e.g. `sentry project create
  * web:javascript api:python-django`). The platform must always be attached
@@ -23,10 +24,8 @@
  * is also sent as the project's slug, so the project gets exactly that slug.
  */
 
-import {
-  buildProjectSetup,
-  type ProjectSetup,
-} from "@sentry/toolkit-core/project-setup";
+import { isatty } from "node:tty";
+import { buildProjectSetup } from "@sentry/toolkit-core/project-setup";
 import type { SentryContext } from "../../context.js";
 import { ProjectCreateOutputSchema } from "../../generated/output-schemas/project.js";
 import {
@@ -42,6 +41,7 @@ import { linkProjectToRepository } from "../../lib/api/repositories.js";
 import { ORG_FANOUT_CONCURRENCY } from "../../lib/api/infrastructure.js";
 import { sentry } from "../../lib/app-identity.js";
 import { parseOrgProjectInput } from "../../lib/arg-parsing.js";
+import { isCi } from "../../lib/ci.js";
 import { buildCommand } from "../../lib/command.js";
 import {
   parseGitRepo,
@@ -56,11 +56,14 @@ import {
   ValidationError,
   withAuthGuard,
 } from "../../lib/errors.js";
+import { detectAgent } from "../../lib/detect-agent.js";
+import { getEnv } from "../../lib/env.js";
 import { mapBounded } from "../../lib/fan-out.js";
 import {
   formatProjectCreateOutput,
   type ProjectCreatedResult,
   type ProjectCreateOutput,
+  type ProjectCreateSetup,
 } from "../../lib/formatters/human.js";
 import { clearRepoProjectCache } from "../../lib/db/repo-project-cache.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
@@ -68,6 +71,7 @@ import { inferRepositoryName } from "../../lib/git.js";
 import { logger } from "../../lib/logger.js";
 import { DRY_RUN_ALIASES, DRY_RUN_FLAG } from "../../lib/mutate-command.js";
 import { renderPlatformGrid } from "../../lib/platform-grid.js";
+import { prompt } from "../../lib/prompt.js";
 import {
   type BoundArguments,
   boundArguments,
@@ -84,7 +88,14 @@ import {
 } from "../../lib/resolve-team.js";
 import { applySentryUrlContext } from "../../lib/sentry-url-parser.js";
 import { buildRepositorySettingsUrl } from "../../lib/sentry-web-urls.js";
+import { isTelemetryEnabled } from "../../lib/telemetry.js";
 import { slugify } from "../../lib/utils.js";
+import {
+  launchWizard,
+  WIZARD_INTEGRATIONS,
+  type WizardIntegration,
+  wizardForPlatform,
+} from "../../lib/wizard/run.js";
 import type { SentryRepository } from "../../types/index.js";
 
 const log = logger.withTag("project.create");
@@ -795,7 +806,6 @@ async function createOneProject(opts: {
   const { orgSlug, name, platform, flags, detectedFrom, repository } = opts;
   const slug = requestedSlug(name);
   const expectedSlug = slug ?? slugify(name);
-  const setup: ProjectSetup = buildProjectSetup(platform, null);
   const autoCreateSlug = opts.teamAutoCreateSlug ?? expectedSlug;
 
   if (flags["dry-run"]) {
@@ -816,7 +826,7 @@ async function createOneProject(opts: {
       expectedSlug,
       dryRun: true,
       repository: repository ? { name: repository.name, linked: false } : null,
-      setup,
+      setup: projectSetup(platform, orgSlug, expectedSlug),
     };
   }
 
@@ -884,8 +894,88 @@ async function createOneProject(opts: {
     slugDiverged: project.slug !== expectedSlug,
     expectedSlug,
     repository: repository ? { name: repository.name, linked } : null,
-    setup,
+    setup: projectSetup(platform, orgSlug, project.slug),
   };
+}
+
+/**
+ * The platform's setup guide and signals, with the `sentry wizard` command
+ * for the project when the platform has a wizard. Local data only.
+ */
+function projectSetup(
+  platform: string,
+  orgSlug: string,
+  projectSlug: string,
+): ProjectCreateSetup {
+  const setup = buildProjectSetup(platform, null);
+  const integration = wizardForPlatform(platform);
+  if (!(setup && integration)) {
+    return setup;
+  }
+  return {
+    ...setup,
+    wizard: wizardCommand(orgSlug, projectSlug, integration),
+  };
+}
+
+/** The `sentry wizard` command that sets up a project with `integration`. */
+function wizardCommand(
+  orgSlug: string,
+  projectSlug: string,
+  integration: WizardIntegration,
+): string {
+  return sentry`wizard ${orgSlug}/${projectSlug} ${integration}`;
+}
+
+/**
+ * Whether the user can answer a prompt: a terminal on stdin and stdout, no
+ * `--json`, and not CI or a coding agent.
+ */
+function canPrompt(flags: CreateFlags): boolean {
+  return (
+    !flags.json &&
+    isatty(0) &&
+    isatty(1) &&
+    !isCi(getEnv()) &&
+    detectAgent() === undefined
+  );
+}
+
+/**
+ * Ask whether to run `integration`'s wizard for the new project in the
+ * current directory (default no), and run it through `sentry wizard`'s code
+ * path on yes.
+ *
+ * @returns Whether the wizard ran
+ */
+async function offerWizard(
+  result: ProjectCreatedResult,
+  integration: WizardIntegration,
+): Promise<boolean> {
+  const label = WIZARD_INTEGRATIONS.find(({ id }) => id === integration)?.label;
+  const answer = await prompt(
+    `Run the ${label ?? integration} wizard in this directory now?`,
+    { type: "confirm", initial: false },
+  );
+  // clack resolves to its cancel symbol on Ctrl+C.
+  if (answer !== true) {
+    return false;
+  }
+  await launchWizard({
+    integration,
+    wizardOptions: {
+      telemetryEnabled: isTelemetryEnabled(),
+      target: {
+        type: "explicit",
+        org: result.orgSlug,
+        project: result.project.slug,
+      },
+      forceInstall: false,
+      ignoreGitChanges: false,
+      spotlight: false,
+    },
+  });
+  return true;
 }
 
 export const createCommand = buildCommand({
@@ -896,8 +986,8 @@ export const createCommand = buildCommand({
       "Names support org/name syntax to specify the organization explicitly.\n" +
       "If omitted, the org is auto-detected from config defaults. Project names\n" +
       "cannot contain whitespace.\n\n" +
-      "Every project is a name:platform pair. Create several projects at once\n" +
-      "by passing multiple pairs as separate arguments. All projects share one org.\n\n" +
+      "Every project is a name:platform pair. Pass several pairs to create\n" +
+      "several projects in one org.\n\n" +
       "Projects are created under a team. Without --team, a default team is\n" +
       "chosen: your teams first, preferring ones you administer, then the oldest.\n" +
       "If no teams exist, one is created.\n\n" +
@@ -907,7 +997,10 @@ export const createCommand = buildCommand({
       "connected to the org through a source code integration: --repo, or else\n" +
       "the local git remote (upstream, then origin) when the org has it.\n\n" +
       "The output lists the setup guide and the signals (errors, traces, logs,\n" +
-      "...) the platform supports, each with a docs link.",
+      "...) the platform supports, each with a docs link. When the platform has\n" +
+      "a setup wizard, it also gives the `sentry wizard` command to run. In a\n" +
+      "terminal, after creating one project, it offers to run the wizard in the\n" +
+      "current directory (default no), except with --json or in CI.",
     examples: [
       {
         description: "Create a project (every project is a name:platform pair)",
@@ -1059,5 +1152,23 @@ export const createCommand = buildCommand({
     }
 
     yield new CommandOutput(buildProjectCreateOutput(results, parsed.length));
+
+    // The wizard sets up the current directory, so it's offered only for a
+    // single new project. When it can't be offered or is declined, the
+    // footer names the command to run later.
+    const [only] = results;
+    const integration =
+      results.length === 1 && only && !only.dryRun
+        ? wizardForPlatform(only.requestedPlatform)
+        : undefined;
+    if (!(only && integration)) {
+      return;
+    }
+    if (canPrompt(flags) && (await offerWizard(only, integration))) {
+      return;
+    }
+    return {
+      hint: `Run \`${wizardCommand(only.orgSlug, only.project.slug, integration)}\` in your app's directory to set up the SDK`,
+    };
   },
 });

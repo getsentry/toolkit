@@ -7,16 +7,21 @@ import { matchOperation, operations } from "@sentry/api/operations";
  */
 const name = "toolkit";
 
-/** `packages` lists the workspace directories a rule may run in. */
-function rule(message, visitors, packages) {
+const TEST_FILE_RE = /\.test\.tsx?$/;
+
+const isSourceFile = (filename) => !TEST_FILE_RE.test(filename);
+const isTestFile = (filename) => TEST_FILE_RE.test(filename);
+
+/**
+ * `packages` lists the workspace directories a rule may run in, and `accepts`
+ * picks the files in them.
+ */
+function rule(message, visitors, packages, accepts = isSourceFile) {
   return {
     meta: { type: "problem", docs: { description: message }, schema: [] },
     create(context) {
       const filename = context.filename.replaceAll("\\", "/");
-      if (
-        !packages.some((dir) => filename.includes(dir)) ||
-        /\.test\.tsx?$/.test(filename)
-      )
+      if (!packages.some((dir) => filename.includes(dir)) || !accepts(filename))
         return {};
       return visitors(filename, (node, override = message) =>
         context.report({ node, message: override }),
@@ -165,11 +170,59 @@ function toolHandler(node) {
     : null;
 }
 
+const FAKE_CLOCK_RE =
+  /^(?:advanceTimers(?:ByTime|ToNextTimer)|runOnlyPendingTimers)(?:Async)?$/;
+
+/** Whether `node` is a `vi.` call that moves the fake clock. */
+function movesFakeClock(node) {
+  return (
+    node?.type === "CallExpression" &&
+    node.callee.type === "MemberExpression" &&
+    node.callee.object.name === "vi" &&
+    FAKE_CLOCK_RE.test(node.callee.property.name)
+  );
+}
+
+/** Whether a loop only counts: `for (let i = 0; i < 10; i++)`. */
+function isCountedLoop(node) {
+  return node.type === "ForStatement" && node.test?.type === "BinaryExpression";
+}
+
 const MCP_CORE = ["/packages/mcp-core/src/"];
 const MCP_API_CLIENT = ["/packages/mcp-core/src/api-client/"];
 const MCP_TOOLS = ["/packages/mcp-core/src/tools/"];
 
 const rules = {
+  "no-fake-clock-race": rule(
+    "This loop moves the fake clock until something happens, but real work such as file access and imports doesn't follow that clock, so the test fails on a busy machine. Wait in real time until the code sets its timer (`vi.waitFor` on what it shows by then), then move the clock once by a known time. If both must move together, also await real time in the loop.",
+    (_file, report) => {
+      const check = (node) => {
+        if (isCountedLoop(node)) return;
+        let moves = false;
+        let waits = false;
+        walk(
+          node.body,
+          (n) => {
+            if (movesFakeClock(n)) moves = true;
+            else if (
+              n.type === "AwaitExpression" &&
+              !movesFakeClock(n.argument)
+            )
+              waits = true;
+          },
+          false,
+        );
+        if (moves && !waits) report(node);
+      };
+      return {
+        ForStatement: check,
+        WhileStatement: check,
+        DoWhileStatement: check,
+      };
+    },
+    ["/packages/", "/apps/"],
+    isTestFile,
+  ),
   "no-manual-pagination": rule(
     "Use the shared pagination helpers instead of a limit-bounded cursor loop: paginate() or fetchAllPages() from infrastructure.js in the CLI; paginate() from @sentry/api/client or fetchEveryPage() from api-client/pagination.ts in mcp-core.",
     (file, report) => {

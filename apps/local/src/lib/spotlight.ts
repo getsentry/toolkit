@@ -1,12 +1,9 @@
 import { describeEventForDisplay } from "./exceptions.ts";
 import { jsonText, withoutUndefined } from "./objects.ts";
+import { sessionAggregates, sessionCountsTitle } from "./session-counts.ts";
 import { isLoopbackHost } from "../../../../packages/cli/src/commands/local/loopback.ts";
 import { stripAnsi } from "../../../../packages/cli/src/lib/formatters/strip-ansi.ts";
 import { parseEventTimestamp } from "../../../../packages/cli/src/commands/local/timestamp.ts";
-import {
-  sessionAggregates,
-  sessionCountsTitle,
-} from "../../../../packages/cli/src/commands/local/session-counts.ts";
 export { isLoopbackHost } from "../../../../packages/cli/src/commands/local/loopback.ts";
 
 export const SENTRY_ENVELOPE_EVENT = "application/x-sentry-envelope";

@@ -16,8 +16,9 @@ const NOTICE = `\`spotlight\` is deprecated. Use \`sentry local\` instead: ${MIG
 /** What `spotlight mcp` prints, since `sentry local` has no MCP server. */
 const MCP_GUIDANCE = `\`spotlight mcp\` has no replacement: \`sentry local\` has no MCP server. Agents use the CLI instead:
   sentry local run --session <name> -- <command>
-  sentry local event list <name> --json
-  sentry local event view <name> <event-id> --json
+  sentry issue list @local/<name> --json
+  sentry log list @local/<name> --json
+  sentry trace list @local/<name> --json
 To keep using \`spotlight mcp\`, pin Spotlight 4: npx -y @spotlightjs/spotlight@4 mcp
 See ${MIGRATION_URL}#agents-instead-of-spotlight-mcp`;
 

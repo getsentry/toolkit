@@ -17,7 +17,7 @@ import {
 import { setTargetTagsAndAttributes } from "../../telem/scope";
 import type { ServerContext } from "../../types";
 import { isNumericId } from "../../utils/slug-validation";
-import { formatEnvironmentFilter } from "../support/search-events/search";
+import { formatEnvironmentFilter } from "@sentry/toolkit-core/search-query";
 
 // Name groups fetched per call, most active first. The `name` filter runs on
 // these, since EAP substring search on the name attributes is unreliable.

@@ -5,6 +5,7 @@
  */
 
 import type { SentryContext } from "../../context.js";
+import { TraceLogSchema } from "../../generated/output-schemas/trace.js";
 import { type LogSortDirection, listTraceLogs } from "../../lib/api-client.js";
 import { sentry } from "../../lib/app-identity.js";
 import {
@@ -18,7 +19,12 @@ import { ORG_PROJECT_TARGET, textParser } from "../../lib/completion-target.js";
 import { toSearchQueryError } from "../../lib/errors.js";
 import { filterFields } from "../../lib/formatters/json.js";
 import { formatLogTable } from "../../lib/formatters/log.js";
-import { CommandOutput, formatFooter } from "../../lib/formatters/output.js";
+import {
+  CommandOutput,
+  formatFooter,
+  listOf,
+} from "../../lib/formatters/output.js";
+import type { TraceLog } from "../../types/index.js";
 import {
   applyFreshFlag,
   FRESH_ALIASES,
@@ -61,17 +67,9 @@ type LogsFlags = {
   readonly fields?: string[];
 };
 
-/** Minimal log shape shared with the formatters. */
-type LogLike = {
-  timestamp: string;
-  severity?: string | null | undefined;
-  message?: string | null | undefined;
-  trace?: string | null;
-};
-
 /** Data yielded by the trace logs command. */
 type TraceLogsData = {
-  logs: LogLike[];
+  logs: TraceLog[];
   traceId: string;
   hasMore: boolean;
   /** Message shown when no logs found */
@@ -201,6 +199,7 @@ export const logsCommand = buildCommand({
           : data.logs;
       return { data: items, hasMore: data.hasMore };
     },
+    schema: listOf(TraceLogSchema),
   },
   parameters: {
     positional: boundArguments({

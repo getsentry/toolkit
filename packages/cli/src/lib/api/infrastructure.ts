@@ -631,6 +631,7 @@ export function throwApiError(
     {
       enriched403: status === 403,
       denialReason: enriched.denialReason,
+      reason: hasUsableDetail ? detail : undefined,
       ...readErrorFields(error),
     },
   );
@@ -1200,6 +1201,7 @@ export async function throwRawApiError(
     {
       enriched403: response.status === 403,
       denialReason: enriched.denialReason,
+      reason: detail,
       ...readErrorFields(body.json),
     },
   );

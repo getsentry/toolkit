@@ -170,6 +170,7 @@
     {
       "files": ["**/*.test.{ts,tsx,mjs}", "**/test/**/*.{ts,tsx}"],
       "rules": {
+        "toolkit/no-fake-clock-race": "error",
         "typescript/unbound-method": "off"
       }
     },
@@ -258,6 +259,7 @@
       "rules": {
         "sentry-cli/no-silent-catch": "error",
         "sentry-cli/no-raw-capture-exception": "error",
+        "sentry-cli/keep-api-error-reason": "error",
         "sentry-cli/no-process-exit": "error",
         "sentry-cli/no-stdout-write-in-commands": "error",
         "sentry-cli/no-help-argument-checks-in-commands": "error",
@@ -285,6 +287,9 @@
         "sentry-cli/no-ad-hoc-timestamp-parse": "error",
         "sentry-cli/use-shared-upload-flags": "error",
         "sentry-cli/no-dependent-flags": "error",
+        "sentry-cli/use-poll-helper": "error",
+        "sentry-cli/no-git-host-regex": "error",
+        "sentry-cli/short-full-description": "error",
         "no-restricted-imports": [
           "error",
           {

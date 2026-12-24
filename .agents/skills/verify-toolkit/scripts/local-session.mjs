@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Run several `sentry local` commands against one Local daemon, then stop it.
+// Run several `sentry` commands against one Local daemon, then stop it.
 // All steps share one offline env and config dir, so a daemon a step starts is
 // the one later steps query. Each step writes command.txt, stdout.txt,
 // stderr.txt, and exit-code.txt to <out>/step-<n>; `local daemon stop` writes

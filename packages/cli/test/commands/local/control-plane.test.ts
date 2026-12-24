@@ -498,7 +498,6 @@ describe("Local control plane", () => {
       (
         [
           ["GET", ""],
-          ["GET", "/events"],
           ["GET", "/envelopes"],
           ["GET", "/retention"],
         ] as const
@@ -1179,400 +1178,24 @@ describe("Local control plane", () => {
     ]);
   });
 
-  test("indexes decoded events by their Sentry event ID", async () => {
-    const controlPlane = createLocalControlPlane({
-      controlToken: CONTROL_TOKEN,
-    });
-    const created = await controlPlane.app.request("/_local/v1/sessions", {
-      method: "POST",
-      headers: { ...controlHeaders(), "Content-Type": "application/json" },
-      body: JSON.stringify({ label: "web", cwd: "/work/web" }),
-    });
-    const session = (await created.json()) as { id: string; ingestUrl: string };
-    await controlPlane.app.request(session.ingestUrl, {
-      method: "POST",
-      body: '{"event_id":"event-123"}\n{"type":"event"}\n{"message":"isolated"}',
-    });
-
-    const listed = await controlPlane.app.request(
-      `/_local/v1/sessions/${session.id}/events`,
-      { headers: controlHeaders() },
-    );
-    await expect(listed.json()).resolves.toMatchObject({
-      events: [{ eventId: "event-123" }],
-    });
-    const viewed = await controlPlane.app.request(
-      `/_local/v1/sessions/${session.id}/events/event-123`,
-      { headers: controlHeaders() },
-    );
-    expect(viewed.status).toBe(200);
-  });
-
-  test("lists a session's traces and opens one by a prefix of its ID", async () => {
-    const controlPlane = createLocalControlPlane({
-      controlToken: CONTROL_TOKEN,
-    });
-    const created = await controlPlane.app.request("/_local/v1/sessions", {
-      method: "POST",
-      headers: { ...controlHeaders(), "Content-Type": "application/json" },
-      body: JSON.stringify({ label: "web", cwd: "/work/web" }),
-    });
-    const session = (await created.json()) as { id: string; ingestUrl: string };
-    const traceId = "0123456789abcdef0123456789abcdef";
-    const transaction = {
-      type: "transaction",
-      transaction: "GET /orders",
-      start_timestamp: 1_700_000_000,
-      timestamp: 1_700_000_001,
-      contexts: {
-        trace: { trace_id: traceId, span_id: "root", op: "http.server" },
-      },
-      spans: [
-        {
-          span_id: "child",
-          parent_span_id: "root",
-          op: "db",
-          description: "SELECT 1",
-          start_timestamp: 1_700_000_000.1,
-          timestamp: 1_700_000_000.9,
-          status: "internal_error",
-        },
-      ],
-    };
-    await controlPlane.app.request(session.ingestUrl, {
-      method: "POST",
-      body: `{"event_id":"t1"}\n{"type":"transaction"}\n${JSON.stringify(transaction)}`,
-    });
-    const tracesPath = `/_local/v1/sessions/${session.id}/traces`;
-
-    const listed = await controlPlane.app.request(tracesPath, {
-      headers: controlHeaders(),
-    });
-    await expect(listed.json()).resolves.toEqual({
-      traces: [
-        expect.objectContaining({
-          traceId,
-          root: "GET /orders",
-          spanCount: 2,
-          failedSpanCount: 1,
-        }),
-      ],
-    });
-
-    const viewed = await controlPlane.app.request(
-      `${tracesPath}/${traceId.slice(0, 8)}`,
-      { headers: controlHeaders() },
-    );
-    await expect(viewed.json()).resolves.toMatchObject({
-      traceId,
-      spans: [
-        {
-          span_id: "root",
-          children: [{ span_id: "child", status: "internal_error" }],
-        },
-      ],
-    });
-
-    const missing = await controlPlane.app.request(`${tracesPath}/ffffffff`, {
-      headers: controlHeaders(),
-    });
-    expect(missing.status).toBe(404);
-  });
-
-  test("gives each replay segment its own event ID", async () => {
+  test("records which process sent an envelope to its URL or DSN", async () => {
     const plane = createLocalControlPlane({ controlToken: CONTROL_TOKEN });
     const session = plane.sessionStore.create({ label: "web", cwd: "/web" });
-    const replayId = "5c3b1e7a9d2f4e6a8b0c1d2e3f4a5b6c";
-    // @sentry/browser sends every replay segment with the replay ID as the
-    // envelope event_id.
-    for (const segmentId of [0, 1]) {
+    for (const path of ["/process/api", "/process/api/api/0/envelope/", ""]) {
       // oxlint-disable-next-line no-await-in-loop -- posts in order into one session buffer
-      const response = await plane.app.request(`/stream/${session.id}`, {
+      const response = await plane.app.request(`/stream/${session.id}${path}`, {
         method: "POST",
-        body: [
-          { event_id: replayId, sent_at: "2026-11-17T20:25:06.000Z" },
-          { type: "replay_event" },
-          {
-            type: "replay_event",
-            replay_id: replayId,
-            event_id: replayId,
-            segment_id: segmentId,
-            timestamp: 1_794_947_106 + segmentId,
-          },
-          { type: "replay_recording", length: 2 },
-          "[]",
-        ]
-          .map((line) =>
-            typeof line === "string" ? line : JSON.stringify(line),
-          )
-          .join("\n"),
+        body: '{}\n{"type":"event"}\n{"message":"hi"}',
       });
       expect(response.status).toBe(200);
     }
-
-    const listed = await plane.app.request(
-      `/_local/v1/sessions/${session.id}/events`,
-      { headers: controlHeaders() },
-    );
-    const { events } = (await listed.json()) as {
-      events: { eventId: string; envelopeId: string }[];
-    };
-    expect(events).toHaveLength(2);
-    const ids = events.map((event) => event.eventId);
-    expect(new Set(ids).size).toBe(2);
-    await Promise.all(
-      events.map(async (event) => {
-        const viewed = await plane.app.request(
-          `/_local/v1/sessions/${session.id}/events/${encodeURIComponent(event.eventId)}`,
-          { headers: controlHeaders() },
-        );
-        expect(viewed.status).toBe(200);
-        await expect(viewed.json()).resolves.toMatchObject({
-          envelopeId: event.envelopeId,
-        });
-      }),
-    );
+    expect(
+      plane.sessionStore
+        .getBuffer(session.id)
+        .read({ all: true })
+        .map((envelope) => envelope.getParsedEnvelope()?.process),
+    ).toEqual([undefined, "api", "api"]);
   });
-
-  test("summarizes each listed event so agents can skip per-event views", async () => {
-    const traceId = "4c79f60c11214eb38604f4ae0781bfb2";
-    const plane = createLocalControlPlane({ controlToken: CONTROL_TOKEN });
-    const session = plane.sessionStore.create({ label: "sdk", cwd: "/sdk" });
-    const send = async (...lines: unknown[]) => {
-      const response = await plane.app.request(`/stream/${session.id}`, {
-        method: "POST",
-        body: lines.map((line) => JSON.stringify(line)).join("\n"),
-      });
-      expect(response.status).toBe(200);
-    };
-    const before = Date.now();
-
-    // sentry-python: logging.error("Payment failed for order %s", 42)
-    await send(
-      { event_id: "9ec79c33ec9942ab8353589fcb2e04dc" },
-      { type: "event" },
-      {
-        level: "error",
-        logger: "shop.payments",
-        logentry: {
-          message: "Payment failed for order %s",
-          params: [42],
-          formatted: "Payment failed for order 42",
-        },
-        platform: "python",
-        timestamp: "2026-11-17T10:00:00.100000Z",
-        contexts: { trace: { trace_id: traceId, span_id: "a7e1f3b5c9d2e4f6" } },
-      },
-    );
-    // JavaScript SDK 11: captureMessage with a synthetic stack, no exception type
-    await send(
-      {
-        event_id: "b1c2d3e4f5a64b7c8d9e0f1a2b3c4d5e",
-        trace: { trace_id: traceId },
-      },
-      { type: "event" },
-      {
-        level: "warning",
-        message: "Hello from captureMessage",
-        exception: {
-          values: [
-            {
-              value: "Hello from captureMessage",
-              mechanism: { type: "generic", synthetic: true },
-            },
-          ],
-        },
-        platform: "javascript",
-        timestamp: 1_794_045_602.5,
-      },
-    );
-    // An exception thrown in a Node.js route handler
-    await send(
-      { event_id: "d1e2f3a4b5c64d7e8f9a0b1c2d3e4f5a" },
-      { type: "event" },
-      {
-        level: "error",
-        exception: {
-          values: [{ type: "TypeError", value: "x is not a function" }],
-        },
-        platform: "node",
-        timestamp: 1_794_045_603,
-        contexts: { trace: { trace_id: traceId, span_id: "d4e5f6a7b8c9d0e1" } },
-      },
-    );
-    await send(
-      { event_id: "f1e2d3c4b5a64f7e8d9c0b1a2f3e4d5c" },
-      { type: "transaction" },
-      {
-        transaction: "GET /api/users",
-        start_timestamp: 1_794_045_603,
-        timestamp: 1_794_045_604,
-        contexts: { trace: { trace_id: traceId, span_id: "e5f6a7b8c9d0e1f2" } },
-      },
-    );
-    await send(
-      { sdk: { name: "sentry.python.flask" } },
-      { type: "log", item_count: 2 },
-      {
-        items: [
-          {
-            timestamp: 1_794_045_605,
-            trace_id: traceId,
-            level: "info",
-            body: '"GET /boom HTTP/1.1" 500 -',
-          },
-          { timestamp: 1_794_045_605.1, level: "error", body: "boom" },
-        ],
-      },
-    );
-    await send(
-      { sdk: { name: "sentry.javascript.node" } },
-      { type: "session" },
-      {
-        sid: "7c0ab2b2a4b74bb9b9b5e5c6b1d2e3f4",
-        status: "exited",
-        started: "2026-11-17T10:00:00.000Z",
-        timestamp: "2026-11-17T10:00:06.000Z",
-      },
-    );
-
-    const received = Date.now();
-    const list = async () => {
-      const listed = await plane.app.request(
-        `/_local/v1/sessions/${session.id}/events`,
-        { headers: controlHeaders() },
-      );
-      return ((await listed.json()) as { events: Record<string, unknown>[] })
-        .events;
-    };
-    const events = await list();
-    expect(events.map(({ receivedAt: _, ...event }) => event)).toEqual([
-      {
-        envelopeId: expect.any(String),
-        eventId: "9ec79c33ec9942ab8353589fcb2e04dc",
-        itemTypes: ["event"],
-        type: "message",
-        level: "error",
-        title: "Payment failed for order 42",
-        timestamp: "2026-11-17T10:00:00.100Z",
-        traceId,
-      },
-      {
-        envelopeId: expect.any(String),
-        eventId: "b1c2d3e4f5a64b7c8d9e0f1a2b3c4d5e",
-        itemTypes: ["event"],
-        type: "message",
-        level: "warning",
-        title: "Hello from captureMessage",
-        timestamp: "2026-11-07T10:00:02.500Z",
-        traceId,
-      },
-      {
-        envelopeId: expect.any(String),
-        eventId: "d1e2f3a4b5c64d7e8f9a0b1c2d3e4f5a",
-        itemTypes: ["event"],
-        type: "error",
-        level: "error",
-        title: "TypeError: x is not a function",
-        timestamp: "2026-11-07T10:00:03.000Z",
-        traceId,
-      },
-      {
-        envelopeId: expect.any(String),
-        eventId: "f1e2d3c4b5a64f7e8d9c0b1a2f3e4d5c",
-        itemTypes: ["transaction"],
-        type: "transaction",
-        title: "GET /api/users",
-        timestamp: "2026-11-07T10:00:04.000Z",
-        traceId,
-      },
-      {
-        envelopeId: expect.any(String),
-        eventId: expect.any(String),
-        itemTypes: ["log"],
-        type: "log",
-        level: "error",
-        title: "boom",
-        timestamp: "2026-11-07T10:00:05.100Z",
-        traceId,
-        count: 2,
-      },
-      {
-        envelopeId: expect.any(String),
-        eventId: expect.any(String),
-        itemTypes: ["session"],
-        type: "session",
-        title: "exited",
-        timestamp: "2026-11-17T10:00:06.000Z",
-      },
-    ]);
-    for (const event of events) {
-      const receivedAt = Date.parse(String(event["receivedAt"]));
-      expect(receivedAt).toBeGreaterThanOrEqual(before);
-      expect(receivedAt).toBeLessThanOrEqual(received);
-    }
-    await new Promise((resolve) => setTimeout(resolve, 5));
-    expect(await list()).toEqual(events);
-
-    const viewed = await plane.app.request(
-      `/_local/v1/sessions/${session.id}/events/d1e2f3a4b5c64d7e8f9a0b1c2d3e4f5a`,
-      { headers: controlHeaders() },
-    );
-    await expect(viewed.json()).resolves.toMatchObject({
-      type: "error",
-      title: "TypeError: x is not a function",
-      receivedAt: expect.any(String),
-      envelope: expect.any(Array),
-    });
-  });
-
-  test.each([
-    [
-      { sdk: { name: "sentry.node" } },
-      { type: "event", event_id: "item-id" },
-      { event_id: "payload-id" },
-      "item-id",
-    ],
-    [{}, { type: "transaction" }, { event_id: "payload-id" }, "payload-id"],
-    [
-      { event_id: "header-id" },
-      { type: "event", event_id: "item-id" },
-      { event_id: "payload-id" },
-      "header-id",
-    ],
-  ])(
-    "indexes SDK item IDs with envelope-header precedence",
-    async (header, item, payload, eventId) => {
-      const plane = createLocalControlPlane({ controlToken: CONTROL_TOKEN });
-      const session = plane.sessionStore.create({ label: "sdk", cwd: "/sdk" });
-      const response = await plane.app.request(`/stream/${session.id}`, {
-        method: "POST",
-        body: [header, item, payload]
-          .map((value) => JSON.stringify(value))
-          .join("\n"),
-      });
-      expect(response.status).toBe(200);
-      const listed = await plane.app.request(
-        `/_local/v1/sessions/${session.id}/events`,
-        { headers: controlHeaders() },
-      );
-      await expect(listed.json()).resolves.toMatchObject({
-        events: [{ eventId }],
-      });
-      const viewed = await plane.app.request(
-        `/_local/v1/sessions/${session.id}/events/${eventId}`,
-        { headers: controlHeaders() },
-      );
-      expect(viewed.status).toBe(200);
-      const data = await viewed.json();
-      expect(data.envelopeId).toBeTruthy();
-      const raw = await plane.app.request(
-        `/_local/v1/sessions/${session.id}/envelopes/${data.envelopeId}`,
-        { headers: controlHeaders() },
-      );
-      expect(raw.status).toBe(200);
-    },
-  );
 
   test("permits browser preflight only from a loopback development origin", async () => {
     const controlPlane = createLocalControlPlane({
@@ -1716,12 +1339,12 @@ describe("Local daemon receiver compatibility", () => {
         ),
       });
       expect(response.status).toBe(200);
-      const events = await plane.app.request(
-        `/_local/v1/sessions/${session.id}/events/compressed`,
-        { headers: controlHeaders() },
-      );
-      expect(events.status).toBe(200);
-      expect(await events.text()).toContain("compressed SDK");
+      const [envelope] = plane.sessionStore
+        .getBuffer(session.id)
+        .read({ all: true });
+      expect(envelope?.getParsedEnvelope()?.envelope[1]).toEqual([
+        [{ type: "event" }, { type: "event", message: "compressed SDK" }],
+      ]);
     },
   );
 
@@ -1743,11 +1366,9 @@ describe("Local daemon receiver compatibility", () => {
       },
     );
     expect(ingested.status).toBe(200);
-    const response = await plane.app.request(
-      `/_local/v1/sessions/${session.id}/events/browser`,
-      { headers: controlHeaders() },
-    );
-    expect(response.status).toBe(200);
+    expect(
+      plane.sessionStore.getBuffer(session.id).read({ all: true }),
+    ).toHaveLength(1);
   });
 
   test("allows hosted viewer reads and private-network preflight while rejecting hosted mutations", async () => {

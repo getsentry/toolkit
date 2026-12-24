@@ -69,6 +69,7 @@ beforeEach(() => {
   vi.spyOn(sourcemaps, "uploadSourcemaps").mockResolvedValue(undefined);
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   rmSync(dir, { recursive: true, force: true });
 });
@@ -87,6 +88,26 @@ describe("react-native xcode", () => {
     await runXcode({ CONFIGURATION: "Debug" });
     expect(spawnMock).toHaveBeenCalledTimes(1);
     expect(at(spawnMock.mock.calls, 0)[0]).toBe(script);
+    expect(sourcemaps.uploadSourcemaps).not.toHaveBeenCalled();
+  });
+
+  test("a simulator build times out when the packager never answers", async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockRejectedValue(new TypeError("fetch failed"));
+    const run = expect(
+      runXcode(
+        { CONFIGURATION: "Debug", PLATFORM_NAME: "iphonesimulator" },
+        { "allow-fetch": true, "fetch-from": "http://127.0.0.1:8081/" },
+      ),
+    ).rejects.toMatchObject({
+      name: "TimeoutError",
+      hint: expect.stringContaining("http://127.0.0.1:8081"),
+    });
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    await vi.advanceTimersByTimeAsync(10_000);
+    await run;
     expect(sourcemaps.uploadSourcemaps).not.toHaveBeenCalled();
   });
 

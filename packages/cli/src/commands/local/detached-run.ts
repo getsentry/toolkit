@@ -183,7 +183,7 @@ function failedProcessError(label: string, process: LocalProcess): CliError {
   else if (process.exitCode !== undefined)
     how = `exited with code ${process.exitCode}${process.exitCode === 0 ? " before it was ready" : ""}`;
   return new CliError(
-    `${process.name} ${how}. See its output with ${sentry`local log list ${reference} ${name}`}. The rest of the run goes on: restart it with ${sentry`local session restart ${reference} ${name}`}, or stop the run with ${sentry`local session close ${reference}`}.`,
+    `${process.name} ${how}. See its output with ${sentry`local tail ${reference} --once`}. The rest of the run goes on: restart it with ${sentry`local session restart ${reference} ${name}`}, or stop the run with ${sentry`local session close ${reference}`}.`,
   );
 }
 
@@ -227,7 +227,7 @@ async function waitForRun(
       if (exit.error) throw exit.error;
       if (exit.code !== 0 || !session) {
         throw new CliError(
-          `The run ended with code ${exit.code}. See its output with ${sentry`local log list ${reference}`}.`,
+          `The run ended with code ${exit.code}. See its output with ${sentry`local tail ${reference}`}.`,
           exit.code || EXIT.GENERAL,
         );
       }
@@ -237,7 +237,7 @@ async function waitForRun(
         );
         if (missed.length > 0 || (expected.length > 1 && ending.size > 0)) {
           throw new CliError(
-            `The run ended before ${missed.length > 0 ? `${missed.map(({ name }) => name).join(", ")} was` : "its processes were"} ready, because a process exited. See its output with ${sentry`local log list ${reference}`}.`,
+            `The run ended before ${missed.length > 0 ? `${missed.map(({ name }) => name).join(", ")} was` : "its processes were"} ready, because a process exited. See its output with ${sentry`local tail ${reference}`}.`,
           );
         }
       }
@@ -364,7 +364,7 @@ export async function* runDetached(
   });
   const reference = commandArg(session.label);
   logger.info(
-    `Running in the background in session ${bold(session.label)}. Read its logs with ${sentry`local log list ${reference}`} and stop it with ${sentry`local session close ${reference}`}.`,
+    `Running in the background in session ${bold(session.label)}. Follow its output with ${sentry`local tail ${reference}`} and stop it with ${sentry`local session close ${reference}`}.`,
   );
   printLocalViewerHint(session.streamUrl, options.json);
   await openLocalUiIfRequested(options.open, session.streamUrl);

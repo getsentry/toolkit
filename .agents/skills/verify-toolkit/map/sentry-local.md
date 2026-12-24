@@ -11,18 +11,16 @@ its events queryable after the app exits, and stopping the daemon ends every ses
 - `verify-no-event` `sentry local run --verify` exits 64 with `Process exited before sending any events` when the app exits without sending one. Proof: `drive`.
 - `verify-session-trace` `sentry local run --session <name> --verify` exits 0 only once a trace in the session has a segment whose parent span another segment sent, and stops the app; separate traces fail with what arrived instead. Proof: `test` with `pnpm --filter sentry exec vitest run test/commands/local/run.test.ts -t "and --verify"`.
 - `verify-commands-trace` `sentry local run --verify -- '<command>' '<command>'` starts both commands, exits 0 once one continues the other's trace and stops both, and fails with what arrived when the traces never cross, including when the receiver it attaches to already held a crossing trace from an earlier run; a run whose first command exits stops the rest with that exit code. Proof: `test` with `pnpm --filter sentry exec vitest run test/commands/local/run.test.ts -t "several commands"`.
-- `otlp-ingest` OpenTelemetry exporters' OTLP/HTTP traces and logs, in protobuf or JSON, posted to `/v1/traces` and `/v1/logs` under a session URL or a receiver's `/stream`, become Sentry span and log items that `local trace view` and `local event list` show; other content types get 415, and the conversion matches Relay's test snapshots. Proof: `test` with `pnpm --filter sentry exec vitest run test/commands/local/otlp.test.ts`.
+- `otlp-ingest` OpenTelemetry exporters' OTLP/HTTP traces and logs, in protobuf or JSON, posted to `/v1/traces` and `/v1/logs` under a session URL or a receiver's `/stream`, become Sentry span and log items in the session's traces and logs; other content types get 415, and the conversion matches Relay's test snapshots. Proof: `test` with `pnpm --filter sentry exec vitest run test/commands/local/otlp.test.ts`.
 - `otlp-port` `sentry local serve` also takes OTLP/HTTP traces and logs on port 4318 into the same server when that port is free, with the same Host and Origin checks, and starts without it when something holds it. Proof: `test` with `pnpm --filter sentry exec vitest run test/commands/local/otlp-port.test.ts`.
-- `log-process` `sentry local log list <session> [<process>...]` lists only the logs the named processes of a `local run --session` sent, from their SDK or their captured output, and says which named ones sent none. Proof: `test` with `pnpm --filter sentry exec vitest run test/commands/local/management.test.ts -t "local log list"`.
-- `event-trace-process` `sentry local event list <session> [<process>...]` lists only the events the named processes of a `local run --session` sent, and `sentry local trace list <session> [<process>...]` the whole traces they took part in. Proof: `test` with `pnpm --filter sentry exec vitest run test/commands/local/management.test.ts -t "event and trace list filters"`.
+- `process-filter` `-q process:<name>` on `@local` keeps only the spans, logs, and errors that the named process of a `local run --session` sent, from its SDK or its captured output. Proof: `test` with `pnpm --filter sentry exec vitest run test/commands/local/sentry-api.test.ts -t "finds spans, logs, and errors by the process that sent them"`.
 - `bare-local-runs-dev` A bare `sentry local` in a project with a dev command runs it as `sentry local run` would, and serves when none is detected or with `--quiet`; `sentry local serve` always serves. Proof: `test` with `pnpm --filter sentry exec vitest run test/commands/local/default-command.test.ts`.
 - `process-compose` `sentry local run` with no command starts each process of a `process-compose.yaml` in its own directory and env, once its `depends_on` is met, stops one whose `readiness_probe` keeps failing, keeps going until all have exited, and fails on a field that decides what starts and isn't supported, such as `replicas`. Proof: `test` with `pnpm --filter sentry exec vitest run test/commands/local/process-compose.test.ts test/commands/local/process-dependencies.test.ts test/commands/local/readiness-probe.test.ts` and `pnpm --filter sentry exec vitest run test/commands/local/run.test.ts -t "process-compose file"`.
 - `session-restart` `sentry local session restart <session> [<process>...]` restarts every process of a `local run --session`, or only the named ones, without ending the run or clearing the session, waits past the old exit of a process that already exited, and a restarted process that exits leaves the run going. Proof: `test` with `pnpm --filter sentry exec vitest run test/commands/local/session-processes.test.ts` and `pnpm --filter sentry exec vitest run test/commands/local/run.test.ts -t "named processes"`.
 - `run-detach` `sentry local run --detach` returns once its processes run in the background and `--wait` once each is ready; closing the session or stopping the daemon stops them, and `--timeout` ends only the wait. Proof: `test` with `pnpm --filter sentry exec vitest run test/e2e/local.test.ts -t "run --detach and --wait"`.
 - `killed-run` When a background run is killed, `sentry local session close` prints the PID of each app that still runs and how to stop it, and a new `--detach` or `--wait` in that session is refused. Not on Windows, where the app isn't found. Proof: `test` with `pnpm --filter sentry exec vitest run test/e2e/local.test.ts -t "killed"`.
-- `session-retained` Events that an app sent under `local run --session` stay listed by `local event list` after the app exits. Proof: `drive`.
-- `event-list-summary` Each `local event list --json` entry has `envelopeId`, `eventId`, `itemTypes`, and `type`, and an SDK error also has `level` and its message as `title`. Proof: `drive`.
-- `missing-session-exit` A query for a session that does not exist exits 23, names the session, and suggests `sentry local session list`, with and without `--json`. Proof: `drive`.
+- `session-retained` An error that an app sent under `local run --session <name>` stays listed by `event explore @local/<name>`, with its event ID and title, after the app exits. Proof: `drive`.
+- `missing-session-exit` A `local envelope list` or `@local` query for a session that does not exist exits 23, names the session, and suggests `sentry local session list`, with and without `--json`. Proof: `drive`.
 - `stop-clears` After `local daemon stop`, a new daemon has none of the old sessions. Proof: `drive`.
 - `local-organization` `trace list|view|logs`, `span list|view`, `log list|view`, `event view`, and `event|span|log explore` read captured telemetry through the organization `@local` with no login, a trace, log, issue, or event ID without a session is found in any session, and `local/<project>` is a real organization that needs one. Proof: `test` with `pnpm --filter sentry exec vitest run test/e2e/local.test.ts -t "@local reads"`.
 - `local-issues` `issue list|view|events` on `@local` group the errors an app throws into issues, with their event counts and an `@local/<id>` that opens each one, and say that the grouping can differ from Sentry's. Proof: `test` with `pnpm --filter sentry exec vitest run test/e2e/local.test.ts -t "@local groups"`.
@@ -33,7 +31,8 @@ its events queryable after the app exits, and stopping the daemon ends every ses
 - `sentry local run -- <command>` and `sentry local serve` in a terminal, here from CLI source through `sentry-offline.mjs` and `local-session.mjs`.
 - `--verify` and `--session <name>` on `local run`, and its short form
   `local run <name> -- <command>`.
-- `sentry local session|event|envelope` commands and `sentry local daemon start|status|stop`.
+- `sentry local session|envelope` commands and `sentry local daemon start|status|stop`.
+- Regular commands such as `sentry event explore` and `sentry log list` on `@local/<session>`.
 - The browser viewer at <https://local.sentry.dev/>; this map does not drive it.
 
 ## Driving it with local-session.mjs
@@ -45,17 +44,17 @@ Preconditions:
 
 - **`verify-receives`: verify an app that sends.** Run `node .agents/skills/verify-toolkit/scripts/sentry-offline.mjs --out "$VERIFY_RUN/local-verify" -- local run --verify -- node "$PWD/.agents/skills/verify-toolkit/scripts/local-app.mjs"`. It prints `exit 0`. `stderr.txt` contains `SDK_EVENT:` and `Setup verified`.
 - **`verify-no-event`: verify an app that sends nothing.** Run `node .agents/skills/verify-toolkit/scripts/sentry-offline.mjs --out "$VERIFY_RUN/local-verify-none" -- local run --verify -- node "$PWD/.agents/skills/verify-toolkit/scripts/local-app.mjs" --none`. It prints `exit 64`. `stderr.txt` contains `Process exited before sending any events`.
-- **`session-retained`, `event-list-summary`, `missing-session-exit`: capture a session and query it.** Run:
+- **`session-retained`, `missing-session-exit`: capture a session and query it.** Run:
 
   ```bash
   node .agents/skills/verify-toolkit/scripts/local-session.mjs --out "$VERIFY_RUN/local-session" \
     --step 'local run --session web --port {port} -- {node} {app}' \
-    --step 'local event list web --json' \
-    --step 'local event list nosuch --json' \
-    --step 'local event list nosuch'
+    --step 'event explore @local/web -F id -F title -F timestamp --json' \
+    --step 'log list @local/nosuch --json' \
+    --step 'local envelope list nosuch'
   ```
 
-  It prints `exit 0` for steps 1 and 2, `exit 23` for steps 3 and 4, and `teardown: sentry local daemon stop: exit 0`. Run `node .agents/skills/verify-toolkit/scripts/check-results.mjs local "$VERIFY_RUN/local-session"`. It prints `PASS` for `session-retained` and `event-list-summary`. For `missing-session-exit`, `stderr.txt` in `step-3` and `step-4` contains `Local session "nosuch" not found.` and `sentry local session list`.
+  It prints `exit 0` for steps 1 and 2, `exit 23` for steps 3 and 4, and `teardown: sentry local daemon stop: exit 0`. Run `node .agents/skills/verify-toolkit/scripts/check-results.mjs local "$VERIFY_RUN/local-session"`. It prints `PASS` for `session-retained`. For `missing-session-exit`, `stderr.txt` in `step-3` and `step-4` names the session `nosuch` as `not found.` and suggests `sentry local session list`.
 
 - **`stop-clears`: stop the daemon and start a new one.** Run:
 
@@ -64,7 +63,7 @@ Preconditions:
     --step 'local run --session web --port {port} -- {node} {app}' \
     --step 'local daemon stop --json' \
     --step 'local daemon start --port {port} --json' \
-    --step 'local event list web --json'
+    --step 'local envelope list web --json'
   ```
 
   Step 2's `stdout.txt` has `"stopped": true`, and step 4 prints `exit 23` with `Local session "web" not found.` in its `stderr.txt`.
@@ -74,7 +73,6 @@ Preconditions:
 - The CLI runs with `packages/cli` as its working directory, so a command that `sentry-offline.mjs` wraps needs an absolute path. `local-session.mjs` replaces `{app}`, `{node}`, and `{port}` in each step for you; it splits each step on spaces.
 - `{port}` is a free port that the script picks, so the run never meets a daemon already on 8969. Keep `--port {port}` on the step that starts the daemon. A query with no daemon running starts one on 8969, so after `local daemon stop`, start the next daemon with `local daemon start --port {port}`.
 - `--verify` uses port 8969 when it is free and a free port when it is busy, so it needs no `--port`.
-- `local event list --json` also lists the SDK's `session` envelope. Find the error by its `SDK_EVENT` ID, not by its position.
 
 ## Gaps
 

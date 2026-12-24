@@ -2,26 +2,16 @@
 
 ## Setting up Sentry interactively
 
-`sentry wizard` sets up the Sentry SDK in the project in the current
-directory. It asks a few questions, installs the SDK for your framework,
-writes its configuration, and sets up source map or debug file uploads. It
-takes an optional `<org>/<project>` first, then an optional integration:
+The arguments are an optional `<org>/<project>`, then an optional integration:
 
-- Pass an integration, such as `nextjs`, to skip the integration picker.
-- Pass `<org>/<project>` first to skip the org and project pickers, or
-  `<org>/` to pick only the project. Without it, the wizard asks; it doesn't
-  detect a project from your files.
-- An integration id is never read as a project or org, and a single bare
-  word is always read as an integration. Write a project or org with a `/`:
-  `my-org/my-project`, `my-org/`, or `/my-project`. For a project spelled
-  like an integration, write `my-org/nextjs`.
+- The integration takes any case and `-`, `_` or `.` separators: `reactNative` and
+  `react_native` are `react-native`, and `next.js` is `nextjs`.
+- Without a project, the wizard asks; it doesn't detect one from your files.
+- For a project spelled like an integration, write `my-org/nextjs`.
 - `-f`/`--force` changes a project with uncommitted changes without asking,
   and installs the SDK even when the package manager's checks fail.
-- Every question has an id. A yes/no question's flag is named after it:
-  `--replay` answers yes and `--no-replay` answers no, in every wizard that
-  asks it. `--answers <file>` answers any question; see
-  [Answering questions](#answering-questions). The wizard still asks the
-  questions nothing answered.
+- Yes/no flags work in every wizard that asks the question. To answer the others,
+  see [Answering questions](#answering-questions).
 - For `apple-snapshots`, `--app-target` and `--hosted-test-target` name the
   Xcode app target and hosted XCTest target to use instead of picking them.
   Without a terminal, the wizard uses the only target or stops with the list,
@@ -48,19 +38,13 @@ whether it builds in CI, from a CI config (`.github`, `.gitlab-ci.yml`,
 `Jenkinsfile`, …). A flag or the
 `--answers` file still wins.
 
-It logs in with your `sentry auth login` account, or starts a login when you
-have none, on the Sentry instance the rest of the CLI uses: `SENTRY_URL`, or
-the stored login's. To use a self-hosted instance, log in to it first with
+The wizard uses the Sentry instance the rest of the CLI uses: `SENTRY_URL`, or the
+stored login's. To use a self-hosted instance, log in to it first with
 `sentry auth login --url`.
 
-Set `SENTRY_SPOTLIGHT=1` to set up Spotlight for local development instead,
-with no Sentry account or login. Telemetry follows the CLI's settings
-(`SENTRY_CLI_NO_TELEMETRY`, `DO_NOT_TRACK`, `sentry cli defaults`), and the
-global `--verbose` flag shows the wizard's debug output.
-
-`sentry wizard` changes your project's files. To have a coding agent set up
-Sentry instead, run `sentry init`, which prints the agent's setup guide and
-changes nothing.
+Telemetry follows the CLI's settings (`SENTRY_CLI_NO_TELEMETRY`, `DO_NOT_TRACK`,
+`sentry cli defaults`), and the global `--verbose` flag shows the wizard's debug
+output.
 
 ## Answering questions
 

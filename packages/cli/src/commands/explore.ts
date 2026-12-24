@@ -96,7 +96,7 @@ import {
   metricArguments,
   resolveMetricArguments,
 } from "./metric/arguments.js";
-import { sanitizeQuery } from "../lib/search-query.js";
+import { formatEnvironmentFilter, sanitizeQuery } from "../lib/search-query.js";
 import { shellQuote } from "../lib/utils.js";
 import {
   type OrgOptionalTarget,
@@ -177,7 +177,6 @@ type ExploreFlags = {
   readonly metric?: string;
   /** Deprecated: the aggregation now goes in the metric, `p95(<metric>)`. */
   readonly agg?: string;
-  readonly environment?: readonly string[];
   readonly query?: string;
   readonly sort?: string;
   readonly period: TimeRange;
@@ -416,14 +415,7 @@ function appendFlagHints(
   dataset: string,
   flags: Pick<
     ExploreFlags,
-    | "environment"
-    | "sort"
-    | "query"
-    | "period"
-    | "field"
-    | "limit"
-    | "metric"
-    | "time-series"
+    "sort" | "query" | "period" | "field" | "limit" | "metric" | "time-series"
   >,
 ): string {
   const parts: string[] = [];
@@ -433,11 +425,6 @@ function appendFlagHints(
   appendFieldHints(parts, flags.field, dataset, !!flags.metric);
   if (flags.limit !== undefined && flags.limit !== DEFAULT_LIMIT) {
     parts.push(`--limit ${flags.limit}`);
-  }
-  if (flags.environment && flags.environment.length > 0) {
-    for (const environment of flags.environment) {
-      parts.push(`-e "${environment}"`);
-    }
   }
   appendPeriodHint(parts, flags.period, DEFAULT_PERIOD);
   // Keep the chart's bucket size on the next page.
@@ -556,23 +543,6 @@ type DatasetConfig = {
 };
 
 /**
- * Translate `--environment` values into a query filter term. A single value
- * becomes `environment:foo`; multiple values use the `environment:[a,b]` list
- * syntax so they are ORed rather than ANDed.
- */
-function buildEnvironmentQuery(
-  environment: string[] | undefined,
-): string | undefined {
-  if (!environment || environment.length === 0) {
-    return;
-  }
-  if (environment.length === 1) {
-    return `environment:${environment[0]}`;
-  }
-  return `environment:[${environment.join(",")}]`;
-}
-
-/**
  * Resolve the shared dataset and filters for tabular and temporal queries.
  *
  * A resolved `projectId` scopes the request through the `project` param;
@@ -583,16 +553,11 @@ function resolveEventsQuery(
   dataset: string,
   query: string | undefined,
   project: string | undefined,
-  environment: string[] | undefined,
   projectId: number | undefined,
 ) {
   const userQuery = sanitizeQuery(query, { allowBoolean: true });
-  const scope = [
-    project && projectId === undefined ? `project:${project}` : undefined,
-    buildEnvironmentQuery(environment),
-  ]
-    .filter(Boolean)
-    .join(" ");
+  const scope =
+    project && projectId === undefined ? `project:${project}` : undefined;
   if (!isEventsDataset(dataset)) {
     throw new ValidationError(
       `The ${datasetDisplayName(dataset)} dataset can't be queried through the Events API.`,
@@ -624,8 +589,7 @@ function validateTimeSeriesFlags(flags: ExploreFlags, dataset: string): void {
  *
  * For the `replays` dataset this validates fields, resolves replay-specific
  * sort, and returns a fetch function that calls `listReplays`. For all other
- * datasets it translates `--environment` values into `environment:...` query
- * filter terms, resolves the sort with {@link resolveEventsSort} (which also
+ * datasets it resolves the sort with {@link resolveEventsSort} (which also
  * selects the sort column), scopes the project by ID (falling back to a
  * `project:<slug>` query term), and returns a `queryEvents` fetch.
  */
@@ -636,10 +600,8 @@ function resolveDatasetConfig(params: {
   org: string;
   project: string | undefined;
   projectId: number | undefined;
-  environment: string[] | undefined;
 }): DatasetConfig {
-  const { dataset, fieldList, flags, org, project, projectId, environment } =
-    params;
+  const { dataset, fieldList, flags, org, project, projectId } = params;
   if (dataset === "replays") {
     const userQuery = sanitizeQuery(flags.query);
     const unsupportedField = fieldList.find(
@@ -666,7 +628,6 @@ function resolveDatasetConfig(params: {
       fetch: async ({ cursor, limit, timeRange }) => {
         const replayResponse = await listReplays(org, {
           cursor,
-          environment,
           fields: getReplayRequestFields(fieldList),
           limit,
           projectSlugs: project ? [project] : undefined,
@@ -682,15 +643,7 @@ function resolveDatasetConfig(params: {
     };
   }
 
-  // Non-replay datasets: translate --environment into query filter terms
-  // since the Discover/Events API expects environment:... in the query string.
-  const resolved = resolveEventsQuery(
-    dataset,
-    flags.query,
-    project,
-    environment,
-    projectId,
-  );
+  const resolved = resolveEventsQuery(dataset, flags.query, project, projectId);
 
   // Every Events dataset honors sort as long as the sort column is selected.
   // A stable sort is what keeps offset-based cursor pagination from
@@ -811,7 +764,6 @@ async function* runExplore(
   // SDK callers supply the public string form without Stricli parsing.
   const timeRange =
     typeof flags.period === "string" ? parsePeriod(flags.period) : flags.period;
-  const environment = parseReplayEnvironmentFilter(flags.environment);
   // Events queries scope by numeric ID; replays take the slug directly.
   const projectId =
     project && dataset !== "replays"
@@ -912,7 +864,6 @@ async function* runExplore(
     org,
     project,
     projectId,
-    environment,
   });
 
   const contextKey = buildPaginationContextKey(
@@ -920,7 +871,6 @@ async function* runExplore(
     project ? `${org}/${project}` : org,
     {
       dataset,
-      env: environment?.join(","),
       fields: fieldList.join(","),
       q: flags.query,
       sort: config.sort,
@@ -1065,6 +1015,10 @@ const EXPLORE_NOUNS: Readonly<Record<ExploreDataset, ExploreNoun>> = {
       {
         description: "Filter by error type (combined with the project filter)",
         run: 'event explore my-org/cli -F title -F "count()" -q "error.type:TypeError" --period 1h',
+      },
+      {
+        description: "Errors of one environment",
+        run: 'event explore my-org/cli -q "environment:production"',
       },
       {
         description: "Hourly errors for the 9 releases with the most errors",
@@ -1240,7 +1194,7 @@ function exploreDescription(dataset: ExploreDataset): string {
     (events
       ? "Supports arbitrary fields including columns, aggregates, and equations.\n\n" +
         TIME_SERIES_HELP +
-        "Queries support AND, OR, and parentheses. Project and environment scope apply to the entire query.\n\n"
+        "Queries support AND, OR, and parentheses. The project scope applies to the entire query.\n\n"
       : "") +
     "A <org>/<project> target scopes the query to that project. " +
     targetPatternExplanation()
@@ -1326,13 +1280,17 @@ function exploreParameters(dataset: ExploreDataset | undefined) {
         brief: 'Sort field (prefix with - for desc, e.g., "-count()")',
         optional: true,
       },
-      environment: {
-        kind: "parsed",
-        parse: parseEnvironmentList,
-        brief: "Environment filter (repeatable, comma-separated)",
-        variadic: true,
-        optional: true,
-      },
+      // Deprecated: kept for scripts written before `-q environment:<name>`.
+      ...(dataset === undefined && {
+        environment: {
+          kind: "parsed",
+          parse: parseEnvironmentList,
+          brief: "Environment filter (same as -q 'environment:<name>')",
+          variadic: true,
+          optional: true,
+          hidden: true as const,
+        },
+      }),
       limit: {
         kind: "parsed",
         parse: textParser(parseLimit),
@@ -1357,10 +1315,9 @@ function exploreParameters(dataset: ExploreDataset | undefined) {
     },
     aliases: {
       ...PERIOD_ALIASES,
-      e: "environment",
       F: "field",
       ...(metrics && { m: "metric" }),
-      ...(dataset === undefined && { d: "dataset" }),
+      ...(dataset === undefined && { d: "dataset", e: "environment" }),
       q: "query",
       s: "sort",
       n: "limit",
@@ -1440,44 +1397,55 @@ export function buildExploreCommand(
   });
 }
 
-type ExploreAliasFlags = ExploreFlags & { readonly dataset: string };
+type ExploreAliasFlags = ExploreFlags & {
+  readonly dataset: string;
+  readonly environment?: readonly string[];
+};
 
 /**
  * The `<noun> explore` dataset and flags for `sentry explore` flags, and the
  * command to name in the warning. `--metric` picks metrics. The legacy
  * `transaction(s)` dataset becomes spans filtered by `is_transaction:true`,
- * with the transaction fields by default.
+ * with the transaction fields by default. `--environment` becomes an
+ * `environment:` filter.
  */
 function translateExploreFlags(flags: ExploreAliasFlags): {
   dataset: ExploreDataset;
   flags: ExploreFlags;
   command: string;
 } {
-  const { dataset: requested, ...rest } = flags;
+  const { dataset: requested, environment, ...rest } = flags;
   // SDK callers pass the dataset without Stricli parsing.
   const parsed = flags.metric ? "tracemetrics" : DATASETS.parse(requested);
-  if (!LEGACY_TRANSACTION_DATASETS.has(parsed)) {
-    const dataset = parsed as ExploreDataset;
-    return {
-      dataset,
-      flags: rest,
-      command: sentry`${EXPLORE_NOUNS[dataset].route} explore`,
-    };
+  const transactions = LEGACY_TRANSACTION_DATASETS.has(parsed);
+  const dataset = transactions ? "spans" : (parsed as ExploreDataset);
+  const filters = [
+    formatEnvironmentFilter(parseReplayEnvironmentFilter(environment)),
+    transactions ? IS_TRANSACTION_FILTER : undefined,
+  ].filter((filter) => filter !== undefined);
+  const { route } = EXPLORE_NOUNS[dataset];
+  if (filters.length === 0) {
+    return { dataset, flags: rest, command: sentry`${route} explore` };
   }
+  const scope = filters.join(" ");
   const userQuery = rest.query?.trim();
-  const query =
-    !userQuery || userQuery === IS_TRANSACTION_FILTER
-      ? IS_TRANSACTION_FILTER
-      : `${IS_TRANSACTION_FILTER} (${userQuery})`;
-  const defaultFields = !rest.field?.length;
+  let query = scope;
+  if (userQuery && userQuery !== scope) {
+    // Replay queries take no parentheses around OR, only `OR` that becomes a list.
+    query =
+      dataset === "replays"
+        ? `${scope} ${userQuery}`
+        : `${scope} (${userQuery})`;
+  }
+  const defaultFields = transactions && !rest.field?.length;
   return {
-    dataset: "spans",
+    dataset,
     flags: {
       ...rest,
       query,
       ...(defaultFields && { field: [...DEFAULT_TRANSACTION_FIELDS] }),
     },
-    command: sentry`span explore -q ${IS_TRANSACTION_FILTER}`,
+    command: sentry`${route} explore -q ${environment ? shellQuote(scope) : scope}`,
   };
 }
 
