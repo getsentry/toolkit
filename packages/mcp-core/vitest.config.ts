@@ -1,5 +1,6 @@
 /// <reference types="vitest" />
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { defineConfig } from "vitest/config";
 
 const mocksSrc = path.resolve(import.meta.dirname, "../mcp-server-mocks/src");
@@ -24,10 +25,12 @@ export default defineConfig({
     execArgv: [
       "--experimental-strip-types",
       "--import",
-      path.resolve(
-        import.meta.dirname,
-        "../../scripts/strip-types-resolve.mjs",
-      ),
+      pathToFileURL(
+        path.resolve(
+          import.meta.dirname,
+          "../../scripts/strip-types-resolve.mjs",
+        ),
+      ).href,
     ],
     server: {
       deps: {
