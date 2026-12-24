@@ -17,18 +17,8 @@ does not save defaults.
 
 ## Search syntax
 
-:::caution[Search syntax]
-Sentry search uses **implicit AND** — space-separated terms are all required.
-**AND/OR operators are not supported** for issue search. Use alternatives:
-- `key:[val1,val2]` — in-list syntax (matches val1 OR val2 for one key)
-- `status:[resolved,ignored]` or `substatus:[regressed,escalating]` — `is:` has no in-list form
-- Run separate queries for different terms
-- `*term*` — wildcard matching
-
-The CLI rewrites same-key ORs to in-lists automatically, including `is:resolved OR is:ignored` → `status:[resolved,ignored]`.
-
-Full syntax reference: [Sentry Search Docs](https://docs.sentry.io/concepts/search/)
-:::
+`substatus:[regressed,escalating]` works like `status:[…]`. Run separate queries
+for terms that an in-list can't express.
 
 ## Magic selectors
 
@@ -54,24 +44,15 @@ After opening an issue, compare which releases, servers, or browsers account for
 its events. `issue view` shows tags on the latest event; `issue tags` aggregates
 across the issue's retained events.
 
-The result contains up to **9 top values**, ordered by count. Human output shows
-each value's count and percentage of **all retained events**, including events
-with a missing value. Any remainder appears as "Other values (not shown)";
-percentages are never calculated from just the displayed rows. Retention limits
-apply, so this total can differ from the issue's lifetime event count.
-
-`--environment` selects one environment; omitting it includes all environments.
-This aggregate does **not** support `--period`, `--query`, `--limit`, or cursor
-pagination. Use `issue events` when you need filtered event records. For example,
-after identifying a release, inspect recent events with
+Human output shows any remainder as "Other values (not shown)". Retention limits
+apply, so the total can differ from the issue's lifetime event count. Use
+`issue events` when you need filtered event records. For example, after
+identifying a release, inspect recent events with
 `sentry issue events FRONT-ABC --query 'release:1.2.3' --period 7d`.
 
-JSON preserves `key`, `name`, `totalValues`, and `topValues`, including counts and
-first/last seen timestamps. Values and counts may be `null`; missing data is not
-zero. `--fields` selects top-level fields. To discover tag keys, inspect the
-latest event with `sentry issue view <issue>`; it may not contain every tag used
-by earlier events. A tag with no retained values, or an unknown environment,
-can return a not-found error.
+In JSON, values and counts may be `null`; missing data is not zero. The latest
+event may not have every tag that earlier events used. A tag with no retained
+values, or an unknown environment, can return a not-found error.
 
 ## Short IDs and organizations
 
@@ -103,15 +84,7 @@ containing `issue`, `org`, `issueId`, and `rootCauses`, even for one issue.
 
 ## Seer AI plans
 
-`sentry issue plan` generates a fix plan and runs root cause analysis first if
-needed.
-
-**Requirements:**
-
-- Seer AI enabled for your organization
-- GitHub integration configured with repository access
-- Code mappings set up to link stack frames to source files
-- Root cause analysis is run automatically if needed (the `plan` command triggers `explain` first)
+`sentry issue plan` also needs Seer AI enabled for your organization.
 
 ## Resolving in a release
 
@@ -122,16 +95,6 @@ locally for 7 days). If any step fails, the command stops with a clear
 error pointing you at `--in @commit:<repo>@<sha>` or `sentry repo list <org>/`
 — no silent fallback to a different resolution mode.
 :::
-
-## Merging issues
-
-Consolidate multiple issues (e.g. same logical error split by Sentry's
-default stack-trace grouping) into a single canonical group with
-`sentry issue merge`. Without `--into`, Sentry picks the parent (typically
-the largest by event count).
-
-All merged issues must share an organization; cross-org merges are rejected.
-Non-error issue types (performance, info, etc.) cannot be merged.
 
 ## Archiving issues
 
@@ -153,10 +116,6 @@ forever. Use `--until` to set a condition for automatic unarchival.
 
 ## Linking external issues
 
-`sentry issue link` links an existing tracker issue or GitHub pull request to a
-Sentry issue.
-
-The matching integration must already be installed in the Sentry organization.
 Linking requires a Sentry version with native issue URL resolution and guarded
 Sentry App callbacks; older self-hosted versions may require an upgrade.
 Native integrations include GitHub, GitHub Enterprise, Jira, Jira Server,
@@ -182,21 +141,17 @@ Their `/pull/NUMBER` and `/issues/NUMBER` URLs identify the same resource for
 duplicate detection and unlinking. Linking a PR does not mark it as a fix or
 resolve the Sentry issue.
 
-This command does not create a tracker issue or link a commit. Existing
-integration status-sync settings continue to apply after linking.
+Linking does not link a commit. Existing integration status-sync settings
+continue to apply after linking.
 
 ### Link permissions
 
-Linking requires `event:write` and access to the Sentry project. Discovering
-Sentry Apps also requires `org:read`. Both scopes are included in the default
-OAuth login. If an older OAuth session lacks the
-requested scopes, the CLI offers reauthorization after a permission error.
+The default OAuth login includes the scopes that linking needs. If an older OAuth
+session lacks them, the CLI offers reauthorization after a permission error.
 Use `sentry auth login` to request the current default scopes. Environment tokens must
 be updated separately.
 
 ## Unlinking external issues
-
-`sentry issue unlink` removes an association without deleting either issue.
 
 Use `--yes` for non-interactive execution. `--dry-run` shows whether the link
 exists without removing it. If the association is already absent, the command
@@ -211,8 +166,7 @@ integration links.
 
 ### Unlink permissions
 
-Unlink requires **`event:write` and access to the Sentry project**; `event:admin`
-is also accepted. The organization's “Let Members Delete Events” setting does
-not restrict unlinking on updated Sentry versions.
+The organization's “Let Members Delete Events” setting does not restrict
+unlinking on updated Sentry versions.
 
 Granting a token more scopes does not override project-access policy.

@@ -74,6 +74,11 @@ export type Command = {
    */
   __primaryUsage?: string;
   __examples?: readonly CommandExample[];
+  /**
+   * The description as the command declares it. Stricli's `fullDescription`
+   * also holds the JSON fields and examples.
+   */
+  __fullDescription?: string;
   /** Set by `buildCommand({ destructive: true })` and `buildDeleteCommand`. */
   __destructive?: boolean;
   /** Set by `buildCommand({ supportsLocal: true })`. */

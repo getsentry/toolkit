@@ -252,7 +252,7 @@ export const defaultsCommand = buildCommand({
       "View and manage persistent CLI default settings.\n\n" +
       "With no arguments, shows all current defaults. Pass a key and value\n" +
       "to set a default, or use `--clear` to remove defaults.\n\n" +
-      "## Recognized keys\n\n" +
+      "Keys:\n\n" +
       "| Key | Description |\n" +
       "|-----|------------|\n" +
       "| `org` | Default organization slug |\n" +
