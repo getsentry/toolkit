@@ -186,6 +186,12 @@ function staticText(node) {
   if (node?.type === "ConditionalExpression") {
     return `${staticText(node.consequent)}\n${staticText(node.alternate)}`;
   }
+  if (
+    node?.type === "TSAsExpression" ||
+    node?.type === "TSSatisfiesExpression"
+  ) {
+    return staticText(node.expression);
+  }
   return "";
 }
 
@@ -376,9 +382,12 @@ function parameterName(node) {
   return undefined;
 }
 
-/** Whether an object literal defines a flag, such as `{ kind: "boolean" }`. */
+/**
+ * Whether an object literal defines a flag, such as `{ kind: "boolean" }` or
+ * `{ kind: "boolean" as const }`.
+ */
 function isFlagDefinition(node) {
-  return objectProperty(node, "kind")?.value.type === "Literal";
+  return staticText(objectProperty(node, "kind")?.value) !== "";
 }
 
 /** Why a `parse` value declares no completion kind, or `undefined`. */

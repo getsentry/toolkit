@@ -173,6 +173,11 @@ tester.run("no-dependent-flags", plugin.rules["no-dependent-flags"], {
     },
     {
       filename: commands,
+      code: 'const FLAG = { kind: "parsed" as const, parse, brief: "Required: build to compare" as const };',
+      errors: 1,
+    },
+    {
+      filename: commands,
       code: 'throw new ContextError("GitHub account (--github-org)", usageHint(), []);',
       errors: 1,
     },
