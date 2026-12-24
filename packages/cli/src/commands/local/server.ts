@@ -1559,9 +1559,10 @@ export const serverCommand = buildCommand({
     fullDescription:
       "Start a local development server that captures envelopes from\n" +
       "Sentry SDKs in your dev stack and tails them to the terminal.\n\n" +
-      "If a server is already listening on the port, the command connects\n" +
-      "as an SSE consumer and tails events from it. Otherwise it starts\n" +
-      "its own server. Use --open to launch the Sentry Local UI.\n\n" +
+      "Events stay in a session for three hours after it stops. With --port,\n" +
+      "--host 0.0.0.0 or --allowed-origin, it starts its own server instead,\n" +
+      "or connects to the one on that port, and keeps nothing.\n" +
+      "Use --open to launch the Sentry Local UI.\n\n" +
       "A bare `sentry local` runs the project's dev command instead, as\n" +
       "`sentry local run` does, when it detects one. --quiet always serves.\n\n" +
       "Use --json to stream versioned JSON records to stdout for scripts\n" +
@@ -1574,8 +1575,7 @@ export const serverCommand = buildCommand({
       },
       { description: "Use a custom port", run: "local serve --port 9000" },
       {
-        description:
-          "Receive into a daemon session that outlives this terminal",
+        description: "Receive into a session with a name of its own",
         run: "local serve --session worker",
       },
       {
@@ -1637,7 +1637,8 @@ export const serverCommand = buildCommand({
       session: {
         kind: "parsed",
         parse: parseSessionName,
-        brief: "Create a daemon-owned telemetry session with this name",
+        brief:
+          "Capture into the open session with this name, or create one (default: the directory name)",
         optional: true,
       },
     },
@@ -1673,35 +1674,45 @@ export const serverCommand = buildCommand({
     const port = flags.port ?? DEFAULT_PORT;
     const url = formatLocalServerUrl(flags.host, port);
 
-    if (flags.session) {
-      const {
-        createLocalDaemonSession,
-        leasedStreamUrl,
-        releaseLocalDaemonSession,
-        warnMaxEnvelopesIgnoredOnJoin,
-      } = await import("./daemon.js");
-      // Like `local run --session`, join the open session with this name and
-      // hold a lease, so serve never closes a session a run still uses.
-      const session = await createLocalDaemonSession({
-        maxEnvelopes: flags["max-envelopes"],
-        cwd: this.cwd,
-        host: flags.host,
-        label: flags.session,
-        port: flags.port,
-        reuse: true,
-      });
+    // Join the open session with this name and hold a lease, so serve never
+    // closes a session a run still uses.
+    const { joinCommandSession } = await import("./command-session.js");
+    const { listenOtlpPort, OTLP_HTTP_PORT, sessionOtlpReceiver } =
+      await import("./otlp-port.js");
+    const session = await joinCommandSession(flags, this.cwd);
+    if (session) {
+      const { leasedStreamUrl, releaseLocalDaemonSession } =
+        await import("./daemon.js");
+      const { origin } = new URL(session.streamUrl);
+      const controller = new AbortController();
+      const otlpUrl = await listenOtlpPort(
+        sessionOtlpReceiver(session.ingestUrl),
+        controller.signal,
+        flags.host,
+      );
       logger.info(
         session.reused
           ? `Joining open session ${bold(session.label)}`
           : "Sentry Local telemetry session",
       );
-      warnMaxEnvelopesIgnoredOnJoin(session, flags["max-envelopes"]);
       printLocalViewerHint(session.streamUrl, useJson);
       logger.info(`  Session: ${bold(session.id)} (${session.label})`);
+      // The daemon's own address outlives this session, so it can stay in an
+      // app's config.
+      logger.info(
+        `  Ingest: ${bold(`${origin}/stream`)} (goes to the newest open session)`,
+      );
+      logger.info(
+        otlpUrl
+          ? `  OTLP:   ${bold(otlpUrl)} (HTTP)`
+          : `  OTLP:   ${bold(`${origin}/stream`)} (HTTP; port ${OTLP_HTTP_PORT} is not available)`,
+      );
+      logger.info(
+        `  Set ${bold("SENTRY_SPOTLIGHT")}=${origin}/stream in your app`,
+      );
       logger.info("Press Ctrl-C to stop.");
       await openLocalUiIfRequested(flags.open, session.streamUrl);
 
-      const controller = new AbortController();
       const stop = () => controller.abort();
       process.once("SIGINT", stop);
       process.once("SIGTERM", stop);
@@ -1713,7 +1724,7 @@ export const serverCommand = buildCommand({
             showAttributes: flags.attributes,
             signal: controller.signal,
             streamUrl: leasedStreamUrl(session),
-            url: new URL(session.streamUrl).origin,
+            url: origin,
             useJson,
             onRecord: records.push,
           }),
@@ -1721,6 +1732,7 @@ export const serverCommand = buildCommand({
       } finally {
         process.removeListener("SIGINT", stop);
         process.removeListener("SIGTERM", stop);
+        controller.abort();
         await releaseLocalDaemonSession(session);
       }
       return;
@@ -1806,8 +1818,9 @@ export const serverCommand = buildCommand({
     });
 
     const { server, port: boundPort } = await tryListen(app, port, flags.host);
-    const { listenOtlpPort, OTLP_HTTP_PORT } = await import("./otlp-port.js");
-    const otlpUrl = await listenOtlpPort(app, server, flags.host);
+    const closed = new AbortController();
+    server.once("close", () => closed.abort());
+    const otlpUrl = await listenOtlpPort(app, closed.signal, flags.host);
 
     const listenUrl = formatLocalServerUrl(flags.host, boundPort);
     logger.info("Sentry Local Dev Server");

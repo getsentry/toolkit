@@ -143,9 +143,6 @@ describe("Local control plane", () => {
         );
       }),
     );
-    expect(
-      (await plane.app.request("/stream", { method: "POST" })).status,
-    ).toBe(403);
     const preflight = await plane.app.request("/stream", {
       method: "OPTIONS",
       headers: {
@@ -969,6 +966,57 @@ describe("Local control plane", () => {
     expect(
       plane.sessionStore.getBuffer(session.id).read({ all: true }),
     ).toHaveLength(3);
+  });
+
+  test("sends what arrives without a session to the newest open one", async () => {
+    const plane = createLocalControlPlane({ controlToken: CONTROL_TOKEN });
+    const post = async (path: string, headers: Record<string, string> = {}) =>
+      (
+        await plane.app.request(path, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/x-sentry-envelope",
+            ...headers,
+          },
+          body: '{}\n{"type":"event"}\n{"message":"hi"}',
+        })
+      ).status;
+    expect(await post("/stream")).toBe(404);
+
+    const older = plane.sessionStore.create({ label: "older", cwd: "/a" });
+    const newest = plane.sessionStore.create({ label: "newest", cwd: "/b" });
+    const held = (id: string) =>
+      plane.sessionStore.getBuffer(id).read({ all: true }).length;
+    // The newest one, not the one that was active last.
+    const later = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 1000);
+    expect(await post(`/stream/${older.id}`)).toBe(200);
+    later.mockRestore();
+    plane.sessionStore.reset(older.id);
+    expect(await post("/stream")).toBe(200);
+    expect(await post("/api/1/envelope/")).toBe(200);
+    // An Android emulator's address for this computer.
+    expect(await post("http://10.0.2.2:8969/stream")).toBe(200);
+    expect([held(older.id), held(newest.id)]).toEqual([0, 3]);
+
+    const evil = { Origin: "https://evil.example" };
+    expect(await post("/stream", evil)).toBe(403);
+    expect(await post("http://evil.example:8969/stream", evil)).toBe(403);
+    // A session's own URL stays limited to loopback.
+    expect(await post(`http://10.0.2.2:8969/stream/${newest.id}`)).toBe(403);
+    const preflight = await plane.app.request("/stream", {
+      method: "OPTIONS",
+      headers: {
+        Origin: "http://localhost:3000",
+        "Access-Control-Request-Method": "POST",
+      },
+    });
+    expect(preflight.headers.get("Access-Control-Allow-Origin")).toBe(
+      "http://localhost:3000",
+    );
+
+    plane.sessionStore.close(newest.id);
+    expect(await post("/stream")).toBe(200);
+    expect([held(older.id), held(newest.id)]).toEqual([1, 3]);
   });
 
   test("drops the DSN, which only points back at the session, from envelope headers", async () => {

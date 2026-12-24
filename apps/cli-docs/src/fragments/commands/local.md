@@ -138,7 +138,7 @@ Crashed processes aren't restarted. If the file uses something `sentry local run
 
 ## Run in the background
 
-`sentry local run --detach` (`-d`) starts your app and gives you the prompt back. `sentry local run --wait` (`-w`) does the same once your app is ready, so a script or coding agent knows when to go on. The app runs in a [session](#sessions), named after the directory unless you pass `--session <name>`:
+`sentry local run --detach` (`-d`) starts your app and gives you the prompt back. `sentry local run --wait` (`-w`) does the same once your app is ready, so a script or coding agent knows when to go on. The app runs in a [session](#sessions), named after the directory:
 
 - **See its output**: `sentry local tail <name>`. It shows what your app printed and sent so far, then follows it. Add `--once` to stop after what it has.
 - **See what runs**: `sentry local session view <name>`.
@@ -188,7 +188,7 @@ Add `--json` to get JSON records on standard output, for scripts and coding agen
 
 ## Sessions
 
-By default, events are gone when `sentry local run` exits. Name a session to keep them: `sentry local run --session web -- npm run dev`. You can then look at them from any terminal, even after your app exits:
+`sentry local run` and `sentry local serve` keep your events in a session for three hours after they stop. It's named after the directory you start them in. Choose another name with `--session`, as in `sentry local run --session web -- npm run dev`. You can then look at them from any terminal, even after your app exits:
 
 | Command | What it shows |
 |---------|---------------|
@@ -211,7 +211,9 @@ To see only one of your apps, filter by its name, as in `sentry log list @local/
 
 Add `--json` to any of them. With the session in front, as in `@local/web/4c79f60c`, you can shorten a trace, error, or message ID to its first 8 characters.
 
-Runs that use the same name at the same time share a session, so you can start services in separate terminals and still see their traces together.
+Runs that use the same name at the same time share a session, so you can start services in separate terminals and still see their traces together. In different directories, give them the same `--session`.
+
+Sessions work only on `localhost`. With `--host 0.0.0.0`, `--allowed-origin`, or a `--port` other than 8969, there is no session, and your events are gone when the command stops.
 
 Without a name, `session create` uses the directory's. A session's name also works
 in `@local/my-app`.
@@ -248,7 +250,7 @@ name. A trace, log, issue, or event ID with no session, as in
 `@local/<trace-id>`, is looked up in every session. SDKs send no log ID, so Sentry Local gives each log one.
 
 `-q "process:api"` keeps what process `api` of a
-`sentry local run --session` sent.
+`sentry local run` sent.
 
 These commands send no stored or environment token to Sentry Local: they send a
 fixed placeholder token, and no `SENTRY_CUSTOM_HEADERS`. `-q` supports filters,
@@ -283,4 +285,6 @@ all, and other `is:` values fail. `--sort` takes `date`, `new`, and `freq`.
 
 ## Port already in use
 
-`sentry local` listens on port 8969. If a `sentry local serve` already runs there, `sentry local run` uses it. If another program holds the port, `sentry local run` picks a free one and tells you. `sentry local serve`, or a port you chose with `--port`, stops with an error instead.
+`sentry local` listens on port 8969, and picks a free port if another program holds it. The output shows which one. A port you chose with `--port` stops with an error instead.
+
+Events sent to `http://localhost:8969/stream` go to the newest open session, so an app that you start yourself can always use that URL. `sentry local run` gives your app a URL of its own.

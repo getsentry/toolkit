@@ -1146,6 +1146,20 @@ processes:
           "Process exited before a trace linked two services: no spans arrived in session web",
         );
       });
+
+      test("names the session that several apps got without --session", async () => {
+        streamEnvelopes([]);
+        const { result } = await runInSession([], false, {
+          verify: true,
+          session: undefined,
+          app: ["web", "api"].map((name) =>
+            parseAppFlag(`${name}="${process.execPath}" -e ""`),
+          ),
+        });
+        await expect(result).rejects.toThrow(
+          "no spans arrived in session web. Turn on tracing in each service, run any others with --session web, and",
+        );
+      });
     });
 
     test("discards the empty session when the app cannot start", async () => {
@@ -2398,7 +2412,13 @@ setTimeout(() => {}, 3000);
       const count = 25_000;
       const lines = await recordedLines({
         chatty: [flood("chatty", count, 0), print("chatty tail", 1)],
-        quiet: [print("quiet start", 0), print("quiet tail", 1500)],
+        quiet: [
+          print("quiet start", 0),
+          print("quiet tail", 1500),
+          // Keeps it up longer than the chatty app, as the first exit ends the
+          // run. A busy machine can need more than its usual 3 seconds.
+          print("never printed", 50_000),
+        ],
       });
       const linesOf = (app: string, prefix = "") =>
         lines
@@ -3810,7 +3830,7 @@ describe("sentry local run messages", () => {
       expect(Number(receiver.port)).not.toBe(DEFAULT_PORT);
       expect(Number(receiver.port)).toBeGreaterThan(0);
       expect(info).toHaveBeenCalledWith(
-        `Port ${DEFAULT_PORT} is held by the Local daemon, so this run listens on port ${receiver.port} instead. SDKs that hard-code ${DEFAULT_PORT} won't reach it; make sure they read SENTRY_SPOTLIGHT. Add --session <name> to capture into the daemon instead.`,
+        `Port ${DEFAULT_PORT} is held by the Local daemon, so this run listens on port ${receiver.port} instead. SDKs that hard-code ${DEFAULT_PORT} won't reach it; make sure they read SENTRY_SPOTLIGHT.`,
       );
     } finally {
       info.mockRestore();

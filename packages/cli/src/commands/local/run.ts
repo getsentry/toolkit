@@ -74,13 +74,11 @@ import {
   wranglerSetupHint,
 } from "../../lib/wrangler.js";
 import {
-  createLocalDaemonSession,
   type LocalDaemonSession,
   leasedStreamUrl,
   processSessionUrls,
   releaseLocalDaemonSession,
   reportLocalDaemonProcesses,
-  warnMaxEnvelopesIgnoredOnJoin,
 } from "./daemon.js";
 import { startAppPort } from "./app-port.js";
 import {
@@ -153,6 +151,7 @@ import {
 } from "./process-names.js";
 import { defaultSessionName, parseSessionName } from "./session-name.js";
 import { startProbe } from "./readiness-probe.js";
+import { joinCommandSession } from "./command-session.js";
 import { splitSessionArgument } from "./run-session-argument.js";
 import {
   formatDetachedRun,
@@ -487,8 +486,7 @@ const TAIL_SETTLE_MS = 300;
 
 /**
  * Say that this run listens on `boundPort` because `defaultPort` is taken.
- * An SDK that hard-codes the default port sends there instead, and the
- * daemon drops traffic that isn't for a session without a word, so the
+ * An SDK that hard-codes the default port sends there instead, so the
  * notice says to use SENTRY_SPOTLIGHT.
  *
  * @param reason - Why the default port is taken, e.g. "is held by another process"
@@ -535,21 +533,12 @@ async function openEventTail({
     } catch (err) {
       if (!(freePortIfHeld && err instanceof ValidationError)) throw err;
       if (err.field === PORT_HELD_BY_DAEMON_FIELD) {
-        // The daemon's receiver only takes session traffic, and it stays up
-        // while it retains sessions, so a plain run gets its own receiver.
+        // The daemon stays up while it retains sessions, so a run that can't
+        // use one gets its own receiver.
         return {
           running: false,
-          heldNotice: (bound) => {
-            const notice = freePortNotice(
-              port,
-              bound,
-              "is held by the Local daemon",
-            );
-            // --session can't be combined with --allowed-origin.
-            return allowedOrigins?.length
-              ? notice
-              : `${notice} Add --session <name> to capture into the daemon instead.`;
-          },
+          heldNotice: (bound) =>
+            freePortNotice(port, bound, "is held by the Local daemon"),
         };
       }
       if (err.field === PORT_IN_USE_FIELD) {
@@ -884,12 +873,12 @@ export const runCommand = buildCommand({
       "the environment.\n\n" +
       "Each line the app prints also becomes a log, until the app sends its\n" +
       "own logs to Sentry.\n\n" +
+      "Events stay in a session for three hours after the app exits.\n\n" +
       "One word before -- or with --app is short for --session: 'local run\n" +
       "web -- npm run dev' runs in the session web. A word with other\n" +
       "characters than letters, numbers, hyphens, underscores and dots, such\n" +
       "as ./dev.sh, is the command, and so is one with an option after --.\n\n" +
-      "With --detach or --wait, the run stays in a session, named after the\n" +
-      "directory without --session. 'sentry local session close' stops it.\n\n" +
+      "'sentry local session close' stops a detached run.\n\n" +
       "With --json, the app's output is in the JSON stream, as log records.",
     examples: [
       {
@@ -1027,7 +1016,7 @@ export const runCommand = buildCommand({
         kind: "parsed",
         parse: parseSessionName,
         brief:
-          "Capture into the open daemon session with this name, or create one",
+          "Capture into the open session with this name, or create one (default: the directory name)",
         optional: true,
       },
       detach: {
@@ -1207,27 +1196,22 @@ export const runCommand = buildCommand({
       restart?: (name: string) => void;
       stop?: () => void;
     } = {};
-    const sessionName = flags.session;
-    const tail = sessionName
+    const joined = await joinCommandSession(flags, this.cwd);
+    const tail = joined
       ? await (async () => {
-          const session = await createLocalDaemonSession({
-            maxEnvelopes: flags["max-envelopes"],
-            cwd: this.cwd,
-            host: flags.host,
-            label: sessionName,
-            port: flags.port,
-            reuse: true,
-          });
-          if (session.reused) {
+          if (joined.reused) {
             logger.info(
-              `Joining open session ${bold(session.label)} (${session.id})`,
+              `Joining open session ${bold(joined.label)} (${joined.id})`,
+            );
+          } else if (!flags.session) {
+            logger.info(
+              `Session ${bold(joined.label)} (${joined.id}). See its events later with ${sentry`local tail ${commandArg(joined.label)}`}.`,
             );
           }
-          warnMaxEnvelopesIgnoredOnJoin(session, flags["max-envelopes"]);
-          daemonSession = session;
-          daemonSessionId = session.id;
-          daemonIngestUrl = session.ingestUrl;
-          daemonStreamUrl = session.streamUrl;
+          daemonSession = joined;
+          daemonSessionId = joined.id;
+          daemonIngestUrl = joined.ingestUrl;
+          daemonStreamUrl = joined.streamUrl;
           try {
             return attachToExistingServer({
               activeFilters,
@@ -1240,8 +1224,8 @@ export const runCommand = buildCommand({
                 ? () => processControl.stop?.()
                 : undefined,
               showAttributes: flags.attributes,
-              streamUrl: leasedStreamUrl(session),
-              url: new URL(session.streamUrl).origin,
+              streamUrl: leasedStreamUrl(joined),
+              url: new URL(joined.streamUrl).origin,
               output,
             });
           } catch (err) {
@@ -1888,7 +1872,7 @@ export const runCommand = buildCommand({
         traceLinks,
         timeout: interruptState.timedOut ? timeout : undefined,
         exitCode,
-        session: flags.session,
+        session: daemonSession?.label,
       });
       return;
     }
@@ -2116,7 +2100,7 @@ function reportTraceVerification({
   traceLinks: TraceLinkTracker;
   timeout: number | undefined;
   exitCode: number;
-  /** The session label, or undefined for a run of several apps. */
+  /** The session label, or undefined for a run with its own receiver. */
   session: string | undefined;
 }): void {
   if (link) {
@@ -2144,7 +2128,7 @@ function reportTraceVerification({
   } else if (traces > 0) {
     note = `spans from ${traces === 1 ? "1 trace" : `${traces} traces`} arrived${where}, but no service continued another's trace. Add the API's origin to the browser's tracePropagationTargets and allow the sentry-trace and baggage headers in the API's CORS settings`;
   } else {
-    note = `no spans arrived${where}. Turn on tracing in each service${session === undefined ? "" : `, run each one with --session ${session}`}, and send a request that crosses them`;
+    note = `no spans arrived${where}. Turn on tracing in each service${session === undefined ? "" : `, run any others with --session ${session}`}, and send a request that crosses them`;
   }
   throw new VerifyFailedError(
     timeout === undefined

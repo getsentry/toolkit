@@ -33,7 +33,11 @@ import {
   LOOPBACK_ORIGIN_RE,
   normalizeLocalHostname,
 } from "./loopback.js";
-import { mountLocalSentryApi, sessionStoreSource } from "./sentry-api.js";
+import {
+  mountLocalSentryApi,
+  newestSession,
+  sessionStoreSource,
+} from "./sentry-api.js";
 import { buildSSEHandler, MAX_BODY_BYTES } from "./server.js";
 import { logger } from "../../lib/logger.js";
 import type {
@@ -102,6 +106,12 @@ const SESSION_OTLP_PATHS = [SESSION_PATH, PROCESS_PATH].flatMap((path) =>
     ),
   ),
 );
+/**
+ * Where SDKs send that know only the daemon's port, such as with
+ * `spotlight: true`: the ingest and OTLP paths of a receiver without sessions.
+ */
+const UNSCOPED_INGEST_RE =
+  /^(?:\/stream)?(\/api\/[^/]+\/envelope\/?|\/v1\/(?:traces|logs)\/?)?$/;
 const SESSION_UI_ACTIONS = new Set(["reset", "close", "retention"]);
 
 /**
@@ -221,6 +231,32 @@ export function createLocalControlPlane({
     return session.id;
   };
 
+  // Without a session, an envelope goes to the one that `@local` reads. As at
+  // a receiver, an emulator or a tunnel may use another hostname for this. The
+  // session's own route still checks a browser's origin.
+  app.use("*", async (c, next) => {
+    const method =
+      c.req.method === "OPTIONS"
+        ? c.req.header("access-control-request-method")
+        : c.req.method;
+    const suffix = UNSCOPED_INGEST_RE.exec(c.req.path);
+    if (method !== "POST" || !suffix) {
+      await next();
+      return;
+    }
+    const newest = newestSession(sessionStoreSource(sessionStore));
+    if (newest?.state !== "open") return c.body(null, 404);
+    const url = new URL(c.req.url);
+    url.pathname = `${sessionPath(newest.id)}${suffix[1] ?? ""}`;
+    const headers = new Headers(c.req.raw.headers);
+    if (!isLoopbackAddressed(c.req.url, c.req.header("host"))) {
+      url.hostname = "localhost";
+      headers.set("host", url.host);
+    }
+    const scoped = new Request(new Request(url, c.req.raw), { headers });
+    return await app.fetch(scoped, c.env);
+  });
+
   app.use("*", async (c, next) => {
     if (!isLoopbackAddressed(c.req.url, c.req.header("host")))
       return c.body(null, 403);
@@ -273,14 +309,6 @@ export function createLocalControlPlane({
   });
   for (const path of [SESSION_PATH, "/stream"])
     app.use(path, async (c, next) => {
-      if (c.req.path === "/stream") {
-        if (
-          (c.req.method !== "GET" && c.req.method !== "OPTIONS") ||
-          (c.req.method === "OPTIONS" &&
-            c.req.header("access-control-request-method") !== "GET")
-        )
-          return c.body(null, 403);
-      }
       const origin = c.req.header("origin") ?? "";
       // Session URLs carry no key, so other sites must not even open them.
       if (!isLoopbackBrowserRequest(c.req.raw) && !isHostedUiOrigin(origin))

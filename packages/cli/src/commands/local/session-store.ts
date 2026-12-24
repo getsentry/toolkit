@@ -185,7 +185,10 @@ export type LocalSessionStore = {
 };
 
 /** Newest first; the ID breaks ties between sessions created together. */
-function newestFirst(left: LocalSession, right: LocalSession): number {
+export function newestFirst(
+  left: Pick<LocalSession, "createdAt" | "id">,
+  right: Pick<LocalSession, "createdAt" | "id">,
+): number {
   return right.createdAt - left.createdAt || (left.id < right.id ? 1 : -1);
 }
 

@@ -694,7 +694,7 @@ export async function ensureLocalDaemon({
           // the probe cannot tell `local serve` from `local run`; name both.
           throw portInUseError(
             port,
-            `another server, such as '${sentry`local serve`}' or '${sentry`local run`}' without --session`,
+            `another server, such as '${sentry`local serve`}' or '${sentry`local run`}' with this --port`,
           );
         }
       }

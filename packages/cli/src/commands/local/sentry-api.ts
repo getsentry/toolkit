@@ -60,7 +60,11 @@ import {
 } from "./issue-records.js";
 import { collectLogRecords, type LocalLogRecord } from "./log-list.js";
 import type { ReceiverBuffer } from "./receiver-ingest.js";
-import type { LocalSession, LocalSessionStore } from "./session-store.js";
+import {
+  type LocalSession,
+  type LocalSessionStore,
+  newestFirst,
+} from "./session-store.js";
 import { buildLocalUiUrl, isLoopbackHost } from "./ui.js";
 import {
   ERRORS,
@@ -177,7 +181,7 @@ export function sessionStoreSource(store: LocalSessionStore): LocalApiSource {
 const RECEIVER_PROJECT = "default";
 
 /**
- * A plain receiver (`local serve`, or `local run` without `--session`) as a
+ * A plain receiver (`local serve` or `local run` without a session) as a
  * {@link LocalApiSource}: its buffer is one open session, `default`.
  */
 export function receiverSource(buffer: ReceiverBuffer): LocalApiSource {
@@ -207,10 +211,10 @@ function bufferEnvelopes(buffer: ReceiverBuffer): ParsedReceiverEnvelope[] {
 }
 
 /** The newest open session, or the newest session when none is open. */
-function newestSession(source: LocalApiSource): LocalApiSession | undefined {
-  const sessions = [...source.sessions()].sort(
-    (a, b) => b.createdAt - a.createdAt,
-  );
+export function newestSession(
+  source: LocalApiSource,
+): LocalApiSession | undefined {
+  const sessions = [...source.sessions()].sort(newestFirst);
   return sessions.find((s) => s.state === "open") ?? sessions[0];
 }
 
