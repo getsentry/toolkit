@@ -973,7 +973,7 @@ export const RELATED_ISSUE_TYPE_STATUSES = [
 ] as const;
 
 /**
- * Issues related to an issue, from the private
+ * Issues related to an issue, from the experimental
  * `/organizations/{org}/issues/{issue_id}/related/` endpoint. Types and
  * statuses are enums: `getRelatedIssues` always names the types it asks for,
  * so a type Sentry adds later can't show up here.
