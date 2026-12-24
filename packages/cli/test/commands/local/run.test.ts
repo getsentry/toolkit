@@ -310,6 +310,20 @@ describe("sentry local run", () => {
     }
   });
 
+  test("suggests the apps in the project's folders, and starts none", async () => {
+    const func = (await runCommand.loader()) as unknown as RunFunc;
+    await mkdir(join(tmpDir, "web"));
+    await writeFile(
+      join(tmpDir, "web", "package.json"),
+      JSON.stringify({ scripts: { dev: "touch started" } }),
+    );
+    const flags = { port: 0, host: "localhost", verify: false, timeout: 0 };
+    await expect(func.call(makeContext(tmpDir), flags)).rejects.toThrow(
+      "sentry local run --app web='cd web && npm run dev'",
+    );
+    expect(existsSync(join(tmpDir, "web", "started"))).toBe(false);
+  });
+
   test("auto-detects dev command from package.json", async () => {
     await writeFile(
       join(tmpDir, "package.json"),

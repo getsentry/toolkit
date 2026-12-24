@@ -1,7 +1,7 @@
 /** Auto-detect the project's development server command from filesystem markers. */
 
 import { existsSync, statSync } from "node:fs";
-import { access, readFile } from "node:fs/promises";
+import { access, readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { sentry } from "./app-identity.js";
 import { logger } from "./logger.js";
@@ -13,6 +13,8 @@ export type DetectedCommand = {
   args: string[];
   /** Human label for what was detected (e.g., "package.json scripts.dev"). */
   source: string;
+  /** The package.json script that `args` runs. */
+  script?: string;
   /** Advice to show when the command may not be what the user wants. */
   hint?: string;
   /**
@@ -23,7 +25,13 @@ export type DetectedCommand = {
 };
 
 /** Ordered list of npm script names to look for in package.json. */
-const SCRIPT_PRIORITY = ["dev", "develop", "serve", "start"] as const;
+const SCRIPT_PRIORITY = [
+  "dev",
+  "develop",
+  "serve",
+  "start:dev",
+  "start",
+] as const;
 
 /** Whitespace splitter — hoisted to avoid recreating on every call. */
 const WHITESPACE_RE = /\s+/;
@@ -49,14 +57,14 @@ export type DetectOptions = {
  * Detection priority:
  * 1. artisan (Laravel) and Gemfile with bin/rails (Rails), ahead of the
  *    package.json `dev` script that only starts their asset server
- * 2. package.json scripts (dev > develop > serve > start)
+ * 2. package.json scripts (dev > develop > serve > start:dev > start)
  * 3. manage.py (Django)
  * 4. app.py, then main.py (FastAPI, Flask, or a plain Python script)
  * 5. wsgi.py (Flask, or a script with a `__main__` guard)
  * 6. FLASK_APP env var, in a project with a Python marker (Flask)
  * 7. Gemfile with config.ru (Rack)
  * 8. Cargo.toml with a binary target (Rust)
- * 9. go.mod (Go)
+ * 9. go.mod with a main package next to it (Go)
  * 10. compose.yaml and the other default Compose file names (Docker Compose)
  * 11. Makefile with a `dev` target, or another that starts a server
  *
@@ -126,6 +134,7 @@ async function tryPackageJson(
         return {
           args,
           source: `package.json scripts.${name}`,
+          script: name,
         };
       }
     }
@@ -769,15 +778,36 @@ function isFile(path: string): boolean {
   return statSync(path, { throwIfNoEntry: false })?.isFile() ?? false;
 }
 
-/** Check for go.mod and return `go run .` */
+/** Matches the first line of code in a Go file that `go run` can start. */
+const GO_MAIN_RE = /^package main\b/m;
+
+/** Matches the build tag of a Go script that isn't part of its package. */
+const GO_IGNORE_RE = /^\/\/(?:go:build| ?\+build) ignore\b/m;
+
+/**
+ * Check for a go.mod with a main package next to it and return `go run .`.
+ * A library, or a module with its commands in `cmd/`, has none.
+ */
 async function tryGoMod(cwd: string): Promise<DetectedCommand | null> {
-  // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
-  try {
-    await access(join(cwd, "go.mod"));
-    return { args: ["go", "run", "."], source: "go.mod" };
-  } catch {
+  if (!existsSync(join(cwd, "go.mod"))) {
     return null;
   }
+  const files = (await readdir(cwd)).filter(
+    (name) => name.endsWith(".go") && !name.endsWith("_test.go"),
+  );
+  const sources = await Promise.all(
+    files.map((name) =>
+      readFile(join(cwd, name), "utf-8").catch((error: unknown) => {
+        logger.debug(`Failed to read ${name}`, error);
+        return "";
+      }),
+    ),
+  );
+  return sources.some(
+    (source) => GO_MAIN_RE.test(source) && !GO_IGNORE_RE.test(source),
+  )
+    ? { args: ["go", "run", "."], source: "go.mod" }
+    : null;
 }
 
 /** The file names `docker compose` reads by default, in its own order. */

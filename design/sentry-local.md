@@ -243,6 +243,10 @@ account.
   names, before it looks for one dev command. The file only fills in the
   same named processes that `--app` gives; nothing writes one, and the
   process-compose binary is never needed.
+- When a run finds nothing to start, the error names the apps in the project's
+  folders as `--app` options to paste. It never starts them
+  (`sentry-local#suggested-apps`): in real projects such a guess is often
+  wrong, incomplete, or has two apps on one port.
 - A Makefile is read, never run, to find what to start: `make -n` runs its
   `$(shell ...)` calls. Targets that make would run side by side become
   processes only when that changes nothing else, and make still resolves what
