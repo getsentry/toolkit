@@ -1146,6 +1146,20 @@ processes:
           "Process exited before a trace linked two services: no spans arrived in session web",
         );
       });
+
+      test("names the session that several apps got without --session", async () => {
+        streamEnvelopes([]);
+        const { result } = await runInSession([], false, {
+          verify: true,
+          session: undefined,
+          app: ["web", "api"].map((name) =>
+            parseAppFlag(`${name}="${process.execPath}" -e ""`),
+          ),
+        });
+        await expect(result).rejects.toThrow(
+          "no spans arrived in session web. Turn on tracing in each service, run any others with --session web, and",
+        );
+      });
     });
 
     test("discards the empty session when the app cannot start", async () => {

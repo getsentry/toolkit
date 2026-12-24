@@ -1872,7 +1872,7 @@ export const runCommand = buildCommand({
         traceLinks,
         timeout: interruptState.timedOut ? timeout : undefined,
         exitCode,
-        session: flags.session,
+        session: daemonSession?.label,
       });
       return;
     }
@@ -2100,7 +2100,7 @@ function reportTraceVerification({
   traceLinks: TraceLinkTracker;
   timeout: number | undefined;
   exitCode: number;
-  /** The session label, or undefined for a run of several apps. */
+  /** The session label, or undefined for a run with its own receiver. */
   session: string | undefined;
 }): void {
   if (link) {
@@ -2128,7 +2128,7 @@ function reportTraceVerification({
   } else if (traces > 0) {
     note = `spans from ${traces === 1 ? "1 trace" : `${traces} traces`} arrived${where}, but no service continued another's trace. Add the API's origin to the browser's tracePropagationTargets and allow the sentry-trace and baggage headers in the API's CORS settings`;
   } else {
-    note = `no spans arrived${where}. Turn on tracing in each service${session === undefined ? "" : `, run each one with --session ${session}`}, and send a request that crosses them`;
+    note = `no spans arrived${where}. Turn on tracing in each service${session === undefined ? "" : `, run any others with --session ${session}`}, and send a request that crosses them`;
   }
   throw new VerifyFailedError(
     timeout === undefined
