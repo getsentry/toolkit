@@ -34,6 +34,7 @@ import {
 } from "../../../src/commands/local/run.js";
 import {
   checkAppNames,
+  inOwnFolder,
   parseAppFlag,
 } from "../../../src/commands/local/process-names.js";
 import {
@@ -3488,6 +3489,25 @@ describe("--app", () => {
     ["my app=npm start"],
   ])("refuses %j, which has no name or no command", (value) => {
     expect(() => parseAppFlag(value)).toThrow("Write --app as name=command");
+  });
+
+  test("takes the folder of a leading cd as the app's directory", async () => {
+    await mkdir(join(tmpDir, "apps", "api"), { recursive: true });
+    const read = (command: string) =>
+      inOwnFolder({ name: "api", command }, tmpDir);
+    expect(read("cd apps/api && npm run dev")).toEqual({
+      name: "api",
+      command: "npm run dev",
+      cwd: join(tmpDir, "apps", "api"),
+    });
+    for (const command of [
+      "npm run dev",
+      "cd missing && npm run dev",
+      "cd $APP && npm run dev",
+      "cd apps/api; npm run dev",
+    ]) {
+      expect(read(command)).toEqual({ name: "api", command });
+    }
   });
 
   test("refuses two apps with one name", () => {

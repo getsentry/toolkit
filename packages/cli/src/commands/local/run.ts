@@ -154,6 +154,7 @@ import {
 } from "./process-dependencies.js";
 import {
   checkAppNames,
+  inOwnFolder,
   type NamedCommand,
   parseAppFlag,
   SINGLE_COMMAND_NAME,
@@ -877,7 +878,10 @@ async function resolveCommands(
         "app",
       );
     }
-    return { ...given, shellCommands: checkAppNames(apps) };
+    return {
+      ...given,
+      shellCommands: checkAppNames(apps).map((app) => inOwnFolder(app, cwd)),
+    };
   }
   if (stripped.length > 0) {
     return { ...given, shellCommands: splitAppCommands(stripped) };

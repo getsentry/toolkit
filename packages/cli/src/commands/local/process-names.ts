@@ -9,6 +9,8 @@
  * ends with it, and captured output carries it as `service.name`.
  */
 
+import { statSync } from "node:fs";
+import { resolve } from "node:path";
 import { ValidationError } from "../../lib/errors.js";
 import type { Dependency } from "./process-dependencies.js";
 import type { ReadinessProbe } from "./readiness-probe.js";
@@ -19,6 +21,9 @@ import type { ReadinessProbe } from "./readiness-probe.js";
  * `FOO=1 npm start`.
  */
 const APP_FLAG_RE = /^([A-Za-z0-9_-]+)=\s*(\S[\s\S]*)$/;
+
+/** A plain `cd <folder> && ` in front of a command. */
+const CD_RE = /^cd ([\w./@-]+) && (?=\S)/;
 
 /** The name of a run's only command when it has no `--app` name. */
 export const SINGLE_COMMAND_NAME = "1";
@@ -58,6 +63,19 @@ export function parseAppFlag(value: string): NamedCommand {
     );
   }
   return { name, command: command.trim() };
+}
+
+/**
+ * Take the folder of `cd api && <command>` as the directory of the app, so its
+ * language and dotenv files are the ones that decide its environment.
+ */
+export function inOwnFolder(app: NamedCommand, cwd: string): NamedCommand {
+  const [prefix = "", folder = ""] = CD_RE.exec(app.command) ?? [];
+  const path = resolve(cwd, folder);
+  // Without the folder, the shell gives the error.
+  return folder && statSync(path, { throwIfNoEntry: false })?.isDirectory()
+    ? { ...app, command: app.command.slice(prefix.length), cwd: path }
+    : app;
 }
 
 /**
