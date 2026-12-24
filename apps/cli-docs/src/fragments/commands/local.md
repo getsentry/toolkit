@@ -114,9 +114,13 @@ If your app uses both a Sentry SDK and OpenTelemetry and you see each span twice
 
 ### Check your setup
 
-`sentry local run --verify -- <command>` starts your app, waits for its first event, and stops it. It exits 0 when an event arrives and fails when none does within 30 seconds. Change the limit with `--timeout <seconds>`. Most servers send nothing until they handle a request, so send one while it waits.
+`sentry local run --verify -- <command>` starts your app, waits for its first event, and stops it. It exits 0 when an event arrives and fails when none does within 30 seconds. Change the limit with `--timeout <seconds>`.
+
+Most apps send nothing until someone opens their page or sends a request. If yours is quiet for a few seconds, `--verify` visits the first local URL it prints, or the port that a Docker Compose service publishes. It sends one plain request, and if a web page answers, it opens your browser too. In CI, for a coding agent, or without a browser it can't run browser code, so open the page of a browser app yourself. It prints no URL? Send it a request while `--verify` waits.
 
 With [several apps](#run-several-apps), `--verify` waits for a trace that crosses two of them, such as a browser request and the API call it made. If none arrives, the error says what's missing.
+
+With [Docker Compose](#use-docker-compose), `--verify` waits for an event from each service whose code or environment mentions Sentry or OpenTelemetry, and names the ones it skips. To check only some services, name them: `sentry local run --verify -- docker compose up web api`.
 
 ## App output as logs
 
@@ -136,6 +140,22 @@ Give each app a name and a command: `sentry local run --app web='npm run dev' --
 If your project has a `process-compose.yaml`, `sentry local run` starts its processes in the order the file sets. You don't need to install [process-compose](https://f1bonacc1.github.io/process-compose/). The run ends when all of them have exited, unless the file says otherwise.
 
 Crashed processes aren't restarted. If the file uses something `sentry local run` can't do, it tells you and, when that changes what starts, stops. To start without the file, pass a command after `--` or use `--app`.
+
+### Use Docker Compose
+
+`sentry local run -- docker compose up` sends events from every service, with no change to your Compose files. The services are named in your events, so `sentry log list @local/<session> -q process:web` shows only what `web` sent.
+
+A service keeps a DSN that you set in the Compose file itself. One that comes from a `.env` file isn't used, as with other apps.
+
+If nothing arrives:
+
+- **You use `docker compose up -d`?** Run `sentry local run --detach -- docker compose up` instead.
+- **You're on Linux with a firewall such as `ufw`?** Allow Docker's networks to reach your machine at `172.17.0.1`.
+- **Your service is only on an `internal` network?** It can't reach your machine, so add it to another network while you develop.
+- **Your Docker Compose is older than 2.35?** Update it.
+- **You use rootless Docker or Podman on Linux?** This doesn't work yet. The output says so.
+
+Browser code that's bundled while an image builds doesn't get the URL. Build it when the container starts, as a dev server does.
 
 ## Run in the background
 

@@ -19,7 +19,10 @@ import {
   rm,
   writeFile,
 } from "node:fs/promises";
+import { once } from "node:events";
+import { get as httpGet, type IncomingMessage } from "node:http";
 import { dirname, join } from "node:path";
+import { text as readText } from "node:stream/consumers";
 import { run } from "@stricli/core";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -695,7 +698,7 @@ describe("sentry local run", () => {
         expect(messages).toContainEqual(expect.stringContaining(other));
         // The session, then the copy.
         expect(start.mock.calls[0]?.[0]).toContain(base);
-        expect(start.mock.calls[0]?.[2]).toBe(`${other}/stream`);
+        expect(start.mock.calls[0]?.[2]?.copyTo).toBe(`${other}/stream`);
       } finally {
         probe.mockRestore();
         start.mockRestore();
@@ -1199,6 +1202,52 @@ processes:
     });
   });
 
+  test("--verify visits the page an app prints, so it sends something", async () => {
+    const app = `
+      const http = require("node:http");
+      const server = http.createServer(async (request, response) => {
+        const body = '{}\\n{"type":"event"}\\n{"message":"hi"}';
+        const headers = { "content-type": "application/x-sentry-envelope" };
+        await fetch(process.env.SENTRY_SPOTLIGHT, { method: "POST", headers, body });
+        response.end();
+      });
+      server.listen(0, "127.0.0.1", () =>
+        console.log("On http://127.0.0.1:" + server.address().port));
+    `;
+    const info = vi.spyOn(logger, "info").mockImplementation(() => {});
+    // The preload rejects a real fetch.
+    const fetched = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (url) => {
+        const [response] = (await once(httpGet(url as URL), "response")) as [
+          IncomingMessage,
+        ];
+        return new Response(await readText(response));
+      });
+    try {
+      const func = (await runCommand.loader()) as unknown as RunFunc;
+      await func.call(
+        makeContext(),
+        {
+          port: 0,
+          host: "127.0.0.1",
+          verify: true,
+          timeout: 20,
+          "capture-output": true,
+        },
+        process.execPath,
+        "-e",
+        app,
+      );
+      const messages = info.mock.calls.map(String).join("\n");
+      expect(messages).toMatch(/Requesting http:.*so your app sends something/);
+      expect(messages).toContain("Setup verified");
+    } finally {
+      fetched.mockRestore();
+      info.mockRestore();
+    }
+  }, 30_000);
+
   test("prints the Worker setup hint in --verify mode too", async () => {
     await writeFile(join(tmpDir, "wrangler.jsonc"), "{}");
     const fakeWrangler = join(tmpDir, "wrangler");
@@ -1296,11 +1345,12 @@ processes:
         script,
         `const fs = require("node:fs");
 let n = 0;
-fs.writeFileSync(${JSON.stringify(count)}, "0");
 process.on("SIGINT", () => {
   fs.writeFileSync(${JSON.stringify(count)}, String(++n));
   if (n === 1) setTimeout(() => process.exit(0), 500);
 });
+// Last, as it tells the test that a signal can come.
+fs.writeFileSync(${JSON.stringify(count)}, "0");
 setInterval(() => {}, 1000);
 `,
       );

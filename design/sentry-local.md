@@ -14,8 +14,8 @@ account.
   app exits, and pick which event to open from a JSON summary, without viewing
   every event. It can read a whole trace, across every process in a session,
   without parsing envelopes.
-- Telemetry stays on the machine and is temporary. It lives in memory, is
-  reachable only over loopback unless the user binds a receiver to another
+- Telemetry stays on the machine and is temporary. It lives in memory, can be
+  read only over loopback unless the user binds a receiver to another
   interface, and ends when the daemon stops.
 - Existing Sentry SDK Spotlight transports work unchanged, and an app
   instrumented only with OpenTelemetry shows its traces and logs too.
@@ -254,6 +254,26 @@ account.
   processes only when that changes nothing else, and make still resolves what
   each one needs. What several of them need is made once, by a process that
   the others depend on. In doubt, the run starts one `make`.
+- A run that starts Docker Compose gives each service the variables of any
+  other app, in a Compose file added after the user's own, and never edits
+  theirs or takes over standard input (`sentry-local#docker-compose`). It adds
+  no `extra_hosts`: Docker refuses to start a service that also has
+  `network_mode: service:...`.
+- A container can't reach loopback on Docker Engine for Linux, so there each
+  service's port listens on the address of Docker's default bridge, `docker0`,
+  which Docker names. The run opens it, never the daemon or a receiver, and
+  never on `0.0.0.0`, a LAN address, or a bridge of the user's own. It only
+  takes what SDKs and OpenTelemetry exporters post, for that one service: no
+  viewer, stream, control, or `@local` route. Any container on the machine can
+  post to it, and so can a machine on the same network that routes to the
+  bridge through this one. Docker Desktop and its like need no such port,
+  because `host.docker.internal` reaches loopback.
+- A service's URLs stay the same across runs, because Compose recreates a
+  container when its environment changes, and what it wrote outside a volume
+  is lost. So its port comes from the project's directory and the service's
+  name, and its browser URL is that port on loopback, not the session's.
+- When containers can't reach the run, such as with rootless Docker, the
+  command runs as it is and a warning says why.
 - A process-compose field is never ignored in silence: one that decides what
   starts, or when, is an error until it is supported, and any other one is a
   warning (`sentry-local#process-compose`).
@@ -294,6 +314,19 @@ account.
 - With one command and no `--session`, `--verify` succeeds only when the app
   sends an event (`sentry-local#verify-receives`,
   `sentry-local#verify-no-event`).
+- With Docker Compose and no `--session`, `--verify` succeeds only when each
+  service that the command starts and that uses Sentry has sent an event
+  (`sentry-local#verify-compose-services`). Such a service has the project's
+  code, and its code or environment mentions Sentry or OpenTelemetry. When
+  that can't be known, it is waited for. The ones left out are always named,
+  because a service where someone forgot to add Sentry looks the same as one
+  without it on purpose. When no service uses Sentry, any event counts.
+- When an app is quiet for a few seconds after it answers, `--verify` visits
+  its page once, because most apps send nothing before that
+  (`sentry-local#verify-visits-page`). It sends one plain request, and opens a
+  browser only for a person at a terminal and only when a web page answers. It takes the URL that the app
+  prints or the port that a Compose service publishes, never one guessed from
+  the code, and only on loopback.
 - With several commands, `--verify` succeeds only when a trace that crosses
   them arrives, by the same test as a session
   (`sentry-local#verify-commands-trace`).
@@ -325,6 +358,13 @@ account.
 - `pydantic-settings` doesn't keep the empty `SENTRY_DSN` of a Python app. With
   `env_ignore_empty=True` it reads the dotenv file's DSN, so the app sends to
   Sentry too, and without it a field typed as a URL stops the app at startup.
+- `--verify` waits for a Docker Compose job that ends on its own, unless
+  another service waits for it with `service_completed_successfully`.
+- Compose services are senders of a run, not its processes: `session view`,
+  `session restart`, and `--wait` see one `docker compose`, and captured output
+  is under its name, not the service's.
+- Docker Compose gets no variables when a script, a Makefile, `--app`, or a
+  process-compose file starts it, nor with rootless Docker or Podman on Linux.
 - `local run` reads no `process_log_ready` condition, `liveness_probe`,
   restart policies, `replicas`, or templates from a process-compose file.
 - The daemon's Sentry API does not serve trace-meta, replays, attachments, the

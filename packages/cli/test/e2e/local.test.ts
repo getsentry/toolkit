@@ -415,6 +415,144 @@ describe("Local daemon E2E", () => {
     expect((await run).exitCode).toBe(0);
   }, 90_000);
 
+  // Only Linux runners have a Docker that runs Linux containers.
+  const hasDocker =
+    process.platform === "linux" &&
+    spawnSync("docker", ["compose", "version"]).status === 0 &&
+    spawnSync("docker", ["info"]).status === 0;
+  test.skipIf(!hasDocker)(
+    "docker compose services send to the run by name",
+    { timeout: 120_000 },
+    async () => {
+      const cwd = join(getConfigDir(), `compose-${process.pid}`);
+      await mkdir(cwd, { recursive: true });
+      const send = (service: string) =>
+        [
+          "{}",
+          '{"type":"event"}',
+          JSON.stringify({
+            event_id: service.padEnd(32, "0"),
+            message: `from ${service}`,
+          }),
+        ].join("\n");
+      const service = (name: string, more: object = {}) => ({
+        image: "busybox:1.37",
+        command: [
+          "sh",
+          "-c",
+          `wget -q -O- --header 'Content-Type: application/x-sentry-envelope' --post-data '${send(name)}' $$SENTRY_SPOTLIGHT`,
+        ],
+        ...more,
+      });
+      await writeFile(
+        join(cwd, "compose.yaml"),
+        JSON.stringify({
+          services: {
+            aa: service("aa"),
+            // Docker takes no extra_hosts with it.
+            bb: service("bb", { network_mode: "host" }),
+          },
+        }),
+      );
+      const options = {
+        cwd,
+        env: {
+          SENTRY_CONFIG_DIR: getConfigDir(),
+          SENTRY_CLI_NO_TELEMETRY: "1",
+          SENTRY_AUTH_TOKEN: "",
+          SENTRY_TOKEN: "",
+        },
+      };
+      try {
+        const port = String(await availablePort());
+        const run = await runCli(
+          ["local", "run", "--session", "stack", "--port", port],
+          options,
+        );
+        expect(run).toMatchObject({ exitCode: 0 });
+        for (const name of ["aa", "bb"]) {
+          // oxlint-disable-next-line no-await-in-loop -- one query per service
+          const { stdout } = await runCli(
+            [
+              "issue",
+              "list",
+              "@local/stack",
+              "-q",
+              `process:${name}`,
+              "--json",
+            ],
+            options,
+          );
+          const titles = (
+            JSON.parse(stdout) as { data: { title: string }[] }
+          ).data.map(({ title }) => title);
+          expect(titles).toEqual([`from ${name}`]);
+        }
+      } finally {
+        spawnSync("docker", ["compose", "down", "-t", "0"], { cwd });
+      }
+    },
+  );
+
+  test.skipIf(!hasDocker)(
+    "--verify waits for each docker compose service that mentions Sentry",
+    { timeout: 120_000 },
+    async () => {
+      const cwd = join(getConfigDir(), `compose-verify-${process.pid}`);
+      const service = async (name: string, script: string) => {
+        await mkdir(join(cwd, name), { recursive: true });
+        await writeFile(join(cwd, name, "main.sh"), script);
+        return {
+          image: "busybox:1.37",
+          command: ["sh", "/app/main.sh"],
+          volumes: [`./${name}:/app`],
+          stop_grace_period: "5s",
+        };
+      };
+      const event = '{}\\n{"type":"event"}\\n{"message":"hi"}';
+      const send = `printf '${event}' > /tmp/e; wget -q -O- --header 'Content-Type: application/x-sentry-envelope' --post-file /tmp/e $SENTRY_SPOTLIGHT`;
+      const run = (onStop: string) =>
+        `trap "${onStop}exit" TERM; sleep 60 & wait`;
+      const services = {
+        aa: await service("aa", `${send}; ${run("")}`),
+        // What it sends while it stops comes too late to count.
+        bb: await service(
+          "bb",
+          `late() { ${send}; }; ${run("late; ")} # sentry`,
+        ),
+        cc: await service("cc", run("")),
+      };
+      await writeFile(join(cwd, "compose.yaml"), JSON.stringify({ services }));
+      const verify = async (...names: string[]) =>
+        await runCli(
+          [
+            "local",
+            "run",
+            "--verify",
+            "--timeout=15",
+            `--port=${await availablePort()}`,
+            "--",
+            "docker",
+            "compose",
+            "up",
+            ...names,
+          ],
+          { cwd, env: { SENTRY_CONFIG_DIR: getConfigDir() } },
+        );
+      try {
+        const failed = await verify();
+        expect(failed.stderr).toContain(
+          "aa sent events, but nothing arrived from bb",
+        );
+        expect(failed.stderr).toContain("Didn't wait for cc (./cc)");
+        expect(failed.exitCode).not.toBe(0);
+        expect(await verify("aa")).toMatchObject({ exitCode: 0 });
+      } finally {
+        spawnSync("docker", ["compose", "down", "-t", "0"], { cwd });
+      }
+    },
+  );
+
   describe("run --detach and --wait", () => {
     /** Run `local run --json` in a new directory with these process-compose processes. */
     async function detach(

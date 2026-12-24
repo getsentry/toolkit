@@ -59,6 +59,7 @@ import {
   waitForLocalDaemonShutdown,
 } from "./daemon.js";
 import { describeLeftovers, leftoversOf } from "./leftover-apps.js";
+import { COMPOSE_STOP_GRACE_MS } from "./stop-app.js";
 import { parseTimeout } from "./run.js";
 import { DEFAULT_PORT, parsePort } from "./server.js";
 import { logger } from "../../lib/logger.js";
@@ -771,7 +772,7 @@ const RESTART_POLL_MS = 200;
 const DEFAULT_RESTART_TIMEOUT_S = 30;
 
 /** Longer than a run gives its processes to stop before it kills them. */
-const STOP_RUNS_TIMEOUT_MS = 10_000;
+const STOP_RUNS_TIMEOUT_MS = COMPOSE_STOP_GRACE_MS + 5000;
 const STOP_RUNS_POLL_MS = 50;
 
 function listProcesses(session: string): Promise<ProcessList> {
