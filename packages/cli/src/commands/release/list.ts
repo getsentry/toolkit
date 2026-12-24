@@ -726,7 +726,8 @@ export const listCommand = buildListCommand("release", {
       query: {
         kind: "parsed" as const,
         parse: sanitizeQuery,
-        brief: "Search by part of a version, or with release search syntax",
+        brief:
+          "Search by part of a version or with release search syntax, in all environments unless -e is set",
         optional: true as const,
       },
       sort: {

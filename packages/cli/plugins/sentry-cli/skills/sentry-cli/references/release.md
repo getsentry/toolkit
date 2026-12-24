@@ -23,7 +23,7 @@ List releases with adoption and health metrics
 
 **Flags:**
 - `-n, --limit <value> - Maximum number of releases to list - (default: "25")`
-- `-q, --query <value> - Search by part of a version, or with release search syntax`
+- `-q, --query <value> - Search by part of a version or with release search syntax, in all environments unless -e is set`
 - `-s, --sort <value> - Sort: date, sessions, users, crash_free_sessions (cfs), crash_free_users (cfu) - (default: "date")`
 - `-e, --environment <value>... - Filter by environment (repeatable, comma-separated)`
 - `-t, --period <value> - Health stats period (e.g., 24h, 7d, 14d, 90d) - (default: "90d")`
