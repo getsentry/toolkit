@@ -8,7 +8,11 @@ import type { SentryContext } from "../../context.js";
 import { getProject, listConversations } from "../../lib/api-client.js";
 import { sentry } from "../../lib/app-identity.js";
 import { validateLimit } from "../../lib/arg-parsing.js";
-import { parseText, textParser } from "../../lib/completion-target.js";
+import {
+  parseEnvironmentList,
+  parseText,
+  textParser,
+} from "../../lib/completion-target.js";
 import {
   advancePaginationState,
   buildPaginationContextKey,
@@ -33,6 +37,7 @@ import {
 } from "../../lib/list-command.js";
 import type { ListEnvelope } from "../../lib/org-list.js";
 import { withProgress } from "../../lib/polling.js";
+import { parseReplayEnvironmentFilter } from "../../lib/replay-search.js";
 import { toNumericId } from "../../lib/resolve-target.js";
 import {
   type OrgOptionalTarget,
@@ -44,6 +49,7 @@ import {
   type TimeRange,
   timeRangeToApiParams,
 } from "../../lib/time-range.js";
+import { shellQuote } from "../../lib/utils.js";
 import type { ConversationListItem } from "../../types/conversation.js";
 import { ConversationListItemSchema } from "../../generated/output-schemas/agent-conversation.js";
 
@@ -71,6 +77,7 @@ const CONVERSATION_SORT_VALUES = CONVERSATION_SORT_FIELDS.flatMap(
 type ListFlags = {
   readonly limit: number;
   readonly query?: string;
+  readonly environment?: readonly string[];
   readonly sort?: ConversationSort;
   readonly period: TimeRange;
   readonly json: boolean;
@@ -181,6 +188,10 @@ export const listCommand = buildListCommand("agent-conversation", {
         run: 'agent-conversation list -q "gen_ai.tool.name:search_issues"',
       },
       {
+        description: "Only show conversations from production",
+        run: "agent-conversation list my-org/my-project -e production",
+      },
+      {
         description: "Paginate through project results",
         run: "agent-conversation list my-org/my-project -c next",
       },
@@ -214,7 +225,14 @@ export const listCommand = buildListCommand("agent-conversation", {
         kind: "parsed",
         parse: parseText,
         brief:
-          "Any matching span selects its conversation; totals include all spans in selected projects and time range",
+          "Any matching span selects its conversation; totals include all spans in selected projects, environments, and time range",
+        optional: true,
+      },
+      environment: {
+        kind: "parsed",
+        parse: parseEnvironmentList,
+        brief: "Filter by environment (repeatable, comma-separated)",
+        variadic: true,
         optional: true,
       },
       sort: {
@@ -228,6 +246,7 @@ export const listCommand = buildListCommand("agent-conversation", {
     },
     aliases: {
       ...PERIOD_ALIASES,
+      e: "environment",
       n: "limit",
       q: "query",
       s: "sort",
@@ -247,9 +266,11 @@ export const listCommand = buildListCommand("agent-conversation", {
       projectId = toNumericId(projectData.id);
     }
     const scope = project ? `${org}/${project}` : `${org}/`;
+    const environment = parseReplayEnvironmentFilter(flags.environment);
 
     const contextKey = buildPaginationContextKey("agent-conversation", scope, {
       q: flags.query,
+      env: environment?.join(","),
       sort: flags.sort,
       period: serializeTimeRange(flags.period),
     });
@@ -269,6 +290,7 @@ export const listCommand = buildListCommand("agent-conversation", {
       () =>
         listConversations(org, {
           query: flags.query,
+          environment,
           sort: flags.sort,
           limit: flags.limit,
           cursor,
@@ -292,6 +314,9 @@ export const listCommand = buildListCommand("agent-conversation", {
 
     const parts: string[] = [];
     appendQueryHint(parts, flags.query);
+    if (environment) {
+      parts.push(`-e ${shellQuote(environment.join(","))}`);
+    }
     appendSortHint(parts, flags.sort);
     appendPeriodHint(parts, flags.period, DEFAULT_PERIOD);
     const flagSuffix = parts.length > 0 ? ` ${parts.join(" ")}` : "";
