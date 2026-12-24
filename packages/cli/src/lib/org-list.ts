@@ -529,6 +529,13 @@ export type OrgListConfig<
    * can't hide a better one from a later fetch.
    */
   rankMerged?: (items: TWithOrg[]) => TWithOrg[];
+
+  /**
+   * Filter and sort flags of this run as the user would type them, such as
+   * `--query='1.2' --sort "users"`. The `-c next`/`-c prev` hints repeat
+   * them, and each combination keeps its own cursors.
+   */
+  hintFlags?: string | undefined;
 };
 
 /** Extract a specific variant from the {@link ParsedOrgProject} union by its `type` discriminant. */
@@ -664,7 +671,7 @@ function runOrgAll<TEntity, TWithOrg>(
   org: string,
   flags: BaseListFlags,
 ): Promise<ListResult<TWithOrg>> {
-  const contextKey = buildOrgContextKey(org);
+  const contextKey = buildOrgContextKey(org, config.hintFlags);
   return handleOrgAll({
     config,
     org,
@@ -724,11 +731,12 @@ export async function handleOrgAll<TEntity, TWithOrg>(
   let header: string | undefined;
 
   const base = `${config.commandPrefix()} ${org}/`;
+  const flagSuffix = config.hintFlags ? ` ${config.hintFlags}` : "";
   const navHint = paginationHint({
     hasPrev,
     hasMore,
-    prevHint: `${base} -c prev`,
-    nextHint: `${base} -c next`,
+    prevHint: `${base} -c prev${flagSuffix}`,
+    nextHint: `${base} -c next${flagSuffix}`,
   });
 
   if (items.length === 0) {
@@ -1417,7 +1425,7 @@ function buildDefaultHandlers<TEntity, TWithOrg>(
       if (filtered) {
         return handleOrgAllFiltered(config, ctx.parsed.org, ctx.flags);
       }
-      const contextKey = buildOrgContextKey(ctx.parsed.org);
+      const contextKey = buildOrgContextKey(ctx.parsed.org, config.hintFlags);
       const { cursor, direction } = resolveCursor(
         ctx.flags.cursor,
         config.paginationKey,
