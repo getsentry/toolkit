@@ -32,6 +32,9 @@ const NO_APP_RE =
 const PLAIN_WORD_RE =
   process.platform === "win32" ? /^[\w./:=@()\\-]+$/ : /^[\w./:=@-]+$/;
 
+/** A folder that every shell someone pastes into reads as it is. */
+const PLAIN_FOLDER_RE = /^[\w./-]+$/;
+
 const quoteWord = (word: string): string =>
   PLAIN_WORD_RE.test(word) ? word : shellQuote(word);
 
@@ -89,7 +92,8 @@ export function appOptions(apps: readonly SuggestedApp[]): string {
   return apps
     .map(
       ({ name, command, directory }) =>
-        `--app ${name}=${shellQuote(`cd ${quoteWord(directory)} && ${command}`)}`,
+        // `--app` finds a folder with the app's name itself.
+        `--app ${name}=${shellQuote(command)}${directory === name ? "" : ` --app-cwd ${name}=${PLAIN_FOLDER_RE.test(directory) ? directory : shellQuote(directory)}`}`,
     )
     .join(" ");
 }

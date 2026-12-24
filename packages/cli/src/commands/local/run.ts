@@ -22,7 +22,7 @@ import {
 } from "node:child_process";
 import type { Server } from "node:http";
 import type { Writable } from "node:stream";
-import { join, relative, resolve } from "node:path";
+import { join, relative, resolve, sep } from "node:path";
 import { isatty } from "node:tty";
 import type { Hono } from "hono";
 import type { SentryContext } from "../../context.js";
@@ -153,10 +153,12 @@ import {
   dependencyStatus,
 } from "./process-dependencies.js";
 import {
+  type AppFolder,
   checkAppNames,
-  inOwnFolder,
   type NamedCommand,
+  parseAppCwdFlag,
   parseAppFlag,
+  placeApps,
   SINGLE_COMMAND_NAME,
 } from "./process-names.js";
 import { defaultSessionName, parseSessionName } from "./session-name.js";
@@ -195,6 +197,8 @@ type RunFlags = {
   readonly "allowed-origin"?: readonly string[];
   /** `--app name=command` values, one per process. */
   readonly app?: readonly NamedCommand[];
+  /** `--app-cwd name=folder` values, for apps not in a folder of their name. */
+  readonly "app-cwd"?: readonly AppFolder[];
   readonly detach: boolean;
   readonly wait: boolean;
 };
@@ -868,20 +872,22 @@ type ResolvedCommands = {
 async function resolveCommands(
   apps: readonly NamedCommand[],
   stripped: string[],
-  { cwd, verify }: { cwd: string; verify: boolean },
+  {
+    cwd,
+    folders,
+    verify,
+  }: { cwd: string; folders: readonly AppFolder[]; verify: boolean },
 ): Promise<ResolvedCommands> {
   const given = { args: stripped, commandSource: "" };
-  if (apps.length > 0) {
+  const placed = placeApps(checkAppNames(apps), folders, cwd);
+  if (placed.length > 0) {
     if (stripped.length > 0) {
       throw new ValidationError(
         "Pass commands with --app or after --, not both.",
         "app",
       );
     }
-    return {
-      ...given,
-      shellCommands: checkAppNames(apps).map((app) => inOwnFolder(app, cwd)),
-    };
+    return { ...given, shellCommands: placed };
   }
   if (stripped.length > 0) {
     return { ...given, shellCommands: splitAppCommands(stripped) };
@@ -1089,6 +1095,15 @@ export const runCommand = buildCommand({
         variadic: true,
         optional: true,
       },
+      "app-cwd": {
+        kind: "parsed",
+        parse: textParser(parseAppCwdFlag),
+        placeholder: "name=folder",
+        brief:
+          "Folder that a named app runs in, as in --app-cwd api=services/api (repeatable; default: the folder with the app's name, if there is one)",
+        variadic: true,
+        optional: true,
+      },
       session: {
         kind: "parsed",
         parse: parseSessionName,
@@ -1165,6 +1180,7 @@ export const runCommand = buildCommand({
       stripped,
       {
         cwd: this.cwd,
+        folders: flags["app-cwd"] ?? [],
         verify: flags.verify,
       },
     );
@@ -1180,7 +1196,7 @@ export const runCommand = buildCommand({
     }
     if (detach) {
       const exitCode = yield* runDetached({
-        apps: flags.app ?? [],
+        apps: flags.app?.length ? (shellCommands ?? []) : [],
         command: stripped,
         expected: shellCommands ?? [{ name: SINGLE_COMMAND_NAME }],
         label: flags.session || defaultSessionName(this.cwd),
@@ -1459,9 +1475,10 @@ export const runCommand = buildCommand({
       }
       for (const app of apps) {
         const after = app.named?.dependsOn?.map(({ name }) => name) ?? [];
+        const folder = relative(this.cwd, app.cwd);
         logger.info(
           shellCommands
-            ? `Starting ${bold(app.name)}${after.length > 0 ? ` after ${after.join(", ")}` : ""}: ${app.args.join(" ")}`
+            ? `Starting ${bold(app.name)}${folder && ` in ${folder}${sep}`}${after.length > 0 ? ` after ${after.join(", ")}` : ""}: ${app.args.join(" ")}`
             : `Starting: ${bold(app.args.join(" "))}`,
         );
       }

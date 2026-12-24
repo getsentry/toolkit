@@ -3,7 +3,7 @@ import { execFile, spawn, spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { type AddressInfo, createServer } from "node:net";
 import { createServer as createHttpServer } from "node:http";
-import { rmSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import {
   chmod,
   mkdir,
@@ -725,6 +725,50 @@ describe("Local daemon E2E", () => {
 
       expect((await cli("session", "close", "web")).exitCode).toBe(0);
       expect((await cli("session", "close", "apps")).exitCode).toBe(0);
+    }, 90_000);
+
+    test("runs each app in its own folder", async () => {
+      const cwd = join(getConfigDir(), "apps");
+      const folders = [join(cwd, "web"), join(cwd, "services", "my api")];
+      await Promise.all(
+        folders.map((folder) => mkdir(folder, { recursive: true })),
+      );
+      const command = await node(
+        'require("fs").writeFileSync("ran", ""); setInterval(() => {}, 1000)',
+      );
+      const port = String(await availablePort());
+      const { exitCode, stderr } = await runCli(
+        [
+          "local",
+          "run",
+          "folders",
+          "-d",
+          "--port",
+          port,
+          "--app",
+          `web=${command}`,
+          "--app",
+          `api=${command}`,
+          "--app-cwd",
+          "api=services/my api",
+        ],
+        {
+          cwd,
+          env: {
+            SENTRY_CONFIG_DIR: getConfigDir(),
+            SENTRY_CLI_NO_TELEMETRY: "1",
+            SENTRY_AUTH_TOKEN: "",
+            SENTRY_TOKEN: "",
+          },
+        },
+      );
+      expect(exitCode, stderr).toBe(0);
+      await expect
+        .poll(() => folders.map((folder) => existsSync(join(folder, "ran"))), {
+          timeout: 10_000,
+        })
+        .toEqual([true, true]);
+      expect((await cli("session", "close", "folders")).exitCode).toBe(0);
     }, 90_000);
 
     test("runs in a directory with a space in its name", async () => {

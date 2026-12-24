@@ -391,6 +391,7 @@ Run a command with the local dev server enabled
 - `--capture-output - Record the app's output as logs; --no-capture-output gives the app its terminal back`
 - `-A, --allowed-origin <value>... - Also let browser pages from this origin or hostname reach the receiver (repeatable)`
 - `--app <value>... - Start a named app through the shell, as in --app web='npm run dev' (repeatable)`
+- `--app-cwd <value>... - Folder that a named app runs in, as in --app-cwd api=services/api (repeatable; default: the folder with the app's name, if there is one)`
 - `--session <value> - Capture into the open session with this name, or create one (default: the directory name)`
 - `-d, --detach - Leave the run in the background once its processes have started`
 - `-w, --wait - Like --detach, but return only once every process is ready, by its readiness_probe if it has one`

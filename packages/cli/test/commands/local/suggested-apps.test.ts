@@ -116,19 +116,24 @@ test.skipIf(process.platform === "win32")(
   "a shell reads the options as they are meant",
   () => {
     const options = appOptions([
-      { name: "web", directory: "apps/it's web", command: "npm run dev" },
+      { name: "it-s-web", directory: "apps/it's web", command: "npm run dev" },
       { name: "api", directory: "api", command: "flask --app 'app:f()'" },
+      { name: "jobs", directory: "services/jobs", command: "go run ." },
     ]);
     const { stdout } = spawnSync("sh", ["-c", `printf '%s\\n' ${options}`], {
       encoding: "utf-8",
     });
-    const [, web, , api] = stdout.split("\n");
-    expect(api).toBe("api=cd api && flask --app 'app:f()'");
-    const command = web!.slice("web=".length).replace(/^cd/, "printf %s");
-    expect(
-      spawnSync("sh", ["-c", command.replace(/&&.*/, "")], {
-        encoding: "utf-8",
-      }).stdout,
-    ).toBe("apps/it's web");
+    expect(stdout.trim().split("\n")).toEqual([
+      "--app",
+      "it-s-web=npm run dev",
+      "--app-cwd",
+      "it-s-web=apps/it's web",
+      "--app",
+      "api=flask --app 'app:f()'",
+      "--app",
+      "jobs=go run .",
+      "--app-cwd",
+      "jobs=services/jobs",
+    ]);
   },
 );

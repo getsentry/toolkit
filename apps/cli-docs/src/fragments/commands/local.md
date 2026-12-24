@@ -135,6 +135,8 @@ Each line your app prints also becomes a log, so you can read it next to your er
 
 Give each app a name and a command: `sentry local run --app web='npm run dev' --app api='python manage.py runserver'`. They start together, and each line in the terminal starts with the app's name. When one app exits, the others stop too.
 
+An app runs in the folder with its name, if there is one: `web` runs in `web/`. For any other folder, add `--app-cwd`, as in `--app api='npm run dev' --app-cwd api=services/api`. To run `web` in the current folder although there is a `web/`, use `--app-cwd web=.`.
+
 If each app has its own folder and nothing at the top starts them all, run `sentry local run` there. It looks for apps in your top-level folders, `apps/`, and `services/`, and prints a command like the one above. It starts nothing, so check the command first, for example for two apps on the same port.
 
 ### Use a process-compose file

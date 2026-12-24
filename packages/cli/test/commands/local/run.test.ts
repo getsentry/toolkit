@@ -34,8 +34,9 @@ import {
 } from "../../../src/commands/local/run.js";
 import {
   checkAppNames,
-  inOwnFolder,
+  parseAppCwdFlag,
   parseAppFlag,
+  placeApps,
 } from "../../../src/commands/local/process-names.js";
 import {
   buildApp,
@@ -320,7 +321,7 @@ describe("sentry local run", () => {
     );
     const flags = { port: 0, host: "localhost", verify: false, timeout: 0 };
     await expect(func.call(makeContext(tmpDir), flags)).rejects.toThrow(
-      "sentry local run --app web='cd web && npm run dev'",
+      "sentry local run --app web='npm run dev'",
     );
     expect(existsSync(join(tmpDir, "web", "started"))).toBe(false);
   });
@@ -3491,23 +3492,40 @@ describe("--app", () => {
     expect(() => parseAppFlag(value)).toThrow("Write --app as name=command");
   });
 
-  test("takes the folder of a leading cd as the app's directory", async () => {
-    await mkdir(join(tmpDir, "apps", "api"), { recursive: true });
-    const read = (command: string) =>
-      inOwnFolder({ name: "api", command }, tmpDir);
-    expect(read("cd apps/api && npm run dev")).toEqual({
-      name: "api",
-      command: "npm run dev",
-      cwd: join(tmpDir, "apps", "api"),
-    });
-    for (const command of [
-      "npm run dev",
-      "cd missing && npm run dev",
-      "cd $APP && npm run dev",
-      "cd apps/api; npm run dev",
-    ]) {
-      expect(read(command)).toEqual({ name: "api", command });
-    }
+  test("runs an app in its --app-cwd, or else in the folder with its name", async () => {
+    await mkdir(join(tmpDir, "web"));
+    await mkdir(join(tmpDir, "services", "api"), { recursive: true });
+    await writeFile(join(tmpDir, "docs"), "a file");
+    const apps = ["web", "api", "docs", "jobs"].map((name) =>
+      parseAppFlag(`${name}=npm run dev`),
+    );
+    const folders = (...values: string[]) =>
+      placeApps(apps, values.map(parseAppCwdFlag), tmpDir).map(
+        ({ cwd }) => cwd,
+      );
+    expect(folders("api=services/api")).toEqual([
+      join(tmpDir, "web"),
+      join(tmpDir, "services", "api"),
+      tmpDir,
+      tmpDir,
+    ]);
+    expect(folders("web=.")[0]).toBe(tmpDir);
+  });
+
+  test.each([
+    [["services/api"], "Write --app-cwd as name=folder"],
+    [["api="], "Write --app-cwd as name=folder"],
+    [["ap=."], 'names "ap", but no --app has that name'],
+    [["api=.", "api=web"], 'Two --app-cwd folders are for "api"'],
+    [["api=missing"], "is not a directory"],
+  ])("refuses --app-cwd %j", (values, message) => {
+    expect(() =>
+      placeApps(
+        [parseAppFlag("api=npm run dev")],
+        values.map(parseAppCwdFlag),
+        tmpDir,
+      ),
+    ).toThrow(message);
   });
 
   test("refuses two apps with one name", () => {
@@ -3517,6 +3535,19 @@ describe("--app", () => {
         parseAppFlag("web=npm start"),
       ]),
     ).toThrow('Two --app commands are named "web"');
+  });
+
+  test("refuses --app-cwd without --app", async () => {
+    const func = (await runCommand.loader()) as unknown as RunFunc;
+    const flags = { port: 0, host: "127.0.0.1", verify: false, timeout: 0 };
+    await expect(
+      func.call(
+        makeContext(),
+        { ...flags, "app-cwd": [parseAppCwdFlag("web=.")] },
+        "--",
+        "npm start",
+      ),
+    ).rejects.toThrow("no --app has that name");
   });
 
   test("refuses commands after -- as well", async () => {
