@@ -2510,6 +2510,8 @@ async function* runWithVerify(
     }
   }
 
+  // Before the stop: what a service sends while it shuts down came too late.
+  const progress = awaited?.progress() ?? "";
   // Clean up — keep signal handlers active during graceful kill
   try {
     await gracefulKill(
@@ -2543,7 +2545,7 @@ async function* runWithVerify(
     case "envelope": {
       logger.info(
         awaited
-          ? `Setup verified — ${awaited.progress()} to Sentry Local`
+          ? `Setup verified — ${progress} to Sentry Local`
           : "Setup verified — your app is sending events to Sentry Local",
       );
       return;
@@ -2555,11 +2557,11 @@ async function* runWithVerify(
           "A server sends nothing until it handles a request, and a browser app until someone opens its page. Do that while --verify waits.",
         );
         // The hint about the DSN is for a run where no SDK got through.
-        if (awaited.progress().startsWith("nothing")) {
+        if (progress.startsWith("nothing")) {
           logger.warn(dsnHint(compose?.dsnBlockedBy));
         }
         throw new VerifyFailedError(
-          `Verification timed out after ${verifyTimeout}s: ${awaited.progress()}`,
+          `Verification timed out after ${verifyTimeout}s: ${progress}`,
         );
       }
       if (connected) {
@@ -2591,7 +2593,7 @@ async function* runWithVerify(
         throw appSpawnError({ args: wrangler.args, shell, cwd }, spawnError);
       }
       if (outcome.code === 0) {
-        const connected = awaited?.progress() ?? connectedNote();
+        const connected = progress || connectedNote();
         throw new VerifyFailedError(
           connected
             ? `Process exited before verifying: ${connected}`

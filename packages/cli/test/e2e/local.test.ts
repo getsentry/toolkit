@@ -506,17 +506,21 @@ describe("Local daemon E2E", () => {
           image: "busybox:1.37",
           command: ["sh", "/app/main.sh"],
           volumes: [`./${name}:/app`],
-          stop_grace_period: "0s",
+          stop_grace_period: "5s",
         };
       };
       const event = '{}\\n{"type":"event"}\\n{"message":"hi"}';
+      const send = `printf '${event}' > /tmp/e; wget -q -O- --header 'Content-Type: application/x-sentry-envelope' --post-file /tmp/e $SENTRY_SPOTLIGHT`;
+      const run = (onStop: string) =>
+        `trap "${onStop}exit" TERM; sleep 60 & wait`;
       const services = {
-        aa: await service(
-          "aa",
-          `printf '${event}' > /tmp/e; wget -q -O- --header 'Content-Type: application/x-sentry-envelope' --post-file /tmp/e $SENTRY_SPOTLIGHT; sleep 60`,
+        aa: await service("aa", `${send}; ${run("")}`),
+        // What it sends while it stops comes too late to count.
+        bb: await service(
+          "bb",
+          `late() { ${send}; }; ${run("late; ")} # sentry`,
         ),
-        bb: await service("bb", "sleep 60 # sentry"),
-        cc: await service("cc", "sleep 60"),
+        cc: await service("cc", run("")),
       };
       await writeFile(join(cwd, "compose.yaml"), JSON.stringify({ services }));
       const verify = async (...names: string[]) =>
