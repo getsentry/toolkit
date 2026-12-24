@@ -15,8 +15,6 @@ import { ApiError } from "../errors.js";
 import { logger } from "../logger.js";
 import { resolveOrgRegion } from "../region.js";
 import {
-  ASSEMBLE_MAX_WAIT_MS,
-  ASSEMBLE_POLL_INTERVAL_MS,
   type AssembleResponse,
   assembleDebugFiles,
   type ChunkInfo,
@@ -24,6 +22,7 @@ import {
   getChunkUploadOptions,
   hashBuffer,
   pickUploadEncoding,
+  pollAssemble,
   uploadMissingBufferChunks,
 } from "./chunk-upload.js";
 
@@ -164,29 +163,11 @@ export async function uploadDartSymbolMap(
   });
 
   // Step 6: Poll assemble endpoint until done
-  const deadline = Date.now() + ASSEMBLE_MAX_WAIT_MS;
-  while (Date.now() < deadline) {
-    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
-    await new Promise((r) => setTimeout(r, ASSEMBLE_POLL_INTERVAL_MS));
-
-    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
-    const pollResult = await assembleDebugFiles(org, project, assembleBody);
-
-    const { allDone: done } = checkAssembleResponse(
-      pollResult,
-      overallChecksum,
-      assembleEndpoint,
-    );
-
-    if (done) {
-      return;
-    }
-  }
-
-  throw new ApiError(
-    "Dart symbol map assembly timed out",
-    408,
-    `Assembly did not complete within ${ASSEMBLE_MAX_WAIT_MS / 1000}s`,
-    assembleEndpoint,
-  );
+  await pollAssemble({
+    assemble: () => assembleDebugFiles(org, project, assembleBody),
+    isDone: (response) =>
+      checkAssembleResponse(response, overallChecksum, assembleEndpoint)
+        .allDone,
+    entityName: "Dart symbol map",
+  });
 }

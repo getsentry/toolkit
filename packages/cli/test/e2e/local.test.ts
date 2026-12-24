@@ -179,6 +179,24 @@ async function ingest(session: Session, eventId: string, message: string) {
   expect(response.status).toBe(200);
 }
 
+/** The raw envelopes a session holds. */
+async function rawEnvelopes(session: string): Promise<string[]> {
+  const listed = await cli("envelope", "list", session);
+  expect(listed.exitCode, listed.stderr).toBe(0);
+  const { envelopes } = JSON.parse(listed.stdout) as {
+    envelopes: { id: string }[];
+  };
+  const raw: string[] = [];
+  for (const { id } of envelopes) {
+    // oxlint-disable-next-line no-await-in-loop -- CLI runs share one config directory and daemon
+    const viewed = await cli("envelope", "view", session, id);
+    expect(viewed.exitCode, viewed.stderr).toBe(0);
+    const { data } = JSON.parse(viewed.stdout) as { data: string };
+    raw.push(Buffer.from(data, "base64").toString());
+  }
+  return raw;
+}
+
 afterEach(async () => {
   await cli("daemon", "stop");
   await expect
@@ -239,7 +257,7 @@ describe("Local daemon E2E", () => {
     expect(JSON.parse(json.stdout).label).toBe("viewer-link");
   }, 30_000);
 
-  test("human list output is a table, and event view takes a unique ID prefix", async () => {
+  test("human list output is a table", async () => {
     const env = {
       SENTRY_CONFIG_DIR: getConfigDir(),
       SENTRY_CLI_NO_TELEMETRY: "1",
@@ -247,12 +265,9 @@ describe("Local daemon E2E", () => {
       SENTRY_TOKEN: "",
     };
     const session = await createSession("lists", await availablePort());
-    const first = `c0ffee00${"1".repeat(24)}`;
-    const second = `c0ffee00${"2".repeat(24)}`;
-    await ingest(session, first, "first listed event");
-    await ingest(session, second, "second listed event");
+    await ingest(session, "a".repeat(32), "listed event");
 
-    for (const command of ["session", "event", "envelope"]) {
+    for (const command of ["session", "envelope"]) {
       // oxlint-disable-next-line no-await-in-loop -- CLI runs share one config directory and daemon
       const human = await runCli(
         ["local", command, "list", ...(command === "session" ? [] : ["lists"])],
@@ -262,25 +277,6 @@ describe("Local daemon E2E", () => {
       expect(human.stdout).toMatch(/│ ID +│/);
       expect(human.stdout).not.toContain("{");
     }
-    const events = await runCli(["local", "event", "list", "lists"], { env });
-    expect(events.stdout).toContain("c0ffee001");
-    expect(events.stdout).toContain("first listed event");
-    const json = JSON.parse((await cli("event", "list", "lists")).stdout) as {
-      events: { eventId: string }[];
-    };
-    expect(json.events.map(({ eventId }) => eventId).sort()).toEqual([
-      first,
-      second,
-    ]);
-
-    const viewed = await cli("event", "view", "lists", "c0ffee001");
-    expect(viewed.exitCode, viewed.stderr).toBe(0);
-    expect(JSON.parse(viewed.stdout)).toMatchObject({ eventId: first });
-    const ambiguous = await cli("event", "view", "lists", "c0ffee00");
-    expect(ambiguous.exitCode).toBe(23);
-    expect(ambiguous.stderr).toContain(
-      'Local event ID "c0ffee00" matches more than one event in session "lists".',
-    );
   }, 30_000);
 
   test("hosted session discovery switches isolated streams and preserves retained sessions", async () => {
@@ -369,7 +365,7 @@ describe("Local daemon E2E", () => {
       "true",
     );
     expect(
-      JSON.parse((await cli("event", "list", worker.id)).stdout).events,
+      JSON.parse((await cli("envelope", "list", worker.id)).stdout).envelopes,
     ).toHaveLength(1);
   }, 30_000);
 
@@ -518,12 +514,45 @@ describe("Local daemon E2E", () => {
       expect(second.exitCode).toBe(1);
       expect(second.stderr).toContain("already runs once, api");
 
-      const logs = await cli("log", "list", "project", "api");
+      const logs = await runCli(
+        ["log", "list", "@local/project", "-q", "process:api", "--json"],
+        {
+          env: {
+            SENTRY_CONFIG_DIR: getConfigDir(),
+            SENTRY_CLI_NO_TELEMETRY: "1",
+            SENTRY_AUTH_TOKEN: "",
+            SENTRY_TOKEN: "",
+          },
+        },
+      );
       expect(logs.stdout).toContain("marker undefined");
+
+      // The session is still open, so only --once ends this.
+      const kept = await cli("tail", "project", "--once");
+      expect(kept.exitCode, kept.stderr).toBe(0);
+      expect(kept.stdout).toContain("marker undefined");
 
       const running = await pid();
       expect((await cli("session", "close", "project")).exitCode).toBe(0);
       expect(isAlive(running)).toBe(false);
+
+      const ended = await runCli(["local", "tail", "project"], {
+        env: {
+          SENTRY_CONFIG_DIR: getConfigDir(),
+          SENTRY_CLI_NO_TELEMETRY: "1",
+          SENTRY_AUTH_TOKEN: "",
+          SENTRY_TOKEN: "",
+        },
+      });
+      expect(ended.exitCode, ended.stderr).toBe(0);
+      expect(ended.stdout).toContain("once | done\n");
+      expect(ended.stdout).toContain("api  | marker undefined\n");
+      const { sessions } = JSON.parse(
+        (await cli("session", "list")).stdout,
+      ) as {
+        sessions: unknown[];
+      };
+      expect(sessions).toHaveLength(1);
     }, 90_000);
 
     test("takes the session name as one word before -- or with --app", async () => {
@@ -849,7 +878,6 @@ describe("Local daemon E2E", () => {
     const second = await createSession("duplicate", port);
     for (const parts of [
       ["session", "view"],
-      ["event", "list"],
       ["envelope", "list"],
     ]) {
       // oxlint-disable-next-line no-await-in-loop -- CLI runs share one config directory and daemon
@@ -905,23 +933,13 @@ describe("Local daemon E2E", () => {
 
     await ingest(web, "a".repeat(32), "web event");
     await ingest(worker, "b".repeat(32), "worker event");
-    const listed = await cli("event", "list", "web");
+    const listed = await cli("envelope", "list", "web");
     expect(listed.exitCode, listed.stderr).toBe(0);
-    const events = JSON.parse(listed.stdout) as {
-      events: { eventId: string; envelopeId: string }[];
+    const { envelopes } = JSON.parse(listed.stdout) as {
+      envelopes: { id: string }[];
     };
-    expect(events.events).toHaveLength(1);
-    expect(events.events[0]?.eventId).toBe("a".repeat(32));
-    const viewed = await cli("event", "view", web.id, "a".repeat(32));
-    expect(viewed.exitCode, viewed.stderr).toBe(0);
-    expect(viewed.stdout).toContain("web event");
-    expect(viewed.stdout).not.toContain("worker event");
-    const raw = await cli(
-      "envelope",
-      "view",
-      web.id,
-      events.events[0]?.envelopeId ?? "",
-    );
+    expect(envelopes).toHaveLength(1);
+    const raw = await cli("envelope", "view", web.id, envelopes[0]?.id ?? "");
     expect(raw.exitCode, raw.stderr).toBe(0);
     const envelope = JSON.parse(raw.stdout) as { data: string };
     expect(Buffer.from(envelope.data, "base64").toString()).toContain(
@@ -959,12 +977,9 @@ describe("Local daemon E2E", () => {
         })
       ).status,
     ).toBe(204);
-    expect(JSON.parse((await cli("event", "list", "web")).stdout)).toEqual({
-      events: [],
+    expect(JSON.parse((await cli("envelope", "list", "web")).stdout)).toEqual({
+      envelopes: [],
     });
-    expect((await cli("event", "list", "worker")).stdout).toContain(
-      "b".repeat(32),
-    );
     const closed = await cli("session", "close", worker.id);
     expect(closed.exitCode, closed.stderr).toBe(0);
     expect(JSON.parse(closed.stdout)).toMatchObject({
@@ -972,8 +987,8 @@ describe("Local daemon E2E", () => {
       state: "retained",
     });
     expect(
-      (await cli("event", "view", worker.id, "b".repeat(32))).stdout,
-    ).toContain("worker event");
+      JSON.parse((await cli("envelope", "list", worker.id)).stdout).envelopes,
+    ).toHaveLength(1);
   }, 30_000);
 
   test("configures retention and grows a live session without losing history or replaying duplicates", async () => {
@@ -981,8 +996,8 @@ describe("Local daemon E2E", () => {
     await ingest(session, "one", "one");
     await ingest(session, "two", "two");
     const before = JSON.parse(
-      (await cli("event", "list", session.id)).stdout,
-    ).events;
+      (await cli("envelope", "list", session.id)).stdout,
+    ).envelopes;
     const streamUrl = new URL(session.streamUrl);
     streamUrl.searchParams.set("retention", "1");
     const response = await fetch(streamUrl, {
@@ -1018,10 +1033,10 @@ describe("Local daemon E2E", () => {
       await until('"message":"four"');
       expect(text.match(/"message":"one"/g)).toHaveLength(1);
       const after = JSON.parse(
-        (await cli("event", "list", session.id)).stdout,
-      ).events;
+        (await cli("envelope", "list", session.id)).stdout,
+      ).envelopes;
       expect(after).toHaveLength(4);
-      for (const event of before) expect(after).toContainEqual(event);
+      for (const envelope of before) expect(after).toContainEqual(envelope);
       const rejected = await cli(
         "session",
         "retention",
@@ -1043,7 +1058,8 @@ describe("Local daemon E2E", () => {
       expect(updated.status).toBe(200);
       await until('"maxEnvelopes":6');
       expect(
-        JSON.parse((await cli("event", "list", session.id)).stdout).events,
+        JSON.parse((await cli("envelope", "list", session.id)).stdout)
+          .envelopes,
       ).toHaveLength(4);
       const reset = `${session.streamUrl}/ui/reset`;
       expect((await fetch(reset, { method: "POST" })).status).toBe(204);
@@ -1053,9 +1069,9 @@ describe("Local daemon E2E", () => {
       ).toBe(0);
       await ingest(session, "five", "five");
       await ingest(session, "six", "six");
-      expect(
-        JSON.parse((await cli("event", "list", session.id)).stdout).events,
-      ).toMatchObject([{ eventId: "six" }]);
+      expect(await rawEnvelopes(session.id)).toEqual([
+        expect.stringContaining("six"),
+      ]);
     } finally {
       await reader.cancel();
     }
@@ -1070,40 +1086,6 @@ describe("Local daemon E2E", () => {
       );
       expect(invalid.exitCode).not.toBe(0);
       expect(invalid.stderr).toContain("Retention limit must be an integer");
-    }
-  }, 30_000);
-
-  test("queries SDK event IDs from item headers and payloads", async () => {
-    const session = await createSession("sdk-ids", await availablePort());
-    for (const [itemHeader, payload] of [
-      [{ type: "event", event_id: "item-event" }, { message: "item ID event" }],
-      [
-        { type: "transaction" },
-        { event_id: "payload-event", transaction: "payload ID transaction" },
-      ],
-    ]) {
-      // oxlint-disable-next-line no-await-in-loop -- ingests into one session in order
-      const response = await fetch(session.ingestUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/x-sentry-envelope" },
-        body: [{ sdk: { name: "sentry.node" } }, itemHeader, payload]
-          .map((value) => JSON.stringify(value))
-          .join("\n"),
-      });
-      expect(response.status).toBe(200);
-    }
-    const listed = await cli("event", "list", session.id);
-    expect(listed.exitCode, listed.stderr).toBe(0);
-    expect(
-      JSON.parse(listed.stdout)
-        .events.map((event: { eventId: string }) => event.eventId)
-        .sort(),
-    ).toEqual(["item-event", "payload-event"]);
-    for (const eventId of ["item-event", "payload-event"]) {
-      // oxlint-disable-next-line no-await-in-loop -- CLI runs share one config directory and daemon
-      const viewed = await cli("event", "view", session.id, eventId);
-      expect(viewed.exitCode, viewed.stderr).toBe(0);
-      expect(JSON.parse(viewed.stdout).eventId).toBe(eventId);
     }
   }, 30_000);
 
@@ -1399,18 +1381,13 @@ describe("Local daemon E2E", () => {
     const session = (await created.json()) as Session;
     const eventId = "d".repeat(32);
     await ingest(session, eventId, "multi-word session event");
-    // Words after the session name processes, so its spaces need quotes here.
-    const listed = await cli("event", "list", "My App");
+    const listed = await cli("envelope", "list", "My App");
     expect(listed.exitCode, listed.stderr).toBe(0);
-    const { events } = JSON.parse(listed.stdout) as {
-      events: { envelopeId: string }[];
+    const { envelopes } = JSON.parse(listed.stdout) as {
+      envelopes: { id: string }[];
     };
-    const envelopeId = must(events[0]?.envelopeId, "a listed envelope");
+    const envelopeId = must(envelopes[0]?.id, "a listed envelope");
     for (const parts of [["My App"], ["My", "App"]]) {
-      // oxlint-disable-next-line no-await-in-loop -- CLI runs share one config directory and daemon
-      const event = await cli("event", "view", ...parts, eventId);
-      expect(event.exitCode, event.stderr).toBe(0);
-      expect(event.stdout).toContain("multi-word session event");
       // oxlint-disable-next-line no-await-in-loop -- CLI runs share one config directory and daemon
       const raw = await cli("envelope", "view", ...parts, envelopeId);
       expect(raw.exitCode, raw.stderr).toBe(0);
@@ -1419,12 +1396,9 @@ describe("Local daemon E2E", () => {
         "multi-word session event",
       );
     }
-    for (const command of ["event", "envelope"]) {
-      // oxlint-disable-next-line no-await-in-loop -- CLI runs share one config directory and daemon
-      const missingId = await cli(command, "view", session.id);
-      expect(missingId.exitCode).not.toBe(0);
-      expect(missingId.stderr).toContain(`Provide a session and ${command} ID`);
-    }
+    const missingId = await cli("envelope", "view", session.id);
+    expect(missingId.exitCode).not.toBe(0);
+    expect(missingId.stderr).toContain("Provide a session and envelope ID");
   }, 30_000);
 
   test("retains a wrapped application's session and injects scoped SDK URLs", async () => {
@@ -1476,9 +1450,9 @@ describe("Local daemon E2E", () => {
     expect(JSON.parse(listed.stdout)).toMatchObject({
       sessions: [{ label: "wrapped", state: "retained", maxEnvelopes: 1000 }],
     });
-    expect(
-      (await cli("event", "view", "wrapped", "c".repeat(32))).stdout,
-    ).toContain("wrapped app");
+    expect(await rawEnvelopes("wrapped")).toContainEqual(
+      expect.stringContaining("wrapped app"),
+    );
   }, 30_000);
 
   test("joins an open session and reaches an app that reads only SENTRY_DSN", async () => {
@@ -1532,9 +1506,9 @@ fetch(dsn.origin + path + "/api/0/envelope/", {
     expect(JSON.parse((await cli("session", "list")).stdout)).toMatchObject({
       sessions: [{ id: session.id, label: "shared", state: "open" }],
     });
-    expect(
-      (await cli("event", "view", "shared", "d".repeat(32))).stdout,
-    ).toContain("dsn only app");
+    expect(await rawEnvelopes("shared")).toEqual([
+      expect.stringContaining("dsn only app"),
+    ]);
   }, 30_000);
 
   test("leaves no session behind when the app cannot start", async () => {
@@ -1692,10 +1666,9 @@ setInterval(() => {}, 1000);
     expect(result.stdout).toContain("Local real SDK event");
     expect(result.stderr).toContain("configured for session");
     expect(result.stderr).toContain("session view");
-    expect((await cli("event", "list", "sdk")).stdout).toContain(eventId);
-    expect((await cli("event", "view", "sdk", eventId ?? "")).stdout).toContain(
-      "Local real SDK event",
-    );
+    const sent = (await rawEnvelopes("sdk")).join("\n");
+    expect(sent).toContain(eventId);
+    expect(sent).toContain("Local real SDK event");
   }, 30_000);
 
   test("recovers an expired incomplete owner and preserves live singleton ownership", async () => {
@@ -1709,14 +1682,9 @@ setInterval(() => {}, 1000);
     await createSession("same-owner", await availablePort());
     expect(await readFile(owner, "utf8")).toBe(pid);
     await ingest(first, "owner-recovery", "recovered receiver");
-    expect(
-      JSON.parse((await cli("event", "list", first.id)).stdout),
-    ).toMatchObject({
-      events: [{ eventId: "owner-recovery" }],
-    });
-    expect(
-      (await cli("event", "view", first.id, "owner-recovery")).stdout,
-    ).toContain("recovered receiver");
+    expect(await rawEnvelopes(first.id)).toEqual([
+      expect.stringContaining("recovered receiver"),
+    ]);
     await cli("daemon", "stop");
     await expect(readFile(owner, "utf8")).rejects.toMatchObject({
       code: "ENOENT",
@@ -1803,9 +1771,9 @@ setInterval(() => {}, 1000);
       ) as { pid: number };
       expect(state.pid, stderr).toBe(foreground.pid);
       await ingest(session, "foreground-owner", "foreground capture");
-      expect(
-        (await cli("event", "view", session.id, "foreground-owner")).stdout,
-      ).toContain("foreground capture");
+      expect(await rawEnvelopes(session.id)).toEqual([
+        expect.stringContaining("foreground capture"),
+      ]);
     } finally {
       reserve.close();
       await cli("daemon", "stop");

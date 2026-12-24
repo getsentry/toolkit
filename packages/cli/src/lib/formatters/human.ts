@@ -36,6 +36,7 @@ import type {
   Stacktrace,
   StacktraceEntry,
   ThreadsEntry,
+  TraceIssue,
   TraceSpan,
   Writer,
 } from "../../types/index.js";
@@ -46,7 +47,7 @@ import { getReplayIdFromEvent } from "../replay-search.js";
 import { withSerializeSpan } from "../telemetry.js";
 import { tipsSuppressed } from "../tips.js";
 import { formatAccountLabel } from "./accounts.js";
-import { type FixabilityTier, muted } from "./colors.js";
+import { type FixabilityTier, muted, red } from "./colors.js";
 import { supportsHighlightLanguage } from "./highlight.js";
 import {
   colorTag,
@@ -59,6 +60,11 @@ import {
 } from "./markdown.js";
 import { formatSavedTransformationLines } from "./saved-transformations.js";
 import { sparkline } from "./sparkline.js";
+import {
+  isFailedSpanStatus,
+  isTraceIssue,
+  traceSpanStatus,
+} from "./trace-items.js";
 import { colorizeSql, isDbSpanOp } from "./sql.js";
 import { type Column, writeTable } from "./table.js";
 import {
@@ -1284,6 +1290,33 @@ export function plainSafeMuted(text: string): string {
   return isPlainOutput() ? text : muted(text);
 }
 
+/** {@link plainSafeMuted} in red, for failures. */
+export function plainSafeRed(text: string): string {
+  return isPlainOutput() ? text : red(text);
+}
+
+/** `! error — title  PROJECT-1A`, or the event ID of an error with no issue. */
+function traceIssueLine(issue: TraceIssue): string {
+  const title = (issue.description || "(no title)").replace(/\s+/g, " ");
+  const id = issue.short_id || issue.event_id;
+  return `${plainSafeRed(`! ${issue.level || "error"}`)} — ${title}${id ? `  ${plainSafeMuted(id)}` : ""}`;
+}
+
+/** Errors to list under one span, which can have thousands. */
+const MAX_SPAN_ERRORS = 5;
+
+/** The lines of a span's errors, the last of which counts those left out. */
+function spanErrorLines(errors: readonly TraceIssue[]): string[] {
+  const lines = errors.slice(0, MAX_SPAN_ERRORS).map(traceIssueLine);
+  const more = errors.length - MAX_SPAN_ERRORS;
+  if (more > 0) {
+    lines.push(
+      plainSafeMuted(`... ${more} more error${more === 1 ? "" : "s"}`),
+    );
+  }
+  return lines;
+}
+
 type FormatSpanOptions = {
   lines: string[];
   prefix: string;
@@ -1294,11 +1327,15 @@ type FormatSpanOptions = {
 
 /**
  * Recursively format a span and its children as simple tree lines.
- * Uses "op — description (duration)" format.
- * Duration is omitted when unavailable.
+ * Uses "op — description (duration)" format, marks failed spans, and lists a
+ * span's errors under it. Duration is omitted when unavailable.
  */
 function formatSpanSimple(span: TraceSpan, opts: FormatSpanOptions): void {
   const { lines, prefix, isLast, currentDepth, maxDepth } = opts;
+  if (isTraceIssue(span)) {
+    lines.push(`${prefix}${isLast ? "└─" : "├─"} ${traceIssueLine(span)}`);
+    return;
+  }
   const op = span.op || span["transaction.op"] || "unknown";
   const desc = span.description || span.transaction || "(no description)";
 
@@ -1313,22 +1350,29 @@ function formatSpanSimple(span: TraceSpan, opts: FormatSpanOptions): void {
     line += `  ${plainSafeMuted(`(${prettyMs(durationMs)})`)}`;
   }
 
+  const status = traceSpanStatus(span);
+  if (isFailedSpanStatus(status)) {
+    line += `  ${plainSafeRed(`✗ ${String(status)}`)}`;
+  }
+
   line += `  ${plainSafeMuted(span.span_id)}`;
 
   lines.push(line);
 
-  if (currentDepth < maxDepth) {
-    const children = span.children ?? [];
-    const childCount = children.length;
-    for (const [i, child] of children.entries()) {
-      formatSpanSimple(child, {
-        lines,
-        prefix: childPrefix,
-        isLast: i === childCount - 1,
-        currentDepth: currentDepth + 1,
-        maxDepth,
-      });
-    }
+  const children = currentDepth < maxDepth ? (span.children ?? []) : [];
+  const errorLines = spanErrorLines(span.errors ?? []);
+  for (const [i, errorLine] of errorLines.entries()) {
+    const last = children.length === 0 && i === errorLines.length - 1;
+    lines.push(`${childPrefix}${last ? "└─" : "├─"} ${errorLine}`);
+  }
+  for (const [i, child] of children.entries()) {
+    formatSpanSimple(child, {
+      lines,
+      prefix: childPrefix,
+      isLast: i === children.length - 1,
+      currentDepth: currentDepth + 1,
+      maxDepth,
+    });
   }
 }
 
@@ -1641,6 +1685,9 @@ export function formatEventDetails(
       sections.push(
         buildStackTraceMarkdown(exceptionEntry, event.platform ?? undefined),
       );
+    } else if (event.message) {
+      // Without an exception, such as from captureMessage, this is the event.
+      sections.push("", "### Message", "", codeBlock(event.message));
     }
 
     // Breadcrumbs
@@ -2206,20 +2253,29 @@ export type ProjectCreatedResult = {
   /** Repository from `--repo`, and whether its root code mapping was created */
   repository?: { name: string; linked: boolean } | null;
   /** Setup guide and supported signals of the project's platform */
-  setup?: ProjectSetup;
+  setup?: ProjectCreateSetup;
 };
+
+/**
+ * The setup of a created project's platform, with the `sentry wizard`
+ * command that sets the project up when the platform has a wizard.
+ */
+export type ProjectCreateSetup =
+  | (NonNullable<ProjectSetup> & { wizard?: string })
+  | null;
 
 /**
  * Render a platform's setup guide and the signals it supports, each with
  * its docs link, as markdown lines.
  */
-function formatProjectSetupLines(setup: NonNullable<ProjectSetup>): string[] {
-  const lines = [
-    `### Set up ${text(setup.platform)}`,
-    "",
-    `Guide: ${setup.docsUrl}`,
-    "",
-  ];
+function formatProjectSetupLines(
+  setup: NonNullable<ProjectCreateSetup>,
+): string[] {
+  const lines = [`### Set up ${text(setup.platform)}`, ""];
+  if (setup.wizard) {
+    lines.push(`Wizard: ${inlineCode(setup.wizard)}`, "");
+  }
+  lines.push(`Guide: ${setup.docsUrl}`, "");
   for (const signal of setup.signals) {
     const recommended = signal.recommended ? " (recommended)" : "";
     lines.push(

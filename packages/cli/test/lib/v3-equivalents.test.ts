@@ -880,7 +880,7 @@ describe("argument errors for v3 syntax", () => {
   }
 
   test.each([
-    [["releases", "new", "1.0.0"], "release create 1.0.0"],
+    [["projects", "view", "cli"], "project view cli"],
     [
       ["releases", "files", "1.0.0", "upload-sourcemaps", "./dist"],
       "sourcemap upload ./dist --release 1.0.0",
@@ -923,11 +923,17 @@ describe("argument errors for v3 syntax", () => {
     expect(stderr).toContain("release propose-version");
   });
 
-  test("`releases new` without a version names `release create`", async () => {
-    const { stderr, exitCode } = await runCli(["releases", "new"]);
+  test.each([
+    [["releases", "new"], "release create"],
+    [["releases", "new", "1.0.0"], "release create"],
+    [["releases", "list", "my-org/"], "release list"],
+    [["attributes", "list", "my-org/"], "attribute list"],
+  ])("%j fails with 21 and names %s", async (args, expected) => {
+    const { stdout, stderr, exitCode } = await runCli(args);
     expect(exitCode).toBe(EXIT.VALIDATION);
+    expect(stdout).toBe("");
     expect(stderr).toContain("Run: ");
-    expect(stderr).toContain("release create");
+    expect(stderr).toContain(expected);
   });
 
   /**
@@ -984,6 +990,12 @@ describe("argument errors for v3 syntax", () => {
     expect(stderr).not.toContain("No flag registered");
     // The v4 command's exit code, not 252
     expect(exitCode).toBe(1);
+  });
+
+  test("`releases info` runs `release view`, not a search in a project `info`", async () => {
+    const { ran, reruns } = await runAsCli(["releases", "info", "1.0.0"]);
+    expect(ran).toBe(true);
+    expect(reruns.map((r) => r.argv)).toEqual([["release", "view", "1.0.0"]]);
   });
 
   test("`releases propose-version` runs `release propose-version` (CLI-5VS)", async () => {

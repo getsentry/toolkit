@@ -7,10 +7,12 @@ import { PassThrough } from "node:stream";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import {
   CAPTURED_OUTPUT_SDK_NAME,
+  capturedLines,
   CAPTURING_OUTPUT_ENV,
   cleanLine,
   createLineSplitter,
   createOutputCapture,
+  createProcessPrefixes,
   FLUSH_INTERVAL_MS,
   logRepeatsLine,
   MAX_BATCH_BYTES,
@@ -22,6 +24,7 @@ import {
   prefixLines,
   tailShowsEnvelope,
 } from "../../../src/commands/local/output-capture.js";
+import { stripAnsi } from "../../../src/lib/formatters/strip-ansi.js";
 import { logger } from "../../../src/lib/logger.js";
 
 type LogItem = {
@@ -450,7 +453,7 @@ describe("tailShowsEnvelope", () => {
     delete process.env[CAPTURING_OUTPUT_ENV];
   });
 
-  test("shows captured output only in a JSON tail outside a capturing run", () => {
+  test("shows captured output only when asked, outside a capturing run", () => {
     expect(
       tailShowsEnvelope({ sdk: { name: "sentry.javascript.node" } }, false),
     ).toBe(true);
@@ -458,6 +461,36 @@ describe("tailShowsEnvelope", () => {
     expect(tailShowsEnvelope(captured, true)).toBe(true);
     process.env[CAPTURING_OUTPUT_ENV] = "1";
     expect(tailShowsEnvelope(captured, true)).toBe(false);
+  });
+});
+
+describe("capturedLines", () => {
+  const line = (body: string, process?: string) => ({
+    body,
+    attributes: process ? { "service.name": { value: process } } : {},
+  });
+
+  test("gives one process's lines as it printed them", () => {
+    const prefixes = createProcessPrefixes(["1"]);
+    expect(
+      capturedLines(
+        { items: [line("  indented", "1"), line("", "1"), line("old run")] },
+        prefixes,
+      ),
+    ).toEqual(["  indented", "", "old run"]);
+  });
+
+  test("names the process of each line", () => {
+    const prefixes = createProcessPrefixes(["api"]);
+    const lines = capturedLines(
+      { items: [line("a", "api"), line("b", "worker"), line("c", "api")] },
+      prefixes,
+    );
+    expect(lines.map(stripAnsi)).toEqual([
+      "api | a",
+      "worker | b",
+      "api    | c",
+    ]);
   });
 });
 

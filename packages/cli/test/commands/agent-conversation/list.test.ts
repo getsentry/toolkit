@@ -354,6 +354,35 @@ describe("listCommand.func", () => {
     );
   });
 
+  test("filters by environment and keeps the filter when paging", async () => {
+    listConversationsSpy.mockResolvedValue({
+      data: sampleConversations,
+      nextCursor: "next-cursor-abc",
+    });
+
+    const { context, stdoutWrite } = createMockContext();
+    const func = await loadCommand(listCommand);
+    await func.call(
+      context,
+      { ...HUMAN_FLAGS, environment: ["production, canary", "staging"] },
+      ORG,
+    );
+
+    expect(listConversationsSpy).toHaveBeenCalledWith(
+      ORG,
+      expect.objectContaining({
+        environment: ["production", "canary", "staging"],
+      }),
+    );
+    expect(resolveCursorSpy).toHaveBeenCalledWith(
+      undefined,
+      "agent-conversation-list",
+      expect.stringContaining("env:production,canary,staging"),
+    );
+    const output = stdoutWrite.mock.calls.map((c) => c[0]).join("");
+    expect(output).toContain("-c next -e 'production,canary,staging'");
+  });
+
   test("passes time params to API", async () => {
     listConversationsSpy.mockResolvedValue({
       data: [],

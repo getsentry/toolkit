@@ -5,7 +5,7 @@
  */
 
 import { summarizeEvent } from "../../lib/formatters/local.js";
-import { record, text } from "./event-summary.js";
+import { record, text } from "./payload-values.js";
 import {
   exceptionValues,
   exceptionValueText,

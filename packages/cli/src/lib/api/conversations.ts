@@ -45,6 +45,7 @@ const log = logger.withTag("api.conversations");
 
 type ConversationListOptions = {
   query?: string | undefined;
+  environment?: string[] | undefined;
   sort?: NonNullable<ListOrganizationAiConversationsData["query"]>["sort"];
   cursor?: string | undefined;
   statsPeriod?: string;
@@ -75,6 +76,7 @@ async function fetchConversationsPage(
       end: options.end || undefined,
       cursor: options.cursor || undefined,
       query: options.query || undefined,
+      environment: options.environment,
       sort: options.sort,
       project: options.project ? [options.project] : undefined,
     }),

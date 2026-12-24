@@ -1,6 +1,10 @@
 import { array, constantFrom, assert as fcAssert, property } from "fast-check";
 import { describe, expect, test } from "vitest";
-import { isSameRepository, parseRemoteUrl } from "../../src/lib/git.js";
+import {
+  getRemoteHost,
+  isSameRepository,
+  parseRemoteUrl,
+} from "../../src/lib/git.js";
 import { DEFAULT_NUM_RUNS } from "../model-based/helpers.js";
 
 const slugChars = "abcdefghijklmnopqrstuvwxyz0123456789";
@@ -62,6 +66,34 @@ describe("property: parseRemoteUrl", () => {
       }),
       { numRuns: DEFAULT_NUM_RUNS },
     );
+  });
+});
+
+describe("property: getRemoteHost", () => {
+  const hostArb = array(ownerArb, { minLength: 2, maxLength: 4 }).map(
+    (labels) => ["git", ...labels, "com"].join("."),
+  );
+
+  test("every remote form of a repository has the same host", () => {
+    fcAssert(
+      property(hostArb, ownerArb, repoArb, (host, owner, repo) => {
+        const path = `${owner}/${repo}.git`;
+        const remotes = [
+          `https://${host}/${path}`,
+          `https://user:token@${host}/${path}`,
+          `ssh://git@${host}:2222/${path}`,
+          `git@${host}:${path}`,
+          `git@${host.toUpperCase()}:${path}`,
+        ];
+        expect(remotes.map(getRemoteHost)).toEqual(remotes.map(() => host));
+      }),
+      { numRuns: DEFAULT_NUM_RUNS },
+    );
+  });
+
+  test("a local path has no host", () => {
+    expect(getRemoteHost("../repo.git")).toBeUndefined();
+    expect(getRemoteHost("file:///srv/repo.git")).toBeUndefined();
   });
 });
 

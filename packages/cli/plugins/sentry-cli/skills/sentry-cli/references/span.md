@@ -154,7 +154,6 @@ Query aggregate span data
 - `-F, --field <value>... - API field or aggregate (repeatable). E.g., title, "count()", "p50(span.duration)"`
 - `-q, --query <value> - Search query (Sentry search syntax)`
 - `-s, --sort <value> - Sort field (prefix with - for desc, e.g., "-count()")`
-- `-e, --environment <value>... - Environment filter (repeatable, comma-separated)`
 - `-n, --limit <value> - Number of table rows (1-1000, default: 25); the chart shows up to 10 groups (default: 9)`
 - `-b, --time-series <value> - Chart bucket size (default: auto, e.g., 15m)`
 - `--cross-query <value>... - Only results from traces that also have a span, log, or metric matching this query: spans:<query>, logs:<query>, or metrics:<query> (repeatable)`

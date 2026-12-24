@@ -1450,17 +1450,14 @@ export const viewCommand = buildCommand({
       "  <org>/<project>/@selector - Selector in a project: my-org/my-project/@most_frequent\n\n" +
       "Pass an issue short ID followed by an event ID to resolve the project from the issue.\n" +
       "An issue short ID without an event ID shows its latest event.\n\n" +
-      "Multiple event IDs can be passed as separate arguments or newline-separated\n" +
-      "within a single argument (handy when piping from other commands).\n\n" +
-      "Besides exceptions, the output shows Sentry's default thread: the crashed\n" +
-      "thread, else the first with a stack trace. --thread shows another thread by ID\n" +
-      "or exact name, such as one that did not crash, or every thread with --thread @all.\n" +
-      "A --thread that matches no thread or several is an error that lists the threads.\n\n" +
-      "Attachment metadata (id, name, size, mimetype, download URL) is included when available.\n" +
-      "Download one with 'sentry event attachment download'.\n\n" +
-      "With --json, naming suspectCommit, codeLocation, or agentConversations in --fields\n" +
-      "adds the commit Sentry suspects, the repository file of the most relevant in-app\n" +
-      "frame, or agent conversations in the event's trace. They are fetched only when named.",
+      "Pass several event IDs as separate arguments or on separate lines of one argument.\n\n" +
+      "The stack trace is that of the crashed thread, else of the first thread that has one.\n" +
+      "--thread shows another by ID or exact name, or every thread with @all.\n\n" +
+      "Attachment metadata is included when available. Download an attachment with\n" +
+      "'sentry event attachment download'.\n\n" +
+      "With --json, these fields are fetched only when --fields names them: suspectCommit (the\n" +
+      "commit Sentry suspects), codeLocation (the repository file of the most relevant in-app\n" +
+      "frame), and agentConversations (those in the event's trace).",
     examples: [
       {
         description: "View an event",

@@ -33,10 +33,9 @@ prints a warning that names it.
 ## Charts
 
 An aggregate query's chart shows each aggregate over time. The target, `--query`,
-`--environment`, and `--period` apply to the chart and the table alike, and so do
-the default fields (`title` and `count()` for errors), so `sentry event explore`
-shows the top errors and how they trend. Repeat `--field` to chart more than one
-aggregate.
+and `--period` apply to the chart and the table alike, and so do the default
+fields (`title` and `count()` for errors), so `sentry event explore` shows the
+top errors and how they trend. Repeat `--field` to chart more than one aggregate.
 
 The chart picks its bucket size from `--period`. Pass a duration, such as
 `--time-series 15m` or `-b 15m`, to set it; `--time-series` (`-b`) with no value

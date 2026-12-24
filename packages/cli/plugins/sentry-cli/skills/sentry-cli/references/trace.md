@@ -84,6 +84,20 @@ View details of a specific trace
 - `--spans <value> - Span tree depth limit (number, "all" for unlimited, "no" to disable) - (default: "3")`
 - `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
 
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `traceId` | string | Trace ID |
+| `duration` | number | Trace duration in milliseconds |
+| `spanCount` | number | Spans in the trace |
+| `projects` | array | Slugs of the projects in it |
+| `rootTransaction` | string | Name of the root transaction |
+| `rootOp` | string | Operation of the root span |
+| `startTimestamp` | number | When the trace started, in Unix seconds |
+| `replayId` | string \| null | Newest replay linked to the trace, null when there is none; absent when the lookup failed |
+| `spans` | unknown | Root spans, each with span_id, op, description, timestamps and project_slug, its attributes under data (--full or --json), and its children |
+
 **Examples:**
 
 ```bash
@@ -138,6 +152,19 @@ View logs associated with a trace
 - `-q, --query <value> - Filter query (e.g., "severity:error", "project:backend", "project:[a,b]")`
 - `-s, --sort <value> - Sort order: "newest" (default) or "oldest" - (default: "newest")`
 - `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | string |  |
+| `project.id` | number |  |
+| `trace` | string |  |
+| `severity_number` | number |  |
+| `severity` | string |  |
+| `timestamp` | string |  |
+| `timestamp_precise` | number |  |
+| `message` | string \| null |  |
 
 **Examples:**
 

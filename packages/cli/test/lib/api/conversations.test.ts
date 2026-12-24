@@ -141,6 +141,16 @@ describe("listConversations", () => {
     expect(decodeURIComponent(getCapturedUrl())).toContain("query=has:errors");
   });
 
+  test("repeats the environment param for each environment", async () => {
+    const { getCapturedUrl } = mockOk([]);
+
+    await listConversations(ORG, { environment: ["production", "canary"] });
+
+    expect(
+      new URL(getCapturedUrl()).searchParams.getAll("environment"),
+    ).toEqual(["production", "canary"]);
+  });
+
   test("passes sort param", async () => {
     const { getCapturedUrl } = mockOk([]);
 

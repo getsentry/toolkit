@@ -1,3 +1,9 @@
+## Errors and failed spans
+
+The span tree of `trace view` marks failed spans with `✗` and lists each span's
+errors under it, up to five. `--spans` limits how deep the tree goes, so check
+the failed and error counts above it, which cover the whole trace.
+
 ## Field selection
 
 With `trace view --json --fields`, summary fields such as `traceId` and

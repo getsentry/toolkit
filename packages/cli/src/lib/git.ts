@@ -561,6 +561,24 @@ export function parseRemoteUrl(url: string): string | undefined {
   return;
 }
 
+/** Host of an SCP-style remote: the part between `@` and `:`. */
+const SCP_HOST_RE = /@([^:/]+)[:/]/;
+
+/**
+ * Get the lowercase host of a git remote URL, such as `github.com`.
+ *
+ * Handles the same forms as {@link parseRemoteUrl}.
+ *
+ * @param url - Remote URL string
+ * @returns The host without a port, or undefined if there is none
+ */
+export function getRemoteHost(url: string): string | undefined {
+  const host = URL.canParse(url)
+    ? new URL(url).hostname
+    : url.match(SCP_HOST_RE)?.[1];
+  return host?.replace(/\.$/, "").toLowerCase() || undefined;
+}
+
 /** Spaces around `/` in GitLab display names (`Group / Project`). */
 const REPO_SEPARATOR_RE = /\s*\/\s*/g;
 

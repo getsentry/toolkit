@@ -624,11 +624,11 @@ function findTraceSession(
   | undefined {
   for (const session of source.sessions()) {
     const envelopes = source.envelopes(session.id);
-    const found = findTrace(envelopes, traceId);
-    if (found && "view" in found && found.view.traceId === traceId) {
+    const view = findTrace(envelopes, traceId);
+    if (view) {
       return {
         session,
-        view: found.view,
+        view,
         spans: collectSpanRecords(envelopes).filter(
           (span) => span.traceId === traceId,
         ),
@@ -1146,12 +1146,8 @@ function linkedItem(url: URL): LinkedItem | undefined {
       const id = match.path.trace_id.toLowerCase();
       return {
         id,
-        isIn: (source, session) => {
-          const found = findTrace(source.envelopes(session.id), id);
-          return (
-            found !== undefined && "view" in found && found.view.traceId === id
-          );
-        },
+        isIn: (source, session) =>
+          findTrace(source.envelopes(session.id), id) !== undefined,
       };
     }
     case "issue": {

@@ -36,7 +36,6 @@ import { buildCommand } from "../../lib/command.js";
 import { detectFromEnv, SENTRY_DSN_ENV } from "../../lib/dsn/env.js";
 import { detectFromAllEnvFiles } from "../../lib/dsn/env-file.js";
 import {
-  choiceParser,
   parseBindHost,
   parseText,
   textParser,
@@ -54,16 +53,8 @@ import {
   VerifyFailedError,
   stringifyUnknown,
 } from "../../lib/errors.js";
+import { bold } from "../../lib/formatters/colors.js";
 import {
-  blue,
-  bold,
-  cyan,
-  green,
-  magenta,
-  yellow,
-} from "../../lib/formatters/colors.js";
-import {
-  FILTER_VALUES,
   type FilterValue,
   createReplayTracker,
   envelopeHasTelemetry,
@@ -101,9 +92,10 @@ import {
   isServerRunning,
   configureExistingRetention,
   type JsonOutput,
+  LOCAL_ATTRIBUTES_FLAG,
+  LOCAL_FILTER_FLAG,
   LOCAL_FORMAT_FLAG,
   LOCAL_TAIL_OUTPUT,
-  parseFilter,
   parsePort,
   writeTailLine,
   tryListen,
@@ -141,6 +133,7 @@ import {
 } from "./trace-links.js";
 import {
   createOutputCapture,
+  createProcessPrefixes,
   insideOutputCapture,
   type OutputCapture,
   outputCaptureEnv,
@@ -890,22 +883,14 @@ export const runCommand = buildCommand({
       "stay on your machine. To send them to Sentry too, set SENTRY_DSN in\n" +
       "the environment.\n\n" +
       "Each line the app prints also becomes a log, until the app sends its\n" +
-      "own logs to Sentry. Pass --no-capture-output to turn that off and give\n" +
-      "the app its terminal back.\n\n" +
-      "Use --verify to check your setup, --app to start several apps\n" +
-      "together, --session to keep events after the app exits, and --open to\n" +
-      "see them in the browser.\n\n" +
+      "own logs to Sentry.\n\n" +
       "One word before -- or with --app is short for --session: 'local run\n" +
-      "web -- npm run dev' runs in the session web. A word that isn't only\n" +
-      "letters, numbers, hyphens, underscores and dots, such as ./dev.sh, is\n" +
-      "the command, and so is one with an option after --.\n\n" +
-      "Use --detach to leave the run in the background once its processes have\n" +
-      "started, or --wait once they are ready: each runs and passes its\n" +
-      "readiness_probe, if it has one, or has exited with success. The run is\n" +
-      "then in a session, named after the directory without --session.\n" +
-      "'sentry local session close' stops it.\n\n" +
-      "Use --json to stream JSON records to stdout. The app's output is then\n" +
-      "part of that stream, as log records, and not printed.",
+      "web -- npm run dev' runs in the session web. A word with other\n" +
+      "characters than letters, numbers, hyphens, underscores and dots, such\n" +
+      "as ./dev.sh, is the command, and so is one with an option after --.\n\n" +
+      "With --detach or --wait, the run stays in a session, named after the\n" +
+      "directory without --session. 'sentry local session close' stops it.\n\n" +
+      "With --json, the app's output is in the JSON stream, as log records.",
     examples: [
       {
         description: "Run a Node.js dev server with the local server enabled",
@@ -923,8 +908,11 @@ export const runCommand = buildCommand({
           "local session list --json",
           "local session view web --json",
           "local session retention web --max-envelopes 2000",
-          "local event list web --json",
-          "local event view web <event-id> --json",
+          "issue list @local/web --json",
+          "issue view @local/<issue-id> --json",
+          "trace list @local/web --json",
+          "trace view @local/<trace-id> --json",
+          "log list @local/web --json",
           "local envelope list web --json",
           "local envelope view web <envelope-id> --json",
           "local session reset web",
@@ -951,7 +939,7 @@ export const runCommand = buildCommand({
           "Start the project's processes in the background, wait until they are ready, then read their logs and stop them",
         run: [
           "local run --wait --timeout 60 --session app",
-          "local log list app",
+          "local tail app --once",
           "local session close app",
         ],
       },
@@ -997,14 +985,7 @@ export const runCommand = buildCommand({
         brief: "Hostname for the local server",
         default: "localhost",
       },
-      filter: {
-        kind: "parsed",
-        parse: choiceParser(FILTER_VALUES, parseFilter),
-        brief:
-          "Only show items of this type (repeatable: error, transaction, log, ai)",
-        variadic: true,
-        optional: true,
-      },
+      filter: LOCAL_FILTER_FLAG,
       verify: {
         kind: "boolean",
         brief:
@@ -1019,12 +1000,7 @@ export const runCommand = buildCommand({
         default: "0",
       },
       format: LOCAL_FORMAT_FLAG,
-      attributes: {
-        kind: "boolean",
-        brief:
-          "Also show SDK attributes, under each transaction, span and log or in JSON",
-        default: false,
-      },
+      attributes: LOCAL_ATTRIBUTES_FLAG,
       open: {
         kind: "boolean",
         brief: "Open Sentry Local UI in the browser",
@@ -1301,7 +1277,7 @@ export const runCommand = buildCommand({
       await openLocalUiIfRequested(flags.open, viewerStreamUrl);
 
       spotlightUrl = daemonIngestUrl ?? `${url}/stream`;
-      // In a session, an app's URL names its process for `local log list`.
+      // In a session, an app's URL names its process for `-q process:<name>`.
       const urlsFor = (name: string) =>
         daemonSession
           ? processSessionUrls(daemonSession, name)
@@ -1427,11 +1403,8 @@ export const runCommand = buildCommand({
     // names before each line, as foreman shows them, but only when this run
     // reads their output anyway: --no-capture-output leaves each app its
     // terminal.
-    const nameWidth = Math.max(...apps.map(({ name }) => name.length));
-    const outputFor = (
-      name: string,
-      index: number,
-    ): ProcessOutput | undefined => {
+    const prefixFor = createProcessPrefixes(apps.map(({ name }) => name));
+    const outputFor = (name: string): ProcessOutput | undefined => {
       if (!piped || inBackground || (useJson && captureOutput)) {
         return;
       }
@@ -1440,18 +1413,17 @@ export const runCommand = buildCommand({
       if (apps.length === 1) {
         return { stdout, stderr: process.stderr };
       }
-      const color = PREFIX_COLORS[index % PREFIX_COLORS.length] ?? cyan;
-      const prefix = `${color(name.padEnd(nameWidth))} | `;
+      const prefix = prefixFor(name);
       return {
         stdout: prefixLines(stdout, prefix),
         stderr: prefixLines(process.stderr, prefix),
       };
     };
-    const procs: RunProcess[] = apps.map((app, index) => ({
+    const procs: RunProcess[] = apps.map((app) => ({
       app,
       state: "starting",
       restarts: 0,
-      output: outputFor(app.name, index),
+      output: outputFor(app.name),
       capture: captureOutput
         ? createOutputCapture({
             ingestUrl: app.captureUrl,
@@ -1997,9 +1969,6 @@ type RunProcess = {
   output: ProcessOutput | undefined;
   capture: OutputCapture | undefined;
 };
-
-/** Colors of the names before each line, in command order. */
-const PREFIX_COLORS = [cyan, magenta, yellow, green, blue];
 
 /** A process as the run reports it to the daemon. */
 function describeProcess(proc: RunProcess): LocalProcess {

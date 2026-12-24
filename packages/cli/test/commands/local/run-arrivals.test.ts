@@ -101,7 +101,7 @@ describe("nothingArrivedNotice", () => {
       agent: true,
       session: "my app",
     });
-    expect(notice).toContain("local event list 'my app' --json");
+    expect(notice).toContain("local envelope list 'my app' --json");
     expect(notice).not.toContain("--verify");
   });
 

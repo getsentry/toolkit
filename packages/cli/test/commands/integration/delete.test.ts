@@ -202,7 +202,9 @@ describe("integration delete", () => {
   });
 
   test("explains the role requirement on a 403 that survives elevation", async () => {
-    deleteSpy.mockRejectedValue(new ApiError("Forbidden", 403));
+    deleteSpy.mockRejectedValue(
+      new ApiError("Forbidden", 403, "SSO session required"),
+    );
     const { context } = createMockContext();
     const func = await loadCommand(deleteCommand);
 
@@ -210,6 +212,7 @@ describe("integration delete", () => {
       .call(context, yesFlags, "my-org/42")
       .catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).detail).toContain("SSO session required");
     expect((error as ApiError).detail).toContain("org:integrations");
     expect((error as ApiError).detail).toContain("owners and managers");
   });

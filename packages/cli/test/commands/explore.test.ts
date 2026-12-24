@@ -557,7 +557,7 @@ describe("sentry explore", () => {
           "test-org",
           expect.objectContaining({
             dataset,
-            query: `project:backend environment:production (${query})`,
+            query: `project:backend (environment:production (${query}))`,
           }),
         );
       },
@@ -584,7 +584,7 @@ describe("sentry explore", () => {
         expect.objectContaining({
           dataset: "spans",
           query:
-            "project:backend environment:production (is_transaction:true (is_transaction:true OR span.op:http.client))",
+            "project:backend (environment:production is_transaction:true (is_transaction:true OR span.op:http.client))",
         }),
       );
     });
@@ -774,15 +774,37 @@ describe("sentry explore", () => {
 
       expect(listReplaysSpy).toHaveBeenCalledWith("test-org", {
         cursor: undefined,
-        environment: ["production", "canary"],
         fields: ["id", "user", "count_errors", "urls"],
         limit: 25,
         projectSlugs: ["cli"],
-        query: undefined,
+        query: "environment:[production,canary]",
         sort: "-count_errors",
         statsPeriod: "24h",
       });
       expect(queryEventsSpy).not.toHaveBeenCalled();
+    });
+
+    test("keeps OR in a replay query with --environment", async () => {
+      resolveTargetSpy.mockResolvedValue({ org: "test-org", project: "cli" });
+      const { context } = createContext();
+
+      await func.call(
+        context,
+        {
+          ...DEFAULT_FLAGS,
+          dataset: "replays",
+          environment: ["production"],
+          query: "platform:ios OR platform:android",
+        },
+        "test-org/cli",
+      );
+
+      expect(listReplaysSpy).toHaveBeenCalledWith(
+        "test-org",
+        expect.objectContaining({
+          query: "environment:production platform:[ios,android]",
+        }),
+      );
     });
 
     test("passes replay query text without project: prefix (uses projectSlugs instead)", async () => {
@@ -922,7 +944,7 @@ describe("sentry explore", () => {
           fields: ["p95(span.duration)"],
           dataset: "spans",
           query:
-            "project:web environment:production (is_transaction:true (is_transaction:true OR span.op:http.server))",
+            "project:web (environment:production is_transaction:true (is_transaction:true OR span.op:http.server))",
         }),
       );
     });
@@ -2734,12 +2756,17 @@ describe("sentry <noun> explore", () => {
     for (const { command } of NOUN_COMMANDS) {
       expect(flagsOf(command)).not.toContain("dataset");
       expect(flagsOf(command)).not.toContain("metric");
+      expect(flagsOf(command)).not.toContain("environment");
       expect(flagsOf(command)).toContain("time-series");
     }
     expect(flagsOf(metricExploreCommand)).toEqual(
       expect.arrayContaining(["metric", "agg", "time-series"]),
     );
     expect(flagsOf(replayExploreCommand)).not.toContain("time-series");
+    expect(flagsOf(replayExploreCommand)).not.toContain("environment");
+    expect(exploreCommand.parameters.flags).toMatchObject({
+      environment: { hidden: true },
+    });
     for (const command of [spanExploreCommand, exploreCommand]) {
       expect(flagsOf(command)).toContain("cross-query");
     }
@@ -2857,6 +2884,10 @@ describe("sentry <noun> explore", () => {
     {
       flags: { dataset: "transactions" },
       command: "sentry span explore -q is_transaction:true",
+    },
+    {
+      flags: { dataset: "logs", environment: ["production,us east"] },
+      command: `sentry log explore -q 'environment:[production,"us east"]'`,
     },
   ])(
     "sentry explore names $command in a warning and runs it",

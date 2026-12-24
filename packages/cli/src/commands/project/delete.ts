@@ -30,7 +30,7 @@ import {
 } from "../../lib/api-client.js";
 import { sentry } from "../../lib/app-identity.js";
 import { getCachedOrgRole } from "../../lib/db/regions.js";
-import { ApiError } from "../../lib/errors.js";
+import { ApiError, explainApiError } from "../../lib/errors.js";
 import {
   formatProjectDeleted,
   type ProjectDeleteResult,
@@ -63,12 +63,10 @@ const log = logger.withTag("project.delete");
  * a custom auth token missing the `project:admin` scope.
  */
 async function buildPermissionError(
+  error: ApiError,
   orgSlug: string,
   projectSlug: string,
 ): Promise<ApiError> {
-  const label = `'${orgSlug}/${projectSlug}'`;
-  const rolesWithAccess = "Manager, Owner, or Admin";
-
   // Try the org cache first (populated by listOrganizations), then fall back
   // to a fresh API call. The cache avoids an extra HTTP round-trip when the
   // org listing has already been fetched during this session.
@@ -85,30 +83,35 @@ async function buildPermissionError(
     }
   }
 
+  return explainApiError(
+    error,
+    `Permission denied: cannot delete '${orgSlug}/${projectSlug}'`,
+    permissionAdvice(orgSlug, orgRole),
+  );
+}
+
+/** What the user can do about a 403, given their org role when it is known. */
+function permissionAdvice(
+  orgSlug: string,
+  orgRole: string | undefined,
+): string {
+  const rolesWithAccess = "Manager, Owner, or Admin";
   if (orgRole && ["member", "billing"].includes(orgRole)) {
-    return new ApiError(
-      `Permission denied: cannot delete ${label}.\n\n` +
-        `Your organization role is '${orgRole}'. ` +
-        `Project deletion requires a ${rolesWithAccess} role.\n` +
-        "  Contact an org admin to change your role or delete the project for you.",
-      403,
+    return (
+      `Your organization role is '${orgRole}'. ` +
+      `Project deletion requires a ${rolesWithAccess} role.\n  ` +
+      "Contact an org admin to change your role or delete the project for you."
     );
   }
-
   if (orgRole && ["manager", "owner", "admin"].includes(orgRole)) {
-    return new ApiError(
-      `Permission denied: cannot delete ${label}.\n\n` +
-        `Your org role ('${orgRole}') should have permission. ` +
-        "If using a custom auth token, ensure it includes the 'project:admin' scope.",
-      403,
+    return (
+      `Your org role ('${orgRole}') should have permission. ` +
+      "If using a custom auth token, ensure it includes the 'project:admin' scope."
     );
   }
-
-  return new ApiError(
-    `Permission denied: cannot delete ${label}.\n\n` +
-      `This requires a ${rolesWithAccess} role, or a token with the 'project:admin' scope.\n` +
-      `  Check your role:  ${sentry`org view ${orgSlug}`}`,
-    403,
+  return (
+    `This requires a ${rolesWithAccess} role, or a token with the 'project:admin' scope.\n  ` +
+    `Check your role: ${sentry`org view ${orgSlug}`}`
   );
 }
 
@@ -228,7 +231,7 @@ export const deleteCommand = buildDeleteCommand({
       await deleteProject(orgSlug, project.slug);
     } catch (error) {
       if (error instanceof ApiError && error.status === 403) {
-        throw await buildPermissionError(orgSlug, project.slug);
+        throw await buildPermissionError(error, orgSlug, project.slug);
       }
       throw error;
     }

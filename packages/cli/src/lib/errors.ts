@@ -285,6 +285,12 @@ export class ApiError extends CliError {
   /** Set with the 401/403 enrichment in `infrastructure.ts`. */
   readonly denialReason: ApiDenialReason | undefined;
 
+  /**
+   * What Sentry itself said, without the advice the 401/403 enrichment adds
+   * to {@link detail}. Undefined when its response gave no reason.
+   */
+  readonly reason: string | undefined;
+
   constructor(
     message: string,
     status: number,
@@ -295,11 +301,13 @@ export class ApiError extends CliError {
       code,
       functionArgument,
       denialReason,
+      reason = denialReason || enriched403 ? undefined : detail,
     }: {
       enriched403?: boolean;
       code?: string | undefined;
       functionArgument?: FunctionArgument | undefined;
       denialReason?: ApiDenialReason | undefined;
+      reason?: string | undefined;
     } = {},
   ) {
     super(message, EXIT.API);
@@ -311,6 +319,7 @@ export class ApiError extends CliError {
     this.code = code;
     this.functionArgument = functionArgument;
     this.denialReason = denialReason;
+    this.reason = reason;
   }
 
   override format(): string {
@@ -323,6 +332,41 @@ export class ApiError extends CliError {
     }
     return msg;
   }
+}
+
+/**
+ * Denials that no scope, role, or login advice can fix. Their `detail`
+ * already says what will.
+ */
+const EXPLAINED_DENIALS = new Set<ApiDenialReason | undefined>([
+  "org_mismatch",
+  "member_policy",
+]);
+
+/**
+ * Reword a failed API call with a command's own summary and advice, without
+ * losing what Sentry said: its reason comes first, then `advice`. The advice
+ * is left out for {@link EXPLAINED_DENIALS}.
+ *
+ * @param error - The error the API call threw
+ * @param summary - Error message, such as "Not allowed to remove this integration"
+ * @param advice - What the user can do about it
+ */
+export function explainApiError(
+  error: ApiError,
+  summary: string,
+  advice: string,
+): ApiError {
+  const { status, endpoint, enriched403, code, denialReason, reason } = error;
+  const detail = EXPLAINED_DENIALS.has(denialReason)
+    ? error.detail
+    : [reason, advice].filter(Boolean).join("\n  ");
+  return new ApiError(summary, status, detail, endpoint, {
+    enriched403,
+    code,
+    denialReason,
+    reason,
+  });
 }
 
 /**
