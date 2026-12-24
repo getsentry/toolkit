@@ -75,6 +75,7 @@ describe.skipIf(process.platform === "win32")("readComposeProject", () => {
     environment?: string;
     services?: Record<string, object>;
     written?: Record<string, object>;
+    failure?: string;
   };
   let calls: string;
   const warnings: string[] = [];
@@ -86,6 +87,7 @@ describe.skipIf(process.platform === "win32")("readComposeProject", () => {
     environment = "",
     services = {},
     written = services,
+    failure,
   }: Answers): Promise<void> {
     const bin = join(getDirectory(), "bin");
     calls = join(bin, "calls");
@@ -97,6 +99,7 @@ const say = (text) => process.stdout.write(text);
 if (args.startsWith("info")) say(${JSON.stringify(info)});
 else if (args.startsWith("network")) say(${JSON.stringify(gateway)});
 else if (args.endsWith("--environment")) say(${JSON.stringify(environment)});
+else if (${JSON.stringify(failure)}) { console.error(${JSON.stringify(failure)}); process.exit(1); }
 else if (args.endsWith("--no-env-resolution")) say(${JSON.stringify(JSON.stringify({ services: written }))});
 else if (args.endsWith("--format json")) say(${JSON.stringify(JSON.stringify({ services }))});
 else { console.error("first line\\nno such command"); process.exit(1); }
@@ -214,6 +217,12 @@ else { console.error("first line\\nno such command"); process.exit(1); }
     await fakeDocker(answers);
     expect(await read("up")).toBeUndefined();
     expect(warnings).toEqual([expect.stringContaining(reason)]);
+  });
+
+  test("asks for a newer Compose when it lacks an option", async () => {
+    await fakeDocker({ failure: "unknown flag: --no-env-resolution" });
+    expect(await read("up")).toBeUndefined();
+    expect(warnings).toEqual([expect.stringContaining("Compose 2.35")]);
   });
 
   test("says what Docker said when it can't read the project", async () => {

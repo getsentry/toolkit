@@ -299,6 +299,9 @@ async function readProject(
 function failureReason(error: unknown): string {
   const stderr =
     error instanceof Error && "stderr" in error ? String(error.stderr) : "";
+  if (stderr.includes("unknown flag: --")) {
+    return "this needs Docker Compose 2.35 or later";
+  }
   return sanitize(
     stderr.trim().split("\n").at(-1) || stringifyUnknown(error),
   ).trim();

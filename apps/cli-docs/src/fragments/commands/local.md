@@ -147,6 +147,7 @@ If nothing arrives:
 - **You use `docker compose up -d`?** Run `sentry local run --detach -- docker compose up` instead.
 - **You're on Linux with a firewall such as `ufw`?** Allow Docker's networks to reach your machine at `172.17.0.1`.
 - **Your service is only on an `internal` network?** It can't reach your machine, so add it to another network while you develop.
+- **Your Docker Compose is older than 2.35?** Update it.
 - **You use rootless Docker or Podman on Linux?** This doesn't work yet. The output says so.
 
 Browser code that's bundled while an image builds doesn't get the URL. Build it when the container starts, as a dev server does.
