@@ -5,10 +5,10 @@
  */
 
 import {
-  isFailedSpanStatus,
   type StreamedSpan,
   summarizeEvent,
 } from "../../lib/formatters/local.js";
+import { isFailedSpanStatus } from "../../lib/formatters/trace-items.js";
 import { stripAnsi } from "../../lib/formatters/strip-ansi.js";
 import type {
   LocalTraceErrorSchema,

@@ -258,6 +258,35 @@ describe("computeTraceSummary", () => {
     expect(summary.spanCount).toBe(4);
   });
 
+  test("counts errors and failed spans, and no error as a span", () => {
+    const status = (value: string) => ({
+      additional_attributes: { "span.status": value },
+    });
+    const summary = computeTraceSummary("trace-id", [
+      makeSpan({
+        event_type: "error",
+        transaction: "not the root",
+        children: undefined,
+      }),
+      makeSpan({
+        ...status("internal_error"),
+        transaction: "GET /",
+        errors: [{ event_type: "error" }],
+        children: [makeSpan(status("ok"))],
+      }),
+    ]);
+    expect(summary).toMatchObject({
+      rootTransaction: "GET /",
+      spanCount: 2,
+      failedSpanCount: 1,
+      errorCount: 2,
+    });
+    // Without the status, no span is known to have succeeded or failed.
+    expect(computeTraceSummary("trace-id", [makeSpan()])).not.toHaveProperty(
+      "failedSpanCount",
+    );
+  });
+
   test("collects unique project slugs", () => {
     const spans: TraceSpan[] = [
       makeSpan({

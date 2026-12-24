@@ -223,6 +223,11 @@ script that exists is used:
 | `e2e`        | `ci:e2e`, `test:e2e`           | Runs on Node 24 after the other steps.                                                     |
 | `npmRuntime` | none                           | Runs the script, packs the package, and runs its binary on Node 20, 22, and 24 and on Bun. |
 
+For a package with Vitest, the job also repeats the test files a pull request
+adds or changes with `scripts/repeat-tests.mjs`, to find flaky tests. It stops
+at the first failure, after 10 runs, or after 5 minutes, and leaves out E2E
+tests. It runs even when lint, typecheck, or the tests fail.
+
 Set a field to a script name to override it, or to `false` to skip it. The
 other fields are:
 

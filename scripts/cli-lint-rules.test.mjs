@@ -123,6 +123,47 @@ for (const [name, filename, valid, invalid] of [
   });
 }
 
+tester.run("keep-api-error-reason", plugin.rules["keep-api-error-reason"], {
+  valid: [
+    {
+      filename: commands,
+      code: 'throw explainApiError(error, "Not allowed to delete this", advice);',
+    },
+    {
+      filename: commands,
+      code: "function f(error) { const detail = withHint(error.detail); return new ApiError(summary, 403, detail, error.endpoint); }",
+    },
+    // The branch knows the reason, so it can put it in its own words.
+    {
+      filename: commands,
+      code: 'if (error.detail?.includes("health data")) throw new ApiError(summary, 400, advice, error.endpoint);',
+    },
+    // Not another error's failure.
+    {
+      filename: commands,
+      code: "throw new ApiError(`Issue ${id} not found`, 404);",
+    },
+  ],
+  invalid: [
+    {
+      filename: commands,
+      code: "function f(error) { if (error.status !== 403) return error; return new ApiError(summary, 403, advice, error.endpoint); }",
+      errors: 1,
+    },
+    {
+      filename: commands,
+      code: "async function f(orgSlug) { return new ApiError(`Permission denied: ${orgSlug}`, 403); }",
+      errors: 1,
+    },
+    // A sibling branch that keeps the reason doesn't excuse this one.
+    {
+      filename: commands,
+      code: "function f(error) { if (error.status === 400) return new ValidationError(error.detail); if (error.status === 404) return new ApiError(summary, 404, advice, error.endpoint); }",
+      errors: 1,
+    },
+  ],
+});
+
 tester.run("no-dependent-flags", plugin.rules["no-dependent-flags"], {
   valid: [
     {

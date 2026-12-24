@@ -471,6 +471,9 @@ describe("throwApiError", () => {
         const apiError = error as ApiError;
         expect(apiError.enriched403).toBe(true);
         expect(apiError.status).toBe(403);
+        expect(apiError.reason).toBe(
+          "You do not have permission to perform this action.",
+        );
         expect(apiError.detail).toContain(
           "You do not have permission to perform this action.",
         );
