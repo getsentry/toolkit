@@ -27,6 +27,8 @@ import { sparkline } from "../../lib/formatters/sparkline.js";
 import { type Column, formatTable } from "../../lib/formatters/table.js";
 import { formatRelativeTime } from "../../lib/formatters/time-utils.js";
 import {
+  appendQueryHint,
+  appendSortHint,
   buildListCommand,
   buildListLimitFlag,
   LIST_BASE_ALIASES,
@@ -45,8 +47,10 @@ import {
   resolveAllTargets,
   toNumericId,
 } from "../../lib/resolve-target.js";
+import { sanitizeQuery } from "../../lib/search-query.js";
 import { buildReleaseUrl } from "../../lib/sentry-web-urls.js";
 import type { ListCommandTarget } from "../../lib/target-positional.js";
+import { shellQuote } from "../../lib/utils.js";
 import type { SentryRelease, WithOutputFields } from "../../types/index.js";
 import { fmtCrashFree } from "./view.js";
 import { ReleaseListItemSchema } from "../../generated/output-schemas/release.js";
@@ -81,6 +85,8 @@ const SORT_ALIASES: Record<string, ReleaseSortValue> = {
 };
 
 const DEFAULT_SORT: ReleaseSortValue = "date";
+const DEFAULT_PERIOD = "90d";
+const DEFAULT_STATUS = "open";
 
 /** Release statuses `--status` filters by. */
 const RELEASE_STATUSES = ["open", "archived"];
@@ -250,8 +256,25 @@ const MUTED_ANSI = "\x1b[38;2;137;130;148m";
 /** Extra API options shared across listForOrg, listPaginated, and listForProject. */
 type ExtraApiOptions = Pick<
   ListReleasesOptions,
-  "sort" | "environment" | "statsPeriod" | "status"
+  "query" | "sort" | "environment" | "statsPeriod" | "status"
 >;
+
+/** The filter and sort flags to repeat in pagination hints. */
+function formatHintFlags(extra: ExtraApiOptions): string | undefined {
+  const parts: string[] = [];
+  appendQueryHint(parts, extra.query);
+  appendSortHint(parts, extra.sort, DEFAULT_SORT);
+  if (extra.environment?.length) {
+    parts.push(`-e ${shellQuote(extra.environment.join(","))}`);
+  }
+  if (extra.statsPeriod !== DEFAULT_PERIOD) {
+    parts.push(`--period ${extra.statsPeriod}`);
+  }
+  if (extra.status !== DEFAULT_STATUS) {
+    parts.push(`--status ${extra.status}`);
+  }
+  return parts.join(" ") || undefined;
+}
 
 function buildReleaseListConfig(
   extra: ExtraApiOptions,
@@ -260,6 +283,7 @@ function buildReleaseListConfig(
     paginationKey: PAGINATION_KEY,
     entityPlural: "releases",
     commandPrefix: () => sentry`release list`,
+    hintFlags: formatHintFlags(extra),
     listForOrg: async (org) => {
       const { data } = await listReleasesPaginated(org, {
         perPage: 100,
@@ -488,8 +512,8 @@ function trimWithProjectGuarantee(
  * Follows the issue list pattern: fetch all, sort, trim with project
  * guarantee (at least 1 release per project in output).
  *
- * When no `--environment` is given, auto-defaults to `production` or
- * `prod` if the primary project has that environment.
+ * When neither `--environment` nor `--query` is given, auto-defaults to
+ * `production` or `prod` if the primary project has that environment.
  */
 async function handleAutoDetectWithProject(
   extra: ExtraApiOptions,
@@ -545,12 +569,16 @@ async function handleAutoDetectWithProject(
   };
 }
 
-/** Apply smart production env default from a resolved target. */
+/**
+ * Apply smart production env default from a resolved target.
+ *
+ * A search skips it: the release it names may never have reached production.
+ */
 async function applySmartEnvDefault(
   extra: ExtraApiOptions,
   primary?: ResolvedTarget,
 ): Promise<ExtraApiOptions> {
-  if (extra.environment || !primary) {
+  if (extra.environment || extra.query || !primary) {
     return extra;
   }
   const env = await resolveDefaultEnvironment(primary.org, primary.project);
@@ -562,13 +590,14 @@ async function applySmartEnvDefault(
  *
  * For explicit targets (`org/project`), resolves the environment immediately.
  * For auto-detect, the override handler applies its own default.
- * For org-all and project-search, skipped (no reliable project to check).
+ * For org-all and project-search, skipped (no reliable project to check), as
+ * for a search (see {@link applySmartEnvDefault}).
  */
 async function resolveEnvForParsedTarget(
   extra: ExtraApiOptions,
   parsed: ParsedOrgProject,
 ): Promise<ExtraApiOptions> {
-  if (extra.environment) {
+  if (extra.environment || extra.query) {
     return extra;
   }
   if (parsed.type === "explicit") {
@@ -615,6 +644,7 @@ async function resolveDefaultEnvironment(
 
 type ListFlags = {
   readonly limit: number;
+  readonly query?: string;
   readonly sort: ReleaseSortValue;
   readonly environment?: readonly string[];
   readonly period: string;
@@ -657,6 +687,14 @@ export const listCommand = buildListCommand("release", {
         run: "release list my-org/my-project",
       },
       {
+        description: "Find releases by part of their version",
+        run: "release list my-org/ --query 1.2",
+      },
+      {
+        description: "Find releases from a version up",
+        run: 'release list my-org/ --query "release.version:>=2.0.0"',
+      },
+      {
         description: "Sort by crash-free sessions",
         run: "release list --sort cfs",
       },
@@ -685,6 +723,12 @@ export const listCommand = buildListCommand("release", {
     positional: LIST_ORG_TARGET_POSITIONAL,
     flags: {
       limit: buildListLimitFlag("releases"),
+      query: {
+        kind: "parsed" as const,
+        parse: sanitizeQuery,
+        brief: "Search by part of a version, or with release search syntax",
+        optional: true as const,
+      },
       sort: {
         kind: "parsed" as const,
         parse: choiceParser(VALID_SORT_VALUES, parseSortFlag),
@@ -703,16 +747,22 @@ export const listCommand = buildListCommand("release", {
         kind: "parsed" as const,
         parse: parseRelativePeriod,
         brief: "Health stats period (e.g., 24h, 7d, 14d, 90d)",
-        default: "90d",
+        default: DEFAULT_PERIOD,
       },
       status: {
         kind: "parsed" as const,
         parse: choiceParser(RELEASE_STATUSES),
         brief: "Filter by status: open (default) or archived",
-        default: "open",
+        default: DEFAULT_STATUS,
       },
     },
-    aliases: { ...LIST_BASE_ALIASES, s: "sort", e: "environment", t: "period" },
+    aliases: {
+      ...LIST_BASE_ALIASES,
+      q: "query",
+      s: "sort",
+      e: "environment",
+      t: "period",
+    },
   },
   async *func(
     this: SentryContext,
@@ -729,6 +779,7 @@ export const listCommand = buildListCommand("release", {
           .filter(Boolean)
       : undefined;
     const extra: ExtraApiOptions = {
+      query: flags.query,
       sort: flags.sort,
       environment: envFilter,
       statsPeriod: flags.period,

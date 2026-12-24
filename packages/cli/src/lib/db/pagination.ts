@@ -415,10 +415,11 @@ export function buildPaginationContextKey(
  * orgs are never mixed up in the cursor cache.
  *
  * @param org - Organization slug
+ * @param flags - Filter and sort flags of the list, if any
  * @returns Composite context key string
  */
-export function buildOrgContextKey(org: string): string {
-  return buildPaginationContextKey("org", org);
+export function buildOrgContextKey(org: string, flags?: string): string {
+  return buildPaginationContextKey("org", org, { flags });
 }
 
 // ---------------------------------------------------------------------------
