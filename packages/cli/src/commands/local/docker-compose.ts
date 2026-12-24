@@ -58,7 +58,7 @@ const VALUE_OPTIONS = new Set([
 /** The subcommands that start new containers. Others use those that exist. */
 const STARTING_SUBCOMMANDS = new Set(["up", "run", "watch"]);
 
-/** The options that make `up` return while its containers go on. */
+/** The options that make `up` or `run` return while its containers go on. */
 const BACKGROUND_OPTIONS = ["-d", "--detach", "--wait"];
 
 /** A service, with what its environment has before the run adds to it. */
@@ -321,9 +321,13 @@ export async function readComposeProject(
   const command = parseComposeCommand(args);
   const [subcommand = "", ...rest] = command?.rest ?? [];
   if (!(command && STARTING_SUBCOMMANDS.has(subcommand))) return undefined;
+  // After its service, `run` has the container's own command.
+  const service = rest.findIndex((arg) => !arg.startsWith("-"));
+  const ownOptions =
+    subcommand === "run" && service !== -1 ? rest.slice(0, service) : rest;
   const inBackground =
-    subcommand === "up" &&
-    BACKGROUND_OPTIONS.find((option) => rest.includes(option));
+    subcommand !== "watch" &&
+    BACKGROUND_OPTIONS.find((option) => ownOptions.includes(option));
   if (inBackground) {
     logger.warn(
       `${NOT_REACHED}: with ${inBackground}, Docker Compose returns while they run, and this run ends. Pass --detach to ${sentry`local run`} instead.`,

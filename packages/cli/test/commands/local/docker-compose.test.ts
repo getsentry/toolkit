@@ -238,6 +238,11 @@ else { console.error("first line\\nno such command"); process.exit(1); }
     expect(warnings).toEqual([]);
     expect(await read("up", "-d")).toBeUndefined();
     expect(warnings).toEqual([expect.stringContaining("-d")]);
+    expect(await read("run", "--rm", "-d", "web")).toBeUndefined();
+    expect(warnings).toHaveLength(2);
+    // The option of the command in the container.
+    expect(await read("run", "web", "server", "-d")).toBeDefined();
+    expect(warnings).toHaveLength(2);
   });
 
   test("writes only what changes, and removes the file", async () => {
