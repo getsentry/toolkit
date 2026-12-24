@@ -118,6 +118,8 @@ If your app uses both a Sentry SDK and OpenTelemetry and you see each span twice
 
 With [several apps](#run-several-apps), `--verify` waits for a trace that crosses two of them, such as a browser request and the API call it made. If none arrives, the error says what's missing.
 
+With [Docker Compose](#use-docker-compose), `--verify` waits for an event from each service whose code or environment mentions Sentry or OpenTelemetry, and names the ones it skips. A browser app sends nothing until someone opens its page, so open it while it waits. To check only some services, name them: `sentry local run --verify -- docker compose up web api`.
+
 ## App output as logs
 
 Each line your app prints also becomes a log, so you can read it next to your errors and traces. Lines from standard output are `info` logs, and lines from standard error are `error` logs. Your terminal still shows the output.

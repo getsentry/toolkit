@@ -13,6 +13,7 @@ import { join, resolve } from "node:path";
 import { parseEnv } from "node:util";
 import { detectFromEnv } from "../../lib/dsn/env.js";
 import { ValidationError } from "../../lib/errors.js";
+import { isMapping } from "../../lib/utils.js";
 import {
   DEPENDENCY_CONDITIONS,
   type Dependency,
@@ -459,11 +460,6 @@ class Reader {
     }
     return restart === "exit_on_failure" ? "failure" : "never";
   }
-}
-
-/** Whether a YAML value is a mapping. */
-function isMapping(value: unknown): value is Fields {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** Whether a field has a value that asks for something. */

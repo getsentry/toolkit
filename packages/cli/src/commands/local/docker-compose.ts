@@ -23,6 +23,7 @@ import {
 } from "node:path";
 import { promisify } from "node:util";
 import { sentry } from "../../lib/app-identity.js";
+import { composeSources } from "../../lib/compose-service.js";
 import { COMPOSE_FILENAMES } from "../../lib/dev-script.js";
 import { detectFromEnv, SENTRY_DSN_ENV } from "../../lib/dsn/env.js";
 import { stringifyUnknown } from "../../lib/errors.js";
@@ -69,10 +70,16 @@ export type ComposeService = {
   cwd?: string;
   /** The dotenv file its DSN comes from, which the run's DSN beats. */
   dsnFile?: string | undefined;
+  /** Where the project's code in it is. None for a ready-made image. */
+  sources: string[];
+  /** Whether the project sets a Sentry or OpenTelemetry variable for it. */
+  namesSentry: boolean;
 };
 
 export type ComposeProject = {
   services: ComposeService[];
+  /** The services that the command starts and that go on running. */
+  startedServices: () => Promise<Set<string>>;
   /** The bridge address its containers send to, unless they reach loopback. */
   bridgeAddress: string | undefined;
   /** How a service's port is reached. */
@@ -189,8 +196,62 @@ type ServiceConfig = {
   environment?: Record<string, string | null> | string[] | null;
   env_file?: { path?: string }[] | null;
   build?: { context?: string } | null;
+  depends_on?: Record<string, { condition?: string }> | null;
+  scale?: number;
+  deploy?: { replicas?: number } | null;
 };
 type ProjectConfig = { services?: Record<string, ServiceConfig> };
+
+/** The options of `up` whose value is a service that they don't start. */
+const SERVICE_OPTIONS = new Set([
+  "--attach",
+  "--exit-code-from",
+  "--no-attach",
+]);
+
+/** The services that a command names, of all that the project has. */
+function namedServices(
+  [subcommand, ...args]: readonly string[],
+  all: ReadonlySet<string>,
+): string[] {
+  const names = args.filter(
+    (arg, index) => all.has(arg) && !SERVICE_OPTIONS.has(args[index - 1] ?? ""),
+  );
+  // After its service, `run` has the container's own command.
+  return subcommand === "run" ? names.slice(0, 1) : names;
+}
+
+/**
+ * Of the services in a started project, those that go on running: not those
+ * with no container, and not those that others wait for to finish.
+ */
+function longRunning(
+  services: Record<string, ServiceConfig>,
+  args: readonly string[],
+): Set<string> {
+  const scaled = new Map(
+    args.flatMap((arg) => {
+      const [, name = "", count] =
+        /^(?:--scale=)?([\w.-]+)=(\d+)$/.exec(arg) ?? [];
+      return count === undefined ? [] : [[name, Number(count)] as const];
+    }),
+  );
+  const jobs = new Set(
+    Object.values(services).flatMap(({ depends_on }) =>
+      Object.entries(depends_on ?? {}).flatMap(([name, { condition }]) =>
+        condition === "service_completed_successfully" ? [name] : [],
+      ),
+    ),
+  );
+  return new Set(
+    Object.entries(services).flatMap(([name, { scale, deploy }]) =>
+      jobs.has(name) ||
+      (scaled.get(name) ?? scale ?? deploy?.replicas ?? 1) === 0
+        ? []
+        : [name],
+    ),
+  );
+}
 
 /**
  * The dotenv file that a service's DSN comes from: one in its `env_file`, or
@@ -229,11 +290,11 @@ async function readProject(
 ): Promise<ComposeProject> {
   const [program = "", ...options] = prefix;
   const executable = whichSync(program) ?? program;
-  const config = async (
+  const compose = async (
     args: string[],
     env: Record<string, string> = {},
   ): Promise<string> => {
-    const reading = execFileAsync(executable, [...options, "config", ...args], {
+    const reading = execFileAsync(executable, [...options, ...args], {
       cwd,
       env: { ...process.env, ...env },
       timeout: 30_000,
@@ -245,7 +306,7 @@ async function readProject(
   };
   const [route, environment] = await Promise.all([
     containerRoute(cwd),
-    config(["--environment"]),
+    compose(["config", "--environment"]),
   ]);
   const interpolation = Object.fromEntries(
     environment.split("\n").map((line) => {
@@ -261,19 +322,33 @@ async function readProject(
     namesFiles ? {} : { COMPOSE_FILE: list };
 
   // Services of every profile, as `up <service>` starts one without its profile.
-  options.push("--profile", "*");
-  const [resolved, written] = (
-    await Promise.all([
-      config(["--format", "json"], filesEnv(files)),
-      config(
-        ["--format", "json", "--no-interpolate", "--no-env-resolution"],
-        filesEnv(files),
-      ),
-    ])
-  ).map((json) => (JSON.parse(json) as ProjectConfig).services ?? {});
+  const everyProfile = ["--profile", "*"];
+  const config = ["config", "--format", "json"];
+  const readServices = async (...args: string[]) =>
+    (JSON.parse(await compose(args, filesEnv(files))) as ProjectConfig)
+      .services ?? {};
+  const [resolved, written] = await Promise.all([
+    readServices(...everyProfile, ...config),
+    readServices(
+      ...everyProfile,
+      ...config,
+      "--no-interpolate",
+      "--no-env-resolution",
+    ),
+  ]);
 
   return {
-    services: Object.entries(resolved ?? {}).map(([name, service]) => {
+    startedServices: async () => {
+      const names = namedServices(rest, new Set(Object.keys(resolved)));
+      if (rest.includes("--no-deps") && names.length > 0) return new Set(names);
+      // With names, Compose gives those and what they depend on.
+      const started = await readServices(...config, ...names).catch((error) => {
+        logger.debug("Could not read which services the command starts", error);
+        return resolved;
+      });
+      return longRunning(started, rest);
+    },
+    services: Object.entries(resolved).map(([name, service]) => {
       const env = Object.fromEntries(
         Object.entries(service.environment ?? {}).filter(
           (entry): entry is [string, string] => typeof entry[1] === "string",
@@ -283,7 +358,11 @@ async function readProject(
         name,
         env,
         ...(service.build?.context && { cwd: service.build.context }),
-        dsnFile: dsnFileOf(env, written?.[name], interpolation, cwd),
+        dsnFile: dsnFileOf(env, written[name], interpolation, cwd),
+        sources: composeSources(cwd, service),
+        namesSentry: Object.keys(service.environment ?? {}).some((variable) =>
+          /sentry|^otel_/i.test(variable),
+        ),
       };
     }),
     bridgeAddress: route.address === route.host ? route.address : undefined,

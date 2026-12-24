@@ -57,6 +57,11 @@ export function parseHttpUrl(value: string): URL | undefined {
   return url;
 }
 
+/** Whether a parsed YAML value is a mapping. */
+export function isMapping(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 /**
  * Quote a value for safe use as one POSIX shell argument.
  *
