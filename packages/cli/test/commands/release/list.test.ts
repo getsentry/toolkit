@@ -67,6 +67,10 @@ beforeEach(() => {
       response: { id: "42", slug: "web", name: "web" },
     },
     {
+      match: "/projects/test-org/v2/",
+      response: { id: "43", slug: "v2", name: "v2" },
+    },
+    {
       match: "/organizations/test-org/projects/",
       response: [
         { id: "42", slug: "web", name: "web" },
@@ -199,6 +203,19 @@ describe("release list <word>", () => {
     expect(request.has("project")).toBe(false);
     expect(output).toContain(NOTE);
     expect(output).toContain("release list test-org/ '1.2' -c next");
+  });
+
+  test("picks a similarly named project only when no version matches", async () => {
+    process.env["SENTRY_ORG"] = "test-org";
+    releasesRoute.response = [];
+    releasesRoute.headers = {};
+    const output = await list("1.2");
+
+    const [search, listing] = releaseRequests();
+    expect(search?.get("query")).toBe("1.2");
+    expect(listing?.has("query")).toBe(false);
+    expect(listing?.getAll("project")).toEqual(["43"]);
+    expect(output).toContain("project 'v2'");
   });
 
   test("reports the missing project when no version matches either", async () => {
