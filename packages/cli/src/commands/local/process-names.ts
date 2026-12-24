@@ -10,17 +10,20 @@
  */
 
 import { statSync } from "node:fs";
-import { resolve } from "node:path";
+import { basename, resolve } from "node:path";
 import { ValidationError } from "../../lib/errors.js";
 import type { Dependency } from "./process-dependencies.js";
 import type { ReadinessProbe } from "./readiness-probe.js";
 
+/** Ends the name of an `--app` that runs in the run's own directory. */
+const ROOT = "@root";
+
 /**
  * An `--app` value: a name of letters, digits, `_`, or `-`, then `=` and the
  * command. The first `=` ends the name, so `web=FOO=1 npm start` runs
- * `FOO=1 npm start`.
+ * `FOO=1 npm start`. The name can end with, or be, `@root`.
  */
-const APP_FLAG_RE = /^([A-Za-z0-9_-]+)=\s*(\S[\s\S]*)$/;
+const APP_FLAG_RE = /^([A-Za-z0-9_-]+(?:@root)?|@root)=\s*(\S[\s\S]*)$/;
 
 /** An `--app-cwd` value: the name of an app, then `=` and its folder. */
 const APP_CWD_FLAG_RE = /^([A-Za-z0-9_-]+)=(.+)$/;
@@ -62,7 +65,12 @@ export function parseAppFlag(value: string): NamedCommand {
       "app",
     );
   }
-  return { name, command: command.trim() };
+  return {
+    // A bare `@root` keeps its name until its directory is known.
+    name: name === ROOT ? ROOT : name.replace(ROOT, ""),
+    command: command.trim(),
+    ...(name.endsWith(ROOT) && { cwd: "." }),
+  };
 }
 
 /** The folder of one app, from `--app-cwd name=folder`. */
@@ -87,9 +95,7 @@ const isDirectory = (path: string): boolean =>
  * The `--app` commands of a run. Two with one name are an error, since
  * `local session restart` could not tell them apart.
  */
-export function checkAppNames(
-  apps: readonly NamedCommand[],
-): readonly NamedCommand[] {
+function checkAppNames(apps: readonly NamedCommand[]): readonly NamedCommand[] {
   const seen = new Set<string>();
   for (const { name } of apps) {
     if (seen.has(name)) {
@@ -103,15 +109,22 @@ export function checkAppNames(
   return apps;
 }
 
+/** The name of an app that runs in `cwd`, when it has no other. */
+export const rootAppName = (cwd: string): string =>
+  basename(cwd).replace(/[^\w-]+/g, "-") || "root";
+
 /**
  * Give each app the directory it runs in: its `--app-cwd`, or else the folder
- * in `cwd` that has its name, or else `cwd` itself.
+ * in `cwd` that has its name, or else `cwd` itself. An app with `@root`, or
+ * with the name of `cwd`, always runs in `cwd`: a folder often has one of the
+ * same name in it, such as a Django project.
  */
 export function placeApps(
   apps: readonly NamedCommand[],
   folders: readonly AppFolder[],
   cwd: string,
 ): readonly NamedCommand[] {
+  const rootName = rootAppName(cwd);
   const given = new Map<string, string>();
   for (const { name, folder } of folders) {
     if (!apps.some((app) => app.name === name)) {
@@ -120,9 +133,9 @@ export function placeApps(
         "app-cwd",
       );
     }
-    if (given.has(name)) {
+    if (given.has(name) || apps.some((app) => app.name === name && app.cwd)) {
       throw new ValidationError(
-        `Two --app-cwd folders are for "${name}". Give it one.`,
+        `"${name}" has two folders. Give it one --app-cwd, and no ${ROOT} with it.`,
         "app-cwd",
       );
     }
@@ -135,11 +148,15 @@ export function placeApps(
     }
     given.set(name, path);
   }
-  return apps.map((app) => {
-    const own = resolve(cwd, app.name);
-    return {
-      ...app,
-      cwd: given.get(app.name) ?? (isDirectory(own) ? own : cwd),
-    };
-  });
+  return checkAppNames(
+    apps.map((app) => {
+      const own = resolve(cwd, app.name);
+      const isInRoot = app.cwd || app.name === rootName || !isDirectory(own);
+      return {
+        ...app,
+        name: app.name === ROOT ? rootName : app.name,
+        cwd: given.get(app.name) ?? (isInRoot ? cwd : own),
+      };
+    }),
+  );
 }

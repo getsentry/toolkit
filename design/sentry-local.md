@@ -281,7 +281,10 @@ account.
   wait for it are skipped and the run fails: it never waits for something
   that can't happen, nor passes with a process missing.
 - An `--app` runs in its `--app-cwd`, or else in the folder of the run's
-  directory that has its name, or else in that directory. A command never
+  directory that has its name, or else in that directory. `@root` after the
+  name, or as the name, and the name of the run's directory itself always
+  mean that directory, so a command for the project's root needs no
+  `--app-cwd` next to it. A command never
   needs a `cd`, which would hide the folder that decides the app's language
   and dotenv files.
 - Each process of a run has a name: the name of its `--app name=command` or

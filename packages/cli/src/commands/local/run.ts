@@ -154,7 +154,6 @@ import {
 } from "./process-dependencies.js";
 import {
   type AppFolder,
-  checkAppNames,
   type NamedCommand,
   parseAppCwdFlag,
   parseAppFlag,
@@ -653,7 +652,7 @@ async function autoDetectErrorMessage(cwd: string): Promise<string> {
       "No command provided, and nothing in this folder says what to start.",
       "",
       `Found ${apps.map(({ directory }) => `${directory}/`).join(", ")}. Check this command, then run it:`,
-      `  ${sentry`local run ${appOptions(apps)}`}`,
+      `  ${sentry`local run ${appOptions(apps, cwd)}`}`,
       ...(apps.length > 1
         ? [
             "Give apps that use the same port different ones. To keep the list, put it in a process-compose.yaml.",
@@ -879,7 +878,7 @@ async function resolveCommands(
   }: { cwd: string; folders: readonly AppFolder[]; verify: boolean },
 ): Promise<ResolvedCommands> {
   const given = { args: stripped, commandSource: "" };
-  const placed = placeApps(checkAppNames(apps), folders, cwd);
+  const placed = placeApps(apps, folders, cwd);
   if (placed.length > 0) {
     if (stripped.length > 0) {
       throw new ValidationError(
@@ -1091,7 +1090,7 @@ export const runCommand = buildCommand({
         parse: textParser(parseAppFlag),
         placeholder: "name=command",
         brief:
-          "Start a named app through the shell, as in --app web='npm run dev' (repeatable)",
+          "Start a named app through the shell, as in --app web='npm run dev' (repeatable). It runs in the folder with its name, if there is one; web@root runs in the current folder",
         variadic: true,
         optional: true,
       },
@@ -1100,7 +1099,7 @@ export const runCommand = buildCommand({
         parse: textParser(parseAppCwdFlag),
         placeholder: "name=folder",
         brief:
-          "Folder that a named app runs in, as in --app-cwd api=services/api (repeatable; default: the folder with the app's name, if there is one)",
+          "Folder that a named app runs in, as in --app-cwd api=services/api (repeatable)",
         variadic: true,
         optional: true,
       },

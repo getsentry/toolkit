@@ -33,7 +33,6 @@ import {
   splitAppCommands,
 } from "../../../src/commands/local/run.js";
 import {
-  checkAppNames,
   parseAppCwdFlag,
   parseAppFlag,
   placeApps,
@@ -3488,6 +3487,7 @@ describe("--app", () => {
     ["web="],
     ["=npm run dev"],
     ["my app=npm start"],
+    ["web@api=npm start"],
   ])("refuses %j, which has no name or no command", (value) => {
     expect(() => parseAppFlag(value)).toThrow("Write --app as name=command");
   });
@@ -3512,11 +3512,41 @@ describe("--app", () => {
     expect(folders("web=.")[0]).toBe(tmpDir);
   });
 
+  test("runs an app in the run's own directory with @root or that directory's name", async () => {
+    const cwd = join(tmpDir, "my.site");
+    await mkdir(join(cwd, "web"), { recursive: true });
+    await mkdir(join(cwd, "my-site"));
+    const place = (...names: string[]) =>
+      placeApps(
+        names.map((name) => parseAppFlag(`${name}=npm run dev`)),
+        [],
+        cwd,
+      ).map((app) => [app.name, app.cwd]);
+    expect(place("web@root", "@root")).toEqual([
+      ["web", cwd],
+      ["my-site", cwd],
+    ]);
+    expect(place("web", "my-site")).toEqual([
+      ["web", join(cwd, "web")],
+      ["my-site", cwd],
+    ]);
+    expect(() => place("@root", "my-site")).toThrow(
+      'Two --app commands are named "my-site"',
+    );
+    expect(() =>
+      placeApps(
+        [parseAppFlag("web@root=npm run dev")],
+        [parseAppCwdFlag("web=web")],
+        cwd,
+      ),
+    ).toThrow('"web" has two folders');
+  });
+
   test.each([
     [["services/api"], "Write --app-cwd as name=folder"],
     [["api="], "Write --app-cwd as name=folder"],
     [["ap=."], 'names "ap", but no --app has that name'],
-    [["api=.", "api=web"], 'Two --app-cwd folders are for "api"'],
+    [["api=.", "api=."], '"api" has two folders'],
     [["api=missing"], "is not a directory"],
   ])("refuses --app-cwd %j", (values, message) => {
     expect(() =>
@@ -3530,10 +3560,11 @@ describe("--app", () => {
 
   test("refuses two apps with one name", () => {
     expect(() =>
-      checkAppNames([
-        parseAppFlag("web=npm run dev"),
-        parseAppFlag("web=npm start"),
-      ]),
+      placeApps(
+        [parseAppFlag("web=npm run dev"), parseAppFlag("web=npm start")],
+        [],
+        tmpDir,
+      ),
     ).toThrow('Two --app commands are named "web"');
   });
 

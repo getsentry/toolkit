@@ -8,7 +8,7 @@ import { readdir } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { detectDevCommand } from "../../lib/dev-script.js";
 import { shellQuote } from "../../lib/utils.js";
-import type { NamedCommand } from "./process-names.js";
+import { type NamedCommand, rootAppName } from "./process-names.js";
 
 /** An app found in a folder. Its `command` runs in `directory`. */
 export type SuggestedApp = Pick<NamedCommand, "name" | "command"> & {
@@ -87,13 +87,20 @@ export async function findSuggestedApps(root: string): Promise<SuggestedApp[]> {
   return apps;
 }
 
-/** The `--app` options that start the apps, to paste in a shell. */
-export function appOptions(apps: readonly SuggestedApp[]): string {
+/** The `--app` options that start the apps of `root`, to paste in a shell. */
+export function appOptions(
+  apps: readonly SuggestedApp[],
+  root: string,
+): string {
   return apps
-    .map(
-      ({ name, command, directory }) =>
-        // `--app` finds a folder with the app's name itself.
-        `--app ${name}=${shellQuote(command)}${directory === name ? "" : ` --app-cwd ${name}=${PLAIN_FOLDER_RE.test(directory) ? directory : shellQuote(directory)}`}`,
-    )
+    .map(({ name, command, directory }) => {
+      const app = `--app ${name}=${shellQuote(command)}`;
+      // `--app` finds a folder with the app's name itself.
+      if (directory === name && name !== rootAppName(root)) return app;
+      const folder = PLAIN_FOLDER_RE.test(directory)
+        ? directory
+        : shellQuote(directory);
+      return `${app} --app-cwd ${name}=${folder}`;
+    })
     .join(" ");
 }

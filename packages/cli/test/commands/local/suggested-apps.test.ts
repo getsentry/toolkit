@@ -115,11 +115,19 @@ test("stops at eight", async () => {
 test.skipIf(process.platform === "win32")(
   "a shell reads the options as they are meant",
   () => {
-    const options = appOptions([
-      { name: "it-s-web", directory: "apps/it's web", command: "npm run dev" },
-      { name: "api", directory: "api", command: "flask --app 'app:f()'" },
-      { name: "jobs", directory: "services/jobs", command: "go run ." },
-    ]);
+    const options = appOptions(
+      [
+        {
+          name: "it-s-web",
+          directory: "apps/it's web",
+          command: "npm run dev",
+        },
+        { name: "api", directory: "api", command: "flask --app 'app:f()'" },
+        { name: "jobs", directory: "services/jobs", command: "go run ." },
+        { name: "shop", directory: "shop", command: "npm start" },
+      ],
+      "/work/shop",
+    );
     const { stdout } = spawnSync("sh", ["-c", `printf '%s\\n' ${options}`], {
       encoding: "utf-8",
     });
@@ -134,6 +142,11 @@ test.skipIf(process.platform === "win32")(
       "jobs=go run .",
       "--app-cwd",
       "jobs=services/jobs",
+      // Its name alone would mean the project's own folder.
+      "--app",
+      "shop=npm start",
+      "--app-cwd",
+      "shop=shop",
     ]);
   },
 );
