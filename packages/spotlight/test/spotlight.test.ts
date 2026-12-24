@@ -385,8 +385,9 @@ describe("spotlight", () => {
         NOTICE +
           "`spotlight mcp` has no replacement: `sentry local` has no MCP server. Agents use the CLI instead:\n" +
           "  sentry local run --session <name> -- <command>\n" +
-          "  sentry local event list <name> --json\n" +
-          "  sentry local event view <name> <event-id> --json\n" +
+          "  sentry issue list @local/<name> --json\n" +
+          "  sentry log list @local/<name> --json\n" +
+          "  sentry trace list @local/<name> --json\n" +
           "To keep using `spotlight mcp`, pin Spotlight 4: npx -y @spotlightjs/spotlight@4 mcp\n" +
           `See ${MIGRATION_URL}#agents-instead-of-spotlight-mcp\n`,
       );

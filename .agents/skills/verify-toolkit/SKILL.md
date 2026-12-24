@@ -109,15 +109,15 @@ node .agents/skills/verify-toolkit/scripts/sentry-offline.mjs --out DIR [--token
 `--token` sets `SENTRY_AUTH_TOKEN` to a fake token. The script prints
 `PRINTED THE TOKEN` if that token appears in the output.
 
-`scripts/local-session.mjs` runs several `sentry local` commands against one
-Local daemon in one offline config dir, then runs `local daemon stop`. Each
+`scripts/local-session.mjs` runs several commands against one Local
+daemon in one offline config dir, then runs `local daemon stop`. Each
 step writes the same four files to `step-<n>` under `--out`, and the stop
 writes them to `teardown`:
 
 ```bash
 node .agents/skills/verify-toolkit/scripts/local-session.mjs --out DIR \
   --step 'local run --session web --port {port} -- {node} {app}' \
-  --step 'local event list web --json'
+  --step 'explore @local/web -F id -F title -F timestamp --json'
 ```
 
 It replaces `{port}` with a free port, `{node}` with the Node binary, and

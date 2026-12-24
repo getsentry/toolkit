@@ -225,43 +225,30 @@ function local() {
   const run = steps.find((step) =>
     step.command.startsWith("sentry local run --session"),
   );
-  const list = steps.find(
-    (step) =>
-      step.command.startsWith("sentry local event list") &&
-      step.command.endsWith("--json"),
+  const list = steps.find((step) =>
+    step.command.startsWith("sentry explore @local/"),
   );
   const missing = [
     !run && "a `local run --session` step",
-    !list && "a `local event list --json` step",
+    !list && "an `explore @local/<session> --json` step",
   ].filter(Boolean);
   if (missing.length > 0) {
     check("sentry-local#session-retained", [`no ${missing.join(", ")}`]);
     return;
   }
   const eventId = run.stderr.match(/SDK_EVENT:([a-f0-9]{32})/)?.[1];
-  const events = JSON.parse(list.stdout).events ?? [];
-  const event = events.find((entry) => entry.eventId === eventId);
+  const events = JSON.parse(list.stdout).data;
+  const event = events.find((entry) => entry.id === eventId);
+  const problems = [];
+  if (!eventId) problems.push(`${run.name} printed no SDK_EVENT id`);
+  else if (!event) problems.push(`${list.name} does not list event ${eventId}`);
+  else if (!event.title.includes("verify-toolkit local error"))
+    problems.push(`event title is ${event.title}`);
   check(
     "sentry-local#session-retained",
-    !eventId
-      ? [`${run.name} printed no SDK_EVENT id`]
-      : event
-        ? []
-        : [`${list.name} does not list event ${eventId}`],
-    `${list.name}, ${events.length} entries`,
+    problems,
+    `${list.name}, ${events.length} errors`,
   );
-  const problems = events.flatMap((entry) =>
-    ["envelopeId", "eventId", "itemTypes", "type"]
-      .filter((key) => entry[key] === undefined)
-      .map((key) => `${entry.envelopeId ?? "entry"} has no ${key}`),
-  );
-  if (event) {
-    if (event.type !== "error") problems.push(`event type is ${event.type}`);
-    if (event.level !== "error") problems.push(`event level is ${event.level}`);
-    if (!event.title?.includes("verify-toolkit local error"))
-      problems.push(`event title is ${event.title}`);
-  }
-  check("sentry-local#event-list-summary", problems, list.name);
 }
 
 const modes = {
