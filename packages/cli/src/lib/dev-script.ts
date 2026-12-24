@@ -4,6 +4,7 @@ import { existsSync, statSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { sentry } from "./app-identity.js";
+import { composeSources } from "./compose-service.js";
 import { logger } from "./logger.js";
 import { findMakeTarget, type MakeProcess } from "./makefile.js";
 import { isMapping } from "./utils.js";
@@ -831,29 +832,6 @@ const COMPOSE_OVERRIDE_FILENAMES = [
 /** Variables that change which files Compose reads or what it starts. */
 const COMPOSE_VARIABLES = ["COMPOSE_FILE", "COMPOSE_PROFILES"] as const;
 
-/** Container paths where images keep their data and config, not an app. */
-const NO_APP_TARGET_RE =
-  /^\/(?:bitnami|data|docker-entrypoint[^/]*|etc|var\/lib|var\/log|usr\/local\/etc)(?:\/|$)/;
-
-/**
- * Whether a service's volume can be the project's source: a path of the
- * project, other than a file, in no place for data or config. The folder can
- * be missing, such as one for a build.
- */
-function mountsSource(cwd: string, volume: unknown): boolean {
-  // An option such as `ro` can follow the target.
-  const [source = "", target = ""] = isMapping(volume)
-    ? [volume["source"], volume["target"]].map((path) =>
-        typeof path === "string" ? path : "",
-      )
-    : String(volume).split(/:(?![-?+])/);
-  return (
-    !NO_APP_TARGET_RE.test(target) &&
-    (source.includes("$") ||
-      (source.startsWith(".") && !isFile(join(cwd, source))))
-  );
-}
-
 /** What a Compose file starts, when no app of the project is part of it. */
 export type ComposeWithoutApp = { filename: string; services: string[] };
 
@@ -893,12 +871,8 @@ export async function readComposeWithoutApp(
       for (const [service, fields] of Object.entries(services)) {
         if (
           !isMapping(fields) ||
-          fields["build"] ||
-          fields["develop"] ||
           fields["extends"] ||
-          [fields["volumes"] ?? []]
-            .flat()
-            .some((volume) => mountsSource(cwd, volume))
+          composeSources(cwd, fields).length > 0
         ) {
           return undefined;
         }
