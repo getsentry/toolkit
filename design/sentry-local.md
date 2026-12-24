@@ -308,6 +308,13 @@ account.
 - With one command and no `--session`, `--verify` succeeds only when the app
   sends an event (`sentry-local#verify-receives`,
   `sentry-local#verify-no-event`).
+- With Docker Compose and no `--session`, `--verify` succeeds only when each
+  service that the command starts and that uses Sentry has sent an event
+  (`sentry-local#verify-compose-services`). Such a service has the project's
+  code, and its code or environment mentions Sentry or OpenTelemetry. When
+  that can't be known, it is waited for. The ones left out are always named,
+  because a service where someone forgot to add Sentry looks the same as one
+  without it on purpose. When no service uses Sentry, any event counts.
 - With several commands, `--verify` succeeds only when a trace that crosses
   them arrives, by the same test as a session
   (`sentry-local#verify-commands-trace`).
@@ -339,9 +346,8 @@ account.
 - `pydantic-settings` doesn't keep the empty `SENTRY_DSN` of a Python app. With
   `env_ignore_empty=True` it reads the dotenv file's DSN, so the app sends to
   Sentry too, and without it a field typed as a URL stops the app at startup.
-- A plain `--verify` of a Docker Compose run passes on the first event of any
-  service, because a run can't tell apps from databases. With `--session` it
-  waits for a trace across services.
+- `--verify` waits for a Docker Compose job that ends on its own, unless
+  another service waits for it with `service_completed_successfully`.
 - Compose services are senders of a run, not its processes: `session view`,
   `session restart`, and `--wait` see one `docker compose`, and captured output
   is under its name, not the service's.

@@ -101,7 +101,7 @@ else if (args.startsWith("network")) say(${JSON.stringify(gateway)});
 else if (args.endsWith("--environment")) say(${JSON.stringify(environment)});
 else if (${JSON.stringify(failure)}) { console.error(${JSON.stringify(failure)}); process.exit(1); }
 else if (args.endsWith("--no-env-resolution")) say(${JSON.stringify(JSON.stringify({ services: written }))});
-else if (args.endsWith("--format json")) say(${JSON.stringify(JSON.stringify({ services }))});
+else if (args.includes("--format json")) say(${JSON.stringify(JSON.stringify({ services }))});
 else { console.error("first line\\nno such command"); process.exit(1); }
 `;
     await writeFile(join(bin, "docker"), script);
@@ -163,6 +163,41 @@ else { console.error("first line\\nno such command"); process.exit(1); }
     expect(web).toMatchObject({ address: "172.17.0.1", host: "172.17.0.1" });
     expect(second!.portFor("web")).toEqual(web);
     expect(first!.portFor("api").port).not.toBe(web.port);
+  });
+
+  test("knows which services a command starts and keeps running", async () => {
+    const services = {
+      web: {
+        depends_on: {
+          job: { condition: "service_completed_successfully" },
+          api: { condition: "service_started" },
+        },
+      },
+      api: { scale: 2 },
+      job: {},
+      off: { deploy: { replicas: 0 } },
+    };
+    await fakeDocker({ services });
+    const started = async (...args: string[]) => [
+      ...(await (await read(...args))!.startedServices()),
+    ];
+    expect(await started("up")).toEqual(["web", "api"]);
+    expect(
+      await started(
+        "up",
+        "--scale",
+        "off=1",
+        "--scale=api=0",
+        "--attach",
+        "web",
+      ),
+    ).toEqual(["web", "off"]);
+    expect(await readFile(calls, "utf8")).not.toMatch(/json (web|off)/);
+    expect(await started("up", "--no-deps", "web")).toEqual(["web"]);
+    await started("run", "--rm", "web", "api");
+    expect(await readFile(calls, "utf8")).toMatch(
+      /^compose config --format json web \|/m,
+    );
   });
 
   test("sends through loopback on Docker Desktop", async () => {

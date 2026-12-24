@@ -168,6 +168,7 @@ import {
   validateDetach,
 } from "./detached-run.js";
 import { COMPOSE_STOP_GRACE_MS, gracefulKill } from "./stop-app.js";
+import { addItemTypes, waitForServices } from "./verify-services.js";
 import type { LocalProcess } from "../../output-schemas/local.js";
 
 type RunFlags = {
@@ -804,6 +805,7 @@ async function startCompose(
   project: ComposeProject,
   ingestUrlOf: (service: string) => string,
   cwd: string,
+  onEnvelope?: (service: string, envelope: TraceLinkEnvelope) => void,
 ): Promise<(InjectedCompose & Pick<AppCommand, "dsnBlockedBy">) | undefined> {
   let dsnBlockedBy: string | undefined;
   const injected = await injectComposeEnv(project, async (service) => {
@@ -813,6 +815,7 @@ async function startCompose(
       cwd,
       named: service,
       container: project.portFor(service.name),
+      onEnvelope: (envelope) => onEnvelope?.(service.name, envelope),
     });
     dsnBlockedBy ??= app.dsnBlockedBy;
     return app.env;
@@ -2315,14 +2318,10 @@ async function* runWithVerify(
         resolveEnvelope();
         return;
       }
-      for (const [{ type }] of container.getParsedEnvelope()?.envelope[1] ??
-        []) {
-        // Item types are untrusted input that ends up in the terminal.
-        const safeType = type ? sanitize(type).trim() : "";
-        if (safeType) {
-          uncountedTypes.add(safeType);
-        }
-      }
+      addItemTypes(
+        uncountedTypes,
+        container.getParsedEnvelope()?.envelope[1] ?? [],
+      );
     });
   });
   const connectedNote = (): string | undefined => {
@@ -2351,9 +2350,27 @@ async function* runWithVerify(
     logger.info(wranglerInjectedMessage());
   }
 
+  const services =
+    composeProject &&
+    (await waitForServices(composeProject, activeFilters, cwd));
   const compose =
     composeProject &&
-    (await startCompose(composeProject, () => spotlightUrl, cwd));
+    (await startCompose(
+      composeProject,
+      () => spotlightUrl,
+      cwd,
+      services?.observe,
+    ));
+  // The services to hear from. Without any, the first event of the run counts.
+  const awaited =
+    compose && services && services.names.length > 0 ? services : undefined;
+  if (awaited) {
+    logger.info(`Waiting for an event from ${awaited.names.join(", ")}`);
+  } else if (compose) {
+    logger.info(
+      "No service with your code mentions Sentry or OpenTelemetry, so any event counts",
+    );
+  }
 
   let child: ChildProcess;
   const useJson = flags.json;
@@ -2423,7 +2440,9 @@ async function* runWithVerify(
     | { kind: "exited"; code: number }
     | { kind: "timeout" }
   >[] = [
-    envelopeReceived.then(() => ({ kind: "envelope" as const })),
+    (awaited?.done ?? envelopeReceived).then(() => ({
+      kind: "envelope" as const,
+    })),
     childExited,
   ];
 
@@ -2451,6 +2470,8 @@ async function* runWithVerify(
     }
   }
 
+  // Before the stop: what a service sends while it shuts down came too late.
+  const progress = awaited?.progress() ?? "";
   // Clean up — keep signal handlers active during graceful kill
   try {
     await gracefulKill(
@@ -2477,15 +2498,32 @@ async function* runWithVerify(
     return;
   }
 
+  if (awaited?.skippedNote) {
+    logger.info(awaited.skippedNote);
+  }
   switch (outcome.kind) {
     case "envelope": {
       logger.info(
-        "Setup verified — your app is sending events to Sentry Local",
+        awaited
+          ? `Setup verified — ${progress} to Sentry Local`
+          : "Setup verified — your app is sending events to Sentry Local",
       );
       return;
     }
     case "timeout": {
       const connected = connectedNote();
+      if (awaited) {
+        logger.warn(
+          "A server sends nothing until it handles a request, and a browser app until someone opens its page. Do that while --verify waits.",
+        );
+        // The hint about the DSN is for a run where no SDK got through.
+        if (progress.startsWith("nothing")) {
+          logger.warn(dsnHint(compose?.dsnBlockedBy));
+        }
+        throw new VerifyFailedError(
+          `Verification timed out after ${verifyTimeout}s: ${progress}`,
+        );
+      }
       if (connected) {
         // The SDK reached this receiver, so the DSN and port hints don't apply.
         throw new VerifyFailedError(
@@ -2515,7 +2553,7 @@ async function* runWithVerify(
         throw appSpawnError({ args: wrangler.args, shell, cwd }, spawnError);
       }
       if (outcome.code === 0) {
-        const connected = connectedNote();
+        const connected = progress || connectedNote();
         throw new VerifyFailedError(
           connected
             ? `Process exited before verifying: ${connected}`
