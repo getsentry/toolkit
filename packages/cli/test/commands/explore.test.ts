@@ -310,6 +310,20 @@ describe("sentry explore", () => {
         "-F 'title'",
       ],
       [{ field: ["title"], sort: "-count()" }, "event", "-F 'title'"],
+      [
+        { field: ["title", "count()"], "time-series": "15m" },
+        "event",
+        "-F 'title'",
+      ],
+      [
+        {
+          dataset: "spans",
+          field: ["span.op", "count()"],
+          "cross-query": ["logs:severity:error"],
+        },
+        "span",
+        "-F 'span.op'",
+      ],
     ])("suggests plain fields for %j", async (flags, noun, suggested) => {
       resolveTargetSpy.mockResolvedValue({ org: "@local", project: "web" });
       const { context } = createContext();
