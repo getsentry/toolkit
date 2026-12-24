@@ -1,9 +1,6 @@
 /**
  * Titles for `sessions` items: the per-status session counts that server SDKs
  * send in aggregate buckets.
- *
- * Browser-safe and dependency-free: `local event list` and the Local viewer
- * share it, so both show the same title for the same item.
  */
 
 /** Statuses a bucket can count, in the order the title lists them. */

@@ -1,9 +1,6 @@
 /**
  * Segments of a streamed span batch (span v2): which spans belong together,
  * the span that heads each group, and the name to show for it.
- *
- * Dependency-free: `local event list` and the tail share it, so both name the
- * same batch the same way.
  */
 
 import { parseEventTimestamp } from "./timestamp.js";
@@ -154,15 +151,4 @@ export function countedSegmentSpans<T extends SegmentSpan>(
   return group.isSegment
     ? group.spans.filter((span) => span !== group.head)
     : group.spans;
-}
-
-/**
- * The segment that names a whole batch, from its {@link groupSpansBySegment}
- * groups: the first group whose segment span is in the batch, else the first
- * group.
- */
-export function batchSegment<T extends SegmentSpan>(
-  groups: readonly SpanSegment<T>[],
-): SpanSegment<T> | undefined {
-  return groups.find((group) => group.isSegment) ?? groups[0];
 }

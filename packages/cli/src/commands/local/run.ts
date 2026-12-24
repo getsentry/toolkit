@@ -979,8 +979,11 @@ export const runCommand = buildCommand({
           "local session list --json",
           "local session view web --json",
           "local session retention web --max-envelopes 2000",
-          "local event list web --json",
-          "local event view web <event-id> --json",
+          "issue list @local/web --json",
+          "issue view @local/<issue-id> --json",
+          "trace list @local/web --json",
+          "trace view @local/<trace-id> --json",
+          "log list @local/web --json",
           "local envelope list web --json",
           "local envelope view web <envelope-id> --json",
           "local session reset web",
@@ -1007,7 +1010,7 @@ export const runCommand = buildCommand({
           "Start the project's processes in the background, wait until they are ready, then read their logs and stop them",
         run: [
           "local run --wait --timeout 60 --session app",
-          "local log list app",
+          "log list @local/app",
           "local session close app",
         ],
       },
@@ -1363,7 +1366,7 @@ export const runCommand = buildCommand({
       await openLocalUiIfRequested(flags.open, viewerStreamUrl);
 
       spotlightUrl = daemonIngestUrl ?? `${url}/stream`;
-      // In a session, an app's URL names its process for `local log list`.
+      // In a session, an app's URL names its process for `-q process:<name>`.
       const urlsFor = (name: string) =>
         daemonSession
           ? processSessionUrls(daemonSession, name)

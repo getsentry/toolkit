@@ -30,8 +30,8 @@ account.
   and with several commands or `--session`, that a trace crosses the
   services.
 - `--session <name>` on `run` and `serve`, and the `sentry local session`,
-  `sentry local event`, `sentry local trace`, and `sentry local envelope`
-  commands that query a session.
+  and `sentry local envelope` commands that list a session's processes and raw
+  envelopes.
 - The organization `@local` in the regular CLI, as in
   `sentry log list @local/<session>` and `sentry trace view @local/<trace-id>`,
   which reads the daemon through a Sentry-compatible API under `/api/0/`.
@@ -130,10 +130,10 @@ account.
 - A session name reads from its newest open session, or its newest session
   when none is open. Close, reset, and retention changes refuse a name that
   several open sessions share. A session ID always selects that session.
-- `local trace view` joins a trace's spans from every process in the session
-  into one tree, and shows failed spans and the trace's errors and logs in it.
+- `trace view @local/<trace-id>` joins a trace's spans from every process in
+  the session into one tree, and shows failed spans and the trace's errors in it.
   The tail line counts failed spans too.
-- A missing or evicted session, event, trace, or envelope is a not-found error that
+- A missing or evicted session or envelope is a not-found error that
   names what is missing and the list command to run
   (`sentry-local#missing-session-exit`).
 - The organization `@local` is a built-in Sentry server: the daemon, found
@@ -257,10 +257,8 @@ account.
   its process-compose entry, or else its 1-based position. Two processes of a run never share
   a name. Captured output carries it as `service.name`.
 - In a session, each process sends to its own URL under the session's, so
-  `local log list <session> <process>` covers SDK logs and captured output
-  alike. `local event list` and `local trace list` take process names the same
-  way; a trace belongs to every process that sent part of it. The session's
-  own URL still takes envelopes, with no process name.
+  `log list @local/<session> -q process:<name>` covers SDK logs and captured
+  output alike. The session's own URL still takes envelopes, with no process name.
 - A run ends when one of its processes exits on its own, and stops the
   others. A process that `local session restart` started does not end the
   run when it exits, unless no other process is left running, so a crash can
@@ -307,7 +305,7 @@ account.
 
 - An app that sends a span through both a Sentry SDK and an OpenTelemetry
   exporter shows it once in traces and span lists, but the tail and
-  `local event list` show both deliveries.
+  `local envelope list` show both deliveries.
 - When the Sentry SDK and OpenTelemetry each trace on their own, as with
   `@sentry/node` 11, the two copies have different trace and span IDs, so
   nothing can match them and both show everywhere. Turning tracing off in one

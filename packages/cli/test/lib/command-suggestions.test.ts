@@ -50,6 +50,14 @@ describe("getCommandSuggestion", () => {
     );
   });
 
+  test.each([
+    ["event", "sentry event view @local/<event-id>"],
+    ["trace", "sentry trace list @local/<session>"],
+    ["log", "sentry log list @local/<session>"],
+  ])("points the removed `local %s` at @local", (token, command) => {
+    expect(getCommandSuggestion("local", token)?.command).toContain(command);
+  });
+
   // --- Pattern 3: mutation commands ---
   test("suggests native resolve for the unambiguous close synonym", () => {
     expect(getCommandSuggestion("issue", "close")).toEqual({

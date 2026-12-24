@@ -416,7 +416,7 @@ type EventSummary = (
   logger?: string | undefined;
 };
 
-/** Summarize an `event` item for its tail line, JSON record, or `event list` entry. */
+/** Summarize an `event` item for its tail line or JSON record. */
 export function summarizeEvent(event: Record<string, unknown>): EventSummary {
   if (isUndecodedEvent(event)) {
     return {
@@ -974,10 +974,9 @@ function showsHead(group: SpanSegment<StreamedSpan>): boolean {
 
 /**
  * The label of a segment group's tail line, unsanitized: its head span's
- * label, or the segment name for late spans. `local event list` titles span
- * batches with it, so both name a batch the same way.
+ * label, or the segment name for late spans.
  */
-export function spanSegmentLabel(group: SpanSegment<StreamedSpan>): string {
+function spanSegmentLabel(group: SpanSegment<StreamedSpan>): string {
   return showsHead(group)
     ? spanDisplay(group.head).label
     : (group.name ?? UNNAMED_SPAN);

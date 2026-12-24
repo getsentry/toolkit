@@ -6,7 +6,7 @@
 import { sentry } from "../../lib/app-identity.js";
 import { shellQuote } from "../../lib/utils.js";
 import { isTelemetryItemType, sanitize } from "../../lib/formatters/local.js";
-import { text } from "./event-summary.js";
+import { text } from "./payload-values.js";
 import { isCapturedOutput } from "./output-capture.js";
 import type { TraceLinkEnvelope } from "./trace-links.js";
 import { envelopeReceivedAt } from "./viewer-protocol.js";
@@ -134,7 +134,7 @@ function agentSteps(context: NothingArrivedContext): string[] {
   } else {
     const label = commandArg(context.session);
     steps.push(
-      `Check what arrived: ${sentry`local event list ${label} --json`}`,
+      `Check what arrived: ${sentry`local envelope list ${label} --json`}`,
     );
   }
   steps.push(`For each SDK's setup, read ${sentry`help local run`}.`);
