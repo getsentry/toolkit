@@ -22,7 +22,7 @@ import {
   parseRelativePeriod,
   textParser,
 } from "../../lib/completion-target.js";
-import { ApiError, withAuthGuard } from "../../lib/errors.js";
+import { ApiError, ResolutionError, withAuthGuard } from "../../lib/errors.js";
 import { colorTag } from "../../lib/formatters/markdown.js";
 import { CommandOutput, listOrArrayOf } from "../../lib/formatters/output.js";
 import { sparkline } from "../../lib/formatters/sparkline.js";
@@ -298,8 +298,27 @@ function buildReleaseListConfig(
     },
     listPaginated: (org, opts) =>
       listReleasesPaginated(org, { ...opts, health: true, ...extra }),
-    listForProject: (org, project) =>
-      listReleasesForProject(org, project, { health: true, ...extra }),
+    listForProject: async (org, project) => {
+      try {
+        return await listReleasesForProject(org, project, {
+          health: true,
+          ...extra,
+        });
+      } catch (error) {
+        if (!extra.query && error instanceof ApiError && error.status === 404) {
+          // `<org>/1.2` is never a search, so point to the one that is
+          throw new ResolutionError(
+            `Project '${project}'`,
+            `not found in organization '${org}'`,
+            sentry`project list ${org}/`,
+            [
+              `To search versions: ${sentry`release list ${org}/ ${shellQuote(project)}`}`,
+            ],
+          );
+        }
+        throw error;
+      }
+    },
     withOrg: (release, orgSlug) => ({ ...release, orgSlug }),
     displayTable: (releases: ReleaseWithOrg[]) =>
       formatTable(releases, RELEASE_COLUMNS, { rowSeparator: MUTED_ANSI }),

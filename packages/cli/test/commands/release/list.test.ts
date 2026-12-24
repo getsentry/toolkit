@@ -136,7 +136,9 @@ describe("release list <target> <query>", () => {
 
   test("never searches for the first word", async () => {
     await expect(list(["1.9", "1.2"])).rejects.toThrow("not found");
-    await expect(list("test-org/1.2")).rejects.toThrow("404");
+    await expect(list("test-org/1.2")).rejects.toThrow(
+      "To search versions: sentry release list test-org/ '1.2'",
+    );
 
     expect(releaseRequests().filter((r) => r.get("query") !== null)).toEqual(
       [],
