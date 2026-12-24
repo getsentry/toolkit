@@ -494,7 +494,8 @@ function validatePlainFields(
   dataset: ExploreDataset,
   flags: ExploreFlags,
 ): void {
-  const { sort, ...rest } = flags;
+  // A chart needs an aggregate, so the suggested command drops its bucket size.
+  const { sort, "time-series": _, ...rest } = flags;
   const sortField = sort?.replace(/^-/, "") ?? "";
   const aggregate = [...fieldList, sortField].find(isAggregateFieldOrEquation);
   const examples = serverOf(org).plainFields?.[dataset];
@@ -769,10 +770,6 @@ function buildResultHint(rowCount: number, nav: string): string | undefined {
 // ---------------------------------------------------------------------------
 
 /**
- * Run an explore query on `dataset`, for every `<noun> explore` command.
- * Callers run {@link validateTimeSeriesFlags} before resolving the target.
- */
-/**
  * The interval of an aggregate query's chart, or `undefined` for no chart.
  * Without `--time-series`, a range too short for a chart leaves it out, since
  * the table still answers; with it, the range error stands.
@@ -797,6 +794,10 @@ function exploreChartInterval(
   }
 }
 
+/**
+ * Run an explore query on `dataset`, for every `<noun> explore` command.
+ * Callers run {@link validateTimeSeriesFlags} before resolving the target.
+ */
 async function* runExplore(
   this: SentryContext,
   flags: ExploreFlags,
