@@ -30,8 +30,9 @@ prints a warning that names it.
 
 Use `--time-series` (`-b`) to see how an aggregate changes over time. The target,
 `--query`, and `--period` filters work as they do for tabular queries. Without
-`--field`, temporal queries count matching events in each time bucket. For performance analysis, select aggregates such as `p95(span.duration)`;
-repeat `--field` to request more than one series.
+`--field`, temporal queries count matching events in each time bucket. For
+performance analysis, select aggregates such as `p95(span.duration)`; repeat
+`--field` to request more than one series.
 
 With no value or `auto`, the CLI chooses a bucket interval from the requested time range.
 Pass a duration, such as `--time-series 15m` or `-b 15m`, to set the bucket width.
