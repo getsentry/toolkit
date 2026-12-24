@@ -389,7 +389,8 @@ export function formatFeedbackView(data: FeedbackViewResult): string {
   if (data.event) {
     sections.push(
       formatEventDetails(
-        sanitizeFeedbackEvent(data.event),
+        // The overview already shows the message.
+        { ...sanitizeFeedbackEvent(data.event), message: null },
         "Latest Feedback Event",
         data.feedback.permalink,
       ),

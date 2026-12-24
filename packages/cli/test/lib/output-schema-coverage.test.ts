@@ -6,9 +6,7 @@
  * The schema drives `--fields` completion, the JSON field table in `--help`,
  * the skill references, and the typed SDK. A scalar schema, for a command
  * whose JSON is a bare string or number, counts too. `EXCEPTIONS` lists the
- * commands whose JSON has no fixed shape. `FROZEN` lists the commands that
- * had no schema when this check landed: it only shrinks. Delete an entry when
- * its command gets a schema; never add one.
+ * commands whose JSON has no fixed shape.
  */
 
 import { describe, expect, test } from "vitest";
@@ -26,8 +24,6 @@ const EXCEPTIONS: ReadonlyMap<string, string> = new Map([
 const NO_JSON: ReadonlyMap<string, string> = new Map([
   ["sentry mcp", "stdout carries the MCP server's JSON-RPC messages"],
 ]);
-
-const FROZEN: readonly string[] = ["sentry trace logs", "sentry trace view"];
 
 /** Every visible command. */
 const visibleCommands = extractAllRoutes(routes as unknown as RouteMap).flatMap(
@@ -70,15 +66,7 @@ describe("output schemas", () => {
   test("every --json command declares an output schema", () => {
     // Declare `output.schema` (see "Declaring Command Output" in
     // packages/cli/AGENTS.md) instead of adding an entry here.
-    expect(
-      missing.filter(
-        (path) => !(EXCEPTIONS.has(path) || FROZEN.includes(path)),
-      ),
-    ).toEqual([]);
-  });
-
-  test("FROZEN drops each command that has a schema or is gone", () => {
-    expect(FROZEN.filter((path) => !missing.includes(path))).toEqual([]);
+    expect(missing.filter((path) => !EXCEPTIONS.has(path))).toEqual([]);
   });
 
   test("EXCEPTIONS lists only --json commands without a schema", () => {
