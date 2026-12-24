@@ -22,6 +22,36 @@ const client = "/repo/packages/mcp-core/src/api-client/client.ts";
 const tool = "/repo/packages/mcp-core/src/tools/catalog/example.ts";
 const cli = "/repo/packages/cli/src/lib/example.ts";
 
+const testFile = "/repo/packages/cli/test/commands/example.test.ts";
+tester.run("no-fake-clock-race", plugin.rules["no-fake-clock-race"], {
+  valid: [
+    {
+      filename: testFile,
+      code: "await vi.waitFor(() => expect(stderr).toContain(url)); await vi.advanceTimersByTimeAsync(3000);",
+    },
+    {
+      filename: testFile,
+      code: "for (let i = 0; i < 10; i++) await vi.advanceTimersByTimeAsync(30_000);",
+    },
+    {
+      filename: testFile,
+      code: "while (!state.settled) { await realSleep(1); await vi.advanceTimersByTimeAsync(20); }",
+    },
+  ],
+  invalid: [
+    {
+      filename: testFile,
+      code: "for (let i = 0; i < 3000 && !progress.ended; i++) { await vi.advanceTimersByTimeAsync(1000); }",
+      errors: 1,
+    },
+    {
+      filename: testFile,
+      code: "while (!done) await vi.runOnlyPendingTimersAsync();",
+      errors: 1,
+    },
+  ],
+});
+
 tester.run("no-manual-pagination", plugin.rules["no-manual-pagination"], {
   valid: [
     { filename: client, code: "const page = await paginate(fetchPage);" },
