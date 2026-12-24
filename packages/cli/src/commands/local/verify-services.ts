@@ -68,6 +68,8 @@ export type ServiceWait = {
   names: string[];
   /** Take what a service sent. */
   observe: (service: string, envelope: TraceLinkEnvelope) => void;
+  /** The services that sent nothing that counts yet. */
+  missing: () => string[];
   /** Settles when each of them has sent telemetry. */
   done: Promise<void>;
   /** What arrived and what didn't, such as `nothing arrived from api`. */
@@ -128,6 +130,7 @@ export async function waitForServices(
       missing.delete(service);
       if (missing.size === 0) finish();
     },
+    missing: () => [...missing.keys()],
     done,
     progress() {
       const sent = names.filter((name) => !missing.has(name));

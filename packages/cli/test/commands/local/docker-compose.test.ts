@@ -200,6 +200,28 @@ else { console.error("first line\\nno such command"); process.exit(1); }
     );
   });
 
+  test("finds the port that a service publishes on this machine", async () => {
+    await fakeDocker({
+      services: {
+        web: {
+          ports: [{ protocol: "udp", published: "1" }, { published: "8080" }],
+        },
+        local: { ports: [{ host_ip: "127.0.0.1", published: "81" }] },
+        lan: { ports: [{ host_ip: "192.168.1.4", published: "82" }] },
+        random: { ports: [{ target: 80 }] },
+        none: {},
+      },
+    });
+    const { services } = (await read("up"))!;
+    expect(services.map(({ page }) => page?.href)).toEqual([
+      "http://localhost:8080/",
+      "http://127.0.0.1:81/",
+      undefined,
+      undefined,
+      undefined,
+    ]);
+  });
+
   test("sends through loopback on Docker Desktop", async () => {
     await fakeDocker({ info: "Docker Desktop [name=seccomp]" });
     const desktop = { address: "127.0.0.1", host: "host.docker.internal" };

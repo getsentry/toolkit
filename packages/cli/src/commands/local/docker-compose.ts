@@ -29,6 +29,7 @@ import { detectFromEnv, SENTRY_DSN_ENV } from "../../lib/dsn/env.js";
 import { stringifyUnknown } from "../../lib/errors.js";
 import { sanitize } from "../../lib/formatters/local.js";
 import { logger } from "../../lib/logger.js";
+import { findPage } from "./page-visit.js";
 import { whichSync } from "../../lib/which.js";
 import type { AppPortForContainer } from "./app-port.js";
 
@@ -74,6 +75,8 @@ export type ComposeService = {
   sources: string[];
   /** Whether the project sets a Sentry or OpenTelemetry variable for it. */
   namesSentry: boolean;
+  /** Where this machine reaches the first port that it publishes. */
+  page?: URL | undefined;
 };
 
 export type ComposeProject = {
@@ -199,8 +202,19 @@ type ServiceConfig = {
   depends_on?: Record<string, { condition?: string }> | null;
   scale?: number;
   deploy?: { replicas?: number } | null;
+  ports?: { published?: string; host_ip?: string; protocol?: string }[] | null;
 };
 type ProjectConfig = { services?: Record<string, ServiceConfig> };
+
+/** Where this machine reaches the first port that a service publishes. */
+function pageOf({ ports }: ServiceConfig): URL | undefined {
+  const port = ports?.find(
+    ({ published, protocol = "tcp" }) => published && protocol === "tcp",
+  );
+  return (
+    port && findPage(`http://${port.host_ip ?? "0.0.0.0"}:${port.published}`)
+  );
+}
 
 /** The options of `up` whose value is a service that they don't start. */
 const SERVICE_OPTIONS = new Set([
@@ -360,6 +374,7 @@ async function readProject(
         ...(service.build?.context && { cwd: service.build.context }),
         dsnFile: dsnFileOf(env, written[name], interpolation, cwd),
         sources: composeSources(cwd, service),
+        page: pageOf(service),
         namesSentry: Object.keys(service.environment ?? {}).some((variable) =>
           /sentry|^otel_/i.test(variable),
         ),

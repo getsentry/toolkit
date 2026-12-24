@@ -315,6 +315,12 @@ account.
   that can't be known, it is waited for. The ones left out are always named,
   because a service where someone forgot to add Sentry looks the same as one
   without it on purpose. When no service uses Sentry, any event counts.
+- When an app is quiet for a few seconds after it answers, `--verify` visits
+  its page once, because most apps send nothing before that
+  (`sentry-local#verify-visits-page`). It sends one plain request, and opens a
+  browser only for a person at a terminal and only when a web page answers. It takes the URL that the app
+  prints or the port that a Compose service publishes, never one guessed from
+  the code, and only on loopback.
 - With several commands, `--verify` succeeds only when a trace that crosses
   them arrives, by the same test as a session
   (`sentry-local#verify-commands-trace`).
