@@ -24,7 +24,6 @@ List recent Session Replays
 **Flags:**
 - `-n, --limit <value> - Number of replays (1-1000) - (default: "25")`
 - `-q, --query <value> - Search query (Sentry replay search syntax)`
-- `-e, --environment <value>... - Filter by environment (repeatable, comma-separated)`
 - `-s, --sort <value> - Sort by: date, oldest, duration, errors, activity, or a raw replay sort field - (default: "date")`
 - `-t, --period <value> - Time range: "7d", "2024-01-01..2024-02-01", ">=2024-01-01" - (default: "7d")`
 - `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
@@ -85,7 +84,7 @@ sentry replay list my-org/frontend --period 24h --sort errors
 sentry replay list my-org/frontend -q "user.email:foo@example.com"
 
 # Filter by environments
-sentry replay list my-org/frontend -e production -e canary
+sentry replay list my-org/frontend -q "environment:[production,canary]"
 
 # Show more results
 sentry replay list my-org/frontend --limit 50
