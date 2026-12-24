@@ -531,11 +531,11 @@ export type OrgListConfig<
   rankMerged?: (items: TWithOrg[]) => TWithOrg[];
 
   /**
-   * Filter and sort flags of this run as the user would type them, such as
-   * `--query='1.2' --sort "users"`. The `-c next`/`-c prev` hints repeat
-   * them, and each combination keeps its own cursors.
+   * Search and flags of this run as the user would type them after the
+   * target, such as `'1.2' --sort "users"`. The `-c next`/`-c prev` hints
+   * repeat them, and each combination keeps its own cursors.
    */
-  hintFlags?: string | undefined;
+  hintArgs?: string | undefined;
 };
 
 /** Extract a specific variant from the {@link ParsedOrgProject} union by its `type` discriminant. */
@@ -671,7 +671,7 @@ function runOrgAll<TEntity, TWithOrg>(
   org: string,
   flags: BaseListFlags,
 ): Promise<ListResult<TWithOrg>> {
-  const contextKey = buildOrgContextKey(org, config.hintFlags);
+  const contextKey = buildOrgContextKey(org, config.hintArgs);
   return handleOrgAll({
     config,
     org,
@@ -730,13 +730,13 @@ export async function handleOrgAll<TEntity, TWithOrg>(
   let hint: string | undefined;
   let header: string | undefined;
 
-  const base = `${config.commandPrefix()} ${org}/`;
-  const flagSuffix = config.hintFlags ? ` ${config.hintFlags}` : "";
+  const hintArgs = config.hintArgs ? ` ${config.hintArgs}` : "";
+  const base = `${config.commandPrefix()} ${org}/${hintArgs}`;
   const navHint = paginationHint({
     hasPrev,
     hasMore,
-    prevHint: `${base} -c prev${flagSuffix}`,
-    nextHint: `${base} -c next${flagSuffix}`,
+    prevHint: `${base} -c prev`,
+    nextHint: `${base} -c next`,
   });
 
   if (items.length === 0) {
@@ -1425,7 +1425,7 @@ function buildDefaultHandlers<TEntity, TWithOrg>(
       if (filtered) {
         return handleOrgAllFiltered(config, ctx.parsed.org, ctx.flags);
       }
-      const contextKey = buildOrgContextKey(ctx.parsed.org, config.hintFlags);
+      const contextKey = buildOrgContextKey(ctx.parsed.org, config.hintArgs);
       const { cursor, direction } = resolveCursor(
         ctx.flags.cursor,
         config.paginationKey,
@@ -1470,6 +1470,15 @@ export type DispatchOptions<TEntity = unknown, TWithOrg = unknown> = {
    * `ctx.filter`. Rejected together with `--cursor`.
    */
   filter?: string | undefined;
+  /**
+   * Search for a word without a slash that names no project, for a command
+   * whose server does the search. Runs before a similarly named project is
+   * picked: `1.2` is a version, not a typo of the project `v2`. Return
+   * `undefined` when nothing matches, to go on as without it.
+   */
+  searchMissingProject?:
+    | ((word: string) => Promise<ListResult<TWithOrg> | undefined>)
+    | undefined;
 };
 
 type OrgSlugMatchResult = {
@@ -1550,7 +1559,8 @@ export async function dispatchOrgScopedList<TEntity, TWithOrg>(
   options: DispatchOptions<TEntity, TWithOrg>,
   // oxlint-disable-next-line typescript/no-explicit-any -- TWithOrg varies per command; callers narrow the return type
 ): Promise<ListResult<any>> {
-  const { config, cwd, flags, parsed, overrides } = options;
+  const { config, cwd, flags, parsed, overrides, searchMissingProject } =
+    options;
 
   let effectiveParsed: ParsedOrgProject = parsed;
   let projectSearchResolution: ProjectSearchTargetResolution | undefined;
@@ -1573,8 +1583,9 @@ export async function dispatchOrgScopedList<TEntity, TWithOrg>(
     const resolution = await resolveOrgSlugMatch(
       effectiveParsed,
       config,
-      flags.cursor === undefined ||
-        cursorAllowedModes.includes("project-search"),
+      !searchMissingProject &&
+        (flags.cursor === undefined ||
+          cursorAllowedModes.includes("project-search")),
     );
     effectiveParsed = resolution.parsed;
     projectSearchResolution = resolution.projectSearchResolution;
@@ -1595,6 +1606,20 @@ export async function dispatchOrgScopedList<TEntity, TWithOrg>(
   }
 
   effectiveParsed = await resolveOrgInParsed(effectiveParsed);
+
+  if (
+    searchMissingProject &&
+    effectiveParsed.type === "project-search" &&
+    effectiveParsed.org === undefined &&
+    !projectSearchResolution
+  ) {
+    const found = await searchMissingProject(
+      effectiveParsed.originalSlug ?? effectiveParsed.projectSlug,
+    );
+    if (found) {
+      return found;
+    }
+  }
 
   const defaults = buildDefaultHandlers(config, filter);
   const handlers: ModeHandlerMap = { ...defaults, ...overrides };
