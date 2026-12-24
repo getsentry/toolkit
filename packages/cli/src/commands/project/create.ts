@@ -986,8 +986,8 @@ export const createCommand = buildCommand({
       "Names support org/name syntax to specify the organization explicitly.\n" +
       "If omitted, the org is auto-detected from config defaults. Project names\n" +
       "cannot contain whitespace.\n\n" +
-      "Every project is a name:platform pair. Create several projects at once\n" +
-      "by passing multiple pairs as separate arguments. All projects share one org.\n\n" +
+      "Every project is a name:platform pair. Pass several pairs to create\n" +
+      "several projects in one org.\n\n" +
       "Projects are created under a team. Without --team, a default team is\n" +
       "chosen: your teams first, preferring ones you administer, then the oldest.\n" +
       "If no teams exist, one is created.\n\n" +
@@ -998,11 +998,9 @@ export const createCommand = buildCommand({
       "the local git remote (upstream, then origin) when the org has it.\n\n" +
       "The output lists the setup guide and the signals (errors, traces, logs,\n" +
       "...) the platform supports, each with a docs link. When the platform has\n" +
-      "a setup wizard, it also gives the `sentry wizard` command for the project,\n" +
-      "and in a terminal, after creating one project, asks whether to run it in\n" +
-      "the current directory (default no). It never asks with --json, in CI, or\n" +
-      "without a terminal; then, or when you answer no, a closing hint names\n" +
-      "the wizard command to run later.",
+      "a setup wizard, it also gives the `sentry wizard` command to run. In a\n" +
+      "terminal, after creating one project, it offers to run the wizard in the\n" +
+      "current directory (default no), except with --json or in CI.",
     examples: [
       {
         description: "Create a project (every project is a name:platform pair)",
