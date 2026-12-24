@@ -1,3 +1,4 @@
+import { formatEnvironmentFilter } from "@sentry/toolkit-core/search-query";
 import { getColumnsAndAggregates } from "@sentry/toolkit-core/events-fields";
 import { getActiveSpan } from "@sentry/core";
 import {
@@ -157,28 +158,6 @@ function hasFields(fields?: string[] | null): fields is string[] {
 
 function appendHints(message: string, hints: readonly string[]): string {
   return hints.length > 0 ? `${message}\n\n${hints.join("\n")}` : message;
-}
-
-function formatSearchValue(value: string): string {
-  return /^[^\s"',[\]]+$/.test(value) ? value : JSON.stringify(value);
-}
-
-export function formatEnvironmentFilter(
-  environment?: string | string[] | null,
-): string | undefined {
-  if (!environment) {
-    return undefined;
-  }
-
-  const environments = Array.isArray(environment) ? environment : [environment];
-  const [first, ...rest] = environments;
-  if (first === undefined) {
-    return undefined;
-  }
-  if (rest.length === 0) {
-    return `environment:${formatSearchValue(first)}`;
-  }
-  return `environment:[${environments.map(formatSearchValue).join(",")}]`;
 }
 
 function appendSearchFilter(query: string, filter?: string): string {

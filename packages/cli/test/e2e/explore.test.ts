@@ -90,10 +90,8 @@ test("combines -b buckets with -t period and preserves metadata when projecting 
       "latest_event()",
       "-t",
       "2026-01-01T00:00:00Z..2026-01-01T00:04:00Z",
-      "--environment",
-      "production,canary",
       "--query",
-      "span.op:http.server OR span.status:internal_error",
+      "environment:[production,canary] (span.op:http.server OR span.status:internal_error)",
       "--json",
     ];
     const result = await ctx.run(args);
