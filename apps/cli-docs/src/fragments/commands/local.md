@@ -207,9 +207,8 @@ Add `--json` to any of them. You can shorten event and trace IDs to their first 
 
 Runs that use the same name at the same time share a session, so you can start services in separate terminals and still see their traces together.
 
-A session name has letters, numbers, hyphens, underscores, and dots, such as
-`my-app`, so it also works in `@local/my-app`. Without a name, `session create`
-uses the directory's.
+Without a name, `session create` uses the directory's. A session's name also works
+in `@local/my-app`.
 
 - **Restart your app** without losing events: `sentry local session restart web`. Name an app after the session to restart only that one.
 - **Clear events**: `sentry local session reset web`.
