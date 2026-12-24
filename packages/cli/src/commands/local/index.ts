@@ -3,6 +3,7 @@ import { topLevelBrief } from "../../top-level-briefs.js";
 import { daemonRoute, envelopeRoute, sessionRoute } from "./management.js";
 import { runCommand } from "./run.js";
 import { serverCommand } from "./server.js";
+import { tailCommand } from "./tail.js";
 
 export const localRoute = buildRouteMap({
   routes: {
@@ -11,6 +12,7 @@ export const localRoute = buildRouteMap({
     serve: serverCommand,
     session: sessionRoute,
     run: runCommand,
+    tail: tailCommand,
   },
   defaultCommand: "serve",
   docs: {
@@ -22,6 +24,7 @@ export const localRoute = buildRouteMap({
       "  run        Run a command with SENTRY_SPOTLIGHT auto-injected\n" +
       "             (default when the project has a dev command)\n" +
       "  serve      Start the server and tail events (default otherwise)\n" +
+      "  tail       Show what a session captured, then follow it\n" +
       "  daemon     Manage the shared telemetry daemon\n" +
       "  session    Create, inspect, configure, reset, and close sessions\n" +
       "  envelope   Query raw session envelopes\n\n" +

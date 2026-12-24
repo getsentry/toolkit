@@ -527,9 +527,32 @@ describe("Local daemon E2E", () => {
       );
       expect(logs.stdout).toContain("marker undefined");
 
+      // The session is still open, so only --once ends this.
+      const kept = await cli("tail", "project", "--once");
+      expect(kept.exitCode, kept.stderr).toBe(0);
+      expect(kept.stdout).toContain("marker undefined");
+
       const running = await pid();
       expect((await cli("session", "close", "project")).exitCode).toBe(0);
       expect(isAlive(running)).toBe(false);
+
+      const ended = await runCli(["local", "tail", "project"], {
+        env: {
+          SENTRY_CONFIG_DIR: getConfigDir(),
+          SENTRY_CLI_NO_TELEMETRY: "1",
+          SENTRY_AUTH_TOKEN: "",
+          SENTRY_TOKEN: "",
+        },
+      });
+      expect(ended.exitCode, ended.stderr).toBe(0);
+      expect(ended.stdout).toContain("once | done\n");
+      expect(ended.stdout).toContain("api  | marker undefined\n");
+      const { sessions } = JSON.parse(
+        (await cli("session", "list")).stdout,
+      ) as {
+        sessions: unknown[];
+      };
+      expect(sessions).toHaveLength(1);
     }, 90_000);
 
     test("takes the session name as one word before -- or with --app", async () => {

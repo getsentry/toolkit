@@ -861,6 +861,7 @@ Sentry for local development
 - `sentry local session restart <session> [<process>...]` — Restart the processes of a Local session's runs
 - `sentry local session reset <session...>` — Clear a Local telemetry session
 - `sentry local run <command...>` — Run a command with the local dev server enabled
+- `sentry local tail <session...>` — Show what a session captured, then follow it
 
 → Full flags and examples: `references/local.md`
 

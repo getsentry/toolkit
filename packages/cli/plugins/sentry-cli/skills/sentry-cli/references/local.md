@@ -461,7 +461,7 @@ sentry local session restart app api
 
 # Start the project's processes in the background, wait until they are ready, then read their logs and stop them
 sentry local run --wait --timeout 60 --session app
-sentry log list @local/app
+sentry local tail app --once
 sentry local session close app
 
 # Run your app and open the Sentry Local UI
@@ -472,6 +472,69 @@ sentry local run -A https://myapp.local -- npm run dev
 
 # Stream agent-relevant JSON records without SDK housekeeping envelopes
 sentry local run --json -f error -f transaction -f log -f ai -- npm run dev
+```
+
+### `sentry local tail <session...>`
+
+Show what a session captured, then follow it
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `<session...>` | Session ID or name |
+
+**Flags:**
+- `-f, --filter <value>... - Only show items of this type (repeatable: error, transaction, log, ai)`
+- `-a, --attributes - Also show SDK attributes, under each transaction, span and log or in JSON`
+- `--once - Print what the session holds, then exit`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `schema_version` | number | Version of the record format, bumped on breaking changes |
+| `type` | string | error, message, invalid, transaction, span, log, replay_event, replay_recording, or the envelope item type |
+| `timestamp` | number | Epoch seconds |
+| `envelope_id` | string | ID of the envelope the record came in |
+| `event_id` | string | Event ID, when the SDK sent one |
+| `trace_id` | string | Trace ID |
+| `span_id` | string | Span ID (span records) |
+| `level` | string | Level the SDK sent, such as error, warning, or warn |
+| `message` | string | Error, message, or log text |
+| `error_type` | string | Exception type (error records) |
+| `logger` | string | Logger name (error and message records) |
+| `filename` | string | File of the most relevant stack frame (error records) |
+| `lineno` | number | Line of that frame |
+| `colno` | number | Column of that frame |
+| `function` | string | Function of that frame |
+| `op` | string | Operation (transaction and span records) |
+| `label` | string | Display name (transaction and span records) |
+| `metadata` | array | Details shown next to the label, such as the model |
+| `duration_ms` | number | Duration in milliseconds |
+| `status` | string | Status (transaction and span records) |
+| `span_count` | number | Number of spans (transaction records) |
+| `failed_span_count` | number | Number of failed spans, when any failed (transaction records) |
+| `attributes` | object | Custom attributes; with --attributes, also the ones the SDK adds |
+| `source` | string | Where the record came from, such as server or browser |
+| `replay_id` | string | Replay ID (replay records) |
+| `segment_id` | number | Replay segment number (replay records) |
+
+**Examples:**
+
+```bash
+# Start an app in the background, then watch its output
+sentry local run --session web --detach -- npm run dev
+sentry local tail web
+
+# Print what the session holds now, and exit
+sentry local tail web --once
+
+# Only show errors
+sentry local tail web -f error
+
+# Print it as JSON records
+sentry local tail web --once --json
 ```
 
 All commands also support `--json`, `--fields`, `--help`, `--log-level`, and `--verbose` flags.

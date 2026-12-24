@@ -36,7 +36,6 @@ import { buildCommand } from "../../lib/command.js";
 import { detectFromEnv, SENTRY_DSN_ENV } from "../../lib/dsn/env.js";
 import { detectFromAllEnvFiles } from "../../lib/dsn/env-file.js";
 import {
-  choiceParser,
   parseBindHost,
   parseText,
   textParser,
@@ -54,16 +53,8 @@ import {
   VerifyFailedError,
   stringifyUnknown,
 } from "../../lib/errors.js";
+import { bold } from "../../lib/formatters/colors.js";
 import {
-  blue,
-  bold,
-  cyan,
-  green,
-  magenta,
-  yellow,
-} from "../../lib/formatters/colors.js";
-import {
-  FILTER_VALUES,
   type FilterValue,
   createReplayTracker,
   envelopeHasTelemetry,
@@ -101,9 +92,10 @@ import {
   isServerRunning,
   configureExistingRetention,
   type JsonOutput,
+  LOCAL_ATTRIBUTES_FLAG,
+  LOCAL_FILTER_FLAG,
   LOCAL_FORMAT_FLAG,
   LOCAL_TAIL_OUTPUT,
-  parseFilter,
   parsePort,
   writeTailLine,
   tryListen,
@@ -141,6 +133,7 @@ import {
 } from "./trace-links.js";
 import {
   createOutputCapture,
+  createProcessPrefixes,
   insideOutputCapture,
   type OutputCapture,
   outputCaptureEnv,
@@ -946,7 +939,7 @@ export const runCommand = buildCommand({
           "Start the project's processes in the background, wait until they are ready, then read their logs and stop them",
         run: [
           "local run --wait --timeout 60 --session app",
-          "log list @local/app",
+          "local tail app --once",
           "local session close app",
         ],
       },
@@ -992,14 +985,7 @@ export const runCommand = buildCommand({
         brief: "Hostname for the local server",
         default: "localhost",
       },
-      filter: {
-        kind: "parsed",
-        parse: choiceParser(FILTER_VALUES, parseFilter),
-        brief:
-          "Only show items of this type (repeatable: error, transaction, log, ai)",
-        variadic: true,
-        optional: true,
-      },
+      filter: LOCAL_FILTER_FLAG,
       verify: {
         kind: "boolean",
         brief:
@@ -1014,12 +1000,7 @@ export const runCommand = buildCommand({
         default: "0",
       },
       format: LOCAL_FORMAT_FLAG,
-      attributes: {
-        kind: "boolean",
-        brief:
-          "Also show SDK attributes, under each transaction, span and log or in JSON",
-        default: false,
-      },
+      attributes: LOCAL_ATTRIBUTES_FLAG,
       open: {
         kind: "boolean",
         brief: "Open Sentry Local UI in the browser",
@@ -1422,11 +1403,8 @@ export const runCommand = buildCommand({
     // names before each line, as foreman shows them, but only when this run
     // reads their output anyway: --no-capture-output leaves each app its
     // terminal.
-    const nameWidth = Math.max(...apps.map(({ name }) => name.length));
-    const outputFor = (
-      name: string,
-      index: number,
-    ): ProcessOutput | undefined => {
+    const prefixFor = createProcessPrefixes(apps.map(({ name }) => name));
+    const outputFor = (name: string): ProcessOutput | undefined => {
       if (!piped || inBackground || (useJson && captureOutput)) {
         return;
       }
@@ -1435,18 +1413,17 @@ export const runCommand = buildCommand({
       if (apps.length === 1) {
         return { stdout, stderr: process.stderr };
       }
-      const color = PREFIX_COLORS[index % PREFIX_COLORS.length] ?? cyan;
-      const prefix = `${color(name.padEnd(nameWidth))} | `;
+      const prefix = prefixFor(name);
       return {
         stdout: prefixLines(stdout, prefix),
         stderr: prefixLines(process.stderr, prefix),
       };
     };
-    const procs: RunProcess[] = apps.map((app, index) => ({
+    const procs: RunProcess[] = apps.map((app) => ({
       app,
       state: "starting",
       restarts: 0,
-      output: outputFor(app.name, index),
+      output: outputFor(app.name),
       capture: captureOutput
         ? createOutputCapture({
             ingestUrl: app.captureUrl,
@@ -1992,9 +1969,6 @@ type RunProcess = {
   output: ProcessOutput | undefined;
   capture: OutputCapture | undefined;
 };
-
-/** Colors of the names before each line, in command order. */
-const PREFIX_COLORS = [cyan, magenta, yellow, green, blue];
 
 /** A process as the run reports it to the daemon. */
 function describeProcess(proc: RunProcess): LocalProcess {

@@ -104,7 +104,12 @@ import {
   validateMaxEnvelopes,
 } from "./retention-buffer.js";
 import { LOCAL_RETENTION_EVENT } from "./retention-limits.js";
-import { tailShowsContainer, tailShowsEnvelope } from "./output-capture.js";
+import {
+  capturedLines,
+  isCapturedOutput,
+  tailShowsContainer,
+  tailShowsEnvelope,
+} from "./output-capture.js";
 import { findProcessCompose } from "./process-compose.js";
 import type { TraceLinkEnvelope } from "./trace-links.js";
 import { createRecordStream } from "../../lib/record-stream.js";
@@ -213,7 +218,7 @@ export function parseFormat(value: string): FormatValue {
  * Parse and validate a `--filter` value.
  * Accepts the canonical names: error, transaction, logger.
  */
-export function parseFilter(value: string): FilterValue {
+function parseFilter(value: string): FilterValue {
   const lower = value.toLowerCase();
   if (!FILTER_VALUES.includes(lower as FilterValue)) {
     throw new ValidationError(
@@ -988,6 +993,16 @@ const SSE_INITIAL_RETRY_MS = 1000;
 /** Maximum delay between SSE reconnection attempts. */
 const SSE_MAX_RETRY_MS = 30_000;
 
+/** How `local tail` reads a session, unlike a tail that captures into it. */
+type SessionReader = {
+  /** Takes each human line; without a reader they go to stderr. */
+  onLine: (line: string) => void;
+  /** What to show before a line the app printed, given its process name. */
+  outputPrefix: (process: string) => string;
+  /** Stop after the envelopes the session holds, also when it's open. */
+  once: boolean;
+};
+
 /** Options for consuming an SSE stream. */
 export type ConsumeSSEOptions = {
   url: string;
@@ -1004,6 +1019,8 @@ export type ConsumeSSEOptions = {
   onEnvelope?: ((envelope: TraceLinkEnvelope) => void) | undefined;
   /** Called with each command the daemon sends the run that holds a lease. */
   onProcessCommand?: ((command: LocalProcessCommand) => void) | undefined;
+  /** Set to show what the app printed, too, and maybe stop after the replay. */
+  reader?: SessionReader | undefined;
 };
 
 /** Check whether an error is an abort signal. */
@@ -1110,6 +1127,7 @@ async function consumeSSEWithWarning(
     showAttributes = false,
     onEnvelope,
     onProcessCommand,
+    reader,
   } = opts;
   let lastEventId: string | undefined;
   let retries = 0;
@@ -1132,6 +1150,7 @@ async function consumeSSEWithWarning(
       replays,
       onEnvelope,
       onProcessCommand,
+      reader,
       lastEventId,
       onId: (id) => {
         lastEventId = id;
@@ -1148,7 +1167,9 @@ async function consumeSSEWithWarning(
     // while the app sends telemetry nowhere.
     if (hasConnectedBefore && result === "session-gone") {
       logger.warn(
-        "The Local daemon stopped or restarted, so this session is no longer capturing telemetry. Restart this command to capture into a new session.",
+        reader
+          ? "The Local daemon stopped or restarted, so this session is gone."
+          : "The Local daemon stopped or restarted, so this session is no longer capturing telemetry. Restart this command to capture into a new session.",
       );
       return;
     }
@@ -1244,6 +1265,7 @@ type ConsumeSSEOnceOptions = {
   replays: ReplayTracker;
   onEnvelope: ConsumeSSEOptions["onEnvelope"];
   onProcessCommand: ConsumeSSEOptions["onProcessCommand"];
+  reader: ConsumeSSEOptions["reader"];
   lastEventId: string | undefined;
   onId: (id: string) => void;
   /** Called when the receiver rejects an envelope as too large. */
@@ -1273,6 +1295,7 @@ async function consumeSSEOnce(
     replays,
     onEnvelope,
     onProcessCommand,
+    reader,
     lastEventId,
     onId,
     onOversized,
@@ -1310,6 +1333,11 @@ async function consumeSSEOnce(
       onId(id);
     }
     if (type === LOCAL_SESSION_EVENT) {
+      // The first one ends the replay, also on an open session.
+      if (reader?.once) {
+        retained = true;
+        return;
+      }
       try {
         const event: unknown = JSON.parse(data);
         if (
@@ -1335,7 +1363,12 @@ async function consumeSSEOnce(
         processSSEEvent(
           data,
           activeFilters,
-          { useJson, onRecord },
+          {
+            useJson,
+            onRecord,
+            onLine: reader?.onLine,
+            outputPrefix: reader?.outputPrefix,
+          },
           showAttributes,
           replays,
         );
@@ -1409,14 +1442,14 @@ function processSSEEvent(
   showAttributes: boolean,
   replays: ReplayTracker,
 ): void {
-  const { useJson } = output;
+  const { useJson, outputPrefix } = output;
   try {
     const envelope = JSON.parse(data) as [
       Record<string, unknown>,
       [{ type?: string }, unknown][],
     ];
     const [header, items] = envelope;
-    if (!tailShowsEnvelope(header, useJson)) {
+    if (!tailShowsEnvelope(header, useJson || outputPrefix !== undefined)) {
       return;
     }
     for (const [itemHeader, itemPayload] of items) {
@@ -1432,13 +1465,15 @@ function processSSEEvent(
             showAttributes,
             itemHeader,
           )
-        : formatItem(
-            itemHeader.type,
-            payload,
-            header,
-            itemHeader.type ?? "envelope",
-            { showAttributes, replays },
-          );
+        : outputPrefix && isCapturedOutput(header)
+          ? capturedLines(payload, outputPrefix)
+          : formatItem(
+              itemHeader.type,
+              payload,
+              header,
+              itemHeader.type ?? "envelope",
+              { showAttributes, replays },
+            );
       for (const line of lines) {
         writeTailLine(line, output);
       }
@@ -1455,21 +1490,25 @@ export type JsonOutput = {
   readonly useJson: boolean;
   /** Takes each JSON record, for the command to yield. */
   readonly onRecord?: ((record: LocalObservation) => void) | undefined;
+  /** Takes each human line instead of stderr. */
+  readonly onLine?: ((line: string) => void) | undefined;
+  /** Set to show the lines the app printed, each after this for its process. */
+  readonly outputPrefix?: ((process: string) => string) | undefined;
 };
 
 /**
- * Write a human tail line to stderr, or hand a JSON record to `onRecord`.
+ * Write a human tail line to `onLine` or stderr, or hand a JSON record to `onRecord`.
  * The JSON formatters serialize and sanitize each record, so parsing the
  * line back gives exactly the versioned record `-F json` always wrote.
  */
 export function writeTailLine(
   line: string,
-  { useJson, onRecord }: JsonOutput,
+  { useJson, onRecord, onLine = printLine }: JsonOutput,
 ): void {
   if (useJson) {
     onRecord?.(JSON.parse(line) as LocalObservation);
   } else {
-    printLine(line);
+    onLine(line);
   }
 }
 
@@ -1494,6 +1533,24 @@ export const LOCAL_FORMAT_FLAG = {
   brief: "Output format: human (default) or json (same as --json)",
   default: "human",
   hidden: true,
+} as const;
+
+/** `--filter`, shared by the commands that tail. */
+export const LOCAL_FILTER_FLAG = {
+  kind: "parsed",
+  parse: choiceParser(FILTER_VALUES, parseFilter),
+  brief:
+    "Only show items of this type (repeatable: error, transaction, log, ai)",
+  variadic: true,
+  optional: true,
+} as const;
+
+/** `--attributes`, shared by the commands that tail. */
+export const LOCAL_ATTRIBUTES_FLAG = {
+  kind: "boolean",
+  brief:
+    "Also show SDK attributes, under each transaction, span and log or in JSON",
+  default: false,
 } as const;
 
 export const serverCommand = buildCommand({
@@ -1567,21 +1624,9 @@ export const serverCommand = buildCommand({
         brief: "Suppress per-envelope tail output",
         default: false,
       },
-      filter: {
-        kind: "parsed",
-        parse: choiceParser(FILTER_VALUES, parseFilter),
-        brief:
-          "Only show items of this type (repeatable: error, transaction, log, ai)",
-        variadic: true,
-        optional: true,
-      },
+      filter: LOCAL_FILTER_FLAG,
       format: LOCAL_FORMAT_FLAG,
-      attributes: {
-        kind: "boolean",
-        brief:
-          "Also show SDK attributes, under each transaction, span and log or in JSON",
-        default: false,
-      },
+      attributes: LOCAL_ATTRIBUTES_FLAG,
       open: {
         kind: "boolean",
         brief: "Open Sentry Local UI in the browser",

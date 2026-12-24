@@ -23,6 +23,7 @@ after, and the next session command starts it again.
 ```sh
 sentry local run --session web -- npm run dev
 sentry local session list --json
+sentry local tail web
 sentry issue list @local/web --json
 sentry event view @local/<event-id> --json
 sentry trace list @local/web
