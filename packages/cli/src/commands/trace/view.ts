@@ -5,6 +5,9 @@
  */
 
 import type { SentryContext } from "../../context.js";
+import { TraceViewOutputSchema } from "../../generated/output-schemas/trace.js";
+import type { TraceViewOutputSchema as TraceViewOutputSchemaSource } from "../../output-schemas/trace.js";
+import type { InferOutput } from "valibot";
 import {
   attributesToDict,
   fetchMultiSpanDetails,
@@ -35,6 +38,10 @@ import {
   projectTraceFields,
   type TraceFieldSelection,
 } from "../../lib/formatters/trace.js";
+import {
+  isTraceIssue,
+  SPAN_STATUS_ATTRIBUTE,
+} from "../../lib/formatters/trace-items.js";
 import {
   applyFreshFlag,
   FRESH_ALIASES,
@@ -204,7 +211,8 @@ async function lookupTraceReplay(
 }
 
 /**
- * Count spans in the tree that have non-empty `additional_attributes`.
+ * Count spans in the tree that have `additional_attributes` other than the
+ * status the tree itself shows.
  * Walks the nested children structure recursively.
  */
 function countSpansWithAdditionalAttrs(spans: unknown[]): number {
@@ -212,7 +220,10 @@ function countSpansWithAdditionalAttrs(spans: unknown[]): number {
   for (const raw of spans) {
     const span = raw as TraceSpan;
     const attrs = span.additional_attributes;
-    if (attrs && Object.keys(attrs).length > 0) {
+    if (
+      attrs &&
+      Object.keys(attrs).some((key) => key !== SPAN_STATUS_ATTRIBUTE)
+    ) {
       count += 1;
     }
     if (span.children) {
@@ -230,7 +241,7 @@ const PROGRESS_THRESHOLD = 20;
 
 /**
  * Flatten a nested span tree into an array in depth-first order.
- * Collects ALL spans — no cap.
+ * Collects ALL spans — no cap — and none of the errors among them.
  *
  * @internal Exported for testing
  */
@@ -240,7 +251,7 @@ export function flattenSpanTree(spans: TraceSpan[]): TraceSpan[] {
   const stack = [...spans].reverse();
   let span = stack.pop();
   while (span) {
-    result.push(span);
+    if (!isTraceIssue(span)) result.push(span);
     if (span.children) {
       for (let i = span.children.length - 1; i >= 0; i--) {
         const child = span.children[i];
@@ -370,7 +381,7 @@ function filterSpanMeasurements(span: TraceSpan): TraceSpan {
 function jsonTransformTraceView(
   data: TraceViewData,
   fields?: string[],
-): unknown {
+): Partial<InferOutput<typeof TraceViewOutputSchemaSource>> {
   const { summary, spans, details } = data;
   const cleanedSpans = (spans as TraceSpan[]).map((span) => {
     const cleaned = filterSpanMeasurements(span);
@@ -531,6 +542,7 @@ export const viewCommand = buildCommand({
   output: {
     human: formatTraceView,
     jsonTransform: jsonTransformTraceView,
+    schema: TraceViewOutputSchema,
   },
   parameters: {
     positional: boundArguments({
@@ -571,9 +583,13 @@ export const viewCommand = buildCommand({
     }
 
     const fieldSelection = parseTraceFields(flags.fields);
-    const additionalAttributes = fieldSelection?.additionalAttributes.length
+    const selectedAttributes = fieldSelection?.additionalAttributes.length
       ? fieldSelection.additionalAttributes
       : undefined;
+    // The tree marks failed spans. JSON keeps to the attributes asked for.
+    const additionalAttributes = flags.json
+      ? selectedAttributes
+      : [...new Set([...(selectedAttributes ?? []), SPAN_STATUS_ATTRIBUTE])];
 
     // Keep failing on an unknown project. The trace endpoint ignores
     // `project` and returns spans from every project in the trace.

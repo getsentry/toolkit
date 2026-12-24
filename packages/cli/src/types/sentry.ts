@@ -508,10 +508,25 @@ export type TraceSpan = {
   measurements?: Record<string, number>;
   /** Extra attributes requested via `additional_attributes` query param */
   additional_attributes?: Record<string, unknown>;
-  /** Error issues attached to this span */
-  errors?: unknown[];
+  /** Errors attached to this span */
+  errors?: TraceIssue[];
   /** Performance issue occurrences on this span */
   occurrences?: unknown[];
+};
+
+/**
+ * An error or issue occurrence in a trace. The trace endpoint lists it under
+ * its span, or among the root spans when its span is not in the trace.
+ */
+export type TraceIssue = {
+  event_type?: string;
+  event_id?: string;
+  /** Error message or issue title */
+  description?: string | null;
+  level?: string;
+  project_slug?: string;
+  /** Short ID of the issue, such as `PROJECT-1A` */
+  short_id?: string | null;
 };
 
 // Stack Frame & Exception Entry

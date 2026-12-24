@@ -266,7 +266,7 @@ Lint enforcement: `stderr.write()` is banned in command files (GritQL rule). Use
 
 `output.schema` drives `--fields` completion, the JSON field table in `--help`, and the skill references. Nothing validates output against it, so declare each field once and derive the TypeScript type from the schema; the compiler then keeps the two in sync ([#1824](https://github.com/getsentry/toolkit/issues/1824)).
 
-Every visible command takes `--json` and declares an `output.schema`; `test/lib/output-schema-coverage.test.ts` enforces both. A command whose JSON is a bare value declares a scalar schema (`pipe(string(), description(…))`); it has no fields, so `--fields`, the help table, and the skill reference skip it. Its `NO_JSON` list holds the commands that can't take `--json` (`mcp`, whose stdout carries JSON-RPC). Its `EXCEPTIONS` list holds the few commands whose JSON has no fixed shape (`<noun> explore`, `api`, `schema`). Its `FROZEN` list holds the commands that had no schema when the check landed. It only shrinks: delete a command's entry when you add its schema, and never add one.
+Every visible command takes `--json` and declares an `output.schema`; `test/lib/output-schema-coverage.test.ts` enforces both. A command whose JSON is a bare value declares a scalar schema (`pipe(string(), description(…))`); it has no fields, so `--fields`, the help table, and the skill reference skip it. Its `NO_JSON` list holds the commands that can't take `--json` (`mcp`, whose stdout carries JSON-RPC). Its `EXCEPTIONS` list holds the few commands whose JSON has no fixed shape (`<noun> explore`, `api`, `schema`).
 
 The schemas live in `src/output-schemas/<area>.ts` (one module per top-level command), which only the build loads ([#1914](https://github.com/getsentry/toolkit/issues/1914)). `script/generate-output-schemas.ts` (part of `generate:docs`) reads each exported `…Schema` and writes its field list and `--fields` paths to the gitignored `src/generated/output-schemas/<area>.ts`, under the same export name. A command imports that data as its `output.schema`, so a run loads only its own route's field lists, and none of the schemas:
 
@@ -1128,6 +1128,12 @@ from `src/lib/error-reporting.ts`, never `captureException` directly. A raw
 capture skips the 4xx/network silencing and the `api_error` context, so user
 errors pile into one issue with no detail (CLI-10). The
 `no-raw-capture-exception` CLI Oxlint rule enforces this.
+
+To reword a failed API call, such as a 403, use
+`explainApiError(error, summary, advice)` from `src/lib/errors.ts`. It shows
+the reason Sentry gave before your advice, and leaves the advice out when it
+can't help, such as for an org policy. The `keep-api-error-reason` CLI Oxlint
+rule rejects a `new ApiError` that replaces a failure and drops its reason.
 
 ### Process Exit
 

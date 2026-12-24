@@ -5,7 +5,7 @@
  * renaming a workspace project never requires editing the workflow itself.
  */
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, posix, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -45,6 +45,8 @@ const ACTION_PATH_DELIMITERS = new Set([
   "{",
   "}",
 ]);
+/** Test files that a plain `vitest run` can repeat. E2E tests need a binary. */
+const REPEATABLE_TEST = /^(?!.*e2e\/).+\.test\.tsx?$/;
 const JUNIT_OUTPUT_FILE = /(?:^|\s)--outputFile(?:\.junit)?=([^\s]+)/;
 
 function toPosixPath(value) {
@@ -243,6 +245,10 @@ export function buildProjects(entries) {
       npmRuntime,
       runtimeBin: runtimeBinary(manifest.name, manifest.bin, npmRuntime),
       runtimeOptional: "",
+      // Read from the scripts: a package can use the Vitest of the root.
+      vitest:
+        test !== "" &&
+        Object.values(scripts).some((script) => script.includes("vitest run")),
       coverage,
       junit,
     };
@@ -374,8 +380,23 @@ export function selectAffectedProjects(projects, changedFiles, eventName) {
   );
 }
 
-/** Convert selected projects to values safe to pass through a GitHub matrix. */
-export function buildMatrix(projects) {
+/** The test files of a project among `files`, as a JSON array, or "" for none. */
+function changedTests(project, files) {
+  const tests = project.vitest
+    ? files.filter(
+        (file) =>
+          file.startsWith(`${project.path}/`) && REPEATABLE_TEST.test(file),
+      )
+    : [];
+  return tests.length === 0 ? "" : JSON.stringify(tests);
+}
+
+/**
+ * Convert selected projects to values safe to pass through a GitHub matrix.
+ *
+ * @param files - Files a pull request adds or changes, without deleted ones
+ */
+export function buildMatrix(projects, files = []) {
   const runnableProjects = projects.filter((project) =>
     [
       project.prepare,
@@ -420,6 +441,7 @@ export function buildMatrix(projects) {
       coverageDirectory:
         project.coverage === "" ? "" : dirname(project.coverage),
       junit: project.junit,
+      changedTests: changedTests(project, files),
     };
   });
   return { include };
@@ -533,7 +555,8 @@ function main() {
       ? changedFiles(root, options.base ?? "", options.head ?? "")
       : [];
   const selected = selectAffectedProjects(projects, files, eventName);
-  process.stdout.write(`${JSON.stringify(buildMatrix(selected))}\n`);
+  const present = files.filter((file) => existsSync(resolve(root, file)));
+  process.stdout.write(`${JSON.stringify(buildMatrix(selected, present))}\n`);
 }
 
 const scriptPath = process.argv.at(1);

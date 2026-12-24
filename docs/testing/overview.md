@@ -95,6 +95,23 @@ Fast, focused tests of actual functionality:
   [../contributing/tool-responses.md](../contributing/tool-responses.md) so
   formatted output stays user-facing and avoids raw internals.
 
+#### Flaky tests
+
+CI repeats the Vitest files a pull request adds or changes 10 times on a busy
+machine, and fails on the first failed run. Run it locally before you push:
+
+```bash
+node scripts/repeat-tests.mjs packages/cli '["packages/cli/test/lib/polling.test.ts"]'
+```
+
+With `vi.useFakeTimers()`, files, imports, and child processes still take real
+time. Wait in real time until the code under test sets its timer, such as with
+`vi.waitFor()` on the output it shows by then, and only then move the clock.
+`vi.waitFor()` checks in real time and moves the fake clock only by its short
+interval.
+The `toolkit/no-fake-clock-race` lint rule rejects a loop that moves the clock
+until something happens.
+
 ### 2. Evaluation Tests
 
 Real-world scenarios with LLM:

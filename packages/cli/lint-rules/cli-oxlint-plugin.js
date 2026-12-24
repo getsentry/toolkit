@@ -600,6 +600,30 @@ function dependentFlags(text, allowed) {
     .filter((flag) => !allowed?.includes(flag));
 }
 
+/**
+ * Whether `node`, a `new ApiError(...)`, rewords an API failure: it reports a
+ * 403, or copies another error's endpoint.
+ */
+function rewordsApiFailure(node) {
+  const [, status, , endpoint] = node.arguments;
+  return (
+    (status?.type === "Literal" && status.value === 403) ||
+    member(endpoint, "endpoint")
+  );
+}
+
+/** The closest `if` statement around a node, or else the function. */
+function enclosingBranch(node) {
+  let current = node.parent;
+  while (
+    current &&
+    current.type !== "IfStatement" &&
+    !FUNCTION_TYPES.has(current.type)
+  )
+    current = current.parent;
+  return current;
+}
+
 const LOCALE_DATE_METHODS = [
   "toLocaleString",
   "toLocaleDateString",
@@ -1203,6 +1227,26 @@ const rules = {
                 arg?.type === "MemberExpression" &&
                 arg.object.type === "Identifier" &&
                 arg.object.name === "flags"
+              )
+                report(node);
+            },
+          }
+        : {},
+  ),
+  "keep-api-error-reason": rule(
+    "This replaces Sentry's error and drops the reason it gave. Use " +
+      "explainApiError() from src/lib/errors.ts, which shows that reason " +
+      "before your advice, or pass on the error's `detail`.",
+    (_context, file, report) =>
+      file.includes("/packages/cli/src/") &&
+      !file.endsWith("/src/lib/errors.ts")
+        ? {
+            NewExpression(node) {
+              if (
+                node.callee.type === "Identifier" &&
+                node.callee.name === "ApiError" &&
+                rewordsApiFailure(node) &&
+                !someNode(enclosingBranch(node), (n) => member(n, "detail"))
               )
                 report(node);
             },

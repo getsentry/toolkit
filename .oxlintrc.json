@@ -170,6 +170,7 @@
     {
       "files": ["**/*.test.{ts,tsx,mjs}", "**/test/**/*.{ts,tsx}"],
       "rules": {
+        "toolkit/no-fake-clock-race": "error",
         "typescript/unbound-method": "off"
       }
     },
@@ -258,6 +259,7 @@
       "rules": {
         "sentry-cli/no-silent-catch": "error",
         "sentry-cli/no-raw-capture-exception": "error",
+        "sentry-cli/keep-api-error-reason": "error",
         "sentry-cli/no-process-exit": "error",
         "sentry-cli/no-stdout-write-in-commands": "error",
         "sentry-cli/no-help-argument-checks-in-commands": "error",
