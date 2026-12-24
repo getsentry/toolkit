@@ -499,7 +499,7 @@ export async function fetchLatestFromGitHubWithSource(
   let response = await fetchUpgradeRelease(firstPage, signal);
   const visitedPages = new Set([firstPage]);
   const versions: string[] = [];
-  for (;;) {
+  while (true) {
     // oxlint-disable-next-line no-await-in-loop -- each release page comes from the Link header of the page before
     const data = await parseUpgradeJson(
       response,

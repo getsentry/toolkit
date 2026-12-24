@@ -82,10 +82,12 @@ import {
   parseLogLevel,
   setLogLevel,
 } from "./logger.js";
+import { enterCommand, isLocalTargetArgument } from "./local-server.js";
 import {
   applyBoundPositionals,
   argumentsUsage,
   checkDestructive,
+  orgArguments,
   rawPositional,
 } from "./positional-parse.js";
 import { setArgsContext, setFlagContext, withTracing } from "./telemetry.js";
@@ -252,6 +254,13 @@ type LocalCommandBuilderArguments<
    * commands.
    */
   readonly streams?: true | { readonly flag: string };
+  /**
+   * Whether the command reads organization `@local`: the Sentry Local daemon
+   * serves every route it calls (see `local-server.ts`). Any other command
+   * refuses it before it sends a request, and shell completion offers
+   * `@local/<session>` only for these.
+   */
+  readonly supportsLocal?: true;
 };
 
 // ---------------------------------------------------------------------------
@@ -544,6 +553,16 @@ const GLOBAL_FLAG_DEFAULTS: Record<string, unknown> = {
 const ALWAYS_STRIP = new Set([LOG_LEVEL_KEY]);
 
 /**
+ * The running command's path without the program name, such as `trace list`,
+ * from its context. Only tests run a command without one.
+ */
+function commandPath(context: unknown): string | undefined {
+  const prefix = (context as { commandPrefix?: readonly string[] } | undefined)
+    ?.commandPrefix;
+  return prefix?.slice(1).join(" ");
+}
+
+/**
  * Merge global flags into a command's existing flags.
  *
  * For each global flag, if the command doesn't already define it, the
@@ -826,6 +845,13 @@ export function buildCommand<
     flags: Record<string, unknown>,
     ...positionalArgs: unknown[]
   ) {
+    // Before the arguments are parsed: a command that doesn't read `@local`
+    // may not accept it as a target either, and fails with one clear error
+    enterCommand(builderArgs.supportsLocal ? undefined : commandPath(this), [
+      ...orgArguments(positionalArgs, existingParams["positional"]),
+      flags["org"],
+    ]);
+
     // Callers that skip Stricli's scanner (SDK invoke, tests) pass raw
     // strings, and omitted optional positionals are undefined; give bound
     // positionals the value Stricli would. `boundArguments` positionals are
@@ -940,8 +966,15 @@ export function buildCommand<
       }
 
       // A usable stored account defers the check: the command's target may
-      // select it even when the account in effect is logged out.
-      if (requiresAuth && !getAuthConfig() && !hasUsableStoredAccount()) {
+      // select it even when the account in effect is logged out. A
+      // `@local/...` target needs no login (lib/local-server.ts), in any
+      // position: `trace view <id> @local/<session>` is accepted too.
+      if (
+        requiresAuth &&
+        !getAuthConfig() &&
+        !hasUsableStoredAccount() &&
+        !args.flatMap(rawPositional).some(isLocalTargetArgument)
+      ) {
         // Without a SQLite driver a stored login can't be read, and logging
         // in can't save one, so say why instead of offering a login.
         if (isSqliteDriverMissing()) {
@@ -1056,6 +1089,9 @@ export function buildCommand<
   }
   if (builderArgs.destructive) {
     (cmd as unknown as Record<string, unknown>)["__destructive"] = true;
+  }
+  if (builderArgs.supportsLocal) {
+    (cmd as unknown as Record<string, unknown>)["__supportsLocal"] = true;
   }
   if (builderArgs.streams) {
     (cmd as unknown as Record<string, unknown>)["__streams"] =

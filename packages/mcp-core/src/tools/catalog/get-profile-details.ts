@@ -181,7 +181,7 @@ async function resolveProjectContext(
 export default defineTool({
   name: "get_profile_details",
   title: "Get Profile Details",
-  skills: ["inspect"],
+  access: ["inspect"],
   requiredScopes: ["event:read"],
   requiredCapabilities: ["profiles"],
   hideInExperimentalMode: true,

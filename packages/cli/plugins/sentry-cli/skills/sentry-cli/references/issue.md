@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-issue
-version: 4.9.0-dev.0
+version: 4.10.0-dev.0
 description: Manage Sentry issues
 requires:
   bins: ["sentry"]
@@ -72,6 +72,9 @@ sentry issue list my-org/
 # Search for a project across organizations
 sentry issue list frontend
 
+# Errors in a Sentry Local session, grouped (no login)
+sentry issue list @local/web
+
 # Show only unresolved issues
 sentry issue list my-org/frontend --query "is:unresolved"
 
@@ -111,6 +114,8 @@ List events for a specific issue
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `id` | string | Internal event ID |
@@ -124,6 +129,9 @@ List events for a specific issue
 | `culprit` | string \| null | Function or module that caused the event |
 | `user` | object \| null | User context of the event |
 | `tags` | array | Tags attached to the event |
+| `tags[].query` | string | Search query that matches this tag's user, such as user.email:"user@example.com". Only set for user tags |
+| `tags[].key` | string | Tag key |
+| `tags[].value` | string \| null | Tag value, or null when ingestion rejected it (`_meta.tags` holds why) |
 | `platform` | string \| null | Platform of the event, such as python or javascript |
 | `dateCreated` | string | When the event occurred (ISO 8601) |
 | `crashFile` | string \| null | Crash report attachment of the event, if any |
@@ -137,6 +145,9 @@ sentry issue events FRONT-ABC
 
 # List events for the most recent issue
 sentry issue events @latest --limit 50
+
+# List the events of an issue in Sentry Local (no login)
+sentry issue events @local/123456789012
 
 # Filter events by search query
 sentry issue events FRONT-ABC --query "browser:Chrome"
@@ -171,11 +182,20 @@ Show the top values of an issue tag
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `uniqueValues` | number \| null | Number of distinct values seen for the tag key |
 | `totalValues` | number \| null | Total retained events, including missing tag values; not a lifetime count |
 | `topValues` | array \| null | Up to 9 values ordered by count, with nullable counts and first/last seen timestamps |
+| `topValues[].query` | string \| null | Search query that matches events with the tag value. Only set for the user tag |
+| `topValues[].key` | string | Tag key, with the `sentry:` prefix removed from built-in keys |
+| `topValues[].name` | string \| null | Display label of the tag value. For the user tag, the `id:`, `email:`, `username:` or `ip:` prefix is removed |
+| `topValues[].value` | string \| null | Tag value |
+| `topValues[].count` | number \| null | Number of events with the tag value. Null for an empty value |
+| `topValues[].lastSeen` | string \| null | When the tag value was last seen (ISO 8601). Null for an empty value |
+| `topValues[].firstSeen` | string \| null | When the tag value was first seen (ISO 8601). Null for an empty value |
 | `key` | string | Tag key, with the `sentry:` prefix removed from built-in keys |
 | `name` | string | Display label of the tag key |
 
@@ -211,6 +231,8 @@ Show the activity feed and comments of an issue
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `org` | string | Organization slug |
@@ -218,6 +240,22 @@ Show the activity feed and comments of an issue
 | `shortId` | string | Issue short ID |
 | `permalink` | string \| null | Issue URL |
 | `activity` | array | Entries, newest first. Each has id, type, author, dateCreated, commentId, and text, plus the fields its type sets: assignee, version, ignore, commit, pullRequest, pullRequestUrls, unmerge, externalIssue, age, or afterDays. Only comments (type note) with --comments |
+| `activity[].id` | string | Activity ID |
+| `activity[].type` | string | Activity type, such as note, set_resolved, or assigned |
+| `activity[].author` | string | Who did it, with the channel such as (via Sentry CLI); system for Sentry itself |
+| `activity[].dateCreated` | string \| null | When it happened (ISO 8601) |
+| `activity[].commentId` | string \| null | Comment ID, when it differs from the activity ID |
+| `activity[].text` | string \| null | Comment text, or the reason, message, or summary of the activity |
+| `activity[].assignee` | object |  |
+| `activity[].version` | string | Release the issue was resolved or regressed in |
+| `activity[].ignore` | object | Archive condition |
+| `activity[].commit` | object \| null | Linked commit; null when it was deleted |
+| `activity[].pullRequest` | object \| null | Linked pull request; null when it was deleted |
+| `activity[].pullRequestUrls` | array | Pull requests Seer opened |
+| `activity[].unmerge` | object |  |
+| `activity[].externalIssue` | object | Issue created in an external tracker |
+| `activity[].age` | number | Hours without events before Sentry auto-resolved the issue |
+| `activity[].afterDays` | number | Days after which Sentry marked the issue ongoing |
 
 **Examples:**
 
@@ -288,12 +326,25 @@ Analyze one or more issues using Seer AI
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `issue` | string | The issue as given on the command line |
 | `org` | string | Organization slug |
 | `issueId` | string | Numeric issue ID |
 | `rootCauses` | array | Root causes Seer found |
+| `rootCauses[].id` | number |  |
+| `rootCauses[].description` | string |  |
+| `rootCauses[].cause` | string |  |
+| `rootCauses[].relevant_repos` | array |  |
+| `rootCauses[].reproduction_urls` | array |  |
+| `rootCauses[].root_cause_reproduction` | array |  |
+| `rootCauses[].root_cause_reproduction[].title` | string |  |
+| `rootCauses[].root_cause_reproduction[].code_snippet_and_analysis` | string |  |
+| `rootCauses[].root_cause_reproduction[].is_most_important_event` | boolean |  |
+| `rootCauses[].root_cause_reproduction[].relevant_code_file` | object |  |
+| `rootCauses[].root_cause_reproduction[].timeline_item_type` | string |  |
 
 **Examples:**
 
@@ -386,6 +437,8 @@ View details of one or more issues
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `id` | string | Numeric issue ID |
@@ -413,6 +466,9 @@ View details of one or more issues
 | `trace` | object \| null | Trace context from the latest event's span tree |
 | `seer` | object \| null | The issue's existing Seer analysis; null when it has none. Fetched only when --fields names it, and never starts a run |
 | `externalIssues` | array | Tickets linked through Sentry Apps. Fetched only when --fields names it |
+| `externalIssues[].serviceType` | string | Sentry App slug |
+| `externalIssues[].displayName` | string |  |
+| `externalIssues[].webUrl` | string |  |
 
 **Examples:**
 
@@ -422,6 +478,9 @@ sentry issue view FRONT-ABC
 
 # View the most recent issue
 sentry issue view @latest
+
+# View the most recent issue in Sentry Local (no login)
+sentry issue view @local/@latest
 
 # Find the one issue whose title or message matches the text
 sentry issue view "Network request failed"
@@ -873,11 +932,15 @@ Merge 2+ issues into a single canonical group
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `org` | string | Organization slug |
 | `parent` | object | The issue the others were merged into |
 | `children` | array | The issues merged into the parent |
+| `children[].shortId` | string | Short ID |
+| `children[].id` | string | Numeric issue ID |
 
 **Examples:**
 

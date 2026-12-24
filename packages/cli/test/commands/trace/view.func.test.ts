@@ -564,6 +564,22 @@ describe("viewCommand.func", () => {
     expect(output).toContain("Filtered to project");
   });
 
+  test("links a Sentry Local trace by the target it was read from", async () => {
+    getDetailedTraceSpy.mockResolvedValue(sampleSpans);
+
+    const { context, stdoutWrite } = createMockContext();
+    const func = await loadCommand(viewCommand);
+    await func.call(
+      context,
+      { json: false, web: false, spans: 100 },
+      "@local/aaaa1111bbbb2222cccc3333dddd4444",
+    );
+
+    expect(stdoutWrite.mock.calls.map((c) => c[0]).join("")).toMatch(
+      /sentry trace view --web '?@local\/aaaa1111bbbb2222cccc3333dddd4444/,
+    );
+  });
+
   describe("linked replays", () => {
     const TRACE_ID = "aaaa1111bbbb2222cccc3333dddd4444";
     const REPLAY_ID = "63f8ece8e1d24177bfedcec2bf391ee3";

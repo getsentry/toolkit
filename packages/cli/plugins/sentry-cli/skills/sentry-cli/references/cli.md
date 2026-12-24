@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-cli
-version: 4.9.0-dev.0
+version: 4.10.0-dev.0
 description: CLI-related commands
 requires:
   bins: ["sentry"]
@@ -139,12 +139,18 @@ Diagnose and repair CLI database issues
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `dbPath` | string | Path of the CLI's database |
 | `schemaVersion` | number | Database schema version expected |
 | `dryRun` | boolean | Whether repairs were skipped |
 | `issues` | array | Every problem found, with its repair |
+| `issues[].category` | string | Kind of problem: ownership, permission or schema |
+| `issues[].description` | string | The problem |
+| `issues[].repaired` | boolean | Whether the repair worked; absent when not attempted |
+| `issues[].repairMessage` | string | What the repair did, or why it failed |
 | `repairFailed` | boolean | Whether at least one repair failed |
 | `instructions` | string | What to do by hand when a repair isn't possible |
 
@@ -259,11 +265,15 @@ Uninstall Sentry CLI
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `removed` | array | What was removed |
 | `skipped` | array | What wasn't there to remove |
 | `failed` | array | What couldn't be removed, with the error |
+| `failed[].label` | string |  |
+| `failed[].error` | string |  |
 | `dryRun` | boolean | Whether nothing was removed |
 
 **Examples:**

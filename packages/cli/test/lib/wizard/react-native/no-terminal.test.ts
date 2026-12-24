@@ -24,6 +24,7 @@ import {
   clack,
   terminal,
 } from "../../../../src/lib/wizard/utils/clack/prompts.js";
+import { DEFAULT_REPLAY_SAMPLE_RATES } from "../../../../src/lib/wizard/utils/replay-sample-rates.js";
 
 const mocks = vi.hoisted(() => ({ isatty: vi.fn() }));
 
@@ -139,6 +140,7 @@ describe("sentry wizard react-native without a terminal", () => {
     vi.spyOn(terminal, "multiselect").mockImplementation(unexpected);
     vi.mocked(getOrAskForProjectData).mockResolvedValue({
       spotlight: false,
+      replaySampleRates: DEFAULT_REPLAY_SAMPLE_RATES,
       selfHosted: false,
       sentryUrl: "https://sentry.io/",
       authToken: "sntrys_token",

@@ -1,5 +1,13 @@
 import { z } from "zod";
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { http, HttpResponse } from "msw";
 import {
   mswServer,
@@ -1466,5 +1474,187 @@ describe("get_trace_details", () => {
       - **Search errors**: Use the Sentry tool \`search_errors\`
       - **Search logs**: Use the Sentry tool \`search_logs\`"
     `);
+  });
+
+  describe("traces without spans", () => {
+    const traceId = "f4d1aae7216b47ff8117cf4e09ce9d0f";
+    const API = "https://sentry.io/api/0/organizations/sentry-mcp-evals";
+
+    const PROJECTS: Record<string, { slug: string; platform: string }> = {
+      "4": { slug: "web", platform: "python" },
+      "5": { slug: "api", platform: "go" },
+      "6": { slug: "jobs", platform: "ruby" },
+      "7": { slug: "cron", platform: "php" },
+    };
+
+    function mockTrace(
+      trace: Array<Record<string, unknown>>,
+      {
+        meta = { spansCount: 0 },
+        firstTransactionEvent = false,
+        failing = [],
+      }: {
+        meta?: Record<string, unknown>;
+        firstTransactionEvent?: boolean;
+        failing?: string[];
+      } = {},
+    ) {
+      const projectRequests: string[] = [];
+      mswServer.use(
+        ...httpGetRegional(`${API}/trace-meta/${traceId}/`, () =>
+          HttpResponse.json({ logs: 0, errors: 1, ...meta }),
+        ),
+        ...httpGetRegional(`${API}/trace/${traceId}/`, () =>
+          HttpResponse.json(trace),
+        ),
+        ...httpGetRegional(
+          "https://sentry.io/api/0/projects/sentry-mcp-evals/:project/",
+          ({ params }) => {
+            const ref = String(params["project"]);
+            projectRequests.push(ref);
+            if (failing.includes(ref)) {
+              return HttpResponse.json({ detail: "boom" }, { status: 500 });
+            }
+            const project = PROJECTS[ref] ?? { slug: ref, platform: "python" };
+            return HttpResponse.json({
+              id: ref,
+              name: project.slug,
+              ...project,
+              firstTransactionEvent,
+            });
+          },
+        ),
+      );
+      return projectRequests;
+    }
+
+    function errorRow(
+      projectId: number,
+      projectSlug = PROJECTS[projectId]?.slug,
+    ) {
+      return {
+        event_id: `e${projectId}`,
+        issue_id: projectId,
+        project_id: projectId,
+        project_slug: projectSlug,
+        description: "ValueError",
+        event_type: "error",
+        level: "error",
+      };
+    }
+
+    const ERROR_ONLY = [errorRow(4)];
+
+    async function run({
+      heldOut = false,
+      spanId,
+    }: { heldOut?: boolean; spanId?: string } = {}) {
+      vi.spyOn(crypto.subtle, "digest").mockResolvedValue(
+        new Uint8Array([heldOut ? 1 : 0]).buffer,
+      );
+      return await getTraceDetails.handler(
+        {
+          organizationSlug: "sentry-mcp-evals",
+          traceId,
+          regionUrl: null,
+          ...(spanId && { spanId }),
+        },
+        {
+          constraints: { organizationSlug: null },
+          accessToken: "access-token",
+          userId: "1",
+        },
+      );
+    }
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it("offers tracing when the project has never sent spans", async () => {
+      const requests = mockTrace(ERROR_ONLY);
+      const result = await run();
+      expect(requests).toEqual(["4"]);
+      expect(result).toContain("## Concerns Identified");
+      expect(result).toContain(
+        "Project `web` has never sent spans to Sentry, so this trace has no spans.",
+      );
+      expect(result).toContain(
+        "Docs: https://docs.sentry.io/platforms/python/tracing/",
+      );
+    });
+
+    it("lists each project when the errors come from several", async () => {
+      const requests = mockTrace([errorRow(4), errorRow(5), errorRow(4)]);
+      const result = await run();
+      expect(requests.sort()).toEqual(["4", "5"]);
+      expect(result).toContain(
+        "These projects have never sent spans to Sentry, so this trace has no spans.",
+      );
+      expect(result).toContain(
+        "`web`: https://docs.sentry.io/platforms/python/tracing/",
+      );
+      expect(result).toContain(
+        "`api`: https://docs.sentry.io/platforms/go/tracing/",
+      );
+    });
+
+    it("doesn't look up projects when there are too many to list", async () => {
+      const requests = mockTrace([4, 5, 6, 7].map((id) => errorRow(id)));
+      expect(await run()).not.toContain("## Concerns Identified");
+      expect(requests).toEqual([]);
+    });
+
+    it("doesn't offer tracing when a project lookup fails", async () => {
+      mockTrace([errorRow(4), errorRow(5)], { failing: ["5"] });
+      expect(await run()).not.toContain("## Concerns Identified");
+    });
+
+    it("looks a project up by ID when the slug is empty", async () => {
+      const requests = mockTrace([
+        { ...errorRow(4, ""), project_id: undefined },
+      ]);
+      expect(await run()).not.toContain("## Concerns Identified");
+      expect(requests).toEqual([]);
+      const byId = mockTrace([errorRow(4, "")]);
+      expect(await run()).toContain("Project `web` has never sent spans");
+      expect(byId).toEqual(["4"]);
+    });
+
+    it("doesn't offer tracing when the project has sent spans", async () => {
+      mockTrace(ERROR_ONLY, { firstTransactionEvent: true });
+      expect(await run()).not.toContain("## Concerns Identified");
+    });
+
+    it("doesn't look up projects when the trace has spans", async () => {
+      const requests = mockTrace(
+        [buildTraceSpan({ eventId: "e1", spanId: "s1" })],
+        { meta: { spansCount: 1 } },
+      );
+      expect(await run()).not.toContain("## Concerns Identified");
+      expect(requests).toEqual([]);
+    });
+
+    it("doesn't trust a missing span count when spans were fetched", async () => {
+      const requests = mockTrace(
+        [buildTraceSpan({ eventId: "e1", spanId: "s1" })],
+        { meta: {} },
+      );
+      expect(await run()).not.toContain("## Concerns Identified");
+      expect(requests).toEqual([]);
+    });
+
+    it("doesn't look up projects for a single span", async () => {
+      const requests = mockTrace(ERROR_ONLY);
+      await run({ spanId: "aaaaaaaaaaaaaaaa" }).catch(() => undefined);
+      expect(requests).toEqual([]);
+    });
+
+    it("holds the tip back for the control half", async () => {
+      mockTrace(ERROR_ONLY);
+      expect(await run({ heldOut: true })).not.toContain(
+        "## Concerns Identified",
+      );
+    });
   });
 });

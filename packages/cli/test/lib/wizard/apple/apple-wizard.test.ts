@@ -12,6 +12,7 @@ import {
 import { getOrAskForProjectData } from "../../../../src/lib/wizard/utils/clack/index.js";
 import { terminal } from "../../../../src/lib/wizard/utils/clack/prompts.js";
 import type { WizardProjectData } from "../../../../src/lib/wizard/utils/project-data.js";
+import { DEFAULT_REPLAY_SAMPLE_RATES } from "../../../../src/lib/wizard/utils/replay-sample-rates.js";
 
 vi.mock("../../../../src/lib/wizard/utils/clack/index.js", async () => ({
   ...(await vi.importActual<object>(
@@ -34,6 +35,7 @@ const appleFixturesPath = path.resolve(
 
 const PROJECT_DATA: WizardProjectData = {
   spotlight: false,
+  replaySampleRates: DEFAULT_REPLAY_SAMPLE_RATES,
   selfHosted: false,
   sentryUrl: "https://sentry.io/",
   authToken: "sntrys_token",

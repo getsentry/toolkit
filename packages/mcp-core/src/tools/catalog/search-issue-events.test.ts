@@ -80,7 +80,7 @@ describe("search_issue_events", () => {
     accessToken: "test-token",
     userId: "user-123",
     clientId: "client-123",
-    grantedSkills: new Set(),
+    grantedAccess: new Set(),
     constraints: {},
     sentryHost: "sentry.io",
   };

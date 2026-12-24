@@ -39,9 +39,13 @@ const DOCS_OUTPUTS = [
   "src/generated/skill-content.ts",
   "src/generated/completion-targets.json",
   "src/generated/top-level-routes.json",
+  "src/generated/local-commands.json",
   "src/generated/init-guide.ts",
   "src/generated/wizard-questions.ts",
   "src/generated/platform-snapshot.json",
+  "src/generated/attribute-renames.json",
+  "src/generated/otlp/opentelemetry/proto/collector/trace/v1/trace_service.ts",
+  "src/generated/otlp/opentelemetry/proto/collector/logs/v1/logs_service.ts",
 ];
 
 const STUBS = new Map(ROUTE_TREE_STUBS);

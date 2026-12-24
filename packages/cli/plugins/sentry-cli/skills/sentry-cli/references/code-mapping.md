@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-code-mapping
-version: 4.9.0-dev.0
+version: 4.10.0-dev.0
 description: Manage code mappings for stack trace linking
 requires:
   bins: ["sentry"]
@@ -27,6 +27,8 @@ Upload code mappings for stack trace linking
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `org` | string | Organization slug |
@@ -38,6 +40,9 @@ Upload code mappings for stack trace linking
 | `errors` | number | Mappings that failed |
 | `totalMappings` | number | Mappings in the file |
 | `errorDetails` | array | Each failed mapping: its stackRoot and sourceRoot, and why |
+| `errorDetails[].stackRoot` | string |  |
+| `errorDetails[].sourceRoot` | string |  |
+| `errorDetails[].detail` | string |  |
 
 **Examples:**
 

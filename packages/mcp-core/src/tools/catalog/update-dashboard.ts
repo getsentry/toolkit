@@ -35,7 +35,7 @@ export const updateDashboardOutputSchema = z.object({
 export default defineTool({
   name: "update_dashboard",
   title: "Update Dashboard",
-  skills: ["project-management"],
+  access: ["project-management"],
   requiredScopes: ["org:read"],
   description: (context) =>
     [
@@ -74,6 +74,7 @@ export default defineTool({
       .optional()
       .describe("IDs of widgets to delete, from get_dashboard_details."),
   },
+  undo: "self",
   annotations: {
     readOnlyHint: false,
     destructiveHint: true,

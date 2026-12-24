@@ -36,6 +36,10 @@ import type { ProjectInfo } from "./types.js";
 import { modifyViteConfig } from "./vite.js";
 import { modifyAndRecordFail } from "./utils.js";
 import { debug } from "../../utils/debug.js";
+import {
+  DEFAULT_REPLAY_SAMPLE_RATES,
+  type ReplaySampleRates,
+} from "../../utils/replay-sample-rates.js";
 
 export async function createOrMergeSvelteKitFiles(
   projectInfo: ProjectInfo,
@@ -127,6 +131,7 @@ export async function createOrMergeSvelteKitFiles(
       selectedFeatures,
       !setupForSvelteKitTracing,
       reduceDataCollection,
+      projectInfo.replaySampleRates,
     );
   } else {
     await mergeHooksFile(
@@ -136,6 +141,7 @@ export async function createOrMergeSvelteKitFiles(
       selectedFeatures,
       !setupForSvelteKitTracing,
       reduceDataCollection,
+      projectInfo.replaySampleRates,
     );
   }
 
@@ -151,6 +157,7 @@ export async function createOrMergeSvelteKitFiles(
       selectedFeatures,
       true,
       reduceDataCollection,
+      projectInfo.replaySampleRates,
     );
   } else {
     await mergeHooksFile(
@@ -160,6 +167,7 @@ export async function createOrMergeSvelteKitFiles(
       selectedFeatures,
       true,
       reduceDataCollection,
+      projectInfo.replaySampleRates,
     );
   }
 
@@ -211,10 +219,16 @@ async function createNewHooksFile(
   },
   setupForSvelteKitTracing: boolean,
   reduceDataCollection: boolean,
+  replaySampleRates: ReplaySampleRates,
 ): Promise<void> {
   const filledTemplate =
     hooktype === "client"
-      ? getClientHooksTemplate(dsn, selectedFeatures, reduceDataCollection)
+      ? getClientHooksTemplate(
+          dsn,
+          selectedFeatures,
+          reduceDataCollection,
+          replaySampleRates,
+        )
       : getServerHooksTemplate(
           dsn,
           selectedFeatures,
@@ -284,6 +298,7 @@ async function mergeHooksFile(
   },
   includeSentryInit: boolean,
   reduceDataCollection: boolean,
+  replaySampleRates: ReplaySampleRates,
 ): Promise<void> {
   const originalHooksMod = await loadFile(hooksFile);
 
@@ -323,6 +338,7 @@ Skipping adding Sentry functionality to.`,
             originalHooksMod,
             selectedFeatures,
             reduceDataCollection,
+            replaySampleRates,
           );
         } else {
           insertServerInitCall(
@@ -468,6 +484,7 @@ export function insertClientInitCall(
     replay: boolean;
   },
   reduceDataCollection: boolean,
+  replaySampleRates: ReplaySampleRates = DEFAULT_REPLAY_SAMPLE_RATES,
 ): void {
   const initCallComment = `
     // If you don't want to use Session Replay, remove the \`Replay\` integration,
@@ -488,8 +505,8 @@ export function insertClientInitCall(
   }
 
   if (selectedFeatures.replay) {
-    initArgs.replaysSessionSampleRate = 0.1;
-    initArgs.replaysOnErrorSampleRate = 1.0;
+    initArgs.replaysSessionSampleRate = replaySampleRates.sessionSampleRate;
+    initArgs.replaysOnErrorSampleRate = replaySampleRates.onErrorSampleRate;
     initArgs.integrations = [builders.functionCall("Sentry.replayIntegration")];
   }
 

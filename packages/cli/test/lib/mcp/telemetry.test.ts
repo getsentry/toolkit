@@ -34,8 +34,8 @@ const config: McpServerConfig = {
   sentryProtocol: "https",
   agentProviderFromFlag: false,
   experimental: false,
-  finalSkills: new Set(),
-  disabledSkills: [],
+  finalAccess: new Set(),
+  disabledAccess: [],
 };
 
 /** The options the server passed to `Sentry.init`. */

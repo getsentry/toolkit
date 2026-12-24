@@ -28,6 +28,10 @@ function createOAuthApi(
       authorizeEndpoint: "/oauth/authorize",
       tokenEndpoint: "/oauth/token",
       clientRegistrationEndpoint: "/oauth/register",
+      resourceMetadata: {
+        resource: "https://mcp.sentry.dev/mcp",
+        authorization_servers: ["https://mcp.sentry.dev"],
+      },
       clientIdMetadataDocumentEnabled: true,
       clientIdMetadataDocuments: documents,
       scopesSupported: Object.keys(SCOPES),
@@ -78,7 +82,7 @@ async function createAuthorizationCode(
       refreshToken: "upstream-refresh-token",
       accessTokenExpiresAt: Date.now() + 60 * 60 * 1000,
       scope: "org:read",
-      grantedSkills: ["inspect"],
+      grantedAccess: ["inspect"],
     } satisfies WorkerProps,
     revokeExistingGrants: false,
   });

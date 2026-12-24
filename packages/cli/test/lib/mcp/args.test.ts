@@ -18,8 +18,8 @@ describe("sentry mcp flags", () => {
       "--url=https://example.com",
       "--mcp-url=https://mcp.example.com",
       "--openai-base-url=https://api.example.com/v1",
-      "--skills=inspect,triage",
-      "--all-skills",
+      "--access=inspect,triage",
+      "--all-access",
     ]);
     expect(parsed).toMatchObject({
       "access-token": "tok",
@@ -28,22 +28,22 @@ describe("sentry mcp flags", () => {
       url: "https://example.com",
       "mcp-url": "https://mcp.example.com",
       "openai-base-url": "https://api.example.com/v1",
-      skills: "inspect,triage",
-      "all-skills": true,
+      access: "inspect,triage",
+      "all-access": true,
     });
   });
 
   it("defaults boolean flags to off", async () => {
     expect(await parseMcpFlags([])).toMatchObject({
       "insecure-http": false,
-      "all-skills": false,
+      "all-access": false,
       experimental: false,
     });
   });
 
-  it("parses --disable-skills", async () => {
-    const parsed = await parseMcpFlags(["--disable-skills=seer"]);
-    expect(parsed["disable-skills"]).toBe("seer");
+  it("parses --disable-access", async () => {
+    const parsed = await parseMcpFlags(["--disable-access=seer"]);
+    expect(parsed["disable-access"]).toBe("seer");
   });
 
   it.each(["azure-openai", "openrouter"])(
@@ -77,7 +77,7 @@ describe("splitInlineFlagValues", () => {
         "--mcp-url=",
         "--access-token=tok\n",
         "--host=sentry.io",
-        "--all-skills",
+        "--all-access",
         "x=",
       ]),
     ).toEqual([
@@ -86,29 +86,29 @@ describe("splitInlineFlagValues", () => {
       "--access-token",
       "tok\n",
       "--host=sentry.io",
-      "--all-skills",
+      "--all-access",
       "x=",
     ]);
   });
 });
 
 describe("parseMcpEnv", () => {
-  it("parses environment variables including skills", () => {
+  it("parses environment variables including access", () => {
     const env = parseMcpEnv({
       SENTRY_ACCESS_TOKEN: "envtok",
       MCP_URL: "envmcp",
-      MCP_SKILLS: "inspect,triage",
+      MCP_ACCESS: "inspect,triage",
     });
     expect(env.mcpUrl).toBe("envmcp");
-    expect(env.skills).toBe("inspect,triage");
+    expect(env.access).toBe("inspect,triage");
   });
 
-  it("reads MCP_DISABLE_SKILLS", () => {
+  it("reads MCP_DISABLE_ACCESS", () => {
     const env = parseMcpEnv({
       SENTRY_ACCESS_TOKEN: "envtok",
-      MCP_DISABLE_SKILLS: "seer",
+      MCP_DISABLE_ACCESS: "seer",
     });
-    expect(env.disableSkills).toBe("seer");
+    expect(env.disableAccess).toBe("seer");
   });
 });
 
@@ -132,37 +132,49 @@ describe("mergeMcpArgs", () => {
     expect(merged.openaiBaseUrl).toBe("https://api.cli/v1");
   });
 
-  it("applies precedence for skills: flags over env", async () => {
-    const env = parseMcpEnv({ MCP_SKILLS: "inspect" });
-    const flags = await parseMcpFlags(["--skills=inspect,triage"]);
-    expect(mergeMcpArgs(flags, env).skills).toBe("inspect,triage");
+  it("applies precedence for access: flags over env", async () => {
+    const env = parseMcpEnv({ MCP_ACCESS: "inspect" });
+    const flags = await parseMcpFlags(["--access=inspect,triage"]);
+    expect(mergeMcpArgs(flags, env).access).toBe("inspect,triage");
   });
 
-  it("falls back to env when the skills flag is absent", async () => {
-    const env = parseMcpEnv({ MCP_SKILLS: "inspect,triage" });
-    expect(mergeMcpArgs(await parseMcpFlags([]), env).skills).toBe(
+  it("falls back to env when the access flag is absent", async () => {
+    const env = parseMcpEnv({ MCP_ACCESS: "inspect,triage" });
+    expect(mergeMcpArgs(await parseMcpFlags([]), env).access).toBe(
       "inspect,triage",
     );
   });
 
-  it("lets --all-skills override env skills", async () => {
-    const env = parseMcpEnv({ MCP_SKILLS: "inspect" });
-    const merged = mergeMcpArgs(await parseMcpFlags(["--all-skills"]), env);
-    expect(merged.allSkills).toBe(true);
-    expect(merged.skills).toBeUndefined();
+  it("lets --all-access override env access", async () => {
+    const env = parseMcpEnv({ MCP_ACCESS: "inspect" });
+    const merged = mergeMcpArgs(await parseMcpFlags(["--all-access"]), env);
+    expect(merged.allAccess).toBe(true);
+    expect(merged.access).toBeUndefined();
   });
 
-  it("applies precedence for disableSkills: flags over env", async () => {
-    const env = parseMcpEnv({ MCP_DISABLE_SKILLS: "docs" });
-    const flags = await parseMcpFlags(["--disable-skills=seer"]);
-    expect(mergeMcpArgs(flags, env).disableSkills).toBe("seer");
+  it("applies precedence for disableAccess: flags over env", async () => {
+    const env = parseMcpEnv({ MCP_DISABLE_ACCESS: "docs" });
+    const flags = await parseMcpFlags(["--disable-access=seer"]);
+    expect(mergeMcpArgs(flags, env).disableAccess).toBe("seer");
   });
 
-  it("falls back to env when the disable-skills flag is absent", async () => {
-    const env = parseMcpEnv({ MCP_DISABLE_SKILLS: "seer" });
-    expect(mergeMcpArgs(await parseMcpFlags([]), env).disableSkills).toBe(
+  it("falls back to env when the disable-access flag is absent", async () => {
+    const env = parseMcpEnv({ MCP_DISABLE_ACCESS: "seer" });
+    expect(mergeMcpArgs(await parseMcpFlags([]), env).disableAccess).toBe(
       "seer",
     );
+  });
+
+  it("prefers the access names over their pre-rename skills names", async () => {
+    const env = parseMcpEnv({
+      MCP_ACCESS: "triage",
+      MCP_SKILLS: "inspect",
+      MCP_DISABLE_ACCESS: "seer",
+      MCP_DISABLE_SKILLS: "docs",
+    });
+    expect(env).toMatchObject({ access: "triage", disableAccess: "seer" });
+    const flags = await parseMcpFlags(["--access=triage", "--skills=inspect"]);
+    expect(mergeMcpArgs(flags, {}).access).toBe("triage");
   });
 
   it("applies precedence for agentProvider: flags over env", async () => {
@@ -205,9 +217,9 @@ describe("@sentry/mcp-server flag parity", () => {
       agentProviderFromFlag: true,
       organizationSlug: "acme",
       projectSlug: "web",
-      skills: "inspect",
-      allSkills: true,
-      disableSkills: "seer",
+      access: "inspect",
+      allAccess: true,
+      disableAccess: "seer",
       experimental: true,
     });
   });
@@ -239,8 +251,8 @@ describe("@sentry/mcp-server flag parity", () => {
       openaiModel: "gpt-test",
       anthropicModel: "claude-test",
       agentProvider: "openrouter",
-      skills: "inspect",
-      disableSkills: "seer",
+      access: "inspect",
+      disableAccess: "seer",
     });
   });
 
@@ -326,12 +338,12 @@ describe("sentry mcp <org>/<project> target", () => {
   });
 
   it("reads <org>/<project> as an organization and project", async () => {
-    const { flags, scope } = await parseMcpArgs(["acme/web", "--all-skills"]);
+    const { flags, scope } = await parseMcpArgs(["acme/web", "--all-access"]);
     expect(scope).toEqual({ org: "acme", project: "web" });
     expect(mergeMcpArgs(flags, {}, scope)).toMatchObject({
       organizationSlug: "acme",
       projectSlug: "web",
-      allSkills: true,
+      allAccess: true,
     });
   });
 
@@ -415,6 +427,24 @@ describe("sentry mcp target flags", () => {
       { flag: "host", replacement: "SENTRY_HOST" },
       { flag: "url", replacement: "SENTRY_URL" },
       { flag: "insecure-http", replacement: "an http:// SENTRY_URL" },
+    ]);
+  });
+
+  it("keeps the pre-rename --skills flags as deprecated aliases", async () => {
+    const flags = await parseMcpFlags([
+      "--skills=inspect",
+      "--all-skills",
+      "--disable-skills=seer",
+    ]);
+    expect(mergeMcpArgs(flags, {})).toMatchObject({
+      access: "inspect",
+      allAccess: true,
+      disableAccess: "seer",
+    });
+    expect(deprecatedFlags(flags)).toEqual([
+      { flag: "skills", replacement: "--access" },
+      { flag: "all-skills", replacement: "--all-access" },
+      { flag: "disable-skills", replacement: "--disable-access" },
     ]);
   });
 

@@ -22,12 +22,15 @@ import {
   pubspecOptions,
   sentryProperties,
   initSnippet,
-  sessionReplaySampleRate,
-  sessionReplayOnErrorSampleRate,
   dartDouble,
 } from "./templates.js";
 import { featureSelectionPrompt } from "../utils/clack/index.js";
 import { gitignoreHasEntry } from "../../git.js";
+import {
+  DEFAULT_REPLAY_SAMPLE_RATES,
+  getReplaySettingsMessage,
+  type ReplaySampleRates,
+} from "../utils/replay-sample-rates.js";
 
 /** Matches the `sentry_flutter` entry of a `pubspec.yaml`. */
 export const SENTRY_FLUTTER_DEPENDENCY = /^[ \t]*sentry_flutter:/m;
@@ -168,6 +171,7 @@ export function addProperties(pubspecFile: string | null, authToken: string) {
 export async function patchMain(
   mainFile: string | undefined,
   dsn: string,
+  replaySampleRates: ReplaySampleRates,
 ): Promise<boolean> {
   // No main.dart is an expected project state: the caller shows the
   // snippet to add by hand.
@@ -198,7 +202,12 @@ export async function patchMain(
         enabledHint: "recommended",
       },
     ] as const);
-    mainContent = patchMainContent(dsn, mainContent, selectedFeatures);
+    mainContent = patchMainContent(
+      dsn,
+      mainContent,
+      selectedFeatures,
+      replaySampleRates,
+    );
     if (!mainContent.includes("SentryFlutter.init(")) {
       // No `runApp(...);` to wrap: the caller shows the snippet to add by hand.
       return false;
@@ -206,7 +215,10 @@ export async function patchMain(
 
     if (selectedFeatures.replay) {
       clack.log.info(
-        `Session Replay will be enabled with default settings (options.replay.sessionSampleRate: ${dartDouble(sessionReplaySampleRate)}, options.replay.onErrorSampleRate: ${dartDouble(sessionReplayOnErrorSampleRate)}).`,
+        getReplaySettingsMessage(
+          replaySampleRates,
+          `options.replay.sessionSampleRate: ${dartDouble(replaySampleRates.sessionSampleRate)}, options.replay.onErrorSampleRate: ${dartDouble(replaySampleRates.onErrorSampleRate)}`,
+        ),
       );
       clack.log.message(
         "By default, all text content, images, and webviews will be masked for privacy. You can customize this in your code later.",
@@ -241,6 +253,7 @@ export function patchMainContent(
     tracing: boolean;
     replay: boolean;
   },
+  replaySampleRates: ReplaySampleRates = DEFAULT_REPLAY_SAMPLE_RATES,
 ): string {
   const missingImports =
     (matchesCode(mainContent, FOUNDATION_IMPORT) ? "" : foundationImport) +
@@ -256,7 +269,7 @@ export function patchMainContent(
   mainContent = arrowMainToBlock(mainContent);
 
   mainContent = replaceRunAppCalls(mainContent, (runAppArgs) =>
-    initSnippet(dsn, selectedFeatures, runAppArgs),
+    initSnippet(dsn, selectedFeatures, runAppArgs, replaySampleRates),
   );
 
   // Make the `main` function async if it's not already

@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-member
-version: 4.9.0-dev.0
+version: 4.10.0-dev.0
 description: Work with Sentry organization members
 requires:
   bins: ["sentry"]

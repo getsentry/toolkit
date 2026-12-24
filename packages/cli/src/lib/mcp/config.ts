@@ -2,16 +2,16 @@
  * Validation and defaults for `sentry mcp` settings.
  *
  * Turns merged flags and environment values into the server configuration:
- * the Sentry target, granted skills, and embedded agent provider settings.
+ * the Sentry target, granted access, and embedded agent provider settings.
  * The credential is resolved later, once the target host is known.
  */
 
 import {
-  ACTIVE_SKILLS,
-  ALL_SKILLS,
-  parseSkills,
-  type Skill,
-} from "@sentry/mcp-core/skills";
+  ACTIVE_ACCESS,
+  ALL_ACCESS,
+  parseAccess,
+  type Access,
+} from "@sentry/mcp-core/access";
 import {
   validateAndParseSentryUrlThrows,
   validateOpenAiBaseUrlThrows,
@@ -40,10 +40,10 @@ export type McpServerConfig = {
   agentProvider?: McpAgentProvider | undefined;
   agentProviderFromFlag: boolean;
   experimental: boolean;
-  /** Skills granted for this session. */
-  finalSkills: Set<Skill>;
-  /** Skills removed with `--disable-skills` or `MCP_DISABLE_SKILLS`. */
-  disabledSkills: Skill[];
+  /** Access granted for this session. */
+  finalAccess: Set<Access>;
+  /** Access removed with `--disable-access` or `MCP_DISABLE_ACCESS`. */
+  disabledAccess: Access[];
   organizationSlug?: string | undefined;
   projectSlug?: string | undefined;
 };
@@ -70,12 +70,12 @@ function validated<T>(validate: () => T): T {
   }
 }
 
-export function formatInvalidSkills(
+export function formatInvalidAccess(
   invalid: string[],
   source?: string,
 ): string {
-  const prefix = source ? `${source} provided` : "Invalid skills provided";
-  return `${prefix}: ${invalid.join(", ")}\nAvailable skills: ${ALL_SKILLS.join(", ")}`;
+  const prefix = source ? `${source} provided` : "Invalid access provided";
+  return `${prefix}: ${invalid.join(", ")}\nAccess options: ${ALL_ACCESS.join(", ")}`;
 }
 
 /** Resolve the Sentry host from `--url` or `--host`, defaulting to sentry.io. */
@@ -91,65 +91,65 @@ export function resolveHost(url?: string, host?: string): string {
 }
 
 /**
- * Resolve granted skills.
+ * Resolve granted access.
  *
- * stdio intentionally grants every active skill when `--skills` is absent, so
+ * stdio intentionally grants every active access when `--access` is absent, so
  * a local server works without extra configuration. The hosted OAuth flow
  * asks the user to choose instead. Seer is a sentry.io service: self-hosted
  * autofix endpoints answer 500 without it, so it is left out of the implicit
- * default there; `--skills=seer` or `--all-skills` opt back in.
+ * default there; `--access=seer` or `--all-access` opt back in.
  */
-function resolveSkills(
+function resolveAccess(
   input: McpMergedArgs,
   sentryHost: string,
-): { finalSkills: Set<Skill>; disabledSkills: Skill[] } {
-  if (input.skills && input.allSkills) {
-    throw new ValidationError("--all-skills cannot be combined with --skills.");
+): { finalAccess: Set<Access>; disabledAccess: Access[] } {
+  if (input.access && input.allAccess) {
+    throw new ValidationError("--all-access cannot be combined with --access.");
   }
 
-  let finalSkills: Set<Skill>;
-  if (input.allSkills) {
-    finalSkills = new Set<Skill>(ACTIVE_SKILLS);
-  } else if (input.skills) {
-    const { valid, invalid } = parseSkills(input.skills);
+  let finalAccess: Set<Access>;
+  if (input.allAccess) {
+    finalAccess = new Set<Access>(ACTIVE_ACCESS);
+  } else if (input.access) {
+    const { valid, invalid } = parseAccess(input.access);
     if (invalid.length > 0) {
-      throw new ValidationError(formatInvalidSkills(invalid));
+      throw new ValidationError(formatInvalidAccess(invalid));
     }
     if (valid.size === 0) {
       throw new ValidationError(
-        "Invalid skills provided. No valid skills found.",
+        "Invalid access provided. No valid access found.",
       );
     }
-    finalSkills = valid;
+    finalAccess = valid;
   } else {
-    finalSkills = new Set<Skill>(ACTIVE_SKILLS);
+    finalAccess = new Set<Access>(ACTIVE_ACCESS);
     if (!isSentryHost(sentryHost)) {
-      finalSkills.delete("seer");
+      finalAccess.delete("seer");
     }
   }
 
-  const disabledSkills: Skill[] = [];
-  if (input.disableSkills) {
-    const { valid: skillsToDisable, invalid } = parseSkills(
-      input.disableSkills,
+  const disabledAccess: Access[] = [];
+  if (input.disableAccess) {
+    const { valid: accessToDisable, invalid } = parseAccess(
+      input.disableAccess,
     );
     if (invalid.length > 0) {
       throw new ValidationError(
-        formatInvalidSkills(invalid, "--disable-skills"),
+        formatInvalidAccess(invalid, "--disable-access"),
       );
     }
-    for (const skill of skillsToDisable) {
-      finalSkills.delete(skill);
-      disabledSkills.push(skill);
+    for (const access of accessToDisable) {
+      finalAccess.delete(access);
+      disabledAccess.push(access);
     }
-    if (finalSkills.size === 0) {
+    if (finalAccess.size === 0) {
       throw new ValidationError(
-        "All skills have been disabled. At least one skill must remain enabled.",
+        "All access has been disabled. At least one access must remain enabled.",
       );
     }
   }
 
-  return { finalSkills, disabledSkills };
+  return { finalAccess, disabledAccess };
 }
 
 function resolveAgentProvider(value?: string): McpAgentProvider | undefined {
@@ -179,7 +179,7 @@ export function finalizeMcpConfig(input: McpMergedArgs): McpServerConfig {
       "Plain HTTP is only supported for self-hosted Sentry hosts.",
     );
   }
-  const { finalSkills, disabledSkills } = resolveSkills(input, sentryHost);
+  const { finalAccess, disabledAccess } = resolveAccess(input, sentryHost);
 
   return {
     sentryHost,
@@ -199,8 +199,8 @@ export function finalizeMcpConfig(input: McpMergedArgs): McpServerConfig {
     agentProvider: resolveAgentProvider(input.agentProvider),
     agentProviderFromFlag: input.agentProviderFromFlag,
     experimental: input.experimental,
-    finalSkills,
-    disabledSkills,
+    finalAccess,
+    disabledAccess,
     organizationSlug: input.organizationSlug,
     projectSlug: input.projectSlug,
   };

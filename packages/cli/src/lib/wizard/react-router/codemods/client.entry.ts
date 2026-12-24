@@ -14,6 +14,11 @@ import { loadFile, writeFile } from "magicast";
 import { hasSentryContent } from "../../utils/ast-utils.js";
 import { getDataCollectionBlock } from "../templates.js";
 import { getAfterImportsInsertionIndex } from "./utils.js";
+import {
+  DEFAULT_REPLAY_SAMPLE_RATES,
+  formatSampleRate,
+  type ReplaySampleRates,
+} from "../../utils/replay-sample-rates.js";
 
 // oxlint-disable-next-line max-params -- positional like the sentry-wizard original and its tests
 export async function instrumentClientEntry(
@@ -24,6 +29,7 @@ export async function instrumentClientEntry(
   reduceDataCollection: boolean,
   useInstrumentationAPI = false,
   useOnError = false,
+  replaySampleRates: ReplaySampleRates = DEFAULT_REPLAY_SAMPLE_RATES,
 ): Promise<void> {
   const clientEntryAst = await loadFile(clientEntryPath);
 
@@ -54,7 +60,7 @@ ${getDataCollectionBlock(reduceDataCollection)}
   tracesSampleRate: 1.0,
   tracePropagationTargets: [/^\\//, /^https:\\/\\/yourserver\\.io\\/api/],${
     enableReplay
-      ? "\n  replaysSessionSampleRate: 0.1,\n  replaysOnErrorSampleRate: 1.0,"
+      ? `\n  replaysSessionSampleRate: ${formatSampleRate(replaySampleRates.sessionSampleRate)},\n  replaysOnErrorSampleRate: ${formatSampleRate(replaySampleRates.onErrorSampleRate)},`
       : ""
   }
 });`;
@@ -78,7 +84,7 @@ ${getDataCollectionBlock(reduceDataCollection)}
       : ""
   }${
     enableReplay
-      ? "\n  replaysSessionSampleRate: 0.1,\n  replaysOnErrorSampleRate: 1.0,"
+      ? `\n  replaysSessionSampleRate: ${formatSampleRate(replaySampleRates.sessionSampleRate)},\n  replaysOnErrorSampleRate: ${formatSampleRate(replaySampleRates.onErrorSampleRate)},`
       : ""
   }
 });`;

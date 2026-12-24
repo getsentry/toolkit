@@ -43,6 +43,7 @@ import {
   FRESH_ALIASES,
   FRESH_FLAG,
 } from "../../lib/list-command.js";
+import { targetPrefix } from "../../lib/local-server.js";
 import { logger } from "../../lib/logger.js";
 import {
   boundArguments,
@@ -209,7 +210,7 @@ async function validateAndRecoverSpanId(
     const result = await recoverHexId(rawSpanId, "span", ctx);
     return handleRecoveryResult(result, err, {
       entityType: "span",
-      canonicalCommand: sentry`span view ${ctx.org}/${ctx.project}/${ctx.traceId} <id>`,
+      canonicalCommand: sentry`span view ${targetPrefix(ctx.org, ctx.project)}${ctx.traceId} <id>`,
       logTag: "span.view",
     });
   }
@@ -363,6 +364,7 @@ function jsonTransformSpanView(
 }
 
 export const viewCommand = buildCommand({
+  supportsLocal: true,
   docs: {
     brief: "View details of specific spans",
     fullDescription:
@@ -381,6 +383,10 @@ export const viewCommand = buildCommand({
       {
         description: "Specify the organization and project explicitly",
         run: "span view my-org/backend/abc123def456abc123def456abc12345 a1b2c3d4e5f67890",
+      },
+      {
+        description: "View a span that Sentry Local captured, with no login",
+        run: "span view @local/abc123def456abc123def456abc12345 a1b2c3d4e5f67890",
       },
     ],
   },

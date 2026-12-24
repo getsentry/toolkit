@@ -78,6 +78,37 @@ describe("getCompletions: Local sessions", () => {
     );
   });
 
+  test("@local/ and its sessions as an org/project target", async () => {
+    writeSessions();
+    const values = async (partial: string, command = ["trace", "list"]) =>
+      (await getCompletions(command, partial)).map((c) => c.value);
+    expect(await values("@")).toEqual(["@local/"]);
+    expect(await values("@local/w")).toEqual(["@local/web"]);
+    expect(await values("@local/")).toContain(`@local/${API}`);
+    expect(await values("@latest")).toEqual([]);
+    expect(await values("local/")).toEqual([]);
+
+    expect(await values("@local/w", ["trace", "view"])).toEqual(["@local/web"]);
+    expect(await values("@local/w", ["log", "tail"])).toEqual(["@local/web"]);
+    // `event view` takes issue selectors too.
+    expect(await values("@l", ["event", "view"])).toEqual([
+      "@latest",
+      "@local/",
+    ]);
+    expect(await values("@local/w", ["event", "view"])).toEqual(["@local/web"]);
+    const selectors = ["@local/@latest", "@local/@most_frequent"];
+    expect(await values("@local/@", ["event", "view"])).toEqual(selectors);
+    // A session is a target of `issue list`, but no issue to view.
+    expect(await values("@local/", ["issue", "view"])).toEqual(selectors);
+    expect(await values("@local/w", ["issue", "view"])).toEqual([]);
+    expect(await values("@local/w", ["issue", "list"])).toEqual(["@local/web"]);
+    expect(await values("@local/w", ["explore"])).toEqual(["@local/web"]);
+    // The daemon doesn't serve what these read.
+    expect(await values("@local/", ["issue", "resolve"])).toEqual([]);
+    expect(await values("@", ["project", "view"])).toEqual([]);
+    expect(await values("@local/w", ["replay", "list"])).toEqual([]);
+  });
+
   test("nothing without a running daemon", async () => {
     expect(await getCompletions(["local", "session", "view"], "")).toEqual([]);
     const { pid } = spawnSync(process.execPath, ["-e", ""]);

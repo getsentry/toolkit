@@ -56,6 +56,10 @@
 
   function displayName(value, org) {
     rejectAt(value, "project slug");
+    // A session of Sentry Local has a name, but no display name
+    if (org === "@local") {
+      checkSlug(value, "session name");
+    }
     return {
       type: "project-search",
       projectSlug: value,

@@ -5,6 +5,7 @@ import { access, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { sentry } from "./app-identity.js";
 import { logger } from "./logger.js";
+import { findMakeTarget, type MakeProcess } from "./makefile.js";
 import { whichSync } from "./which.js";
 
 export type DetectedCommand = {
@@ -15,10 +16,10 @@ export type DetectedCommand = {
   /** Advice to show when the command may not be what the user wants. */
   hint?: string;
   /**
-   * The app's Sentry SDK reaches a Local session only through SENTRY_DSN
-   * (Ruby, Go, Rust), whatever program starts it.
+   * Processes that do the same as `args`, a Makefile target that runs others
+   * side by side.
    */
-  dsnOnly?: true;
+  makeProcesses?: MakeProcess[];
 };
 
 /** Ordered list of npm script names to look for in package.json. */
@@ -36,7 +37,7 @@ const SHELL_FEATURES_RE = /^[A-Za-z_]\w*=\S|&&|\|\||[|><;$"'`]/;
 
 /** Inputs that `detectDevCommand` reads besides the filesystem. */
 export type DetectOptions = {
-  /** Env to read `VIRTUAL_ENV` and `FLASK_APP` from. Defaults to `process.env`. */
+  /** Env to read `VIRTUAL_ENV`, `FLASK_APP`, and `MAKELEVEL` from. Defaults to `process.env`. */
   env?: Record<string, string | undefined>;
   /** Platform that picks venv paths and the shell. Defaults to `process.platform`. */
   platform?: NodeJS.Platform;
@@ -56,7 +57,8 @@ export type DetectOptions = {
  * 7. Gemfile with config.ru (Rack)
  * 8. Cargo.toml with a binary target (Rust)
  * 9. go.mod (Go)
- * 10. docker-compose.yml / compose.yml (Docker Compose)
+ * 10. compose.yaml and the other default Compose file names (Docker Compose)
+ * 11. Makefile with a `dev` target, or another that starts a server
  *
  * Python commands run the project's virtualenv interpreter when one exists,
  * even if it is not activated (see `findPython`).
@@ -85,7 +87,8 @@ export async function detectDevCommand(
     tryRack(cwd) ??
     (await tryCargo(cwd)) ??
     (await tryGoMod(cwd)) ??
-    (await tryDockerCompose(cwd));
+    (await tryDockerCompose(cwd)) ??
+    (await tryMakefile(cwd, env));
   return result;
 }
 
@@ -688,21 +691,18 @@ async function tryRails(
       return {
         args: ["ruby", "bin/dev"],
         source: "bin/dev (Rails)",
-        dsnOnly: true,
       };
     }
     if (platform !== "win32") {
       return {
         args: [shell, "bin/dev"],
         source: "bin/dev (Rails)",
-        dsnOnly: true,
       };
     }
   }
   return {
     args: ["ruby", "bin/rails", "server"],
     source: "bin/rails (Rails)",
-    dsnOnly: true,
   };
 }
 
@@ -736,7 +736,6 @@ function tryRack(cwd: string): DetectedCommand | null {
   return {
     args: ["bundle", "exec", "rackup"],
     source: "config.ru (Rack)",
-    dsnOnly: true,
   };
 }
 
@@ -756,9 +755,7 @@ async function tryCargo(cwd: string): Promise<DetectedCommand | null> {
     CARGO_BINARY_RE.test(manifest) ||
     existsSync(join(cwd, "src", "main.rs")) ||
     existsSync(join(cwd, "src", "bin"));
-  return hasBinary
-    ? { args: ["cargo", "run"], source: "Cargo.toml", dsnOnly: true }
-    : null;
+  return hasBinary ? { args: ["cargo", "run"], source: "Cargo.toml" } : null;
 }
 
 /** Matches the `[package]` table header of a Cargo.toml. */
@@ -777,15 +774,23 @@ async function tryGoMod(cwd: string): Promise<DetectedCommand | null> {
   // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
   try {
     await access(join(cwd, "go.mod"));
-    return { args: ["go", "run", "."], source: "go.mod", dsnOnly: true };
+    return { args: ["go", "run", "."], source: "go.mod" };
   } catch {
     return null;
   }
 }
 
-/** Check for docker-compose.yml or compose.yml. */
+/** The file names `docker compose` reads by default, in its own order. */
+const COMPOSE_FILENAMES = [
+  "compose.yaml",
+  "compose.yml",
+  "docker-compose.yml",
+  "docker-compose.yaml",
+] as const;
+
+/** Check for a file that `docker compose` reads by default. */
 async function tryDockerCompose(cwd: string): Promise<DetectedCommand | null> {
-  for (const filename of ["docker-compose.yml", "compose.yml"]) {
+  for (const filename of COMPOSE_FILENAMES) {
     // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
     try {
       // oxlint-disable-next-line no-await-in-loop -- checks candidates in priority order and stops at the first match
@@ -796,4 +801,39 @@ async function tryDockerCompose(cwd: string): Promise<DetectedCommand | null> {
     }
   }
   return null;
+}
+
+/** The file names `make` reads by default, in its own order. */
+const MAKEFILE_NAMES = ["GNUmakefile", "makefile", "Makefile"] as const;
+
+/**
+ * Check for a Makefile with a target that starts the project. Reads only the file `make` would
+ * pick, and not the files it includes. Finds nothing inside a `make` run,
+ * which sets `MAKELEVEL`: a `dev` target that starts `sentry local` would
+ * otherwise run itself without end.
+ */
+async function tryMakefile(
+  cwd: string,
+  env: Record<string, string | undefined>,
+): Promise<DetectedCommand | null> {
+  if (env["MAKELEVEL"]) {
+    return null;
+  }
+  const filename = MAKEFILE_NAMES.find((name) => existsSync(join(cwd, name)));
+  if (!filename) {
+    return null;
+  }
+  try {
+    const found = findMakeTarget(await readFile(join(cwd, filename), "utf-8"));
+    return found
+      ? {
+          args: ["make", found.target],
+          source: `Makefile ${found.target} target`,
+          ...(found.processes && { makeProcesses: found.processes }),
+        }
+      : null;
+  } catch (error) {
+    logger.debug(`Failed to read ${filename} for target detection`, error);
+    return null;
+  }
 }

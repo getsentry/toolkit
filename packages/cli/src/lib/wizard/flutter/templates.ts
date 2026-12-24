@@ -3,14 +3,17 @@
  */
 
 import { makeCodeSnippet } from "../utils/clack/index.js";
+import {
+  DEFAULT_REPLAY_SAMPLE_RATES,
+  getOnErrorOnlyComment,
+  type ReplaySampleRates,
+} from "../utils/replay-sample-rates.js";
 
 export const sentryImport = `import 'package:sentry_flutter/sentry_flutter.dart';\n`;
 /** Makes `kDebugMode`, which the sample error checks, visible in `main.dart`. */
 export const foundationImport = `import 'package:flutter/foundation.dart';\n`;
 /** Where `flutter build` writes the Dart obfuscation map the plugin uploads. */
 export const dartSymbolMapPath = "build/app/obfuscation.map.json";
-export const sessionReplaySampleRate = 0.1;
-export const sessionReplayOnErrorSampleRate = 1.0;
 
 /** `value` as a Dart `double` literal, such as `1.0` for 1. */
 export function dartDouble(value: number): string {
@@ -52,6 +55,7 @@ export function initSnippet(
     replay: boolean;
   },
   runApp: string,
+  replaySampleRates: ReplaySampleRates = DEFAULT_REPLAY_SAMPLE_RATES,
 ): string {
   let snippet = `await SentryFlutter.init(
     (options) {
@@ -69,9 +73,13 @@ export function initSnippet(
 
   if (selectedFeaturesMap.replay) {
     snippet += `
-      // Configure Session Replay
-      options.replay.sessionSampleRate = ${dartDouble(sessionReplaySampleRate)};
-      options.replay.onErrorSampleRate = ${dartDouble(sessionReplayOnErrorSampleRate)};`;
+      // Configure Session Replay${
+        replaySampleRates.sessionSampleRate === 0
+          ? `\n${getOnErrorOnlyComment("      ")}`
+          : ""
+      }
+      options.replay.sessionSampleRate = ${dartDouble(replaySampleRates.sessionSampleRate)};
+      options.replay.onErrorSampleRate = ${dartDouble(replaySampleRates.onErrorSampleRate)};`;
   }
 
   snippet += `

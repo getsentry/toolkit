@@ -3,7 +3,7 @@
 import { buildServer } from "@sentry/mcp-core/server";
 import { startStdio } from "@sentry/mcp-core/transports/stdio";
 import { mswServer } from "@sentry/mcp-server-mocks";
-import { SKILLS, type Skill } from "@sentry/mcp-core/skills";
+import { ACCESS, type Access } from "@sentry/mcp-core/access";
 import type { ServerContext } from "@sentry/mcp-core/types";
 
 mswServer.listen({
@@ -23,13 +23,13 @@ mswServer.listen({
 
 const accessToken = "mocked-access-token";
 
-// Grant all available skills for evals to ensure MSW mocks apply broadly
-const allSkills = Object.keys(SKILLS) as Skill[];
+// Grant all available access for evals to ensure MSW mocks apply broadly
+const allAccess = Object.keys(ACCESS) as Access[];
 
 const context: ServerContext = {
   accessToken,
   sentryHost: process.env["SENTRY_HOST"] ?? "sentry.io",
-  grantedSkills: new Set<Skill>(allSkills),
+  grantedAccess: new Set<Access>(allAccess),
   constraints: {
     organizationSlug: null,
     projectSlug: null,
@@ -42,7 +42,7 @@ const server = buildServer({
   experimentalMode: true,
 });
 
-// Run in-process MCP with all skills so MSW mocks apply
+// Run in-process MCP with all access so MSW mocks apply
 startStdio(server, context).catch((err: unknown) => {
   console.error("Server error:", err);
   process.exit(1);

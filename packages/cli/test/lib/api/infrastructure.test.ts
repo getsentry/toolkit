@@ -8,6 +8,7 @@ import {
   MAX_PAGINATION_PAGES,
   paginate,
   rawApiRequest,
+  rawForbiddenHint,
   throwApiError,
   unwrapPaginatedResult,
   unwrapResult,
@@ -969,6 +970,35 @@ describe("403 scope challenge guidance", () => {
 
   test("keeps the generic hint for a 403 with no challenge", () => {
     expect(detailFor("personal")).toContain("may lack the required scope");
+  });
+});
+
+describe("rawForbiddenHint", () => {
+  useTestConfigDir("api-raw-403-");
+  useEnvSandbox(["SENTRY_AUTH_TOKEN", "SENTRY_FORCE_ENV_TOKEN"]);
+
+  beforeEach(() => {
+    process.env["SENTRY_AUTH_TOKEN"] = "sntryu_example";
+    process.env["SENTRY_FORCE_ENV_TOKEN"] = "1";
+    resetAuthTokenCache();
+  });
+
+  test("names the scopes from an insufficient_scope challenge", () => {
+    const headers = new Headers({
+      "WWW-Authenticate":
+        'Bearer error="insufficient_scope", scope="org:admin org:write"',
+    });
+    expect(rawForbiddenHint(403, headers)).toContain(
+      "Any one of these works: org:admin, org:write.",
+    );
+  });
+
+  test("points at auth status for a 403 with no challenge", () => {
+    expect(rawForbiddenHint(403, new Headers())).toContain("auth status");
+  });
+
+  test("ignores other statuses", () => {
+    expect(rawForbiddenHint(404, new Headers())).toBeUndefined();
   });
 });
 

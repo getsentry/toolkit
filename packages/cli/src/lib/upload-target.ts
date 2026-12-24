@@ -23,7 +23,7 @@
  * doesn't exist yet (`--allow-empty`) is never read as a target.
  *
  * Without a target, the commands resolve org and project as before:
- * environment, `.sentryclirc`, defaults, DSN, directory name.
+ * environment, `.sentryclirc`, DSN, defaults, directory name.
  */
 
 import { existsSync } from "node:fs";
@@ -147,8 +147,8 @@ export function uploadTargetDescription(single = false): string {
     : "A first argument that is an existing file or directory is always a path.";
   return (
     `Pass the target as the first argument, <org>/<project> or <project>. ${which} ` +
-    "Without a target, org/project are auto-detected from env vars, config " +
-    "defaults, or a DSN."
+    "Without a target, org/project are auto-detected from env vars, a DSN, " +
+    "or config defaults."
   );
 }
 

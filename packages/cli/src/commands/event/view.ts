@@ -28,7 +28,6 @@ import {
   spansFlag,
   splitNewlineArg,
 } from "../../lib/arg-parsing.js";
-import { openInBrowser } from "../../lib/browser.js";
 import { buildCommand } from "../../lib/command.js";
 import { ISSUE_TARGET, parseText } from "../../lib/completion-target.js";
 import {
@@ -67,6 +66,7 @@ import {
   FRESH_FLAG,
 } from "../../lib/list-command.js";
 import { logger } from "../../lib/logger.js";
+import { serverOf } from "../../lib/org-server.js";
 import {
   type BoundArguments,
   boundArguments,
@@ -83,7 +83,7 @@ import {
   type ParsedSentryUrl,
   parseSentryUrl,
 } from "../../lib/sentry-url-parser.js";
-import { buildEventSearchUrl } from "../../lib/sentry-web-urls.js";
+import { buildEventSearchUrl, openOrgPage } from "../../lib/sentry-web-urls.js";
 import { getSpanTreeLines } from "../../lib/span-tree.js";
 import {
   type EventContext,
@@ -783,10 +783,13 @@ export async function resolveOrgAllTarget(
 ): Promise<ResolvedEventTarget> {
   const resolved = await resolveEventInOrg(org, eventId);
   if (!resolved) {
-    throw new ResolutionError(
-      `Event ${eventId} in organization "${org}"`,
-      "not found",
-      sentry`event view ${org}/<project> ${eventId}`,
+    throw (
+      serverOf(org).missing?.(org, { kind: "event", id: eventId }) ??
+      new ResolutionError(
+        `Event ${eventId} in organization "${org}"`,
+        "not found",
+        sentry`event view ${org}/<project> ${eventId}`,
+      )
     );
   }
   return {
@@ -966,6 +969,10 @@ async function tryEventFallbacks(
     logger.debug("Same-org event lookup failed", sameOrgError);
   }
 
+  if (!serverOf(org).sharesEvents) {
+    return null;
+  }
+
   // Cross-org fallback: the event may exist in a different organization.
   // Exclude the org when the same-org search completed (returned null) OR
   // when it was rate-limited — either way, re-querying it immediately is futile.
@@ -1029,6 +1036,14 @@ export async function fetchEventWithContext(
       const fallback = await tryEventFallbacks(org, project, eventId);
       if (fallback) {
         return fallback;
+      }
+      const missing = serverOf(org).missing?.(org, {
+        kind: "event",
+        id: eventId,
+        project,
+      });
+      if (missing) {
+        throw missing;
       }
 
       const suggestions = [
@@ -1241,6 +1256,14 @@ async function resolveIssueShortcut(
     options;
   const log = logger.withTag("event.view");
 
+  if (issueShortId && "org" in parsed && !serverOf(parsed.org).sentryIssues) {
+    throw new ValidationError(
+      `'${issueShortId}' looks like an issue short ID, which ${parsed.org} doesn't have. Pass an event ID or a numeric issue ID.\n\n` +
+        `List issues with: ${sentry`issue list ${parsed.org}/`}`,
+      "event-id",
+    );
+  }
+
   if (selector) {
     return await resolveSelectorEvent(parsed, selector, cwd, spans);
   }
@@ -1414,6 +1437,7 @@ export async function fetchMultipleEvents(
 }
 
 export const viewCommand = buildCommand({
+  supportsLocal: true,
   docs: {
     brief: "View details of one or more events",
     fullDescription:
@@ -1492,6 +1516,10 @@ export const viewCommand = buildCommand({
           "View several events, finding the project across organizations",
         run: "event view my-project abc123def456abc123def456abc12345 def456abc123def456abc123def45678",
       },
+      {
+        description: "View an event that Sentry Local captured, with no login",
+        run: "event view @local/abc123def456abc123def456abc12345",
+      },
     ],
   },
   output: {
@@ -1560,11 +1588,10 @@ export const viewCommand = buildCommand({
     });
     if (issueShortcut) {
       if (flags.web) {
-        await openInBrowser(
-          buildEventSearchUrl(
-            issueShortcut.org,
-            issueShortcut.data.event.eventID,
-          ),
+        const { org, data } = issueShortcut;
+        await openOrgPage(
+          org,
+          () => buildEventSearchUrl(org, data.event.eventID),
           "event",
         );
         return;
@@ -1602,7 +1629,8 @@ export const viewCommand = buildCommand({
           "--web only opens the first event; extra event IDs are ignored.",
         );
       }
-      await openInBrowser(buildEventSearchUrl(target.org, eventId), "event");
+      const { org } = target;
+      await openOrgPage(org, () => buildEventSearchUrl(org, eventId), "event");
       return;
     }
 

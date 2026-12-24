@@ -189,7 +189,7 @@ function toAgentName(name: string, totals: Totals): AgentName {
 export default defineTool({
   name: "search_agent_names",
   title: "Search Agent Names",
-  skills: ["inspect", "triage", "seer"],
+  access: ["inspect", "triage", "seer"],
   requiredScopes: ["event:read", "project:read"],
   description:
     "List the AI agent names in Sentry (gen_ai.agent.name, or gen_ai.function_id from the Vercel AI SDK) with each agent's runs, failed runs and error rate, conversations, LLM calls, tokens, cost, and last seen. Use it to find which agent is failing, or to get exact agent names to filter agent conversations and spans by.",

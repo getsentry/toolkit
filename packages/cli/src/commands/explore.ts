@@ -73,6 +73,7 @@ import {
   targetPatternExplanation,
 } from "../lib/list-command.js";
 import { logger } from "../lib/logger.js";
+import { serverOf } from "../lib/org-server.js";
 import {
   parseMetricAggregate,
   resolveMetricField,
@@ -454,6 +455,42 @@ function validateMetricsFields(fieldList: string[]): void {
   );
 }
 
+/**
+ * Refuse aggregates on `@local`, which computes none, with the same command
+ * in plain fields. The default columns include one, so a bare
+ * `explore @local/<session>` ends here. Other datasets are the daemon's to
+ * refuse.
+ */
+function validatePlainFields(
+  org: string,
+  project: string | undefined,
+  fieldList: readonly string[],
+  flags: ExploreFlags,
+): void {
+  const { sort, ...rest } = flags;
+  const sortField = sort?.replace(/^-/, "") ?? "";
+  const aggregate = [...fieldList, sortField].find(isAggregateFieldOrEquation);
+  const examples = serverOf(org).plainFields?.[flags.dataset];
+  if (!(aggregate && examples)) {
+    return;
+  }
+  const plain = (flags.field ?? []).filter(
+    (field) => !isAggregateFieldOrEquation(field),
+  );
+  const command = appendFlagHints(
+    sentry`explore ${shellQuote(`${org}/${project ?? ""}`)}`,
+    {
+      ...rest,
+      field: plain.length > 0 ? plain : [...examples],
+      ...(sort && !isAggregateFieldOrEquation(sortField) && { sort }),
+    },
+  );
+  throw new ValidationError(
+    `${org} computes no aggregates, such as '${aggregate}'. List plain fields instead:\n  ${command}`,
+    "field",
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Dataset configuration
 // ---------------------------------------------------------------------------
@@ -705,6 +742,7 @@ function buildResultHint(rowCount: number, nav: string): string | undefined {
 // ---------------------------------------------------------------------------
 
 export const exploreCommand = buildListCommand("explore", {
+  supportsLocal: true,
   docs: {
     brief: topLevelBrief("explore"),
     fullDescription:
@@ -844,6 +882,10 @@ export const exploreCommand = buildListCommand("explore", {
         description: "Pipe JSON to jq",
         run: "explore my-org/cli -F title -F \"count()\" --json | jq '.data[:5]'",
       },
+      {
+        description: "List errors that Sentry Local captured, with no login",
+        run: "explore @local/web -F id -F title -F timestamp",
+      },
     ],
   },
   output: {
@@ -966,6 +1008,10 @@ export const exploreCommand = buildListCommand("explore", {
       project && (flags.metric || dataset !== "replays")
         ? await resolveLogProjectId(org, project)
         : undefined;
+    validatePlainFields(org, project, fieldList, {
+      ...flags,
+      period: timeRange,
+    });
 
     // `-m agg(name)`, or the deprecated `-m name --agg agg`; sum by default.
     const metric = flags.metric

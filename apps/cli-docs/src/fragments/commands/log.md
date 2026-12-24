@@ -22,3 +22,8 @@ available scan accuracy.
 Use `--json` for machine-readable output.
 
 With `sentry log tail --json`, each log entry is output as a separate JSON object (newline-delimited JSON), making it suitable for piping to other tools.
+
+## Sentry Local
+
+`@local` as the organization reads logs that Sentry Local captured, with no
+login: see [Query a session](./local/#query-a-session-with-local).

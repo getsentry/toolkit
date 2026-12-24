@@ -226,7 +226,7 @@ function buildArtifact(
 export default defineTool({
   name: "search_agent_conversations",
   title: "Search Agent Conversations",
-  skills: ["inspect", "triage", "seer"],
+  access: ["inspect", "triage", "seer"],
   requiredScopes: ["event:read", "project:read"],
   description:
     "Search Sentry agent conversations (formerly AI conversations): one summary row per LLM agent conversation with title, cost, tokens, call counts, issues, and previews. For one conversation's transcript, use get_agent_conversation_details.",

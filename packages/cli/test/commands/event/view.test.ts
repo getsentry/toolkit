@@ -1559,8 +1559,8 @@ describe("viewCommand.func", () => {
 
   test("org/project without an event ID shows the latest event of the project's @latest issue (CLI-CG)", async () => {
     const projectIdsSpy = vi
-      .spyOn(resolveTarget, "resolveProjectIdsInOrg")
-      .mockResolvedValue([42]);
+      .spyOn(resolveTarget, "resolveProjectScope")
+      .mockResolvedValue({ projectIds: [42] });
     const listIssuesSpy = vi
       .spyOn(apiClient, "listIssuesPaginated")
       .mockResolvedValue({
@@ -1858,6 +1858,24 @@ describe("fetchEventWithContext", () => {
     await expect(
       fetchEventWithContext(null, "my-org", "my-project", "abc123"),
     ).rejects.toThrow(ResolutionError);
+  });
+
+  test("looks in every Local session, but never in an organization", async () => {
+    vi.spyOn(apiClient, "getEvent").mockRejectedValue(
+      new ApiError("Not found", 404),
+    );
+    const found = { org: "@local", project: "api", event: mockEvent };
+    const inLocal = vi
+      .spyOn(apiClient, "resolveEventInOrg")
+      .mockResolvedValueOnce(found)
+      .mockResolvedValueOnce(null);
+    const inOrganizations = vi.spyOn(apiClient, "findEventAcrossOrgs");
+    const view = () => fetchEventWithContext(null, "@local", "web", "abc123");
+
+    expect(await view()).toEqual(found);
+    await expect(view()).rejects.toThrow("not found in @local/web");
+    expect(inLocal).toHaveBeenCalledTimes(2);
+    expect(inOrganizations).not.toHaveBeenCalled();
   });
 
   test("falls back to cross-org search when org-wide returns null", async () => {

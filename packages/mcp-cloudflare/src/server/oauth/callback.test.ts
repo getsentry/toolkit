@@ -54,6 +54,10 @@ function createOAuthApi(testEnv: Env) {
       authorizeEndpoint: "/oauth/authorize",
       tokenEndpoint: "/oauth/token",
       clientRegistrationEndpoint: "/oauth/register",
+      resourceMetadata: {
+        resource: "http://localhost/mcp",
+        authorization_servers: ["http://localhost"],
+      },
       scopesSupported: Object.keys(SCOPES),
     },
     testEnv,
@@ -89,7 +93,7 @@ async function createClient(testEnv: Env, name = "Test Client") {
 async function createSignedCallbackState(
   clientId: string,
   resource?: string,
-  skills: string[] = ["inspect"],
+  access: string[] = ["inspect"],
   overrides: { req?: Record<string, unknown>; exp?: number } = {},
 ): Promise<string> {
   const now = Date.now();
@@ -99,7 +103,7 @@ async function createSignedCallbackState(
       redirectUri: REDIRECT_URI,
       responseType: "code",
       scope: ["org:read"],
-      skills,
+      access,
       codeChallenge: PKCE_CODE_CHALLENGE,
       codeChallengeMethod: "S256",
       ...(resource ? { resource } : {}),
@@ -136,7 +140,7 @@ async function approveClient(
   );
   const formData = new FormData();
   formData.append("state", approvalState);
-  formData.append("skill", "inspect");
+  formData.append("access", "inspect");
 
   const response = await oauthApp.fetch(
     new Request("http://localhost/oauth/authorize", {
@@ -186,7 +190,7 @@ async function callCallback(
 }
 
 function createTokenExchangeRequest(clientId: string, code: string) {
-  return new Request("https://mcp.sentry.dev/oauth/token", {
+  return new Request("http://localhost/oauth/token", {
     method: "POST",
     headers: {
       "Content-Type": "application/x-www-form-urlencoded",
@@ -299,7 +303,7 @@ describe("oauth callback routes", () => {
       );
       const formData = new FormData();
       formData.append("state", approvalState);
-      formData.append("skill", "inspect");
+      formData.append("access", "inspect");
       const approval = await oauthApp.fetch(
         new Request("http://localhost/oauth/authorize", {
           method: "POST",
@@ -319,7 +323,7 @@ describe("oauth callback routes", () => {
             redirectUri: loopbackRedirectUri,
             responseType: "code",
             scope: ["org:read"],
-            skills: ["inspect"],
+            access: ["inspect"],
             codeChallenge: PKCE_CODE_CHALLENGE,
             codeChallengeMethod: "S256",
           },
@@ -600,7 +604,7 @@ describe("oauth callback routes", () => {
       );
     });
 
-    it("rejects callback with legacy preprod skill selection", async () => {
+    it("rejects callback with legacy preprod access selection", async () => {
       const testEnv = createTestEnv();
       const oauthApp = createTestApp();
       const client = await createClient(testEnv);
@@ -765,9 +769,9 @@ describe("oauth callback routes", () => {
       expect(body.result?.protocolVersion).toBeDefined();
     });
 
-    it("stores the scopes Sentry actually granted alongside skill-derived grantedScopes", async () => {
+    it("stores the scopes Sentry actually granted alongside access-derived grantedScopes", async () => {
       // Sentry returns the token's real scopes in the token response. With
-      // only `inspect` selected, skill-derived grantedScopes are read-only,
+      // only `inspect` selected, access-derived grantedScopes are read-only,
       // but the upstream token can still carry write scopes.
       exchangeCodeForAccessToken.mockResolvedValueOnce([
         {
@@ -811,7 +815,7 @@ describe("oauth callback routes", () => {
         "project:write",
         "team:write",
       ]);
-      expect(props["grantedSkills"]).toEqual(["inspect"]);
+      expect(props["grantedAccess"]).toEqual(["inspect"]);
       expect(props["grantedScopes"]).not.toEqual(props["upstreamScopes"]);
     });
 
@@ -884,7 +888,9 @@ describe("oauth callback routes", () => {
         resource?: string;
       }>();
 
-      expect(tokenPayload.resource).toBe(scopedResource);
+      // The token is bound to the provider's one resource; the scope of the
+      // URL is enforced through the grant props.
+      expect(tokenPayload.resource).toBe("http://localhost/mcp");
 
       const mcpCtx = createExecutionContext();
       const mcpResponse = await handler.fetch(

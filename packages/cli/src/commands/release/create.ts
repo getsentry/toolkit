@@ -44,7 +44,7 @@ type ReleaseCreateDryRun = WithOutputFields<
  * Projects to create the release in. Sentry rejects a release without any.
  *
  * `--project` wins. Otherwise this uses the project that project-scoped
- * commands detect (`SENTRY_PROJECT`, `.sentryclirc`, defaults, DSN, directory
+ * commands detect (`SENTRY_PROJECT`, `.sentryclirc`, DSN, defaults, directory
  * name), but only when it belongs to the release's organization.
  *
  * @throws {ContextError} When no project of the release's organization is found
@@ -106,7 +106,7 @@ export const createCommand = buildCommand({
       "Use `org/version` to specify the org — the `org/` prefix is the org slug, not\n" +
       "part of the version. E.g., `sentry/1.0.0` means org=sentry, version=1.0.0.\n\n" +
       "Without `--project`, the release goes to the detected project (SENTRY_PROJECT,\n" +
-      ".sentryclirc, defaults, DSN, or directory name) when it is in the release's org.",
+      ".sentryclirc, DSN, defaults, or directory name) when it is in the release's org.",
     examples: [
       {
         description: "Create a release",

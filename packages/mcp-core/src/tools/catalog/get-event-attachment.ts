@@ -84,7 +84,7 @@ function formatOversizedAttachment(
 export default defineTool({
   name: "get_event_attachment",
   title: "Get Event Attachment",
-  skills: ["inspect"], // Only available in inspect skill
+  access: ["inspect"], // Only available in inspect access
   requiredScopes: ["event:read"],
   description:
     "List or download the attachments of a Sentry event, such as screenshots, log files, and minidumps uploaded with an error report.",

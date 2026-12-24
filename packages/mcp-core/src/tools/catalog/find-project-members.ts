@@ -42,7 +42,7 @@ function matches(query: string | null, ...values: string[]): boolean {
 export default defineTool({
   name: "find_project_members",
   title: "Find Project Members",
-  skills: ["inspect", "triage"],
+  access: ["inspect", "triage"],
   requiredScopes: ["project:read"],
   description:
     "List the users and teams that can be assigned issues in a Sentry project, such as to look up a person's user ID by email. Returns each member's user ID, name, email, and assignee actor, and each team with access to the project.",

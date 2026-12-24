@@ -33,7 +33,7 @@ async function getAvailableTools(): Promise<string[]> {
   // Run `sentry mcp` from the workspace CLI source.
   const transport = new Experimental_StdioMCPTransport({
     command: "pnpm",
-    args: ["--silent", "--dir", CLI_DIR, "run", "cli", "mcp", "--all-skills"],
+    args: ["--silent", "--dir", CLI_DIR, "run", "cli", "mcp", "--all-access"],
     env: {
       ...env,
       SENTRY_AUTH_TOKEN: "mocked-access-token",

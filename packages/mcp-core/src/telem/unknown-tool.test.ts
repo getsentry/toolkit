@@ -90,7 +90,7 @@ async function callToolSpan(name: string): Promise<StreamedSpanJSON> {
   const server = buildServer({
     context: getServerContext({
       transport: "http",
-      grantedSkills: new Set(["inspect"]),
+      grantedAccess: new Set(["inspect"]),
     }),
   });
   const client = new Client({ name: "telemetry-test", version: "1.0.0" });

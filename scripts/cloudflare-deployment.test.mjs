@@ -13,6 +13,7 @@ import {
   recoverUnverifiedStage,
   deployVersions,
   isVersionReadable,
+  waitUntilServed,
 } from "./cloudflare-deployment.mjs";
 
 const previousVersion = "11111111-1111-4111-8111-111111111111";
@@ -593,4 +594,54 @@ test("a network error while reading a version means not ready yet", async (t) =>
     isVersionReadable({}, candidateVersion),
     /account ID and API token are required/,
   );
+});
+
+test("waits until every probe serves the candidate three rounds in a row", async () => {
+  // One stale or unreadable probe among ten restarts the streak.
+  const strays = [previousVersion, candidateVersion, undefined];
+  const overrides = [];
+  let rounds = 0;
+  await waitUntilServed(candidateVersion, {
+    staged: true,
+    readServed: async (override) => {
+      const probe = overrides.push(override) - 1;
+      return probe % 10 === 9 && rounds < strays.length
+        ? strays[rounds]
+        : candidateVersion;
+    },
+    sleep: async () => {
+      rounds++;
+    },
+  });
+  assert.equal(rounds, 5);
+  assert.deepEqual(overrides, Array(60).fill(candidateVersion));
+});
+
+test("fails when the edge keeps serving the previous version", async () => {
+  let clock = 0;
+  await assert.rejects(
+    waitUntilServed(candidateVersion, {
+      readServed: async () => previousVersion,
+      sleep: async (ms) => {
+        clock += ms;
+      },
+      now: () => clock,
+    }),
+    /did not serve the candidate version within 3 minutes/,
+  );
+  assert.equal(clock, 180_000);
+});
+
+test("sends the version override only while the candidate is staged", async (t) => {
+  const headers = [];
+  t.mock.method(globalThis, "fetch", async (_url, init) => {
+    headers.push(init.headers["Cloudflare-Workers-Version-Overrides"]);
+    return Response.json({ id: candidateVersion });
+  });
+  await waitUntilServed(candidateVersion, { staged: true, sleep: noSleep });
+  await waitUntilServed(candidateVersion, { sleep: noSleep });
+  assert.deepEqual(headers, [
+    ...Array(30).fill(`sentry-mcp="${candidateVersion}"`),
+    ...Array(30).fill(undefined),
+  ]);
 });

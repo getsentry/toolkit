@@ -21,7 +21,7 @@ import {
 export default defineTool({
   name: "get_event_stacktrace",
   title: "Get Event Stacktrace",
-  skills: ["inspect", "triage", "seer"],
+  access: ["inspect", "triage", "seer"],
   requiredScopes: ["event:read"],
   description:
     "Get the full stack trace (stacktrace) of one thread in a Sentry event, such as a non-crashed thread listed in the issue details. Lists the threads when the selector matches none or several. For an event with no threads, returns its event-level stacktrace.",
