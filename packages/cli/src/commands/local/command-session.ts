@@ -15,11 +15,13 @@ import { formatLocalServerUrl } from "./ui.js";
 /**
  * Join the session of a `local run` or `local serve`: the one it names, or
  * else the open one named after its directory. Returns undefined when it has
- * to use a receiver instead. The daemon listens only on loopback, at a port
- * that the first command chose, and takes no listed origins, and a command
- * that needs no session works without a daemon too. A receiver that already
- * runs on the port, such as one in a container, may get other services' events,
- * so an unnamed command joins those instead of splitting them.
+ * to start a receiver of its own instead. The daemon listens only on loopback,
+ * at a port that the first command chose, and takes no listed origins, and a
+ * command that needs no session works without a daemon too.
+ *
+ * `otherServer` is the URL of a receiver that already runs on the port, such as
+ * one in a container. A run that names no session sends its events there too,
+ * so they stay together with those of the services that use it.
  */
 export async function joinCommandSession(
   flags: {
@@ -30,20 +32,18 @@ export async function joinCommandSession(
     readonly "allowed-origin"?: readonly string[] | undefined;
   },
   cwd: string,
-): Promise<LocalDaemonSession | undefined> {
+): Promise<(LocalDaemonSession & { otherServer?: string }) | undefined> {
   const needsReceiver =
     !isLoopbackHost(flags.host) ||
     (flags.port ?? DEFAULT_PORT) !== DEFAULT_PORT ||
     (flags["allowed-origin"]?.length ?? 0) > 0;
-  if (
+  if (flags.session === undefined && needsReceiver) return undefined;
+  const url = formatLocalServerUrl(flags.host, DEFAULT_PORT);
+  const otherServer =
     flags.session === undefined &&
-    (needsReceiver ||
-      (await probeLocalHealth(
-        formatLocalServerUrl(flags.host, DEFAULT_PORT),
-        2000,
-      )) === "receiver")
-  )
-    return undefined;
+    (await probeLocalHealth(url, 2000)) === "receiver"
+      ? url
+      : undefined;
   let session: LocalDaemonSession;
   try {
     session = await createLocalDaemonSession({
@@ -51,7 +51,8 @@ export async function joinCommandSession(
       cwd,
       host: flags.host,
       label: flags.session ?? defaultSessionName(cwd),
-      port: flags.port,
+      // The daemon can't have the port of the other server.
+      port: otherServer ? undefined : flags.port,
       reuse: true,
     });
   } catch (error) {
@@ -62,5 +63,5 @@ export async function joinCommandSession(
     return undefined;
   }
   warnMaxEnvelopesIgnoredOnJoin(session, flags["max-envelopes"]);
-  return session;
+  return otherServer ? { ...session, otherServer } : session;
 }

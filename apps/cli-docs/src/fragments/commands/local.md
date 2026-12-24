@@ -286,9 +286,8 @@ all, and other `is:` values fail. `--sort` takes `date`, `new`, and `freq`.
 
 ## Port already in use
 
-`sentry local` listens on port 8969. What it does when something else holds the port depends on what that is:
+`sentry local` listens on port 8969, and picks a free port if another program holds it. The output shows which one. A port you chose with `--port` stops with an error instead.
 
-- **A Sentry Local or Spotlight server**, such as `sentry local serve --host 0.0.0.0` in a container: `sentry local run` and `sentry local serve` connect to it, so the events of all your services stay together. There is no session then. To capture into one instead, pass `--session <name>`.
-- **Another program**: it picks a free port. The output shows which one. A port you chose with `--port` stops with an error instead.
+If that program is another Sentry Local or Spotlight server, such as `sentry local serve --host 0.0.0.0` in a container, `sentry local run` also sends your app's events there, next to those of your other services. They stay in your session too. With `--session <name>`, they go only to the session.
 
 Events sent to `http://localhost:8969/stream` go to the newest open session, so an app that you start yourself can always use that URL. `sentry local run` gives your app a URL of its own.

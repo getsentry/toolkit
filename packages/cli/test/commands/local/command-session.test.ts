@@ -53,24 +53,20 @@ test.each([
   expect(create).not.toHaveBeenCalled();
 });
 
-test.each([{}, { port: 8969 }])(
-  "uses a receiver that already runs on the port, unless a session was named: %j",
-  async (extra) => {
-    probe.mockResolvedValue("receiver");
-    expect(await joinCommandSession({ ...flags, ...extra }, "/work")).toBe(
-      undefined,
-    );
-    expect(create).not.toHaveBeenCalled();
-    const named = { ...flags, ...extra, session: "web" };
-    expect((await joinCommandSession(named, "/work"))?.label).toBe("web");
-  },
-);
-
-test.each(["foreign", "daemon", "unresponsive"] as const)(
-  "captures into a session next to a %s server",
-  async (holder) => {
+test.each([
+  ["receiver", {}, "http://localhost:8969", undefined],
+  ["receiver", { port: 8969 }, "http://localhost:8969", undefined],
+  ["receiver", { port: 8969, session: "web" }, undefined, 8969],
+  ["foreign", { port: 8969 }, undefined, 8969],
+  ["daemon", {}, undefined, undefined],
+] as const)(
+  "has a session next to a %s with %j",
+  async (holder, extra, otherServer, daemonPort) => {
     probe.mockResolvedValue(holder);
-    expect((await joinCommandSession(flags, "/work"))?.label).toBe("work");
+    const session = await joinCommandSession({ ...flags, ...extra }, "/work");
+    expect(session?.id).toBe("id");
+    expect(session?.otherServer).toBe(otherServer);
+    expect(create.mock.calls[0]?.[0].port).toBe(daemonPort);
   },
 );
 

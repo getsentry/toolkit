@@ -911,13 +911,6 @@ export async function isServerRunning(url: string): Promise<boolean> {
   return holder === "receiver";
 }
 
-/** Say that a command shows the events of a server that was already there. */
-export function reportExistingServer(url: string): void {
-  logger.info(
-    `Connected to existing server at ${bold(url)}, without a session. Use --session <name> to capture into one instead.`,
-  );
-}
-
 /** Apply only an explicitly requested limit when attaching to an existing receiver. */
 export async function configureExistingRetention(
   url: string,
@@ -1570,8 +1563,7 @@ export const serverCommand = buildCommand({
       "Sentry SDKs in your dev stack and tails them to the terminal.\n\n" +
       "Events stay in a session for three hours after it stops. With --port,\n" +
       "--host 0.0.0.0 or --allowed-origin, it starts its own server instead,\n" +
-      "and keeps nothing. If a server like that already runs on the port,\n" +
-      "it shows that one's events, unless you pass --session.\n" +
+      "or connects to the one on that port, and keeps nothing.\n" +
       "Use --open to launch the Sentry Local UI.\n\n" +
       "A bare `sentry local` runs the project's dev command instead, as\n" +
       "`sentry local run` does, when it detects one. --quiet always serves.\n\n" +
@@ -1750,7 +1742,7 @@ export const serverCommand = buildCommand({
 
     if (await isServerRunning(url)) {
       await configureExistingRetention(url, flags["max-envelopes"]);
-      reportExistingServer(url);
+      logger.info(`Connected to existing server at ${bold(url)}`);
       warnAllowedOriginsIgnored(flags["allowed-origin"], url);
       printLocalViewerHint(url, useJson);
       await openLocalUiIfRequested(flags.open, url);

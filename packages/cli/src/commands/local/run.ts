@@ -89,7 +89,6 @@ import {
   isLoopbackHost,
   isServerRunning,
   configureExistingRetention,
-  reportExistingServer,
   type JsonOutput,
   LOCAL_ATTRIBUTES_FLAG,
   LOCAL_FILTER_FLAG,
@@ -583,7 +582,7 @@ async function openEventTail({
 
   const first = await probe();
   if (first.running) {
-    reportExistingServer(url);
+    logger.info(`Connected to existing server at ${bold(url)}`);
     return await attach();
   }
   if (!first.heldNotice) {
@@ -726,6 +725,7 @@ async function buildAppEnv({
   cwd,
   named = {},
   onEnvelope = () => {},
+  copyTo,
 }: {
   ingestUrl: string;
   /** Reaches `ingestUrl` when the app gets no port. */
@@ -734,8 +734,10 @@ async function buildAppEnv({
   cwd: string;
   named?: Partial<NamedCommand> | undefined;
   onEnvelope?: (envelope: TraceLinkEnvelope) => void;
+  /** Another receiver that gets a copy of what the app sends. */
+  copyTo?: string | undefined;
 }): Promise<Pick<AppCommand, "env" | "childDsn" | "dsnBlockedBy">> {
-  const port = await startAppPort(ingestUrl, onEnvelope);
+  const port = await startAppPort(ingestUrl, onEnvelope, copyTo);
   const appUrl =
     port === undefined
       ? undefined
@@ -1204,6 +1206,11 @@ export const runCommand = buildCommand({
               `Session ${bold(joined.label)} (${joined.id}). See its events later with ${sentry`local tail ${commandArg(joined.label)}`}.`,
             );
           }
+          if (joined.otherServer) {
+            logger.info(
+              `Your app's events also go to the server at ${bold(joined.otherServer)}.`,
+            );
+          }
           daemonSession = joined;
           daemonSessionId = joined.id;
           daemonIngestUrl = joined.ingestUrl;
@@ -1306,6 +1313,7 @@ export const runCommand = buildCommand({
           cwd: this.cwd,
           named: own,
           onEnvelope: (envelope) => captures.get(name)?.observe(envelope),
+          copyTo: joined?.otherServer && `${joined.otherServer}/stream`,
         });
         if (captureOutput) {
           // In JSON mode the app's output reaches no terminal.

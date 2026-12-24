@@ -22,6 +22,7 @@ async function withAppPort(
     onEnvelope: ReturnType<typeof vi.fn>;
     stop: () => Promise<void>;
   }) => Promise<void>,
+  copyTo?: string,
 ): Promise<void> {
   const server = createServer(handler);
   await new Promise<void>((done) => {
@@ -34,6 +35,7 @@ async function withAppPort(
     const appPort = await startAppPort(
       `http://127.0.0.1:${port}/ingest/process/web`,
       onEnvelope,
+      copyTo,
     );
     await use({ origin: `http://127.0.0.1:${appPort}`, onEnvelope, stop });
   } finally {
@@ -131,6 +133,43 @@ describe("startAppPort", () => {
         await post(dsn, viaDsn);
         expect(received).toEqual([viaDsn, viaUrl, viaUrl]);
       },
+    );
+  });
+
+  test("sends a copy to another receiver, and works without it", async () => {
+    const copies: { url: string | undefined; body: string }[] = [];
+    const answer: RequestListener = (req, res) => {
+      req.resume();
+      res.end("{}");
+    };
+    const other = createServer((req, res) => {
+      let body = "";
+      req.on("data", (chunk) => (body += String(chunk)));
+      req.on("end", () => {
+        copies.push({ url: req.url, body });
+        res.writeHead(500).end();
+      });
+    });
+    await new Promise<void>((done) => {
+      other.listen(0, "127.0.0.1", done);
+    });
+    const { port } = other.address() as AddressInfo;
+    await withAppPort(
+      answer,
+      async ({ origin }) => {
+        await post(`${origin}/stream/api/0/envelope/`);
+        await vi.waitFor(() => expect(copies).toHaveLength(1));
+        await post(`${origin}/stream/v1/traces`);
+        await vi.waitFor(() => expect(copies).toHaveLength(2));
+        await originalFetch()(`${origin}/capabilities`);
+        expect(copies).toEqual([
+          { url: "/stream", body: ENVELOPE },
+          { url: "/stream/v1/traces", body: ENVELOPE },
+        ]);
+        await shutdownServer(other);
+        expect((await post(`${origin}/stream`)).status).toBe(200);
+      },
+      `http://127.0.0.1:${port}/stream`,
     );
   });
 

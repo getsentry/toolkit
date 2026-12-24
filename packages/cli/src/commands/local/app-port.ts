@@ -70,6 +70,9 @@ function envelopeReader(
   };
 }
 
+/** How long the other receiver may take for a copy. */
+const COPY_TIMEOUT_MS = 5000;
+
 /** How many envelopes to remember while a second copy may still come. */
 const MAX_AWAITED_COPIES = 1000;
 
@@ -121,11 +124,15 @@ async function readBody(req: IncomingMessage): Promise<Buffer | undefined> {
  * the one the app used: the receiver recognizes spans of the app's own
  * deliveries by it.
  *
+ * With `copyTo`, another receiver gets a copy of each delivery. The app never
+ * waits for it, and doesn't learn when it fails.
+ *
  * Returns the port, or undefined when it can't listen.
  */
 export function startAppPort(
   ingestUrl: string,
   onEnvelope: (envelope: TraceLinkEnvelope) => void,
+  copyTo?: string,
 ): Promise<number | undefined> {
   const read = envelopeReader(onEnvelope);
   const isCopy = createCopyFilter();
@@ -174,15 +181,29 @@ export function startAppPort(
       res.writeHead(200, { "Content-Type": "application/json" }).end("{}");
       return;
     }
+    const options = {
+      // A kept-alive connection can close just as it is reused, which would
+      // lose the envelope.
+      agent: false,
+      headers: req.headers,
+      method: req.method,
+    };
+    if (isDelivery && copyTo) {
+      request(
+        copyTo + otlpPath + query.join(""),
+        { ...options, signal: AbortSignal.timeout(COPY_TIMEOUT_MS) },
+        (answer) => answer.resume(),
+      )
+        .on("error", (error) =>
+          logger.debug("Could not copy what the app sent", error),
+        )
+        .end(body);
+    }
     const forwarded = request(
       {
         ...urlToHttpOptions(receiver),
+        ...options,
         path: targetPath + query.join(""),
-        // A kept-alive connection can close just as it is reused, which would
-        // lose the envelope.
-        agent: false,
-        headers: req.headers,
-        method: req.method,
       },
       (answer) => {
         const status = answer.statusCode ?? 502;
