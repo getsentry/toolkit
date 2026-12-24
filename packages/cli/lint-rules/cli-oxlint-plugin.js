@@ -224,23 +224,6 @@ function hasExamplesSection(text) {
  */
 const MAX_DESCRIPTION_WORDS = 200;
 
-/**
- * Command files with a longer `fullDescription`, as paths under
- * `packages/cli/src/commands/`. The list is frozen and only shrinks
- * (`test/lib/lint-rules/frozen-exceptions.test.ts`).
- */
-export const LONG_DESCRIPTION_EXCEPTIONS = new Set([
-  "dashboard/widget/index.ts",
-  "debug-file/upload.ts",
-  "event/send.ts",
-  "event/view.ts",
-  "local/run.ts",
-  "monitor/run.ts",
-  "release/set-commits.ts",
-  "sourcemap/upload.ts",
-  "wizard.ts",
-]);
-
 /** Regex sources that match markdown headings or code fences. */
 const MARKDOWN_STRUCTURE_RE = /(?:(?<!\[)\^|\\n)\(?(?:\?:)?#|`\{3|```|~\{3|~~~/;
 
@@ -675,25 +658,11 @@ function sleepsInLoop(node) {
 const GIT_HOST_RE = /(?:github|gitlab)\\?\.com|bitbucket\\?\.org/i;
 
 /**
- * How many loops in a file wait for an API result without `poll()`, keyed by a
- * path under `packages/cli/src/`. The list is frozen and only shrinks
- * (`test/lib/lint-rules/frozen-exceptions.test.ts`).
- */
-export const POLL_LOOP_EXCEPTIONS = new Map([
-  ["commands/sourcemap/react-native/xcode.ts", 1],
-  ["lib/api/chunk-upload.ts", 1],
-  ["lib/api/dart-symbols.ts", 1],
-  ["lib/api/debug-files.ts", 1],
-  ["lib/api/preprod-artifacts.ts", 2],
-  ["lib/api/proguard.ts", 1],
-]);
-
-/**
  * Code that waits for API results. `sentry local` waits for processes and
  * files instead.
  */
 const POLLING_SCOPE_RE =
-  /\/packages\/cli\/src\/((?:commands\/(?!local\/)|lib\/api\/).+)$/;
+  /\/packages\/cli\/src\/(?:commands\/(?!local\/)|lib\/api\/)/;
 
 /**
  * Whether `node`, a `new ApiError(...)`, rewords an API failure: it reports a
@@ -1392,14 +1361,12 @@ const rules = {
       "does and what the user has to do. State each fact once, and leave out " +
       "what a flag's brief, an example, or the command's own output says.",
     (_context, file, report) => {
-      const [, path] = file.split("/packages/cli/src/commands/");
-      if (!path) return {};
-      const allowed = LONG_DESCRIPTION_EXCEPTIONS.has(path);
+      if (!file.includes("/packages/cli/src/commands/")) return {};
       return {
         Property(node) {
           if (node.computed || propertyKey(node) !== "fullDescription") return;
           const words = staticText(node.value).match(/\S+/g)?.length ?? 0;
-          if (words > MAX_DESCRIPTION_WORDS && !allowed) report(node);
+          if (words > MAX_DESCRIPTION_WORDS) report(node);
         },
       };
     },
@@ -1421,13 +1388,10 @@ const rules = {
       "sleeping in a loop. Return null from `fetchState` to keep waiting " +
       "after an error that may pass.",
     (_context, file, report) => {
-      const path = POLLING_SCOPE_RE.exec(file)?.[1];
-      if (!path) return {};
-      let allowed = POLL_LOOP_EXCEPTIONS.get(path) ?? 0;
+      if (!POLLING_SCOPE_RE.test(file)) return {};
       const check = (node) => {
         // A loop that counts up is a bounded retry.
-        if (!node.update && sleepsInLoop(node.body) && allowed-- <= 0)
-          report(node);
+        if (!node.update && sleepsInLoop(node.body)) report(node);
       };
       return {
         ForStatement: check,

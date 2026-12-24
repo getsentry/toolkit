@@ -317,4 +317,25 @@ describe("pollAssembly: waitForOk", () => {
     await expect(promise).resolves.toBeUndefined();
     expect(assemble).toHaveBeenCalledTimes(2);
   });
+
+  test("throws a TimeoutError once timeoutMs has passed", async () => {
+    assemble.mockResolvedValue({ state: "assembling" });
+    const promise = expect(
+      pollAssembly({ ...params, timeoutMs: 3000 }),
+    ).rejects.toMatchObject({
+      name: "TimeoutError",
+      message: "Artifact bundle assembly did not complete within 3s",
+    });
+    await vi.advanceTimersByTimeAsync(3000);
+    await promise;
+    expect(assemble).toHaveBeenCalledTimes(3);
+  });
+
+  test("throws the server's reason when assembly fails", async () => {
+    assemble.mockResolvedValue({ state: "error", detail: "bad bundle" });
+    await expect(pollAssembly(params)).rejects.toMatchObject({
+      name: "ApiError",
+      detail: "bad bundle",
+    });
+  });
 });

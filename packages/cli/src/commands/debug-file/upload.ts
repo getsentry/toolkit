@@ -679,39 +679,24 @@ export const uploadCommand = buildCommand({
     brief: "Upload debug information files to Sentry",
     fullDescription:
       "Scan files and directories for native debug information files and " +
-      "upload them to Sentry using the chunk-upload protocol. Supports " +
-      "Mach-O/dSYM, ELF, PE/PDB, Portable PDB, WebAssembly, Breakpad, source " +
-      "bundles, and DXIL shader binaries. Directories are scanned recursively.\n\n" +
+      "upload them to Sentry. Supports Mach-O/dSYM, ELF, PE/PDB, Portable " +
+      "PDB, WebAssembly, Breakpad, source bundles, JVM bundles, and DXIL " +
+      "shaders. Directories are scanned recursively, and .zip archives in " +
+      "place, except archives inside them.\n\n" +
       `${uploadTargetDescription()}\n\n` +
-      "Filters:\n" +
-      "  --type     Only upload files of the given type (repeatable):\n" +
-      "             dsym, elf, pe, pdb, portablepdb, wasm, breakpad,\n" +
-      "             sourcebundle, jvm, dxil\n" +
-      "  --id       Only upload the object with the given debug id (repeatable)\n" +
-      "  --no-debug / --no-unwind / --no-sources   Drop files whose only\n" +
-      "             useful feature is the named one\n" +
-      "  --derived-data   Also scan Xcode's DerivedData folder (macOS only)\n" +
-      "  --no-zips        Do not scan inside .zip archives\n\n" +
-      ".zip archives are scanned in place by default; nested archives are not " +
-      "recursed.\n\n" +
       "In CI, the command waits up to five minutes for Sentry to finish " +
       "processing the upload and exits with an error if processing fails. " +
       "Elsewhere it exits once Sentry accepts the upload. Pass --wait or " +
       "--no-wait to override, and --wait=<seconds> to change the limit " +
       "(--wait=0 waits with no limit). The value must be attached with =.\n\n" +
-      "Managed PE assemblies (.NET) that embed a Portable PDB have it extracted " +
-      "and uploaded automatically as a separate <name>.pdb debug file.\n\n" +
-      "A WebAssembly module's source map (<name>.wasm.map, next to the " +
-      "module) is uploaded automatically with the module's debug id, so " +
-      "Sentry can symbolicate it without DWARF. The module needs a build id; " +
+      "Two kinds of file are found and uploaded without a flag: the Portable " +
+      "PDB embedded in a .NET assembly, and a WebAssembly module's source map " +
+      "(<name>.wasm.map, next to the module). The module needs a build id; " +
       "add one with sentry debug-file wasm split.\n\n" +
-      "With --il2cpp-mapping, Unity IL2CPP C++->C# line mappings are computed " +
-      "from each file's referenced generated C++ sources and uploaded as " +
-      "separate il2cpp debug files; combine with --include-sources to also " +
-      "bundle the referenced C# source files.\n\n" +
-      "BCSymbolMap resolution (legacy --symbol-maps) is not supported: it " +
-      "only applies to Apple Bitcode, which Apple has deprecated. Use the " +
-      "legacy Rust sentry-cli if you still need it.",
+      "With --il2cpp-mapping, Unity C++ to C# line mappings are uploaded as " +
+      "separate files; add --include-sources to also upload the C# sources.\n\n" +
+      "BCSymbolMaps (legacy --symbol-maps) are not supported, since Apple " +
+      "deprecated Bitcode.",
     examples: [
       {
         description:

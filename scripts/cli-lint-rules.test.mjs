@@ -232,10 +232,6 @@ tester.run("short-full-description", plugin.rules["short-full-description"], {
       filename: commands,
       code: `const docs = { fullDescription: "${words(100)}" + "${words(100)}" };`,
     },
-    {
-      filename: "/repo/packages/cli/src/commands/monitor/run.ts",
-      code: `const docs = { fullDescription: "${words(275)}" };`,
-    },
   ],
   invalid: [
     {
@@ -291,10 +287,6 @@ tester.run("use-poll-helper", plugin.rules["use-poll-helper"], {
       filename: "/repo/packages/cli/src/commands/local/daemon.ts",
       code: "while (!ready()) { await sleep(125); }",
     },
-    {
-      filename: "/repo/packages/cli/src/lib/api/proguard.ts",
-      code: "while (true) { await sleep(1000); }",
-    },
   ],
   invalid: [
     {
@@ -305,12 +297,6 @@ tester.run("use-poll-helper", plugin.rules["use-poll-helper"], {
     {
       filename: api,
       code: "while (Date.now() < deadline) { await new Promise((r) => setTimeout(r, 1000)); }",
-      errors: 1,
-    },
-    // One more loop than the file's exception covers.
-    {
-      filename: "/repo/packages/cli/src/lib/api/proguard.ts",
-      code: "while (true) { await sleep(1000); } while (true) { await sleep(1000); }",
       errors: 1,
     },
   ],

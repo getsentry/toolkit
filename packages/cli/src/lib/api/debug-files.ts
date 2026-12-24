@@ -19,12 +19,11 @@
  */
 
 import { readFile } from "node:fs/promises";
-import { ApiError, ValidationError } from "../errors.js";
+import { ValidationError } from "../errors.js";
 import { mapBounded } from "../fan-out.js";
 import { logger } from "../logger.js";
 import { resolveOrgRegion } from "../region.js";
 import {
-  ASSEMBLE_POLL_INTERVAL_MS,
   type AssembleResponse,
   assembleDebugFiles,
   type ChunkInfo,
@@ -36,6 +35,7 @@ import {
   hashBuffer,
   hashChunks,
   pickUploadEncoding,
+  pollAssemble,
   readFileChunk,
   type UploadEncoding,
   uploadChunkPayloads,
@@ -555,8 +555,9 @@ function clampMaxWait(requestedMs: number, serverMaxWaitSec: number): number {
  *
  * @param options - Upload configuration (org, project, files, wait mode).
  * @returns Per-file terminal/last-observed assembly state.
- * @throws {ApiError} If chunk upload fails, or (wait mode only) assembly does
- *   not complete within the effective (clamped) wait.
+ * @throws {ApiError} If chunk upload fails.
+ * @throws {TimeoutError} If, in wait mode, assembly does not complete within
+ *   the effective (clamped) wait.
  * @throws {ValidationError} If a file on disk changed after it was scanned.
  */
 export async function uploadDebugFiles(
@@ -602,7 +603,6 @@ export async function uploadDebugFiles(
   }
 
   const regionUrl = await resolveOrgRegion(org);
-  const endpoint = `projects/${org}/${project}/files/difs/assemble/`;
   const bodies = buildAssembleBodies(chunked);
 
   // Clamp the caller's requested wait to the server's advertised maximum.
@@ -613,8 +613,8 @@ export async function uploadDebugFiles(
     : maxWaitMs;
   let response = await postAssemble(org, project, bodies);
   let evaluation = evaluateAssembly(response, chunked, wait);
-  if (evaluation.missingChecksums.size > 0) {
-    await uploadMissing({
+  const sendMissing = () =>
+    uploadMissing({
       chunked,
       missingChecksums: evaluation.missingChecksums,
       serverOptions,
@@ -622,13 +622,6 @@ export async function uploadDebugFiles(
       regionUrl,
       onProgress,
     });
-    // The server only starts assembling once it is asked again with the
-    // chunks in place, so re-assemble right after delivering them.
-    response = await postAssemble(org, project, bodies);
-    evaluation = evaluateAssembly(response, chunked, wait);
-  } else {
-    onProgress?.({ phase: "up-to-date", files: chunked.length });
-  }
   const reportProcessing = () => {
     if (wait) {
       onProgress?.({
@@ -638,45 +631,42 @@ export async function uploadDebugFiles(
       });
     }
   };
-  reportProcessing();
+  if (evaluation.missingChecksums.size > 0) {
+    await sendMissing();
+  } else {
+    onProgress?.({ phase: "up-to-date", files: chunked.length });
+    reportProcessing();
+  }
 
-  // The wait budget covers server-side processing, not the chunk upload,
-  // which for large sets can itself take longer than the budget.
-  const deadline = Date.now() + effectiveMaxWaitMs;
-  while (!evaluation.done) {
-    if (Date.now() >= deadline) {
-      if (wait) {
-        throw new ApiError(
-          "Debug file assembly timed out",
-          408,
-          `Assembly did not complete within ${Math.round(effectiveMaxWaitMs / 1000)}s`,
-          endpoint,
-        );
-      }
-      // No-wait mode: the server kept reporting missing chunks past the
-      // deadline. Stop and report the last-observed state rather than hang.
+  if (!evaluation.done) {
+    // The wait budget covers server-side processing, not the chunk upload,
+    // which for large sets can itself take longer than the budget.
+    const deadline = Date.now() + effectiveMaxWaitMs;
+    let resend = false;
+    // The server only starts assembling once it is asked again with the
+    // chunks in place, so the first poll comes right after delivering them.
+    const last = await pollAssemble({
+      assemble: async () => {
+        response = await postAssemble(org, project, bodies);
+        evaluation = evaluateAssembly(response, chunked, wait);
+        reportProcessing();
+        // Chunks that were just delivered can still be listed as missing on
+        // the first poll. Re-sends report progress too, so a long retry does
+        // not look hung.
+        if (resend) await sendMissing();
+        resend = true;
+        return evaluation;
+      },
+      // Without --wait, the deadline only keeps chunk delivery from hanging.
+      isDone: ({ done }) => done || (!wait && Date.now() >= deadline),
+      entityName: "Debug file",
+      timeoutMs: wait ? effectiveMaxWaitMs : Infinity,
+    });
+    if (!last.done) {
       log.warn(
         "Chunk delivery did not settle before the deadline — some files may not have been fully uploaded",
       );
-      break;
     }
-
-    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
-    await new Promise((r) => setTimeout(r, ASSEMBLE_POLL_INTERVAL_MS));
-    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
-    response = await postAssemble(org, project, bodies);
-    evaluation = evaluateAssembly(response, chunked, wait);
-    reportProcessing();
-    // Re-sends report progress too, so a long retry does not look hung.
-    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
-    await uploadMissing({
-      chunked,
-      missingChecksums: evaluation.missingChecksums,
-      serverOptions,
-      encoding,
-      regionUrl,
-      onProgress,
-    });
   }
 
   // Append oversized files (dropped before assembly) as failed results so a
