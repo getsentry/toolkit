@@ -186,13 +186,14 @@ describe("workspace CI selection", () => {
   });
 
   it("lists the changed Vitest files of each project", () => {
-    const vitest = {
-      scripts: { test: "vitest run" },
-      devDependencies: { vitest: "catalog:" },
-    };
     const projects = buildProjects([
-      entry("cli", "packages/cli", vitest),
-      entry("core", "packages/core", vitest),
+      entry("cli", "packages/cli", {
+        scripts: {
+          test: "vitest run",
+          "test:unit": "pnpm run test --coverage",
+        },
+      }),
+      entry("core", "packages/core", { scripts: { test: "vitest run" } }),
       entry("docs", "apps/docs", { scripts: { test: "node --test" } }),
     ]);
     const matrix = buildMatrix(projects, [

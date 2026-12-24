@@ -245,7 +245,10 @@ export function buildProjects(entries) {
       npmRuntime,
       runtimeBin: runtimeBinary(manifest.name, manifest.bin, npmRuntime),
       runtimeOptional: "",
-      vitest: test !== "" && manifest.devDependencies?.vitest !== undefined,
+      // Read from the scripts: a package can use the Vitest of the root.
+      vitest:
+        test !== "" &&
+        Object.values(scripts).some((script) => script.includes("vitest run")),
       coverage,
       junit,
     };
