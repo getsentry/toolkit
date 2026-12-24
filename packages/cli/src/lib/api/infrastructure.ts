@@ -180,6 +180,28 @@ function acceptedScopeLines(acceptedScopes: string[]): string[] {
 }
 
 /**
+ * Scope guidance for a raw 403 response, which `sentry api` shows next to the
+ * server's body. Names the scopes the endpoint accepts when the response has
+ * an `insufficient_scope` challenge; otherwise points at the token's own
+ * scopes, since a 403 without one can also be a role or org policy.
+ */
+export function rawForbiddenHint(
+  status: number,
+  headers: Headers,
+): string | undefined {
+  if (status !== 403) {
+    return;
+  }
+  const acceptedScopes = parseInsufficientScopeChallenge(
+    headers.get("www-authenticate"),
+  );
+  if (acceptedScopes.length > 0) {
+    return acceptedScopeLines(acceptedScopes).join("\n  ");
+  }
+  return `The server named no missing scope. Run '${sentry`auth status`}' to see the scopes your token has.`;
+}
+
+/**
  * Enrich a 403 Forbidden error detail with actionable guidance.
  *
  * "Your organization has disabled this feature for members" is an org-level
@@ -885,7 +907,7 @@ export async function autoPaginate<T>(
  * Fetch up to `limit` rows and a cursor that resumes after the last one.
  *
  * This is the only supported way to build a limit-bounded list; the
- * `sentry-cli/no-manual-pagination` lint rule rejects hand-written loops
+ * `toolkit/no-manual-pagination` lint rule rejects hand-written loops
  * (#1458, #1608). Page sizing and resume-safe cursors live in
  * `@sentry/api/client`, shared with the MCP; this wrapper sets
  * the CLI's page cap and default limit and logs the CLI's warnings.

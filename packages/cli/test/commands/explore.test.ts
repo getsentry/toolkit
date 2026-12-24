@@ -296,6 +296,36 @@ describe("sentry explore", () => {
     );
   });
 
+  describe("aggregates on Sentry Local", () => {
+    test.each([
+      [{}, "event", "-F 'id' -F 'title' -F 'timestamp'"],
+      [
+        { dataset: "spans", query: "process:web" },
+        "span",
+        "--query='process:web' -F 'span.op' -F 'span.description' -F 'span.duration'",
+      ],
+      [
+        { field: ["title", "count()"], sort: "-count()" },
+        "event",
+        "-F 'title'",
+      ],
+      [{ field: ["title"], sort: "-count()" }, "event", "-F 'title'"],
+    ])("suggests plain fields for %j", async (flags, noun, suggested) => {
+      resolveTargetSpy.mockResolvedValue({ org: "@local", project: "web" });
+      const { context } = createContext();
+
+      const refused = await func
+        .call(context, { ...DEFAULT_FLAGS, ...flags }, "@local/web")
+        .catch((error: unknown) => error);
+
+      expect(refused).toBeInstanceOf(ValidationError);
+      expect((refused as Error).message.split("\n").at(-1)).toBe(
+        `  sentry ${noun} explore '@local/web' ${suggested}`,
+      );
+      expect(queryEventsSpy).not.toHaveBeenCalled();
+    });
+  });
+
   describe("target resolution", () => {
     test("`<org>/` uses org without project filter", async () => {
       resolveTargetSpy.mockResolvedValue({ org: "my-org" });
@@ -1156,6 +1186,37 @@ describe("sentry explore", () => {
       expect(output.indexOf("Interval:")).toBeLessThan(
         output.indexOf("TypeError"),
       );
+    });
+
+    test("returns only the table of an aggregate query over a range too short for a chart", async () => {
+      const result = await runExploreArgs([
+        "test-org/",
+        "--json",
+        "--period",
+        "10s",
+      ]);
+
+      expect(result.exitCode).toBe(0);
+      expect(queryEventsTimeSeriesSpy).not.toHaveBeenCalled();
+      expect(JSON.parse(result.getStdout())).toMatchObject({
+        dataset: "errors",
+        hasMore: false,
+      });
+    });
+
+    test("rejects a range too short for the chart --time-series asks for", async () => {
+      const result = await runExploreArgs([
+        "test-org/",
+        "--json",
+        "--period",
+        "10s",
+        "--time-series",
+        "auto",
+      ]);
+
+      expect(result.exitCode).not.toBe(0);
+      expect(result.getStderr()).toContain("at least 15 seconds");
+      expect(queryEventsSpy).not.toHaveBeenCalled();
     });
 
     test("keeps a query without aggregates as a table of samples", async () => {

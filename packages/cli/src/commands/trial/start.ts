@@ -12,6 +12,9 @@
 import { isatty } from "node:tty";
 
 import type { SentryContext } from "../../context.js";
+import { TrialStartOutputSchema } from "../../generated/output-schemas/trial.js";
+import type { TrialStartOutputSchema as TrialStartOutputSchemaSource } from "../../output-schemas/trial.js";
+import type { InferOutput } from "valibot";
 import {
   getCustomerTrialInfo,
   getProductTrials,
@@ -31,8 +34,10 @@ import {
 import { logger as log } from "../../lib/logger.js";
 import { prompt } from "../../lib/prompt.js";
 import {
-  type BoundArguments,
   boundArguments,
+  type BoundArguments,
+  formatArgs,
+  type PositionalArg,
 } from "../../lib/positional-parse.js";
 import { generateQRCode } from "../../lib/qrcode.js";
 import { buildBillingUrl } from "../../lib/sentry-web-urls.js";
@@ -62,8 +67,11 @@ function isValidTrialArg(name: string): boolean {
   return name === "plan" || isTrialName(name);
 }
 
-const USAGE = "<name> [<org>]";
-const usageHint = () => sentry`trial start ${USAGE}`;
+const ARGS: readonly PositionalArg[] = [
+  { name: "name" },
+  { name: "org", optional: true },
+];
+const usageHint = () => sentry`trial start ${formatArgs(ARGS)}`;
 
 /** Parsed `trial start` arguments. */
 export type TrialStartInput = {
@@ -85,16 +93,7 @@ export type ResolvedTrialStart = {
  * Data `trial start` yields: the plan trial's URL and QR code first, then
  * the started trial.
  */
-type TrialStartOutput = {
-  name?: string;
-  category?: string;
-  organization?: string;
-  lengthDays?: number | null;
-  started?: boolean;
-  url?: string;
-  qr?: string;
-  opened?: boolean;
-};
+type TrialStartOutput = InferOutput<typeof TrialStartOutputSchemaSource>;
 
 /** The arguments of `trial start`. */
 export type TrialStartArguments = BoundArguments<
@@ -156,7 +155,6 @@ export const startCommand = buildCommand({
   destructive: true,
   docs: {
     brief: "Start a product trial",
-    customUsage: [USAGE],
     fullDescription:
       "Start a product trial for an organization.\n\n" +
       `Valid trial names: ${NAMES_LIST}\n\n` +
@@ -177,10 +175,10 @@ export const startCommand = buildCommand({
       },
     ],
   },
-  output: { human: formatStartResult },
+  output: { human: formatStartResult, schema: TrialStartOutputSchema },
   parameters: {
     positional: boundArguments({
-      placeholder: "name",
+      args: ARGS,
       brief: `Trial name (${NAMES_LIST}) and organization slug (auto-detected if omitted)`,
       kind: ORG_TARGET,
       parse: parseTrialStartArguments,

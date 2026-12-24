@@ -10,12 +10,13 @@ import {
 export default defineTool({
   name: "unlink_issue",
   title: "Unlink Issue",
-  skills: ["triage"],
+  access: ["triage"],
   requiredScopes: ["event:write", "org:read"],
   description:
     "Remove a linked external ticket or GitHub pull request from a Sentry issue by URL. Deletes only the association, not the ticket or the issue; safe to repeat.",
   inputSchema: issueLinkInputSchema,
   outputSchema: issueLinkOutputSchema,
+  undo: { tool: "link_issue" },
   annotations: {
     readOnlyHint: false,
     destructiveHint: true,

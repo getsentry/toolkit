@@ -9,6 +9,7 @@ import { isatty } from "node:tty";
 import pLimit from "p-limit";
 
 import type { SentryContext } from "../../context.js";
+import { DetailedSentryLogSchema } from "../../generated/output-schemas/log.js";
 import { getLogItemDetail, getLogs } from "../../lib/api-client.js";
 import { sentry } from "../../lib/app-identity.js";
 import {
@@ -17,7 +18,6 @@ import {
   type ParsedOrgProject,
   parseOrgProjectInput,
 } from "../../lib/arg-parsing.js";
-import { openInBrowser } from "../../lib/browser.js";
 import { buildCommand } from "../../lib/command.js";
 import { ORG_PROJECT_TARGET } from "../../lib/completion-target.js";
 import {
@@ -27,7 +27,7 @@ import {
 } from "../../lib/errors.js";
 import { formatLogDetails } from "../../lib/formatters/index.js";
 import { filterFields } from "../../lib/formatters/json.js";
-import { CommandOutput } from "../../lib/formatters/output.js";
+import { arrayOf, CommandOutput } from "../../lib/formatters/output.js";
 import { ageInDaysFromUuidV7 } from "../../lib/hex-id.js";
 import {
   handleRecoveryResult,
@@ -39,6 +39,7 @@ import {
   FRESH_ALIASES,
   FRESH_FLAG,
 } from "../../lib/list-command.js";
+import { targetPrefix } from "../../lib/local-server.js";
 import { logger } from "../../lib/logger.js";
 import { prompt } from "../../lib/prompt.js";
 import {
@@ -47,17 +48,21 @@ import {
 } from "../../lib/positional-parse.js";
 import {
   resolveLogProjectId,
+  targetWithoutProject,
   resolveOrgAndProject,
   resolveProjectBoundSlug,
 } from "../../lib/resolve-target.js";
 import { RETENTION_DAYS } from "../../lib/retention.js";
 import { applySentryUrlContext } from "../../lib/sentry-url-parser.js";
-import { buildLogsUrl } from "../../lib/sentry-web-urls.js";
+import { buildLogsUrl, openOrgPage } from "../../lib/sentry-web-urls.js";
 import { setOrgProjectContext } from "../../lib/telemetry.js";
 import { isAllDigits } from "../../lib/utils.js";
 import type { DetailedSentryLog, TraceItemDetail } from "../../types/index.js";
 
 const log = logger.withTag("log-view");
+
+/** Project ID that selects every project of an organization */
+const ALL_PROJECTS = -1;
 
 /** Matches SPAN_DETAIL_CONCURRENCY in traces.ts */
 const LOG_DETAIL_CONCURRENCY = 15;
@@ -140,7 +145,7 @@ async function validateAndRecoverLogId(
     });
     return handleRecoveryResult(result, err, {
       entityType: "log",
-      canonicalCommand: sentry`log view ${target.org}/${target.project}/<id>`,
+      canonicalCommand: sentry`log view ${targetPrefix(target.org, target.project)}<id>`,
       logTag: "log.view",
     });
   }
@@ -195,7 +200,10 @@ async function resolveTarget(
     }
 
     case "org-all":
-      throw new ContextError("Specific project", usageHint(), []);
+      return targetWithoutProject(
+        parsed.org,
+        new ContextError("Specific project", usageHint(), []),
+      );
 
     case "auto-detect":
       return await resolveOrgAndProject({ cwd, usageHint: usageHint() });
@@ -320,7 +328,7 @@ async function handleWebOpen(orgSlug: string, logIds: string[]): Promise<void> {
   }
   for (const id of logIds) {
     // oxlint-disable-next-line no-await-in-loop -- opens browser tabs one at a time, in order
-    await openInBrowser(buildLogsUrl(orgSlug, id), "log");
+    await openOrgPage(orgSlug, () => buildLogsUrl(orgSlug, id), "log");
   }
 }
 
@@ -381,7 +389,7 @@ function throwNotFoundError(
     throw new ResolutionError(
       `Log '${id}'`,
       `not found in ${org}/${project}`,
-      sentry`log view ${org}/${project}/${id}`,
+      sentry`log view ${targetPrefix(org, project)}${id}`,
       suggestions,
     );
   }
@@ -452,6 +460,7 @@ function formatLogViewHuman(data: LogViewData): string {
 }
 
 export const viewCommand = buildCommand({
+  supportsLocal: true,
   docs: {
     brief: "View details of one or more log entries",
     fullDescription:
@@ -476,20 +485,29 @@ export const viewCommand = buildCommand({
         description: "Find a project across organizations",
         run: "log view backend 968c763c740cfda8b6728f27fb9e9b01",
       },
+      {
+        description:
+          "View a log entry that Sentry Local captured, with no login",
+        run: "log view @local/968c763c740cfda8b6728f27fb9e9b01",
+      },
     ],
   },
   output: {
     human: formatLogViewHuman,
     // Preserve original JSON contract: bare array of log entries.
     // orgSlug exists only for the human formatter (trace URLs).
-    jsonTransform: (data: LogViewData, fields) =>
+    jsonTransform: (data: LogViewData, fields?: string[]) =>
       fields && fields.length > 0
         ? data.logs.map((entry) => filterFields(entry, fields))
         : data.logs,
+    schema: arrayOf(DetailedSentryLogSchema),
   },
   parameters: {
     positional: boundArguments({
-      placeholder: "org/project/log-id",
+      args: [
+        { name: "org/project", optional: true },
+        { name: "log-id", variadic: true },
+      ],
       brief:
         "[<org>/<project>] <log-id> [<log-id>...] - Target (optional) and one or more log IDs",
       kind: ORG_PROJECT_TARGET,
@@ -519,7 +537,10 @@ export const viewCommand = buildCommand({
     // Resolve the project slug to its numeric ID so the Events request scopes
     // via the `project` param. The `project:<slug>` filter only matches
     // actively-selected projects and can otherwise return no logs (#1317).
-    const projectId = await resolveLogProjectId(target.org, target.project);
+    // `@local/<log-id>` names no project, so it searches all of them.
+    const projectId = target.project
+      ? await resolveLogProjectId(target.org, target.project)
+      : ALL_PROJECTS;
 
     // Fetch all requested log entries
     const logs = await getLogs(target.org, target.project, logIds, {
@@ -546,7 +567,7 @@ export const viewCommand = buildCommand({
           try {
             return await getLogItemDetail(
               target.org,
-              target.project,
+              target.project || entry.project || "",
               entry["sentry.item_id"],
               entry.trace,
             );

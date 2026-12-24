@@ -1,0 +1,906 @@
+{
+  "source": "getsentry/relay@ddfba7e8bb1bda5ff9e410c062443227e426bc26:relay-spans/src/otel_to_sentry_v2.rs",
+  "cases": [
+    {
+      "name": "parse_span",
+      "input": {
+        "traceId": "89143b0763095bd9c9955e8175d1fb23",
+        "spanId": "e342abb1214ca181",
+        "parentSpanId": "0c7a7dea069bf5a6",
+        "name": "middleware - fastify -> @fastify/multipart",
+        "kind": 1,
+        "startTimeUnixNano": "1697620454980000000",
+        "endTimeUnixNano": "1697620454980078800",
+        "attributes": [
+          {
+            "key": "sentry.environment",
+            "value": {
+              "stringValue": "test"
+            }
+          },
+          {
+            "key": "fastify.type",
+            "value": {
+              "stringValue": "middleware"
+            }
+          },
+          {
+            "key": "plugin.name",
+            "value": {
+              "stringValue": "fastify -> @fastify/multipart"
+            }
+          },
+          {
+            "key": "hook.name",
+            "value": {
+              "stringValue": "onResponse"
+            }
+          },
+          {
+            "key": "sentry.sample_rate",
+            "value": {
+              "intValue": "1"
+            }
+          },
+          {
+            "key": "sentry.parentSampled",
+            "value": {
+              "boolValue": true
+            }
+          },
+          {
+            "key": "sentry.exclusive_time",
+            "value": {
+              "doubleValue": 1000
+            }
+          }
+        ],
+        "droppedAttributesCount": 0,
+        "events": [],
+        "droppedEventsCount": 0,
+        "status": {
+          "code": 0,
+          "message": "test"
+        },
+        "links": [],
+        "droppedLinksCount": 0
+      },
+      "expected": {
+        "trace_id": "89143b0763095bd9c9955e8175d1fb23",
+        "parent_span_id": "0c7a7dea069bf5a6",
+        "span_id": "e342abb1214ca181",
+        "name": "middleware - fastify -> @fastify/multipart",
+        "status": "ok",
+        "is_segment": false,
+        "start_timestamp": 1697620454.98,
+        "end_timestamp": 1697620454.980079,
+        "links": [],
+        "attributes": {
+          "fastify.type": {
+            "type": "string",
+            "value": "middleware"
+          },
+          "hook.name": {
+            "type": "string",
+            "value": "onResponse"
+          },
+          "instrumentation.name": {
+            "type": "string",
+            "value": "Eins Name"
+          },
+          "instrumentation.version": {
+            "type": "string",
+            "value": "123.42"
+          },
+          "plugin.name": {
+            "type": "string",
+            "value": "fastify -> @fastify/multipart"
+          },
+          "resource.service.name": {
+            "type": "string",
+            "value": "test-service"
+          },
+          "resource.telemetry.sdk.language": {
+            "type": "string",
+            "value": "nodejs"
+          },
+          "sentry.environment": {
+            "type": "string",
+            "value": "test"
+          },
+          "sentry.exclusive_time": {
+            "type": "double",
+            "value": 1000
+          },
+          "sentry.kind": {
+            "type": "string",
+            "value": "internal"
+          },
+          "sentry.origin": {
+            "type": "string",
+            "value": "auto.otlp.spans"
+          },
+          "sentry.parentSampled": {
+            "type": "boolean",
+            "value": true
+          },
+          "sentry.platform": {
+            "type": "string",
+            "value": "node"
+          },
+          "sentry.sample_rate": {
+            "type": "integer",
+            "value": 1
+          },
+          "sentry.status.message": {
+            "type": "string",
+            "value": "test"
+          }
+        }
+      },
+      "resource": {
+        "attributes": [
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "test-service"
+            }
+          },
+          {
+            "key": "telemetry.sdk.language",
+            "value": {
+              "stringValue": "nodejs"
+            }
+          }
+        ]
+      },
+      "scope": {
+        "name": "Eins Name",
+        "version": "123.42"
+      }
+    },
+    {
+      "name": "parse_span_with_exclusive_time_attribute",
+      "input": {
+        "traceId": "89143b0763095bd9c9955e8175d1fb23",
+        "spanId": "e342abb1214ca181",
+        "parentSpanId": "0c7a7dea069bf5a6",
+        "name": "middleware - fastify -> @fastify/multipart",
+        "kind": 1,
+        "startTimeUnixNano": "1697620454980000000",
+        "endTimeUnixNano": "1697620454980078800",
+        "attributes": [
+          {
+            "key": "sentry.exclusive_time",
+            "value": {
+              "doubleValue": 3200
+            }
+          }
+        ]
+      },
+      "expected": {
+        "trace_id": "89143b0763095bd9c9955e8175d1fb23",
+        "parent_span_id": "0c7a7dea069bf5a6",
+        "span_id": "e342abb1214ca181",
+        "name": "middleware - fastify -> @fastify/multipart",
+        "status": "ok",
+        "is_segment": false,
+        "start_timestamp": 1697620454.98,
+        "end_timestamp": 1697620454.980079,
+        "links": [],
+        "attributes": {
+          "sentry.exclusive_time": {
+            "type": "double",
+            "value": 3200
+          },
+          "sentry.kind": {
+            "type": "string",
+            "value": "internal"
+          },
+          "sentry.origin": {
+            "type": "string",
+            "value": "auto.otlp.spans"
+          }
+        }
+      }
+    },
+    {
+      "name": "parse_span_with_db_attributes",
+      "input": {
+        "traceId": "89143b0763095bd9c9955e8175d1fb23",
+        "spanId": "e342abb1214ca181",
+        "parentSpanId": "0c7a7dea069bf5a6",
+        "name": "database query",
+        "kind": 3,
+        "startTimeUnixNano": "1697620454980000000",
+        "endTimeUnixNano": "1697620454980078800",
+        "attributes": [
+          {
+            "key": "db.name",
+            "value": {
+              "stringValue": "database"
+            }
+          },
+          {
+            "key": "db.type",
+            "value": {
+              "stringValue": "sql"
+            }
+          },
+          {
+            "key": "db.statement",
+            "value": {
+              "stringValue": "SELECT \"table\".\"col\" FROM \"table\" WHERE \"table\".\"col\" = %s"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "trace_id": "89143b0763095bd9c9955e8175d1fb23",
+        "parent_span_id": "0c7a7dea069bf5a6",
+        "span_id": "e342abb1214ca181",
+        "name": "database query",
+        "status": "ok",
+        "is_segment": false,
+        "start_timestamp": 1697620454.98,
+        "end_timestamp": 1697620454.980079,
+        "links": [],
+        "attributes": {
+          "db.name": {
+            "type": "string",
+            "value": "database"
+          },
+          "db.statement": {
+            "type": "string",
+            "value": "SELECT \"table\".\"col\" FROM \"table\" WHERE \"table\".\"col\" = %s"
+          },
+          "db.type": {
+            "type": "string",
+            "value": "sql"
+          },
+          "sentry.kind": {
+            "type": "string",
+            "value": "client"
+          },
+          "sentry.origin": {
+            "type": "string",
+            "value": "auto.otlp.spans"
+          }
+        }
+      }
+    },
+    {
+      "name": "parse_span_with_db_attributes_and_description",
+      "input": {
+        "traceId": "89143b0763095bd9c9955e8175d1fb23",
+        "spanId": "e342abb1214ca181",
+        "parentSpanId": "0c7a7dea069bf5a6",
+        "name": "database query",
+        "kind": 3,
+        "startTimeUnixNano": "1697620454980000000",
+        "endTimeUnixNano": "1697620454980078800",
+        "attributes": [
+          {
+            "key": "db.name",
+            "value": {
+              "stringValue": "database"
+            }
+          },
+          {
+            "key": "db.type",
+            "value": {
+              "stringValue": "sql"
+            }
+          },
+          {
+            "key": "db.statement",
+            "value": {
+              "stringValue": "SELECT \"table\".\"col\" FROM \"table\" WHERE \"table\".\"col\" = %s"
+            }
+          },
+          {
+            "key": "sentry.description",
+            "value": {
+              "stringValue": "index view query"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "trace_id": "89143b0763095bd9c9955e8175d1fb23",
+        "parent_span_id": "0c7a7dea069bf5a6",
+        "span_id": "e342abb1214ca181",
+        "name": "database query",
+        "status": "ok",
+        "is_segment": false,
+        "start_timestamp": 1697620454.98,
+        "end_timestamp": 1697620454.980079,
+        "links": [],
+        "attributes": {
+          "db.name": {
+            "type": "string",
+            "value": "database"
+          },
+          "db.statement": {
+            "type": "string",
+            "value": "SELECT \"table\".\"col\" FROM \"table\" WHERE \"table\".\"col\" = %s"
+          },
+          "db.type": {
+            "type": "string",
+            "value": "sql"
+          },
+          "sentry.description": {
+            "type": "string",
+            "value": "index view query"
+          },
+          "sentry.kind": {
+            "type": "string",
+            "value": "client"
+          },
+          "sentry.origin": {
+            "type": "string",
+            "value": "auto.otlp.spans"
+          }
+        }
+      }
+    },
+    {
+      "name": "parse_span_with_http_attributes",
+      "input": {
+        "traceId": "89143b0763095bd9c9955e8175d1fb23",
+        "spanId": "e342abb1214ca181",
+        "parentSpanId": "0c7a7dea069bf5a6",
+        "name": "http client request",
+        "kind": 3,
+        "startTimeUnixNano": "1697620454980000000",
+        "endTimeUnixNano": "1697620454980078800",
+        "attributes": [
+          {
+            "key": "http.request.method",
+            "value": {
+              "stringValue": "GET"
+            }
+          },
+          {
+            "key": "url.path",
+            "value": {
+              "stringValue": "/api/search?q=foobar"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "trace_id": "89143b0763095bd9c9955e8175d1fb23",
+        "parent_span_id": "0c7a7dea069bf5a6",
+        "span_id": "e342abb1214ca181",
+        "name": "http client request",
+        "status": "ok",
+        "is_segment": false,
+        "start_timestamp": 1697620454.98,
+        "end_timestamp": 1697620454.980079,
+        "links": [],
+        "attributes": {
+          "http.request.method": {
+            "type": "string",
+            "value": "GET"
+          },
+          "sentry.kind": {
+            "type": "string",
+            "value": "client"
+          },
+          "sentry.origin": {
+            "type": "string",
+            "value": "auto.otlp.spans"
+          },
+          "url.path": {
+            "type": "string",
+            "value": "/api/search?q=foobar"
+          }
+        }
+      }
+    },
+    {
+      "name": "parse_sentry_attributes",
+      "input": {
+        "traceId": "4c79f60c11214eb38604f4ae0781bfb2",
+        "spanId": "fa90fdead5f74052",
+        "parentSpanId": "fa90fdead5f74051",
+        "startTimeUnixNano": "123000000000",
+        "endTimeUnixNano": "123500000000",
+        "name": "myname",
+        "status": {
+          "code": 0,
+          "message": "foo"
+        },
+        "attributes": [
+          {
+            "key": "browser.name",
+            "value": {
+              "stringValue": "Chrome"
+            }
+          },
+          {
+            "key": "sentry.description",
+            "value": {
+              "stringValue": "mydescription"
+            }
+          },
+          {
+            "key": "sentry.environment",
+            "value": {
+              "stringValue": "prod"
+            }
+          },
+          {
+            "key": "sentry.op",
+            "value": {
+              "stringValue": "myop"
+            }
+          },
+          {
+            "key": "sentry.platform",
+            "value": {
+              "stringValue": "php"
+            }
+          },
+          {
+            "key": "sentry.profile_id",
+            "value": {
+              "stringValue": "a0aaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaab"
+            }
+          },
+          {
+            "key": "sentry.release",
+            "value": {
+              "stringValue": "myapp@1.0.0"
+            }
+          },
+          {
+            "key": "sentry.sdk.name",
+            "value": {
+              "stringValue": "sentry.php"
+            }
+          },
+          {
+            "key": "sentry.segment.id",
+            "value": {
+              "stringValue": "FA90FDEAD5F74052"
+            }
+          },
+          {
+            "key": "sentry.segment.name",
+            "value": {
+              "stringValue": "my 1st transaction"
+            }
+          },
+          {
+            "key": "sentry.metrics_summary.some_metric",
+            "value": {
+              "arrayValue": {
+                "values": [
+                  {
+                    "kvlistValue": {
+                      "values": [
+                        {
+                          "key": "min",
+                          "value": {
+                            "doubleValue": 1
+                          }
+                        },
+                        {
+                          "key": "max",
+                          "value": {
+                            "doubleValue": 2
+                          }
+                        },
+                        {
+                          "key": "sum",
+                          "value": {
+                            "doubleValue": 3
+                          }
+                        },
+                        {
+                          "key": "count",
+                          "value": {
+                            "intValue": "2"
+                          }
+                        },
+                        {
+                          "key": "tags",
+                          "value": {
+                            "kvlistValue": {
+                              "values": [
+                                {
+                                  "key": "environment",
+                                  "value": {
+                                    "stringValue": "test"
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "expected": {
+        "trace_id": "4c79f60c11214eb38604f4ae0781bfb2",
+        "parent_span_id": "fa90fdead5f74051",
+        "span_id": "fa90fdead5f74052",
+        "name": "myname",
+        "status": "ok",
+        "is_segment": false,
+        "start_timestamp": 123,
+        "end_timestamp": 123.5,
+        "links": [],
+        "attributes": {
+          "browser.name": {
+            "type": "string",
+            "value": "Chrome"
+          },
+          "sentry.description": {
+            "type": "string",
+            "value": "mydescription"
+          },
+          "sentry.environment": {
+            "type": "string",
+            "value": "prod"
+          },
+          "sentry.metrics_summary.some_metric": {
+            "type": "array",
+            "value": []
+          },
+          "sentry.op": {
+            "type": "string",
+            "value": "myop"
+          },
+          "sentry.origin": {
+            "type": "string",
+            "value": "auto.otlp.spans"
+          },
+          "sentry.platform": {
+            "type": "string",
+            "value": "php"
+          },
+          "sentry.profile_id": {
+            "type": "string",
+            "value": "a0aaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaab"
+          },
+          "sentry.release": {
+            "type": "string",
+            "value": "myapp@1.0.0"
+          },
+          "sentry.sdk.name": {
+            "type": "string",
+            "value": "sentry.php"
+          },
+          "sentry.segment.id": {
+            "type": "string",
+            "value": "FA90FDEAD5F74052"
+          },
+          "sentry.segment.name": {
+            "type": "string",
+            "value": "my 1st transaction"
+          },
+          "sentry.status.message": {
+            "type": "string",
+            "value": "foo"
+          }
+        }
+      }
+    },
+    {
+      "name": "parse_span_is_remote",
+      "input": {
+        "traceId": "89143b0763095bd9c9955e8175d1fb23",
+        "spanId": "e342abb1214ca181",
+        "parentSpanId": "0c7a7dea069bf5a6",
+        "startTimeUnixNano": "123000000000",
+        "endTimeUnixNano": "123500000000",
+        "flags": 768
+      },
+      "expected": {
+        "trace_id": "89143b0763095bd9c9955e8175d1fb23",
+        "parent_span_id": "0c7a7dea069bf5a6",
+        "span_id": "e342abb1214ca181",
+        "status": "ok",
+        "is_segment": true,
+        "start_timestamp": 123,
+        "end_timestamp": 123.5,
+        "links": [],
+        "attributes": {
+          "sentry.is_remote": {
+            "type": "boolean",
+            "value": true
+          },
+          "sentry.origin": {
+            "type": "string",
+            "value": "auto.otlp.spans"
+          },
+          "sentry.segment.id": {
+            "type": "string",
+            "value": "e342abb1214ca181"
+          }
+        }
+      }
+    },
+    {
+      "name": "parse_span_is_not_remote",
+      "input": {
+        "traceId": "89143b0763095bd9c9955e8175d1fb23",
+        "spanId": "e342abb1214ca181",
+        "parentSpanId": "0c7a7dea069bf5a6",
+        "startTimeUnixNano": "123000000000",
+        "endTimeUnixNano": "123500000000",
+        "flags": 256
+      },
+      "expected": {
+        "trace_id": "89143b0763095bd9c9955e8175d1fb23",
+        "parent_span_id": "0c7a7dea069bf5a6",
+        "span_id": "e342abb1214ca181",
+        "status": "ok",
+        "is_segment": false,
+        "start_timestamp": 123,
+        "end_timestamp": 123.5,
+        "links": [],
+        "attributes": {
+          "sentry.is_remote": {
+            "type": "boolean",
+            "value": false
+          },
+          "sentry.origin": {
+            "type": "string",
+            "value": "auto.otlp.spans"
+          }
+        }
+      }
+    },
+    {
+      "name": "span_is_segment_if_it_has_no_parent",
+      "input": {
+        "traceId": "89143b0763095bd9c9955e8175d1fb23",
+        "spanId": "e342abb1214ca181",
+        "startTimeUnixNano": "123000000000",
+        "endTimeUnixNano": "123500000000"
+      },
+      "expected": {
+        "trace_id": "89143b0763095bd9c9955e8175d1fb23",
+        "span_id": "e342abb1214ca181",
+        "status": "ok",
+        "is_segment": true,
+        "start_timestamp": 123,
+        "end_timestamp": 123.5,
+        "links": [],
+        "attributes": {
+          "sentry.origin": {
+            "type": "string",
+            "value": "auto.otlp.spans"
+          },
+          "sentry.segment.id": {
+            "type": "string",
+            "value": "e342abb1214ca181"
+          }
+        }
+      }
+    },
+    {
+      "name": "segment_span_with_name_is_copied_to_attributes",
+      "input": {
+        "traceId": "89143b0763095bd9c9955e8175d1fb23",
+        "spanId": "e342abb1214ca181",
+        "name": "my segment span",
+        "startTimeUnixNano": "123000000000",
+        "endTimeUnixNano": "123500000000"
+      },
+      "expected": {
+        "trace_id": "89143b0763095bd9c9955e8175d1fb23",
+        "span_id": "e342abb1214ca181",
+        "name": "my segment span",
+        "status": "ok",
+        "is_segment": true,
+        "start_timestamp": 123,
+        "end_timestamp": 123.5,
+        "links": [],
+        "attributes": {
+          "sentry.origin": {
+            "type": "string",
+            "value": "auto.otlp.spans"
+          },
+          "sentry.segment.id": {
+            "type": "string",
+            "value": "e342abb1214ca181"
+          },
+          "sentry.segment.name": {
+            "type": "string",
+            "value": "my segment span"
+          }
+        }
+      }
+    },
+    {
+      "name": "extract_span_kind",
+      "input": {
+        "traceId": "89143b0763095bd9c9955e8175d1fb23",
+        "spanId": "e342abb1214ca181",
+        "parentSpanId": "0c7a7dea069bf5a6",
+        "startTimeUnixNano": "123000000000",
+        "endTimeUnixNano": "123500000000",
+        "kind": 3
+      },
+      "expected": {
+        "trace_id": "89143b0763095bd9c9955e8175d1fb23",
+        "parent_span_id": "0c7a7dea069bf5a6",
+        "span_id": "e342abb1214ca181",
+        "status": "ok",
+        "is_segment": false,
+        "start_timestamp": 123,
+        "end_timestamp": 123.5,
+        "links": [],
+        "attributes": {
+          "sentry.kind": {
+            "type": "string",
+            "value": "client"
+          },
+          "sentry.origin": {
+            "type": "string",
+            "value": "auto.otlp.spans"
+          }
+        }
+      }
+    },
+    {
+      "name": "parse_link",
+      "input": {
+        "traceId": "3c79f60c11214eb38604f4ae0781bfb2",
+        "spanId": "e342abb1214ca181",
+        "links": [
+          {
+            "traceId": "4c79f60c11214eb38604f4ae0781bfb2",
+            "spanId": "fa90fdead5f74052",
+            "attributes": [
+              {
+                "key": "str_key",
+                "value": {
+                  "stringValue": "str_value"
+                }
+              },
+              {
+                "key": "bool_key",
+                "value": {
+                  "boolValue": true
+                }
+              },
+              {
+                "key": "int_key",
+                "value": {
+                  "intValue": "123"
+                }
+              },
+              {
+                "key": "double_key",
+                "value": {
+                  "doubleValue": 1.23
+                }
+              }
+            ],
+            "flags": 1
+          }
+        ]
+      },
+      "expected": {
+        "trace_id": "3c79f60c11214eb38604f4ae0781bfb2",
+        "span_id": "e342abb1214ca181",
+        "status": "ok",
+        "is_segment": true,
+        "start_timestamp": 0,
+        "end_timestamp": 0,
+        "links": [
+          {
+            "trace_id": "4c79f60c11214eb38604f4ae0781bfb2",
+            "span_id": "fa90fdead5f74052",
+            "sampled": true,
+            "attributes": {
+              "bool_key": {
+                "type": "boolean",
+                "value": true
+              },
+              "double_key": {
+                "type": "double",
+                "value": 1.23
+              },
+              "int_key": {
+                "type": "integer",
+                "value": 123
+              },
+              "str_key": {
+                "type": "string",
+                "value": "str_value"
+              }
+            }
+          }
+        ],
+        "attributes": {
+          "sentry.origin": {
+            "type": "string",
+            "value": "auto.otlp.spans"
+          },
+          "sentry.segment.id": {
+            "type": "string",
+            "value": "e342abb1214ca181"
+          }
+        }
+      }
+    },
+    {
+      "name": "parse_span_error_status",
+      "input": {
+        "traceId": "89143b0763095bd9c9955e8175d1fb23",
+        "spanId": "e342abb1214ca181",
+        "status": {
+          "code": 2,
+          "message": "2 is the error status code"
+        }
+      },
+      "expected": {
+        "trace_id": "89143b0763095bd9c9955e8175d1fb23",
+        "span_id": "e342abb1214ca181",
+        "status": "error",
+        "is_segment": true,
+        "start_timestamp": 0,
+        "end_timestamp": 0,
+        "links": [],
+        "attributes": {
+          "sentry.origin": {
+            "type": "string",
+            "value": "auto.otlp.spans"
+          },
+          "sentry.segment.id": {
+            "type": "string",
+            "value": "e342abb1214ca181"
+          },
+          "sentry.status.message": {
+            "type": "string",
+            "value": "2 is the error status code"
+          }
+        }
+      }
+    },
+    {
+      "name": "parse_span_client_sample_rate_from_trace_state",
+      "input": {
+        "traceId": "89143b0763095bd9c9955e8175d1fb23",
+        "spanId": "e342abb1214ca181",
+        "parentSpanId": "0c7a7dea069bf5a6",
+        "startTimeUnixNano": "123000000000",
+        "endTimeUnixNano": "123500000000",
+        "traceState": "ot=th:c"
+      },
+      "expected": {
+        "trace_id": "89143b0763095bd9c9955e8175d1fb23",
+        "parent_span_id": "0c7a7dea069bf5a6",
+        "span_id": "e342abb1214ca181",
+        "status": "ok",
+        "is_segment": false,
+        "start_timestamp": 123,
+        "end_timestamp": 123.5,
+        "links": [],
+        "attributes": {
+          "sentry.client_sample_rate": {
+            "type": "double",
+            "value": 0.25
+          },
+          "sentry.origin": {
+            "type": "string",
+            "value": "auto.otlp.spans"
+          }
+        }
+      }
+    }
+  ]
+}

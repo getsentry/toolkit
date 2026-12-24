@@ -5,6 +5,9 @@
  */
 
 import type { SentryContext } from "../../context.js";
+import { SpanViewItemSchema } from "../../generated/output-schemas/span.js";
+import type { SpanViewItemSchema as SpanViewItemSchemaSource } from "../../output-schemas/span.js";
+import type { InferOutput } from "valibot";
 import {
   attributesToDict,
   fetchMultiSpanDetails,
@@ -27,7 +30,7 @@ import {
   formatSpanDetails,
 } from "../../lib/formatters/index.js";
 import { filterFields } from "../../lib/formatters/json.js";
-import { CommandOutput } from "../../lib/formatters/output.js";
+import { arrayOf, CommandOutput } from "../../lib/formatters/output.js";
 import { computeSpanDurationMs } from "../../lib/formatters/time-utils.js";
 import { validateSpanId } from "../../lib/hex-id.js";
 import {
@@ -40,10 +43,13 @@ import {
   FRESH_ALIASES,
   FRESH_FLAG,
 } from "../../lib/list-command.js";
+import { targetPrefix } from "../../lib/local-server.js";
 import { logger } from "../../lib/logger.js";
 import {
-  type BoundArguments,
   boundArguments,
+  type BoundArguments,
+  formatArgs,
+  type PositionalArg,
 } from "../../lib/positional-parse.js";
 import {
   parseTraceArgumentsInput,
@@ -64,8 +70,11 @@ type ViewFlags = {
 };
 
 /** Usage hint for ContextError messages */
-const usageHint = () =>
-  sentry`span view [<org>/<project>/]<trace-id> <span-id> [<span-id>...]`;
+const ARGS: readonly PositionalArg[] = [
+  { name: "trace-id", prefix: "org/project" },
+  { name: "span-id", variadic: true },
+];
+const usageHint = () => sentry`span view ${formatArgs(ARGS)}`;
 
 /** The arguments of `span view`, parsed but with the IDs as typed. */
 export type SpanViewInput = {
@@ -201,7 +210,7 @@ async function validateAndRecoverSpanId(
     const result = await recoverHexId(rawSpanId, "span", ctx);
     return handleRecoveryResult(result, err, {
       entityType: "span",
-      canonicalCommand: sentry`span view ${ctx.org}/${ctx.project}/${ctx.traceId} <id>`,
+      canonicalCommand: sentry`span view ${targetPrefix(ctx.org, ctx.project)}${ctx.traceId} <id>`,
       logTag: "span.view",
     });
   }
@@ -233,6 +242,9 @@ function warnMissingIds(spanIds: string[], foundIds: Set<string>): void {
 /** Resolved span result from tree search. */
 type SpanResult = FoundSpan & { spanId: string };
 
+/** One span in the JSON output. */
+type SpanViewItem = InferOutput<typeof SpanViewItemSchemaSource>;
+
 /** Structured data returned by the command for both JSON and human output */
 type SpanViewData = {
   /** Found span results with ancestors and depth */
@@ -256,9 +268,9 @@ function buildJsonResults(
   results: SpanResult[],
   traceId: string,
   details?: Map<string, TraceItemDetail>,
-): unknown[] {
+): SpanViewItem[] {
   return results.map((r) => {
-    const base: Record<string, unknown> = {
+    const base: SpanViewItem = {
       span_id: r.span.span_id,
       parent_span_id: r.span.parent_span_id,
       trace_id: traceId,
@@ -287,7 +299,7 @@ function buildJsonResults(
     if (detail) {
       const data = attributesToDict(detail.attributes);
       if (Object.keys(data).length > 0) {
-        base["data"] = data;
+        base.data = data;
       }
     }
 
@@ -340,7 +352,10 @@ function formatSpanViewHuman(data: SpanViewData): string {
  * Transform span view data for JSON output.
  * Applies `--fields` filtering per element.
  */
-function jsonTransformSpanView(data: SpanViewData, fields?: string[]): unknown {
+function jsonTransformSpanView(
+  data: SpanViewData,
+  fields?: string[],
+): Partial<SpanViewItem>[] {
   const mapped = buildJsonResults(data.results, data.traceId, data.details);
   if (fields && fields.length > 0) {
     return mapped.map((item) => filterFields(item, fields));
@@ -349,6 +364,7 @@ function jsonTransformSpanView(data: SpanViewData, fields?: string[]): unknown {
 }
 
 export const viewCommand = buildCommand({
+  supportsLocal: true,
   docs: {
     brief: "View details of specific spans",
     fullDescription:
@@ -368,15 +384,20 @@ export const viewCommand = buildCommand({
         description: "Specify the organization and project explicitly",
         run: "span view my-org/backend/abc123def456abc123def456abc12345 a1b2c3d4e5f67890",
       },
+      {
+        description: "View a span that Sentry Local captured, with no login",
+        run: "span view @local/abc123def456abc123def456abc12345 a1b2c3d4e5f67890",
+      },
     ],
   },
   output: {
     human: formatSpanViewHuman,
     jsonTransform: jsonTransformSpanView,
+    schema: arrayOf(SpanViewItemSchema),
   },
   parameters: {
     positional: boundArguments({
-      placeholder: "trace-id/span-id",
+      args: ARGS,
       brief:
         "[<org>/<project>/]<trace-id> <span-id> [<span-id>...] - Trace ID and one or more span IDs",
       kind: ORG_PROJECT_TARGET,

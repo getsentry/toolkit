@@ -1,4 +1,5 @@
 import type { SentryContext } from "../../../context.js";
+import { MetricAlertViewOutputSchema } from "../../../generated/output-schemas/alert.js";
 import {
   getIssueAlertWorkflowDocument,
   getMetricAlertRule,
@@ -12,7 +13,7 @@ import {
   formatMetricAlertView,
   type MetricAlertViewResult,
 } from "../../../lib/formatters/alerts.js";
-import { filterFields } from "../../../lib/formatters/json.js";
+import { filterFieldsIfSet } from "../../../lib/formatters/json.js";
 import { CommandOutput } from "../../../lib/formatters/output.js";
 import { resolveOrgOnlyTarget } from "../../../lib/resolve-target.js";
 import { buildMetricAlertsUrl } from "../../../lib/sentry-web-urls.js";
@@ -60,15 +61,17 @@ export const viewCommand = buildCommand({
   },
   output: {
     human: formatMetricAlertView,
-    jsonTransform: (data: MetricAlertViewResult, fields) => {
-      const result = {
-        ...data.rule,
-        org: data.orgSlug,
-        workflows: data.workflows,
-        workflowErrors: data.workflowErrors,
-      };
-      return fields?.length ? filterFields(result, fields) : result;
-    },
+    jsonTransform: (data: MetricAlertViewResult, fields?: string[]) =>
+      filterFieldsIfSet(
+        {
+          ...data.rule,
+          org: data.orgSlug,
+          workflows: data.workflows,
+          workflowErrors: data.workflowErrors,
+        },
+        fields,
+      ),
+    schema: MetricAlertViewOutputSchema,
   },
   parameters: {
     positional: {

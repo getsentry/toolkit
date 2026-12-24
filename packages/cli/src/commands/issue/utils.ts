@@ -48,6 +48,7 @@ import {
 } from "../../lib/issue-arguments.js";
 import { expandToFullShortId, isShortSuffix } from "../../lib/issue-id.js";
 import { logger } from "../../lib/logger.js";
+import { serverOf } from "../../lib/org-server.js";
 import { poll } from "../../lib/polling.js";
 import { resolveEffectiveOrg } from "../../lib/region.js";
 import {
@@ -55,7 +56,7 @@ import {
   resolveFromDsn,
   resolveOrg,
   resolveOrgAndProject,
-  resolveProjectIdsInOrg,
+  resolveProjectScope,
   resolveTargetSlugs,
 } from "../../lib/resolve-target.js";
 import { applySentryUrlContext } from "../../lib/sentry-url-parser.js";
@@ -614,22 +615,28 @@ export async function findSelectorIssue(
   org: string,
   project?: string,
 ): Promise<SentryIssue> {
-  const projects = project
-    ? await resolveProjectIdsInOrg(org, [project])
-    : undefined;
+  const scope = project ? await resolveProjectScope(org, [project]) : {};
 
   // Fetch just the top issue with the appropriate sort.
   // Collapse all non-essential fields since we only need the issue identity.
   const { data: issues } = await listIssuesPaginated(org, "", {
     sort: SELECTOR_SORT_MAP[selector],
     perPage: 1,
-    query: "is:unresolved",
-    projects,
+    query: ["is:unresolved", scope.projectQuery].filter(Boolean).join(" "),
+    projects: scope.projectIds,
     collapse: ISSUE_DETAIL_COLLAPSE,
   });
 
   const issue = issues[0];
   if (!issue) {
+    const missing = serverOf(org).missing?.(org, {
+      kind: "selector",
+      selector,
+      project,
+    });
+    if (missing) {
+      throw missing;
+    }
     throw new ResolutionError(
       `Selector '${selector}'`,
       "no unresolved issues found",
@@ -936,6 +943,20 @@ export async function resolveIssue(
     trailingArgs,
   };
 
+  const missing =
+    "org" in parsed && parsed.org
+      ? serverOf(parsed.org).missing?.(parsed.org, {
+          kind: "issue",
+          argument: text,
+        })
+      : undefined;
+  if (
+    missing &&
+    (parsed.type === "explicit" || parsed.type === "explicit-org-suffix")
+  ) {
+    throw missing;
+  }
+
   let result: ResolvedIssueResult;
 
   switch (parsed.type) {
@@ -964,6 +985,9 @@ export async function resolveIssue(
         result = { org, issue };
       } catch (err) {
         if (err instanceof ApiError && err.status === 404) {
+          if (missing) {
+            throw missing;
+          }
           throw new ResolutionError(
             `Issue ${parsed.numericId}`,
             "not found",

@@ -58,6 +58,12 @@ not a terminal. Other files, and files over 10 MB, are shown as metadata with a
 hint to download them. With `--json`, the text is in `content`; with
 `--fields` that leave out `content`, the file isn't downloaded.
 
+On a terminal with colors, JSON attachments are indented and highlighted, and
+text whose file extension or MIME type names a known language is highlighted.
+Piped output and `--json` keep the text as it is. A line separates the
+metadata table from the content, and `--quiet` (`-q`) prints only the content:
+the text, or the inline image.
+
 ## Finding Event IDs
 
 Event IDs can be found:
@@ -69,3 +75,8 @@ Event IDs can be found:
 ## Explore
 
 `sentry event explore` queries aggregate data, as a table with a chart, like the Explore page. See [Explore Queries](/explore-queries/) for the shared flags, charts, and target patterns. It queries error events.
+
+## Sentry Local
+
+`event view @local/<event-id>` shows an event that Sentry Local captured, with
+no login: see [Query a session](./local/#query-a-session-with-local).

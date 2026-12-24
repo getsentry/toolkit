@@ -103,6 +103,7 @@ export default defineConfig({
     conditions: ["import", "module", "default"],
   },
   test: {
+    globalSetup: ["./test/global-setup.ts"],
     setupFiles: ["./test/preload.ts", "./test/instant-retry.ts"],
     testTimeout: 15_000,
     isolate: true,

@@ -27,6 +27,10 @@ import {
   getViteConfigFilename,
   instrumentViteConfig,
 } from "./codemods/vite.js";
+import {
+  DEFAULT_REPLAY_SAMPLE_RATES,
+  type ReplaySampleRates,
+} from "../utils/replay-sample-rates.js";
 
 const REACT_ROUTER_REVEAL_COMMAND = "npx react-router reveal";
 const INSTRUMENTATION_FILE = "instrument.server.mjs";
@@ -236,6 +240,7 @@ export async function initializeSentryOnEntryClient(
   reduceDataCollection: boolean,
   useInstrumentationAPI = false,
   useOnError = false,
+  replaySampleRates: ReplaySampleRates = DEFAULT_REPLAY_SAMPLE_RATES,
 ): Promise<void> {
   const clientEntryPath = getAppFilePath("entry.client", isTS);
   const clientEntryFilename = path.basename(clientEntryPath);
@@ -250,6 +255,7 @@ export async function initializeSentryOnEntryClient(
     reduceDataCollection,
     useInstrumentationAPI,
     useOnError,
+    replaySampleRates,
   );
 
   clack.log.success(

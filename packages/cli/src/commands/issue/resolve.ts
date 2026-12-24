@@ -17,6 +17,7 @@
  */
 
 import type { SentryContext } from "../../context.js";
+import { IssueResolveOutputSchema } from "../../generated/output-schemas/issue.js";
 import {
   parseResolveSpec,
   RESOLVE_COMMIT_EXPLICIT_PREFIX,
@@ -199,7 +200,7 @@ function formatResolved(result: ResolveResult): string {
 function jsonTransform(
   data: IssueStatusUpdates<ResolveResult>,
   fields?: string[],
-): unknown {
+) {
   return jsonTransformIssueUpdates(data, (result) =>
     filterFieldsIfSet(
       {
@@ -274,6 +275,7 @@ export const resolveCommand = buildCommand({
     human: (data: IssueStatusUpdates<ResolveResult>) =>
       formatIssueUpdates(data, formatResolved),
     jsonTransform,
+    schema: IssueResolveOutputSchema,
   },
   parameters: {
     positional: issuesPositional({

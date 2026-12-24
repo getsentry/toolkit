@@ -3,7 +3,7 @@
  * assembly polling.
  *
  * Focuses on the optional `maxFileSize` / `maxWait` fields added for
- * `debug-files upload`: a server response that omits them must still parse
+ * `debug-file upload`: a server response that omits them must still parse
  * (backward compatibility), and present values must be carried through. The
  * request functions are exercised against a mocked `fetch`.
  */

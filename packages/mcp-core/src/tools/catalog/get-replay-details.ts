@@ -192,7 +192,7 @@ type ReplayTimelinePayload = GetReplayDetailsPayload["timeline"];
 export default defineTool({
   name: "get_replay_details",
   title: "Get Replay Details",
-  skills: ["inspect"],
+  access: ["inspect"],
   requiredScopes: ["org:read", "project:read", "event:read"],
   requiredCapabilities: ["replays"],
   description:

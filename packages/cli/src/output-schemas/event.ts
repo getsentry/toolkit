@@ -12,8 +12,8 @@ import {
   array,
   boolean,
   description,
-  literal,
   type InferOutput,
+  literal,
   looseObject,
   nullable,
   number,
@@ -318,3 +318,12 @@ export const EventOutcomeRowSchema = pipe(
 );
 
 export type EventOutcomeRow = InferOutput<typeof EventOutcomeRowSchema>;
+
+/** `event send`: one record per event sent. */
+export const EventSendOutputSchema = object({
+  eventId: pipe(string(), description("ID of the event sent")),
+  file: pipe(
+    optional(string()),
+    description("File the event was read from, when it came from one"),
+  ),
+});

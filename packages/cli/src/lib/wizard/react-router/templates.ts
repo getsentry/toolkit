@@ -6,6 +6,12 @@
 import { makeCodeSnippet } from "../utils/clack/index.js";
 import { getDataCollectionSnippet } from "../utils/data-collection.js";
 import { getSentryReactRouterVitePluginImportPath } from "./sdk-version.js";
+import {
+  DEFAULT_REPLAY_SAMPLE_RATES,
+  formatSampleRate,
+  getOnErrorOnlyComment,
+  type ReplaySampleRates,
+} from "../utils/replay-sample-rates.js";
 
 const DATA_COLLECTION_HINT = `  dataCollection: {
     // To disable sending user data and HTTP bodies, uncomment the lines below. For more info visit:
@@ -100,6 +106,18 @@ export const getSentryInstrumentationServerContent = (
   );
 };
 
+/** The `Sentry.init` replay options of the client entry, with their comment. */
+function getReplayOptions({
+  sessionSampleRate,
+  onErrorSampleRate,
+}: ReplaySampleRates): string {
+  const comment =
+    sessionSampleRate === 0
+      ? getOnErrorOnlyComment("  ")
+      : `  // Capture Replay for ${Math.round(sessionSampleRate * 100)}% of all sessions,\n  // plus ${Math.round(onErrorSampleRate * 100)}% of sessions with an error`;
+  return `\n\n${comment}\n  replaysSessionSampleRate: ${formatSampleRate(sessionSampleRate)},\n  replaysOnErrorSampleRate: ${formatSampleRate(onErrorSampleRate)},`;
+}
+
 // oxlint-disable-next-line max-params -- positional like the sentry-wizard original and its tests
 export const getManualClientEntryContent = (
   dsn: string,
@@ -108,6 +126,7 @@ export const getManualClientEntryContent = (
   reduceDataCollection: boolean,
   useInstrumentationAPI = false,
   useOnError = false,
+  replaySampleRates: ReplaySampleRates = DEFAULT_REPLAY_SAMPLE_RATES,
 ) => {
   if (useInstrumentationAPI && enableTracing) {
     const integrations = ["tracing"];
@@ -139,9 +158,7 @@ ${getDataCollectionBlock(reduceDataCollection)}
   // Set \`tracePropagationTargets\` to declare which URL(s) should have trace propagation enabled
   // In production, replace "yourserver.io" with your actual backend domain
   tracePropagationTargets: [/^\\//, /^https:\\/\\/yourserver\\.io\\/api/],${
-    enableReplay
-      ? "\n\n  // Capture Replay for 10% of all sessions,\n  // plus 100% of sessions with an error\n  replaysSessionSampleRate: 0.1,\n  replaysOnErrorSampleRate: 1.0,"
-      : ""
+    enableReplay ? getReplayOptions(replaySampleRates) : ""
   }
 });`)}
 
@@ -194,11 +211,7 @@ ${getDataCollectionBlock(reduceDataCollection)}
     enableTracing
       ? '\n\n  // Set `tracePropagationTargets` to declare which URL(s) should have trace propagation enabled\n  // In production, replace "yourserver.io" with your actual backend domain\n  tracePropagationTargets: [/^\\//, /^https:\\/\\/yourserver\\.io\\/api/],'
       : ""
-  }${
-    enableReplay
-      ? "\n\n  // Capture Replay for 10% of all sessions,\n  // plus 100% of sessions with an error\n  replaysSessionSampleRate: 0.1,\n  replaysOnErrorSampleRate: 1.0,"
-      : ""
-  }
+  }${enableReplay ? getReplayOptions(replaySampleRates) : ""}
 });`)}
 
 startTransition(() => {

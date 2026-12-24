@@ -229,6 +229,14 @@ sentry docs "How do I add the <library> integration in <framework>?"
   tracing off while it looks configured. Use a check that works where the
   code runs, such as the framework's environment, and tell the user which
   rates you chose.
+- For Session Replay, use the sample rates Sentry picks for the org's plan:
+  run `sentry api organizations/my-org/sdk-defaults/` and write its
+  `replaysSessionSampleRate` and `replaysOnErrorSampleRate`, which the mobile
+  SDKs call `sessionSampleRate` and `onErrorSampleRate`. A plan with only the
+  included replays and no pay-as-you-go budget for them gets a session rate of
+  `0`: at `0.1`, random sessions use up those replays and the replays of
+  errors get dropped. If the request fails, or on self-hosted, use `0.1` and
+  `1.0`. `sentry wizard` reads and writes these rates itself.
 - Match the project's code style, and don't change code unrelated to Sentry.
 - Run the wizard as `sentry wizard`, not `npx @sentry/wizard`.
 
@@ -318,16 +326,19 @@ feature is configured, and the packages are in the manifest and lockfile.
 Then add a temporary line right after the SDK initializes that reports a test
 error, such as `Sentry.captureException(new Error("Sentry setup test"))`, or
 the SDK's equivalent in other languages. For server code, start the app
-through the CLI. It sets `SENTRY_SPOTLIGHT`, which server SDKs read, and
-`--verify` waits up to 30 seconds for the SDK to send an event there, then
-stops the app:
+through the CLI. It points `SENTRY_SPOTLIGHT` and `SENTRY_DSN` at the local
+machine, and `--verify` waits up to 30 seconds for the SDK to send an event
+there, then stops the app:
 
 ```bash
 sentry local run --verify -- npm run dev
 ```
 
-If it times out, the SDK may not read `SENTRY_SPOTLIGHT`; that doesn't mean
-the setup failed. For a browser app, load the page instead, or ask the user
+This run replaces a DSN from a `.env` file, so its events don't reach Sentry.
+In that case, also start the app once without `sentry local run`.
+
+If it times out, the SDK may send only to the DSN in the code; that doesn't
+mean the setup failed. For a browser app, load the page instead, or ask the user
 to. For a mobile app, build a debug build, run it on a simulator or emulator
 that is already set up, and trigger the test error. Don't install simulator
 runtimes or create emulators; ask the user instead. If you can't build or run

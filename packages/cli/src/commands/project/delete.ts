@@ -20,6 +20,9 @@
  */
 
 import type { SentryContext } from "../../context.js";
+import { ProjectDeleteOutputSchema } from "../../generated/output-schemas/project.js";
+import type { ProjectDeleteOutputSchema as ProjectDeleteOutputSchemaSource } from "../../output-schemas/project.js";
+import type { InferOutput } from "valibot";
 import {
   deleteProject,
   getOrganization,
@@ -155,7 +158,10 @@ export const deleteCommand = buildDeleteCommand({
   },
   output: {
     human: formatProjectDeleted,
-    jsonTransform: (result: ProjectDeleteResult, fields?: string[]) =>
+    jsonTransform: (
+      result: ProjectDeleteResult,
+      fields?: string[],
+    ): Partial<InferOutput<typeof ProjectDeleteOutputSchemaSource>> =>
       filterFieldsIfSet(
         result.dryRun
           ? {
@@ -172,6 +178,7 @@ export const deleteCommand = buildDeleteCommand({
             },
         fields,
       ),
+    schema: ProjectDeleteOutputSchema,
   },
   parameters: {
     positional: {

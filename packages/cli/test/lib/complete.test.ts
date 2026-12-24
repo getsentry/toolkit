@@ -610,11 +610,14 @@ describe("getCompletions: issues", () => {
   });
 
   test.each([
-    ["issue", "view"],
-    ["event", "view"],
+    { command: ["issue", "resolve"], local: [] },
+    {
+      command: ["issue", "view"],
+      local: [{ value: "@local/", description: "Sentry Local" }],
+    },
   ])(
-    "%s %s completes magic selectors, bare or after an org",
-    async (...command) => {
+    "$command completes magic selectors, bare or after an org",
+    async ({ command, local }) => {
       await seedOrgs([{ slug: "acme", name: "Acme" }]);
       cacheCompletionEntities("issue", "acme", [{ value: "CLI-1A" }]);
 
@@ -624,6 +627,7 @@ describe("getCompletions: issues", () => {
           value: "@most_frequent",
           description: "Issue with highest event frequency",
         },
+        ...local,
       ]);
       expect(await getCompletions(command, "acme/@M")).toEqual([
         {
@@ -787,18 +791,18 @@ describe("getCompletions: paths", () => {
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
   test("file positionals list files and directories, directories with a slash", async () => {
-    expect(await values(["debug-files", "wasm", "split"], `${dir}/`)).toEqual([
+    expect(await values(["debug-file", "wasm", "split"], `${dir}/`)).toEqual([
       `${dir}/app.wasm`,
       `${dir}/dist/`,
       `${dir}/out/`,
     ]);
-    expect(await values(["debug-files", "wasm", "split"], `${dir}/a`)).toEqual([
+    expect(await values(["debug-file", "wasm", "split"], `${dir}/a`)).toEqual([
       `${dir}/app.wasm`,
     ]);
   });
 
   test("dotfiles are listed only for a partial starting with a dot", async () => {
-    expect(await values(["debug-files", "wasm", "split"], `${dir}/.`)).toEqual([
+    expect(await values(["debug-file", "wasm", "split"], `${dir}/.`)).toEqual([
       `${dir}/.env`,
     ]);
   });
@@ -812,7 +816,7 @@ describe("getCompletions: paths", () => {
 
   test("a partial in a missing directory completes nothing", async () => {
     expect(
-      await values(["debug-files", "wasm", "split"], `${dir}/missing/a`),
+      await values(["debug-file", "wasm", "split"], `${dir}/missing/a`),
     ).toEqual([]);
   });
 });

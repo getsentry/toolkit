@@ -16,7 +16,7 @@ export const approveSnapshotOutputSchema = z.object({
 export default defineTool({
   name: "approve_snapshot",
   title: "Approve Snapshot",
-  skills: ["snapshots"],
+  access: ["snapshots"],
   requiredScopes: ["project:write"],
   description:
     "Approve a preprod snapshot's visual changes so its status check passes. Only call this when the user asks to approve a snapshot. Use get_snapshot first to check that approval.status is requires_approval.",
@@ -30,6 +30,7 @@ export default defineTool({
     regionUrl: ParamRegionUrl.nullable().default(null),
   },
   outputSchema: approveSnapshotOutputSchema,
+  undo: { irreversible: "No tool withdraws a snapshot approval." },
   annotations: {
     readOnlyHint: false,
     destructiveHint: false,

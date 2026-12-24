@@ -7,10 +7,7 @@
 
 import type { SentryContext } from "../../context.js";
 import { AttributeViewOutputSchema } from "../../generated/output-schemas/attribute.js";
-import type {
-  TraceItemAttributeDataset,
-  TraceItemAttributeValueType,
-} from "../../lib/api/traces.js";
+import type { TraceItemAttributeValueType } from "../../lib/api/traces.js";
 import { sentry } from "../../lib/app-identity.js";
 import {
   type ParsedOrgProject,
@@ -53,8 +50,10 @@ import {
 import { logger } from "../../lib/logger.js";
 import { withProgress } from "../../lib/polling.js";
 import {
-  type BoundArguments,
   boundArguments,
+  type BoundArguments,
+  formatArgs,
+  type PositionalArg,
 } from "../../lib/positional-parse.js";
 import {
   type ResolvedProjectBoundTarget,
@@ -68,14 +67,18 @@ import { buildUsageTip } from "./list.js";
 
 const log = logger.withTag("attribute.view");
 
-const usageHint = () => sentry`attribute view [<org>/<project>] <attribute>`;
+const ARGS: readonly PositionalArg[] = [
+  { name: "org/project", optional: true },
+  { name: "attribute" },
+];
+const usageHint = () => sentry`attribute view ${formatArgs(ARGS)}`;
 
 /** `--dataset` values: the datasets the details endpoint merges. */
 const DATASETS = buildDatasetParser(ATTRIBUTE_DATASETS);
 
 type ViewFlags = {
   readonly type?: TraceItemAttributeValueType;
-  readonly dataset?: TraceItemAttributeDataset;
+  readonly dataset?: (typeof ATTRIBUTE_DATASETS)[number];
   readonly period: TimeRange;
   readonly web: boolean;
   readonly fresh: boolean;
@@ -172,7 +175,7 @@ export const viewCommand = buildCommand({
   },
   parameters: {
     positional: boundArguments({
-      placeholder: "attribute",
+      args: ARGS,
       brief: "[<org>/<project>] <attribute name or typed key>",
       kind: ORG_PROJECT_TARGET,
       parse: parseAttributeViewArguments,

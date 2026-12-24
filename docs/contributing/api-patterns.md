@@ -60,6 +60,13 @@ host, and returns what the schema parses:
 - Anything else, including writes and routes `@sentry/api` lacks, builds its
   path with `apiPath` and sends with `core.request` or `core.requestJson`.
 
+In mcp-core, `toolkit/use-generated-operation` rejects a hand-built GET whose
+route has a generated operation, and `toolkit/one-wrapper-per-operation`
+rejects a second `SentryApiService` method for an operation another method
+already wraps. Sentry's 404 wording belongs in the method that calls the
+endpoint (`toolkit/no-not-found-rewrap-in-tools`), and input checks belong in
+the tool (`toolkit/no-user-input-error-in-api-client`).
+
 `SentryApiService` methods pass `this.target(opts?.host)` and their Zod schema
 to the wrapper. Shaping only the MCP needs, such as unwrapping a `{ data }`
 envelope or picking one entry of a keyed result, stays in the method.
@@ -237,7 +244,7 @@ alone does not establish that another page exists.
 Do not write the page walk yourself. Use `@sentry/api/client`'s `paginate()` to
 fill a tool's `limit` and return a resumable cursor, and mcp-core's
 `fetchEveryPage()` (`src/api-client/pagination.ts`) when a lookup needs every
-row. The `sentry-cli/no-manual-pagination` lint rule rejects cursor loops that
+row. The `toolkit/no-manual-pagination` lint rule rejects cursor loops that
 count toward a limit in mcp-core and the CLI.
 
 ## Testing with Mocks

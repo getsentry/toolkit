@@ -202,7 +202,7 @@ export class DeterministicZipWriter {
       let crc = 0;
       let size = 0;
       const buf = Buffer.allocUnsafe(STREAM_CHUNK_SIZE);
-      for (;;) {
+      while (true) {
         // oxlint-disable-next-line no-await-in-loop -- reads the source into one reused buffer, one chunk at a time
         const { bytesRead } = await src.read(buf, 0, buf.length, null);
         if (bytesRead === 0) {

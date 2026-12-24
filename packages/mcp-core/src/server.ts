@@ -28,6 +28,7 @@ import {
 } from "@modelcontextprotocol/server";
 import {
   getActiveSpan,
+  metrics,
   type Span,
   type SpanAttributeValue,
   setUser,
@@ -35,11 +36,15 @@ import {
   setTags,
 } from "@sentry/core";
 import { wrapMcpServerWithSentry } from "@sentry/core/server";
-import { isApiAuthenticationErrorDeep } from "./api-client";
+import {
+  getSentryAuthChallenge,
+  isApiAuthenticationErrorDeep,
+} from "./api-client";
 import { withCallSignal } from "./internal/tool-helpers/call-signal";
 import { openOutputSchema } from "./internal/tool-helpers/output-schema";
 import { isUnauthorizedHandled } from "./internal/tool-helpers/credential-routing";
 import { MAX_TOOL_INPUT_ELEMENTS } from "@sentry/toolkit-core/mcp-limits";
+import { agentSkillsExtension } from "./agent-skills";
 import { MCP_SERVER_INFO } from "./constants";
 import { buildServerInstructions } from "./server-instructions";
 import {
@@ -47,7 +52,7 @@ import {
   isExpectedToolError,
   recordToolFailure,
 } from "./internal/error-handling";
-import type { Skill } from "./skills";
+import type { Access } from "./access";
 import { type LogIssueOptions, logIssue, logWarn } from "./telem/logging";
 import { isClientTransportRejection } from "./telem/sentry";
 import {
@@ -65,8 +70,8 @@ import type { ServerContext } from "./types";
 import { registerUiResources } from "./ui-resources";
 import { getServerVersion } from "./version";
 
-function getSkillGrantedAttributeName(skill: Skill): string {
-  return `app.consent.skill.${skill.replaceAll("-", "_")}.granted`;
+function getAccessGrantedAttributeName(access: Access): string {
+  return `app.consent.access.${access.replaceAll("-", "_")}.granted`;
 }
 
 /**
@@ -92,8 +97,8 @@ function getToolCallSpanAttributes(
   if (context.constraints.projectSlug) {
     attributes["app.constraint.project_slug"] = context.constraints.projectSlug;
   }
-  for (const skill of [...(context.grantedSkills ?? [])].sort()) {
-    attributes[getSkillGrantedAttributeName(skill)] = true;
+  for (const access of [...(context.grantedAccess ?? [])].sort()) {
+    attributes[getAccessGrantedAttributeName(access)] = true;
   }
   return attributes;
 }
@@ -320,7 +325,7 @@ function recordResultSize(
 /**
  * Creates and configures a complete MCP server with Sentry instrumentation.
  *
- * The server is built with tools filtered based on the granted skills in the context.
+ * The server is built with tools filtered based on the granted access in the context.
  * Context is captured in tool handler closures and passed directly to handlers.
  *
  * @example Usage with stdio transport
@@ -375,6 +380,7 @@ export function buildServer({
     },
     {
       maxToolInputElements: MAX_TOOL_INPUT_ELEMENTS,
+      extensions: [agentSkillsExtension],
       ...(instructions !== undefined && { instructions }),
     },
   );
@@ -416,6 +422,9 @@ export function buildServer({
     server,
     registrations.map(({ config }) => config),
   );
+  // Registration enables this by default, but the views and agent skills are
+  // fixed for the lifetime of the server.
+  server.server.registerCapabilities({ resources: { listChanged: false } });
   // Registration enables this by default, but each server's tool catalog is fixed.
   if (registrations.length > 0) {
     server.server.registerCapabilities({ tools: { listChanged: false } });
@@ -429,10 +438,10 @@ export function buildServer({
 }
 
 /**
- * Configures an MCP server with tools filtered by granted skills.
+ * Configures an MCP server with tools filtered by granted access.
  *
  * Internal function used by buildServer(). Use buildServer() instead for most cases.
- * Tools are filtered at registration time based on grantedSkills, and context is
+ * Tools are filtered at registration time based on grantedAccess, and context is
  * captured in closures for tool handler execution.
  */
 function configureServer({
@@ -584,8 +593,16 @@ function configureServer({
         // Upstream 401 during a tool call — route via the transport so it
         // can revoke the MCP grant or refresh the token; swallow callback
         // errors since the formatted tool response still needs to land.
-        // A routed call already refreshed its own credential.
-        if (
+        // A routed call already refreshed its own credential. A challenge
+        // (such as `2fa-required`) leaves the token valid, so neither
+        // revoking nor refreshing it can help; the tool result says what
+        // to do in Sentry.
+        const challenge = getSentryAuthChallenge(error);
+        if (challenge) {
+          metrics.count("app.upstream.challenge", 1, {
+            attributes: { "app.upstream.challenge_code": challenge.code },
+          });
+        } else if (
           isApiAuthenticationErrorDeep(error) &&
           !isUnauthorizedHandled(error) &&
           context.onUpstreamUnauthorized
@@ -624,6 +641,7 @@ function configureServer({
                 await formatErrorForUser(error, {
                   transport: context.transport,
                   session: contextWithToolAvailability,
+                  toolName: tool.name,
                 })
               ).toWellFormed(),
             },

@@ -19,7 +19,7 @@ import { logger } from "../logger.js";
 import { storedCredentialIdentity } from "./identity-hash.js";
 import type { Database } from "./sqlite.js";
 
-export const CURRENT_SCHEMA_VERSION = 24;
+export const CURRENT_SCHEMA_VERSION = 25;
 
 /** Environment variable to disable auto-repair */
 const NO_AUTO_REPAIR_ENV = "SENTRY_CLI_NO_AUTO_REPAIR";
@@ -94,6 +94,10 @@ export const TABLE_SCHEMAS: Record<string, TableSchema> = {
       // application even if SENTRY_CLIENT_ID changes later. NULL for API tokens
       // and rows stored before v22 (refresh falls back to getClientId()).
       client_id: { type: "TEXT", addedInVersion: 22 },
+      // Identity hash of the refresh token that a refresh replaced with this
+      // row's refresh token. NULL after a login. Lets a process that waited on
+      // another's refresh tell that rotation apart from a new login.
+      previous_refresh_identity: { type: "TEXT", addedInVersion: 25 },
       expires_at: { type: "INTEGER" },
       issued_at: { type: "INTEGER" },
       is_active: { type: "INTEGER", notNull: true, default: "0" },
@@ -1255,6 +1259,12 @@ export function runMigrations(db: Database): void {
   // a repository, used by repository-based project detection.
   if (currentVersion < 24) {
     db.exec(EXPECTED_TABLES["repo_project_cache"] as string);
+  }
+
+  // Migration 24 -> 25: Record which refresh token a refresh rotated, so a
+  // process that waited on another's refresh can use its tokens.
+  if (currentVersion < 25) {
+    addColumnIfMissing(db, "accounts", "previous_refresh_identity", "TEXT");
   }
 
   if (currentVersion < CURRENT_SCHEMA_VERSION) {

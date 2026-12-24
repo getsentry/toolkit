@@ -36,12 +36,17 @@ import {
   type WidgetLayoutFlags,
   type DashboardWidgetChangeOutput,
 } from "../../../types/dashboard.js";
-import { type DashboardArguments, dashboardArguments } from "../arguments.js";
+import {
+  resolveWidgetArguments,
+  type WidgetArguments,
+  widgetArguments,
+} from "../arguments.js";
 import {
   applyGroupLimitAutoDefault,
   withDashboardErrors,
   normalizeDataset,
   resolveWidgetIndex,
+  resolveWidgetRef,
   validateSortReferencesAggregate,
   validateWidgetEnums,
   WIDGET_FIELD_COMPLETION,
@@ -205,32 +210,36 @@ function buildReplacement(
   return prepareWidgetQueries(parseWidgetInput(raw));
 }
 
+const usageHint = () =>
+  sentry`dashboard widget edit [<org/project>] <dashboard> <widget> --display <type>`;
+
 export const editCommand = buildCommand({
   docs: {
     brief: "Edit a widget in a dashboard",
     fullDescription:
       "Edit a widget in an existing Sentry dashboard.\n\n" +
-      "The dashboard can be specified by numeric ID or title.\n" +
-      "Identify the widget by --index (0-based) or --title.\n" +
+      "The dashboard can be specified by numeric ID or title. Name the widget " +
+      "after it, by title or 0-based index. A number is an index unless a " +
+      "widget has that title.\n" +
       "Only provided flags are changed — omitted values are preserved.\n\n" +
       "Layout flags (--col/-x, --row/-y, --width, --height) control widget position\n" +
       "and size in the 6-column dashboard grid.",
     examples: [
       {
         description: "Change a widget's display type",
-        run: "dashboard widget edit 12345 --title 'Error Rate' --display bar",
+        run: "dashboard widget edit 12345 'Error Rate' --display bar",
       },
       {
         description: "Change the query of a widget selected by index",
-        run: "dashboard widget edit 'My Dashboard' --index 0 --query p95:span.duration",
+        run: "dashboard widget edit 'My Dashboard' 0 --query p95:span.duration",
       },
       {
         description: "Rename a widget",
-        run: "dashboard widget edit 12345 --title 'Old Name' --new-title 'New Name'",
+        run: "dashboard widget edit 12345 'Old Name' --new-title 'New Name'",
       },
       {
         description: "Move and resize a widget",
-        run: "dashboard widget edit 12345 --index 0 --col 0 --row 0 --width 6 --height 2",
+        run: "dashboard widget edit 12345 0 --col 0 --row 0 --width 6 --height 2",
       },
     ],
   },
@@ -239,23 +248,22 @@ export const editCommand = buildCommand({
     schema: DashboardWidgetChangeOutputSchema,
   },
   parameters: {
-    positional: dashboardArguments({
-      placeholder: "org/project/dashboard",
-      usageHint: () =>
-        sentry`dashboard widget edit <org>/ <dashboard> --title <name> --display <type>`,
-    }),
+    positional: widgetArguments(usageHint),
     flags: {
+      // Deprecated: the widget is the positional after the dashboard.
       index: {
         kind: "parsed",
         parse: numberParser,
         brief: "Widget index (0-based)",
         optional: true,
+        hidden: true,
       },
       title: {
         kind: "parsed",
         parse: parseText,
         brief: "Widget title to match",
         optional: true,
+        hidden: true,
       },
       "new-title": {
         kind: "parsed",
@@ -347,20 +355,7 @@ export const editCommand = buildCommand({
       y: "row",
     },
   },
-  async *func(
-    this: SentryContext,
-    flags: EditFlags,
-    target: DashboardArguments,
-  ) {
-    if (flags.index === undefined && !flags.title) {
-      throw new ValidationError(
-        "Specify --index or --title to identify the widget to edit.\n\n" +
-          "Example:\n" +
-          `  ${sentry`dashboard widget edit <dashboard> --title 'My Widget' --display bar`}`,
-        "index",
-      );
-    }
-
+  async *func(this: SentryContext, flags: EditFlags, target: WidgetArguments) {
     // Resolve dataset aliases (e.g. "errors" → "error-events") once, up front.
     // Replace flags.dataset with the canonical value so every downstream
     // consumer — validateEnumsAndAggregates, validateAggregateNames, and the
@@ -375,7 +370,12 @@ export const editCommand = buildCommand({
 
     validateWidgetEnums(normalizedFlags.display, normalizedFlags.dataset);
 
-    const { orgSlug, dashboardId } = await target.resolved;
+    const { orgSlug, dashboardId, widget } = await resolveWidgetArguments(
+      target,
+      flags,
+      this.cwd,
+      usageHint(),
+    );
 
     // GET current dashboard → find widget → merge changes → PUT
     const current = await withDashboardErrors(
@@ -387,11 +387,10 @@ export const editCommand = buildCommand({
       () => getDashboard(orgSlug, dashboardId),
     );
     const widgets = current.widgets ?? [];
-    const widgetIndex = resolveWidgetIndex(
-      widgets,
-      normalizedFlags.index,
-      normalizedFlags.title,
-    );
+    const widgetIndex =
+      widget === undefined
+        ? resolveWidgetIndex(widgets, flags.index, flags.title)
+        : resolveWidgetRef(widgets, widget);
 
     const updateBody = prepareDashboardForUpdate(current);
     const existing = updateBody.widgets[widgetIndex] as DashboardWidget;

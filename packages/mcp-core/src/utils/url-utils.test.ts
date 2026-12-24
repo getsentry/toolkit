@@ -203,7 +203,13 @@ describe("url-utils", () => {
         "backend",
       );
       expect(result).toBe(
-        "https://myorg.sentry.io/crons/backend/daily%2Fimport%201/",
+        "https://myorg.sentry.io/alerts/rules/crons/backend/daily%2Fimport%201/details/",
+      );
+    });
+
+    it("should link to the cron monitors list without a project", () => {
+      expect(getMonitorUrl("sentry.io", "myorg", "daily-backup")).toBe(
+        "https://myorg.sentry.io/monitors/crons/",
       );
     });
 
@@ -216,7 +222,7 @@ describe("url-utils", () => {
         "backend",
       );
       expect(result).toBe(
-        "http://sentry.internal:9000/organizations/myorg/crons/backend/daily-backup/",
+        "http://sentry.internal:9000/organizations/myorg/alerts/rules/crons/backend/daily-backup/details/",
       );
     });
   });

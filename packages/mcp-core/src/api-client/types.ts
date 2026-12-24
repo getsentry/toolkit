@@ -113,6 +113,7 @@ import type {
   ProjectListSchema,
   ProjectRepositoryMappingSchema,
   ProjectSchema,
+  UsageByOutcomeSchema,
   RELATED_ISSUE_TYPES,
   RelatedIssuesResponseSchema,
   ReleaseDetailsSchema,
@@ -141,6 +142,7 @@ import type {
   UnknownEventSchema,
   UptimeCheckListSchema,
   UptimeCheckSchema,
+  UptimeSummarySchema,
   UptimeMonitorListSchema,
   UptimeMonitorSchema,
   UserReportListSchema,
@@ -155,6 +157,7 @@ export type User = z.infer<typeof UserSchema>;
 export type Organization = z.infer<typeof OrganizationSchema>;
 export type Team = z.infer<typeof TeamSchema>;
 export type Project = z.infer<typeof ProjectSchema>;
+export type UsageByOutcome = z.output<typeof UsageByOutcomeSchema>;
 export type ProjectRepositoryMapping = z.infer<
   typeof ProjectRepositoryMappingSchema
 >;
@@ -237,6 +240,7 @@ export type MonitorCheckIn = z.infer<typeof MonitorCheckInSchema>;
 export type MonitorStat = z.infer<typeof MonitorStatSchema>;
 export type UptimeMonitor = z.infer<typeof UptimeMonitorSchema>;
 export type UptimeCheck = z.infer<typeof UptimeCheckSchema>;
+export type UptimeSummary = z.infer<typeof UptimeSummarySchema>;
 
 // Individual event types
 export type ErrorEvent = z.infer<typeof ErrorEventSchema>;

@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-cli
-version: 4.9.0-dev.0
+version: 4.10.0-dev.0
 description: CLI-related commands
 requires:
   bins: ["sentry"]
@@ -51,6 +51,14 @@ View and manage default settings
 - `--clear - Clear the specified default, or all defaults if no key is given`
 - `-y, --yes - Skip confirmation prompt`
 - `-f, --force - Force the operation without confirmation`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `action` | string | What the command did: show, set, clear or clear-all |
+| `defaults` | object | Every default after the command, null when unset |
+| `changed` | object | The default set or cleared, with its old and new value |
 
 **Examples:**
 
@@ -105,6 +113,13 @@ Send feedback about the CLI
 |----------|-------------|
 | `<message...>` | Your feedback message |
 
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `sent` | boolean | Whether the feedback was sent |
+| `message` | string | The feedback sent |
+
 **Examples:**
 
 ```bash
@@ -121,6 +136,23 @@ Diagnose and repair CLI database issues
 
 **Flags:**
 - `--dry-run - Show what would be fixed without making changes`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `dbPath` | string | Path of the CLI's database |
+| `schemaVersion` | number | Database schema version expected |
+| `dryRun` | boolean | Whether repairs were skipped |
+| `issues` | array | Every problem found, with its repair |
+| `issues[].category` | string | Kind of problem: ownership, permission or schema |
+| `issues[].description` | string | The problem |
+| `issues[].repaired` | boolean | Whether the repair worked; absent when not attempted |
+| `issues[].repairMessage` | string | What the repair did, or why it failed |
+| `repairFailed` | boolean | Whether at least one repair failed |
+| `instructions` | string | What to do by hand when a repair isn't possible |
 
 **Examples:**
 
@@ -144,6 +176,16 @@ Import settings from legacy .sentryclirc files
 - `-n, --dry-run - Show what would happen without making changes`
 - `--url <value> - Explicitly trust this URL (bypasses same-file trust check)`
 - `--skip-validation - Skip token validation against the Sentry API`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `imported` | boolean | Whether the import ran |
+| `stored` | object | Which settings were stored: token, url, org and project |
+| `tokenValid` | boolean | Whether the token worked against the API; absent if not checked |
+| `user` | object | The token's user, when it was checked |
+| `warnings` | array | Warnings from the import |
 
 **Examples:**
 
@@ -176,6 +218,16 @@ Configure shell integration
 - `--no-completions - Skip shell completion installation`
 - `--no-agent-skills - Skip agent skill installation for AI coding assistants`
 - `--quiet - Suppress output (for scripted usage)`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `messages` | array | What setup did, step by step |
+| `warnings` | array | Best-effort steps that failed without stopping setup |
+| `freshInstall` | boolean | Whether a new binary was installed |
+| `binaryPath` | string | Path of the installed binary |
+| `version` | string | CLI version |
 
 **Examples:**
 
@@ -211,6 +263,19 @@ Uninstall Sentry CLI
 - `-f, --force - Force the operation without confirmation`
 - `-n, --dry-run - Show what would happen without making changes`
 
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `removed` | array | What was removed |
+| `skipped` | array | What wasn't there to remove |
+| `failed` | array | What couldn't be removed, with the error |
+| `failed[].label` | string |  |
+| `failed[].error` | string |  |
+| `dryRun` | boolean | Whether nothing was removed |
+
 **Examples:**
 
 ```bash
@@ -240,6 +305,21 @@ Update the Sentry CLI to the latest version
 - `--offline - Upgrade using only cached version info and patches (no network)`
 - `--no-agent-skills - Skip agent skill installation for AI coding assistants`
 - `--method <value> - Installation method to use (curl, brew, npm, pnpm, bun, yarn)`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `action` | string | What happened: upgraded, downgraded, up-to-date or checked |
+| `currentVersion` | string | Version before the upgrade |
+| `targetVersion` | string | Version installed, or the latest one available |
+| `channel` | string | Release channel: stable or nightly |
+| `method` | string | How the CLI is installed |
+| `forced` | boolean | Whether --force was passed |
+| `offline` | boolean | Whether the upgrade used the cached release, offline |
+| `warnings` | array | Warnings |
+| `restoredDatabase` | string | `cli upgrade undo`: the version whose database was restored |
+| `changelog` | object | Changes between the two versions; absent offline or when the fetch failed |
 
 **Examples:**
 

@@ -4,7 +4,8 @@
  * The daemon owns all session metadata and telemetry buffers. CLI processes use
  * its bearer-protected API under `/_local/v1`. Each session has one URL,
  * `/stream/<id>`: SDKs POST envelopes to it and viewers GET its event stream.
- * Session URLs need no key: the daemon answers only loopback requests, and
+ * OpenTelemetry exporters take it as their OTLP endpoint and post to
+ * `/stream/<id>/v1/traces` and `/v1/logs` under it. Session URLs need no key: the daemon answers only loopback requests, and
  * browser origins are limited.
  */
 
@@ -37,13 +38,30 @@ import {
 import { summarizeEnvelope } from "./event-summary.js";
 import type { ParsedReceiverEnvelope } from "./envelope.js";
 import { AMBIGUOUS_TRACE_CODE, findTrace, listTraces } from "./trace-tree.js";
-import { isLoopbackHost, normalizeLocalHostname } from "./loopback.js";
+import { listLogs } from "./log-list.js";
+import {
+  isLoopbackAddressed,
+  isLoopbackHost,
+  LOOPBACK_ORIGIN_RE,
+  normalizeLocalHostname,
+} from "./loopback.js";
+import { mountLocalSentryApi, sessionStoreSource } from "./sentry-api.js";
 import {
   buildSSEHandler,
   MAX_BODY_BYTES,
   spotlightEnvelopeId,
 } from "./server.js";
 import { logger } from "../../lib/logger.js";
+import type {
+  LocalProcess,
+  LocalEnvelopeListSchema,
+  LocalEnvelopeSchema,
+  LocalEventSchema,
+  LocalEventSummarySchema,
+  LocalTraceListSchema,
+  LocalTraceViewSchema,
+} from "../../output-schemas/local.js";
+import type { InferOutput } from "valibot";
 import {
   AMBIGUOUS_SESSION_CODE,
   createLocalSessionStore,
@@ -57,6 +75,7 @@ import {
 import {
   isHostedUiOrigin,
   LOCAL_OVERSIZED_EVENT,
+  LOCAL_PROCESS_COMMAND_EVENT,
   LOCAL_SESSION_EVENT,
   LOCAL_SESSIONS_EVENT,
   type LocalSessionEvent,
@@ -68,8 +87,6 @@ import {
 } from "./retention-buffer.js";
 
 export const CONTROL_PLANE_PREFIX = "/_local/v1";
-const LOOPBACK_ORIGIN_RE =
-  /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 /** A session's URL: SDKs POST envelopes to it, viewers GET its stream. */
 const SESSION_PATH = "/stream/:id";
 const sessionPath = (id: string) => `/stream/${id}`;
@@ -78,11 +95,33 @@ const sessionPath = (id: string) => `/stream/${id}`;
  * to the session URL, and Go, Rust, PHP, and Ruby build
  * `<path>/api/<project>/envelope/` from a DSN under it.
  */
-const SESSION_INGEST_PATHS = [
+const INGEST_SUFFIXES = [
   "/stream",
   "/api/:projectId/envelope",
   "/api/:projectId/envelope/",
-].map((suffix) => `${SESSION_PATH}${suffix}`);
+];
+/**
+ * Each process of a run sends to its own path under the session, so
+ * the list commands can tell which one sent what.
+ */
+const PROCESS_PATH = `${SESSION_PATH}/process/:process`;
+const SESSION_INGEST_PATHS = [
+  ...INGEST_SUFFIXES.map((suffix) => `${SESSION_PATH}${suffix}`),
+  PROCESS_PATH,
+  ...INGEST_SUFFIXES.map((suffix) => `${PROCESS_PATH}${suffix}`),
+];
+/**
+ * OTLP/HTTP paths under a session's URL or a process's, which exporters build
+ * by appending `/v1/<signal>` to `OTEL_EXPORTER_OTLP_ENDPOINT`. Relay also
+ * takes them with a trailing slash.
+ */
+const SESSION_OTLP_PATHS = [SESSION_PATH, PROCESS_PATH].flatMap((path) =>
+  (["traces", "logs"] as const).flatMap((signal) =>
+    [`/v1/${signal}`, `/v1/${signal}/`].map(
+      (suffix) => [`${path}${suffix}`, signal] as const,
+    ),
+  ),
+);
 const SESSION_UI_ACTIONS = new Set(["reset", "close", "retention"]);
 
 /**
@@ -199,11 +238,12 @@ function eventSummary(parsed: {
 function describeEvent(
   container: ReceiverEnvelope,
   parsed: ParsedReceiverEnvelope,
-) {
+): InferOutput<typeof LocalEventSummarySchema> {
   const receivedAt = receiverEnvelopeReceivedAt(container);
   return {
     ...eventSummary(parsed),
     ...summarizeEnvelope(parsed),
+    ...(parsed.process && { process: parsed.process }),
     ...(receivedAt === undefined
       ? {}
       : { receivedAt: new Date(receivedAt).toISOString() }),
@@ -282,14 +322,7 @@ export function createLocalControlPlane({
   };
 
   app.use("*", async (c, next) => {
-    // Same-origin browser GETs may omit Origin after DNS rebinding. The Node
-    // adapter derives ordinary URLs from Host but accepts absolute targets too.
-    const authority = c.req.header("host");
-    if (
-      !isLoopbackHost(new URL(c.req.url).hostname) ||
-      (authority !== undefined &&
-        !LOOPBACK_ORIGIN_RE.test(`http://${authority.toLowerCase()}`))
-    )
+    if (!isLoopbackAddressed(c.req.url, c.req.header("host")))
       return c.body(null, 403);
     await next();
     return;
@@ -323,7 +356,10 @@ export function createLocalControlPlane({
     allowMethods: ["GET", "POST", "OPTIONS"],
     origin: (origin) => (LOOPBACK_ORIGIN_RE.test(origin) ? origin : null),
   });
-  for (const path of SESSION_INGEST_PATHS)
+  for (const path of [
+    ...SESSION_INGEST_PATHS,
+    ...SESSION_OTLP_PATHS.map(([otlpPath]) => otlpPath),
+  ])
     app.use(path, async (c, next) => {
       if (!isLoopbackBrowserRequest(c.req.raw)) {
         return c.body(null, 403);
@@ -468,7 +504,10 @@ export function createLocalControlPlane({
     if (!id) {
       return c.body(null, 404);
     }
-    return c.json(sessionWithUrls(c, sessionStore.resolve(id)));
+    return c.json({
+      ...sessionWithUrls(c, sessionStore.resolve(id)),
+      processes: sessionStore.listProcesses(id),
+    });
   });
 
   app.post(`${CONTROL_PLANE_PREFIX}/sessions`, async (c) => {
@@ -515,6 +554,7 @@ export function createLocalControlPlane({
           ...sessionWithUrls(c, lease.session),
           reused: lease.reused,
           leaseId: lease.leaseId,
+          processUrls: true,
         },
         lease.reused ? 200 : 201,
       );
@@ -557,6 +597,7 @@ export function createLocalControlPlane({
               dropDsnHeader: true,
               receiverUrl: c.req.url,
               userAgent: c.req.header("user-agent"),
+              process: c.req.param("process"),
               // Bodies that arrived before close are kept, even if close
               // lands while they wait in the queue or decode.
               closed: isClosed(),
@@ -571,6 +612,30 @@ export function createLocalControlPlane({
   };
   for (const path of [SESSION_PATH, ...SESSION_INGEST_PATHS])
     app.post(path, ingest);
+
+  for (const [path, signal] of SESSION_OTLP_PATHS)
+    app.post(path, async (c) => {
+      const id = routeSessionId(c);
+      if (!id) return c.body(null, 404);
+      const { ingestOtlp, otlpResponse } = await import("./otlp.js");
+      const isClosed = () => sessionStore.resolve(id).state === "retained";
+      const buffer = sessionStore.getBuffer(id);
+      const outcome = await trackReceiverRequest(
+        buffer,
+        async () =>
+          await ingestOtlp(buffer, signal, {
+            body: await readReceiverBody(c.req.raw, MAX_BODY_BYTES),
+            contentType: c.req.header("content-type"),
+            encoding: c.req.header("content-encoding"),
+            receiverUrl: c.req.url,
+            userAgent: c.req.header("user-agent"),
+            process: c.req.param("process"),
+            closed: isClosed(),
+          }),
+      );
+      if (outcome.status === 200) sessionStore.recordActivity(id);
+      return otlpResponse(c, outcome);
+    });
 
   app.get(SESSION_PATH, (c) => {
     const id = routeSessionId(c);
@@ -627,6 +692,15 @@ export function createLocalControlPlane({
       const unsubscribeOversized = onOversizedEnvelope(buffer, () => {
         void writer.writeSSE({ event: LOCAL_OVERSIZED_EVENT, data: "{}" });
       });
+      const unsubscribeCommands =
+        leaseId === undefined
+          ? () => {}
+          : sessionStore.onLeaseCommand(id, leaseId, (command) => {
+              void writer.writeSSE({
+                event: LOCAL_PROCESS_COMMAND_EVENT,
+                data: JSON.stringify(command),
+              });
+            });
       let finish: () => void = () => {};
       const finished = new Promise<void>((resolve) => {
         finish = resolve;
@@ -663,6 +737,7 @@ export function createLocalControlPlane({
         buffer.unsubscribe(readerId);
         unsubscribeSettings();
         unsubscribeOversized();
+        unsubscribeCommands();
         unsubscribeSession();
         if (leaseId !== undefined) {
           sessionStore.detachLease(id, leaseId);
@@ -743,6 +818,70 @@ export function createLocalControlPlane({
     }
   });
 
+  // A run reports its processes after each start, exit, and restart. They
+  // belong to its lease, so they go when the run does.
+  app.post(`${CONTROL_PLANE_PREFIX}/sessions/:id/processes`, async (c) => {
+    const id = routeSessionId(c);
+    if (!id) {
+      return c.body(null, 404);
+    }
+    const input: unknown = await c.req.json().catch(() => undefined);
+    const { leaseId, processes } =
+      typeof input === "object" && input !== null
+        ? (input as { leaseId?: unknown; processes?: unknown })
+        : {};
+    if (typeof leaseId !== "string" || !Array.isArray(processes)) {
+      return c.json({ error: "leaseId and processes are required." }, 400);
+    }
+    if (!sessionStore.setProcesses(id, leaseId, processes as LocalProcess[])) {
+      return c.json({ error: "The session holds no such lease." }, 409);
+    }
+    return c.body(null, 204);
+  });
+
+  app.get(`${CONTROL_PLANE_PREFIX}/sessions/:id/processes`, (c) => {
+    const id = routeSessionId(c);
+    if (!id) {
+      return c.body(null, 404);
+    }
+    return c.json({ processes: sessionStore.listProcesses(id) });
+  });
+
+  app.post(
+    `${CONTROL_PLANE_PREFIX}/sessions/:id/processes/:name/restart`,
+    (c) => {
+      const id = routeSessionId(c, "write");
+      if (!id) {
+        return c.body(null, 404);
+      }
+      const name = c.req.param("name");
+      const result = sessionStore.restartProcess(id, name);
+      switch (result.status) {
+        case "sent":
+          return c.json(result.process, 202);
+        case "not-found":
+          return c.json(
+            { error: `No run in this session has a process named "${name}".` },
+            404,
+          );
+        case "ambiguous":
+          return c.json(
+            {
+              error: `Several runs in this session have a process named "${name}"; restart it from its run.`,
+            },
+            409,
+          );
+        default:
+          return c.json(
+            {
+              error: `The run with process "${name}" is not connected to the daemon right now; try again.`,
+            },
+            409,
+          );
+      }
+    },
+  );
+
   app.post(`${CONTROL_PLANE_PREFIX}/sessions/:id/close`, (c) => {
     const id = routeSessionId(c, "write");
     if (!id) {
@@ -773,27 +912,28 @@ export function createLocalControlPlane({
     if (!id) {
       return c.body(null, 404);
     }
-    const envelopes = sessionStore
-      .getBuffer(id)
-      .read({ all: true })
-      .map((container) => {
-        const parsed = container.getParsedEnvelope();
-        return {
-          id: receiverEnvelopeId(container),
-          contentType: container.getContentType(),
-          itemTypes:
-            parsed?.envelope[1]
-              .map((item: unknown) =>
-                Array.isArray(item) && typeof item[0] === "object" && item[0]
-                  ? stringifyUnknown(
-                      (item[0] as { type?: unknown }).type ?? "unknown",
-                    )
-                  : "unknown",
-              )
-              .filter(Boolean) ?? [],
-        };
-      })
-      .reverse();
+    const envelopes: InferOutput<typeof LocalEnvelopeListSchema>["envelopes"] =
+      sessionStore
+        .getBuffer(id)
+        .read({ all: true })
+        .map((container) => {
+          const parsed = container.getParsedEnvelope();
+          return {
+            id: receiverEnvelopeId(container),
+            contentType: container.getContentType(),
+            itemTypes:
+              parsed?.envelope[1]
+                .map((item: unknown) =>
+                  Array.isArray(item) && typeof item[0] === "object" && item[0]
+                    ? stringifyUnknown(
+                        (item[0] as { type?: unknown }).type ?? "unknown",
+                      )
+                    : "unknown",
+                )
+                .filter(Boolean) ?? [],
+          };
+        })
+        .reverse();
     return c.json({ envelopes });
   });
 
@@ -851,10 +991,11 @@ export function createLocalControlPlane({
     if (!match) {
       return c.body(null, 404);
     }
-    return c.json({
+    const event: InferOutput<typeof LocalEventSchema> = {
       ...describeEvent(match.container, match.parsed),
       envelope: match.parsed.envelope,
-    });
+    };
+    return c.json(event);
   });
 
   /** Decoded envelopes of a session, oldest first. */
@@ -873,7 +1014,18 @@ export function createLocalControlPlane({
     if (!id) {
       return c.body(null, 404);
     }
-    return c.json({ traces: listTraces(parsedEnvelopes(id)) });
+    const traces: InferOutput<typeof LocalTraceListSchema> = {
+      traces: listTraces(parsedEnvelopes(id)),
+    };
+    return c.json(traces);
+  });
+
+  app.get(`${CONTROL_PLANE_PREFIX}/sessions/:id/logs`, (c) => {
+    const id = routeSessionId(c);
+    if (!id) {
+      return c.body(null, 404);
+    }
+    return c.json({ logs: listLogs(parsedEnvelopes(id)) });
   });
 
   app.get(`${CONTROL_PLANE_PREFIX}/sessions/:id/traces/:traceId`, (c) => {
@@ -898,7 +1050,8 @@ export function createLocalControlPlane({
         409,
       );
     }
-    return c.json(found.view);
+    const view: InferOutput<typeof LocalTraceViewSchema> = found.view;
+    return c.json(view);
   });
 
   app.get(`${CONTROL_PLANE_PREFIX}/sessions/:id/envelopes/:envelopeId`, (c) => {
@@ -912,12 +1065,17 @@ export function createLocalControlPlane({
     if (!container) {
       return c.body(null, 404);
     }
-    return c.json({
+    const envelope: InferOutput<typeof LocalEnvelopeSchema> = {
       contentType: container.getContentType(),
       data: Buffer.from(container.getData()).toString("base64"),
       id: c.req.param("envelopeId"),
-    });
+    };
+    return c.json(envelope);
   });
+
+  // Sentry API routes for organization `@local`. Read-only, like a session's
+  // stream, so they need no control token.
+  mountLocalSentryApi(app, sessionStoreSource(sessionStore));
 
   app.post(`${CONTROL_PLANE_PREFIX}/daemon/stop`, (c) => {
     if (!onStop) {

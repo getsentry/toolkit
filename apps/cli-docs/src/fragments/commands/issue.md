@@ -34,6 +34,13 @@ Full syntax reference: [Sentry Search Docs](https://docs.sentry.io/concepts/sear
 
 Use `@latest` and `@most_frequent` to target issues without knowing their ID.
 
+## Sentry Local
+
+`issue list`, `issue view`, and `issue events` read the errors that Sentry Local
+captured when the organization is `@local`, with no login. Sentry Local groups
+them itself, so its issues can differ from Sentry's: see
+[Issues](./local/#issues).
+
 ## Common mistakes
 
 - **Don't use the issue command name as an issue prefix** — `sentry issue explain issue-1` is parsed as project `issue` + suffix `1`. Use a real project prefix: `sentry issue explain FRONT-1` or a numeric ID: `sentry issue explain 123456789`.
@@ -90,9 +97,9 @@ In the `--json` output, the latest event's data lives under
 `"breadcrumbs"`, …) and a `data` payload — not as top-level `event.request` /
 `event.exception` keys.
 
-With `--json`, one explained issue preserves the existing array of root causes.
-Multiple issues return an array of labeled objects containing `issue`, `org`,
-`issueId`, and `rootCauses`.
+With `--json`, `issue explain` returns an array with one object per issue,
+containing `issue`, `org`, `issueId`, and `rootCauses`, even for one issue.
+`--fields` selects from each object, such as `--fields issue,rootCauses.description`.
 
 ## Seer AI plans
 

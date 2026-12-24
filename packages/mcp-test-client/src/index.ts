@@ -199,7 +199,7 @@ program
 
           const rl = readline.createInterface({ input, output });
 
-          for (;;) {
+          while (true) {
             try {
               // oxlint-disable-next-line no-await-in-loop -- interactive prompt: reads one line at a time
               const userInput = await rl.question(chalk.gray("> "));

@@ -3,7 +3,6 @@
 // order (`-conversation.age`, most recent first).
 import { z } from "zod";
 import type { AIConversationSummary, SentryApiService } from "../../api-client";
-import { UserInputError } from "../../errors";
 import { apiServiceFromContext } from "../../internal/tool-helpers/api";
 import { defineTool } from "../../internal/tool-helpers/define";
 import { structuredResult } from "../../internal/tool-helpers/results";
@@ -227,7 +226,7 @@ function buildArtifact(
 export default defineTool({
   name: "search_agent_conversations",
   title: "Search Agent Conversations",
-  skills: ["inspect", "triage", "seer"],
+  access: ["inspect", "triage", "seer"],
   requiredScopes: ["event:read", "project:read"],
   description:
     "Search Sentry agent conversations (formerly AI conversations): one summary row per LLM agent conversation with title, cost, tokens, call counts, issues, and previews. For one conversation's transcript, use get_agent_conversation_details.",
@@ -287,9 +286,6 @@ export default defineTool({
   },
   outputSchema: searchAIConversationsOutputSchema,
   async handler(params, context: ServerContext) {
-    if ((params.start && !params.end) || (!params.start && params.end)) {
-      throw new UserInputError("`start` and `end` must be provided together.");
-    }
     const requestedPeriod = params.period;
 
     const apiService = apiServiceFromContext(context, {

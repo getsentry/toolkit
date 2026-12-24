@@ -12,6 +12,9 @@ import type { DsnComponents, Event } from "@sentry/core";
 import { createEventEnvelope, makeDsn, serializeEnvelope } from "@sentry/core";
 import pLimit from "p-limit";
 import type { SentryContext } from "../../context.js";
+import { EventSendOutputSchema } from "../../generated/output-schemas/event.js";
+import type { EventSendOutputSchema as EventSendOutputSchemaSource } from "../../output-schemas/event.js";
+import type { InferOutput } from "valibot";
 import { ORG_FANOUT_CONCURRENCY } from "../../lib/api/infrastructure.js";
 import { sentry } from "../../lib/app-identity.js";
 import { buildCommand } from "../../lib/command.js";
@@ -47,10 +50,7 @@ const USER_FIELD_PREFIXES = [...KNOWN_USER_FIELDS].map((key) => `${key}:`);
 const log = logger.withTag("event.send");
 
 /** Shape of the data yielded to the output layer. */
-type SendEventResult = {
-  eventId: string;
-  file?: string;
-};
+type SendEventResult = InferOutput<typeof EventSendOutputSchemaSource>;
 
 function formatSendEventHuman(result: SendEventResult): string {
   if (result.file) {
@@ -208,6 +208,7 @@ built entirely from the file contents.
   auth: "dsn",
   output: {
     human: formatSendEventHuman,
+    schema: EventSendOutputSchema,
   },
   parameters: {
     positional: {

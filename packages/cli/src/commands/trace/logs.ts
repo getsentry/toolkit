@@ -12,7 +12,7 @@ import {
   parseLogSort,
   validateLimit,
 } from "../../lib/arg-parsing.js";
-import { openInBrowser } from "../../lib/browser.js";
+import { targetPrefix } from "../../lib/local-server.js";
 import { buildCommand } from "../../lib/command.js";
 import { ORG_PROJECT_TARGET, textParser } from "../../lib/completion-target.js";
 import { toSearchQueryError } from "../../lib/errors.js";
@@ -27,11 +27,13 @@ import {
 } from "../../lib/list-command.js";
 import { withProgress } from "../../lib/polling.js";
 import {
-  type BoundArguments,
   boundArguments,
+  type BoundArguments,
+  formatArgs,
+  type PositionalArg,
 } from "../../lib/positional-parse.js";
 import { sanitizeQuery } from "../../lib/search-query.js";
-import { buildTraceUrl } from "../../lib/sentry-web-urls.js";
+import { buildTraceUrl, openOrgPage } from "../../lib/sentry-web-urls.js";
 import {
   formatTimeRangeFlag,
   PERIOD_BRIEF,
@@ -96,7 +98,10 @@ function formatTraceLogsHuman(data: TraceLogsData): string {
 const DEFAULT_PERIOD = "14d";
 
 /** Usage hint shown in error messages */
-const usageHint = () => sentry`trace logs [<org>/[<project>/]]<trace-id>`;
+const ARGS: readonly PositionalArg[] = [
+  { name: "trace-id", prefix: "org/[project]" },
+];
+const usageHint = () => sentry`trace logs ${formatArgs(ARGS)}`;
 
 /**
  * Parse --limit flag, delegating range validation to shared utility.
@@ -143,6 +148,7 @@ async function resolveTraceLogsTarget(
 }
 
 export const logsCommand = buildCommand({
+  supportsLocal: true,
   docs: {
     brief: "View logs associated with a trace",
     fullDescription:
@@ -179,6 +185,11 @@ export const logsCommand = buildCommand({
         description: "Logs for a trace in an explicit organization",
         run: "trace logs my-org/abc123def456abc123def456abc12345",
       },
+      {
+        description:
+          "View the logs of a trace that Sentry Local captured, with no login",
+        run: "trace logs @local/abc123def456abc123def456abc12345",
+      },
     ],
   },
   output: {
@@ -193,7 +204,7 @@ export const logsCommand = buildCommand({
   },
   parameters: {
     positional: boundArguments({
-      placeholder: "org/project/trace-id",
+      args: ARGS,
       brief:
         "[<org>/[<project>/]]<trace-id> - Optional org/project and required trace ID",
       kind: ORG_PROJECT_TARGET,
@@ -252,7 +263,7 @@ export const logsCommand = buildCommand({
     const { traceId, org, projectFilter } = await target.resolved;
 
     if (flags.web) {
-      await openInBrowser(buildTraceUrl(org, traceId), "trace");
+      await openOrgPage(org, () => buildTraceUrl(org, traceId), "trace");
       return;
     }
 
@@ -280,7 +291,7 @@ export const logsCommand = buildCommand({
 
     const emptyMessage =
       `No logs found for trace ${traceId} in the last ${formatTimeRangeFlag(flags.period)}.\n\n` +
-      `Try a longer period: ${sentry`trace logs --period 30d ${traceId}`}`;
+      `Try a longer period: ${sentry`trace logs --period 30d ${targetPrefix(org, projectFilter)}${traceId}`}`;
 
     yield new CommandOutput({
       logs,

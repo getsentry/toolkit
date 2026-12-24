@@ -6,6 +6,7 @@
  */
 
 import { isUtf8 } from "node:buffer";
+import stringWidth from "string-width";
 import type { SentryContext } from "../../../context.js";
 import { EventAttachmentViewSchema } from "../../../generated/output-schemas/event.js";
 import {
@@ -19,25 +20,39 @@ import {
   attachmentDetailRows,
   withDownloadUrl,
 } from "../../../lib/event-attachments.js";
-import { mdKvTable, renderMarkdown } from "../../../lib/formatters/markdown.js";
+import {
+  highlightCode,
+  supportsHighlightLanguage,
+} from "../../../lib/formatters/highlight.js";
+import {
+  divider,
+  mdKvTable,
+  renderMarkdown,
+} from "../../../lib/formatters/markdown.js";
 import { formatBytes } from "../../../lib/formatters/numbers.js";
 import { CommandOutput } from "../../../lib/formatters/output.js";
+import { isPlainOutput } from "../../../lib/formatters/plain-detect.js";
 import { sanitizeTerminalText } from "../../../lib/formatters/strip-ansi.js";
+import { logger } from "../../../lib/logger.js";
 import {
   type BoundArguments,
   boundArguments,
+  formatArgs,
 } from "../../../lib/positional-parse.js";
 import { terminalImage } from "../../../lib/terminal-image.js";
 import type { EventViewAttachment } from "../../../types/index.js";
 import {
+  ATTACHMENT_ARGS,
   type AttachmentInput,
   parseAttachmentInput,
   type ResolvedAttachment,
   resolveAttachment,
 } from "./download.js";
 
+const log = logger.withTag("event.attachment");
+
 const usageHint = () =>
-  sentry`event attachment view [<org>/<project>/]<event-id> <attachment>`;
+  sentry`event attachment view ${formatArgs(ATTACHMENT_ARGS)}`;
 
 /**
  * Largest attachment the command reads into memory. Larger ones are shown as
@@ -45,11 +60,22 @@ const usageHint = () =>
  */
 const MAX_VIEW_BYTES = 10 * 1024 * 1024;
 
+/** Largest text that is syntax-highlighted; longer text is printed plain. */
+const MAX_HIGHLIGHT_LENGTH = 1024 * 1024;
+
+/** JSON MIME types: `application/json`, `text/x-json`, `application/ld+json`. */
+const JSON_MIME_RE = /^(application|text)\/([\w.-]+\+)?(x-)?json$/;
+
+/** highlight.js languages that leave text as it is. */
+const PLAIN_LANGUAGES = new Set(["plaintext", "text", "txt"]);
+
 /** The attachment, its text, and an inline image for the terminal. */
 type ViewResult = EventViewAttachment & {
   content: string | null;
   /** Kitty or sixel escape sequence. Human output only. */
   image?: string;
+  /** Print only the content, without the metadata. Human output only. */
+  quiet?: boolean;
 };
 
 /**
@@ -63,17 +89,77 @@ export function attachmentText(bytes: Uint8Array): string | null {
   return new TextDecoder().decode(bytes);
 }
 
+/**
+ * The highlight.js language of a text attachment: JSON by its MIME type, else
+ * its file extension, else its MIME subtype (`text/x-python`,
+ * `application/xml`). `undefined` for plain text and unknown languages.
+ */
+export function attachmentLanguage(
+  name: string,
+  mimetype: string | null | undefined,
+): string | undefined {
+  const type = (mimetype?.split(";")[0] ?? "").trim().toLowerCase();
+  if (JSON_MIME_RE.test(type)) {
+    return "json";
+  }
+  const extension = name.includes(".")
+    ? name.split(".").pop()?.toLowerCase()
+    : undefined;
+  const subtype = type.split("/")[1]?.replace(/^x-/, "");
+  return [extension, subtype].find(
+    (language): language is string =>
+      !!language &&
+      !PLAIN_LANGUAGES.has(language) &&
+      supportsHighlightLanguage(language),
+  );
+}
+
+/** JSON text indented for reading, or the text as it is when it isn't JSON. */
+function prettyJson(text: string): string {
+  try {
+    return JSON.stringify(JSON.parse(text), null, 2);
+  } catch (error) {
+    log.debug("JSON attachment does not parse; showing it as it is", error);
+    return text;
+  }
+}
+
+/**
+ * The attachment's text for the terminal. On a styled terminal, JSON is
+ * indented, and known languages are highlighted after the sanitizer has
+ * removed the sender's control characters. Plain output gets the text as it is.
+ */
+function formatContent(data: ViewResult, content: string): string {
+  const language =
+    isPlainOutput() || content.length > MAX_HIGHLIGHT_LENGTH
+      ? undefined
+      : attachmentLanguage(data.name, data.mimetype);
+  const raw = language === "json" ? prettyJson(content) : content;
+  // Tabs are control characters to the sanitizer; keep their spacing. The
+  // output writer adds the final newline.
+  const text = sanitizeTerminalText(raw.replaceAll("\t", "    ")).replace(
+    /\n$/,
+    "",
+  );
+  return language ? highlightCode(text, language) : text;
+}
+
 function formatViewResult(data: ViewResult): string {
-  const table = renderMarkdown(mdKvTable(attachmentDetailRows(data)));
+  let body = "";
   if (data.image) {
-    return `${table}\n${data.image}\n`;
+    body = data.image;
+  } else if (data.content !== null) {
+    body = formatContent(data, data.content);
   }
-  if (data.content !== null) {
-    // Tabs are control characters to the sanitizer; keep their spacing.
-    const text = sanitizeTerminalText(data.content.replaceAll("\t", "    "));
-    return `${table}\n${text}${text.endsWith("\n") ? "" : "\n"}`;
+  if (data.quiet) {
+    return body;
   }
-  return table;
+  const table = renderMarkdown(mdKvTable(attachmentDetailRows(data)));
+  if (!body) {
+    return table;
+  }
+  const width = stringWidth(table.split("\n")[0] ?? "");
+  return `${table}\n${divider(width)}\n${body}`;
 }
 
 export const viewCommand = buildCommand({
@@ -86,6 +172,10 @@ export const viewCommand = buildCommand({
       "but not in --json mode or when stdout isn't a terminal. Other files, " +
       `and files over ${formatBytes(MAX_VIEW_BYTES)}, are shown as metadata ` +
       "with a hint to download them.\n\n" +
+      "On a terminal with colors, JSON is indented and highlighted, and " +
+      "text whose file extension or MIME type names a known language is " +
+      "highlighted. Piped output is the text as it is. A line separates " +
+      "the metadata from the content; --quiet prints only the content.\n\n" +
       "With --json, the attachment's metadata is printed, plus its text as " +
       "content, or null for images and other binary files. With --fields " +
       "that leave out content, the file itself isn't downloaded.\n\n" +
@@ -105,6 +195,10 @@ export const viewCommand = buildCommand({
         run: "event attachment view abc123def456abc123def456abc12345 app.log",
       },
       {
+        description: "Print only the attachment's content",
+        run: "event attachment view abc123def456abc123def456abc12345 app.log --quiet",
+      },
+      {
         description: "Read a text attachment as JSON",
         run: "event attachment view abc123def456abc123def456abc12345 123456 --json --fields name,content",
       },
@@ -113,11 +207,11 @@ export const viewCommand = buildCommand({
   output: {
     human: formatViewResult,
     schema: EventAttachmentViewSchema,
-    jsonExclude: ["image"],
+    jsonExclude: ["image", "quiet"],
   },
   parameters: {
     positional: boundArguments({
-      placeholder: "org/project/event-id attachment",
+      args: ATTACHMENT_ARGS,
       brief:
         "[<org>/<project>/]<event-id> <attachment> - The event, and the attachment's numeric ID or file name",
       kind: ORG_PROJECT_TARGET,
@@ -125,16 +219,31 @@ export const viewCommand = buildCommand({
       resolve: (input, context) =>
         resolveAttachment(input, context.cwd, usageHint()),
     }),
+    flags: {
+      quiet: {
+        kind: "boolean",
+        brief: "Print only the attachment's content, without its metadata",
+        default: false,
+      },
+    },
+    aliases: { q: "quiet" },
   },
   async *func(
     this: SentryContext,
-    flags: { readonly json?: boolean; readonly fields?: string[] },
+    flags: {
+      readonly json?: boolean;
+      readonly fields?: string[];
+      readonly quiet: boolean;
+    },
     args: BoundArguments<AttachmentInput, ResolvedAttachment>,
   ) {
     const target = await args.resolved;
     const { org, project, eventId } = target;
     const metadata = target.details ?? (await getEventAttachment(target));
-    const attachment = await withDownloadUrl(org, project, eventId, metadata);
+    const attachment = {
+      ...(await withDownloadUrl(org, project, eventId, metadata)),
+      quiet: flags.quiet,
+    };
     const download = sentry`event attachment download ${org}/${project}/${eventId} ${metadata.id}`;
 
     if (metadata.size > MAX_VIEW_BYTES) {

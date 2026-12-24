@@ -76,6 +76,7 @@ import {
   targetPatternExplanation,
 } from "../lib/list-command.js";
 import { logger } from "../lib/logger.js";
+import { serverOf } from "../lib/org-server.js";
 import {
   parseMetricAggregate,
   resolveMetricField,
@@ -108,6 +109,7 @@ import {
   parsePeriod,
   serializeTimeRange,
   type TimeRange,
+  type TimeRangeApiParams,
   timeRangeToApiParams,
 } from "../lib/time-range.js";
 
@@ -486,6 +488,44 @@ function validateMetricsFields(fieldList: string[]): void {
   );
 }
 
+/**
+ * Refuse aggregates on `@local`, which computes none, with the same command
+ * in plain fields. The default columns include one, so a bare
+ * `event explore @local/<session>` ends here. Other datasets are the daemon's
+ * to refuse.
+ */
+function validatePlainFields(
+  org: string,
+  project: string | undefined,
+  fieldList: readonly string[],
+  dataset: ExploreDataset,
+  flags: ExploreFlags,
+): void {
+  const { sort, ...rest } = flags;
+  const sortField = sort?.replace(/^-/, "") ?? "";
+  const aggregate = [...fieldList, sortField].find(isAggregateFieldOrEquation);
+  const examples = serverOf(org).plainFields?.[dataset];
+  if (!(aggregate && examples)) {
+    return;
+  }
+  const plain = (flags.field ?? []).filter(
+    (field) => !isAggregateFieldOrEquation(field),
+  );
+  const command = appendFlagHints(
+    sentry`${EXPLORE_NOUNS[dataset].route} explore ${shellQuote(`${org}/${project ?? ""}`)}`,
+    dataset,
+    {
+      ...rest,
+      field: plain.length > 0 ? plain : [...examples],
+      ...(sort && !isAggregateFieldOrEquation(sortField) && { sort }),
+    },
+  );
+  throw new ValidationError(
+    `${org} computes no aggregates, such as '${aggregate}'. List plain fields instead:\n  ${command}`,
+    "field",
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Dataset configuration
 // ---------------------------------------------------------------------------
@@ -750,6 +790,31 @@ function buildResultHint(rowCount: number, nav: string): string | undefined {
  * Run an explore query on `dataset`, for every `<noun> explore` command.
  * Callers run {@link validateDatasetFlags} before resolving the target.
  */
+/**
+ * The interval of an aggregate query's chart, or `undefined` for no chart.
+ * Without `--time-series`, a range too short for a chart leaves it out, since
+ * the table still answers; with it, the range error stands.
+ */
+function exploreChartInterval(
+  timeParams: TimeRangeApiParams,
+  timeSeries: string | undefined,
+): string | undefined {
+  if (timeSeries !== undefined) {
+    return resolveTimeSeriesInterval(
+      timeParams,
+      timeSeriesFlagInterval(timeSeries),
+    );
+  }
+  try {
+    return resolveTimeSeriesInterval(timeParams);
+  } catch (error) {
+    if (error instanceof ValidationError) {
+      return undefined;
+    }
+    throw error;
+  }
+}
+
 async function* runExplore(
   this: SentryContext,
   flags: ExploreFlags,
@@ -769,6 +834,10 @@ async function* runExplore(
     project && dataset !== "replays"
       ? await resolveLogProjectId(org, project)
       : undefined;
+  validatePlainFields(org, project, fieldList, dataset, {
+    ...flags,
+    period: timeRange,
+  });
 
   // `agg(name)`, or the deprecated `name --agg agg`; sum by default.
   const metric = flags.metric ? parseMetricAggregate(flags.metric) : undefined;
@@ -883,7 +952,9 @@ async function* runExplore(
   );
 
   const timeParams = timeRangeToApiParams(timeRange);
-  const fetchTimeSeries = aggregating ? config.fetchTimeSeries : undefined;
+  const chartInterval = aggregating
+    ? exploreChartInterval(timeParams, flags["time-series"])
+    : undefined;
   // An unparseable user --query is a user input mistake, not a CLI bug.
   const toQueryError = (error: unknown): never => {
     throw toSearchQueryError(error, flags.query);
@@ -898,20 +969,19 @@ async function* runExplore(
         config
           .fetch({ cursor, limit: flags.limit ?? DEFAULT_LIMIT, timeRange })
           .catch(toQueryError),
-        fetchTimeSeries?.({
-          interval: resolveTimeSeriesInterval(
-            timeParams,
-            flags["time-series"] === undefined
-              ? undefined
-              : timeSeriesFlagInterval(flags["time-series"]),
-          ),
-          // The chart shows the top groups; a smaller --limit shows fewer.
-          limit:
-            flags.limit === undefined
-              ? undefined
-              : Math.min(flags.limit, MAX_TOP_EVENTS),
-          timeRange,
-        }).catch(toQueryError),
+        chartInterval === undefined
+          ? undefined
+          : config
+              .fetchTimeSeries?.({
+                interval: chartInterval,
+                // The chart shows the top groups; a smaller --limit shows fewer.
+                limit:
+                  flags.limit === undefined
+                    ? undefined
+                    : Math.min(flags.limit, MAX_TOP_EVENTS),
+                timeRange,
+              })
+              .catch(toQueryError),
       ]),
   );
 
@@ -1020,12 +1090,21 @@ const EXPLORE_NOUNS: Readonly<Record<ExploreDataset, ExploreNoun>> = {
       },
       {
         description:
+          "Events and users of one error issue over 14 days, as on its issue page (error issues only)",
+        run: 'event explore my-org/cli -q "issue:CLI-1A" -F "count()" -F "count_unique(user)" --period 14d --time-series 4h',
+      },
+      {
+        description:
           "Top errors, charted in 15-minute buckets over the last hour",
         run: "event explore my-org/cli --time-series 15m --period 1h",
       },
       {
         description: "Pipe JSON to jq",
         run: "event explore my-org/cli -F title -F \"count()\" --json | jq '.table.data[:5]'",
+      },
+      {
+        description: "List errors that Sentry Local captured, with no login",
+        run: "event explore @local/web -F id -F title -F timestamp",
       },
     ],
   },
@@ -1440,6 +1519,8 @@ export function buildExploreCommand(
   // Named for the command itself, not its group: a bare project slug such as
   // `view` must not be taken for a sibling subcommand (`sentry span view`).
   return buildListCommand(`${noun.route} explore`, {
+    // Sentry Local captures no replays.
+    ...(dataset !== "replays" && { supportsLocal: true as const }),
     docs: exploreDocs(dataset),
     output: EXPLORE_OUTPUT,
     parameters: exploreParameters(dataset),
@@ -1501,6 +1582,7 @@ function translateExploreFlags(flags: ExploreAliasFlags): {
  * command. It runs the command for `--dataset` with a warning that names it.
  */
 export const exploreCommand = buildListCommand("explore", {
+  supportsLocal: true,
   docs: {
     brief: "Query aggregate event data (moved to <noun> explore)",
     fullDescription:

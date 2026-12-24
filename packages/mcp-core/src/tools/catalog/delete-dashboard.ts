@@ -17,7 +17,7 @@ import {
 export default defineTool({
   name: "delete_dashboard",
   title: "Delete Dashboard",
-  skills: ["project-management"],
+  access: ["project-management"],
   requiredScopes: ["org:read"],
   description: [
     "Permanently delete a Sentry dashboard and all of its widgets. It cannot be restored.",
@@ -31,6 +31,7 @@ export default defineTool({
       .regex(/^\d+$/)
       .describe("Numeric dashboard ID from find_dashboards."),
   },
+  undo: { irreversible: "Sentry deletes the dashboard." },
   annotations: {
     readOnlyHint: false,
     destructiveHint: true,

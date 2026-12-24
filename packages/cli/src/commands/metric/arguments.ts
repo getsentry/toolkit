@@ -31,6 +31,8 @@ import { logger } from "../../lib/logger.js";
 import {
   type BoundArguments,
   boundArguments,
+  formatArgs,
+  type PositionalArg,
 } from "../../lib/positional-parse.js";
 import {
   type ResolvedOrgOptionalTarget,
@@ -40,7 +42,10 @@ import { applySentryUrlContext } from "../../lib/sentry-url-parser.js";
 
 const COMMAND = "metric explore";
 
-const usageHint = () => sentry`${COMMAND} [<org>/[<project>/]]<metric>`;
+const ARGS: readonly PositionalArg[] = [
+  { name: "metric", prefix: "org/[project]", optional: true },
+];
+const usageHint = () => sentry`${COMMAND} ${formatArgs(ARGS)}`;
 
 /** The target and metric name, parsed. */
 type MetricInput = {
@@ -98,7 +103,7 @@ function parseMetricInput(args: readonly string[]): MetricInput {
 
 /** The `[<org>/[<project>/]]<metric>` positional of `metric explore`. */
 export const metricArguments = boundArguments({
-  placeholder: "org/project/metric",
+  args: ARGS,
   brief: "[<org>/[<project>/]]<metric>, or <target> <metric>",
   kind: ORG_PROJECT_TARGET,
   parse: parseMetricInput,

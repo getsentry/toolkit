@@ -58,7 +58,6 @@ function buildStatusCommand(active: boolean) {
       positional: dsnKeyPositional({
         command: `dsn ${verb}`,
         usageHint,
-        placeholder: "org/project/key",
         brief:
           "[<org>/<project>/]<key-id-or-name> or <dsn> - Key ID, name, or public DSN",
       }),

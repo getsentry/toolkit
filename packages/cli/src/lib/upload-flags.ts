@@ -1,5 +1,5 @@
 /**
- * Flags shared by the upload commands (`sourcemap`, `debug-files upload`,
+ * Flags shared by the upload commands (`sourcemap`, `debug-file upload`,
  * `react-native gradle`/`xcode`), so they define and parse them the same way.
  *
  * `sentry-cli/use-shared-upload-flags` rejects an inline `wait`, `no-wait`,

@@ -156,12 +156,13 @@ function interceptSigint() {
   };
 }
 
-function createMockContext() {
+/** A command context; stdout is piped unless `isTTY` is true. */
+function createMockContext(isTTY = false) {
   const stdoutWrite = vi.fn<Writer["write"]>(() => true);
   const stderrWrite = vi.fn<Writer["write"]>(() => true);
   return {
     context: {
-      stdout: { write: stdoutWrite },
+      stdout: { write: stdoutWrite, isTTY },
       stderr: { write: stderrWrite },
       cwd: "/tmp",
       process: {},
@@ -480,34 +481,34 @@ describe("tailCommand.func — project", () => {
     expect(output).toContain("New poll result");
   });
 
-  test("streams JSON objects per-line in follow mode", async () => {
-    listLogsSpy.mockResolvedValueOnce(sampleLogs);
-    resolveOrgProjectSpy.mockResolvedValue({ org: ORG, project: PROJECT });
+  test.each([false, true])(
+    "streams one JSON object per log (TTY: %s)",
+    async (isTTY) => {
+      listLogsSpy.mockResolvedValueOnce(sampleLogs);
+      resolveOrgProjectSpy.mockResolvedValue({ org: ORG, project: PROJECT });
 
-    const { context, stdoutWrite } = createMockContext();
-    const func = await loadCommand(tailCommand);
+      const { context, stdoutWrite } = createMockContext(isTTY);
+      const func = await loadCommand(tailCommand);
 
-    const promise = func.call(
-      context,
-      { ...followFlags, json: true },
-      `${ORG}/${PROJECT}`,
-    );
-    await sleep(50);
-    sigint.trigger();
-    await promise;
+      const promise = func.call(
+        context,
+        { ...followFlags, json: true },
+        `${ORG}/${PROJECT}`,
+      );
+      await sleep(50);
+      sigint.trigger();
+      await promise;
 
-    // Each log should be written as a separate JSON object (streaming NDJSON)
-    const calls = stdoutWrite.mock.calls.map((c) => String(c[0]));
-    const jsonObjects = calls.filter((s: string) => {
-      try {
-        JSON.parse(s);
-        return true;
-      } catch {
-        return false;
+      // One JSON object per write: a line (JSONL) when piped, pretty-printed
+      // on a terminal
+      const calls = stdoutWrite.mock.calls.map((c) => String(c[0]));
+      expect(calls).toHaveLength(3);
+      for (const call of calls) {
+        expect(() => JSON.parse(call)).not.toThrow();
+        expect(call.trimEnd().includes("\n")).toBe(isTTY);
       }
-    });
-    expect(jsonObjects.length).toBe(3);
-  });
+    },
+  );
 
   test("rejects with AuthError from initial fetch", async () => {
     listLogsSpy.mockRejectedValueOnce(new AuthError("expired"));
@@ -602,6 +603,48 @@ describe("tailCommand.func — project", () => {
     expect(pollCall).toBeDefined();
     expect(must(pollCall[2]).afterTimestamp).toBe(maxTs);
     expect(must(pollCall[2]).statsPeriod).toBe("10m");
+  });
+
+  test("shows a Sentry Local log that arrives after newer ones, once", async () => {
+    vi.useFakeTimers();
+    const now = Date.now();
+    const log = (id: string, secondsAgo: number): SentryLog => ({
+      "sentry.item_id": id,
+      timestamp: new Date(now - secondsAgo * 1000).toISOString(),
+      timestamp_precise: (now - secondsAgo * 1000) * 1_000_000,
+      severity: "info",
+      message: id,
+      trace: TRACE_ID,
+    });
+    const [first, late, old] = [
+      log("first", 1),
+      log("late", 5),
+      log("old", 300),
+    ];
+    listLogsSpy
+      .mockResolvedValueOnce([first])
+      .mockResolvedValue([first, late, old]);
+    resolveOrgProjectSpy.mockResolvedValue({ org: "@local", project: "web" });
+
+    const { context, stdoutWrite } = createMockContext();
+    const func = await loadCommand(tailCommand);
+    const promise = func.call(
+      context,
+      { ...followFlags, json: true },
+      "@local/web",
+    );
+    await vi.advanceTimersByTimeAsync(2000);
+    sigint.trigger();
+    await promise;
+
+    const shown = stdoutWrite.mock.calls
+      .map((call) => String(call[0]))
+      .join("")
+      .match(/"message":\s*"\w+"/g);
+    expect(shown?.map((text) => text.split('"')[3])).toEqual(["first", "late"]);
+    expect(
+      must(at(listLogsSpy.mock.calls, 1)[2]).afterTimestamp,
+    ).toBeUndefined();
   });
 
   test("shows update notification when available", async () => {

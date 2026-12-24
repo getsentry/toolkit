@@ -140,7 +140,7 @@ describe("alert metrics create", () => {
 
     expect(error).toBeInstanceOf(ValidationError);
     expect((error as ValidationError).message).toContain(
-      "<org>/<project>[,<project>...] <name> <query> <trigger...>",
+      "<org>/<project> <name> <query> <trigger...>",
     );
     expect(findProjectsBySlugSpy).not.toHaveBeenCalled();
     expect(createSpy).not.toHaveBeenCalled();

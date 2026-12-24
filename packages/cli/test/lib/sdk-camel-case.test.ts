@@ -28,11 +28,9 @@ describe("camelCase SDK names", () => {
   const sdk = createSentrySDK();
 
   test("alias the kebab-case names", () => {
-    expect(sdk.debugFiles).toBe(sdk["debug-files"]);
+    expect(sdk.debugFile).toBe(sdk["debug-file"]);
     expect(sdk.release.setCommits).toBe(sdk.release["set-commits"]);
-    expect(sdk.debugFiles.printSources).toBe(
-      sdk["debug-files"]["print-sources"],
-    );
+    expect(sdk.debugFile.printSources).toBe(sdk["debug-file"]["print-sources"]);
   });
 
   test("exist for every kebab-case command and group", () => {

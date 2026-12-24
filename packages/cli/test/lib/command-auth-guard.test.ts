@@ -75,7 +75,45 @@ async function runTargeting(org: string): Promise<string | undefined> {
   return seen.length > 0 ? (seen[0] ?? "<none>") : undefined;
 }
 
+/** Run an auth-required command with positional words; whether it ran. */
+async function runWith(words: string[]): Promise<boolean> {
+  let ran = false;
+  const command = buildCommand<Record<string, never>, string[], TestContext>({
+    docs: { brief: "Takes words" },
+    parameters: {
+      flags: {},
+      positional: {
+        kind: "array",
+        parameter: { brief: "word", parse: String, placeholder: "word" },
+      },
+    },
+    // oxlint-disable-next-line require-yield -- test command only records that it ran
+    async *func() {
+      ran = true;
+    },
+  });
+  const app = buildApplication(
+    buildRouteMap({ routes: { cmd: command }, docs: { brief: "Test" } }),
+    { name: "test" },
+  );
+  const write = () => true;
+  const stdout = { write };
+  await run(app, ["cmd", ...words], {
+    process: { stdout, stderr: { write } },
+    stdout,
+  });
+  return ran;
+}
+
 describe("command auth guard", () => {
+  test("a @local/... target needs no login in any position", async () => {
+    expect(await runWith(["@local/web"])).toBe(true);
+    expect(await runWith(["abc123", "@local/web"])).toBe(true);
+    expect(await runWith(["abc123", "acme/web"])).toBe(false);
+    // A real organization can be named `local`.
+    expect(await runWith(["local/web"])).toBe(false);
+  });
+
   test("a logged-out active account still lets the target select a usable stored account", async () => {
     login("acme-token", ACME, "acme");
     setOrgRegion("acme-internal", ACME, ACME);

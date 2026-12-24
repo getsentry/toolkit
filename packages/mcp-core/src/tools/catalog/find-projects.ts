@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { UserInputError } from "../../errors";
 import { apiServiceFromContext } from "../../internal/tool-helpers/api";
 import { defineTool } from "../../internal/tool-helpers/define";
 import { structuredResult } from "../../internal/tool-helpers/results";
@@ -9,7 +8,7 @@ import {
   ParamRegionUrl,
   ParamSearchQuery,
 } from "../../schema";
-import { ALL_SKILLS } from "../../skills";
+import { ALL_ACCESS } from "../../access";
 import { setTargetTagsAndAttributes } from "../../telem/scope";
 import type { ServerContext } from "../../types";
 
@@ -28,7 +27,7 @@ export const findProjectsOutputSchema = z.object({
 export default defineTool({
   name: "find_projects",
   title: "Find Projects",
-  skills: ALL_SKILLS, // Foundational tool - available to all skills
+  access: ALL_ACCESS, // Foundational tool - available to all access
   requiredScopes: ["project:read"],
   description: `List or search projects in a Sentry organization. Returns project slugs, ${RESULT_LIMIT} per page.`,
   inputSchema: {
@@ -52,12 +51,6 @@ export default defineTool({
       regionUrl: params.regionUrl ?? undefined,
     });
     const organizationSlug = params.organizationSlug;
-
-    if (!organizationSlug) {
-      throw new UserInputError(
-        "Organization slug is required. Please provide an organizationSlug parameter.",
-      );
-    }
 
     setTargetTagsAndAttributes({ organizationSlug });
 

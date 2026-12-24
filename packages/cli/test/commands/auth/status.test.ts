@@ -117,6 +117,7 @@ describe("statusCommand.func", () => {
   let listOrgsSpy: MockInstance<
     (typeof apiClient)["listOrganizationsUncached"]
   >;
+  let getScopesSpy: MockInstance<(typeof apiClient)["getCurrentAuthScopes"]>;
   let func: StatusFunc;
 
   beforeEach(async () => {
@@ -128,6 +129,7 @@ describe("statusCommand.func", () => {
     getDefaultProjectSpy = vi.spyOn(dbDefaults, "getDefaultProject");
     getDbPathSpy = vi.spyOn(dbIndex, "getDbPath");
     listOrgsSpy = vi.spyOn(apiClient, "listOrganizationsUncached");
+    getScopesSpy = vi.spyOn(apiClient, "getCurrentAuthScopes");
 
     // Defaults that most tests override
     getAuthTokenSpy.mockReturnValue("fake-oauth-token");
@@ -136,6 +138,7 @@ describe("statusCommand.func", () => {
     getDefaultProjectSpy.mockReturnValue(null);
     getDbPathSpy.mockReturnValue("/fake/db/path");
     listOrgsSpy.mockResolvedValue([]);
+    getScopesSpy.mockResolvedValue(null);
 
     func = (await statusCommand.loader()) as unknown as StatusFunc;
   });
@@ -149,6 +152,7 @@ describe("statusCommand.func", () => {
     getDefaultProjectSpy.mockRestore();
     getDbPathSpy.mockRestore();
     listOrgsSpy.mockRestore();
+    getScopesSpy.mockRestore();
   });
 
   /** Default flags for most tests (human output) */
@@ -598,6 +602,41 @@ describe("statusCommand.func", () => {
       const parsed = JSON.parse(getOutput());
       expect(parsed.token.display).not.toBe("sntrys_abc123def456");
       expect(parsed.token.display).toContain("...");
+    });
+
+    test("lists the token's scopes, sorted", async () => {
+      getAuthConfigSpy.mockReturnValue({
+        token: "sntrys_abc",
+        source: "oauth",
+      });
+      isAuthenticatedSpy.mockReturnValue(true);
+      getScopesSpy.mockResolvedValue(["project:read", "event:read"]);
+
+      const json = createContext();
+      await func.call(json.context, jsonFlags);
+      expect(JSON.parse(json.getOutput()).scopes).toEqual([
+        "event:read",
+        "project:read",
+      ]);
+
+      const human = createContext();
+      await func.call(human.context, humanFlags);
+      expect(human.getOutput()).toContain("Scopes");
+      expect(human.getOutput()).toContain("event:read");
+    });
+
+    test("omits scopes when the API root fails", async () => {
+      getAuthConfigSpy.mockReturnValue({
+        token: "sntrys_abc",
+        source: "oauth",
+      });
+      isAuthenticatedSpy.mockReturnValue(true);
+      getScopesSpy.mockRejectedValue(new Error("Network error"));
+
+      const { context, getOutput } = createContext();
+      await func.call(context, jsonFlags);
+
+      expect(JSON.parse(getOutput()).scopes).toBeUndefined();
     });
 
     test("JSON includes verification error on failure", async () => {
