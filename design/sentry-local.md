@@ -292,6 +292,12 @@ account.
   that can't be known, it is waited for. The ones left out are always named,
   because a service where someone forgot to add Sentry looks the same as one
   without it on purpose. When no service uses Sentry, any event counts.
+- When an app is quiet for a few seconds after it answers, `--verify` visits
+  its page once, because most apps send nothing before that
+  (`sentry-local#verify-visits-page`). It opens a browser only for a person at
+  a terminal, and else sends one plain request. It takes the URL that the app
+  prints or the port that a Compose service publishes, never one guessed from
+  the code, and only on loopback.
 - With several commands, `--verify` succeeds only when a trace that crosses
   them arrives, by the same test as a session
   (`sentry-local#verify-commands-trace`).
@@ -323,6 +329,8 @@ account.
 - `pydantic-settings` doesn't keep the empty `SENTRY_DSN` of a Python app. With
   `env_ignore_empty=True` it reads the dotenv file's DSN, so the app sends to
   Sentry too, and without it a field typed as a URL stops the app at startup.
+- `--verify` visits no page in a run of several apps or a session, where it
+  waits for a trace.
 - `--verify` waits for a Docker Compose job that ends on its own, unless
   another service waits for it with `service_completed_successfully`.
 - Compose services are senders of a run, not its processes: `session view`,

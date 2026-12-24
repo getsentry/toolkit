@@ -114,11 +114,13 @@ If your app uses both a Sentry SDK and OpenTelemetry and you see each span twice
 
 ### Check your setup
 
-`sentry local run --verify -- <command>` starts your app, waits for its first event, and stops it. It exits 0 when an event arrives and fails when none does within 30 seconds. Change the limit with `--timeout <seconds>`. Most servers send nothing until they handle a request, so send one while it waits.
+`sentry local run --verify -- <command>` starts your app, waits for its first event, and stops it. It exits 0 when an event arrives and fails when none does within 30 seconds. Change the limit with `--timeout <seconds>`.
+
+Most apps send nothing until someone opens their page or sends a request. If yours is quiet for a few seconds, `--verify` visits the first local URL it prints, or the port that a Docker Compose service publishes. In a terminal it opens your browser. In CI, for a coding agent, or without a browser it sends one plain request, which doesn't run browser code, so open the page of a browser app yourself. It prints no URL? Send it a request while `--verify` waits.
 
 With [several apps](#run-several-apps), `--verify` waits for a trace that crosses two of them, such as a browser request and the API call it made. If none arrives, the error says what's missing.
 
-With [Docker Compose](#use-docker-compose), `--verify` waits for an event from each service whose code or environment mentions Sentry or OpenTelemetry, and names the ones it skips. A browser app sends nothing until someone opens its page, so open it while it waits. To check only some services, name them: `sentry local run --verify -- docker compose up web api`.
+With [Docker Compose](#use-docker-compose), `--verify` waits for an event from each service whose code or environment mentions Sentry or OpenTelemetry, and names the ones it skips. To check only some services, name them: `sentry local run --verify -- docker compose up web api`.
 
 ## App output as logs
 

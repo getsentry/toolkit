@@ -174,6 +174,7 @@ import {
   takeDetachedMarker,
   validateDetach,
 } from "./detached-run.js";
+import { createPageVisitor } from "./page-visit.js";
 import { COMPOSE_STOP_GRACE_MS, gracefulKill } from "./stop-app.js";
 import { addItemTypes, waitForServices } from "./verify-services.js";
 import type { LocalProcess } from "../../output-schemas/local.js";
@@ -356,12 +357,10 @@ function childStdio(piped: boolean): StdioOptions {
   return piped ? ["inherit", "pipe", "pipe"] : "inherit";
 }
 
-/** Forward the wrapped app's console output without contaminating NDJSON. */
+/** Forward the wrapped app's piped output without contaminating NDJSON. */
 function forwardChildOutput(child: ChildProcess, useJson: boolean): void {
-  if (!useJson) {
-    return;
-  }
-  child.stdout?.pipe(process.stderr, { end: false });
+  // oxlint-disable-next-line sentry-cli/no-process-stdout-in-commands -- the app's own stdout, passed through
+  child.stdout?.pipe(useJson ? process.stderr : process.stdout, { end: false });
   child.stderr?.pipe(process.stderr, { end: false });
 }
 
@@ -2412,8 +2411,14 @@ async function* runWithVerify(
     );
   }
 
+  const pages = createPageVisitor({
+    ownUrls: [spotlightUrl, childEnv["SENTRY_SPOTLIGHT"]],
+    hasSent: (app) => awaited?.missing().includes(app) === false,
+  });
   let child: ChildProcess;
   const useJson = flags.json;
+  // Compose prints the ports of its containers, not those they get here.
+  const piped = useJson || (flags["capture-output"] && !compose);
   // The shell passes no signal on, so its app gets its own group to stop.
   const ownGroup = shell
     ? process.platform !== "win32"
@@ -2422,14 +2427,26 @@ async function* runWithVerify(
     const [cmd = "", ...cmdArgs] = compose?.args ?? wrangler.args;
     const options = {
       cwd,
-      env: { ...childEnv, ...compose?.env },
-      stdio: childStdio(useJson),
+      env: {
+        ...childEnv,
+        ...compose?.env,
+        ...(piped && outputCaptureEnv(childEnv, !useJson && isatty(1))),
+      },
+      stdio: childStdio(piped),
       detached: ownGroup,
     };
     child = shell
       ? spawn(cmd, [], { ...options, shell })
       : spawnUserCommand(cmd, cmdArgs, { ...options, resolveCwd: cwd });
     forwardChildOutput(child, useJson);
+    if (!compose) {
+      pages.watch(SINGLE_COMMAND_NAME, child);
+    }
+    for (const { name, page } of composeProject?.services ?? []) {
+      if (page && awaited?.names.includes(name)) {
+        pages.visit(name, page);
+      }
+    }
   } catch (err) {
     await compose?.cleanup();
     await shutdownServer(server);
@@ -2510,8 +2527,10 @@ async function* runWithVerify(
     }
   }
 
+  pages.stop();
   // Before the stop: what a service sends while it shuts down came too late.
   const progress = awaited?.progress() ?? "";
+  const pageHint = pages.hint(awaited?.missing() ?? [SINGLE_COMMAND_NAME]);
   // Clean up — keep signal handlers active during graceful kill
   try {
     await gracefulKill(
@@ -2552,10 +2571,10 @@ async function* runWithVerify(
     }
     case "timeout": {
       const connected = connectedNote();
+      if (pageHint && (awaited || !(connected || wrangler.injected))) {
+        logger.warn(pageHint);
+      }
       if (awaited) {
-        logger.warn(
-          "A server sends nothing until it handles a request, and a browser app until someone opens its page. Do that while --verify waits.",
-        );
         // The hint about the DSN is for a run where no SDK got through.
         if (progress.startsWith("nothing")) {
           logger.warn(dsnHint(compose?.dsnBlockedBy));
