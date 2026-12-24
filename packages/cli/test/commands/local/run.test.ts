@@ -2412,7 +2412,13 @@ setTimeout(() => {}, 3000);
       const count = 25_000;
       const lines = await recordedLines({
         chatty: [flood("chatty", count, 0), print("chatty tail", 1)],
-        quiet: [print("quiet start", 0), print("quiet tail", 1500)],
+        quiet: [
+          print("quiet start", 0),
+          print("quiet tail", 1500),
+          // The first app to exit ends the run, and on a busy machine the
+          // flood takes longer than an app's usual 3 s. So this one stays.
+          print("never printed", 60_000),
+        ],
       });
       const linesOf = (app: string, prefix = "") =>
         lines
