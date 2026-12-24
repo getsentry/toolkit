@@ -11,7 +11,7 @@ requires:
 
 Work with Sentry releases
 
-### `sentry release list [<org/project>]`
+### `sentry release list [<org/project>] [<query>]`
 
 List releases with adoption and health metrics
 
@@ -19,11 +19,11 @@ List releases with adoption and health metrics
 
 | Argument | Description |
 |----------|-------------|
-| `[<org/project>]` | &lt;org&gt;/ (all projects), &lt;org&gt;/&lt;project&gt;, or &lt;project&gt; (search) |
+| `[<org/project>]` | &lt;org&gt;/ (all projects), &lt;org&gt;/&lt;project&gt;, or &lt;name&gt; (a project, else matching versions) |
+| `[<query>]` | Part of a version, or release search syntax; searches all environments unless -e is set |
 
 **Flags:**
 - `-n, --limit <value> - Maximum number of releases to list - (default: "25")`
-- `-q, --query <value> - Search by part of a version or with release search syntax, in all environments unless -e is set`
 - `-s, --sort <value> - Sort: date, sessions, users, crash_free_sessions (cfs), crash_free_users (cfu) - (default: "date")`
 - `-e, --environment <value>... - Filter by environment (repeatable, comma-separated)`
 - `-t, --period <value> - Health stats period (e.g., 24h, 7d, 14d, 90d) - (default: "90d")`
@@ -84,10 +84,13 @@ sentry release list my-org/
 sentry release list my-org/my-project
 
 # Find releases by part of their version
-sentry release list my-org/ --query 1.2
+sentry release list my-org/ 1.2
 
 # Find releases from a version up
-sentry release list my-org/ --query "release.version:>=2.0.0"
+sentry release list my-org/my-project 'release.version:>=2.0.0'
+
+# Search the detected project
+sentry release list 1.2
 
 # Sort by crash-free sessions
 sentry release list --sort cfs

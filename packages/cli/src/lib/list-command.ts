@@ -489,20 +489,25 @@ function getSubcommandsForRoute(routeName: string): GroupSubcommands {
  * @param target - The raw positional argument
  * @param stderr - Writable stream for the hint message
  * @param routeName - Singular route name (e.g. "project", "issue")
+ * @param hasMoreArguments - Whether arguments follow the target. They were
+ *   parsed as what comes after it (`releases list my-org/` would search for
+ *   `my-org/`), so `list` can't be dropped
  * @returns The original target, or `undefined` if it was `list`
- * @throws {PluralSubcommandError} When the target names another subcommand
+ * @throws {PluralSubcommandError} When the target names another subcommand,
+ *   or `list` with more arguments
  */
 export function interceptSubcommand(
   target: string | undefined,
   stderr: { write(s: string): void },
   routeName: string,
+  hasMoreArguments = false,
 ): string | undefined {
   if (!(target && isSubcommandName(target, routeName))) {
     return target;
   }
   const name = target.trim();
   const subcommands = getSubcommandsForRoute(routeName);
-  if (!subcommands.list.has(name)) {
+  if (hasMoreArguments || !subcommands.list.has(name)) {
     // Name the subcommand, not its alias: `releases new` → `release create`
     const command = sentry`${routeName} ${subcommands.all.get(name) ?? name}`;
     throw new PluralSubcommandError(
@@ -638,7 +643,12 @@ export function buildListCommand<
       interceptSubcommand(skipped, ctx.stderr, routeName);
     } else if (
       typeof rawTarget === "string" &&
-      interceptSubcommand(rawTarget, ctx.stderr, routeName) === undefined
+      interceptSubcommand(
+        rawTarget,
+        ctx.stderr,
+        routeName,
+        args[1] !== undefined,
+      ) === undefined
     ) {
       args[0] = undefined;
     }

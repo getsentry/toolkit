@@ -660,7 +660,7 @@ Search and inspect Session Replays
 
 Work with Sentry releases
 
-- `sentry release list [<org/project>]` — List releases with adoption and health metrics
+- `sentry release list [<org/project>] [<query>]` — List releases with adoption and health metrics
 - `sentry release view <org/version>` — View release details with health metrics
 - `sentry release create <org/version>` — Create a release
 - `sentry release finalize <org/version>` — Finalize a release
