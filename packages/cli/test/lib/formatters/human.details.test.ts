@@ -586,6 +586,27 @@ describe("formatEventDetails", () => {
     expect(result).toContain("app/main.py");
   });
 
+  test("shows the message of an event without an exception", () => {
+    const message = "low stock: *3* left\nsku_1_2";
+    const result = stripAnsi(formatEventDetails(createMockEvent({ message })));
+    expect(result).toContain("Message");
+    expect(result).toContain("low stock: *3* left");
+    expect(result).toContain("sku_1_2");
+
+    const withException = createMockEvent({
+      message,
+      entries: [
+        {
+          type: "exception",
+          data: { values: [{ type: "TypeError", value: "x is undefined" }] },
+        },
+      ],
+    });
+    const error = stripAnsi(formatEventDetails(withException));
+    expect(error).toContain("x is undefined");
+    expect(error).not.toContain("low stock");
+  });
+
   test("includes trace context when present", () => {
     const result = stripAnsi(
       formatEventDetails(

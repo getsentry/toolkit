@@ -1685,6 +1685,9 @@ export function formatEventDetails(
       sections.push(
         buildStackTraceMarkdown(exceptionEntry, event.platform ?? undefined),
       );
+    } else if (event.message) {
+      // Without an exception, such as from captureMessage, this is the event.
+      sections.push("", "### Message", "", codeBlock(event.message));
     }
 
     // Breadcrumbs
