@@ -657,9 +657,8 @@ describe.each([false, true])("repeated event IDs (scoped: %s)", (scoped) => {
     ).toEqual(bodies);
   });
 
-  test("keeps one event whose ID is only in its item, as event list shows it", async () => {
+  test("keeps one event whose ID is only in its item", async () => {
     const fixture = receiver(scoped);
-    // Without a header event ID, event list uses the item's.
     for (const [itemHeader, payload] of [
       [{ type: "event" }, { event_id: eventId, message: "payload id" }],
       [{ type: "event", event_id: eventId }, { message: "item header id" }],
@@ -739,9 +738,6 @@ test.each([
         "base64",
       ).toString(),
     ).toBe(body);
-    expect(
-      await (await plane.app.request(`${base}/events`, { headers })).json(),
-    ).toEqual({ events: [] });
     const accepted = await plane.app.request(ingest, {
       method: "POST",
       headers: { "Content-Type": "application/x-sentry-envelope" },

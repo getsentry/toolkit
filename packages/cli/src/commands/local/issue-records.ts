@@ -15,7 +15,7 @@ import { omitUndefined } from "../../lib/omit-undefined.js";
 import type { ParsedReceiverEnvelope } from "./envelope.js";
 import { groupingKey } from "./event-grouping.js";
 import { type LocalEventRecord, toProjectEvent } from "./event-records.js";
-import { record, text } from "./event-summary.js";
+import { record, text } from "./payload-values.js";
 import { exceptionValues } from "./exception-values.js";
 import { ERRORS, type SearchDataset } from "./search-datasets.js";
 

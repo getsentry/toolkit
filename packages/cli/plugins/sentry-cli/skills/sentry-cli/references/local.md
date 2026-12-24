@@ -107,95 +107,6 @@ View a raw Local envelope
 | `contentType` | string | Content type it was sent with |
 | `data` | string | The raw envelope, base64-encoded |
 
-### `sentry local event list <session> [<process>...]`
-
-List decoded events for a Local session
-
-**Arguments:**
-
-| Argument | Description |
-|----------|-------------|
-| `<session> [<process>...]` | Session ID or name, then the processes whose events to list (all when none are named) |
-
-**Flags:**
-- `--type <value>... - Only list events of this type (repeatable)`
-- `-n, --limit <value> - Show only the newest N`
-
-**JSON Fields** (use `--json --fields` to select specific fields):
-
-`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
-
-| Field | Type | Description |
-|-------|------|-------------|
-| `events` | array | Decoded envelopes, oldest first; with --limit, the newest of them |
-| `events[].eventId` | string | Event ID, <replay_id>:<segment_id> for a replay segment, or the envelope ID |
-| `events[].envelopeId` | string | Envelope ID |
-| `events[].itemTypes` | array | Type of each item |
-| `events[].type` | string | error, message, or the item type, such as transaction, log, or span |
-| `events[].level` | string | Event or log level |
-| `events[].title` | string | Error, message, log text, or transaction or span name |
-| `events[].timestamp` | string | When the SDK recorded it, ISO 8601 |
-| `events[].traceId` | string | Trace ID, when the item or envelope header has one |
-| `events[].count` | number | Logs in a log batch, or spans in a span batch |
-| `events[].process` | string | Process of a `local run --session` that sent it: its --app name, or its position |
-| `events[].receivedAt` | string | When the receiver accepted it, ISO 8601 |
-
-### `sentry local event view <session event...>`
-
-View a decoded Local event
-
-**Arguments:**
-
-| Argument | Description |
-|----------|-------------|
-| `<session event...>` | Session and event ID, or its first 8+ characters |
-
-**JSON Fields** (use `--json --fields` to select specific fields):
-
-| Field | Type | Description |
-|-------|------|-------------|
-| `eventId` | string | Event ID, <replay_id>:<segment_id> for a replay segment, or the envelope ID |
-| `envelopeId` | string | Envelope ID |
-| `itemTypes` | array | Type of each item |
-| `type` | string | error, message, or the item type, such as transaction, log, or span |
-| `level` | string | Event or log level |
-| `title` | string | Error, message, log text, or transaction or span name |
-| `timestamp` | string | When the SDK recorded it, ISO 8601 |
-| `traceId` | string | Trace ID, when the item or envelope header has one |
-| `count` | number | Logs in a log batch, or spans in a span batch |
-| `process` | string | Process of a `local run --session` that sent it: its --app name, or its position |
-| `receivedAt` | string | When the receiver accepted it, ISO 8601 |
-| `envelope` | unknown | The decoded envelope: [header, [[item header, payload], …]] |
-
-### `sentry local log list <session> [<process>...]`
-
-List logs in a Local session
-
-**Arguments:**
-
-| Argument | Description |
-|----------|-------------|
-| `<session> [<process>...]` | Session ID or name, then the processes whose logs to list (all when none are named) |
-
-**Flags:**
-- `--level <value> - Only list logs at this level or more severe`
-- `-n, --limit <value> - Show only the newest N - (default: "100")`
-
-**JSON Fields** (use `--json --fields` to select specific fields):
-
-`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
-
-| Field | Type | Description |
-|-------|------|-------------|
-| `logs` | array | Logs, oldest first; with --limit, the newest of them |
-| `logs[].body` | string | Log text, without ANSI codes |
-| `logs[].level` | string | Level the SDK sent, such as info, warn, or error |
-| `logs[].timestamp` | number | When the SDK wrote it, epoch seconds |
-| `logs[].traceId` | string | Trace it was written in |
-| `logs[].spanId` | string | Span it was written in |
-| `logs[].process` | string | Process of a `local run --session` that sent it: its --app name, or its position |
-| `hasMore` | boolean | Whether --limit left out older logs |
-
 ### `sentry local serve`
 
 Start the local dev server and tail events
@@ -458,74 +369,6 @@ Clear a Local telemetry session
 |-------|------|-------------|
 | `ok` | boolean | Always true |
 
-### `sentry local trace list <session> [<process>...]`
-
-List traces in a Local session
-
-**Arguments:**
-
-| Argument | Description |
-|----------|-------------|
-| `<session> [<process>...]` | Session ID or name, then the processes whose traces to list (all when none are named) |
-
-**Flags:**
-- `-n, --limit <value> - Show only the newest N`
-
-**JSON Fields** (use `--json --fields` to select specific fields):
-
-`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
-
-| Field | Type | Description |
-|-------|------|-------------|
-| `traces` | array | Traces of the session, latest start first; with --limit, the newest of them |
-| `traces[].traceId` | string | Trace ID |
-| `traces[].root` | string | Name of the earliest root span, or of the first error when there are no spans |
-| `traces[].rootOp` | string | Operation of the earliest root span |
-| `traces[].startTimestamp` | number | Earliest start, epoch seconds |
-| `traces[].durationMs` | number | From the earliest start to the latest end, milliseconds |
-| `traces[].spanCount` | number | Spans in the trace |
-| `traces[].failedSpanCount` | number | Spans with a failed status |
-| `traces[].errorCount` | number | Error and message events |
-| `traces[].logCount` | number | Logs |
-| `traces[].processes` | array | Processes of a `local run --session` that sent some of it, by --app name or position |
-
-### `sentry local trace view <session trace-id...>`
-
-View a Local trace as a span tree
-
-**Arguments:**
-
-| Argument | Description |
-|----------|-------------|
-| `<session trace-id...>` | Session and trace ID, or its first 8+ characters |
-
-**JSON Fields** (use `--json --fields` to select specific fields):
-
-`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
-
-| Field | Type | Description |
-|-------|------|-------------|
-| `traceId` | string | Trace ID |
-| `root` | string | Name of the earliest root span, or of the first error when there are no spans |
-| `rootOp` | string | Operation of the earliest root span |
-| `startTimestamp` | number | Earliest start, epoch seconds |
-| `durationMs` | number | From the earliest start to the latest end, milliseconds |
-| `spanCount` | number | Spans in the trace |
-| `failedSpanCount` | number | Spans with a failed status |
-| `errorCount` | number | Error and message events |
-| `logCount` | number | Logs |
-| `processes` | array | Processes of a `local run --session` that sent some of it, by --app name or position |
-| `spans` | array | Root spans in the shape of the trace API's spans (span_id, op, description, start_timestamp, duration, status), each with its children, errors and logs nested |
-| `errors` | array | Errors whose span is not in the session |
-| `errors[].eventId` | string | Event ID |
-| `errors[].level` | string | Event level |
-| `errors[].title` | string | Error or message |
-| `errors[].timestamp` | number | When the SDK recorded it, epoch seconds |
-| `logs` | array | Logs whose span is not in the session |
-| `logs[].level` | string | Log level |
-| `logs[].body` | string | Log text |
-| `logs[].timestamp` | number | When the SDK recorded it, epoch seconds |
-
 ### `sentry local run <command...>`
 
 Run a command with the local dev server enabled
@@ -597,8 +440,11 @@ sentry local run web -- npm run dev
 sentry local session list --json
 sentry local session view web --json
 sentry local session retention web --max-envelopes 2000
-sentry local event list web --json
-sentry local event view web <event-id> --json
+sentry issue list @local/web --json
+sentry issue view @local/<issue-id> --json
+sentry trace list @local/web --json
+sentry trace view @local/<trace-id> --json
+sentry log list @local/web --json
 sentry local envelope list web --json
 sentry local envelope view web <envelope-id> --json
 sentry local session reset web
@@ -615,7 +461,7 @@ sentry local session restart app api
 
 # Start the project's processes in the background, wait until they are ready, then read their logs and stop them
 sentry local run --wait --timeout 60 --session app
-sentry local log list app
+sentry log list @local/app
 sentry local session close app
 
 # Run your app and open the Sentry Local UI
