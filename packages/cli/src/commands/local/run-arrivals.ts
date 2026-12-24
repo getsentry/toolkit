@@ -132,7 +132,7 @@ function agentSteps(context: NothingArrivedContext): string[] {
   } else {
     const label = commandArg(context.session);
     steps.push(
-      `Check what arrived: ${sentry`local event list ${label} --json`}`,
+      `Check what arrived: ${sentry`local envelope list ${label} --json`}`,
     );
   }
   steps.push(`For each SDK's setup, read ${sentry`help local run`}.`);
