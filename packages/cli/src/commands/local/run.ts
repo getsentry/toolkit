@@ -127,6 +127,7 @@ import {
 import { createRecordStream } from "../../lib/record-stream.js";
 import type { LocalObservation } from "../../output-schemas/local.js";
 import {
+  type ArrivalTracker,
   createArrivalTracker,
   dsnHint,
   localDsn,
@@ -1251,6 +1252,13 @@ export const runCommand = buildCommand({
       ? createTraceLinkTracker({ since: runStart })
       : undefined;
     const arrivals = createArrivalTracker(runStart);
+    // What each app sent, so --verify visits only the page of a silent one.
+    const sent = new Map<string, ArrivalTracker>();
+    const noteSender = (name: string, envelope: TraceLinkEnvelope) => {
+      const tracker = sent.get(name) ?? createArrivalTracker(runStart);
+      sent.set(name, tracker);
+      tracker.add(envelope);
+    };
     const verifyState: {
       link?: TraceLink | undefined;
       stop?: () => void;
@@ -1416,7 +1424,10 @@ export const runCommand = buildCommand({
           commandSource,
           cwd: this.cwd,
           named: own,
-          onEnvelope: (envelope) => captures.get(name)?.observe(envelope),
+          onEnvelope: (envelope) => {
+            captures.get(name)?.observe(envelope);
+            noteSender(name, envelope);
+          },
         });
         if (captureOutput) {
           // In JSON mode the app's output reaches no terminal.
@@ -1456,6 +1467,7 @@ export const runCommand = buildCommand({
             composeProject,
             (service) => urlsFor(service).ingestUrl,
             this.cwd,
+            noteSender,
           ));
         apps = [
           {
@@ -1544,6 +1556,16 @@ export const runCommand = buildCommand({
         captures.set(app.name, capture);
       }
     }
+
+    const pages = flags.verify
+      ? createPageVisitor({
+          ownUrls: [
+            spotlightUrl,
+            ...apps.map(({ env }) => env["SENTRY_SPOTLIGHT"]),
+          ],
+          hasSent: (name) => sent.get(name)?.telemetry === true,
+        })
+      : undefined;
 
     // Set once the run ends; a process that exits after that is being
     // stopped with the rest.
@@ -1688,6 +1710,9 @@ export const runCommand = buildCommand({
       } else if (proc.output) {
         child.stdout?.pipe(proc.output.stdout, { end: false });
         child.stderr?.pipe(proc.output.stderr, { end: false });
+      }
+      if (!compose) {
+        pages?.watch(app.name, child);
       }
       child.on("close", (code, signal) =>
         onExit(proc, child, { code, signal }),
@@ -1836,6 +1861,11 @@ export const runCommand = buildCommand({
     };
 
     startDue();
+    for (const { name, page, sources } of composeProject?.services ?? []) {
+      if (page && sources.length > 0) {
+        pages?.visit(name, page);
+      }
+    }
     processControl.restart = (name) => {
       const proc = procs.find(({ app }) => app.name === name);
       if (proc) {
@@ -1919,6 +1949,7 @@ export const runCommand = buildCommand({
       exit = yield* records.until(runEnded);
     } finally {
       ended = true;
+      pages?.stop();
       for (const { stopProbe } of procs) {
         stopProbe?.();
       }

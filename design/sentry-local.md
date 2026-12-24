@@ -329,8 +329,6 @@ account.
 - `pydantic-settings` doesn't keep the empty `SENTRY_DSN` of a Python app. With
   `env_ignore_empty=True` it reads the dotenv file's DSN, so the app sends to
   Sentry too, and without it a field typed as a URL stops the app at startup.
-- `--verify` visits no page in a run of several apps or a session, where it
-  waits for a trace.
 - `--verify` waits for a Docker Compose job that ends on its own, unless
   another service waits for it with `service_completed_successfully`.
 - Compose services are senders of a run, not its processes: `session view`,
