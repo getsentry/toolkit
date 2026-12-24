@@ -28,6 +28,12 @@ import { colorizeSql, formatSqlBlock, isDbSpanOp } from "./sql.js";
 import { type Column, formatTable } from "./table.js";
 import { renderTextTable } from "./text-table.js";
 import { computeSpanDurationMs, formatRelativeTime } from "./time-utils.js";
+import {
+  isFailedSpanStatus,
+  isTraceIssue,
+  SPAN_STATUS_ATTRIBUTE,
+  traceSpanStatus,
+} from "./trace-items.js";
 import type { FlatSpanSchema } from "../../output-schemas/span.js";
 
 /**
@@ -143,6 +149,10 @@ export type TraceSummary = {
   duration: number;
   /** Total number of spans in the trace */
   spanCount: number;
+  /** Spans with a failed status, when the trace was requested with it */
+  failedSpanCount?: number;
+  /** Number of errors in the trace */
+  errorCount: number;
   /** Project slugs involved in the trace */
   projects: string[];
   /** Root transaction name (e.g., "GET /api/users") */
@@ -167,6 +177,8 @@ const TRACE_FIELD_ROOTS = new Set([
   "traceId",
   "duration",
   "spanCount",
+  "failedSpanCount",
+  "errorCount",
   "projects",
   "rootTransaction",
   "rootOp",
@@ -198,6 +210,10 @@ export function parseTraceFields(
       const attribute = TRACE_ATTRIBUTE_PATH.exec(field)?.[1];
       if (attribute) {
         additionalAttributes.add(attribute);
+      }
+      // Counted from the statuses, which spans carry only on request.
+      if (root === "failedSpanCount") {
+        additionalAttributes.add(SPAN_STATUS_ATTRIBUTE);
       }
     } else {
       attributes.push(field);
@@ -262,6 +278,15 @@ function isValidTimestamp(ts: number): boolean {
   return Number.isFinite(ts) && ts > 0;
 }
 
+/** `N spans` or `N spans, M failed`. */
+export function formatSpanCounts(
+  spanCount: number,
+  failedSpanCount: number,
+): string {
+  const spans = `${spanCount} span${spanCount === 1 ? "" : "s"}`;
+  return failedSpanCount > 0 ? `${spans}, ${failedSpanCount} failed` : spans;
+}
+
 /**
  * Recursively count spans and collect metadata from a span tree.
  */
@@ -270,6 +295,8 @@ function walkSpanTree(
   isRoot: boolean,
   state: {
     spanCount: number;
+    failedSpanCount: number | undefined;
+    errorCount: number;
     minStart: number;
     maxEnd: number;
     projects: Set<string>;
@@ -277,7 +304,20 @@ function walkSpanTree(
     rootOp?: string | undefined;
   },
 ): void {
+  if (span.project_slug) {
+    state.projects.add(span.project_slug);
+  }
+  if (isTraceIssue(span)) {
+    if (span.event_type === "error") state.errorCount += 1;
+    return;
+  }
   state.spanCount += 1;
+  state.errorCount += span.errors?.length ?? 0;
+  const status = traceSpanStatus(span);
+  if (status !== undefined) {
+    state.failedSpanCount =
+      (state.failedSpanCount ?? 0) + (isFailedSpanStatus(status) ? 1 : 0);
+  }
 
   // Only use timestamps that are valid positive numbers.
   // Some spans have start_timestamp=0 or timestamp=0 which would corrupt
@@ -292,9 +332,6 @@ function walkSpanTree(
   const endTs = span.end_timestamp || span.timestamp;
   if (endTs !== undefined && isValidTimestamp(endTs)) {
     state.maxEnd = Math.max(state.maxEnd, endTs);
-  }
-  if (span.project_slug) {
-    state.projects.add(span.project_slug);
   }
   if (isRoot && !state.rootTransaction) {
     state.rootTransaction = span.transaction ?? span.description ?? undefined;
@@ -323,6 +360,8 @@ export function computeTraceSummary(
 ): TraceSummary {
   const state = {
     spanCount: 0,
+    failedSpanCount: undefined as number | undefined,
+    errorCount: 0,
     minStart: Number.POSITIVE_INFINITY,
     maxEnd: 0,
     projects: new Set<string>(),
@@ -348,6 +387,10 @@ export function computeTraceSummary(
     traceId,
     duration,
     spanCount: state.spanCount,
+    ...(state.failedSpanCount !== undefined && {
+      failedSpanCount: state.failedSpanCount,
+    }),
+    errorCount: state.errorCount,
     projects: [...state.projects],
     rootTransaction: state.rootTransaction,
     rootOp: state.rootOp,
@@ -376,7 +419,11 @@ export function formatTraceSummary(
     kvRows.push(["Root", `${opPrefix}${tableCell(summary.rootTransaction)}`]);
   }
   kvRows.push(["Duration", formatTraceDuration(summary.duration)]);
-  kvRows.push(["Spans", String(summary.spanCount)]);
+  kvRows.push([
+    "Spans",
+    formatSpanCounts(summary.spanCount, summary.failedSpanCount ?? 0),
+  ]);
+  kvRows.push(["Errors", String(summary.errorCount)]);
   if (summary.projects.length > 0) {
     kvRows.push(["Projects", summary.projects.join(", ")]);
   }

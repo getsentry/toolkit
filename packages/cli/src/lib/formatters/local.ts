@@ -26,6 +26,7 @@ import { shellQuote } from "../utils.js";
 import { logger } from "../logger.js";
 import { blue, bold, cyan, green, muted, red, yellow } from "./colors.js";
 import { stripAnsi } from "./plain-detect.js";
+import { isFailedSpanStatus } from "./trace-items.js";
 import type {
   AttributeSource,
   SemanticSpanDisplay,
@@ -931,26 +932,6 @@ function formatSpanTraceHint(span: StreamedSpan): string {
   return span.trace_id && TRACE_ID_RE.test(span.trace_id)
     ? ` ${muted(`[trace:${span.trace_id.toLowerCase().slice(0, TRACE_ID_SHORT_LEN)}]`)}`
     : "";
-}
-
-/**
- * Span statuses that are not failures: `ok`, OTel's `unset`, and the two that
- * Sentry's failure rate also leaves out, `cancelled` and `unknown`.
- */
-const NON_FAILED_SPAN_STATUSES = new Set([
-  "ok",
-  "unset",
-  "cancelled",
-  "unknown",
-]);
-
-/** Whether a span status marks a failed span, such as `internal_error` or `error`. */
-export function isFailedSpanStatus(status: unknown): boolean {
-  return (
-    typeof status === "string" &&
-    status !== "" &&
-    !NON_FAILED_SPAN_STATUSES.has(status.toLowerCase())
-  );
 }
 
 /** How many of `spans` have a failed `status`. */

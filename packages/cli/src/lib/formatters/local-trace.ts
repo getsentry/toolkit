@@ -12,32 +12,18 @@ import type {
   LocalTraceSpan,
   LocalTraceView,
 } from "../../commands/local/trace-tree.js";
-import { red } from "./colors.js";
-import { plainSafeMuted } from "./human.js";
-import { isFailedSpanStatus, sanitize } from "./local.js";
+import { plainSafeMuted, plainSafeRed } from "./human.js";
+import { sanitize } from "./local.js";
 import { mdKvTable, renderMarkdown } from "./markdown.js";
-import { isPlainOutput } from "./plain-detect.js";
+import { isFailedSpanStatus } from "./trace-items.js";
 import { formatLocalDateTime } from "./time-utils.js";
-import { formatTraceDuration } from "./trace.js";
+import { formatSpanCounts, formatTraceDuration } from "./trace.js";
 
 /** A child line in the tree, placed by when it happened. */
 type TreeEntry =
   | { kind: "span"; time: number | undefined; span: LocalTraceSpan }
   | { kind: "error"; time: number | undefined; error: LocalTraceError }
   | { kind: "log"; time: number | undefined; log: LocalTraceLog };
-
-function plainSafeRed(text: string): string {
-  return isPlainOutput() ? text : red(text);
-}
-
-/** `N spans` or `N spans, M failed`. */
-export function formatSpanCounts(
-  spanCount: number,
-  failedSpanCount: number,
-): string {
-  const spans = `${spanCount} span${spanCount === 1 ? "" : "s"}`;
-  return failedSpanCount > 0 ? `${spans}, ${failedSpanCount} failed` : spans;
-}
 
 function formatSummary(view: LocalTraceView): string {
   const rows: [string, string][] = [];
