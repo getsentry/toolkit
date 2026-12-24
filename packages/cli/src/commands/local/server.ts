@@ -27,6 +27,8 @@ import {
   validateAllowedOriginsScope,
   warnAllowedOriginsIgnored,
 } from "./allowed-origins.js";
+import { crashSummary } from "./crash-error.js";
+
 /**
  * sentry local serve
  *
@@ -1465,11 +1467,11 @@ function processSSEEvent(
             showAttributes,
             itemHeader,
           )
-        : outputPrefix && isCapturedOutput(header)
+        : outputPrefix && isCapturedOutput(header) && itemHeader.type === "log"
           ? capturedLines(payload, outputPrefix)
           : formatItem(
               itemHeader.type,
-              payload,
+              isCapturedOutput(header) ? crashSummary(payload) : payload,
               header,
               itemHeader.type ?? "envelope",
               { showAttributes, replays },

@@ -723,7 +723,9 @@ describe("Local daemon E2E", () => {
       const { exitCode, stderr } = await detach(
         {
           api: {
-            command: await node("process.exit(3)"),
+            command: await node(
+              'console.error("Error: no database"); process.exit(3)',
+            ),
             availability: { restart: "exit_on_failure" },
           },
           web: await neverReady(),
@@ -732,6 +734,10 @@ describe("Local daemon E2E", () => {
       );
       expect(exitCode).toBe(3);
       expect(stderr).toContain("The run ended with code 3");
+      // One error for the crash, and none for web, which the run stopped.
+      const { stdout } = await cli("tail", "project", "--once", "-f", "error");
+      expect(stdout).toContain("api exited with code 3: Error: no database");
+      expect(stdout).not.toContain("web");
     }, 90_000);
   });
 

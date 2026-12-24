@@ -5,6 +5,7 @@ import {
   CONTROL_PLANE_PREFIX,
   createLocalControlPlane,
 } from "../../../src/commands/local/control-plane.js";
+import { crashEvent } from "../../../src/commands/local/crash-error.js";
 import { CAPTURED_OUTPUT_SDK_NAME } from "../../../src/commands/local/output-capture.js";
 import { tailCommand } from "../../../src/commands/local/tail.js";
 import { ResolutionError } from "../../../src/lib/errors.js";
@@ -146,6 +147,19 @@ describe("sentry local tail", () => {
     const json = startTail({ once: true, json: true }, "web");
     await json.done;
     expect(json.output).toContain('"message":"before"');
+  });
+
+  test("shows a crash as one line, because its output is already there", async () => {
+    const { id } = plane.sessionStore.create({ label: "web", cwd: "/web" });
+    await printed(id, "Error: boom");
+    await send(id, { sdk: { name: CAPTURED_OUTPUT_SDK_NAME } }, "event", {
+      ...crashEvent("web exited with code 1", ["Error: boom", "    at a"], 1),
+    });
+    const tail = startTail({ once: true }, "web");
+    await tail.done;
+    expect(tail.output).toMatch(
+      /^Error: boom\n.*web exited with code 1: Error: boom\n$/,
+    );
   });
 
   test("fails for a session that doesn't exist, and creates none", async () => {

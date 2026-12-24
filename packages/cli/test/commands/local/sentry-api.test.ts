@@ -199,7 +199,7 @@ const notice = envelope("event", {
   event_id: "f".repeat(32),
   timestamp: T0 + 5,
   level: "warning",
-  message: "cache cold",
+  message: "cache cold\n\nkey: cart",
 });
 
 async function sessionWith(...bodies: string[]) {
