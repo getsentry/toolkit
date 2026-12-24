@@ -32,6 +32,7 @@ import {
 import { sanitize, SENTRY_CONTENT_TYPE } from "../../lib/formatters/local.js";
 import { stripAnsi } from "../../lib/formatters/strip-ansi.js";
 import { logger } from "../../lib/logger.js";
+import { crashEvent, hasCrashError } from "./crash-error.js";
 import type { TraceLinkEnvelope } from "./trace-links.js";
 
 /** SDK name in the header of every envelope of captured output. */
@@ -85,6 +86,19 @@ export const MAX_RECENT_LINES = 10_000;
  * is found in too many lines to say that the app logs its output to Sentry.
  */
 const MIN_REPEATED_LOG_LENGTH = 8;
+
+/** How many of a process's last lines go into the error for its crash. */
+export const MAX_CRASH_LINES = 50;
+
+/**
+ * How long before a crash an SDK can have sent its error for it. SDKs wait
+ * about 2 seconds for it to go out. An older one is another problem, such as
+ * a failed request.
+ */
+const CRASH_ERROR_WINDOW_MS = 5000;
+
+/** How long the last envelopes may take to arrive after an app or run ends. */
+export const SETTLE_MS = 300;
 
 /** How long one envelope POST may take. */
 const SEND_TIMEOUT_MS = 5000;
@@ -151,6 +165,10 @@ function* logBodies(envelope: TraceLinkEnvelope): Generator<string> {
 export function insideOutputCapture(): boolean {
   return process.env[CAPTURING_OUTPUT_ENV] === "1";
 }
+
+const CAPTURED_OUTPUT_HEADER = {
+  sdk: { name: CAPTURED_OUTPUT_SDK_NAME, version: CLI_VERSION },
+};
 
 /** Whether an envelope header marks an envelope of captured output. */
 export function isCapturedOutput(header: Record<string, unknown>): boolean {
@@ -315,15 +333,12 @@ function buildOutputEnvelope(
     }
     return { timestamp, level, severity_number: severity, body, attributes };
   });
-  const header = {
-    sdk: { name: CAPTURED_OUTPUT_SDK_NAME, version: CLI_VERSION },
-  };
   const itemHeader = {
     type: "log",
     item_count: items.length,
     content_type: "application/vnd.sentry.items.log+json",
   };
-  return `${JSON.stringify(header)}\n${JSON.stringify(itemHeader)}\n${JSON.stringify({ items })}\n`;
+  return `${JSON.stringify(CAPTURED_OUTPUT_HEADER)}\n${JSON.stringify(itemHeader)}\n${JSON.stringify({ items })}\n`;
 }
 
 /** POST one envelope to a receiver's ingest URL. */
@@ -374,6 +389,11 @@ export type OutputCapture = {
    */
   observe: (envelope: TraceLinkEnvelope) => void;
   /**
+   * Record an error for a process that crashed, with its last lines, unless
+   * its SDK sent one. `how` completes "web …", as in "exited with code 1".
+   */
+  recordCrash: (how: string) => Promise<void>;
+  /**
    * Send what is left. Stops early only when a request fails, since the
    * receiver is then gone or stuck.
    */
@@ -405,6 +425,8 @@ export function createOutputCapture({
   const recent: string[] = [];
   let next = 0;
   let stopped = false;
+  // The process that runs now, for the error if it crashes.
+  let current: { lines: string[]; errorAt?: number } = { lines: [] };
 
   const batchIsFull = () =>
     pending.length >= MAX_BATCH_LINES || pendingBytes >= MAX_BATCH_BYTES;
@@ -482,11 +504,16 @@ export function createOutputCapture({
   }
 
   const record = (stream: OutputStream, raw: string) => {
-    if (stopped) {
-      return;
-    }
     const body = cleanLine(raw);
     if (!body.trim()) {
+      return;
+    }
+    // Also after recording stopped: the SDK's logs may not have these.
+    current.lines.push(body);
+    if (current.lines.length > MAX_CRASH_LINES) {
+      current.lines.shift();
+    }
+    if (stopped) {
       return;
     }
     recent[next] = normalizeForMatch(body);
@@ -533,12 +560,19 @@ export function createOutputCapture({
   return {
     attach(child, destinations) {
       pid = child.pid;
+      current = { lines: [] };
       capture("stdout", child.stdout, destinations?.stdout);
       capture("stderr", child.stderr, destinations?.stderr);
     },
     record,
     observe(envelope) {
-      if (stopped || isCapturedOutput(envelope[0])) {
+      if (isCapturedOutput(envelope[0])) {
+        return;
+      }
+      if (hasCrashError(envelope)) {
+        current.errorAt = now();
+      }
+      if (stopped) {
         return;
       }
       for (const body of logBodies(envelope)) {
@@ -549,6 +583,27 @@ export function createOutputCapture({
           );
           return;
         }
+      }
+    },
+    async recordCrash(how) {
+      const crashed = current;
+      const at = now();
+      await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
+      if ((crashed.errorAt ?? 0) >= at - CRASH_ERROR_WINDOW_MS) {
+        return;
+      }
+      // Its last lines go first.
+      flush();
+      await inFlight;
+      // A command without a name is only numbered.
+      const app = /^\d+$/.test(name) ? commandLine : name;
+      const event = crashEvent(`${app} ${how}`, crashed.lines, at / 1000);
+      try {
+        await send(
+          `${JSON.stringify(CAPTURED_OUTPUT_HEADER)}\n{"type":"event"}\n${JSON.stringify(event)}\n`,
+        );
+      } catch (error) {
+        logger.debug("Could not record the app's crash in Sentry Local", error);
       }
     },
     async close() {

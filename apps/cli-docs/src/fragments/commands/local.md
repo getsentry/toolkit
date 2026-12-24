@@ -122,9 +122,10 @@ With [several apps](#run-several-apps), `--verify` waits for a trace that crosse
 
 Each line your app prints also becomes a log, so you can read it next to your errors and traces. Lines from standard output are `info` logs, and lines from standard error are `error` logs. Your terminal still shows the output.
 
-- **Your app already sends its logs to Sentry?** `sentry local run` notices and stops recording the output, so only the first few lines show twice. From then on, output that your app prints but doesn't log, such as a crash's stack trace, shows only in the terminal.
+- **Your app already sends its logs to Sentry?** `sentry local run` notices and stops recording the output, so only the first few lines show twice. From then on, output that your app prints but doesn't log shows only in the terminal.
+- **Your app crashed?** If it exits with a failure and its SDK sent no error for that, `sentry local run` records one, such as `web exited with code 1: Error: Cannot reach the database`, with the last 50 lines it printed. It doesn't when you stop the app.
 - **Your app prints a lot?** No line is lost, but older events make room for new ones. Keep more with `--max-envelopes 5000` (the default is 500).
-- **Prompts or colors look wrong?** The app no longer writes straight to your terminal. Pass `--no-capture-output` to give it the terminal back and record only what the SDK sends.
+- **Prompts or colors look wrong?** The app no longer writes straight to your terminal. Pass `--no-capture-output` to give it the terminal back and record only what the SDK sends, so no crashes either.
 
 ## Run several apps
 

@@ -136,6 +136,7 @@ import {
   type OutputCapture,
   outputCaptureEnv,
   prefixLines,
+  SETTLE_MS,
   tailShowsContainer,
 } from "./output-capture.js";
 import { readProcessCompose } from "./process-compose.js";
@@ -477,12 +478,6 @@ async function startBackgroundServer({
     },
   };
 }
-
-/**
- * How long a tail waits for the last envelopes to come back over its stream
- * before it closes.
- */
-const TAIL_SETTLE_MS = 300;
 
 /**
  * Say that this run listens on `boundPort` because `defaultPort` is taken.
@@ -1447,6 +1442,7 @@ export const runCommand = buildCommand({
     });
     // An app that never started leaves no telemetry worth keeping.
     let spawnFailed = false;
+    const crashReports: Promise<void>[] = [];
 
     // Reports go out in order, so the daemon ends with the latest state.
     let reporting = Promise.resolve();
@@ -1483,6 +1479,15 @@ export const runCommand = buildCommand({
       reportProcesses();
       const { endsRun, name } = proc.app;
       const failed = processFailed(proc);
+      if (failed && proc.capture && !stopping() && !proc.gaveUp) {
+        crashReports.push(
+          proc.capture.recordCrash(
+            exit.signal
+              ? `was killed by ${exit.signal}`
+              : `exited with code ${exit.code}`,
+          ),
+        );
+      }
       if (
         (proc.restarts === 0 &&
           (endsRun === "always" || (endsRun === "failure" && failed))) ||
@@ -1560,6 +1565,7 @@ export const runCommand = buildCommand({
       proc.state = "running";
       proc.startedAt = Date.now();
       proc.exit = undefined;
+      proc.gaveUp = false;
       if (proc.capture) {
         proc.capture.attach(child, proc.output);
       } else if (proc.output) {
@@ -1604,6 +1610,7 @@ export const runCommand = buildCommand({
           logger.warn(
             `Stopping ${bold(name)} after ${waited}s: its readiness_probe failed ${probe.failureThreshold} times in a row (${failure}). If it needs more time, raise failure_threshold or initial_delay_seconds.`,
           );
+          proc.gaveUp = true;
           void gracefulKill(child, ownGroup);
         },
       });
@@ -1826,6 +1833,7 @@ export const runCommand = buildCommand({
       await Promise.all(
         procs.flatMap(({ capture }) => (capture ? [capture.close()] : [])),
       );
+      await Promise.all(crashReports);
       // A line a process left open still gets its name.
       for (const { output } of procs) {
         if (apps.length > 1) {
@@ -1837,7 +1845,7 @@ export const runCommand = buildCommand({
       // network; give it a moment before the stream is closed, also so a
       // run doesn't say it got nothing while its last events are on the way.
       if ((captureOutput && useJson) || !(traceLinks || arrivals.telemetry)) {
-        await new Promise((resolve) => setTimeout(resolve, TAIL_SETTLE_MS));
+        await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
       }
       await tail.cleanup();
       await releaseSession(spawnFailed);
@@ -1947,6 +1955,8 @@ type RunProcess = {
   restarts: number;
   /** How it last ended on its own; a restart's stop doesn't count. */
   exit?: ChildExit | undefined;
+  /** Whether the run stopped it, because its readiness probe kept failing. */
+  gaveUp?: boolean;
   /** Whether its last readiness check passed. */
   ready?: boolean;
   stopProbe?: (() => void) | undefined;

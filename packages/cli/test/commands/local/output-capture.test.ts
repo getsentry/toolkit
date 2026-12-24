@@ -17,6 +17,7 @@ import {
   logRepeatsLine,
   MAX_BATCH_BYTES,
   MAX_BATCH_LINES,
+  MAX_CRASH_LINES,
   MAX_PENDING_LINES,
   MAX_RECENT_LINES,
   normalizeForMatch,
@@ -414,6 +415,98 @@ describe("createOutputCapture", () => {
       ]);
       expect(bodies.at(-1)).toBe("still captured");
     });
+  });
+});
+
+describe("recordCrash", () => {
+  const errorEnvelope = (event: object) =>
+    [{ sdk: { name: "sentry.python" } }, [[{ type: "event" }, event]]] as const;
+  const unhandled = errorEnvelope({
+    exception: { values: [{ type: "E", mechanism: { handled: false } }] },
+  });
+
+  /** The text of the errors sent for a crash after `steps`. */
+  async function crashes(
+    steps: (capture: ReturnType<typeof createOutputCapture>) => void,
+    { name = "web", clock = { ms: 60_000 } } = {},
+  ): Promise<string[]> {
+    const sent: string[] = [];
+    const capture = createOutputCapture({
+      ingestUrl: "http://localhost:8969/stream",
+      commandLine: "node app.js",
+      name,
+      now: () => clock.ms,
+      send: async (body) => {
+        sent.push(body);
+      },
+    });
+    steps(capture);
+    await Promise.all([
+      capture.recordCrash("exited with code 1"),
+      capture.close(),
+    ]);
+    return sent
+      .map((body) => body.split("\n").map((line) => JSON.parse(line || "null")))
+      .filter(([, item]) => item.type === "event")
+      .map(([, , event]) => event.logentry.formatted as string);
+  }
+
+  test("names the error and keeps the output as printed", async () => {
+    const stack = ["Error: boom", "    at run (app.js:1:7)", "Node.js v24.1.0"];
+    expect(
+      await crashes((c) => {
+        for (const line of stack) c.record("stderr", line);
+      }),
+    ).toEqual([`web exited with code 1: Error: boom\n\n${stack.join("\n")}`]);
+  });
+
+  test("uses the last line when none names an error, and the command without a name", async () => {
+    expect(
+      await crashes((c) => c.record("stderr", "Cannot reach the database"), {
+        name: "1",
+      }),
+    ).toEqual(["node app.js exited with code 1: Cannot reach the database"]);
+    expect(await crashes(() => {})).toEqual(["web exited with code 1"]);
+  });
+
+  test("has the last lines, also those after recording stopped", async () => {
+    const [text = ""] = await crashes((c) => {
+      c.record("stdout", "server started on 8000");
+      c.observe([
+        {},
+        [[{ type: "log" }, { items: [{ body: "server started on 8000" }] }]],
+      ]);
+      for (let i = 0; i < MAX_CRASH_LINES; i++) c.record("stderr", `line ${i}`);
+    });
+    expect(text.split("\n").slice(2)).toHaveLength(MAX_CRASH_LINES);
+    expect(text).toMatch(/\nline 0\n[^]*\nline 49$/);
+  });
+
+  test.each([
+    ["an unhandled", unhandled],
+    ["a fatal", errorEnvelope({ level: "fatal", message: "x" })],
+  ])("records nothing after %s error of the SDK", async (_name, envelope) => {
+    expect(await crashes((c) => c.observe(envelope))).toEqual([]);
+  });
+
+  test("waits for an SDK error that arrives after the exit", async () => {
+    expect(
+      await crashes((c) => void setTimeout(() => c.observe(unhandled), 50)),
+    ).toEqual([]);
+  });
+
+  test("isn't kept back by a handled error, or an old unhandled one", async () => {
+    const clock = { ms: 60_000 };
+    expect(
+      await crashes(
+        (c) => {
+          c.observe(unhandled);
+          clock.ms += 10_000;
+          c.observe(errorEnvelope({ level: "error", message: "handled" }));
+        },
+        { clock },
+      ),
+    ).toEqual(["web exited with code 1"]);
   });
 });
 

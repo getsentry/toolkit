@@ -227,6 +227,13 @@ account.
   couldn't open, recording goes on, because a duplicate line is better than a
   lost one. Lines after that point are dropped, including ones
   the SDK doesn't log.
+- When an app of `local run` fails or a signal kills it, and its SDK sent no
+  fatal or unhandled error in the 5 seconds before, `local run` records one,
+  with the last 50 lines the app printed, also those after recording stopped.
+  The text goes in as printed: no stack trace is parsed. An exit that the run
+  or the user caused is no crash. The error counts as captured output, so the
+  tails of `local run` and `local serve` leave it out, and
+  `--no-capture-output` turns it off.
 - A `sentry local` command started by a capturing run neither records nor
   prints captured output, so output never loops back into itself.
 - `local run` with two or more quoted commands starts them together, all
