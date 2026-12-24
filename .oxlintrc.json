@@ -170,6 +170,7 @@
     {
       "files": ["**/*.test.{ts,tsx,mjs}", "**/test/**/*.{ts,tsx}"],
       "rules": {
+        "toolkit/no-fake-clock-race": "error",
         "typescript/unbound-method": "off"
       }
     },

@@ -185,6 +185,45 @@ describe("workspace CI selection", () => {
     );
   });
 
+  it("lists the changed Vitest files of each project", () => {
+    const projects = buildProjects([
+      entry("cli", "packages/cli", {
+        scripts: {
+          test: "vitest run",
+          "test:unit": "pnpm run test --coverage",
+        },
+      }),
+      entry("core", "packages/core", { scripts: { test: "vitest run" } }),
+      entry("docs", "apps/docs", { scripts: { test: "node --test" } }),
+    ]);
+    const matrix = buildMatrix(projects, [
+      "packages/cli/src/add.ts",
+      "packages/cli/test/add.test.ts",
+      "packages/cli/test/e2e/add.test.ts",
+      "packages/cli/test/wizard-e2e/add.test.ts",
+      "apps/docs/test/page.test.ts",
+    ]);
+    assert.deepEqual(
+      Object.fromEntries(
+        matrix.include.map(({ name, changedTests }) => [name, changedTests]),
+      ),
+      { cli: '["packages/cli/test/add.test.ts"]', core: "", docs: "" },
+    );
+  });
+
+  it("repeats changed tests even when lint or typecheck fails", () => {
+    const workflow = readFileSync(
+      resolve(root, ".github/workflows/test.yml"),
+      "utf8",
+    );
+    const step = workflow.split("- name: Repeat changed tests\n")[1];
+    assert.match(step, /^\s+if: >-\s+!cancelled\(\)/);
+    assert.match(
+      step.split("- name:")[0],
+      /run: node scripts\/repeat-tests\.mjs "\$PROJECT_PATH" "\$CHANGED_TESTS"/,
+    );
+  });
+
   it("keeps a stable CI status and one dynamic job per package", () => {
     const workflow = readFileSync(
       resolve(root, ".github/workflows/test.yml"),
