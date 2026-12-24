@@ -41,7 +41,10 @@ import {
   textParser,
 } from "../../lib/completion-target.js";
 import { detectAgent } from "../../lib/detect-agent.js";
-import { detectDevCommand } from "../../lib/dev-script.js";
+import {
+  detectDevCommand,
+  readComposeWithoutApp,
+} from "../../lib/dev-script.js";
 import { detectDocsContext } from "../../lib/docs-context.js";
 import {
   CliError,
@@ -646,10 +649,20 @@ export function augmentPathForNode(
 
 /** The error shown when no command was given and none was detected. */
 async function autoDetectErrorMessage(cwd: string): Promise<string> {
+  const compose = await readComposeWithoutApp(cwd, process.env);
+  const composeLines = compose
+    ? [
+        "",
+        `${compose.filename} only starts ready-made images: ${compose.services.join(", ")}. If your app needs them, start them first:`,
+        "  docker compose up -d",
+        `If one of them is your app: ${sentry`local run -- docker compose up`}`,
+      ]
+    : [];
   const apps = await findSuggestedApps(cwd);
   if (apps.length > 0) {
     return [
       "No command provided, and nothing in this folder says what to start.",
+      ...composeLines,
       "",
       `Found ${apps.map(({ directory }) => `${directory}/`).join(", ")}. Check this command, then run it:`,
       `  ${sentry`local run ${appOptions(apps, cwd)}`}`,
@@ -664,6 +677,7 @@ async function autoDetectErrorMessage(cwd: string): Promise<string> {
     "No command provided and could not auto-detect a dev script.",
     `Usage: ${sentry`local run -- <command>`}`,
     `Several apps: ${sentry`local run --app web='<command>' --app api='<command>'`}, or a process-compose.yaml`,
+    ...composeLines,
     "",
     "Supported auto-detection:",
     "  - process-compose.yaml (each of its processes, by name)",
@@ -678,7 +692,7 @@ async function autoDetectErrorMessage(cwd: string): Promise<string> {
     "  - Gemfile with config.ru (Rack)",
     "  - Cargo.toml with a binary target (Rust)",
     "  - go.mod with a main package (Go)",
-    "  - compose.yaml / docker-compose.yml (Docker Compose)",
+    "  - compose.yaml / docker-compose.yml that builds or mounts your code (Docker Compose)",
     "  - Makefile with a dev target, or start, serve, run, ... that starts a server",
     "",
     "Python commands use the project's .venv or venv interpreter when present.",

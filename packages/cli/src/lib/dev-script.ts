@@ -1,11 +1,12 @@
 /** Auto-detect the project's development server command from filesystem markers. */
 
 import { existsSync, statSync } from "node:fs";
-import { access, readdir, readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { sentry } from "./app-identity.js";
 import { logger } from "./logger.js";
 import { findMakeTarget, type MakeProcess } from "./makefile.js";
+import { isMapping } from "./utils.js";
 import { whichSync } from "./which.js";
 
 export type DetectedCommand = {
@@ -65,7 +66,8 @@ export type DetectOptions = {
  * 7. Gemfile with config.ru (Rack)
  * 8. Cargo.toml with a binary target (Rust)
  * 9. go.mod with a main package next to it (Go)
- * 10. compose.yaml and the other default Compose file names (Docker Compose)
+ * 10. compose.yaml and the other default Compose file names (Docker Compose),
+ *     unless it clearly has no app in it (see `readComposeWithoutApp`)
  * 11. Makefile with a `dev` target, or another that starts a server
  *
  * Python commands run the project's virtualenv interpreter when one exists,
@@ -95,7 +97,7 @@ export async function detectDevCommand(
     tryRack(cwd) ??
     (await tryCargo(cwd)) ??
     (await tryGoMod(cwd)) ??
-    (await tryDockerCompose(cwd)) ??
+    (await tryDockerCompose(cwd, env)) ??
     (await tryMakefile(cwd, env));
   return result;
 }
@@ -818,19 +820,109 @@ export const COMPOSE_FILENAMES = [
   "docker-compose.yaml",
 ] as const;
 
-/** Check for a file that `docker compose` reads by default. */
-async function tryDockerCompose(cwd: string): Promise<DetectedCommand | null> {
-  for (const filename of COMPOSE_FILENAMES) {
-    // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
-    try {
-      // oxlint-disable-next-line no-await-in-loop -- checks candidates in priority order and stops at the first match
-      await access(join(cwd, filename));
-      return { args: ["docker", "compose", "up"], source: filename };
-    } catch {
-      // File doesn't exist — try next
-    }
+/** The files it adds to its default one, in its own order. */
+const COMPOSE_OVERRIDE_FILENAMES = [
+  "compose.override.yml",
+  "compose.override.yaml",
+  "docker-compose.override.yml",
+  "docker-compose.override.yaml",
+] as const;
+
+/** Variables that change which files Compose reads or what it starts. */
+const COMPOSE_VARIABLES = ["COMPOSE_FILE", "COMPOSE_PROFILES"] as const;
+
+/** Container paths where images keep their data and config, not an app. */
+const NO_APP_TARGET_RE =
+  /^\/(?:bitnami|data|docker-entrypoint[^/]*|etc|var\/lib|var\/log|usr\/local\/etc)(?:\/|$)/;
+
+/**
+ * Whether a service's volume can be the project's source: a path of the
+ * project, other than a file, in no place for data or config. The folder can
+ * be missing, such as one for a build.
+ */
+function mountsSource(cwd: string, volume: unknown): boolean {
+  // An option such as `ro` can follow the target.
+  const [source = "", target = ""] = isMapping(volume)
+    ? [volume["source"], volume["target"]].map((path) =>
+        typeof path === "string" ? path : "",
+      )
+    : String(volume).split(/:(?![-?+])/);
+  return (
+    !NO_APP_TARGET_RE.test(target) &&
+    (source.includes("$") ||
+      (source.startsWith(".") && !isFile(join(cwd, source))))
+  );
+}
+
+/** What a Compose file starts, when no app of the project is part of it. */
+export type ComposeWithoutApp = { filename: string; services: string[] };
+
+/**
+ * Read the default Compose file when all it starts is things like databases.
+ * Undefined when a service may be an app of the project, because the project
+ * builds it or it gets the project's source, and in any doubt.
+ */
+export async function readComposeWithoutApp(
+  cwd: string,
+  env: Record<string, string | undefined>,
+): Promise<ComposeWithoutApp | undefined> {
+  const inCwd = (names: readonly string[]) =>
+    names.find((name) => existsSync(join(cwd, name)));
+  const filename = inCwd(COMPOSE_FILENAMES);
+  if (!filename || COMPOSE_VARIABLES.some((name) => env[name])) {
+    return undefined;
   }
-  return null;
+  const override = inCwd(COMPOSE_OVERRIDE_FILENAMES);
+  try {
+    const dotenv = existsSync(join(cwd, ".env"))
+      ? await readFile(join(cwd, ".env"), "utf-8")
+      : "";
+    if (COMPOSE_VARIABLES.some((name) => dotenv.includes(`${name}=`))) {
+      return undefined;
+    }
+    // Loaded only for a project that has a file.
+    const { parse } = await import("@std/yaml/parse");
+    const names = new Set<string>();
+    for (const name of override ? [filename, override] : [filename]) {
+      // oxlint-disable-next-line no-await-in-loop -- at most two files
+      const file = parse(await readFile(join(cwd, name), "utf-8"));
+      const services = isMapping(file) && !file["include"] && file["services"];
+      if (!isMapping(services)) {
+        return undefined;
+      }
+      for (const [service, fields] of Object.entries(services)) {
+        if (
+          !isMapping(fields) ||
+          fields["build"] ||
+          fields["develop"] ||
+          fields["extends"] ||
+          [fields["volumes"] ?? []]
+            .flat()
+            .some((volume) => mountsSource(cwd, volume))
+        ) {
+          return undefined;
+        }
+        names.add(service);
+      }
+    }
+    return names.size > 0 ? { filename, services: [...names] } : undefined;
+  } catch (error) {
+    logger.debug(`Failed to read ${filename}`, error);
+    return undefined;
+  }
+}
+
+/** Check for a file that `docker compose` reads by default. */
+async function tryDockerCompose(
+  cwd: string,
+  env: Record<string, string | undefined>,
+): Promise<DetectedCommand | null> {
+  const filename = COMPOSE_FILENAMES.find((name) =>
+    existsSync(join(cwd, name)),
+  );
+  return filename && !(await readComposeWithoutApp(cwd, env))
+    ? { args: ["docker", "compose", "up"], source: filename }
+    : null;
 }
 
 /** The file names `make` reads by default, in its own order. */
