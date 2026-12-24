@@ -27,7 +27,7 @@ const NO_JSON: ReadonlyMap<string, string> = new Map([
   ["sentry mcp", "stdout carries the MCP server's JSON-RPC messages"],
 ]);
 
-const FROZEN: readonly string[] = ["sentry trace logs", "sentry trace view"];
+const FROZEN: readonly string[] = [];
 
 /** Every visible command. */
 const visibleCommands = extractAllRoutes(routes as unknown as RouteMap).flatMap(
