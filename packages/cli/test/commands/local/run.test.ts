@@ -2415,9 +2415,9 @@ setTimeout(() => {}, 3000);
         quiet: [
           print("quiet start", 0),
           print("quiet tail", 1500),
-          // The first app to exit ends the run, and on a busy machine the
-          // flood takes longer than an app's usual 3 s. So this one stays.
-          print("never printed", 60_000),
+          // Keeps it up longer than the chatty app, as the first exit ends the
+          // run. A busy machine can need more than its usual 3 seconds.
+          print("never printed", 50_000),
         ],
       });
       const linesOf = (app: string, prefix = "") =>
