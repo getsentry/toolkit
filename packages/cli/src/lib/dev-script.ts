@@ -822,7 +822,7 @@ export const COMPOSE_FILENAMES = [
 ] as const;
 
 /** The files it adds to its default one, in its own order. */
-const COMPOSE_OVERRIDE_FILENAMES = [
+export const COMPOSE_OVERRIDE_FILENAMES = [
   "compose.override.yml",
   "compose.override.yaml",
   "docker-compose.override.yml",

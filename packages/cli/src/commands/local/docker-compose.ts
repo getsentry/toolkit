@@ -24,7 +24,10 @@ import {
 import { promisify } from "node:util";
 import { sentry } from "../../lib/app-identity.js";
 import { composeSources } from "../../lib/compose-service.js";
-import { COMPOSE_FILENAMES } from "../../lib/dev-script.js";
+import {
+  COMPOSE_FILENAMES,
+  COMPOSE_OVERRIDE_FILENAMES,
+} from "../../lib/dev-script.js";
 import { detectFromEnv, SENTRY_DSN_ENV } from "../../lib/dsn/env.js";
 import { stringifyUnknown } from "../../lib/errors.js";
 import { sanitize } from "../../lib/formatters/local.js";
@@ -34,14 +37,6 @@ import { whichSync } from "../../lib/which.js";
 import type { AppPortForContainer } from "./app-port.js";
 
 const execFileAsync = promisify(execFile);
-
-/** The files Compose adds to its default one, in its own order. */
-const OVERRIDE_FILENAMES = [
-  "compose.override.yml",
-  "compose.override.yaml",
-  "docker-compose.override.yml",
-  "docker-compose.override.yaml",
-];
 
 /** Compose's options before the subcommand that take a value. */
 const VALUE_OPTIONS = new Set([
@@ -143,7 +138,7 @@ export function defaultComposeFiles(directory: string): string[] {
     names.map((name) => join(directory, name)).find((path) => existsSync(path));
   const file = inDirectory(COMPOSE_FILENAMES);
   if (file) {
-    const override = inDirectory(OVERRIDE_FILENAMES);
+    const override = inDirectory(COMPOSE_OVERRIDE_FILENAMES);
     return override ? [file, override] : [file];
   }
   const parent = dirname(directory);
