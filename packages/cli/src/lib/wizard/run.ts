@@ -8,6 +8,7 @@
 
 import { WIZARD_INTEGRATION_DEFINITIONS } from "../../generated/wizard-integrations.js";
 import { CLI_VERSION } from "../constants.js";
+import { WizardExitError } from "../errors.js";
 import { abortIfCancelled } from "./utils/clack/index.js";
 import { clack } from "./utils/clack/prompts.js";
 import { noteIntegration } from "./utils/json-output.js";
@@ -31,6 +32,10 @@ export const WIZARD_INTEGRATIONS: readonly (WizardIntegrationDefinition & {
 })[] = [...WIZARD_INTEGRATION_DEFINITIONS].sort((a, b) =>
   a.id.localeCompare(b.id),
 );
+
+/** Sentry platform identifiers of the wizards, used for new projects. */
+export type WizardPlatform =
+  (typeof WIZARD_INTEGRATION_DEFINITIONS)[number]["platforms"][number];
 
 /**
  * Every integration id `sentry wizard` accepts. The Cordova and Electron
@@ -67,6 +72,18 @@ export function resolveIntegrationId(
   return INTEGRATIONS_BY_KEY.get(integrationKey(value));
 }
 
+/**
+ * The integration whose wizard sets up projects of the Sentry `platform`,
+ * or `undefined` when no wizard does.
+ */
+export function wizardForPlatform(
+  platform: string,
+): WizardIntegration | undefined {
+  return WIZARD_INTEGRATIONS.find((integration) =>
+    integration.platforms.includes(platform),
+  )?.id;
+}
+
 /** What `sentry wizard` passes to {@link runWizard}. */
 export type RunWizardArgs = {
   /** The integration to set up; prompts for one when unset. */
@@ -89,6 +106,22 @@ export async function runWizard(args: RunWizardArgs): Promise<void> {
     args.wizardOptions,
     args.appleSnapshotsTargets ?? {},
   );
+}
+
+/**
+ * Run a wizard as `sentry wizard` does: like {@link runWizard}, but a wizard
+ * that stops itself, after explaining why, sets the exit code instead of
+ * throwing.
+ */
+export async function launchWizard(args: RunWizardArgs): Promise<void> {
+  try {
+    await runWizard(args);
+  } catch (error) {
+    if (!(error instanceof WizardExitError)) {
+      throw error;
+    }
+    process.exitCode = error.exitCode;
+  }
 }
 
 /** Ask which integration to set up. */
