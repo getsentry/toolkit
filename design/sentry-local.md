@@ -46,7 +46,18 @@ account.
 
 - No `sentry local` command needs a login.
 - The daemon listens only on loopback addresses and answers only requests
-  addressed to loopback, so `--session` takes only a loopback `--host`.
+  addressed to loopback, so `--session` takes only a loopback `--host`. SDK
+  ingest at its plain URL is the exception, as at a receiver.
+- `local run` and `local serve` always capture into a session, so everything
+  that reads one works on every run, also after it ended. Without `--session`,
+  it's the open one named after the directory. They start a receiver of their
+  own only for what the daemon can't do: another interface, listed origins, or
+  a port the user chose; when no daemon can start; and for a `--verify` that
+  needs only one event.
+- What an SDK sends to the daemon's port without a session goes to the newest
+  open one, which `@local` also reads by default. An SDK that knows only port
+  8969 then works without setup. With several sessions open, that can be the
+  wrong one.
 - A receiver that `local serve` or `local run` starts listens on loopback
   unless the user passes another `--host`, such as `0.0.0.0` inside a
   container. It then accepts events from that interface, and `--open` is not
@@ -70,9 +81,9 @@ account.
   start. It feeds the server that the command starts, on the same host and
   with the same Host and Origin checks. The port belongs to a real collector,
   so when it isn't free, `serve` says so and starts without it, and never
-  tries another port, which the app would not find. `local run` and the
-  daemon never listen there: `run` gives its apps an endpoint, and the port
-  carries no session (`sentry-local#otlp-port`).
+  tries another port, which the app would not find. `serve` forwards what
+  arrives there to its session. `local run` and the daemon never listen
+  there: `run` gives its apps an endpoint (`sentry-local#otlp-port`).
 - Local turns OTLP spans and logs into Sentry spans and logs as Relay does,
   from Relay's own test cases: each service's entry span (no parent, or a
   remote one) is a segment, deprecated attributes get the names
@@ -82,7 +93,7 @@ account.
 - When a Sentry SDK and OTLP sent the same span, traces and span lists show
   the SDK's values, whichever copy arrived last.
 - The daemon starts on port 8969. When something that is not a Local daemon
-  holds 8969, such as an older Spotlight or a plain `local serve`, and the user
+  holds 8969, such as an older Spotlight or `local serve --host 0.0.0.0`, and the user
   passed no `--port`, it starts on a free port and says so. Commands find the
   daemon through its discovery file, never by its port, and session URLs carry
   the port it got. A `--port` that is taken fails with an error.
@@ -187,7 +198,7 @@ account.
 - `log tail` on `@local` tells new logs by ID, not by time: each process
   sends its logs in batches, so a log may arrive after newer ones of another
   process.
-- A receiver that `local serve` or `local run` starts without `--session`
+- A receiver that `local serve` or `local run` starts instead of a session
   serves the same routes for its buffer, as the one project `default`, on
   whatever interface it listens on, like its stream.
 - `local run` records each line the app writes to stdout or stderr as a log
@@ -249,7 +260,7 @@ account.
   run when it exits, unless no other process is left running, so a crash can
   be fixed and restarted without restarting the rest. A process from a
   process-compose file ends the run only when its `availability` says so.
-- `local session restart` reaches only runs with `--session`, and only
+- `local session restart` reaches only runs in a session, and only
   through the daemon: the daemon passes a restart to the run over the run's
   own leased session stream, so a run opens no listener of its own. The
   processes a run reports belong to its lease and go when it does, and

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import {
   buildOtlpPortApp,
   listenOtlpPort,
+  sessionOtlpReceiver,
 } from "../../../src/commands/local/otlp-port.js";
 import { createLocalRetentionBuffer } from "../../../src/commands/local/retention-buffer.js";
 import { buildApp, tryListen } from "../../../src/commands/local/server.js";
@@ -131,28 +132,50 @@ describe("the OTLP port", () => {
 });
 
 describe("listenOtlpPort", () => {
-  test("listens until the server closes", async () => {
+  test("listens until its signal aborts", async () => {
     const { buffer } = createLocalRetentionBuffer(10);
     const app = buildApp(buffer);
-    const { server } = await listen(app);
+    const controller = new AbortController();
     const port = await freePort();
-    const url = await listenOtlpPort(app, server, "127.0.0.1", port);
+    const url = await listenOtlpPort(app, controller.signal, "127.0.0.1", port);
     expect(url).toBe(`http://127.0.0.1:${port}`);
     const response = await fetch(`${url}/v1/traces`, post(TRACES));
     expect(response.status).toBe(200);
     expect(buffer.read({ all: true })).toHaveLength(1);
 
-    await close(server);
+    controller.abort();
     await expect(fetch(`${url}/v1/traces`, post(TRACES))).rejects.toThrow();
   });
 
   test("leaves the port to another process that holds it", async () => {
     const app = buildApp(createLocalRetentionBuffer(10).buffer);
-    const { server } = await listen(app);
     const { port } = await listen(new Hono());
-    expect(await listenOtlpPort(app, server, "127.0.0.1", port)).toBe(
+    const { signal } = new AbortController();
+    expect(await listenOtlpPort(app, signal, "127.0.0.1", port)).toBe(
       undefined,
     );
-    expect(server.listening).toBe(true);
+  });
+
+  test("forwards to a session's URL, only for loopback requests", async () => {
+    const paths: string[] = [];
+    const session = new Hono();
+    session.post("*", (c) => {
+      paths.push(c.req.path);
+      return c.json({}, c.req.header("origin") ? 403 : 200);
+    });
+    const { port } = await listen(session);
+    const app = buildOtlpPortApp(
+      sessionOtlpReceiver(`http://127.0.0.1:${port}/stream/id`),
+    );
+    const status = async (url: string, headers?: Record<string, string>) =>
+      (await app.request(url, post(TRACES, headers))).status;
+    expect(await status("http://localhost:4318/v1/traces")).toBe(200);
+    expect(
+      await status("http://localhost:4318/v1/traces", {
+        Origin: "https://evil.example",
+      }),
+    ).toBe(403);
+    expect(await status("http://evil.example:4318/v1/traces")).toBe(403);
+    expect(paths).toEqual(["/stream/id/v1/traces", "/stream/id/v1/traces"]);
   });
 });
