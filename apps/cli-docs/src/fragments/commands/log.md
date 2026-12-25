@@ -23,6 +23,10 @@ Use `--json` for machine-readable output.
 
 With `sentry log tail --json`, each log entry is output as a separate JSON object (newline-delimited JSON), making it suitable for piping to other tools.
 
+## Explore
+
+`sentry log explore` queries aggregate data, as tables or time series. See [Explore Queries](/explore-queries/) for the shared flags, time series, and target patterns.
+
 ## Sentry Local
 
 `@local` as the organization reads logs that Sentry Local captured, with no

@@ -1248,6 +1248,33 @@ export function completeSearchQuery(
     .map((value) => `${head}${value}`);
 }
 
+/** A value of a search filter, quoted when the search syntax needs it. */
+function formatSearchValue(value: string): string {
+  return /^[^\s"',[\]]+$/.test(value) ? value : JSON.stringify(value);
+}
+
+/**
+ * The search filter that matches one of the environments, such as
+ * `environment:production` or `environment:[production,"us east"]`.
+ */
+export function formatEnvironmentFilter(
+  environment?: string | string[] | null,
+): string | undefined {
+  if (!environment) {
+    return undefined;
+  }
+
+  const environments = Array.isArray(environment) ? environment : [environment];
+  const [first, ...rest] = environments;
+  if (first === undefined) {
+    return undefined;
+  }
+  if (rest.length === 0) {
+    return `environment:${formatSearchValue(first)}`;
+  }
+  return `environment:[${environments.map(formatSearchValue).join(",")}]`;
+}
+
 // ---------------------------------------------------------------------------
 // Test exports
 // ---------------------------------------------------------------------------

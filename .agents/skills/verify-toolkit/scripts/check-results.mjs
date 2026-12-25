@@ -226,11 +226,11 @@ function local() {
     step.command.startsWith("sentry local run --session"),
   );
   const list = steps.find((step) =>
-    step.command.startsWith("sentry explore @local/"),
+    step.command.startsWith("sentry event explore @local/"),
   );
   const missing = [
     !run && "a `local run --session` step",
-    !list && "an `explore @local/<session> --json` step",
+    !list && "an `event explore @local/<session> --json` step",
   ].filter(Boolean);
   if (missing.length > 0) {
     check("sentry-local#session-retained", [`no ${missing.join(", ")}`]);

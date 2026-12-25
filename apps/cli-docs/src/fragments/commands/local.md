@@ -256,8 +256,8 @@ A background process, the daemon, holds the sessions. It starts and stops on its
 
 `sentry trace list`, `trace view`, `trace logs`, `span list`, `span view`,
 `log list`, `log view`, `log tail`, `issue list`, `issue view`, `issue events`,
-`event view`, `event list`, and `explore` read a session when the organization
-is `@local`, with no login:
+`event view`, `event list`, and `event`, `span`, and `log explore` read a session
+when the organization is `@local`, with no login:
 
 <!-- allow-commands: shows @local across commands, not local usage -->
 ```bash
@@ -267,7 +267,7 @@ sentry trace view @local/<trace-id>
 sentry log tail @local/
 sentry issue list @local/web
 sentry issue view @local/<issue-id>
-sentry explore @local/web -F id -F title -F timestamp
+sentry event explore @local/web -F id -F title -F timestamp
 sentry event view @local/<event-id>
 ```
 
@@ -284,8 +284,8 @@ fixed placeholder token, and no `SENTRY_CUSTOM_HEADERS`. `-q` supports filters,
 negation, lists, `has:`, comparisons on numbers, durations, and dates, `AND`,
 `OR` between values of one key, and free text, but not aggregates, regular
 expressions, or, except on issues, `is:`. List log severities and error levels, as in
-`severity:[warn,error,fatal]`: `severity:>=warn` fails. `explore` reads
-the errors, spans, and logs datasets, and needs a plain `--field` for each column, because its default ones count events.
+`severity:[warn,error,fatal]`: `severity:>=warn` fails. The `explore`
+commands need a plain `--field` for each column, because their default ones count events.
 
 `--web` opens the session that has the item in the Sentry Local viewer. Every other command, such
 as `issue resolve` or `issue explain`, fails on `@local` with an error that names

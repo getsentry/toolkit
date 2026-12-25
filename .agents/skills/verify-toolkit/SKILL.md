@@ -117,7 +117,7 @@ writes them to `teardown`:
 ```bash
 node .agents/skills/verify-toolkit/scripts/local-session.mjs --out DIR \
   --step 'local run --session web --port {port} -- {node} {app}' \
-  --step 'explore @local/web -F id -F title -F timestamp --json'
+  --step 'event explore @local/web -F id -F title -F timestamp --json'
 ```
 
 It replaces `{port}` with a free port, `{node}` with the Node binary, and

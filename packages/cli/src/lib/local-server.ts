@@ -177,7 +177,7 @@ function missing(org: string, resource: MissingResource): ResolutionError {
         project
           ? `not found in ${org}/${project}`
           : "not found in Sentry Local",
-        sentry`explore ${target} -F id -F title -F timestamp`,
+        sentry`event explore ${target} -F id -F title -F timestamp`,
       );
     }
     case "issue":

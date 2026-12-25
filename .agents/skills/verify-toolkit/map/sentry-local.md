@@ -29,10 +29,10 @@ its events queryable after the app exits, and stopping the daemon ends every ses
 - `session-restart` `sentry local session restart <session> [<process>...]` restarts every process of a `local run --session`, or only the named ones, without ending the run or clearing the session, waits past the old exit of a process that already exited, and a restarted process that exits leaves the run going. Proof: `test` with `pnpm --filter sentry exec vitest run test/commands/local/session-processes.test.ts` and `pnpm --filter sentry exec vitest run test/commands/local/run.test.ts -t "named processes"`.
 - `run-detach` `sentry local run --detach` returns once its processes run in the background and `--wait` once each is ready; closing the session or stopping the daemon stops them, and `--timeout` ends only the wait. Proof: `test` with `pnpm --filter sentry exec vitest run test/e2e/local.test.ts -t "run --detach and --wait"`.
 - `killed-run` When a background run is killed, `sentry local session close` prints the PID of each app that still runs and how to stop it, and a new `--detach` or `--wait` in that session is refused. Not on Windows, where the app isn't found. Proof: `test` with `pnpm --filter sentry exec vitest run test/e2e/local.test.ts -t "killed"`.
-- `session-retained` An error that an app sent under `local run --session <name>` stays listed by `explore @local/<name>`, with its event ID and title, after the app exits. Proof: `drive`.
+- `session-retained` An error that an app sent under `local run --session <name>` stays listed by `event explore @local/<name>`, with its event ID and title, after the app exits. Proof: `drive`.
 - `missing-session-exit` A `local envelope list` or `@local` query for a session that does not exist exits 23, names the session, and suggests `sentry local session list`, with and without `--json`. Proof: `drive`.
 - `stop-clears` After `local daemon stop`, a new daemon has none of the old sessions. Proof: `drive`.
-- `local-organization` `trace list|view|logs`, `span list|view`, `log list|view`, `event view`, and `explore` read captured telemetry through the organization `@local` with no login, a trace, log, issue, or event ID without a session is found in any session, and `local/<project>` is a real organization that needs one. Proof: `test` with `pnpm --filter sentry exec vitest run test/e2e/local.test.ts -t "@local reads"`.
+- `local-organization` `trace list|view|logs`, `span list|view`, `log list|view`, `event view`, and `event|span|log explore` read captured telemetry through the organization `@local` with no login, a trace, log, issue, or event ID without a session is found in any session, and `local/<project>` is a real organization that needs one. Proof: `test` with `pnpm --filter sentry exec vitest run test/e2e/local.test.ts -t "@local reads"`.
 - `local-issues` `issue list|view|events` on `@local` group the errors an app throws into issues, with their event counts and an `@local/<id>` that opens each one, and say that the grouping can differ from Sentry's. Proof: `test` with `pnpm --filter sentry exec vitest run test/e2e/local.test.ts -t "@local groups"`.
 - `local-refused` Another command given `@local`, such as `issue resolve`, fails with an error that names the commands that read it, and neither it nor `event view` of a missing event sends a request to Sentry. Proof: `test` with `pnpm --filter sentry exec vitest run test/e2e/local.test.ts -t "@local never"`.
 
@@ -42,7 +42,7 @@ its events queryable after the app exits, and stopping the daemon ends every ses
 - `--verify` and `--session <name>` on `local run`, and its short form
   `local run <name> -- <command>`.
 - `sentry local session|envelope` commands and `sentry local daemon start|status|stop`.
-- Regular commands such as `sentry explore` and `sentry log list` on `@local/<session>`.
+- Regular commands such as `sentry event explore` and `sentry log list` on `@local/<session>`.
 - The browser viewer at <https://local.sentry.dev/>; this map does not drive it.
 
 ## Driving it with local-session.mjs
@@ -59,7 +59,7 @@ Preconditions:
   ```bash
   node .agents/skills/verify-toolkit/scripts/local-session.mjs --out "$VERIFY_RUN/local-session" \
     --step 'local run --session web --port {port} -- {node} {app}' \
-    --step 'explore @local/web -F id -F title -F timestamp --json' \
+    --step 'event explore @local/web -F id -F title -F timestamp --json' \
     --step 'log list @local/nosuch --json' \
     --step 'local envelope list nosuch'
   ```

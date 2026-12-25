@@ -16,7 +16,14 @@ import {
   vi,
   type MockInstance,
 } from "vitest";
+import { exploreCommand as eventExploreCommand } from "../../src/commands/event/explore.js";
 import { exploreCommand } from "../../src/commands/explore.js";
+import { exploreCommand as logExploreCommand } from "../../src/commands/log/explore.js";
+import { exploreCommand as metricExploreCommand } from "../../src/commands/metric/explore.js";
+import { exploreCommand as replayExploreCommand } from "../../src/commands/replay/explore.js";
+import { exploreCommand as spanExploreCommand } from "../../src/commands/span/explore.js";
+// Registers the route map that sibling subcommand names are read from.
+import "../../src/app.js";
 import { buildContext } from "../../src/context.js";
 import { createSentrySDK } from "../../src/index.js";
 
@@ -291,14 +298,19 @@ describe("sentry explore", () => {
 
   describe("aggregates on Sentry Local", () => {
     test.each([
-      [{}, "-F 'id' -F 'title' -F 'timestamp'"],
+      [{}, "event", "-F 'id' -F 'title' -F 'timestamp'"],
       [
         { dataset: "spans", query: "process:web" },
-        "--dataset spans --query='process:web' -F 'span.op' -F 'span.description' -F 'span.duration'",
+        "span",
+        "--query='process:web' -F 'span.op' -F 'span.description' -F 'span.duration'",
       ],
-      [{ field: ["title", "count()"], sort: "-count()" }, "-F 'title'"],
-      [{ field: ["title"], sort: "-count()" }, "-F 'title'"],
-    ])("suggests plain fields for %j", async (flags, suggested) => {
+      [
+        { field: ["title", "count()"], sort: "-count()" },
+        "event",
+        "-F 'title'",
+      ],
+      [{ field: ["title"], sort: "-count()" }, "event", "-F 'title'"],
+    ])("suggests plain fields for %j", async (flags, noun, suggested) => {
       resolveTargetSpy.mockResolvedValue({ org: "@local", project: "web" });
       const { context } = createContext();
 
@@ -308,7 +320,7 @@ describe("sentry explore", () => {
 
       expect(refused).toBeInstanceOf(ValidationError);
       expect((refused as Error).message.split("\n").at(-1)).toBe(
-        `  sentry explore '@local/web' ${suggested}`,
+        `  sentry ${noun} explore '@local/web' ${suggested}`,
       );
       expect(queryEventsSpy).not.toHaveBeenCalled();
     });
@@ -531,7 +543,7 @@ describe("sentry explore", () => {
           "test-org",
           expect.objectContaining({
             dataset,
-            query: `project:backend environment:production (${query})`,
+            query: `project:backend (environment:production (${query}))`,
           }),
         );
       },
@@ -558,7 +570,7 @@ describe("sentry explore", () => {
         expect.objectContaining({
           dataset: "spans",
           query:
-            "project:backend environment:production is_transaction:true (is_transaction:true OR span.op:http.client)",
+            "project:backend (environment:production is_transaction:true (is_transaction:true OR span.op:http.client))",
         }),
       );
     });
@@ -697,7 +709,7 @@ describe("sentry explore", () => {
         "test-org",
         expect.objectContaining({
           dataset: "spans",
-          query: "project:cli is_transaction:true",
+          query: "project:cli (is_transaction:true)",
         }),
       );
     });
@@ -748,15 +760,37 @@ describe("sentry explore", () => {
 
       expect(listReplaysSpy).toHaveBeenCalledWith("test-org", {
         cursor: undefined,
-        environment: ["production", "canary"],
         fields: ["id", "user", "count_errors", "urls"],
         limit: 25,
         projectSlugs: ["cli"],
-        query: undefined,
+        query: "environment:[production,canary]",
         sort: "-count_errors",
         statsPeriod: "24h",
       });
       expect(queryEventsSpy).not.toHaveBeenCalled();
+    });
+
+    test("keeps OR in a replay query with --environment", async () => {
+      resolveTargetSpy.mockResolvedValue({ org: "test-org", project: "cli" });
+      const { context } = createContext();
+
+      await func.call(
+        context,
+        {
+          ...DEFAULT_FLAGS,
+          dataset: "replays",
+          environment: ["production"],
+          query: "platform:ios OR platform:android",
+        },
+        "test-org/cli",
+      );
+
+      expect(listReplaysSpy).toHaveBeenCalledWith(
+        "test-org",
+        expect.objectContaining({
+          query: "environment:production platform:[ios,android]",
+        }),
+      );
     });
 
     test("passes replay query text without project: prefix (uses projectSlugs instead)", async () => {
@@ -855,7 +889,7 @@ describe("sentry explore", () => {
       "maps SDK timeSeries $timeSeries with period $period to API parameters",
       async ({ timeSeries, period, interval, timeParams }) => {
         const sdk = createSentrySDK({ cwd: "/tmp/test-explore" });
-        await sdk.explore({
+        await sdk.event.explore({
           target: "test-org/",
           timeSeries,
           period,
@@ -893,7 +927,7 @@ describe("sentry explore", () => {
           fields: ["p95(span.duration)"],
           dataset: "spans",
           query:
-            "project:web environment:production is_transaction:true (is_transaction:true OR span.op:http.server)",
+            "project:web (environment:production is_transaction:true (is_transaction:true OR span.op:http.server))",
         }),
       );
     });
@@ -1427,7 +1461,9 @@ describe("sentry explore", () => {
         '--sort "-p10(span.duration)"',
       );
       expect((error as Error).message).toContain("Unknown function p10");
-      expect((error as Error).message).toContain("sentry explore --help");
+      expect((error as Error).message).toContain(
+        "the command's --help includes usage examples",
+      );
       expect(queryEventsSpy).toHaveBeenCalledWith(
         "test-org",
         expect.objectContaining({
@@ -1930,7 +1966,7 @@ describe("sentry explore", () => {
       ]);
 
       expect(result.exitCode).toBe(0);
-      expect(stderrSpy.mock.calls.join("")).toContain('-m "p95(<metric>)"');
+      expect(stderrSpy.mock.calls.join("")).toContain('write "p95(<metric>)"');
       expect(queryMetricsMetaSpy).toHaveBeenCalled();
       stderrSpy.mockRestore();
     });
@@ -2101,11 +2137,15 @@ describe("sentry explore", () => {
     test.runIf(process.platform !== "win32").each([
       {
         dataset: "errors",
+        route: "event",
+        command: eventExploreCommand,
         query: 'transaction:"GET /checkout"',
         field: ["title", "count()"],
       },
       {
         dataset: "tracemetrics",
+        route: "metric",
+        command: metricExploreCommand,
         query: "release:example",
         field: [
           "count_if(`release:example`,value,request_duration,distribution,none)",
@@ -2113,7 +2153,7 @@ describe("sentry explore", () => {
       },
     ])(
       "a copied next-page hint preserves the query and fields for $dataset",
-      async ({ dataset, query, field }) => {
+      async ({ dataset, route, command, query, field }) => {
         const actual = await vi.importActual<
           typeof import("../../src/lib/db/pagination.js")
         >("../../src/lib/db/pagination.js");
@@ -2134,7 +2174,9 @@ describe("sentry explore", () => {
           "test-org/",
         );
 
-        const hint = getStdout().match(/Next: (sentry explore[^\n]+)/)?.[1];
+        const hint = getStdout().match(
+          /Next: (sentry [a-z]+ explore[^\n]+)/,
+        )?.[1];
         expect(hint).toBeDefined();
         const args = execFileSync(
           "/bin/sh",
@@ -2143,16 +2185,17 @@ describe("sentry explore", () => {
         )
           .split("\0")
           .slice(0, -1);
+        expect(args.slice(0, 2)).toEqual([route, "explore"]);
         const resumedContext = {
           ...buildContext(process).forCommand({
-            prefix: ["sentry", "explore"],
+            prefix: ["sentry", route, "explore"],
           }),
           ...createContext().context,
           process: { ...process, exitCode: undefined },
         };
         await run(
-          buildApplication(exploreCommand, { name: "explore" }),
-          args.slice(1),
+          buildApplication(command, { name: "explore" }),
+          args.slice(2),
           resumedContext,
         );
         expect(resumedContext.process.exitCode).toBe(0);
@@ -2211,9 +2254,10 @@ describe("sentry explore", () => {
         "test-org/",
       );
 
-      expect(getStdout()).toContain(
-        "sentry explore test-org/ -c next --dataset transactions",
-      );
+      const output = getStdout();
+      expect(output).toContain("sentry span explore test-org/ -c next");
+      expect(output).toContain("is_transaction:true");
+      expect(output).toContain("-F 'transaction'");
     });
 
     test("omits replay default fields from pagination hints", async () => {
@@ -2235,9 +2279,8 @@ describe("sentry explore", () => {
       );
 
       const output = getStdout();
-      expect(output).toContain(
-        "sentry explore test-org/ -c next --dataset replays",
-      );
+      expect(output).toContain("sentry replay explore test-org/ -c next");
+      expect(output).not.toContain("--dataset");
       expect(output).not.toContain('-F "id"');
       expect(output).not.toContain('-F "started_at"');
       expect(output).not.toContain('--sort "-started_at"');
@@ -2298,4 +2341,351 @@ describe("sentry explore", () => {
       ).rejects.toThrow(ValidationError);
     });
   });
+});
+
+describe("sentry <noun> explore", () => {
+  const NOUN_COMMANDS = [
+    { route: "event", command: eventExploreCommand, dataset: "errors" },
+    { route: "span", command: spanExploreCommand, dataset: "spans" },
+    { route: "log", command: logExploreCommand, dataset: "logs" },
+  ];
+
+  async function runNounArgs(
+    route: string,
+    command: typeof exploreCommand,
+    args: string[],
+  ) {
+    const { context, getStdout, getStderr } = createContext();
+    const cliContext = {
+      ...buildContext(process).forCommand({
+        prefix: ["sentry", route, "explore"],
+      }),
+      ...context,
+      process: {
+        ...process,
+        stderr: new Proxy(process.stderr, {
+          get: (target, key) =>
+            key === "write" ? context.stderr.write : Reflect.get(target, key),
+        }),
+        exitCode: undefined,
+      },
+    };
+    await run(buildApplication(command, { name: route }), args, cliContext);
+    return { getStdout, getStderr, exitCode: cliContext.process.exitCode };
+  }
+
+  test.each(NOUN_COMMANDS)(
+    "$route explore queries $dataset without --dataset",
+    async ({ route, command, dataset }) => {
+      const result = await runNounArgs(route, command, [
+        "test-org/",
+        "-F",
+        "count()",
+        "--json",
+      ]);
+
+      expect(result.exitCode).toBe(0);
+      expect(queryEventsSpy).toHaveBeenCalledWith(
+        "test-org",
+        expect.objectContaining({ dataset, fields: ["count()"] }),
+      );
+    },
+  );
+
+  test("a bare project slug named like a sibling command is a project", async () => {
+    resolveTargetSpy.mockResolvedValue({ org: "test-org", project: "view" });
+
+    const result = await runNounArgs("span", spanExploreCommand, [
+      "view",
+      "-F",
+      "count()",
+      "--json",
+    ]);
+
+    expect(result.exitCode).toBe(0);
+    expect(result.getStderr()).not.toContain("subcommand");
+    expect(queryEventsSpy).toHaveBeenCalledOnce();
+  });
+
+  describe("metric explore takes the metric as its positional", () => {
+    const SUM_TOKENS = "sum(value,llm.token_usage,distribution,none)";
+
+    test.each([
+      { args: ["test-org/llm.token_usage"], target: { type: "org-all" } },
+      {
+        args: ["test-org/cli/llm.token_usage"],
+        target: { type: "explicit", project: "cli" },
+      },
+      {
+        args: ["test-org/cli", "llm.token_usage"],
+        target: { type: "explicit", project: "cli" },
+      },
+      { args: ["test-org/", "llm.token_usage"], target: { type: "org-all" } },
+      { args: ["llm.token_usage"], target: { type: "auto-detect" } },
+      // Hidden, kept so existing scripts run
+      {
+        args: ["test-org/", "-m", "llm.token_usage"],
+        target: { type: "org-all" },
+      },
+    ])("$args", async ({ args, target }) => {
+      const result = await runNounArgs("metric", metricExploreCommand, [
+        ...args,
+        "--json",
+      ]);
+
+      expect(result.exitCode).toBe(0);
+      expect(resolveTargetSpy).toHaveBeenCalledWith(
+        expect.objectContaining(target),
+        expect.any(String),
+        "metric explore",
+        expect.any(String),
+      );
+      expect(queryEventsSpy).toHaveBeenCalledWith(
+        "test-org",
+        expect.objectContaining({
+          dataset: "tracemetrics",
+          fields: [SUM_TOKENS],
+        }),
+      );
+    });
+
+    test.each([
+      { args: ["button_click"], target: { type: "auto-detect" } },
+      { args: ["test-org/", "button_click"], target: { type: "org-all" } },
+    ])("a name without a dot: $args", async ({ args, target }) => {
+      queryMetricsMetaSpy.mockResolvedValue([
+        { name: "button_click", type: "counter", unit: "none" },
+      ]);
+
+      const result = await runNounArgs("metric", metricExploreCommand, [
+        ...args,
+        "--json",
+      ]);
+
+      expect(result.exitCode).toBe(0);
+      expect(resolveTargetSpy).toHaveBeenCalledWith(
+        expect.objectContaining(target),
+        expect.any(String),
+        "metric explore",
+        expect.any(String),
+      );
+      expect(queryEventsSpy).toHaveBeenCalledWith(
+        "test-org",
+        expect.objectContaining({
+          fields: ["sum(value,button_click,counter,none)"],
+        }),
+      );
+    });
+
+    test.each([
+      { flags: ["-F", SUM_TOKENS], fields: [SUM_TOKENS] },
+      { flags: ["-m", "llm.token_usage"], fields: [SUM_TOKENS] },
+    ])("a bare word names a project with $flags", async ({ flags, fields }) => {
+      resolveTargetSpy.mockResolvedValue({ org: "test-org", project: "cli" });
+
+      const result = await runNounArgs("metric", metricExploreCommand, [
+        "cli",
+        ...flags,
+        "--json",
+      ]);
+
+      expect(result.exitCode).toBe(0);
+      expect(resolveTargetSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "project-search",
+          projectSlug: "cli",
+        }),
+        expect.any(String),
+        "metric explore",
+        expect.any(String),
+      );
+      expect(queryEventsSpy).toHaveBeenCalledWith(
+        "test-org",
+        expect.objectContaining({ fields }),
+      );
+    });
+
+    test.each([["/cli"], ["My Project"]])(
+      "%s names a project, and lists its metrics",
+      async (arg) => {
+        const result = await runNounArgs("metric", metricExploreCommand, [arg]);
+
+        expect(result.exitCode).toBe(0);
+        expect(resolveTargetSpy).toHaveBeenCalledWith(
+          expect.objectContaining({ type: "project-search" }),
+          expect.any(String),
+          "metric explore",
+          expect.any(String),
+        );
+        expect(result.getStdout()).toContain("llm.token_usage");
+        expect(queryEventsSpy).not.toHaveBeenCalled();
+      },
+    );
+
+    test("a target alone takes raw aggregates", async () => {
+      resolveTargetSpy.mockResolvedValue({ org: "test-org", project: "cli" });
+
+      const result = await runNounArgs("metric", metricExploreCommand, [
+        "test-org/cli",
+        "-F",
+        SUM_TOKENS,
+        "--json",
+      ]);
+
+      expect(result.exitCode).toBe(0);
+      expect(resolveTargetSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ type: "explicit", project: "cli" }),
+        expect.any(String),
+        "metric explore",
+        expect.any(String),
+      );
+      expect(queryMetricsMetaSpy).not.toHaveBeenCalled();
+    });
+
+    test("fails when the argument and --metric both name a metric", async () => {
+      const result = await runNounArgs("metric", metricExploreCommand, [
+        "test-org/llm.token_usage",
+        "-m",
+        "cache.hit_rate",
+      ]);
+
+      expect(result.exitCode).not.toBe(0);
+      expect(result.getStderr()).toContain("Pass the metric once");
+      expect(queryEventsSpy).not.toHaveBeenCalled();
+    });
+
+    test("lists the metrics without a metric or raw aggregates", async () => {
+      const result = await runNounArgs("metric", metricExploreCommand, [
+        "test-org/",
+      ]);
+
+      expect(result.exitCode).toBe(0);
+      expect(result.getStdout()).toContain("llm.token_usage");
+      expect(result.getStdout() + result.getStderr()).toContain(
+        "sentry metric explore test-org/ <metric-name>",
+      );
+      expect(queryEventsSpy).not.toHaveBeenCalled();
+    });
+
+    test("takes the aggregation around the metric name", async () => {
+      const result = await runNounArgs("metric", metricExploreCommand, [
+        "test-org/",
+        "p95(cache.hit_rate)",
+      ]);
+
+      expect(result.exitCode).toBe(0);
+      expect(queryEventsSpy).toHaveBeenCalledWith(
+        "test-org",
+        expect.objectContaining({
+          fields: ["p95(value,cache.hit_rate,distribution,none)"],
+        }),
+      );
+    });
+
+    test("pagination hints name the metric after the target", async () => {
+      queryEventsSpy.mockResolvedValue({
+        data: MOCK_EVENTS_RESPONSE,
+        nextCursor: "0:25:0",
+      });
+
+      const result = await runNounArgs("metric", metricExploreCommand, [
+        "test-org/cache.hit_rate",
+        "--agg",
+        "avg",
+      ]);
+
+      expect(result.exitCode).toBe(0);
+      expect(result.getStdout() + result.getStderr()).toContain(
+        "sentry metric explore test-org/ 'avg(cache.hit_rate)' -c next",
+      );
+    });
+
+    test("--metric is hidden", () => {
+      const flags = metricExploreCommand.parameters.flags as Record<
+        string,
+        { hidden?: boolean }
+      >;
+      expect(flags["metric"]?.hidden).toBe(true);
+    });
+  });
+
+  test("replay explore lists replays", async () => {
+    const result = await runNounArgs("replay", replayExploreCommand, [
+      "test-org/",
+      "--json",
+    ]);
+
+    expect(result.exitCode).toBe(0);
+    expect(listReplaysSpy).toHaveBeenCalled();
+    expect(queryEventsSpy).not.toHaveBeenCalled();
+  });
+
+  test("each command has only the flags of its dataset", () => {
+    const flagsOf = (command: typeof exploreCommand) =>
+      Object.keys(command.parameters.flags ?? {});
+
+    for (const { command } of NOUN_COMMANDS) {
+      expect(flagsOf(command)).not.toContain("dataset");
+      expect(flagsOf(command)).not.toContain("metric");
+      expect(flagsOf(command)).not.toContain("environment");
+      expect(flagsOf(command)).toContain("time-series");
+    }
+    expect(flagsOf(metricExploreCommand)).toEqual(
+      expect.arrayContaining(["metric", "agg", "time-series"]),
+    );
+    expect(flagsOf(replayExploreCommand)).not.toContain("time-series");
+    expect(flagsOf(replayExploreCommand)).not.toContain("environment");
+    expect(exploreCommand.parameters.flags).toMatchObject({
+      environment: { hidden: true },
+    });
+    expect(flagsOf(exploreCommand)).toEqual(
+      expect.arrayContaining(["dataset", "metric", "agg", "time-series"]),
+    );
+  });
+
+  test("span explore rejects --dataset", async () => {
+    const result = await runNounArgs("span", spanExploreCommand, [
+      "test-org/",
+      "--dataset",
+      "logs",
+    ]);
+
+    expect(result.exitCode).not.toBe(0);
+    expect(queryEventsSpy).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    { flags: { dataset: "spans" }, command: "sentry span explore" },
+    { flags: { dataset: "errors" }, command: "sentry event explore" },
+    {
+      flags: { dataset: "spans", metric: "llm.token_usage" },
+      command: "sentry metric explore",
+    },
+    {
+      flags: { dataset: "transactions" },
+      command: "sentry span explore -q is_transaction:true",
+    },
+    {
+      flags: { dataset: "logs", environment: ["production,us east"] },
+      command: `sentry log explore -q 'environment:[production,"us east"]'`,
+    },
+  ])(
+    "sentry explore names $command in a warning and runs it",
+    async ({ flags, command }) => {
+      // The logger writes warnings to process.stderr
+      const stderrSpy = vi.spyOn(process.stderr, "write");
+      try {
+        const { context } = createContext();
+
+        await func.call(context, { ...DEFAULT_FLAGS, ...flags }, "test-org/");
+
+        const output = stderrSpy.mock.calls.map((c) => String(c[0])).join("");
+        expect(output).toContain(
+          `sentry explore is now ${command}. Running it.`,
+        );
+      } finally {
+        stderrSpy.mockRestore();
+      }
+    },
+  );
 });

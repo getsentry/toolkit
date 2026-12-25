@@ -2,7 +2,7 @@
  * Generic table-rendering helpers driven by Sentry Events API
  * `meta.fields` / `meta.units` metadata.
  *
- * Used by `sentry explore` (and any future command rendering dynamic
+ * Used by the `<noun> explore` commands (and any future command rendering dynamic
  * Discover/Events results) to format cell values according to the
  * field's declared type and unit, and to build right-aligned columns
  * for numeric fields.

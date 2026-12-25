@@ -242,6 +242,7 @@ export default defineConfig({
             },
             { label: "Self-Hosted", slug: "self-hosted" },
             { label: "Configuration", slug: "configuration" },
+            { label: "Explore Queries", slug: "explore-queries" },
             { label: "Library Usage", slug: "library-usage" },
           ],
         },

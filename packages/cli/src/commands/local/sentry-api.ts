@@ -1,6 +1,6 @@
 /**
  * The Sentry API routes the Local daemon serves, so the CLI's
- * issue, event, trace, span, and log commands and `explore` read a session
+ * issue, event, trace, span, and log commands, with their `explore`, read a session
  * through organization `@local` (those that declare `supportsLocal`).
  *
  * Each handler is a plain function over a {@link LocalApiSource}: request
@@ -549,7 +549,7 @@ function eventRows<R extends SearchRecord>(
 /**
  * Event search over spans, as `trace list` (`is_transaction:true`) and
  * `span list` send it, logs, as `log list`, `log tail`, and `log view` do, or
- * errors, as `explore` does. Other datasets are not served.
+ * errors, as `event explore` does. Other datasets are not served.
  */
 export function listEvents(
   source: LocalApiSource,
