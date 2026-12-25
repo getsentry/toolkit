@@ -43,6 +43,7 @@ import {
   paginationHint,
   targetPatternExplanation,
 } from "../../lib/list-command.js";
+import { logger } from "../../lib/logger.js";
 import type { ListEnvelope } from "../../lib/org-list.js";
 import { withProgress } from "../../lib/polling.js";
 import {
@@ -63,7 +64,10 @@ import {
 import { REPLAY_LIST_FIELDS, type ReplayListItem } from "../../types/index.js";
 import { ReplayListItemOutputSchema } from "../../generated/output-schemas/replay.js";
 
+const log = logger.withTag("replay.list");
+
 type ListFlags = {
+  /** Deprecated: the filter now goes in `--query`, `environment:<name>`. */
   readonly environment?: readonly string[];
   readonly limit: number;
   readonly query?: string;
@@ -281,7 +285,7 @@ export const listCommand = buildListCommand("replay", {
       },
       {
         description: "Filter by environments",
-        run: "replay list my-org/frontend -e production -e canary",
+        run: 'replay list my-org/frontend -q "environment:[production,canary]"',
       },
       {
         description: "Show more results",
@@ -335,12 +339,14 @@ export const listCommand = buildListCommand("replay", {
         brief: "Search query (Sentry replay search syntax)",
         optional: true,
       },
+      // Deprecated: --query filters by environment too.
       environment: {
         kind: "parsed",
         parse: parseEnvironmentList,
-        brief: "Filter by environment (repeatable, comma-separated)",
+        brief: "Filter by environment (same as -q 'environment:<name>')",
         variadic: true,
         optional: true,
+        hidden: true as const,
       },
       sort: {
         kind: "parsed",
@@ -367,6 +373,11 @@ export const listCommand = buildListCommand("replay", {
     const timeRange = flags.period;
     const environment = parseReplayEnvironmentFilter(flags.environment);
     const { query } = flags;
+    if (environment) {
+      log.warn(
+        '--environment is deprecated: use --query, such as -q "environment:production" or -q "environment:[production,canary]".',
+      );
+    }
 
     const resolved = await target.resolved;
 
