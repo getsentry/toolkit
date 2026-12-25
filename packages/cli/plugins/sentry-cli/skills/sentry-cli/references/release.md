@@ -89,6 +89,9 @@ sentry release list my-org/ 1.2
 # Find releases from a version up
 sentry release list my-org/my-project 'release.version:>=2.0.0'
 
+# Find releases created in the last 30 days
+sentry release list my-org/ 'release.created:-30d'
+
 # Search the detected project
 sentry release list 1.2
 

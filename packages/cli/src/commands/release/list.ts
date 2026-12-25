@@ -785,6 +785,10 @@ export const listCommand = buildListCommand("release", {
         run: "release list my-org/my-project 'release.version:>=2.0.0'",
       },
       {
+        description: "Find releases created in the last 30 days",
+        run: "release list my-org/ 'release.created:-30d'",
+      },
+      {
         description: "Search the detected project",
         run: "release list 1.2",
       },
