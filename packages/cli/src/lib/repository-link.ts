@@ -87,9 +87,15 @@ export async function saveRepositoryLinks(
     );
 
     const signal = getBackgroundSignal();
+    // Projects of one organization share the lookup of its repository.
+    const lookups = new Map<string, ReturnType<typeof findSentryRepository>>();
     await Promise.all(
       due.map(async (p) => {
-        if (await saveRepositoryLink(repo.name, p, signal)) {
+        const lookup =
+          lookups.get(p.org) ??
+          findSentryRepository(p.org, repo.name, ["projects"], signal);
+        lookups.set(p.org, lookup);
+        if (await saveRepositoryLink(repo.name, p, lookup, signal)) {
           setMetadata(db, { [keyOf(p)]: String(Date.now()) }, "cache_metadata");
         }
       }),
@@ -103,6 +109,7 @@ export async function saveRepositoryLinks(
  * Link one project to the repository when Sentry knows the repository and
  * does not link the project to it yet.
  *
+ * @param lookup - The repository in the project's organization
  * @returns Whether the pair is settled: linked, already linked, or not
  *   linkable, such as without `project:write` (a 4xx). False after an error
  *   worth retrying on a later run: a server or network error, an expired
@@ -111,15 +118,11 @@ export async function saveRepositoryLinks(
 async function saveRepositoryLink(
   repoName: string,
   p: DsnProject,
+  lookup: ReturnType<typeof findSentryRepository>,
   signal: AbortSignal,
 ): Promise<boolean> {
   try {
-    const { match } = await findSentryRepository(
-      p.org,
-      repoName,
-      ["projects"],
-      signal,
-    );
+    const { match } = await lookup;
     if (!match) {
       return true;
     }

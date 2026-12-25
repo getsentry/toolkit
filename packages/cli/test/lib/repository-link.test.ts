@@ -89,6 +89,22 @@ describe("saveRepositoryLinks", () => {
     expect(getCachedRepoProjects("acme/web")).toBeUndefined();
   });
 
+  test("looks the repository up once for each organization", async () => {
+    mockFindSentryRepository.mockResolvedValue(repoWithProjects([]));
+
+    await saveRepositoryLinks("/repo", [
+      WEB,
+      { org: "acme", project: "api", projectId: 11 },
+      { org: "other", project: "web", projectId: 12 },
+    ]);
+
+    expect(mockFindSentryRepository.mock.calls.map(([org]) => org)).toEqual([
+      "acme",
+      "other",
+    ]);
+    expect(mockLink).toHaveBeenCalledTimes(3);
+  });
+
   test("leaves an existing link alone", async () => {
     mockFindSentryRepository.mockResolvedValue(
       repoWithProjects([{ id: "10", slug: "web" }]),
