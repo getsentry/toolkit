@@ -5,6 +5,7 @@ import {
   defaultComposeFiles,
   injectComposeEnv,
   parseComposeCommand,
+  dockerPassesSignalsOn,
   readComposeProject,
   composeWords,
 } from "../../../src/commands/local/docker-compose.js";
@@ -92,6 +93,7 @@ describe.skipIf(process.platform === "win32")("readComposeProject", () => {
     services?: Record<string, object>;
     written?: Record<string, object>;
     failure?: string;
+    version?: string;
   };
   let calls: string;
   const warnings: string[] = [];
@@ -104,6 +106,7 @@ describe.skipIf(process.platform === "win32")("readComposeProject", () => {
     services = {},
     written = services,
     failure,
+    version = "",
   }: Answers): Promise<void> {
     const bin = join(getDirectory(), "bin");
     calls = join(bin, "calls");
@@ -113,6 +116,7 @@ const args = process.argv.slice(2).join(" ");
 require("fs").appendFileSync(${JSON.stringify(calls)}, args + " | " + (process.env.COMPOSE_FILE || "") + "\\n");
 const say = (text) => process.stdout.write(text);
 if (args.startsWith("info")) say(${JSON.stringify(info)});
+else if (args.startsWith("version")) say(${JSON.stringify(version)});
 else if (args.startsWith("network")) say(${JSON.stringify(gateway)});
 else if (args.endsWith("--environment")) say(${JSON.stringify(environment)});
 else if (${JSON.stringify(failure)}) { console.error(${JSON.stringify(failure)}); process.exit(1); }
@@ -136,6 +140,25 @@ else { console.error("first line\\nno such command"); process.exit(1); }
 
   const read = (...args: string[]) =>
     readComposeProject(["docker", "compose", ...args], getDirectory());
+
+  test.each([
+    { version: "24.0.9\n", passesOn: false },
+    { version: "25.0.0\n", passesOn: true },
+    { version: "", passesOn: false },
+  ])("docker $version passes signals on: $passesOn", async (answers) => {
+    await fakeDocker(answers);
+    expect(await dockerPassesSignalsOn(["docker", "compose", "up"])).toBe(
+      answers.passesOn,
+    );
+  });
+
+  test("docker-compose gets signals itself, and no docker gets none", async () => {
+    vi.stubEnv("PATH", "/nonexistent");
+    expect(await dockerPassesSignalsOn(["docker-compose", "up"])).toBe(true);
+    expect(await dockerPassesSignalsOn(["docker", "compose", "up"])).toBe(
+      false,
+    );
+  });
 
   test("adds its file after the project's own", async () => {
     await fakeDocker({ services: { web: {} } });

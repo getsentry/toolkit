@@ -458,6 +458,27 @@ export async function readComposeProject(
 }
 
 /**
+ * Whether a Compose command passes a signal that only it gets on to Compose.
+ * `docker` does since version 25; `docker-compose` is Compose itself.
+ */
+export async function dockerPassesSignalsOn(
+  args: readonly string[],
+): Promise<boolean> {
+  if (args[1] !== "compose") return true;
+  try {
+    const { stdout } = await execFileAsync(
+      whichSync(args[0] ?? "") ?? "docker",
+      ["version", "--format", "{{.Client.Version}}"],
+      { timeout: 10_000 },
+    );
+    return Number.parseInt(stdout, 10) >= 25;
+  } catch (error) {
+    logger.debug("Could not read Docker's version", error);
+    return false;
+  }
+}
+
+/**
  * Add a Compose file that gives each service what `envFor` returns. Returns
  * the command and variables to run with, and removes the file with `cleanup`.
  * Undefined, with a warning, when the containers can't get a port.

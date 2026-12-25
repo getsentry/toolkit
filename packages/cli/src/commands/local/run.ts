@@ -130,6 +130,7 @@ import {
   composeWords,
   injectComposeEnv,
   parseComposeCommand,
+  dockerPassesSignalsOn,
   readComposeProject,
 } from "./docker-compose.js";
 import {
@@ -664,6 +665,8 @@ type ComposeApp = {
   args: string[];
   cwd: string;
   project: ComposeProject | undefined;
+  /** See `trackCompose`; not when its output is a terminal. */
+  dockerPassesOn: boolean;
 };
 
 /** The Compose commands among a run's apps, by name. `argv` is the only app's. */
@@ -677,8 +680,11 @@ async function readComposeApps(
     const args = argv ?? composeWords(command);
     if (!(args && parseComposeCommand(args))) continue;
     // oxlint-disable-next-line no-await-in-loop -- a run has one, or very few
-    const project = await readComposeProject(args, cwd, env);
-    found.set(name, { args, cwd, project });
+    const [project, dockerPassesOn] = await Promise.all([
+      readComposeProject(args, cwd, env),
+      dockerPassesSignalsOn(args),
+    ]);
+    found.set(name, { args, cwd, project, dockerPassesOn });
   }
   return found;
 }
@@ -1085,7 +1091,7 @@ export const runCommand = buildCommand({
         cwd: single?.cwd ?? this.cwd,
         commandSource,
         named: single,
-        composeProject: composeApp?.project,
+        composeApp,
       });
       return;
     }
@@ -1539,8 +1545,9 @@ export const runCommand = buildCommand({
       } catch (err) {
         throw appSpawnError(app, err);
       }
-      if (composeApps.has(app.name)) {
-        trackCompose(child, !!app.composeProject && (piped || !isatty(1)));
+      const composeApp = composeApps.get(app.name);
+      if (composeApp) {
+        trackCompose(child, composeApp.dockerPassesOn && (piped || !isatty(1)));
       }
       proc.child = child;
       proc.forwarder = interruptForwarder(child, ownGroup);
@@ -2158,17 +2165,18 @@ async function* runWithVerify(
     cwd,
     commandSource,
     named,
-    composeProject,
+    composeApp,
   }: {
     cwd: string;
     commandSource: string;
     /** The named command that `args` holds as one shell command line, if any. */
     named: NamedCommand | undefined;
-    composeProject: ComposeProject | undefined;
+    /** The command, when that is Docker Compose. */
+    composeApp: ComposeApp | undefined;
   },
 ): AsyncGenerator<never, void, unknown> {
-  const isCompose = parseComposeCommand(args) !== undefined;
-  const shell = named && !isCompose ? (named.shell ?? true) : false;
+  const composeProject = composeApp?.project;
+  const shell = named && !composeApp ? (named.shell ?? true) : false;
   const session = await joinCommandSession(flags, cwd, { oneOff: true });
   const buffer = session.ownBuffer;
   if (!buffer) throw new CliError("This run doesn't hold its session");
@@ -2254,7 +2262,9 @@ async function* runWithVerify(
   // The shell passes no signal on, so its app gets its own group to stop, as
   // does Docker Compose.
   const ownGroup =
-    shell || isCompose ? process.platform !== "win32" : startsOwnProcessGroup();
+    shell || composeApp
+      ? process.platform !== "win32"
+      : startsOwnProcessGroup();
   try {
     const [cmd = "", ...cmdArgs] = compose?.args ?? wrangler.args;
     const options = {
@@ -2271,8 +2281,8 @@ async function* runWithVerify(
       ? spawn(cmd, [], { ...options, shell })
       : spawnUserCommand(cmd, cmdArgs, { ...options, resolveCwd: cwd });
     forwardChildOutput(child, useJson);
-    if (isCompose) {
-      trackCompose(child, !!compose && (piped || !isatty(1)));
+    if (composeApp) {
+      trackCompose(child, composeApp.dockerPassesOn && (piped || !isatty(1)));
     }
     if (!compose) {
       pages.watch(SINGLE_COMMAND_NAME, child);
@@ -2371,7 +2381,7 @@ async function* runWithVerify(
     await gracefulKill(
       child,
       ownGroup,
-      isCompose ? COMPOSE_STOP_GRACE_MS : undefined,
+      composeApp ? COMPOSE_STOP_GRACE_MS : undefined,
     );
   } finally {
     await compose?.cleanup();
