@@ -1,11 +1,13 @@
 /** `release list` search through the real command, SDK, and cursor storage. */
 
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { listCommand } from "../../../src/commands/release/list.js";
 import type { SentryContext } from "../../../src/context.js";
 import { setAuthToken } from "../../../src/lib/db/auth.js";
 import { setOrgRegions } from "../../../src/lib/db/regions.js";
 import { ApiError } from "../../../src/lib/errors.js";
+// oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
+import * as resolveTarget from "../../../src/lib/resolve-target.js";
 import { mockProcess } from "../../fixture.js";
 import {
   at,
@@ -357,5 +359,101 @@ describe("release list --period", () => {
     expect(() => parse("60d")).toThrow(
       "Invalid period. Must be one of: 1h, 24h, 1d, 48h, 2d, 7d, 14d, 30d, 90d",
     );
+  });
+});
+
+describe.each([
+  ["crash_free_sessions", "crashFreeSessions"],
+  ["crash_free_users", "crashFreeUsers"],
+])("release list --sort %s in detected projects", (sort, field) => {
+  afterEach(() => vi.restoreAllMocks());
+
+  /**
+   * List the detected projects, each with releases given as
+   * `[version, crash-free rate, day created]`, worst first as Sentry does.
+   */
+  async function sorted(
+    projects: Record<string, [string, number | null, number][]>,
+    limit: number,
+  ): Promise<string[]> {
+    const slugs = Object.keys(projects);
+    vi.spyOn(resolveTarget, "resolveAllTargets").mockResolvedValue({
+      targets: slugs.map((slug, i) => ({
+        org: "test-org",
+        project: slug,
+        projectId: i + 1,
+        orgDisplay: "test-org",
+        projectDisplay: slug,
+      })),
+    });
+    releasesRoute.response = (url: string) => {
+      const id = Number(new URL(url).searchParams.get("project"));
+      const slug = at(slugs, id - 1);
+      return projects[slug]?.map(([version, rate, day]) => ({
+        version,
+        dateCreated: `2026-01-0${day}T00:00:00Z`,
+        projects: [
+          {
+            slug,
+            healthData: { hasHealthData: rate !== null, [field]: rate },
+          },
+        ],
+      }));
+    };
+    const output = JSON.parse(await list([], { sort, limit, json: true }));
+    return output.map((r: { version: string }) => r.version);
+  }
+
+  test("puts the worst releases of one project first", async () => {
+    expect(
+      await sorted(
+        {
+          web: [
+            ["bad", 80, 1],
+            ["good", 99, 2],
+            ["perfect", 100, 3],
+            ["no-health", null, 4],
+          ],
+        },
+        4,
+      ),
+    ).toEqual(["bad", "good", "perfect", "no-health"]);
+  });
+
+  test("merges projects worst first, newest first on a tie", async () => {
+    expect(
+      await sorted(
+        {
+          web: [
+            ["web-90", 90, 1],
+            ["web-99", 99, 1],
+            ["web-none", null, 5],
+          ],
+          api: [
+            ["api-85", 85, 1],
+            ["api-99", 99, 2],
+          ],
+        },
+        5,
+      ),
+    ).toEqual(["api-85", "web-90", "api-99", "web-99", "web-none"]);
+  });
+
+  test("keeps the worst releases and one per project at the limit", async () => {
+    const projects: Parameters<typeof sorted>[0] = {
+      web: [
+        ["web-80", 80, 1],
+        ["web-90", 90, 1],
+        ["web-95", 95, 1],
+      ],
+      api: [
+        ["api-99", 99, 1],
+        ["api-100", 100, 1],
+      ],
+    };
+
+    expect(await sorted(projects, 3)).toEqual(["web-80", "web-90", "api-99"]);
+    expect(await sorted(projects, 2)).toEqual(["web-80", "api-99"]);
+    expect(await sorted(projects, 1)).toEqual(["web-80"]);
   });
 });

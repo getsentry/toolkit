@@ -92,7 +92,7 @@ sentry release list my-org/my-project 'release.version:>=2.0.0'
 # Search the detected project
 sentry release list 1.2
 
-# Sort by crash-free sessions
+# Show the worst crash-free session rates first
 sentry release list --sort cfs
 
 # Filter by environment
