@@ -505,11 +505,15 @@ describe("Local daemon E2E", () => {
     },
   );
 
-  test.skipIf(!hasDocker)(
-    "docker compose given with --app sends to the run and gets time to stop",
+  test.skipIf(!hasDocker).each([
+    { how: "when the other app ends", session: "app-ends", exitCode: 0 },
+    // The other app stops at once, which must not stop Compose a second time.
+    { how: "on Ctrl-C", session: "ctrl-c", exitCode: 130 },
+  ])(
+    "docker compose given with --app sends to the run and gets time to stop $how",
     { timeout: 120_000 },
-    async () => {
-      const cwd = join(getConfigDir(), `compose-app-${process.pid}`);
+    async ({ session, exitCode }) => {
+      const cwd = join(getConfigDir(), `compose-${session}-${process.pid}`);
       await mkdir(cwd, { recursive: true });
       const event = '{}\\n{"type":"event"}\\n{"message":"from the image"}';
       await writeFile(
@@ -529,11 +533,16 @@ describe("Local daemon E2E", () => {
           },
         }),
       );
-      // Ends the run once the container has sent its event.
+      // Ends the run once the container has sent its event: by itself, or by
+      // interrupting the CLI, which started this app's process group.
+      const end =
+        session === "ctrl-c"
+          ? 'process.kill(Number(execSync(`ps -o ppid= -p $(ps -o pgid= -p ${process.pid})`)), "SIGINT")'
+          : "process.exit(0)";
       await writeFile(
         join(cwd, "app.cjs"),
-        `const { spawnSync } = require("child_process");
-const check = () => spawnSync("docker", ["compose", "exec", "-T", "db", "test", "-f", "/ready"]).status === 0 ? process.exit(0) : setTimeout(check, 500);
+        `const { execSync, spawnSync } = require("child_process");
+const check = () => spawnSync("docker", ["compose", "exec", "-T", "db", "test", "-f", "/ready"]).status === 0 ? ${end} : setTimeout(check, 500);
 check();`,
       );
       const options = { cwd, env: { SENTRY_CONFIG_DIR: getConfigDir() } };
@@ -542,7 +551,7 @@ check();`,
           [
             "local",
             "run",
-            "--session=containers",
+            `--session=${session}`,
             `--port=${await availablePort()}`,
             "--app",
             "app=node app.cjs",
@@ -551,7 +560,7 @@ check();`,
           ],
           options,
         );
-        expect(run.exitCode, run.stderr).toBe(0);
+        expect(run.exitCode, run.stderr).toBe(exitCode);
         const state = spawnSync(
           "docker",
           ["compose", "ps", "-a", "--format", "{{.State}} {{.ExitCode}}"],
@@ -559,7 +568,7 @@ check();`,
         );
         expect(state.stdout.trim()).toBe("exited 3");
         const { stdout } = await runCli(
-          ["issue", "list", "@local/containers", "-q", "process:db", "--json"],
+          ["issue", "list", `@local/${session}`, "-q", "process:db", "--json"],
           options,
         );
         expect(stdout).toContain("from the image");

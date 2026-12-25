@@ -1,13 +1,15 @@
 /** Tests for signalling a wrapped app and telling whether the terminal already did. */
 
 import { spawn } from "node:child_process";
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, onTestFinished, test, vi } from "vitest";
 import {
   appIsRunning,
+  isComposeStopping,
   isForegroundStat,
   signalApp,
   startsOwnProcessGroup,
   terminalSignalsProcess,
+  trackCompose,
 } from "../../src/lib/child-signals.js";
 import { whichSync } from "../../src/lib/which.js";
 
@@ -207,6 +209,43 @@ setInterval(() => {}, 1000);`,
       }
     },
   );
+});
+
+describe("trackCompose", () => {
+  const compose = (dockerPassesOn: boolean) => {
+    const child = { pid: 4242, kill: vi.fn() };
+    const group = vi.spyOn(process, "kill").mockReturnValue(true);
+    onTestFinished(() => group.mockRestore());
+    trackCompose(child as never, dockerPassesOn);
+    return { child, group };
+  };
+
+  test("signals only docker first, and its group when asked again", () => {
+    const { child, group } = compose(true);
+    expect(isComposeStopping(child as never)).toBe(false);
+    signalApp(child as never, "SIGINT", true);
+    expect(child.kill.mock.calls).toEqual([["SIGINT"]]);
+    expect(group).not.toHaveBeenCalled();
+    expect(isComposeStopping(child as never)).toBe(true);
+    signalApp(child as never, "SIGINT", true);
+    expect(child.kill).toHaveBeenCalledTimes(1);
+    expect(group.mock.calls).toEqual([[-4242, "SIGINT"]]);
+  });
+
+  test("signals the group when docker passes nothing on", () => {
+    const { child, group } = compose(false);
+    signalApp(child as never, "SIGTERM", true);
+    expect(child.kill).not.toHaveBeenCalled();
+    expect(group.mock.calls).toEqual([[-4242, "SIGTERM"]]);
+  });
+
+  test("stops it on a hangup, and kills all of it", () => {
+    const { child, group } = compose(true);
+    signalApp(child as never, "SIGHUP", true);
+    expect(child.kill.mock.calls).toEqual([["SIGTERM"]]);
+    signalApp(child as never, "SIGKILL", true);
+    expect(group.mock.calls).toEqual([[-4242, "SIGKILL"]]);
+  });
 });
 
 describe("appIsRunning", () => {

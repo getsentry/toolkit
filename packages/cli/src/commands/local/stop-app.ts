@@ -2,7 +2,11 @@
 
 import { type ChildProcess, execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { appIsRunning, signalApp } from "../../lib/child-signals.js";
+import {
+  appIsRunning,
+  isComposeStopping,
+  signalApp,
+} from "../../lib/child-signals.js";
 import { logger } from "../../lib/logger.js";
 
 /** Default grace period before escalating SIGTERM to SIGKILL. */
@@ -89,7 +93,9 @@ async function stopProcessGroup(
   if (pid === undefined || !appIsRunning(pid)) {
     return;
   }
-  signalApp(child, "SIGTERM", true);
+  if (!isComposeStopping(child)) {
+    signalApp(child, "SIGTERM", true);
+  }
   if (!(await waitForAppExit(pid, graceMs))) {
     signalApp(child, "SIGKILL", true);
     await waitForAppExit(pid, KILL_GRACE_MS);

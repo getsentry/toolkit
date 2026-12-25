@@ -26,6 +26,7 @@ import {
   signalApp,
   startsOwnProcessGroup,
   terminalSignalsProcess,
+  trackCompose,
 } from "../../lib/child-signals.js";
 import { buildCommand } from "../../lib/command.js";
 import { detectFromEnv, SENTRY_DSN_ENV } from "../../lib/dsn/env.js";
@@ -129,6 +130,7 @@ import {
   composeWords,
   injectComposeEnv,
   parseComposeCommand,
+  dockerPassesSignalsOn,
   readComposeProject,
 } from "./docker-compose.js";
 import {
@@ -663,6 +665,8 @@ type ComposeApp = {
   args: string[];
   cwd: string;
   project: ComposeProject | undefined;
+  /** See `trackCompose`; not when its output is a terminal. */
+  dockerPassesOn: boolean;
 };
 
 /** The Compose commands among a run's apps, by name. `argv` is the only app's. */
@@ -676,8 +680,11 @@ async function readComposeApps(
     const args = argv ?? composeWords(command);
     if (!(args && parseComposeCommand(args))) continue;
     // oxlint-disable-next-line no-await-in-loop -- a run has one, or very few
-    const project = await readComposeProject(args, cwd, env);
-    found.set(name, { args, cwd, project });
+    const [project, dockerPassesOn] = await Promise.all([
+      readComposeProject(args, cwd, env),
+      dockerPassesSignalsOn(args),
+    ]);
+    found.set(name, { args, cwd, project, dockerPassesOn });
   }
   return found;
 }
@@ -1084,7 +1091,7 @@ export const runCommand = buildCommand({
         cwd: single?.cwd ?? this.cwd,
         commandSource,
         named: single,
-        composeProject: composeApp?.project,
+        composeApp,
       });
       return;
     }
@@ -1341,10 +1348,12 @@ export const runCommand = buildCommand({
 
     // A shell command's app runs under the shell, which passes no signal on,
     // and several apps can't all hold the terminal's foreground, so each gets
-    // its own group to stop, also on a terminal.
-    const ownGroup = shellCommands
-      ? process.platform !== "win32"
-      : startsOwnProcessGroup();
+    // its own group to stop, also on a terminal. So does Docker Compose, which
+    // a Ctrl-C in the terminal would reach twice; see `trackCompose`.
+    const ownGroup =
+      shellCommands || composeApps.size > 0
+        ? process.platform !== "win32"
+        : startsOwnProcessGroup();
     const piped = useJson || captureOutput;
     // Where `stdio: "inherit"` would have sent the app's output, or nowhere
     // when --json records it as logs instead. Several processes get their
@@ -1535,6 +1544,10 @@ export const runCommand = buildCommand({
             });
       } catch (err) {
         throw appSpawnError(app, err);
+      }
+      const composeApp = composeApps.get(app.name);
+      if (composeApp) {
+        trackCompose(child, composeApp.dockerPassesOn && (piped || !isatty(1)));
       }
       proc.child = child;
       proc.forwarder = interruptForwarder(child, ownGroup);
@@ -2152,17 +2165,18 @@ async function* runWithVerify(
     cwd,
     commandSource,
     named,
-    composeProject,
+    composeApp,
   }: {
     cwd: string;
     commandSource: string;
     /** The named command that `args` holds as one shell command line, if any. */
     named: NamedCommand | undefined;
-    composeProject: ComposeProject | undefined;
+    /** The command, when that is Docker Compose. */
+    composeApp: ComposeApp | undefined;
   },
 ): AsyncGenerator<never, void, unknown> {
-  const isCompose = parseComposeCommand(args) !== undefined;
-  const shell = named && !isCompose ? (named.shell ?? true) : false;
+  const composeProject = composeApp?.project;
+  const shell = named && !composeApp ? (named.shell ?? true) : false;
   const session = await joinCommandSession(flags, cwd, { oneOff: true });
   const buffer = session.ownBuffer;
   if (!buffer) throw new CliError("This run doesn't hold its session");
@@ -2245,10 +2259,12 @@ async function* runWithVerify(
   const useJson = flags.json;
   // Compose prints the ports of its containers, not those they get here.
   const piped = useJson || (flags["capture-output"] && !compose);
-  // The shell passes no signal on, so its app gets its own group to stop.
-  const ownGroup = shell
-    ? process.platform !== "win32"
-    : startsOwnProcessGroup();
+  // The shell passes no signal on, so its app gets its own group to stop, as
+  // does Docker Compose.
+  const ownGroup =
+    shell || composeApp
+      ? process.platform !== "win32"
+      : startsOwnProcessGroup();
   try {
     const [cmd = "", ...cmdArgs] = compose?.args ?? wrangler.args;
     const options = {
@@ -2265,6 +2281,9 @@ async function* runWithVerify(
       ? spawn(cmd, [], { ...options, shell })
       : spawnUserCommand(cmd, cmdArgs, { ...options, resolveCwd: cwd });
     forwardChildOutput(child, useJson);
+    if (composeApp) {
+      trackCompose(child, composeApp.dockerPassesOn && (piped || !isatty(1)));
+    }
     if (!compose) {
       pages.watch(SINGLE_COMMAND_NAME, child);
     }
@@ -2362,7 +2381,7 @@ async function* runWithVerify(
     await gracefulKill(
       child,
       ownGroup,
-      isCompose ? COMPOSE_STOP_GRACE_MS : undefined,
+      composeApp ? COMPOSE_STOP_GRACE_MS : undefined,
     );
   } finally {
     await compose?.cleanup();
