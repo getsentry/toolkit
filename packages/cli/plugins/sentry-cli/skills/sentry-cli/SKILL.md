@@ -250,6 +250,9 @@ care about, and pick an aggregate with `sentry span explore`:
   `failure_rate()` alone puts rarely used items first.
 - An aggregate query also returns a chart of its top 9 groups over time. With `--json`,
   read the rows from `.table.data` and the series from `.timeSeries.timeSeries`.
+- To keep only spans from traces that also have a matching log, span, or metric,
+  add `--cross-query logs:<query>`, `spans:<query>`, or `metrics:<query>` to
+  `sentry span explore`, such as `--cross-query logs:severity:error`.
 
 ```bash
 # 1. Which tools are used most, and how often do they fail?

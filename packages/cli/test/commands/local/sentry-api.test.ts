@@ -329,6 +329,25 @@ describe("listEvents", () => {
     expect(run(["999"]).status).toBe(404);
   });
 
+  test.each(["spanQuery", "logQuery", "metricQuery"])(
+    "refuses a cross event query in %s instead of ignoring it",
+    async (param) => {
+      const { source } = await sessionWith(checkout);
+      const result = listEvents(source, {
+        org: "@local",
+        url: "http://localhost:8969/api/0/organizations/@local/events/",
+        now: NOW,
+        query: { ...TRACE_LIST, [param]: ["severity:error"] },
+      });
+      expect(result).toMatchObject({
+        status: 400,
+        body: {
+          detail: "Sentry Local does not support cross event queries.",
+        },
+      });
+    },
+  );
+
   test("reads a session named twice once", async () => {
     const { source } = await sessionWith(checkout, users);
     const result = listEvents(source, {

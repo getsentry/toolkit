@@ -389,7 +389,8 @@ account.
   restart policies, `replicas`, or templates from a process-compose file.
 - The daemon's Sentry API does not serve trace-meta, replays, attachments, the
   project list, attribute names or values, datasets other than errors, spans,
-  and logs, or any aggregate, so the `explore` commands need `--field` on `@local`.
+  and logs, cross event queries, or any aggregate, so the `explore` commands
+  need `--field` on `@local`.
 - Issue IDs change when the stack trace or message that groups them does, such
   as when a function is renamed, or a session is created again.
 - Issues can't be sorted by users, and searches don't read an error's user or

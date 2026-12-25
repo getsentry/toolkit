@@ -524,6 +524,10 @@ function eventRows<R extends SearchRecord>(
       `Sentry Local does not compute aggregates such as '${aggregate}'. Ask for plain fields, such as ${dataset.exampleFields.join(", ")}.`,
     );
   }
+  const { spanQuery, logQuery, metricQuery } = params.query;
+  if (spanQuery || logQuery || metricQuery) {
+    return detail(400, "Sentry Local does not support cross event queries.");
+  }
   const found = search(source, dataset, params);
   if ("error" in found) return found.error;
   return {
