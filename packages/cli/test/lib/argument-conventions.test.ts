@@ -65,6 +65,7 @@ import { archiveCommand as releaseArchiveCommand } from "../../src/commands/rele
 import { createCommand as releaseCreateCommand } from "../../src/commands/release/create.js";
 import { deleteCommand as releaseDeleteCommand } from "../../src/commands/release/delete.js";
 import { deployCommand as releaseDeployCommand } from "../../src/commands/release/deploy.js";
+import { commitsCommand as releaseCommitsCommand } from "../../src/commands/release/commits.js";
 import { deploysCommand as releaseDeploysCommand } from "../../src/commands/release/deploys.js";
 import { finalizeCommand as releaseFinalizeCommand } from "../../src/commands/release/finalize.js";
 import { restoreCommand as releaseRestoreCommand } from "../../src/commands/release/restore.js";
@@ -1059,6 +1060,7 @@ describe("dashboard list arguments", () => {
 const ORG_NAME_COMMANDS: readonly (readonly [string, unknown])[] = [
   ["release view", releaseViewCommand],
   ["release archive", releaseArchiveCommand],
+  ["release commits", releaseCommitsCommand],
   ["release create", releaseCreateCommand],
   ["release delete", releaseDeleteCommand],
   ["release deploy", releaseDeployCommand],

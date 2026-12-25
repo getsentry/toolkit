@@ -219,6 +219,7 @@ export {
   getRelease,
   type ListReleasesOptions,
   listProjectEnvironments,
+  listReleaseCommitsPaginated,
   listReleaseDeploys,
   listReleasesForProject,
   listReleasesPaginated,
