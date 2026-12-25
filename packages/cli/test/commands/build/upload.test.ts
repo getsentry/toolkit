@@ -21,6 +21,8 @@ import type { SentryContext } from "../../../src/context.js";
 import * as preprod from "../../../src/lib/api/preprod-artifacts.js";
 import { setAuthToken } from "../../../src/lib/db/auth.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
+import * as repositoryLink from "../../../src/lib/repository-link.js";
+// oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as resolveTarget from "../../../src/lib/resolve-target.js";
 import { useTestConfigDir, loadCommand, at } from "../../helpers.js";
 
@@ -127,6 +129,22 @@ describe("build upload", () => {
     expect(opts.project).toBe("test-project");
     expect(harness.output()).toContain("https://sentry.io/artifact/1");
     expect(harness.exitCode).toBeUndefined();
+  });
+
+  test("links the detected project to the checkout's repository", async () => {
+    const link = vi
+      .spyOn(repositoryLink, "saveRepositoryLink")
+      .mockResolvedValue(undefined);
+    const func = await loadCommand(uploadCommand);
+
+    await func.call(createContext().context, {}, await writeApk());
+
+    expect(link.mock.calls).toEqual([
+      [
+        tmpDir,
+        expect.objectContaining({ org: "test-org", project: "test-project" }),
+      ],
+    ]);
   });
 
   test("passes build metadata flags through to the API", async () => {
