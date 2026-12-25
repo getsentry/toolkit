@@ -161,6 +161,8 @@ export const DashboardDetailSchema = looseObject({
   projects: optional(array(number())),
   environment: optional(array(string())),
   period: optional(nullable(string())),
+  /** Saved release and global filters; read with `readDashboardFilters` */
+  filters: optional(record(string(), unknown())),
 });
 
 // ---------------------------------------------------------------------------

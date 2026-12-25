@@ -104,6 +104,7 @@ View a dashboard
 | `dateCreated` | string | Creation date (ISO 8601) |
 | `environment` | array | Environment filter |
 | `projects` | array | Project IDs of the saved filter; [-1] means all projects |
+| `filters` | object | Saved filters, applied to the widgets' data |
 | `widgets` | array | Widgets with their query results |
 | `widgets[].id` | string | Widget ID |
 | `widgets[].title` | string | Widget title |
@@ -212,6 +213,7 @@ Create a dashboard
 | `projects` | array |  |
 | `environment` | array |  |
 | `period` | string \| null |  |
+| `filters` | object |  |
 | `url` | string | Dashboard URL |
 
 **Examples:**
