@@ -615,6 +615,17 @@ describe("viewCommand.func", () => {
       expect(JSON.parse(await view({ activity: [] })).activity).toBeNull();
     });
 
+    test("says so without the flag too, and keeps the JSON array", async () => {
+      getReplayRecordingSegmentsSpy.mockRejectedValue(
+        new ApiError("Failed to fetch recording", 500),
+      );
+
+      const output = await view({ json: false });
+      expect(output).toContain("Could not load the recording.");
+      expect(output).not.toContain("No activity events recorded.");
+      expect(JSON.parse(await view({})).activity).toEqual([]);
+    });
+
     test("rejects an unknown type with the valid ones", async () => {
       await expect(view({ activity: "click,scroll" })).rejects.toThrow(
         'Invalid activity type "scroll". Must be one of: navigation, click, input, console, network, other',

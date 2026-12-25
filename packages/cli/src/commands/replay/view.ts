@@ -234,7 +234,7 @@ function parseActivityTypes(input: string): readonly ReplayTimelineCategory[] {
  * Read the activity from the replay's recording: the first events, or those
  * `types` asks for.
  *
- * @returns `null` when `types` is given and the recording can't be loaded
+ * @returns `null` when the recording can't be loaded
  */
 async function fetchReplayActivity(
   org: string,
@@ -260,12 +260,8 @@ async function fetchReplayActivity(
       ? listReplayActivity(segments, types)
       : extractReplayActivityEvents(segments, MAX_ACTIVITY_EVENTS);
   } catch (error) {
-    if (types) {
-      log.warn(`Could not load the recording: ${stringifyUnknown(error)}`);
-      return null;
-    }
-    log.debug("Failed to fetch replay recording segments", error);
-    return [];
+    log.warn(`Could not load the recording: ${stringifyUnknown(error)}`);
+    return null;
   }
 }
 
@@ -408,8 +404,12 @@ export const viewCommand = buildCommand({
   output: {
     human: formatReplayDetails,
     jsonTransform: (data: ReplayViewData, fields?: string[]) => {
-      const { replay, activityTypes: _, ...outputFields } = data;
+      const { replay, activityTypes, ...outputFields } = data;
       const result = { ...replay, ...outputFields };
+      // Without --activity, `activity` has always been an array.
+      if (!activityTypes) {
+        result.activity ??= [];
+      }
       return fields && fields.length > 0
         ? filterFields(result, fields)
         : result;
