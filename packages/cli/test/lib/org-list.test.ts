@@ -209,15 +209,17 @@ describe("fetchOrgSafe", () => {
   });
 
   test("follows pages when the limit exceeds one page", async () => {
-    const listPaginated = vi.fn<ListPaginated>((_org, { cursor, perPage }) =>
-      Promise.resolve({
+    let page = 0;
+    const listPaginated = vi.fn<ListPaginated>((_org, { cursor, perPage }) => {
+      page += 1;
+      return Promise.resolve({
         data: Array.from({ length: perPage }, (_, i) => ({
           id: `${cursor}-${i}`,
           name: "W",
         })),
-        nextCursor: `${perPage}:${listPaginated.mock.calls.length}:0`,
-      }),
-    );
+        nextCursor: `${perPage}:${page}:0`,
+      });
+    });
     const result = await fetchOrgSafe(
       makeConfig({ listPaginated }),
       "my-org",
