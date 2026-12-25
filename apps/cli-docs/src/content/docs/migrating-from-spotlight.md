@@ -178,8 +178,11 @@ container, `localhost` is the container, so bind to all interfaces with
 `--host 0.0.0.0` and publish the port:
 
 ```bash
-docker run --rm -p 8969:8969 getsentry/sentry-cli local serve --host 0.0.0.0
+docker run --rm -p 127.0.0.1:8969:8969 getsentry/sentry-cli local serve --host 0.0.0.0
 ```
+
+With `-p 8969:8969` instead, other machines on your network can read the
+captured events too.
 
 :::caution[Not yet tested in a container]
 `sentry local serve --host 0.0.0.0` is tested on a host, not yet inside the
@@ -200,7 +203,10 @@ an ID, takes only events sent to `localhost`.
 
 A physical device sends to your machine's network address. Spotlight's sidecar
 listened on every interface, but `sentry local` listens only on `localhost`
-by default, so start it with `sentry local serve --host 0.0.0.0`.
+by default, so start it with `sentry local serve --host 0.0.0.0`. Other
+machines on your network can then read the captured events too. To only take
+events from the device, use `sentry local run --host 0.0.0.0` with your
+server's command.
 
 ## Browser origins
 
@@ -222,9 +228,8 @@ Some things differ from Spotlight:
   matches only that scheme, host, and port, and a bare hostname matches it on
   any scheme and port. Wildcards such as `*`, paths, and `host:port` without a
   scheme are rejected instead of ignored.
-- **Not with sessions.** With `-A`, `local serve` and `local run` start a
-  server of their own, so the events are gone when they stop, and `--session`
-  is refused. A server already running on the port keeps its own origins.
+- **Not with shared sessions.** With `-A`, the events are gone when
+  `local serve` or `local run` stops, and `--session` is refused.
 
 ## Other differences
 

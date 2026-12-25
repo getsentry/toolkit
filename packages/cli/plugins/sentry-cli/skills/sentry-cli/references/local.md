@@ -113,13 +113,13 @@ Start the local dev server and tail events
 
 **Flags:**
 - `-p, --port <value> - Port to listen on (default: 8969)`
-- `-H, --host <value> - Hostname to bind to - (default: "localhost")`
+- `-H, --host <value> - Hostname to bind to; with 0.0.0.0, other machines can read the events - (default: "localhost")`
 - `-q, --quiet - Suppress per-envelope tail output`
 - `-f, --filter <value>... - Only show items of this type (repeatable: error, transaction, log, ai)`
 - `-a, --attributes - Also show SDK attributes, under each transaction, span and log or in JSON`
 - `-o, --open - Open Sentry Local UI in the browser`
-- `--max-envelopes <value> - Maximum envelopes retained by this receiver or session`
-- `-A, --allowed-origin <value>... - Also let browser pages from this origin or hostname reach the receiver (repeatable)`
+- `--max-envelopes <value> - Maximum envelopes retained by this session`
+- `-A, --allowed-origin <value>... - Also let browser pages from this origin or hostname reach the session (repeatable)`
 - `--session <value> - Capture into the open session with this name, or create one (default: the directory name)`
 
 **JSON Fields** (use `--json --fields` to select specific fields):
@@ -198,7 +198,7 @@ Create a Local telemetry session
 - `--clientId <value> - Idempotency key for retried agent session creation`
 - `--host <value> - Loopback host - (default: "localhost")`
 - `--port <value> - Control-plane port (default: 8969, or a free port if it is taken)`
-- `--max-envelopes <value> - Maximum envelopes retained by this receiver or session - (default: "500")`
+- `--max-envelopes <value> - Maximum envelopes retained by this session - (default: "500")`
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
@@ -228,7 +228,7 @@ View or change session envelope retention
 | `<session...>` | Session ID or name |
 
 **Flags:**
-- `--max-envelopes <value> - Maximum envelopes retained by this receiver or session`
+- `--max-envelopes <value> - Maximum envelopes retained by this session`
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
@@ -387,9 +387,9 @@ Run a command with the local dev server enabled
 - `-t, --timeout <value> - Stop the child after N seconds and exit 124 (0 = no timeout; defaults to 30 s in --verify mode, which exits 64). With --detach or --wait, stop waiting and leave the run going - (default: "0")`
 - `-a, --attributes - Also show SDK attributes, under each transaction, span and log or in JSON`
 - `-o, --open - Open Sentry Local UI in the browser`
-- `--max-envelopes <value> - Maximum envelopes retained by this receiver or session`
+- `--max-envelopes <value> - Maximum envelopes retained by this session`
 - `--capture-output - Record the app's output as logs; --no-capture-output gives the app its terminal back`
-- `-A, --allowed-origin <value>... - Also let browser pages from this origin or hostname reach the receiver (repeatable)`
+- `-A, --allowed-origin <value>... - Also let browser pages from this origin or hostname reach the session (repeatable)`
 - `--app <value>... - Start a named app through the shell, as in --app web='npm run dev' (repeatable). It runs in the folder with its name, if there is one; web@root runs in the current folder`
 - `--app-cwd <value>... - Folder that a named app runs in, as in --app-cwd api=services/api (repeatable)`
 - `--session <value> - Capture into the open session with this name, or create one (default: the directory name)`

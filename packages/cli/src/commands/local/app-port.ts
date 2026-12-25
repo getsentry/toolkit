@@ -1,6 +1,6 @@
 /**
  * A loopback port for one app of a `local run`, which forwards what the app
- * sends to its receiver or session.
+ * sends to its session.
  *
  * SDK envelopes don't say which process sent them, so the port is what tells
  * the run's apps apart. It works with a receiver or daemon of any version, and

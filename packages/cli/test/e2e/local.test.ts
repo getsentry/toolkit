@@ -16,7 +16,7 @@ import {
 import { delimiter, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { runCli } from "../fixture.js";
 import { at, must, useTestConfigDir } from "../helpers.js";
 
@@ -2049,7 +2049,7 @@ setInterval(() => {}, 1000);
     }
   }, 30_000);
 
-  test("rejects legacy commands before running an app against the managed daemon", async () => {
+  test("captures into a session when --port is the daemon's own", async () => {
     const port = await availablePort();
     await createSession("managed", port);
     const result = await runCli(
@@ -2063,7 +2063,7 @@ setInterval(() => {}, 1000);
         "--",
         process.execPath,
         "-e",
-        "console.error('LEGACY_CHILD_RAN')",
+        "console.log(process.env.VITE_SENTRY_SPOTLIGHT)",
       ],
       {
         env: {
@@ -2072,22 +2072,11 @@ setInterval(() => {}, 1000);
         },
       },
     );
-    expect(result.exitCode).not.toBe(0);
-    expect(result.stderr).toContain("--session");
-    expect(result.stderr).not.toContain("LEGACY_CHILD_RAN");
-    const serve = await runCli(
-      ["local", "serve", "--host", "127.0.0.1", "--port", String(port)],
-      {
-        env: {
-          SENTRY_CONFIG_DIR: getConfigDir(),
-          SENTRY_CLI_NO_TELEMETRY: "1",
-          SENTRY_AUTH_TOKEN: "",
-          SENTRY_TOKEN: "",
-        },
-      },
+    expect(result.exitCode, result.stderr).toBe(0);
+    expect(result.stdout).toMatch(
+      new RegExp(`:${port}/stream/[\\w-]+/process/`),
     );
-    expect(serve.exitCode).not.toBe(0);
-    expect(serve.stderr).toContain("--session");
+    expect(result.stderr).toContain("See its events later with");
   }, 30_000);
 
   test("rejects a non-loopback daemon --host as a bad argument", async () => {
@@ -2630,87 +2619,45 @@ setInterval(() => {}, 1000);
     );
   }, 30_000);
 
-  test("run configures a plain receiver and explicit attachment preserves retained envelopes", async () => {
-    const { createLocalRetentionBuffer } =
-      await import("../../src/commands/local/retention-buffer.js");
-    const { buildApp, tryListen } =
-      await import("../../src/commands/local/server.js");
-    const retention = createLocalRetentionBuffer(2);
-    const receiver = await tryListen(
-      buildApp(retention.buffer, { uiActions: true, retention }),
-      0,
-      "127.0.0.1",
-    );
-    const script = join(getConfigDir(), "legacy-app.cjs");
-    await writeFile(
-      script,
-      `fetch(new URL('/capabilities',process.env.SENTRY_SPOTLIGHT)).then(r=>r.json()).then(settings=>{console.log('limit='+settings.maxEnvelopes);if(settings.maxEnvelopes!==1000)process.exitCode=2;});`,
+  test("serves a session on 0.0.0.0, as in a container, to clients on the host", async () => {
+    const { spawn } = await import("node:child_process");
+    const { getCliCommand } = await import("../fixture.js");
+    const port = await availablePort();
+    const [executable, ...prefix] = getCliCommand();
+    if (!executable) throw new Error("Missing CLI executable");
+    const env = {
+      ...process.env,
+      SENTRY_CONFIG_DIR: getConfigDir(),
+      SENTRY_CLI_NO_TELEMETRY: "1",
+    };
+    const args = ["local", "serve", "--host", "0.0.0.0", "--port"];
+    const child = spawn(
+      executable,
+      [...prefix, ...args, String(port), "--quiet"],
+      { env, stdio: "ignore" },
     );
     try {
-      await fetch(`http://127.0.0.1:${receiver.port}/stream`, {
+      const url = `http://127.0.0.1:${port}`;
+      await vi.waitFor(async () => {
+        expect((await fetch(`${url}/health`)).status).toBe(200);
+      }, 15_000);
+      const sent = await fetch(`${url}/stream`, {
         method: "POST",
         headers: { "Content-Type": "application/x-sentry-envelope" },
-        body: '{}\n{"type":"event"}\n{"message":"preserved"}',
+        body: '{}\n{"type":"event"}\n{"event_id":"e1","message":"from a container"}',
       });
-      const before = retention.buffer.read({ all: true });
-      for (const explicit of [true, false]) {
-        // oxlint-disable-next-line no-await-in-loop -- CLI runs share one config directory and daemon
-        const result = await runCli(
-          [
-            "local",
-            "run",
-            "--host",
-            "127.0.0.1",
-            "--port",
-            String(receiver.port),
-            ...(explicit ? ["--max-envelopes", "1000"] : []),
-            // Captured output would add envelopes to the retained ones.
-            "--no-capture-output",
-            "--",
-            process.execPath,
-            script,
-          ],
-          {
-            env: {
-              SENTRY_CONFIG_DIR: getConfigDir(),
-              SENTRY_CLI_NO_TELEMETRY: "1",
-            },
-          },
-        );
-        expect(result.exitCode, result.stderr).toBe(0);
-        expect(result.stdout).toContain("limit=1000");
-        expect(retention.buffer.read({ all: true })).toEqual(before);
-      }
-      const created = await runCli(
-        [
-          "local",
-          "run",
-          "--host",
-          "127.0.0.1",
-          "--port",
-          String(await availablePort()),
-          "--max-envelopes",
-          "1000",
-          "--",
-          process.execPath,
-          script,
-        ],
-        {
-          env: {
-            SENTRY_CONFIG_DIR: getConfigDir(),
-            SENTRY_CLI_NO_TELEMETRY: "1",
-          },
-        },
-      );
-      expect(created.exitCode, created.stderr).toBe(0);
-      expect(created.stdout).toContain("limit=1000");
+      expect(sent.status).toBe(200);
+      const issues = await fetch(`${url}/api/0/organizations/@local/issues/`);
+      expect(await issues.json()).toMatchObject([
+        { title: "from a container" },
+      ]);
+      expect((await fetch(`${url}/_local/v1/sessions`)).status).toBe(404);
     } finally {
-      receiver.server.closeAllConnections();
-      await new Promise<void>((resolve) =>
-        receiver.server.close(() => resolve()),
-      );
+      const exited = new Promise((resolve) => child.once("exit", resolve));
+      child.kill("SIGINT");
+      await exited;
     }
-  }, 30000);
+  }, 30_000);
 
   test("serve consumes the scoped stream and a second foreground daemon cannot replace discovery", async () => {
     const { spawn } = await import("node:child_process");

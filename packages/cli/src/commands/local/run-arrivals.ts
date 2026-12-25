@@ -21,7 +21,7 @@ export type ArrivalTracker = {
 
 /**
  * Track what arrives from the apps. Envelopes the receiver took before
- * `since` (epoch milliseconds) are skipped, as a receiver or session the run
+ * `since` (epoch milliseconds) are skipped, as a session the run
  * attaches to replays what it already holds, and so is the run's own
  * captured output, which arrives whatever the SDK does.
  */

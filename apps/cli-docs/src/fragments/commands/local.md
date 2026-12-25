@@ -240,7 +240,9 @@ Add `--json` to any of them. With the session in front, as in `@local/web/4c79f6
 
 Runs that use the same name at the same time share a session, so you can start services in separate terminals and still see their traces together. In different directories, give them the same `--session`.
 
-Sessions work only on `localhost`. With `--host 0.0.0.0`, `--allowed-origin`, or a `--port` other than 8969, there is no session, and your events are gone when the command stops.
+Commands such as `sentry local tail` can't read the session of a command that uses `--host 0.0.0.0` or `--allowed-origin`, and its events are gone when that command stops.
+
+With `sentry local serve --host 0.0.0.0`, anyone who can reach your machine on that port can read the captured events. `sentry local run --host 0.0.0.0` only takes events from other machines.
 
 Without a name, `session create` uses the directory's. A session's name also works
 in `@local/my-app`.

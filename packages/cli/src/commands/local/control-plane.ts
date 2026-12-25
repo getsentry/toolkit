@@ -110,7 +110,7 @@ const SESSION_OTLP_PATHS = [SESSION_PATH, PROCESS_PATH].flatMap((path) =>
  * Where SDKs send that know only the daemon's port, such as with
  * `spotlight: true`: the ingest and OTLP paths of a receiver without sessions.
  */
-const UNSCOPED_INGEST_RE =
+export const UNSCOPED_INGEST_RE =
   /^(?:\/stream)?(\/api\/[^/]+\/envelope\/?|\/v1\/(?:traces|logs)\/?)?$/;
 const SESSION_UI_ACTIONS = new Set(["reset", "close", "retention"]);
 
