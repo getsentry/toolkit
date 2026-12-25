@@ -805,19 +805,25 @@ function logItem(log: LocalLogRecord): TraceItemRecord {
   };
 }
 
-/** The items of a type in a trace. Undefined for a type that is not served. */
+/**
+ * The items of a type with an ID in a trace, at most one. Undefined for a
+ * type that is not served.
+ */
 function traceItems(
   envelopes: readonly ParsedReceiverEnvelope[],
   itemType: string,
   traceId: string,
+  itemId: string,
 ): TraceItemRecord[] | undefined {
-  const inTrace = (record: { traceId?: string | undefined }) =>
-    record.traceId === traceId;
   switch (itemType) {
     case "spans":
-      return collectSpanRecords(envelopes).filter(inTrace).map(spanItem);
+      return collectSpanRecords(envelopes)
+        .filter((span) => span.spanId === itemId && span.traceId === traceId)
+        .map(spanItem);
     case "logs":
-      return collectLogRecords(envelopes).filter(inTrace).map(logItem);
+      return collectLogRecords(envelopes)
+        .filter((log) => log.id === itemId && log.traceId === traceId)
+        .map(logItem);
     default:
       return;
   }
@@ -845,6 +851,7 @@ export function getTraceItem(
       source.envelopes(session.id),
       params.itemType,
       traceId,
+      params.itemId,
     );
     if (!items) {
       return detail(
@@ -852,7 +859,7 @@ export function getTraceItem(
         `Sentry Local only serves item_type 'spans' and 'logs', not '${params.itemType}'.`,
       );
     }
-    const item = items.find(({ id }) => id === params.itemId);
+    const [item] = items;
     if (!item) continue;
     return {
       status: 200,

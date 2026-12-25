@@ -33,11 +33,13 @@ import {
   isEbadfError,
   isEpipeError,
   isUserApiError,
+  keepInTransaction,
   recordApiErrorOnSpan,
   setArgsContext,
   setCommandSpanName,
   setFlagContext,
   setOrgProjectContext,
+  withCacheSpan,
   withDbSpan,
   withFsSpan,
   withSerializeSpan,
@@ -221,6 +223,26 @@ describe("withTelemetry", () => {
       // Without this, Sentry.isEnabled() returns true for all
       // subsequent test files (e.g. feedbackCommand checks it).
       initSentry(false);
+    });
+
+    test("sends a cache write the command doesn't wait for in its transaction", async () => {
+      const transactions: Sentry.Event[] = [];
+
+      await withTelemetry(() => {
+        Sentry.getClient()?.on("beforeSendEvent", (event) => {
+          if (event.type === "transaction") {
+            transactions.push(event);
+          }
+        });
+        void keepInTransaction(
+          withCacheSpan("/issues/", "cache.put", () => sleep(5)),
+        );
+      });
+      await Sentry.flush();
+
+      expect(
+        transactions.map((t) => [t.transaction, t.spans?.map((s) => s.op)]),
+      ).toEqual([["cli.command", ["cache.put"]]]);
     });
 
     test("propagates 4xx ApiError through enabled SDK path", async () => {
