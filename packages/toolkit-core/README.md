@@ -39,6 +39,13 @@ round-trips as the same literal value.
 CLI and MCP both import these helpers, so their output escapes the same way. Escaped text never becomes a literal autolink: a URL in upstream data
 stays plain text.
 
+## Replay timeline
+
+`replay-timeline` turns raw replay recording events into a list of what the
+user did, with the deduplication rules of the Sentry replay player. The MCP's
+`get_replay_details` and `sentry replay view --activity` read recordings with
+it, so both report the same events.
+
 ## Resource identity
 
 The `resource-identity` types describe the identifiers shared by organization,

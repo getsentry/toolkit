@@ -10,6 +10,7 @@ import { parse as parseTarget } from "../generated/org-project-target-grammar.js
 import type { LogSortDirection } from "./api/logs.js";
 import { sentry } from "./app-identity.js";
 import { ContextError, ValidationError, validationError } from "./errors.js";
+import { parseFieldsList } from "./formatters/json.js";
 import { validateResourceId } from "./input-validation.js";
 import { isGlobFilter } from "./list-filter.js";
 import { LOCAL_ORG } from "./local-server.js";
@@ -478,6 +479,31 @@ export function parseCursorFlag(value: string): string {
     );
   }
   return value;
+}
+
+/**
+ * Parse a comma-separated list in which every item is one of `choices`.
+ *
+ * @param what - What an item is, for the error, such as `relation type`
+ * @param field - The flag's name
+ * @throws {ValidationError} When an item is not one of `choices`
+ */
+export function parseChoiceList<T extends string>(
+  input: string,
+  choices: readonly T[],
+  what: string,
+  field: string,
+): T[] {
+  return parseFieldsList(input.toLowerCase()).map((value) => {
+    const choice = choices.find((known) => known === value);
+    if (!choice) {
+      throw new ValidationError(
+        `Invalid ${what} "${value}". Must be one of: ${choices.join(", ")}`,
+        field,
+      );
+    }
+    return choice;
+  });
 }
 
 // ---------------------------------------------------------------------------

@@ -114,6 +114,7 @@ View a Session Replay
 
 **Flags:**
 - `-w, --web - Open in browser`
+- `--activity[=<value>] - List all notable activity, not only the first events. Attach types with = to list every event of those: --activity=click,network`
 - `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
 
 **JSON Fields** (use `--json --fields` to select specific fields):
@@ -122,10 +123,12 @@ View a Session Replay
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `activity` | array | Summarized replay activity |
+| `activity` | array \| null | Replay activity: the first events, or every event --activity asks for. Null when --activity could not load the recording |
 | `activity[].timestampMs` | number \| null | Milliseconds since UNIX epoch for the activity event |
 | `activity[].label` | string | Activity label |
 | `activity[].details` | array | Supplemental activity details |
+| `activity[].type` | string | Activity type (with --activity) |
+| `activity[].target` | string \| null | What the event acted on: a selector, URL, or message (with --activity) |
 | `browser` | object \| null | Browser metadata |
 | `count_dead_clicks` | number \| null | Dead click count |
 | `count_errors` | number \| null | Associated error count |
@@ -188,6 +191,12 @@ sentry replay view https://sentry.io/organizations/my-org/explore/replays/346789
 
 # View the replay linked to a trace
 sentry replay view my-org/frontend/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+
+# List everything notable that the user did
+sentry replay view my-org/346789a703f6454384f1de473b8b9fcc --activity
+
+# List every click and request
+sentry replay view my-org/346789a703f6454384f1de473b8b9fcc --activity=click,network
 
 # Open a replay in the browser
 sentry replay view my-org/346789a703f6454384f1de473b8b9fcc --web

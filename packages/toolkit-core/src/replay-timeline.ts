@@ -10,8 +10,6 @@
  * deduplication rules this mirrors.
  */
 
-import { lookupKnownKey } from "./type-guards";
-
 export const REPLAY_TIMELINE_CATEGORIES = [
   "navigation",
   "click",
@@ -51,12 +49,12 @@ export interface ReplayTimelineDetail {
   value: string;
 }
 
-const NAVIGATION_SPAN_LABELS: Record<string, string> = {
-  "navigation.navigate": "page load",
-  "navigation.reload": "reload",
-  "navigation.back_forward": "back/forward",
-  "navigation.push": "navigation",
-};
+const NAVIGATION_SPAN_LABELS = new Map([
+  ["navigation.navigate", "page load"],
+  ["navigation.reload", "reload"],
+  ["navigation.back_forward", "back/forward"],
+  ["navigation.push", "navigation"],
+]);
 
 const NETWORK_SPAN_OPS = new Set([
   "resource.fetch",
@@ -333,7 +331,7 @@ function parseSpan(
   }
 
   const description = truncate(asString(payload["description"]));
-  const navigationLabel = lookupKnownKey(NAVIGATION_SPAN_LABELS, op);
+  const navigationLabel = NAVIGATION_SPAN_LABELS.get(op);
   if (navigationLabel) {
     return {
       timestampMs,

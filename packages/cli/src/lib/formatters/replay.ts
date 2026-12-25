@@ -5,6 +5,10 @@
  */
 
 import { inlineCode, tableCell, text } from "@sentry/toolkit-core/markdown";
+import {
+  type ReplayTimelineCategory,
+  ReplayTimelineBuilder,
+} from "@sentry/toolkit-core/replay-timeline";
 import type { ListProjectReplayRecordingSegmentsResponse } from "@sentry/api";
 
 import type { InferOutput } from "valibot";
@@ -31,6 +35,8 @@ import type { ReplayViewOutputFields } from "../../output-schemas/replay.js";
  */
 export type ReplayViewData = InferOutput<typeof ReplayViewOutputFields> & {
   replay: ReplayDetails;
+  /** Types `--activity` asked for; empty for the notable events of any type. */
+  activityTypes?: readonly ReplayTimelineCategory[] | undefined;
 };
 
 type MarkdownRow = [string, string];
@@ -254,6 +260,34 @@ export function extractReplayActivityEvents(
   return events;
 }
 
+/**
+ * List what the user did, in time order.
+ *
+ * @param types - Types to list every event of; empty for the notable events of
+ *   any type, which leaves out successful requests and low-level console logs
+ */
+export function listReplayActivity(
+  segments: ReplayRecordingSegments,
+  types: readonly ReplayTimelineCategory[],
+): ReplayActivityEvent[] {
+  const timeline = new ReplayTimelineBuilder();
+  for (const segment of segments) {
+    timeline.addSegment(segment);
+  }
+  return timeline
+    .build()
+    .filter(({ category, notable }) =>
+      types.length > 0 ? types.includes(category) : notable,
+    )
+    .map(({ timestampMs, category, label, target, details }) => ({
+      timestampMs,
+      label,
+      details: details.map((detail) => `${detail.label}=${detail.value}`),
+      type: category,
+      target,
+    }));
+}
+
 function formatList(values: string[] | undefined): string | undefined {
   if (!values || values.length === 0) {
     return;
@@ -470,8 +504,7 @@ function pushTagsSection(lines: string[], replay: ReplayDetails): void {
 
 function pushActivitySection(
   lines: string[],
-  replay: ReplayDetails,
-  activity: ReplayActivityEvent[],
+  { replay, activity, activityTypes }: ReplayViewData,
 ): void {
   lines.push("");
   lines.push("### Activity");
@@ -482,8 +515,16 @@ function pushActivitySection(
     return;
   }
 
+  if (activity === null) {
+    lines.push("Could not load the recording.");
+    return;
+  }
+
   if (activity.length === 0) {
-    lines.push("No activity events recorded.");
+    const kind = activityTypes
+      ? activityTypes.join(", ") || "notable"
+      : "activity";
+    lines.push(`No ${kind} events recorded.`);
     return;
   }
 
@@ -496,11 +537,11 @@ function pushActivitySection(
       event.timestampMs !== null && startTime !== null
         ? `${formatDurationCompactMs(event.timestampMs - startTime)} · `
         : "";
-    const details =
-      event.details.length > 0
-        ? ` · ${event.details.map((detail) => text(detail)).join(" · ")}`
-        : "";
-    lines.push(`- ${prefix}${inlineCode(event.label)}${details}`);
+    const parts = [
+      inlineCode(event.label),
+      ...compactDetails([event.target ?? null, ...event.details]).map(text),
+    ];
+    lines.push(`- ${prefix}${parts.join(" · ")}`);
   }
 }
 
@@ -567,7 +608,7 @@ function pushRelatedSection(
 
 /** Format replay details for human-readable output. */
 export function formatReplayDetails(data: ReplayViewData): string {
-  const { activity, org, relatedIssues, relatedTraces, replay } = data;
+  const { org, relatedIssues, relatedTraces, replay } = data;
   const lines: string[] = [];
 
   lines.push(`## Replay \`${replay.id.slice(0, 8)}\``);
@@ -581,7 +622,7 @@ export function formatReplayDetails(data: ReplayViewData): string {
   pushListSection(lines, "URLs", replay.urls);
   pushListSection(lines, "Trace IDs", replay.trace_ids);
   pushListSection(lines, "Error IDs", replay.error_ids);
-  pushActivitySection(lines, replay, activity);
+  pushActivitySection(lines, data);
   pushRelatedSection(lines, org, relatedIssues, relatedTraces);
   pushTagsSection(lines, replay);
 
