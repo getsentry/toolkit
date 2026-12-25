@@ -2,10 +2,7 @@ import { createServer, request, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { describe, expect, test, vi } from "vitest";
-import {
-  type AppPortForContainer,
-  startAppPort,
-} from "../../../src/commands/local/app-port.js";
+import { startAppPort } from "../../../src/commands/local/app-port.js";
 import { shutdownServer } from "../../../src/commands/local/run.js";
 import { originalFetch } from "../../helpers.js";
 
@@ -25,7 +22,7 @@ async function withAppPort(
     onEnvelope: ReturnType<typeof vi.fn>;
     stop: () => Promise<void>;
   }) => Promise<void>,
-  container?: AppPortForContainer,
+  options?: Parameters<typeof startAppPort>[2],
 ): Promise<void> {
   const server = createServer(handler);
   await new Promise<void>((done) => {
@@ -38,7 +35,7 @@ async function withAppPort(
     const appPort = await startAppPort(
       `http://127.0.0.1:${port}/ingest/process/web`,
       onEnvelope,
-      container,
+      options,
     );
     await use({ origin: `http://127.0.0.1:${appPort}`, onEnvelope, stop });
   } finally {
@@ -139,6 +136,43 @@ describe("startAppPort", () => {
     );
   });
 
+  test("sends a copy to another receiver, and works without it", async () => {
+    const copies: { url: string | undefined; body: string }[] = [];
+    const answer: RequestListener = (req, res) => {
+      req.resume();
+      res.end("{}");
+    };
+    const other = createServer((req, res) => {
+      let body = "";
+      req.on("data", (chunk) => (body += String(chunk)));
+      req.on("end", () => {
+        copies.push({ url: req.url, body });
+        res.writeHead(500).end();
+      });
+    });
+    await new Promise<void>((done) => {
+      other.listen(0, "127.0.0.1", done);
+    });
+    const { port } = other.address() as AddressInfo;
+    await withAppPort(
+      answer,
+      async ({ origin }) => {
+        await post(`${origin}/stream/api/0/envelope/`);
+        await vi.waitFor(() => expect(copies).toHaveLength(1));
+        await post(`${origin}/stream/v1/traces`);
+        await vi.waitFor(() => expect(copies).toHaveLength(2));
+        await originalFetch()(`${origin}/capabilities`);
+        expect(copies).toEqual([
+          { url: "/stream", body: ENVELOPE },
+          { url: "/stream/v1/traces", body: ENVELOPE },
+        ]);
+        await shutdownServer(other);
+        expect((await post(`${origin}/stream`)).status).toBe(200);
+      },
+      { copyTo: `http://127.0.0.1:${port}/stream` },
+    );
+  });
+
   test("keeps the OTLP signal and paths that take no telemetry", async () => {
     const urls: (string | undefined)[] = [];
     await withAppPort(
@@ -190,7 +224,13 @@ describe("startAppPort", () => {
         ]);
         expect(received[0]).not.toContain(new URL(origin).host);
       },
-      { address: "127.0.0.1", port: 0, host: "host.docker.internal" },
+      {
+        container: {
+          address: "127.0.0.1",
+          port: 0,
+          host: "host.docker.internal",
+        },
+      },
     );
   });
 
@@ -202,9 +242,11 @@ describe("startAppPort", () => {
     const { port } = taken.address() as AddressInfo;
     const start = () =>
       startAppPort("http://127.0.0.1:1/stream", vi.fn(), {
-        address: "127.0.0.1",
-        host: "host.docker.internal",
-        port,
+        container: {
+          address: "127.0.0.1",
+          host: "host.docker.internal",
+          port,
+        },
       });
     const other = await start();
     expect(other).toBeGreaterThan(0);

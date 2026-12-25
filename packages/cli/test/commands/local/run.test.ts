@@ -61,6 +61,8 @@ import * as childSignals from "../../../src/lib/child-signals.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn
 import * as windowsSpawn from "../../../src/lib/windows-spawn.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn
+import * as appPort from "../../../src/commands/local/app-port.js";
+// oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn
 import * as daemon from "../../../src/commands/local/daemon.js";
 import { createLocalControlPlane } from "../../../src/commands/local/control-plane.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn
@@ -678,6 +680,30 @@ describe("sentry local run", () => {
         expect(create.mock.calls[0]?.[0].port).toBe(port);
       },
     );
+
+    test("sends its events to a server that already runs on the port too", async () => {
+      const probe = vi
+        .spyOn(serverModule, "probeLocalHealth")
+        .mockResolvedValue("receiver");
+      const start = vi.spyOn(appPort, "startAppPort");
+      try {
+        const { info, result } = await runInSession(
+          [process.execPath, "-e", ""],
+          false,
+          { session: undefined },
+        );
+        await result;
+        const other = `http://127.0.0.1:${DEFAULT_PORT}`;
+        const messages = info.mock.calls.map((c) => String(c[0]));
+        expect(messages).toContainEqual(expect.stringContaining(other));
+        // The session, then the copy.
+        expect(start.mock.calls[0]?.[0]).toContain(base);
+        expect(start.mock.calls[0]?.[2]?.copyTo).toBe(`${other}/stream`);
+      } finally {
+        probe.mockRestore();
+        start.mockRestore();
+      }
+    });
 
     test("points both variables at the app's own port", async () => {
       const { result } = await runInSession([await fakeProgram("server")]);

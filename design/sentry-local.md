@@ -54,6 +54,12 @@ account.
   own only for what the daemon can't do: another interface, listed origins, or
   a port the user chose; when no daemon can start; and for a `--verify` that
   needs only one event.
+- When a receiver already runs on the port, such as one in a container, a
+  `local run` without `--session` still captures into its session, and sends a
+  copy of what its apps send to that receiver. Other services may send there,
+  and their events belong together. The copy goes through each app's own port,
+  so browser code and recorded output reach only the session
+  (`sentry-local#other-server-copy`).
 - What an SDK sends to the daemon's port without a session goes to the newest
   open one, which `@local` also reads by default. An SDK that knows only port
   8969 then works without setup. With several sessions open, that can be the

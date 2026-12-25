@@ -743,6 +743,7 @@ async function buildAppEnv({
   named = {},
   onEnvelope = () => {},
   container,
+  copyTo,
 }: {
   ingestUrl: string;
   /** Reaches `ingestUrl` when the app gets no port. */
@@ -753,8 +754,10 @@ async function buildAppEnv({
   onEnvelope?: (envelope: TraceLinkEnvelope) => void;
   /** Set for a container, which reaches the run only through its port. */
   container?: AppPortForContainer;
+  /** Another receiver that gets a copy of what the app sends. */
+  copyTo?: string | undefined;
 }): Promise<Pick<AppCommand, "env" | "childDsn" | "dsnBlockedBy">> {
-  const port = await startAppPort(ingestUrl, onEnvelope, container);
+  const port = await startAppPort(ingestUrl, onEnvelope, { container, copyTo });
   if (container && port === undefined) {
     throw new CliError(`can't listen on ${container.address}`);
   }
@@ -768,8 +771,8 @@ async function buildAppEnv({
     !container || container.address === "127.0.0.1"
       ? container && port
       : await startAppPort(ingestUrl, onEnvelope, {
-          ...container,
-          address: "127.0.0.1",
+          container: { ...container, address: "127.0.0.1" },
+          copyTo,
         });
   const env = buildChildEnv({
     spotlightUrl: appUrl ?? ingestUrl,
@@ -806,6 +809,7 @@ async function startCompose(
   ingestUrlOf: (service: string) => string,
   cwd: string,
   onEnvelope?: (service: string, envelope: TraceLinkEnvelope) => void,
+  copyTo?: string,
 ): Promise<(InjectedCompose & Pick<AppCommand, "dsnBlockedBy">) | undefined> {
   let dsnBlockedBy: string | undefined;
   const injected = await injectComposeEnv(project, async (service) => {
@@ -816,6 +820,7 @@ async function startCompose(
       named: service,
       container: project.portFor(service.name),
       onEnvelope: (envelope) => onEnvelope?.(service.name, envelope),
+      copyTo,
     });
     dsnBlockedBy ??= app.dsnBlockedBy;
     return app.env;
@@ -1274,6 +1279,11 @@ export const runCommand = buildCommand({
               `Session ${bold(joined.label)} (${joined.id}). See its events later with ${sentry`local tail ${commandArg(joined.label)}`}.`,
             );
           }
+          if (joined.otherServer) {
+            logger.info(
+              `Your app's events also go to the server at ${bold(joined.otherServer)}.`,
+            );
+          }
           daemonSession = joined;
           daemonSessionId = joined.id;
           daemonIngestUrl = joined.ingestUrl;
@@ -1367,6 +1377,7 @@ export const runCommand = buildCommand({
         );
       }
       reportsProcesses = reported === "reported";
+      const copyTo = joined?.otherServer && `${joined.otherServer}/stream`;
       /** Where an app sends, and its environment. */
       const envFor = async (name: string, own?: NamedCommand) => {
         const { ingestUrl, dsn } = urlsFor(name);
@@ -1380,6 +1391,7 @@ export const runCommand = buildCommand({
             captures.get(name)?.observe(envelope);
             noteSender(name, envelope);
           },
+          copyTo,
         });
         if (captureOutput) {
           // In JSON mode the app's output reaches no terminal.
@@ -1420,6 +1432,7 @@ export const runCommand = buildCommand({
             (service) => urlsFor(service).ingestUrl,
             this.cwd,
             noteSender,
+            copyTo,
           ));
         apps = [
           {

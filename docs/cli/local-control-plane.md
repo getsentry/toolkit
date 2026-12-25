@@ -43,6 +43,11 @@ daemon can't start, for example because the daemon of another config directory
 holds 8969. With `--session`, each of these is an error instead
 (`joinCommandSession` in `command-session.ts`).
 
+When a plain receiver or an older Spotlight already runs on port 8969, such as
+one in a container, a `local run` without `--session` captures into its session
+on the daemon's free port, and each app port (`app-port.ts`) also sends a copy
+to that receiver. A copy that fails is dropped.
+
 `local run --verify` uses an ephemeral receiver and cannot be combined with
 `--session` or `--open`. Invalid combinations are rejected before a receiver or
 application is started. Omit `--verify` to capture into a retained daemon session.
