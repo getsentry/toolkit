@@ -132,6 +132,20 @@ export function parseComposeCommand(
   };
 }
 
+/** What every shell passes on as it is. */
+const PLAIN_COMMAND_RE = /^[\w\s./:=@,+-]+$/;
+
+/**
+ * The words of a shell command that only runs Docker Compose, or undefined for
+ * any other, and for one that needs its shell.
+ */
+export function composeWords(command: string): string[] | undefined {
+  const words = command.trim().split(/\s+/);
+  return PLAIN_COMMAND_RE.test(command) && parseComposeCommand(words)
+    ? words
+    : undefined;
+}
+
 /** The files Compose reads without `-f`, in `directory` or the nearest parent. */
 export function defaultComposeFiles(directory: string): string[] {
   const inDirectory = (names: readonly string[]) =>
@@ -271,6 +285,7 @@ function dsnFileOf(
   env: Record<string, string>,
   written: ServiceConfig | undefined,
   interpolation: Record<string, string>,
+  shellEnv: Record<string, string | undefined>,
   cwd: string,
 ): string | undefined {
   const variable = env[SENTRY_DSN_ENV]
@@ -289,13 +304,14 @@ function dsnFileOf(
   const value = env[variable];
   const isIn = (vars: Record<string, string | undefined>) =>
     Object.values(vars).includes(value);
-  return isIn(interpolation) && !isIn(process.env) ? ".env" : undefined;
+  return isIn(interpolation) && !isIn(shellEnv) ? ".env" : undefined;
 }
 
 /** Read the project of a Compose command, as Compose itself resolves it. */
 async function readProject(
   { prefix, rest, namesFiles, projectDirectory }: ComposeCommand,
   cwd: string,
+  ownEnv: Record<string, string>,
 ): Promise<ComposeProject> {
   const [program = "", ...options] = prefix;
   const executable = whichSync(program) ?? program;
@@ -305,7 +321,7 @@ async function readProject(
   ): Promise<string> => {
     const reading = execFileAsync(executable, [...options, ...args], {
       cwd,
-      env: { ...process.env, ...env },
+      env: { ...process.env, ...ownEnv, ...env },
       timeout: 30_000,
       maxBuffer: 64 * 1024 * 1024,
     });
@@ -367,7 +383,13 @@ async function readProject(
         name,
         env,
         ...(service.build?.context && { cwd: service.build.context }),
-        dsnFile: dsnFileOf(env, written[name], interpolation, cwd),
+        dsnFile: dsnFileOf(
+          env,
+          written[name],
+          interpolation,
+          { ...process.env, ...ownEnv },
+          cwd,
+        ),
         sources: composeSources(cwd, service),
         page: pageOf(service),
         namesSentry: Object.keys(service.environment ?? {}).some((variable) =>
@@ -402,10 +424,13 @@ const NOT_REACHED = "Events from the containers won't reach Sentry Local";
  * The project that a command starts with Docker Compose, or undefined when it
  * starts none or its containers can't reach the run. The command then runs as
  * it is, and a warning says why.
+ *
+ * @param env - The command's own variables, over the ones the CLI has
  */
 export async function readComposeProject(
   args: readonly string[],
   cwd: string,
+  env: Record<string, string> = {},
 ): Promise<ComposeProject | undefined> {
   const command = parseComposeCommand(args);
   const [subcommand = "", ...rest] = command?.rest ?? [];
@@ -424,7 +449,7 @@ export async function readComposeProject(
     return undefined;
   }
   try {
-    return await readProject(command, cwd);
+    return await readProject(command, cwd, env);
   } catch (error) {
     logger.debug("Could not read the Docker Compose project", error);
     logger.warn(`${NOT_REACHED}: ${failureReason(error)}`);

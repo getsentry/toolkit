@@ -6,7 +6,10 @@
 import { existsSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { join, relative } from "node:path";
-import { detectDevCommand } from "../../lib/dev-script.js";
+import {
+  detectDevCommand,
+  readComposeWithoutApp,
+} from "../../lib/dev-script.js";
 import { shellQuote } from "../../lib/utils.js";
 import { type NamedCommand, rootAppName } from "./process-names.js";
 
@@ -14,6 +17,8 @@ import { type NamedCommand, rootAppName } from "./process-names.js";
 export type SuggestedApp = Pick<NamedCommand, "name" | "command"> & {
   /** Relative to the project, with `/`. */
   directory: string;
+  /** What was found, when it isn't the folder. */
+  found?: string;
 };
 
 const MAX_APPS = 8;
@@ -55,7 +60,10 @@ async function candidateFolders(root: string): Promise<string[]> {
   return folders.flat();
 }
 
-/** Find the apps in a project's folders, up to {@link MAX_APPS}. */
+/**
+ * Find the apps in a project's folders, up to {@link MAX_APPS}, and with them
+ * the Compose file next to those folders that starts their databases.
+ */
 export async function findSuggestedApps(root: string): Promise<SuggestedApp[]> {
   const apps: SuggestedApp[] = [];
   for (const directory of await candidateFolders(root)) {
@@ -66,8 +74,7 @@ export async function findSuggestedApps(root: string): Promise<SuggestedApp[]> {
     // Without the shell's VIRTUAL_ENV and FLASK_APP, which are for one app.
     // oxlint-disable-next-line no-await-in-loop -- stops at the first few
     const found = await detectDevCommand(cwd, { env: {} });
-    // Containers get no variables from a run with several apps.
-    if (!found || found.args[0] === "docker") continue;
+    if (!found) continue;
     const [program = "", ...args] = found.args;
     const words = found.script
       ? ["npm", "run", found.script]
@@ -84,6 +91,17 @@ export async function findSuggestedApps(root: string): Promise<SuggestedApp[]> {
       directory,
     });
   }
+  const compose =
+    apps.length > 0 && (await readComposeWithoutApp(root, process.env));
+  if (compose) {
+    const isTaken = apps.some(({ name }) => name === "containers");
+    apps.push({
+      name: isTaken ? "docker-compose" : "containers",
+      command: "docker compose up",
+      directory: ".",
+      found: `${compose.filename} (${compose.services.join(", ")})`,
+    });
+  }
   return apps;
 }
 
@@ -94,6 +112,10 @@ export function appOptions(
 ): string {
   return apps
     .map(({ name, command, directory }) => {
+      if (directory === ".") {
+        const suffix = existsSync(join(root, name)) ? "@root" : "";
+        return `--app ${name}${suffix}=${shellQuote(command)}`;
+      }
       const app = `--app ${name}=${shellQuote(command)}`;
       // `--app` finds a folder with the app's name itself.
       if (directory === name && name !== rootAppName(root)) return app;

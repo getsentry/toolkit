@@ -351,9 +351,15 @@ describe("sentry local run", () => {
     const error: unknown = await func
       .call(makeContext(tmpDir), flags)
       .catch((reason: unknown) => reason);
-    expect(String(error)).toContain("ready-made images: db, cache.");
-    expect(String(error)).toContain("  docker compose up -d\n");
-    expect(String(error)).toContain("--app web=");
+    expect(String(error)).toContain("Found web/, compose.yaml (db, cache).");
+    expect(String(error)).toContain(
+      "--app web='npm run dev' --app containers='docker compose up'",
+    );
+    // With no app to start next to it, it says how to start the file.
+    await rm(join(tmpDir, "web"), { recursive: true });
+    await expect(func.call(makeContext(tmpDir), flags)).rejects.toThrow(
+      "  docker compose up -d\n",
+    );
   });
 
   describe("the offer of a process-compose file", () => {
@@ -399,6 +405,18 @@ describe("sentry local run", () => {
         { name: "web", command: "npm run dev", cwd: join(tmpDir, "web") },
       ]);
       expect(existsSync(join(tmpDir, "web", "started"))).toBe(false);
+    });
+
+    test("includes the containers that the apps may need", async () => {
+      await writeFile(
+        join(tmpDir, "compose.yaml"),
+        "services: { db: { image: postgres } }",
+      );
+      vi.mocked(prompt).mockResolvedValue(true as never);
+      await run();
+      expect(
+        (await readProcessCompose(tmpDir, {}))?.processes.at(-1),
+      ).toMatchObject({ command: "docker compose up", cwd: tmpDir });
     });
 
     test.each([false, Symbol("clack:cancel")])(
