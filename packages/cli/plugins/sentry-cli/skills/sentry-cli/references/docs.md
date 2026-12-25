@@ -22,6 +22,7 @@ Find Sentry documentation pages by keyword
 | `<keywords...>` | Documentation keywords |
 
 **Flags:**
+- `-e, --regexp <value>... - Only pages whose title or URL path matches this regular expression (repeatable)`
 - `-n, --limit <value> - Maximum matches to return (1-20) - (default: "8")`
 
 **JSON Fields** (use `--json --fields` to select specific fields):
@@ -43,6 +44,9 @@ sentry docs list "source maps"
 
 # Limit the number of results
 sentry docs list "session replay privacy" --limit 5
+
+# Match URL paths with a regular expression
+sentry docs list -e '/python/integrations/(django|flask)$'
 
 # Output as JSON
 sentry docs list "source maps" --json

@@ -12,7 +12,7 @@ import {
   string,
 } from "valibot";
 
-/** `docs list`: the docs service's matches, as it sends them. */
+/** `docs list`: matching pages of the docs index. */
 export const DocsListOutputSchema = object({
   results: pipe(
     array(

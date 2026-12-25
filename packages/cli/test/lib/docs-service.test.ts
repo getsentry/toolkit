@@ -1,4 +1,4 @@
-import { describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 const { customFetch, getActiveTokenHost, refreshToken } = vi.hoisted(() => ({
   customFetch: vi.fn(),
@@ -7,16 +7,20 @@ const { customFetch, getActiveTokenHost, refreshToken } = vi.hoisted(() => ({
 }));
 
 vi.mock("../../src/lib/custom-ca.js", () => ({ customFetch }));
-vi.mock("../../src/lib/db/auth.js", () => ({ refreshToken }));
+vi.mock("../../src/lib/db/auth.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/lib/db/auth.js")>()),
+  refreshToken,
+}));
 vi.mock("../../src/lib/token-host.js", () => ({ getActiveTokenHost }));
 
 import { listDocs, queryDocs } from "../../src/lib/docs-service.js";
 import {
-  AuthError,
   EXIT,
   HostScopeError,
   isUserError,
+  ValidationError,
 } from "../../src/lib/errors.js";
+import { useTestConfigDir } from "../helpers.js";
 
 describe("queryDocs", () => {
   test("refuses a self-hosted token before calling the hosted docs service", async () => {
@@ -170,71 +174,78 @@ describe("queryDocs", () => {
 });
 
 describe("listDocs", () => {
-  const LIST_URL =
-    "https://sentry-init-agent.getsentry.workers.dev/api/docs/list";
+  useTestConfigDir("docs-list-");
 
-  function okListResponse() {
-    return {
-      ok: true,
-      status: 200,
-      text: vi.fn().mockResolvedValue(JSON.stringify({ results: [] })),
-    };
-  }
+  const doctree = {
+    path: "/",
+    children: ["django", "celery"].map((slug) => ({
+      path: `platforms/python/integrations/${slug}/`,
+      frontmatter: { title: slug },
+    })),
+  };
+  const urls = async (...args: Parameters<typeof listDocs>) =>
+    (await listDocs(...args)).results.map((result) => result.url);
+  const DJANGO = "https://docs.sentry.io/platforms/python/integrations/django/";
+  const CELERY = "https://docs.sentry.io/platforms/python/integrations/celery/";
 
-  function sentHeaders(): Record<string, string> {
-    const init = customFetch.mock.calls[0]?.[1] as {
-      headers: Record<string, string>;
-    };
-    return init.headers;
-  }
-
-  test("sends the login's token when there is one", async () => {
-    customFetch.mockReset();
-    getActiveTokenHost.mockReturnValueOnce("https://sentry.io");
-    refreshToken.mockResolvedValue({ token: "test-token" });
-    customFetch.mockResolvedValue(okListResponse());
-
-    await expect(listDocs("source maps", 8)).resolves.toEqual({ results: [] });
-    expect(customFetch).toHaveBeenCalledWith(LIST_URL, expect.anything());
-    expect(sentHeaders()).toHaveProperty("Authorization", "Bearer test-token");
-  });
-
-  test("searches anonymously without a login", async () => {
-    customFetch.mockReset();
-    getActiveTokenHost.mockReturnValueOnce(undefined);
-    refreshToken.mockRejectedValue(new AuthError("not_authenticated"));
-    customFetch.mockResolvedValue(okListResponse());
-
-    await expect(listDocs("source maps", 8)).resolves.toEqual({ results: [] });
-    expect(sentHeaders()).not.toHaveProperty("Authorization");
-  });
-
-  test("searches anonymously instead of sending a self-hosted token", async () => {
-    customFetch.mockReset();
+  beforeEach(() => {
+    vi.stubEnv("SENTRY_NO_CACHE", "0");
     refreshToken.mockClear();
-    getActiveTokenHost.mockReturnValueOnce("https://sentry.example.com");
-    customFetch.mockResolvedValue(okListResponse());
-
-    await expect(listDocs("source maps", 8)).resolves.toEqual({ results: [] });
-    expect(refreshToken).not.toHaveBeenCalled();
-    expect(sentHeaders()).not.toHaveProperty("Authorization");
+    customFetch.mockReset();
+    customFetch.mockImplementation(async () =>
+      Response.json(doctree, {
+        headers: { "Cache-Control": "max-age=0, must-revalidate", ETag: '"1"' },
+      }),
+    );
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
 
-  test("suggests logging in when anonymous search is rate limited", async () => {
-    customFetch.mockReset();
-    getActiveTokenHost.mockReturnValueOnce(undefined);
-    refreshToken.mockRejectedValue(new AuthError("not_authenticated"));
-    customFetch.mockResolvedValue({
-      ok: false,
-      status: 429,
-      text: vi
-        .fn()
-        .mockResolvedValue(JSON.stringify({ error: "Rate limit exceeded" })),
+  test("searches the public docs index without a login", async () => {
+    await expect(urls("django", 8)).resolves.toEqual([DJANGO]);
+
+    expect(refreshToken).not.toHaveBeenCalled();
+    expect(customFetch).toHaveBeenCalledExactlyOnceWith(
+      "https://docs.sentry.io/doctree.json",
+      expect.anything(),
+    );
+    expect(customFetch.mock.calls[0]?.[1].headers).not.toHaveProperty(
+      "Authorization",
+    );
+  });
+
+  test("revalidates the cached index, and uses it offline", async () => {
+    await listDocs("django", 8);
+
+    customFetch.mockResolvedValueOnce(new Response(null, { status: 304 }));
+    await expect(urls("django", 8)).resolves.toEqual([DJANGO]);
+    expect(customFetch.mock.calls[1]?.[1].headers).toMatchObject({
+      "if-none-match": '"1"',
     });
 
-    await expect(listDocs("source maps", 8)).rejects.toMatchObject({
-      exitCode: EXIT.API,
-      message: expect.stringContaining("sentry auth login"),
-    });
+    customFetch.mockRejectedValueOnce(new TypeError("fetch failed"));
+    await expect(urls("django", 8)).resolves.toEqual([DJANGO]);
+  });
+
+  test("keeps pages that match any pattern, ignoring case", async () => {
+    await expect(urls("", 8, ["/DJANGO$"])).resolves.toEqual([DJANGO]);
+    await expect(urls("", 8, ["/django$", "/celery$"])).resolves.toEqual([
+      CELERY,
+      DJANGO,
+    ]);
+    await expect(urls("celery", 8, ["/django$"])).resolves.toEqual([]);
+  });
+
+  test("rejects an invalid pattern before it fetches the index", async () => {
+    await expect(listDocs("", 8, ["("])).rejects.toBeInstanceOf(
+      ValidationError,
+    );
+    expect(customFetch).not.toHaveBeenCalled();
+  });
+
+  test("reports an index it cannot fetch", async () => {
+    customFetch.mockResolvedValueOnce(new Response("oops", { status: 503 }));
+    await expect(listDocs("django", 8)).rejects.toMatchObject({ status: 503 });
   });
 });

@@ -2,7 +2,7 @@ import type { SentryContext } from "../../context.js";
 import { DocsListOutputSchema } from "../../generated/output-schemas/docs.js";
 import { validateLimit } from "../../lib/arg-parsing.js";
 import { buildCommand } from "../../lib/command.js";
-import { textParser } from "../../lib/completion-target.js";
+import { parseText, textParser } from "../../lib/completion-target.js";
 import { type DocsListResponse, listDocs } from "../../lib/docs-service.js";
 import { ValidationError } from "../../lib/errors.js";
 import { muted } from "../../lib/formatters/colors.js";
@@ -14,6 +14,7 @@ type ListFlags = {
   readonly fields?: string[];
   readonly json: boolean;
   readonly limit: number;
+  readonly regexp?: readonly string[];
 };
 
 function parseLimit(value: string): number {
@@ -40,7 +41,8 @@ export const listCommand = buildCommand({
   docs: {
     brief: "Find Sentry documentation pages by keyword",
     fullDescription:
-      "Search the Sentry documentation index without synthesizing an answer. Returns ranked page titles, descriptions, and URLs. Works without logging in, at a lower rate limit.",
+      "Search the Sentry documentation index without synthesizing an answer. Returns ranked page titles, descriptions, and URLs. The search runs on this machine and needs no login.\n\n" +
+      "`-e` keeps pages whose title or URL path matches a regular expression, ignoring case. Repeat it to match any of several patterns.",
     examples: [
       {
         description: "Search the documentation index",
@@ -51,6 +53,10 @@ export const listCommand = buildCommand({
         run: 'docs list "session replay privacy" --limit 5',
       },
       {
+        description: "Match URL paths with a regular expression",
+        run: "docs list -e '/python/integrations/(django|flask)$'",
+      },
+      {
         description: "Output as JSON",
         run: 'docs list "source maps" --json',
       },
@@ -59,6 +65,15 @@ export const listCommand = buildCommand({
   output: { human: formatListHuman, schema: DocsListOutputSchema },
   parameters: {
     flags: {
+      regexp: {
+        kind: "parsed",
+        parse: parseText,
+        variadic: true,
+        optional: true,
+        brief:
+          "Only pages whose title or URL path matches this regular expression (repeatable)",
+        placeholder: "pattern",
+      },
       limit: {
         kind: "parsed",
         parse: textParser(parseLimit),
@@ -66,7 +81,7 @@ export const listCommand = buildCommand({
         default: "8",
       },
     },
-    aliases: { n: "limit" },
+    aliases: { e: "regexp", n: "limit" },
     positional: textPositional({
       placeholder: "keywords",
       brief: "Documentation keywords",
@@ -74,12 +89,12 @@ export const listCommand = buildCommand({
   },
   async *func(this: SentryContext, flags: ListFlags, ...parts: string[]) {
     const query = joinTextWords(parts);
-    if (!query) {
+    if (!query && !flags.regexp?.length) {
       throw new ValidationError(
-        "Provide documentation keywords to search for.",
+        "Provide documentation keywords to search for, or a pattern with -e.",
         "keywords",
       );
     }
-    yield new CommandOutput(await listDocs(query, flags.limit));
+    yield new CommandOutput(await listDocs(query, flags.limit, flags.regexp));
   },
 });

@@ -1,6 +1,12 @@
 import * as Sentry from "@sentry/cloudflare";
-import type { DocPageHit, DocTreeNode } from "../types";
-import { buildDocsUrl, fetchDocTree, normalizeDocPath } from "./fetcher";
+import {
+  type DocPageHit,
+  type DocTreeNode,
+  normalizeDocPath,
+  searchDocTree,
+  searchTerms,
+} from "@sentry/toolkit-core/docs-search";
+import { fetchDocTree } from "./fetcher";
 
 /** Trailing slash, hoisted per lint/performance/useTopLevelRegex. */
 const TRAILING_SLASH_RE = /\/$/;
@@ -283,164 +289,6 @@ export function findPagesForLibsFeatures(
 }
 
 // ── Doctree search ──────────────────────────────────────────────────
-
-/**
- * Walk the doctree, yielding every node depth-first.
- *
- * Skips nodes flagged `sidebar_hidden` since those aren't user-facing.
- */
-function* walkDoctree(node: DocTreeNode): Generator<DocTreeNode> {
-  if (node.frontmatter?.sidebar_hidden) {
-    return;
-  }
-  yield node;
-  if (node.children) {
-    for (const child of node.children) {
-      yield* walkDoctree(child);
-    }
-  }
-}
-
-/**
- * Path segments that are semantically equivalent to "install" / "setup".
- * Used to boost pages like /manual-setup/ when the query is install-related,
- * so they rank alongside /install/ pages rather than scoring zero.
- */
-const INSTALL_SYNONYMS_RE =
-  /\/(install|manual-setup|manual-install|quick-start|getting-started)\//;
-
-/** Terms which carry little meaning in a natural-language docs question. */
-const SEARCH_STOP_WORDS = new Set([
-  "a",
-  "an",
-  "and",
-  "are",
-  "at",
-  "by",
-  "do",
-  "for",
-  "how",
-  "i",
-  "in",
-  "is",
-  "of",
-  "on",
-  "the",
-  "to",
-  "what",
-  "with",
-  "you",
-  "your",
-]);
-
-/** Bound per-node token checks for the full doctree traversal. */
-export const MAX_SEARCH_TERMS = 24;
-
-function searchTerms(query: string): string[] {
-  const terms = query.toLowerCase().match(/[a-z0-9][a-z0-9+.#-]*/g) ?? [];
-  return [...new Set(terms.filter((term) => term.length >= 3))]
-    .filter((term) => !SEARCH_STOP_WORDS.has(term))
-    .slice(0, MAX_SEARCH_TERMS);
-}
-
-/** Score a node for relevance against a normalized query. */
-function scoreNode(
-  node: DocTreeNode,
-  queryLower: string,
-  terms: readonly string[],
-  isInstallQuery: boolean,
-): number {
-  const title = node.frontmatter?.title?.toLowerCase() ?? "";
-  const description = node.frontmatter?.description?.toLowerCase() ?? "";
-  const path = node.path.toLowerCase();
-
-  let score = 0;
-  if (title === queryLower) {
-    score += 100;
-  }
-  if (title.includes(queryLower)) {
-    score += 25;
-  }
-  if (path.includes(queryLower)) {
-    score += 15;
-  }
-  if (description.includes(queryLower)) {
-    score += 5;
-  }
-
-  // Full questions rarely appear verbatim in a doctree. Score their meaningful
-  // terms independently so a question such as "How do I configure Next.js
-  // tracing?" can still surface the tracing guide.
-  for (const term of terms) {
-    if (title === term) {
-      score += 30;
-    }
-    if (title.includes(term)) {
-      score += 12;
-    }
-    if (path.includes(term)) {
-      score += 8;
-    }
-    if (description.includes(term)) {
-      score += 4;
-    }
-  }
-
-  // When the query is install/setup-related, treat synonymous path segments
-  // as near-matches. Score 12 — just below the 15 for exact path match —
-  // so /manual-setup/ pages surface for "install" queries on platforms like
-  // Next.js, Android, Flutter, and React Native that don't use /install/.
-  if (isInstallQuery && INSTALL_SYNONYMS_RE.test(path)) {
-    score += 12;
-  }
-
-  return score;
-}
-
-/**
- * Term-aware search over the doctree's titles, descriptions, and paths.
- *
- * Not a vector search — scoring uses exact phrases plus meaningful query terms,
- * which is fast and deterministic for agent terms and user questions alike.
- *
- * @param query    - Free-text search string (case-insensitive).
- * @param limit    - Max results to return (default 8).
- */
-export function searchDocTree(
-  root: DocTreeNode,
-  query: string,
-  limit = 8,
-): DocPageHit[] {
-  const queryLower = query.toLowerCase().trim();
-
-  if (!queryLower) {
-    return [];
-  }
-  const terms = searchTerms(queryLower);
-  const isInstallQuery = ["install", "setup", "manual"].some((keyword) =>
-    queryLower.includes(keyword),
-  );
-
-  const hits: Array<{ node: DocTreeNode; score: number }> = [];
-  for (const node of walkDoctree(root)) {
-    const score = scoreNode(node, queryLower, terms, isInstallQuery);
-    if (score > 0) {
-      hits.push({ node, score });
-    }
-  }
-
-  hits.sort(
-    (a, b) => b.score - a.score || a.node.path.localeCompare(b.node.path),
-  );
-  return hits.slice(0, limit).map(({ node }) => {
-    const description = node.frontmatter?.description;
-    return {
-      ...(description === undefined ? {} : { description }),
-      title: node.frontmatter?.title ?? node.slug ?? node.path,
-      url: buildDocsUrl(node.path),
-    };
-  });
-}
 
 export function searchPages(query: string, limit = 8): Promise<DocPageHit[]> {
   return Sentry.startSpan(

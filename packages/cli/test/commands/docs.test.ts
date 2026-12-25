@@ -140,10 +140,18 @@ describe("docs commands", () => {
 
     await func.call(context, { json: false, limit: 5 }, "nextjs", "tracing");
 
-    expect(listDocs).toHaveBeenCalledWith("nextjs tracing", 5);
+    expect(listDocs).toHaveBeenCalledWith("nextjs tracing", 5, undefined);
     expect(stdoutWrite.mock.calls.map((call) => call[0]).join("")).toContain(
       "Tracing",
     );
     expect(withProgress).not.toHaveBeenCalled();
+  });
+
+  test("lists pages by pattern without keywords", async () => {
+    const { context } = createContext();
+
+    await runDocsRoute(context, ["list", "-e", "/django$", "-e", "/flask$"]);
+
+    expect(listDocs).toHaveBeenLastCalledWith("", 8, ["/django$", "/flask$"]);
   });
 });

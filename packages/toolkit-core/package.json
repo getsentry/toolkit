@@ -87,6 +87,10 @@
       "types": "./src/stats-period.ts",
       "default": "./src/stats-period.ts"
     },
+    "./docs-search": {
+      "types": "./src/docs-search.ts",
+      "default": "./src/docs-search.ts"
+    },
     "./markdown": {
       "types": "./src/markdown.ts",
       "default": "./src/markdown.ts"
