@@ -88,6 +88,8 @@
     "bench:save": "pnpm ts script/bench.ts --save-baseline",
     "bench:compare": "pnpm ts script/bench.ts --compare",
     "bench:sweep": "pnpm ts script/bench-sweep.ts",
+    "calibrate:platform-detect": "pnpm ts script/calibrate-platform-detect.ts",
+    "collect:platform-corpus": "pnpm ts script/collect-platform-corpus.ts",
     "check:fragments": "pnpm ts script/check-fragments.ts --strict",
     "check:deps": "pnpm ts script/check-no-deps.ts",
     "check:errors": "pnpm ts script/check-error-patterns.ts",

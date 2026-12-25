@@ -638,8 +638,9 @@ Work with Sentry organization members
 
 ### Platform
 
-List, view, and set Sentry platforms
+List, view, detect, and set Sentry platforms
 
+- `sentry platform detect [<path>]` — Detect the Sentry platforms of the apps in a directory
 - `sentry platform list` — List all valid Sentry platform identifiers
 - `sentry platform set <platform> <org/project>` — Change a project's platform
 - `sentry platform view <platform>` — View the SDK that sets up a Sentry platform
