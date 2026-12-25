@@ -126,6 +126,7 @@ import {
 import {
   type ComposeProject,
   type InjectedCompose,
+  composeWords,
   injectComposeEnv,
   parseComposeCommand,
   readComposeProject,
@@ -446,6 +447,19 @@ async function autoDetectErrorMessage(
   cwd: string,
   apps: readonly SuggestedApp[],
 ): Promise<string> {
+  if (apps.length > 0) {
+    return [
+      "No command provided, and nothing in this folder says what to start.",
+      "",
+      `Found ${apps.map(({ directory, found }) => found ?? `${directory}/`).join(", ")}. Check this command, then run it:`,
+      `  ${sentry`local run ${appOptions(apps, cwd)}`}`,
+      ...(apps.length > 1
+        ? [
+            "Give apps that use the same port different ones. To keep the list, put it in a process-compose.yaml.",
+          ]
+        : []),
+    ].join("\n");
+  }
   const compose = await readComposeWithoutApp(cwd, process.env);
   const composeLines = compose
     ? [
@@ -455,20 +469,6 @@ async function autoDetectErrorMessage(
         `If one of them is your app: ${sentry`local run -- docker compose up`}`,
       ]
     : [];
-  if (apps.length > 0) {
-    return [
-      "No command provided, and nothing in this folder says what to start.",
-      ...composeLines,
-      "",
-      `Found ${apps.map(({ directory }) => `${directory}/`).join(", ")}. Check this command, then run it:`,
-      `  ${sentry`local run ${appOptions(apps, cwd)}`}`,
-      ...(apps.length > 1
-        ? [
-            "Give apps that use the same port different ones. To keep the list, put it in a process-compose.yaml.",
-          ]
-        : []),
-    ].join("\n");
-  }
   return [
     "No command provided and could not auto-detect a dev script.",
     `Usage: ${sentry`local run -- <command>`}`,
@@ -656,6 +656,30 @@ async function startCompose(
     return app.env;
   });
   return injected && { ...injected, dsnBlockedBy };
+}
+
+/** An app that is a Compose command, and what it starts if that is known. */
+type ComposeApp = {
+  args: string[];
+  cwd: string;
+  project: ComposeProject | undefined;
+};
+
+/** The Compose commands among a run's apps, by name. `argv` is the only app's. */
+async function readComposeApps(
+  apps: readonly NamedCommand[],
+  runCwd: string,
+  argv: string[] | undefined,
+): Promise<ReadonlyMap<string, ComposeApp>> {
+  const found = new Map<string, ComposeApp>();
+  for (const { name, command, cwd = runCwd, env } of apps) {
+    const args = argv ?? composeWords(command);
+    if (!(args && parseComposeCommand(args))) continue;
+    // oxlint-disable-next-line no-await-in-loop -- a run has one, or very few
+    const project = await readComposeProject(args, cwd, env);
+    found.set(name, { args, cwd, project });
+  }
+  return found;
 }
 
 /** Whitespace, which a quoted shell command has and a lone argument rarely does. */
@@ -1011,13 +1035,20 @@ export const runCommand = buildCommand({
       return;
     }
     const { args, commandSource, shellCommands } = resolved;
-    const composeProject = shellCommands
-      ? undefined
-      : await readComposeProject(args, this.cwd);
+    const named: readonly NamedCommand[] = shellCommands ?? [
+      { name: SINGLE_COMMAND_NAME, command: args.join(" ") },
+    ];
+    const composeApps = await readComposeApps(
+      named,
+      this.cwd,
+      shellCommands ? undefined : args,
+    );
     // A background run has no terminal to warn on, so the run that starts it does.
     if (!inBackground) {
       await warnReplacedDsns(
-        composeProject?.services ?? shellCommands ?? [{}],
+        named.flatMap<Partial<NamedCommand>>(
+          (app) => composeApps.get(app.name)?.project?.services ?? [app],
+        ),
         this.cwd,
       );
     }
@@ -1047,11 +1078,13 @@ export const runCommand = buildCommand({
       flags.session === undefined &&
       (!shellCommands || single)
     ) {
-      yield* runWithVerify(single ? [single.command] : args, flags, {
+      const [composeApp] = composeApps.values();
+      const command = single ? [single.command] : args;
+      yield* runWithVerify(composeApp?.args ?? command, flags, {
         cwd: single?.cwd ?? this.cwd,
         commandSource,
         named: single,
-        composeProject,
+        composeProject: composeApp?.project,
       });
       return;
     }
@@ -1153,7 +1186,9 @@ export const runCommand = buildCommand({
     // DSN, and whether the app is a Worker.
     let dsnBlockedBy: string | undefined;
     let worker = false;
-    let compose: Awaited<ReturnType<typeof startCompose>>;
+    const composeFiles: InjectedCompose[] = [];
+    const removeComposeFiles = () =>
+      Promise.all(composeFiles.map(({ cleanup }) => cleanup()));
     // Whether the daemon takes this run's process states, for restarts.
     let reportsProcesses = false;
     const runPid = inBackground ? process.pid : undefined;
@@ -1163,9 +1198,6 @@ export const runCommand = buildCommand({
 
       // An app's URL names its process for `-q process:<name>`.
       const urlsFor = (name: string) => processSessionUrls(session, name);
-      const named: readonly NamedCommand[] = shellCommands ?? [
-        { name: SINGLE_COMMAND_NAME, command: args.join(" ") },
-      ];
       // The daemon learns the run's processes, so `local session restart`
       // can find them. A daemon from before that command refuses this.
       const reported = await reportLocalDaemonProcesses(
@@ -1217,17 +1249,49 @@ export const runCommand = buildCommand({
         }
         return { ...app, captureUrl: ingestUrl };
       };
+      /** How an app that is a Compose command starts, over how others do. */
+      const composeStart = async (
+        name: string,
+        env: AppCommand["env"],
+      ): Promise<Partial<AppCommand>> => {
+        const app = composeApps.get(name);
+        if (!app) return {};
+        const compose =
+          app.project &&
+          (await startCompose(
+            app.project,
+            (service) => urlsFor(service).ingestUrl,
+            app.cwd,
+            noteSender,
+            copyTo,
+          ));
+        if (compose) composeFiles.push(compose);
+        return {
+          args: compose?.args ?? app.args,
+          shell: false,
+          stopGraceMs: COMPOSE_STOP_GRACE_MS,
+          ...(compose && {
+            env: { ...env, ...compose.env },
+            dsnBlockedBy: compose.dsnBlockedBy,
+            composeProject: app.project,
+          }),
+        };
+      };
       if (shellCommands) {
         apps = await Promise.all(
-          shellCommands.map(async (named) => ({
-            name: named.name,
-            args: [named.command],
-            shell: named.shell ?? true,
-            cwd: named.cwd ?? this.cwd,
-            ...(await envFor(named.name, named)),
-            endsRun: named.endsRun ?? "always",
-            named,
-          })),
+          shellCommands.map(async (named) => {
+            const app = await envFor(named.name, named);
+            return {
+              name: named.name,
+              args: [named.command],
+              shell: named.shell ?? true,
+              cwd: named.cwd ?? this.cwd,
+              ...app,
+              endsRun: named.endsRun ?? "always",
+              named,
+              ...(await composeStart(named.name, app.env)),
+            };
+          }),
         );
       } else {
         const app = await envFor(SINGLE_COMMAND_NAME);
@@ -1240,25 +1304,15 @@ export const runCommand = buildCommand({
           logger.info(wranglerInjectedMessage());
           worker = true;
         }
-        compose =
-          composeProject &&
-          (await startCompose(
-            composeProject,
-            (service) => urlsFor(service).ingestUrl,
-            this.cwd,
-            noteSender,
-            copyTo,
-          ));
         apps = [
           {
             name: SINGLE_COMMAND_NAME,
-            args: compose?.args ?? wrangler.args,
+            args: wrangler.args,
             shell: false,
             cwd: this.cwd,
             ...app,
-            env: { ...app.env, ...compose?.env },
             endsRun: "always",
-            stopGraceMs: parseComposeCommand(args) && COMPOSE_STOP_GRACE_MS,
+            ...(await composeStart(SINGLE_COMMAND_NAME, app.env)),
           },
         ];
       }
@@ -1267,13 +1321,11 @@ export const runCommand = buildCommand({
         const folder = relative(this.cwd, app.cwd);
         logger.info(
           shellCommands
-            ? `Starting ${bold(app.name)}${folder && ` in ${folder}${sep}`}${after.length > 0 ? ` after ${after.join(", ")}` : ""}: ${app.args.join(" ")}`
+            ? `Starting ${bold(app.name)}${folder && ` in ${folder}${sep}`}${after.length > 0 ? ` after ${after.join(", ")}` : ""}: ${app.named?.command}`
             : `Starting: ${bold(app.args.join(" "))}`,
         );
       }
-      dsnBlockedBy = compose
-        ? compose.dsnBlockedBy
-        : apps.find((app) => app.dsnBlockedBy)?.dsnBlockedBy;
+      dsnBlockedBy = apps.find((app) => app.dsnBlockedBy)?.dsnBlockedBy;
       const anyDsn = apps.some((app) => app.childDsn);
       logger.info(
         shared
@@ -1281,7 +1333,7 @@ export const runCommand = buildCommand({
           : `Receiving events at ${session.ingestUrl}`,
       );
     } catch (err) {
-      await compose?.cleanup();
+      await removeComposeFiles();
       await tail.cleanup();
       await releaseSession(true);
       throw err;
@@ -1496,7 +1548,7 @@ export const runCommand = buildCommand({
         child.stdout?.pipe(proc.output.stdout, { end: false });
         child.stderr?.pipe(proc.output.stderr, { end: false });
       }
-      if (!compose) {
+      if (!app.composeProject) {
         pages?.watch(app.name, child);
       }
       child.on("close", (code, signal) =>
@@ -1508,7 +1560,7 @@ export const runCommand = buildCommand({
     };
 
     const startReadinessProbe = (proc: RunProcess, child: ChildProcess) => {
-      const { name, named, env, shell } = proc.app;
+      const { name, named, env } = proc.app;
       const probe = named?.readinessProbe;
       proc.ready = false;
       if (!probe) {
@@ -1516,7 +1568,7 @@ export const runCommand = buildCommand({
       }
       proc.stopProbe = startProbe(probe, {
         env,
-        shell,
+        shell: named.shell ?? true,
         onCheck: (failure) => {
           if (failure === undefined && !proc.ready) {
             logger.info(`${bold(name)} is ready`);
@@ -1647,7 +1699,9 @@ export const runCommand = buildCommand({
     };
 
     startDue();
-    for (const { name, page, sources } of composeProject?.services ?? []) {
+    for (const { name, page, sources } of apps.flatMap(
+      ({ composeProject }) => composeProject?.services ?? [],
+    )) {
       if (page && sources.length > 0) {
         pages?.visit(name, page);
       }
@@ -1756,7 +1810,7 @@ export const runCommand = buildCommand({
       ) {
         await stopApps();
       }
-      await compose?.cleanup();
+      await removeComposeFiles();
       for (const { forwarder } of procs) {
         forwarder?.dispose();
       }
@@ -1800,7 +1854,8 @@ export const runCommand = buildCommand({
           housekeeping: arrivals.housekeeping,
           worker,
           dsnBlockedBy,
-          bridgeAddress: compose && composeProject?.bridgeAddress,
+          bridgeAddress: apps.find(({ composeProject }) => composeProject)
+            ?.composeProject?.bridgeAddress,
           session: shared ? session.label : undefined,
           workerHint: `A Worker sends nothing until it handles a request. ${wranglerSetupHint()}`,
           agent: detectAgent() !== undefined,
@@ -1862,6 +1917,8 @@ type AppCommand = {
   named?: NamedCommand;
   /** How long it gets to stop, when it needs more than most. */
   stopGraceMs?: number | undefined;
+  /** What it starts, when that is Docker Compose with the run's variables. */
+  composeProject?: ComposeProject | undefined;
 };
 
 /** The error for an app that could not start, naming its shell if it has one. */
@@ -1904,7 +1961,7 @@ function describeProcess(proc: RunProcess): LocalProcess {
   const running = proc.state === "running";
   return {
     name: proc.app.name,
-    command: proc.app.args.join(" "),
+    command: proc.app.named?.command ?? proc.app.args.join(" "),
     state: proc.state,
     pid: running ? proc.child?.pid : undefined,
     startedAt: proc.startedAt,
@@ -2104,7 +2161,8 @@ async function* runWithVerify(
     composeProject: ComposeProject | undefined;
   },
 ): AsyncGenerator<never, void, unknown> {
-  const shell = named ? (named.shell ?? true) : false;
+  const isCompose = parseComposeCommand(args) !== undefined;
+  const shell = named && !isCompose ? (named.shell ?? true) : false;
   const session = await joinCommandSession(flags, cwd, { oneOff: true });
   const buffer = session.ownBuffer;
   if (!buffer) throw new CliError("This run doesn't hold its session");
@@ -2304,7 +2362,7 @@ async function* runWithVerify(
     await gracefulKill(
       child,
       ownGroup,
-      parseComposeCommand(args) && COMPOSE_STOP_GRACE_MS,
+      isCompose ? COMPOSE_STOP_GRACE_MS : undefined,
     );
   } finally {
     await compose?.cleanup();

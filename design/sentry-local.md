@@ -267,13 +267,17 @@ account.
   working run that never gets an event. In doubt, Compose starts, and a list
   of known database images is never kept. An image of the app that was built
   elsewhere looks like a database, so the error says how to start it anyway.
+- A run starts containers next to an app only when its command says so, as
+  `--app containers='docker compose up'` does: an image can be the app itself,
+  and two copies clash on a port. So the command that a run suggests includes
+  such a Compose file, but a run that finds a dev command doesn't mention it.
 - A Makefile is read, never run, to find what to start: `make -n` runs its
   `$(shell ...)` calls. Targets that make would run side by side become
   processes only when that changes nothing else, and make still resolves what
   each one needs. What several of them need is made once, by a process that
   the others depend on. In doubt, the run starts one `make`.
-- A run that starts Docker Compose gives each service the variables of any
-  other app, in a Compose file added after the user's own, and never edits
+- A run that starts Docker Compose, after `--`, with `--app`, or from a
+  process-compose file, gives each service the variables of any other app, in a Compose file added after the user's own, and never edits
   theirs or takes over standard input (`sentry-local#docker-compose`). It adds
   no `extra_hosts`: Docker refuses to start a service that also has
   `network_mode: service:...`.
@@ -388,8 +392,10 @@ account.
 - Compose services are senders of a run, not its processes: `session view`,
   `session restart`, and `--wait` see one `docker compose`, and captured output
   is under its name, not the service's.
-- Docker Compose gets no variables when a script, a Makefile, `--app`, or a
-  process-compose file starts it, nor with rootless Docker or Podman on Linux.
+- Docker Compose gets no variables when a script or a Makefile starts it, or a
+  shell command with more in it than plain words, such as quotes or `&&`, nor
+  with rootless Docker or Podman on Linux.
+- An app and a Compose service with the same name share it in a session.
 - `local run` reads no `process_log_ready` condition, `liveness_probe`,
   restart policies, `replicas`, or templates from a process-compose file.
 - The daemon's Sentry API does not serve trace-meta, replays, attachments, the

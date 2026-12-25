@@ -506,6 +506,70 @@ describe("Local daemon E2E", () => {
   );
 
   test.skipIf(!hasDocker)(
+    "docker compose given with --app sends to the run and gets time to stop",
+    { timeout: 120_000 },
+    async () => {
+      const cwd = join(getConfigDir(), `compose-app-${process.pid}`);
+      await mkdir(cwd, { recursive: true });
+      const event = '{}\\n{"type":"event"}\\n{"message":"from the image"}';
+      await writeFile(
+        join(cwd, "compose.yaml"),
+        JSON.stringify({
+          services: {
+            db: {
+              image: "busybox:1.37",
+              stop_grace_period: "30s",
+              command: [
+                "sh",
+                "-c",
+                // Other apps get 5 seconds to stop.
+                `trap 'sleep 7; exit 3' TERM; printf '${event}' > /tmp/e; wget -q -O- --header 'Content-Type: application/x-sentry-envelope' --post-file /tmp/e $$SENTRY_SPOTLIGHT; touch /ready; while :; do sleep 0.2; done`,
+              ],
+            },
+          },
+        }),
+      );
+      // Ends the run once the container has sent its event.
+      await writeFile(
+        join(cwd, "app.cjs"),
+        `const { spawnSync } = require("child_process");
+const check = () => spawnSync("docker", ["compose", "exec", "-T", "db", "test", "-f", "/ready"]).status === 0 ? process.exit(0) : setTimeout(check, 500);
+check();`,
+      );
+      const options = { cwd, env: { SENTRY_CONFIG_DIR: getConfigDir() } };
+      try {
+        const run = await runCli(
+          [
+            "local",
+            "run",
+            "--session=containers",
+            `--port=${await availablePort()}`,
+            "--app",
+            "app=node app.cjs",
+            "--app",
+            "containers=docker compose up",
+          ],
+          options,
+        );
+        expect(run.exitCode, run.stderr).toBe(0);
+        const state = spawnSync(
+          "docker",
+          ["compose", "ps", "-a", "--format", "{{.State}} {{.ExitCode}}"],
+          { cwd, encoding: "utf-8" },
+        );
+        expect(state.stdout.trim()).toBe("exited 3");
+        const { stdout } = await runCli(
+          ["issue", "list", "@local/containers", "-q", "process:db", "--json"],
+          options,
+        );
+        expect(stdout).toContain("from the image");
+      } finally {
+        spawnSync("docker", ["compose", "down", "-t", "0"], { cwd });
+      }
+    },
+  );
+
+  test.skipIf(!hasDocker)(
     "--verify waits for each docker compose service that mentions Sentry",
     { timeout: 120_000 },
     async () => {

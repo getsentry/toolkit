@@ -68,16 +68,46 @@ test("skips folders with no app of the project", async () => {
   expect(
     await findIn({
       ...Object.fromEntries(files),
-      // Go code to import, and containers, which get no variables from --app.
+      // Go code to import, and only a database.
       "lib/go.mod": "module x\n",
       "lib/lib.go": "package lib\n",
-      "infra/compose.yaml": "services: { db: { build: . } }\n",
+      "infra/compose.yaml": "services: { db: { image: postgres } }\n",
       // A Python package, which starts from its parent folder.
       "app/__init__.py": "",
       "app/main.py": "from fastapi import FastAPI\n\napp = FastAPI()\n",
       "contest/package.json": script("dev"),
     }),
   ).toMatchObject([{ name: "contest" }]);
+});
+
+test("adds the containers that the apps may need", async () => {
+  const databases = "services: { db: { image: postgres } }\n";
+  const root = getDirectory();
+  expect(await findIn({ "compose.yaml": databases })).toEqual([]);
+  const apps = await findIn({
+    "web/package.json": script("dev"),
+    "api/compose.yaml": "services: { api: { build: . } }\n",
+  });
+  expect(apps).toMatchObject([
+    { name: "api", directory: "api", command: "docker compose up" },
+    { name: "web" },
+    { name: "containers", directory: ".", found: "compose.yaml (db)" },
+  ]);
+  expect(appOptions(apps, root)).toContain(
+    "--app containers='docker compose up'",
+  );
+  // `--app` alone would start it in a folder with its name.
+  await mkdir(join(root, "containers"));
+  expect(appOptions(apps, root)).toContain(
+    "--app containers@root='docker compose up'",
+  );
+  const more = await findIn({ "containers/package.json": script("dev") });
+  expect(more.map(({ name }) => name)).toEqual([
+    "api",
+    "containers",
+    "web",
+    "docker-compose",
+  ]);
 });
 
 test("uses each app's own Python, and not the shell's app", async () => {
