@@ -18,11 +18,21 @@ import {
   optional,
   partial,
   pick,
+  picklist,
   pipe,
   string,
+  union,
   unknown,
 } from "valibot";
+import type { ResolveStatusDetails } from "../lib/api/issues.js";
 import type { SentryEvent } from "../types/index.js";
+import {
+  type CodeChange,
+  type PullRequestLink,
+  RootCauseSchema,
+  type SingleRunStop,
+  type SolutionArtifact,
+} from "../types/seer.js";
 import { opaque } from "./output.js";
 
 /**
@@ -377,3 +387,162 @@ export const IssueCommentOutputSchema = object({
 
 /** Data `issue comment` emits. */
 export type IssueCommentOutput = InferOutput<typeof IssueCommentOutputSchema>;
+
+/** The `--reason` comment the issue status commands post on each issue. */
+export const IssueReasonCommentFields = object({
+  reasonComment: pipe(
+    optional(
+      object({
+        status: pipe(
+          picklist(["posted", "already_present", "not_posted"]),
+          description(
+            "posted; already_present when the same text was already on the issue; not_posted when it failed",
+          ),
+        ),
+        text: pipe(string(), description("The comment text")),
+        error: pipe(
+          nullable(string()),
+          description("Why it was not posted; null otherwise"),
+        ),
+      }),
+    ),
+    description("The --reason comment on the issue; omitted without --reason"),
+  ),
+});
+
+/**
+ * JSON output of `issue archive`, `assign`, `unassign`, `priority`, and
+ * `unresolve`: the updated issue, or an array of them for several issues.
+ */
+export const IssueUpdateOutputSchema = pipe(
+  looseObject({
+    ...SentryIssueSchema.entries,
+    ...IssueReasonCommentFields.entries,
+  }),
+  description("Updated issue"),
+);
+
+/** JSON output of `issue resolve`: the resolved issue, or an array of them. */
+export const IssueResolveOutputSchema = pipe(
+  looseObject({
+    ...IssueUpdateOutputSchema.entries,
+    resolved_in: pipe(
+      optional(opaque<ResolveStatusDetails>()),
+      description(
+        "What --in resolved it in: inRelease, inNextRelease, or inCommit; omitted when resolved now",
+      ),
+    ),
+  }),
+  description("Resolved issue"),
+);
+
+/** JSON output of `issue link` and `issue unlink`. */
+export const IssueLinkOutputSchema = object({
+  org: pipe(string(), description("Organization slug")),
+  issueId: pipe(string(), description("Numeric issue ID")),
+  action: pipe(picklist(["link", "unlink"]), description("The operation")),
+  linked: pipe(
+    boolean(),
+    description("Whether the external issue is linked afterwards"),
+  ),
+  changed: pipe(boolean(), description("Whether this run changed the link")),
+  dryRun: pipe(
+    optional(boolean()),
+    description("True with --dry-run, when nothing was submitted"),
+  ),
+  externalIssue: pipe(
+    object({
+      id: pipe(
+        optional(string()),
+        description("Sentry's ID for the link, not the tracker's key"),
+      ),
+      identifier: pipe(
+        optional(string()),
+        description("Tracker key or display name"),
+      ),
+      url: pipe(string(), description("External issue URL")),
+      provider: pipe(
+        optional(string()),
+        description("Integration key or Sentry App slug"),
+      ),
+    }),
+    description("The external issue"),
+  ),
+});
+
+/** Data `issue link` and `issue unlink` emit. */
+export type IssueLinkOutput = InferOutput<typeof IssueLinkOutputSchema>;
+
+/** JSON output of `issue merge`. */
+export const IssueMergeOutputSchema = object({
+  org: pipe(string(), description("Organization slug")),
+  parent: pipe(
+    object({
+      shortId: pipe(string(), description("Short ID")),
+      id: pipe(string(), description("Numeric issue ID")),
+      url: pipe(string(), description("Issue URL")),
+    }),
+    description("The issue the others were merged into"),
+  ),
+  children: pipe(
+    array(
+      object({
+        shortId: pipe(string(), description("Short ID")),
+        id: pipe(string(), description("Numeric issue ID")),
+      }),
+    ),
+    description("The issues merged into the parent"),
+  ),
+});
+
+/** JSON output of `issue plan`: the state of Seer's fix plan. */
+export const IssuePlanOutputSchema = object({
+  run_id: pipe(union([string(), number()]), description("Seer run ID")),
+  status: pipe(string(), description("Seer run status")),
+  solution: pipe(
+    nullable(opaque<SolutionArtifact["data"]>()),
+    description("Seer's fix plan; null when it has none"),
+  ),
+  no_solution_context: pipe(
+    optional(
+      object({
+        reason: pipe(optional(string()), description("Seer's reason")),
+        root_cause: pipe(
+          optional(string()),
+          description("The root cause Seer analyzed"),
+        ),
+        files_examined: pipe(
+          optional(array(string())),
+          description("Files Seer examined"),
+        ),
+      }),
+    ),
+    description("Why there is no plan; only when solution is null"),
+  ),
+  code_changes: pipe(
+    optional(array(opaque<CodeChange>())),
+    description("Code changes of the run, when it made any"),
+  ),
+  pull_requests: pipe(
+    optional(array(opaque<PullRequestLink>())),
+    description("Pull requests the run opened"),
+  ),
+  stop: pipe(
+    optional(opaque<SingleRunStop>()),
+    description("Where and why the run stopped, when it stopped early"),
+  ),
+});
+
+/** Data `issue plan` emits. */
+export type IssuePlanOutput = InferOutput<typeof IssuePlanOutputSchema>;
+
+/** One entry of `issue explain`: an issue and the root causes Seer found. */
+export const IssueExplainOutputSchema = object({
+  issue: pipe(string(), description("The issue as given on the command line")),
+  org: pipe(string(), description("Organization slug")),
+  issueId: pipe(string(), description("Numeric issue ID")),
+  rootCauses: pipe(
+    array(RootCauseSchema),
+    description("Root causes Seer found"),
+  ),
+});

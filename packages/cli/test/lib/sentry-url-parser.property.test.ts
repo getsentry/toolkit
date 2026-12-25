@@ -14,11 +14,11 @@ import {
 import { describe, expect, test } from "vitest";
 import { parseSentryUrl } from "../../src/lib/sentry-url-parser.js";
 import {
-  buildOrgUrl,
   buildProjectUrl,
   buildReplayUrl,
   buildTraceUrl,
-} from "../../src/lib/sentry-urls.js";
+} from "../../src/lib/sentry-page-urls.js";
+import { buildOrgUrl } from "../../src/lib/sentry-urls.js";
 import { DEFAULT_NUM_RUNS } from "../model-based/helpers.js";
 
 /**

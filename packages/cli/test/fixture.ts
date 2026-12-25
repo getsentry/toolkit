@@ -7,6 +7,7 @@
 import { spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { setAuthToken as dbSetAuthToken } from "../src/lib/db/auth.js";
 import { closeDatabase } from "../src/lib/db/index.js";
 
@@ -67,10 +68,10 @@ export function getCliCommand(): [string, ...string[]] {
   // Absolute, so a test can run the CLI in a directory of its own
   const cliDir = join(import.meta.dirname, "..");
   return [
-    "node",
+    process.execPath,
     "--experimental-strip-types",
     "--import",
-    join(cliDir, "script/require-shim.mjs"),
+    pathToFileURL(join(cliDir, "script/require-shim.mjs")).href,
     join(cliDir, "src/bin.ts"),
   ];
 }

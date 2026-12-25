@@ -9,8 +9,9 @@
  * transport in `src/lib/envelope/`. The DSN is resolved from `--dsn`, the
  * `SENTRY_DSN` env var, or by auto-detecting it from the project sources.
  *
- * The wrapped command inherits the parent's stdio and signals (SIGINT/SIGTERM
- * are forwarded), and its exit code is preserved. Check-in send failures are
+ * The wrapped command inherits the parent's stdio (with `--json`, its output
+ * lines are collected into the result instead) and signals (SIGINT/SIGTERM are forwarded),
+ * and its exit code is preserved. Check-in send failures are
  * non-fatal — they are logged and the wrapped command still runs and exits
  * with its own code.
  */
@@ -24,7 +25,12 @@ import {
   uuid4,
 } from "@sentry/core";
 import type { SentryContext } from "../../context.js";
+import { MonitorRunOutputSchema } from "../../generated/output-schemas/monitor.js";
 import { getMonitor } from "../../lib/api-client.js";
+import {
+  type ChildOutputLineHandler,
+  readChildOutputLines,
+} from "../../lib/child-output.js";
 import { buildCommand, numberParser } from "../../lib/command.js";
 import { isAuthenticated } from "../../lib/db/auth.js";
 import {
@@ -52,7 +58,9 @@ import {
   ConfigError,
   ValidationError,
 } from "../../lib/errors.js";
+import { CommandOutput } from "../../lib/formatters/output.js";
 import { logger } from "../../lib/logger.js";
+import type { MonitorRunOutput } from "../../output-schemas/monitor.js";
 import { resolveDsnTarget } from "../../lib/resolve-target.js";
 import { spawnFailureError } from "../../lib/spawn-failure.js";
 import { spawnUserCommand } from "../../lib/windows-spawn.js";
@@ -66,6 +74,7 @@ const usageHint = () => sentry`monitor run <monitor-slug> -- <command>`;
 type RunFlags = CheckInConfigFlags & {
   dsn?: string;
   environment: string;
+  json: boolean;
 };
 
 /** Parse a positive integer flag value (minimum 1). */
@@ -207,6 +216,93 @@ async function sendCheckInSafely(
   }
 }
 
+/** How the wrapped command ended. */
+type ChildOutcome = {
+  exitCode: number;
+  /** Why the command could not start, if it couldn't. */
+  spawnError?: unknown;
+};
+
+/**
+ * Run the wrapped command with its signals forwarded. With `onLine`, its
+ * stdout and stderr are read line by line instead of reaching the terminal.
+ */
+async function runChild(
+  command: readonly string[],
+  cwd: string,
+  monitorSlug: string,
+  onLine?: ChildOutputLineHandler,
+): Promise<ChildOutcome> {
+  const [cmd = "", ...cmdArgs] = command;
+  let child: ChildProcess | undefined;
+
+  // Forward signals so the whole process tree shuts down together.
+  const onSigint = () => child?.kill("SIGINT");
+  const onSigterm = () => child?.kill("SIGTERM");
+  // Use `on` (not `once`) so repeated signals are still forwarded to the
+  // child instead of letting Node's default handler kill the parent — which
+  // would skip the closing check-in and leave the monitor stuck in_progress.
+  process.on("SIGINT", onSigint);
+  process.on("SIGTERM", onSigterm);
+
+  try {
+    // Inside the try: if starting the command throws, the closing check-in
+    // still reports an `error` status. No `cwd`: the child inherits this
+    // process's directory, which still works when that directory was
+    // deleted and `cwd` fell back to a stale PWD.
+    const running = spawnUserCommand(cmd, cmdArgs, {
+      resolveCwd: cwd,
+      env: { ...process.env, SENTRY_MONITOR_SLUG: monitorSlug },
+      stdio: onLine ? ["inherit", "pipe", "pipe"] : "inherit",
+    });
+    child = running;
+    const lines = onLine
+      ? readChildOutputLines(running, onLine)
+      : Promise.resolve();
+    const outcome = await new Promise<ChildOutcome>((resolve) => {
+      let settled = false;
+      running.on("close", (code, signal) => {
+        if (!settled) {
+          settled = true;
+          if (code !== null) {
+            resolve({ exitCode: code });
+          } else if (signal) {
+            // Map signal kills to 128+N (Unix convention: e.g. 130 for
+            // SIGINT, 137 for SIGKILL, 143 for SIGTERM) so CI pipelines
+            // and shell scripts inspecting $? see the correct exit code.
+            const signals: Partial<Record<NodeJS.Signals, number>> =
+              osConstants.signals;
+            const sigNum = signals[signal];
+            resolve({ exitCode: 128 + (sigNum ?? 1) });
+          } else {
+            resolve({ exitCode: 1 });
+          }
+        }
+      });
+      // If spawn itself fails (e.g. ENOENT), 'close' may never fire.
+      // Record the error, treat as a failed run (exit code 1) so the close
+      // check-in still reports an `error` status, then surface a CliError.
+      running.on("error", (err) => {
+        log.debug(`Child process error: ${err.message}`);
+        if (!settled) {
+          settled = true;
+          resolve({ exitCode: 1, spawnError: err });
+        }
+      });
+    });
+    if (outcome.spawnError === undefined) {
+      // Every line is read before the result record follows them.
+      await lines;
+    }
+    return outcome;
+  } catch (err) {
+    return { exitCode: 1, spawnError: err };
+  } finally {
+    process.removeListener("SIGINT", onSigint);
+    process.removeListener("SIGTERM", onSigterm);
+  }
+}
+
 export const runCommand = buildCommand({
   docs: {
     brief: "Wrap a command with cron monitor check-ins",
@@ -214,41 +310,23 @@ export const runCommand = buildCommand({
 Run a command and report its execution to a Sentry cron monitor.
 
 An \`in_progress\` check-in is sent when the command starts, then an \`ok\` or
-\`error\` check-in (with duration) is sent when it finishes, based on the exit
-code. The wrapped command's stdio and signals are forwarded and its exit code
-is preserved.
+\`error\` check-in (with duration) when it finishes, based on its exit code.
+The command's stdio, signals, and exit code are passed through, and it
+receives the \`SENTRY_MONITOR_SLUG\` environment variable.
 
-Check-ins are sent via DSN — no \`sentry auth login\` required. The DSN is
-resolved from \`--dsn\`, the \`SENTRY_DSN\` environment variable, or by
-auto-detecting it from your project sources.
+Check-ins need no login. They go to the DSN from \`--dsn\`, \`SENTRY_DSN\`, or
+your project's sources.
 
-## Usage
+Put \`--\` before the command, so that its flags aren't read as flags of
+\`monitor run\`. A command without flags doesn't need it.
 
-\`\`\`
-sentry monitor run <monitor-slug> -- <command>
-\`\`\`
+Pass \`--schedule\` to create the monitor or update it, along with the other
+monitor settings. When you are logged in, the settings also work without
+\`--schedule\`, and the monitor keeps its current one.
 
-The \`--\` separator is recommended so flags belonging to your command are not
-interpreted by \`monitor run\`. It is optional when your command has no flags:
-
-\`\`\`
-sentry monitor run nightly-job -- python manage.py cron
-sentry monitor run nightly-job npm run task        # -- optional here
-\`\`\`
-
-## Creating/updating the monitor
-
-Pass \`--schedule\` (crontab format) to upsert the monitor on the first
-check-in, along with the other monitor settings. When you are logged in
-(\`sentry auth login\`), the settings also work without \`--schedule\`: the
-CLI reads the monitor's current schedule from Sentry and keeps it. Without a
-login, they need \`--schedule\`.
-
-\`\`\`
-sentry monitor run nightly-job -s "0 0 * * *" --max-runtime 30 --timezone UTC -- ./backup.sh
-\`\`\`
-
-The wrapped command receives the \`SENTRY_MONITOR_SLUG\` environment variable.`,
+With \`--json\`, the command's output is collected instead of printed, and one
+JSON object with the result and the output is written after it exits. The
+output is not sent to Sentry.`,
     examples: [
       {
         description: "Wrap a command with cron monitor check-ins (DSN-based)",
@@ -271,9 +349,21 @@ The wrapped command receives the \`SENTRY_MONITOR_SLUG\` environment variable.`,
           "Change a monitor's settings and keep its schedule (needs a login)",
         run: "monitor run nightly-job --max-runtime 60 -- ./backup.sh",
       },
+      {
+        description: "Print the lines the command wrote, from the JSON object",
+        run: {
+          args: "monitor run nightly-job --json -- ./backup.sh",
+          suffix: " | jq -r '.output[].text'",
+        },
+      },
     ],
   },
   auth: "dsn",
+  output: {
+    // Only --json yields: a human run's output is the command's own.
+    human: (_result: MonitorRunOutput) => "",
+    schema: MonitorRunOutputSchema,
+  },
   parameters: {
     positional: {
       kind: "array",
@@ -339,7 +429,6 @@ The wrapped command receives the \`SENTRY_MONITOR_SLUG\` environment variable.`,
       s: "schedule",
     },
   },
-  // oxlint-disable-next-line require-yield -- The command contract requires an async generator even when it yields no output.
   async *func(this: SentryContext, flags: RunFlags, ...rawArgs: string[]) {
     const { cwd } = this;
 
@@ -398,89 +487,55 @@ The wrapped command receives the \`SENTRY_MONITOR_SLUG\` environment variable.`,
     );
 
     const startedAt = Date.now();
+    /** Run the command and send the closing check-in. */
+    const execute = async (
+      onLine?: ChildOutputLineHandler,
+    ): Promise<ChildOutcome & { result: Omit<MonitorRunOutput, "output"> }> => {
+      const outcome = await runChild(command, cwd, monitorSlug, onLine);
+      const durationSeconds = (Date.now() - startedAt) / 1000;
+      const status = outcome.exitCode === 0 ? "ok" : "error";
 
-    const [cmd = "", ...cmdArgs] = command;
-    let child: ChildProcess | undefined;
+      // Closing check-in: status from exit code, with duration. No config.
+      await sendCheckInSafely(
+        dsn,
+        dsnComponents,
+        buildCheckIn({
+          checkInId,
+          monitorSlug,
+          status,
+          environment,
+          duration: durationSeconds,
+        }),
+        "final",
+      );
+      return {
+        ...outcome,
+        result: {
+          monitorSlug,
+          checkInId,
+          environment,
+          status,
+          exitCode: outcome.exitCode,
+          duration: durationSeconds,
+        },
+      };
+    };
 
-    // Forward signals so the whole process tree shuts down together.
-    const onSigint = () => child?.kill("SIGINT");
-    const onSigterm = () => child?.kill("SIGTERM");
-    // Use `on` (not `once`) so repeated signals are still forwarded to the
-    // child instead of letting Node's default handler kill the parent — which
-    // would skip the closing check-in and leave the monitor stuck in_progress.
-    process.on("SIGINT", onSigint);
-    process.on("SIGTERM", onSigterm);
-
-    let exitCode = 1;
-    let spawnError: unknown;
-    try {
-      // Inside the try: if starting the command throws, the closing check-in
-      // below still reports an `error` status. No `cwd`: the child inherits
-      // this process's directory, which still works when that directory was
-      // deleted and `cwd` fell back to a stale PWD.
-      const running = spawnUserCommand(cmd, cmdArgs, {
-        resolveCwd: cwd,
-        env: { ...process.env, SENTRY_MONITOR_SLUG: monitorSlug },
-        stdio: "inherit",
+    let outcome: ChildOutcome;
+    if (flags.json) {
+      const output: MonitorRunOutput["output"] = [];
+      const done = await execute((stream, text) => {
+        output.push({ stream, text });
       });
-      child = running;
-      exitCode = await new Promise<number>((resolve) => {
-        let settled = false;
-        running.on("close", (code, signal) => {
-          if (!settled) {
-            settled = true;
-            if (code !== null) {
-              resolve(code);
-            } else if (signal) {
-              // Map signal kills to 128+N (Unix convention: e.g. 130 for
-              // SIGINT, 137 for SIGKILL, 143 for SIGTERM) so CI pipelines
-              // and shell scripts inspecting $? see the correct exit code.
-              const signals: Partial<Record<NodeJS.Signals, number>> =
-                osConstants.signals;
-              const sigNum = signals[signal];
-              resolve(128 + (sigNum ?? 1));
-            } else {
-              resolve(1);
-            }
-          }
-        });
-        // If spawn itself fails (e.g. ENOENT), 'close' may never fire.
-        // Record the error, treat as a failed run (exit code 1) so the close
-        // check-in still reports an `error` status, then surface a CliError.
-        running.on("error", (err) => {
-          log.debug(`Child process error: ${err.message}`);
-          if (!settled) {
-            settled = true;
-            spawnError = err;
-            resolve(1);
-          }
-        });
-      });
-    } catch (err) {
-      spawnError = err;
-    } finally {
-      process.removeListener("SIGINT", onSigint);
-      process.removeListener("SIGTERM", onSigterm);
+      yield new CommandOutput<MonitorRunOutput>({ ...done.result, output });
+      outcome = done;
+    } else {
+      outcome = await execute();
     }
-
-    const durationSeconds = (Date.now() - startedAt) / 1000;
-
-    // Closing check-in: status from exit code, with duration. No config.
-    await sendCheckInSafely(
-      dsn,
-      dsnComponents,
-      buildCheckIn({
-        checkInId,
-        monitorSlug,
-        status: exitCode === 0 ? "ok" : "error",
-        environment,
-        duration: durationSeconds,
-      }),
-      "final",
-    );
+    const { exitCode, spawnError } = outcome;
 
     if (spawnError) {
-      throw spawnFailureError(cmd, spawnError);
+      throw spawnFailureError(command[0] ?? "", spawnError);
     }
 
     if (exitCode !== 0) {

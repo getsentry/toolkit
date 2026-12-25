@@ -5,6 +5,9 @@
  */
 
 import type { SentryContext } from "../../context.js";
+import { TraceViewOutputSchema } from "../../generated/output-schemas/trace.js";
+import type { TraceViewOutputSchema as TraceViewOutputSchemaSource } from "../../output-schemas/trace.js";
+import type { InferOutput } from "valibot";
 import {
   attributesToDict,
   fetchMultiSpanDetails,
@@ -17,7 +20,6 @@ import {
 } from "../../lib/api-client.js";
 import { sentry } from "../../lib/app-identity.js";
 import { looksLikeIssueShortId, spansFlag } from "../../lib/arg-parsing.js";
-import { openInBrowser } from "../../lib/browser.js";
 import { buildCommand } from "../../lib/command.js";
 import { ORG_PROJECT_TARGET } from "../../lib/completion-target.js";
 import {
@@ -37,17 +39,23 @@ import {
   type TraceFieldSelection,
 } from "../../lib/formatters/trace.js";
 import {
+  isTraceIssue,
+  SPAN_STATUS_ATTRIBUTE,
+} from "../../lib/formatters/trace-items.js";
+import {
   applyFreshFlag,
   FRESH_ALIASES,
   FRESH_FLAG,
 } from "../../lib/list-command.js";
 import { logger } from "../../lib/logger.js";
 import {
-  type BoundArguments,
   boundArguments,
+  type BoundArguments,
+  formatArgs,
+  type PositionalArg,
 } from "../../lib/positional-parse.js";
 import { resolveOrg } from "../../lib/resolve-target.js";
-import { buildTraceUrl } from "../../lib/sentry-web-urls.js";
+import { buildTraceUrl, openOrgPage } from "../../lib/sentry-web-urls.js";
 import { setOrgProjectContext } from "../../lib/telemetry.js";
 import {
   parseTraceArgumentsInput,
@@ -68,7 +76,10 @@ type ViewFlags = {
 };
 
 /** Usage hint for ContextError messages */
-const usageHint = () => sentry`trace view [<org>/<project>/]<trace-id>`;
+const ARGS: readonly PositionalArg[] = [
+  { name: "trace-id", prefix: "org/project" },
+];
+const usageHint = () => sentry`trace view ${formatArgs(ARGS)}`;
 
 /**
  * Build a contextual hint with real values for easy copy-paste.
@@ -87,7 +98,7 @@ function buildViewHint(
     const firstProject = summary.projects[0];
     return `This trace spans ${summary.projects.length} projects (${projectList}). Filter: ${sentry`trace view ${org}/${firstProject}/${traceId}`}`;
   }
-  return `Tip: Open in browser with '${sentry`trace view --web ${traceId}`}'`;
+  return `Tip: Open in browser with '${sentry`trace view --web ${org}/${traceId}`}'`;
 }
 
 /**
@@ -200,7 +211,8 @@ async function lookupTraceReplay(
 }
 
 /**
- * Count spans in the tree that have non-empty `additional_attributes`.
+ * Count spans in the tree that have `additional_attributes` other than the
+ * status the tree itself shows.
  * Walks the nested children structure recursively.
  */
 function countSpansWithAdditionalAttrs(spans: unknown[]): number {
@@ -208,7 +220,10 @@ function countSpansWithAdditionalAttrs(spans: unknown[]): number {
   for (const raw of spans) {
     const span = raw as TraceSpan;
     const attrs = span.additional_attributes;
-    if (attrs && Object.keys(attrs).length > 0) {
+    if (
+      attrs &&
+      Object.keys(attrs).some((key) => key !== SPAN_STATUS_ATTRIBUTE)
+    ) {
       count += 1;
     }
     if (span.children) {
@@ -226,7 +241,7 @@ const PROGRESS_THRESHOLD = 20;
 
 /**
  * Flatten a nested span tree into an array in depth-first order.
- * Collects ALL spans — no cap.
+ * Collects ALL spans — no cap — and none of the errors among them.
  *
  * @internal Exported for testing
  */
@@ -236,7 +251,7 @@ export function flattenSpanTree(spans: TraceSpan[]): TraceSpan[] {
   const stack = [...spans].reverse();
   let span = stack.pop();
   while (span) {
-    result.push(span);
+    if (!isTraceIssue(span)) result.push(span);
     if (span.children) {
       for (let i = span.children.length - 1; i >= 0; i--) {
         const child = span.children[i];
@@ -366,7 +381,7 @@ function filterSpanMeasurements(span: TraceSpan): TraceSpan {
 function jsonTransformTraceView(
   data: TraceViewData,
   fields?: string[],
-): unknown {
+): Partial<InferOutput<typeof TraceViewOutputSchemaSource>> {
   const { summary, spans, details } = data;
   const cleanedSpans = (spans as TraceSpan[]).map((span) => {
     const cleaned = filterSpanMeasurements(span);
@@ -469,6 +484,7 @@ function fetchTraceSpanDetails(
 }
 
 export const viewCommand = buildCommand({
+  supportsLocal: true,
   docs: {
     brief: "View details of a specific trace",
     fullDescription:
@@ -500,6 +516,10 @@ export const viewCommand = buildCommand({
         run: "trace view cli-server abc123def456abc123def456abc12345",
       },
       {
+        description: "View a trace that Sentry Local captured, with no login",
+        run: "trace view @local/abc123def456abc123def456abc12345",
+      },
+      {
         description:
           "Select the trace ID and an attribute across the whole span tree",
         run: "trace view abc123def456abc123def456abc12345 --json --fields traceId,http.method",
@@ -522,10 +542,11 @@ export const viewCommand = buildCommand({
   output: {
     human: formatTraceView,
     jsonTransform: jsonTransformTraceView,
+    schema: TraceViewOutputSchema,
   },
   parameters: {
     positional: boundArguments({
-      placeholder: "org/project/trace-id",
+      args: ARGS,
       brief:
         "[<org>/<project>/]<trace-id> - Target (optional) and trace ID (required)",
       kind: ORG_PROJECT_TARGET,
@@ -557,14 +578,18 @@ export const viewCommand = buildCommand({
     const { traceId, org, project, projectFilter } = await target.resolved;
 
     if (flags.web) {
-      await openInBrowser(buildTraceUrl(org, traceId), "trace");
+      await openOrgPage(org, () => buildTraceUrl(org, traceId), "trace");
       return;
     }
 
     const fieldSelection = parseTraceFields(flags.fields);
-    const additionalAttributes = fieldSelection?.additionalAttributes.length
+    const selectedAttributes = fieldSelection?.additionalAttributes.length
       ? fieldSelection.additionalAttributes
       : undefined;
+    // The tree marks failed spans. JSON keeps to the attributes asked for.
+    const additionalAttributes = flags.json
+      ? selectedAttributes
+      : [...new Set([...(selectedAttributes ?? []), SPAN_STATUS_ATTRIBUTE])];
 
     // Keep failing on an unknown project. The trace endpoint ignores
     // `project` and returns spans from every project in the trace.

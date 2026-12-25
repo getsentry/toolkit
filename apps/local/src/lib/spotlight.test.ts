@@ -331,7 +331,7 @@ describe("decodeEnvelope", () => {
     },
   );
 
-  test("keeps a message-only error title ahead of its request transaction", () => {
+  test("titles a message-only error by the message's first line, ahead of its request transaction", () => {
     const [item] = decodeEnvelope(
       JSON.stringify([
         {},
@@ -340,7 +340,7 @@ describe("decodeEnvelope", () => {
             { type: "event" },
             {
               level: "error",
-              message: "Checkout rejected",
+              message: "Checkout rejected\n\ncard: expired",
               transaction: "POST /checkout",
             },
           ],

@@ -29,6 +29,11 @@ import {
   type Metafile,
   type Plugin,
 } from "esbuild";
+import {
+  buildWorkingDir,
+  fromModulePath,
+  toModulePath,
+} from "./module-path.js";
 
 /** What {@link buildSplitBundle} builds. */
 export type SplitBundleOptions<Name extends string = string> = {
@@ -45,7 +50,10 @@ export type SplitBundleOptions<Name extends string = string> = {
   readonly options: BuildOptions;
 };
 
-/** The files {@link buildSplitBundle} wrote. */
+/**
+ * The files {@link buildSplitBundle} wrote, relative to the process's working
+ * directory.
+ */
 export type SplitBundle<Name extends string = string> = {
   /** The output file of each entry point, by name. */
   readonly entries: Readonly<Record<Name, string>>;
@@ -154,7 +162,12 @@ function lazyRequirePlugin(
         }
         const name = lazyEntries.get(resolved.path);
         if (name === undefined) {
-          discovered.set(resolved.path, args.path);
+          // The entry is named after its specifier. Keep the same one
+          // whichever importer resolves first.
+          const previous = discovered.get(resolved.path);
+          if (previous === undefined || args.path < previous) {
+            discovered.set(resolved.path, args.path);
+          }
           return;
         }
         return {
@@ -163,7 +176,8 @@ function lazyRequirePlugin(
         };
       });
 
-      // The entry point of a lazily required module, by absolute path
+      // The entry point of a lazily required module, by module path
+      const workingDir = buildWorkingDir(pluginBuild.initialOptions);
       pluginBuild.onResolve({ filter: LAZY_ENTRY_RE }, (args) =>
         args.kind === "entry-point"
           ? {
@@ -174,11 +188,15 @@ function lazyRequirePlugin(
       );
       pluginBuild.onLoad(
         { filter: ANY_RE, namespace: LAZY_NAMESPACE },
-        (args) => ({
-          contents: `export default require(${JSON.stringify(args.path)});`,
-          resolveDir: dirname(args.path),
-          loader: "js",
-        }),
+        (args) => {
+          // Require by file name so the contents carry no checkout path.
+          const path = fromModulePath(workingDir, args.path);
+          return {
+            contents: `export default require(${JSON.stringify(`./${basename(path)}`)});`,
+            resolveDir: dirname(path),
+            loader: "js",
+          };
+        },
       );
     },
   };
@@ -196,13 +214,14 @@ async function buildEsmChunks(options: SplitBundleOptions): Promise<{
   lazyNames: ReadonlySet<string>;
 }> {
   const importers = options.lazyRequireImporters;
+  const workingDir = buildWorkingDir(options.options);
   const lazyEntries = new Map<string, string>();
-  for (;;) {
+  while (true) {
     const discovered = new Map<string, string>();
     const lazyPoints = Object.fromEntries(
       [...lazyEntries].map(([path, name]) => [
         name,
-        `${LAZY_ENTRY_PREFIX}${path}`,
+        `${LAZY_ENTRY_PREFIX}${toModulePath(workingDir, path)}`,
       ]),
     );
     // oxlint-disable-next-line no-await-in-loop -- each build pass adds the lazy entries the previous pass discovered
@@ -228,7 +247,14 @@ async function buildEsmChunks(options: SplitBundleOptions): Promise<{
     if (discovered.size === 0) {
       return { result, lazyNames: new Set(lazyEntries.values()) };
     }
-    for (const [path, specifier] of discovered) {
+    // Resolution finishes in any order. Name the entries in path order, so
+    // colliding names and the order of entry points stay the same.
+    const sorted = Array.from(discovered, ([path, specifier]) => ({
+      path,
+      specifier,
+      key: toModulePath(workingDir, path),
+    })).sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+    for (const { path, specifier } of sorted) {
       lazyEntries.set(
         path,
         lazyEntryName(specifier, new Set(lazyEntries.values())),
@@ -311,10 +337,11 @@ async function writeEsmChunks(
   result: BuildResult<{ metafile: true; write: false }>,
   scratch: string,
 ): Promise<string[]> {
-  const outdir = resolve(options.outdir);
+  const workingDir = buildWorkingDir(options.options);
+  const outdir = resolve(workingDir, options.outdir);
   const outputs = new Map(
     Object.entries(result.metafile.outputs).map(([file, output]) => [
-      resolve(file),
+      resolve(workingDir, file),
       output,
     ]),
   );
@@ -349,7 +376,8 @@ async function convertToCommonJs(
   if (files.length === 0) {
     return [];
   }
-  const { target, minify, sourcemap, logLevel } = options.options;
+  const { absWorkingDir, target, minify, sourcemap, logLevel } =
+    options.options;
   const result = await build({
     entryPoints: files,
     outbase,
@@ -357,6 +385,7 @@ async function convertToCommonJs(
     bundle: false,
     platform: "node",
     format: "cjs",
+    ...(absWorkingDir !== undefined && { absWorkingDir }),
     ...(target !== undefined && { target }),
     ...(minify !== undefined && { minify }),
     ...(sourcemap !== undefined && { sourcemap }),
@@ -366,9 +395,22 @@ async function convertToCommonJs(
     ...(footer !== undefined && { footer: { js: footer } }),
     metafile: true,
   });
-  return Object.keys(result.metafile.outputs).filter((file) =>
-    file.endsWith(".cjs"),
-  );
+  return Object.keys(result.metafile.outputs)
+    .filter((file) => file.endsWith(".cjs"))
+    .map((file) => fromCwd(options, file));
+}
+
+/**
+ * A path that esbuild reports relative to the build's working directory,
+ * relative to the process's instead, like every path {@link SplitBundle} has.
+ * Always uses `/`: the standalone binary stores these paths as asset keys and
+ * looks them up with `/` on every platform.
+ */
+function fromCwd(options: SplitBundleOptions, path: string): string {
+  return relative(
+    process.cwd(),
+    resolve(buildWorkingDir(options.options), path),
+  ).replaceAll("\\", "/");
 }
 
 /**
@@ -388,16 +430,19 @@ export async function removeBundleOutputs(dir: string): Promise<void> {
 export async function buildSplitBundle<Name extends string>(
   options: SplitBundleOptions<Name>,
 ): Promise<SplitBundle<Name>> {
+  const outdir = fromCwd(options, options.outdir);
   const entries = Object.fromEntries(
     Object.keys(options.entryPoints).map((name) => [
       name,
-      join(options.outdir, `${name}.cjs`),
+      join(outdir, `${name}.cjs`),
     ]),
   ) as Record<Name, string>;
 
+  // Absolute: pass 2 reads the chunks from here with the build's absWorkingDir.
+  const absOutdir = resolve(buildWorkingDir(options.options), options.outdir);
   const scratch = join(
-    dirname(options.outdir),
-    `${SCRATCH_PREFIX}${basename(options.outdir)}`,
+    dirname(absOutdir),
+    `${SCRATCH_PREFIX}${basename(absOutdir)}`,
   );
   await rm(scratch, { recursive: true, force: true });
   try {

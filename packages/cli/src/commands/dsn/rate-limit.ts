@@ -126,10 +126,9 @@ export const rateLimitCommand = buildCommand({
     positional: dsnKeyPositional({
       command: "dsn rate-limit",
       usageHint,
-      placeholder: "org/project/key limit",
       brief:
         "[<org>/<project>/]<key-id-or-name> or <dsn>, then <count>/<seconds> or none",
-      value: { label: "Rate limit", parse: parseRateLimit },
+      value: { label: "Rate limit", name: "limit", parse: parseRateLimit },
     }),
     flags: {},
   },

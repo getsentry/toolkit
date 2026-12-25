@@ -4,8 +4,14 @@
  * Display authentication status and verify credentials.
  */
 
+import type { InferOutput } from "valibot";
 import type { SentryContext } from "../../context.js";
-import { listOrganizationsUncached } from "../../lib/api-client.js";
+import { AuthStatusOutputSchema } from "../../generated/output-schemas/auth.js";
+import type { AuthStatusOutputSchema as AuthStatusOutputSchemaSource } from "../../output-schemas/auth.js";
+import {
+  getCurrentAuthScopes,
+  listOrganizationsUncached,
+} from "../../lib/api-client.js";
 import { sentry } from "../../lib/app-identity.js";
 import { buildCommand } from "../../lib/command.js";
 import {
@@ -36,7 +42,10 @@ import {
   FRESH_ALIASES,
   FRESH_FLAG,
 } from "../../lib/list-command.js";
+import { logger } from "../../lib/logger.js";
 import { classifySentryToken } from "../../lib/token-type.js";
+
+const log = logger.withTag("auth");
 
 type StatusFlags = {
   readonly "show-token": boolean;
@@ -54,76 +63,7 @@ function isEnvSource(source: AuthSource): boolean {
  * Structured data representing the full auth status.
  * Serves as both the JSON output shape and input to the human formatter.
  */
-export type AuthStatusData = {
-  /** Whether the user is currently authenticated */
-  authenticated: boolean;
-  /** Auth source: "oauth" or "env:SENTRY_AUTH_TOKEN" etc. */
-  source: string;
-  /** Path to the SQLite config database (only for non-env tokens) */
-  configPath?: string | undefined;
-  /** User identity from cached user info */
-  user?:
-    | {
-        name?: string | undefined;
-        email?: string | undefined;
-        username?: string | undefined;
-      }
-    | undefined;
-  /** Server the active stored account belongs to (only for non-env tokens) */
-  host?: string | undefined;
-  /** Number of stored accounts (only for non-env tokens) */
-  accounts?: number | undefined;
-  /** Token display and metadata */
-  token?:
-    | {
-        /** Masked or full token string depending on --show-token */
-        display: string;
-        /** Expiration timestamp (ms since epoch), if available */
-        expiresAt?: number | undefined;
-        /** Whether auto-refresh via refresh token is enabled */
-        refreshEnabled: boolean;
-      }
-    | undefined;
-  /** Default org/project settings */
-  defaults?:
-    | {
-        organization?: string | undefined;
-        project?: string | undefined;
-      }
-    | undefined;
-  /** Credential verification results */
-  verification?:
-    | {
-        /** Whether the API call succeeded */
-        success: boolean;
-        /** Organizations accessible with the current token */
-        organizations?: Array<{ name: string; slug: string }>;
-        /** Error message if verification failed */
-        error?: string;
-      }
-    | undefined;
-  /** Environment variable token info (present when SENTRY_AUTH_TOKEN or SENTRY_TOKEN is set) */
-  envToken?:
-    | {
-        /** Name of the env var (e.g., "SENTRY_AUTH_TOKEN") */
-        envVar: string;
-        /** Whether the env token is the effective auth source (vs bypassed for OAuth) */
-        active: boolean;
-        /**
-         * Server the token is scoped to, when known from a trusted source. Then
-         * the token also acts as an account of its own: commands targeting an
-         * organization it can access use it even when stored OAuth is in effect.
-         */
-        host?: string;
-        /** The token's user, from `/users/me/` (not for organization auth tokens) */
-        user?: {
-          name?: string | undefined;
-          email?: string | undefined;
-          username?: string | undefined;
-        };
-      }
-    | undefined;
-};
+export type AuthStatusData = InferOutput<typeof AuthStatusOutputSchemaSource>;
 
 /**
  * Collect token information into the data structure.
@@ -184,6 +124,21 @@ async function verifyCredentials(): Promise<AuthStatusData["verification"]> {
 }
 
 /**
+ * Read the scopes the API grants the active token, so a missing scope shows
+ * before a command fails with a 403. Undefined when the API doesn't say.
+ */
+async function collectScopes(): Promise<string[] | undefined> {
+  try {
+    const scopes = await getCurrentAuthScopes();
+    return scopes ? [...scopes].sort() : undefined;
+  } catch (error) {
+    // verifyCredentials reports why the API rejected the token.
+    log.debug(`Could not read token scopes: ${stringifyUnknown(error)}`);
+    return;
+  }
+}
+
+/**
  * Collect the env token's status, server, and user. The user is fetched
  * from its own server only when that server is known from a trusted source.
  */
@@ -230,7 +185,7 @@ export const statusCommand = buildCommand({
       },
     ],
   },
-  output: { human: formatAuthStatus },
+  output: { human: formatAuthStatus, schema: AuthStatusOutputSchema },
   parameters: {
     flags: {
       "show-token": {
@@ -278,6 +233,11 @@ export const statusCommand = buildCommand({
       ? await collectEnvToken(fromEnv)
       : undefined;
 
+    const [scopes, verification] = await Promise.all([
+      collectScopes(),
+      verifyCredentials(),
+    ]);
+
     const data: AuthStatusData = {
       authenticated: true,
       source: auth?.source ?? "oauth",
@@ -286,8 +246,9 @@ export const statusCommand = buildCommand({
       host: fromEnv ? undefined : getActiveAuthHost(),
       accounts: fromEnv ? undefined : listAccounts().length,
       token: collectTokenInfo(auth, flags["show-token"]),
+      scopes,
       defaults: collectDefaults(),
-      verification: await verifyCredentials(),
+      verification,
       envToken: envTokenData,
     };
 

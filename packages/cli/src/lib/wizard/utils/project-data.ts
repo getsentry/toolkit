@@ -19,6 +19,8 @@
  * - A new org auth token for the build plugins and `sentry` commands that
  *   upload source maps and debug files. When the token can't be created, a
  *   placeholder goes in its place and the user is told where to make one.
+ * - The Session Replay sample rates for the org's plan
+ *   (`replay-sample-rates.ts`).
  */
 
 import chalk from "chalk";
@@ -57,6 +59,13 @@ import type {
 import { Sentry, traceStep } from "../telemetry.js";
 import { abort, abortIfCancelled } from "./clack/index.js";
 import { clack } from "./clack/prompts.js";
+import type { WizardPlatform } from "../run.js";
+import { noteProject } from "./json-output.js";
+import {
+  DEFAULT_REPLAY_SAMPLE_RATES,
+  getReplaySampleRates,
+  type ReplaySampleRates,
+} from "./replay-sample-rates.js";
 import type { SentryProjectData, WizardOptions } from "./types.js";
 
 const log = logger.withTag("wizard");
@@ -70,20 +79,6 @@ const TOKEN_SCOPES = ["org:tokens", "org:read", "org:ci"] as const;
 /** `value` of the project picker's "create a new project" option. */
 const CREATE_PROJECT = Symbol("create-project");
 
-/** Sentry platform identifiers of the wizards, used for new projects. */
-export type WizardPlatform =
-  | "javascript-angular"
-  | "javascript-nextjs"
-  | "javascript-nuxt"
-  | "javascript-react-router"
-  | "javascript-remix"
-  | "javascript-sveltekit"
-  | "node-cloudflare-workers"
-  | "apple-ios"
-  | "android"
-  | "react-native"
-  | "flutter";
-
 /** The project a wizard sets up, or Spotlight mode, which needs none. */
 export type WizardProjectData =
   | {
@@ -93,9 +88,12 @@ export type WizardProjectData =
       selectedProject: SentryProjectData;
       /** Org auth token, or {@link DUMMY_AUTH_TOKEN}. */
       authToken: string;
+      /** Session Replay sample rates for the org's plan. */
+      replaySampleRates: ReplaySampleRates;
       spotlight: false;
     }
   | {
+      replaySampleRates: ReplaySampleRates;
       spotlight: true;
     };
 
@@ -116,15 +114,21 @@ export async function getOrAskForProjectData(
       `Spotlight mode enabled! Setting up for local development without Sentry account needed.\n
         Note: Your app will only send data to the local Spotlight debugger, not to Sentry.`,
     );
-    return { spotlight: true };
+    return { replaySampleRates: DEFAULT_REPLAY_SAMPLE_RATES, spotlight: true };
   }
 
   if (options.preSelectedProject) {
+    const { selfHosted, authToken, project } = options.preSelectedProject;
+    noteProject(project.organization.slug, project.slug);
     return {
-      selfHosted: options.preSelectedProject.selfHosted,
+      selfHosted,
       sentryUrl: withTrailingSlash(getApiBaseUrl()),
-      authToken: options.preSelectedProject.authToken,
-      selectedProject: options.preSelectedProject.project,
+      authToken,
+      selectedProject: project,
+      replaySampleRates: await getReplaySampleRates(
+        project.organization.slug,
+        selfHosted,
+      ),
       spotlight: false,
     };
   }
@@ -151,12 +155,14 @@ export async function getOrAskForProjectData(
     selectProject(org, target?.project, platform),
   );
   Sentry.setTag("project", project.slug);
+  noteProject(org.slug, project.slug);
   Sentry.setUser({ id: org.slug });
 
   const dsn = await getDsn(org.slug, project.slug);
   const authToken = await traceStep("create-auth-token", () =>
     createAuthToken(org.slug, sentryUrl),
   );
+  const replaySampleRates = await getReplaySampleRates(org.slug, selfHosted);
 
   return {
     sentryUrl,
@@ -168,6 +174,7 @@ export async function getOrAskForProjectData(
       organization: { id: org.id, name: org.name, slug: org.slug },
       keys: [{ dsn: { public: dsn } }],
     },
+    replaySampleRates,
     spotlight: false,
   };
 }
@@ -344,7 +351,7 @@ async function createProject(
       !(error instanceof ApiError && error.status === 403) ||
       error.detail?.includes(MEMBER_PROJECT_CREATION_DISABLED_DETAIL)
     ) {
-      spinner.stop("Could not create the project.");
+      spinner.stop("Could not create the project.", 2);
       throw error;
     }
     log.debug("403 on the team-based flow, using the org-scoped endpoint");

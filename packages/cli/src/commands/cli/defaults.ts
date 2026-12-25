@@ -13,6 +13,7 @@
 
 import { resolve } from "node:path";
 import type { SentryContext } from "../../context.js";
+import { CliDefaultsOutputSchema } from "../../generated/output-schemas/cli.js";
 import { sentry } from "../../lib/app-identity.js";
 import { buildCommand } from "../../lib/command.js";
 import { choiceParser } from "../../lib/completion-target.js";
@@ -251,7 +252,7 @@ export const defaultsCommand = buildCommand({
       "View and manage persistent CLI default settings.\n\n" +
       "With no arguments, shows all current defaults. Pass a key and value\n" +
       "to set a default, or use `--clear` to remove defaults.\n\n" +
-      "## Recognized keys\n\n" +
+      "Keys:\n\n" +
       "| Key | Description |\n" +
       "|-----|------------|\n" +
       "| `org` | Default organization slug |\n" +
@@ -322,6 +323,7 @@ export const defaultsCommand = buildCommand({
   },
   output: {
     human: formatDefaultsResult,
+    schema: CliDefaultsOutputSchema,
     jsonExclude: ["telemetryEffective"],
   },
   parameters: {

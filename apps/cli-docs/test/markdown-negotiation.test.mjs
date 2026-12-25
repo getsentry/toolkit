@@ -68,7 +68,7 @@ test("Accept: text/markdown follows moved pages with a redirect", () => {
       path,
       headers: {
         Vary: "Accept",
-        Location: "/commands/debug-files/#sentry-debug-files-proguard-upload-path",
+        Location: "/commands/debug-file/#sentry-debug-file-proguard-upload-path",
       },
       status: 308,
     });

@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-dsn
-version: 4.9.0-dev.0
+version: 4.10.0-dev.0
 description: Manage Sentry DSNs
 requires:
   bins: ["sentry"]
@@ -26,6 +26,17 @@ List DSNs
 - `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
 - `-c, --cursor <value> - Navigate pages: "next", "prev", "first" (or raw cursor string)`
 
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `name` | string | Name of the client key |
+| `isActive` | boolean | Whether the client key accepts events |
+| `dateCreated` | string \| null | When the client key was created (ISO 8601) |
+| `org` | string | Organization slug |
+| `project` | string | Project slug |
+| `dsn` | string | Public DSN to configure SDKs with |
+
 **Examples:**
 
 ```bash
@@ -48,7 +59,7 @@ sentry dsn list my-org/ --limit 10 -c prev
 sentry dsn list my-org/my-project --json --fields name,dsn,isActive
 ```
 
-### `sentry dsn create <org/project/name...>`
+### `sentry dsn create [<org>/<project>/]<name>`
 
 Create a DSN
 
@@ -56,7 +67,7 @@ Create a DSN
 
 | Argument | Description |
 |----------|-------------|
-| `<org/project/name...>` | [&lt;org&gt;/&lt;project&gt;/]&lt;name&gt; - Name of the new key |
+| `[<org>/<project>/]<name>` | [&lt;org&gt;/&lt;project&gt;/]&lt;name&gt; - Name of the new key |
 
 **Flags:**
 - `-n, --dry-run - Show what would happen without making changes`
@@ -93,7 +104,7 @@ sentry dsn create my-org/my-project/CI --json --fields dsn
 sentry dsn create my-org/my-project/Production --dry-run
 ```
 
-### `sentry dsn rename <org/project/key new-name...>`
+### `sentry dsn rename [<org>/<project>/]<key> <new-name>`
 
 Rename a DSN
 
@@ -101,7 +112,7 @@ Rename a DSN
 
 | Argument | Description |
 |----------|-------------|
-| `<org/project/key new-name...>` | [&lt;org&gt;/&lt;project&gt;/]&lt;key-id-or-name&gt; or &lt;dsn&gt;, then the key's new name |
+| `[<org>/<project>/]<key> <new-name>` | [&lt;org&gt;/&lt;project&gt;/]&lt;key-id-or-name&gt; or &lt;dsn&gt;, then the key's new name |
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
@@ -128,7 +139,7 @@ sentry dsn rename my-org/my-project/Default Production
 sentry dsn rename https://0123456789abcdef0123456789abcdef@o1.ingest.sentry.io/42 Production
 ```
 
-### `sentry dsn enable <org/project/key...>`
+### `sentry dsn enable [<org>/<project>/]<key>`
 
 Enable a DSN
 
@@ -136,7 +147,7 @@ Enable a DSN
 
 | Argument | Description |
 |----------|-------------|
-| `<org/project/key...>` | [&lt;org&gt;/&lt;project&gt;/]&lt;key-id-or-name&gt; or &lt;dsn&gt; - Key ID, name, or public DSN |
+| `[<org>/<project>/]<key>` | [&lt;org&gt;/&lt;project&gt;/]&lt;key-id-or-name&gt; or &lt;dsn&gt; - Key ID, name, or public DSN |
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
@@ -163,7 +174,7 @@ sentry dsn enable my-org/my-project/Staging
 sentry dsn enable https://0123456789abcdef0123456789abcdef@o1.ingest.sentry.io/42
 ```
 
-### `sentry dsn disable <org/project/key...>`
+### `sentry dsn disable [<org>/<project>/]<key>`
 
 Disable a DSN
 
@@ -171,7 +182,7 @@ Disable a DSN
 
 | Argument | Description |
 |----------|-------------|
-| `<org/project/key...>` | [&lt;org&gt;/&lt;project&gt;/]&lt;key-id-or-name&gt; or &lt;dsn&gt; - Key ID, name, or public DSN |
+| `[<org>/<project>/]<key>` | [&lt;org&gt;/&lt;project&gt;/]&lt;key-id-or-name&gt; or &lt;dsn&gt; - Key ID, name, or public DSN |
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
@@ -198,7 +209,7 @@ sentry dsn disable my-org/my-project/Staging
 sentry dsn disable https://0123456789abcdef0123456789abcdef@o1.ingest.sentry.io/42
 ```
 
-### `sentry dsn rate-limit <org/project/key limit...>`
+### `sentry dsn rate-limit [<org>/<project>/]<key> <limit>`
 
 Set or remove a DSN's rate limit
 
@@ -206,7 +217,7 @@ Set or remove a DSN's rate limit
 
 | Argument | Description |
 |----------|-------------|
-| `<org/project/key limit...>` | [&lt;org&gt;/&lt;project&gt;/]&lt;key-id-or-name&gt; or &lt;dsn&gt;, then &lt;count&gt;/&lt;seconds&gt; or none |
+| `[<org>/<project>/]<key> <limit>` | [&lt;org&gt;/&lt;project&gt;/]&lt;key-id-or-name&gt; or &lt;dsn&gt;, then &lt;count&gt;/&lt;seconds&gt; or none |
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
@@ -234,7 +245,7 @@ sentry dsn rate-limit my-org/my-project/Production 1000/3600
 sentry dsn rate-limit my-org/my-project/Production none
 ```
 
-### `sentry dsn loader <org/project/key...>`
+### `sentry dsn loader [<org>/<project>/]<key>`
 
 Change a DSN's Loader Script settings
 
@@ -242,7 +253,7 @@ Change a DSN's Loader Script settings
 
 | Argument | Description |
 |----------|-------------|
-| `<org/project/key...>` | [&lt;org&gt;/&lt;project&gt;/]&lt;key-id-or-name&gt; or &lt;dsn&gt; - Key ID, name, or public DSN |
+| `[<org>/<project>/]<key>` | [&lt;org&gt;/&lt;project&gt;/]&lt;key-id-or-name&gt; or &lt;dsn&gt; - Key ID, name, or public DSN |
 
 **Flags:**
 - `--performance - Tracing (performance monitoring)`

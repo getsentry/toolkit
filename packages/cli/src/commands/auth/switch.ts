@@ -5,6 +5,7 @@
  */
 
 import type { SentryContext } from "../../context.js";
+import { AuthSwitchOutputSchema } from "../../generated/output-schemas/auth.js";
 import {
   pointDefaultUrlAtAccount,
   promptForAccount,
@@ -100,7 +101,7 @@ export const switchCommand = buildCommand({
       },
     ],
   },
-  output: { human: formatAccountSwitch },
+  output: { human: formatAccountSwitch, schema: AuthSwitchOutputSchema },
   parameters: {
     flags: {
       url: {

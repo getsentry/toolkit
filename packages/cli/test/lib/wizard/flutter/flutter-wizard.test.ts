@@ -26,7 +26,7 @@ vi.mock("../../../../src/lib/error-reporting.js", () => ({
 vi.mock("../../../../src/lib/wizard/utils/bash.js", () => ({
   execute: vi.fn().mockRejectedValue(new Error("flutter: not found")),
 }));
-vi.mock("../../../../src/lib/wizard/utils/release-registry.js", () => ({
+vi.mock("../../../../src/lib/release-registry.js", () => ({
   fetchSdkVersion: vi.fn().mockResolvedValue("9.0.0"),
 }));
 vi.mock("../../../../src/lib/wizard/utils/clack/mcp-config.js", () => ({

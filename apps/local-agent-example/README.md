@@ -38,8 +38,9 @@ curl "localhost:3000/chat?q=Where%20is%20my%20order%20%231077%3F"
 - **Terminal**: a coding agent can read the same session without the viewer:
 
   ```sh
-  npx sentry local event list acme
-  npx sentry local event view acme <event-id> --json
+  npx sentry issue list @local/acme
+  npx sentry trace list @local/acme
+  npx sentry trace view @local/<trace-id>
   ```
 
 `PORT` and `CARRIER_PORT` change the app's ports, 3000 and 4000 by default.

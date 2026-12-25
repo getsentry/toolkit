@@ -12,6 +12,9 @@ import type { DsnComponents, Event } from "@sentry/core";
 import { createEventEnvelope, makeDsn, serializeEnvelope } from "@sentry/core";
 import pLimit from "p-limit";
 import type { SentryContext } from "../../context.js";
+import { EventSendOutputSchema } from "../../generated/output-schemas/event.js";
+import type { EventSendOutputSchema as EventSendOutputSchemaSource } from "../../output-schemas/event.js";
+import type { InferOutput } from "valibot";
 import { ORG_FANOUT_CONCURRENCY } from "../../lib/api/infrastructure.js";
 import { sentry } from "../../lib/app-identity.js";
 import { buildCommand } from "../../lib/command.js";
@@ -47,10 +50,7 @@ const USER_FIELD_PREFIXES = [...KNOWN_USER_FIELDS].map((key) => `${key}:`);
 const log = logger.withTag("event.send");
 
 /** Shape of the data yielded to the output layer. */
-type SendEventResult = {
-  eventId: string;
-  file?: string;
-};
+type SendEventResult = InferOutput<typeof EventSendOutputSchemaSource>;
 
 function formatSendEventHuman(result: SendEventResult): string {
   if (result.file) {
@@ -120,43 +120,12 @@ The first positional may be a \`<dsn>\`, \`<project>\`, or
 active DSN. Without a target, the command uses \`SENTRY_DSN\` or auto-detects
 a DSN from the current project.
 
-## Building an event from flags
+Build the event from flags such as \`--message\` and \`--tag\`, or pass JSON
+files that each hold a serialized Sentry event. With a file, the event comes
+from the file alone, and flags like \`--message\` are ignored.
 
-\`\`\`
-sentry event send -m "Something went wrong" -l error --tag env:prod
-sentry event send sentry/cli -m "Something went wrong"
-sentry event send "https://examplePublicKey@o0.ingest.sentry.io/0" -m "Test"
-\`\`\`
-
-## Sending from a JSON file
-
-The JSON file must be a valid serialized Sentry Event object:
-
-\`\`\`
-sentry event send ./event.json
-\`\`\`
-
-Use --raw to skip JSON parsing and send the file bytes directly to the ingest endpoint.
-This also supports sending pre-built Sentry envelope files.
-
-When file arguments are provided, flags like -m/--message are ignored — the event is
-built entirely from the file contents.
-
-## Common flags
-
-| Flag | Description |
-|------|-------------|
-| \`-m\` / \`--message\` | Event message (repeat for multi-line) |
-| \`-l\` / \`--level\` | Severity: debug, info, warning, error, fatal |
-| \`-r\` / \`--release\` | Release version |
-| \`-E\` / \`--env\` | Environment name |
-| \`-t\` / \`--tag\` | Tag as KEY:VALUE (repeat for multiple) |
-| \`-e\` / \`--extra\` | Extra data as KEY:VALUE |
-| \`-u\` / \`--user\` | User info as KEY:VALUE (id, email, username, ip_address) |
-| \`-f\` / \`--fingerprint\` | Custom fingerprint parts (repeat) |
-| \`--logfile\` | Attach last 100 log lines as breadcrumbs |
-| \`--with-categories\` | Parse 'CATEGORY: message' from logfile lines |
-`,
+Pass \`--raw\` to send a file's bytes as they are, which also works for a
+pre-built Sentry envelope.`,
     examples: [
       {
         description: "Send an error event (default level)",
@@ -208,6 +177,7 @@ built entirely from the file contents.
   auth: "dsn",
   output: {
     human: formatSendEventHuman,
+    schema: EventSendOutputSchema,
   },
   parameters: {
     positional: {

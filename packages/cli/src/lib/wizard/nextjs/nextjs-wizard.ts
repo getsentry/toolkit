@@ -94,6 +94,7 @@ import {
 } from "../utils/data-collection.js";
 import { debug } from "../utils/debug.js";
 import { getMajorVersion } from "../utils/semver.js";
+import type { ReplaySampleRates } from "../utils/replay-sample-rates.js";
 
 export function runNextjsWizard(options: WizardOptions) {
   return withTelemetry(
@@ -238,6 +239,7 @@ The wizard will import ${chalk.cyan(
         reduceDataCollection,
         spotlight,
         createEdgeConfig: edgeConfigDecision.create,
+        replaySampleRates: projectData.replaySampleRates,
       },
     );
   });
@@ -510,6 +512,8 @@ type SDKConfigOptions = {
   spotlight: boolean;
   /** Create `sentry.edge.config`. See `getEdgeConfigDecision`. */
   createEdgeConfig: boolean;
+  /** Session Replay sample rates for the org's plan. */
+  replaySampleRates: ReplaySampleRates;
 };
 
 async function createOrMergeNextJsFiles(
@@ -518,8 +522,12 @@ async function createOrMergeNextJsFiles(
   sentryUrl: string,
   sdkConfigOptions: SDKConfigOptions,
 ): Promise<void> {
-  const { reduceDataCollection, spotlight, createEdgeConfig } =
-    sdkConfigOptions;
+  const {
+    reduceDataCollection,
+    spotlight,
+    createEdgeConfig,
+    replaySampleRates,
+  } = sdkConfigOptions;
   const dsn = selectedProject.keys[0].dsn.public;
   const selectedFeatures = await featureSelectionPrompt([
     {
@@ -780,6 +788,7 @@ async function createOrMergeNextJsFiles(
           selectedFeatures,
           reduceDataCollection,
           spotlight,
+          replaySampleRates,
         ),
       );
 
@@ -791,6 +800,7 @@ async function createOrMergeNextJsFiles(
             selectedFeatures,
             reduceDataCollection,
             spotlight,
+            replaySampleRates,
           ),
           hint: "create the file if it doesn't already exist",
         });
@@ -808,6 +818,7 @@ async function createOrMergeNextJsFiles(
           selectedFeatures,
           reduceDataCollection,
           spotlight,
+          replaySampleRates,
         ),
       });
     }

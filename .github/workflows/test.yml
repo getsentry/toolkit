@@ -83,6 +83,9 @@ jobs:
       # Type-aware lint resolves workspace packages through their built types;
       # without them, imports from these packages read as error-typed values.
       - run: pnpm --filter '@sentry/mcp-core...' --filter @sentry/logger --if-present run build
+      # The CLI imports its gitignored `src/generated/` outputs, such as the
+      # OTLP messages, which read as error-typed values until generated.
+      - run: pnpm --filter sentry run generate
       - run: pnpm run lint
       - run: pnpm run check:generated
       # A merge queue run checks what two green pull requests can break
@@ -172,6 +175,7 @@ jobs:
         if: matrix.name == 'sentry'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zsh
       - name: Build project dependencies
+        id: dependencies
         env:
           PROJECT_NAME: ${{ matrix.name }}
         run: pnpm --filter "${PROJECT_NAME}^..." --if-present run build
@@ -182,6 +186,7 @@ jobs:
           CHECK_SCRIPT: ${{ matrix.prepare }}
         run: pnpm --filter "$PROJECT_NAME" run "$CHECK_SCRIPT"
       - name: Build project
+        id: build
         if: matrix.build != ''
         env:
           PROJECT_NAME: ${{ matrix.name }}
@@ -210,6 +215,17 @@ jobs:
           PROJECT_NAME: ${{ matrix.name }}
           CHECK_SCRIPT: ${{ matrix.test }}
         run: pnpm --filter "$PROJECT_NAME" run "$CHECK_SCRIPT"
+      # Finds flaky tests in the pull request that adds or changes them. Runs
+      # when lint, typecheck, or the tests failed too, so one fix-up is enough.
+      - name: Repeat changed tests
+        if: >-
+          !cancelled() && matrix.changedTests != '' &&
+          steps.dependencies.outcome == 'success' &&
+          steps.build.outcome != 'failure'
+        env:
+          PROJECT_PATH: ${{ matrix.path }}
+          CHANGED_TESTS: ${{ matrix.changedTests }}
+        run: node scripts/repeat-tests.mjs "$PROJECT_PATH" "$CHANGED_TESTS"
       - name: Verify JUnit
         if: matrix.junit != ''
         env:

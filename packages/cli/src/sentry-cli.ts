@@ -12,7 +12,17 @@ import type { CliEntry } from "./cli.js";
 
 export const SENTRY_CLI: CliEntry = {
   loadApp: async (args) => {
-    const { loadAppForArgs } = await import("./app-for-args.js");
+    const [
+      { loadAppForArgs },
+      { setLocalServerLocator },
+      { runningDaemonUrl },
+    ] = await Promise.all([
+      import("./app-for-args.js"),
+      import("./lib/local-server.js"),
+      import("./commands/local/server-url.js"),
+    ]);
+    // Organization `@local` reads the Local daemon, which only this CLI finds.
+    setLocalServerLocator(runningDaemonUrl);
     return await loadAppForArgs(args);
   },
 };

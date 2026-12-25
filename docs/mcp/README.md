@@ -32,8 +32,8 @@ an ungrouped time series supported by `search_traces`, `search_logs`, or
 `search_metrics`, you can also reuse the saved filters, project, interval, and
 ordered axes in the search tool. Repeat the aggregate for each saved axis.
 
-Retrieval requires the Inspect skill and a token with `saved_query:read`.
-Creation requires the Project Management skill and `saved_query:write`.
+Retrieval requires the Inspect access and a token with `saved_query:read`.
+Creation requires the Project Management access and `saved_query:write`.
 Updating requires both scopes. The tools use `project:read` to resolve
 selected projects. In a project-scoped session, saved queries must target
 exactly that project.
@@ -44,6 +44,8 @@ exactly that project.
 - [Adding tools](../contributing/adding-tools.md) and
   [tool responses](../contributing/tool-responses.md) — tool implementation and
   output policy.
+- [Adding agent skills](../contributing/adding-agent-skills.md) — skills the
+  server serves through the MCP Skills extension.
 - [API patterns](../contributing/api-patterns.md),
   [search events](../contributing/search-events-api-patterns.md),
   [common patterns](../contributing/common-patterns.md), and

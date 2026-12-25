@@ -59,12 +59,20 @@ export {
   type DroppedEventsOptions,
   getDroppedEvents,
 } from "./api/dropped-events.js";
+export { getCurrentAuthScopes } from "./api/auth.js";
 export { isNotFoundApiError } from "./api/error-guards.js";
 export {
   type EventCommitters,
   getEventCommitters,
   getStacktraceLink,
 } from "./api/event-context.js";
+export {
+  getMemberTeams,
+  listMembers,
+  listMembersPaginated,
+  listProjectMembers,
+  type SentryMember,
+} from "./api/members.js";
 export {
   downloadEventAttachment,
   findEventAcrossOrgs,
@@ -83,6 +91,8 @@ export type {
   MetricMeta,
 } from "./api/explore.js";
 export {
+  EXPLORE_TOP_EVENTS,
+  MAX_TOP_EVENTS,
   queryEvents,
   queryEventsTimeSeries,
   queryMetricsMeta,
@@ -113,6 +123,7 @@ export {
   type PreparedRawApiRequest,
   prepareRawApiRequest,
   rawApiRequest,
+  rawForbiddenHint,
 } from "./api/infrastructure.js";
 export { listAppIssueLinks } from "./api/issue-app-links.js";
 export {
@@ -191,10 +202,12 @@ export {
   MEMBER_PROJECT_CREATION_DISABLED_DETAIL,
   matchesWordBoundary,
   type ProjectSearchResult,
+  type ProjectUpdate,
   type ProjectWithOrg,
   resolveOrgDisplayName,
   searchProjects,
   tryGetPrimaryDsn,
+  updateProject,
 } from "./api/projects.js";
 export {
   correctRefRepositories,
@@ -210,6 +223,8 @@ export {
   listReleasesForProject,
   listReleasesPaginated,
   NO_REPO_INTEGRATIONS_MESSAGE,
+  RELEASE_HEALTH_PERIODS,
+  type ReleaseHealthPeriod,
   type ReleaseSortValue,
   setCommitsAuto,
   setCommitsLocal,
@@ -254,11 +269,12 @@ export {
   triggerSolutionPlanning,
 } from "./api/seer.js";
 export {
-  addMemberToTeam,
+  addTeamToProject,
   createTeam,
   listProjectTeams,
   listTeams,
   listTeamsPaginated,
+  removeTeamFromProject,
 } from "./api/teams.js";
 export type {
   FetchMultiSpanDetailsOptions,

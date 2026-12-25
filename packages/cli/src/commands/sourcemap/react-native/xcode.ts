@@ -27,8 +27,10 @@ import {
 import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
 import type { SentryContext } from "../../../context.js";
+import { SourcemapReactNativeXcodeOutputSchema } from "../../../generated/output-schemas/sourcemap.js";
+import type { SourcemapReactNativeXcodeOutputSchema as SourcemapReactNativeXcodeOutputSchemaSource } from "../../../output-schemas/sourcemap.js";
+import type { InferOutput } from "valibot";
 import type { ArtifactFile } from "../../../lib/api/sourcemaps.js";
 import { uploadSourcemaps } from "../../../lib/api/sourcemaps.js";
 import { stripProjectRoot } from "../../../lib/sourcemap/strip-sources.js";
@@ -52,6 +54,7 @@ import {
   findNode,
   resolveReleaseAndDist,
 } from "../../../lib/react-native/xcode-env.js";
+import { poll } from "../../../lib/polling.js";
 import { resolveOrgAndProject } from "../../../lib/resolve-target.js";
 import {
   NO_WAIT_FLAG,
@@ -84,15 +87,9 @@ type XcodeFlags = {
 };
 
 /** Structured result for the xcode command. */
-type XcodeResult = {
-  mode: "debug" | "fetch" | "wrap";
-  bundle?: string;
-  sourcemap?: string;
-  debugId?: string | undefined;
-  release?: string | undefined;
-  dist?: string[] | undefined;
-  uploads: number;
-};
+type XcodeResult = InferOutput<
+  typeof SourcemapReactNativeXcodeOutputSchemaSource
+>;
 
 /** A resolved bundle + sourcemap pair to upload. */
 type BundlePair = { bundle: string; sourcemap: string };
@@ -185,26 +182,23 @@ function runScript(
   return rv.status ?? (rv.signal !== null || rv.error ? 1 : 0);
 }
 
-/** Poll a URL until it responds or the timeout elapses. */
-async function waitUntilAvailable(
-  url: string,
-  timeoutMs: number,
-): Promise<boolean> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    try {
-      // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
-      const res = await fetch(url, { method: "GET" });
-      if (res.status < 500) {
-        return true;
+/** Wait until the packager at `url` answers. */
+async function waitForPackager(url: string): Promise<void> {
+  await poll({
+    fetchState: async () => {
+      try {
+        return await fetch(url, { method: "GET" });
+      } catch (err) {
+        log.debug("Packager not up yet", err);
+        return null;
       }
-    } catch (err) {
-      log.debug("Packager not up yet", err);
-    }
-    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
-    await sleep(500);
-  }
-  return false;
+    },
+    shouldStop: (response) => response.status < 500,
+    pollIntervalMs: 500,
+    timeoutMs: 10_000,
+    timeoutMessage: "React Native packager did not respond in time.",
+    timeoutHint: `Start the packager, or pass its URL with --fetch-from. Tried ${url}`,
+  });
 }
 
 /** Fetch the bundle + sourcemap from the running RN packager. */
@@ -213,12 +207,7 @@ async function fetchFromPackager(
   tempDir: string,
 ): Promise<BundlePair> {
   const url = fetchUrl.replace(TRAILING_SLASHES, "");
-  if (!(await waitUntilAvailable(url, 10_000))) {
-    throw new ValidationError(
-      "React Native packager did not respond in time.",
-      "fetch-from",
-    );
-  }
+  await waitForPackager(url);
   const bundle = join(tempDir, "index.ios.bundle");
   const sourcemap = join(tempDir, "index.ios.map");
   const bundleRes = await fetch(
@@ -498,6 +487,7 @@ export const xcodeCommand = buildCommand({
   auth: false,
   output: {
     human: formatResult,
+    schema: SourcemapReactNativeXcodeOutputSchema,
   },
   parameters: {
     flags: {

@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-trial
-version: 4.9.0-dev.0
+version: 4.10.0-dev.0
 description: Manage product trials
 requires:
   bins: ["sentry"]
@@ -58,6 +58,19 @@ Start a product trial
 | Argument | Description |
 |----------|-------------|
 | `<name> [<org>]` | Trial name (seer, replays, performance, spans, profiling, logs, monitors, uptime, plan) and organization slug (auto-detected if omitted) |
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `name` | string | Trial name |
+| `category` | string | Trial category |
+| `organization` | string | Organization slug |
+| `lengthDays` | number \| null | Trial length in days |
+| `started` | boolean | Whether the trial started |
+| `url` | string | Plan trial: the page that starts it |
+| `qr` | string | Plan trial: QR code of url |
+| `opened` | boolean | Plan trial: whether the page was opened in a browser |
 
 **Examples:**
 

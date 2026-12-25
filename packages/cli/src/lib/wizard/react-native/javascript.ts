@@ -29,6 +29,11 @@ import {
 } from "../utils/package-json.js";
 import { fulfillsVersionRange } from "../utils/semver.js";
 import { debug } from "../utils/debug.js";
+import {
+  DEFAULT_REPLAY_SAMPLE_RATES,
+  getOnErrorOnlyComment,
+  type ReplaySampleRates,
+} from "../utils/replay-sample-rates.js";
 
 import { generateCode, type ProxifiedModule, parseModule } from "magicast";
 import recast from "recast";
@@ -37,13 +42,12 @@ import type { namedTypes as t } from "ast-types";
 const n = recast.types.namedTypes;
 const b = recast.types.builders;
 
-export const sessionReplaySampleRate = 0.1;
-export const sessionReplayOnErrorSampleRate = 1.0;
-
 /** What `Sentry.init` sets up, from the wizard's answers. */
 type SentryInitOptions = {
   dsn: string;
   enableSessionReplay?: boolean | undefined;
+  /** Session Replay sample rates for the org's plan */
+  replaySampleRates?: ReplaySampleRates | undefined;
   enableFeedbackWidget?: boolean | undefined;
   enableLogs?: boolean | undefined;
   enableTracing?: boolean | undefined;
@@ -209,12 +213,20 @@ export function getSentryInitColoredCodeSnippet(options: SentryInitOptions) {
 export function getSentryInitPlainTextSnippet({
   dsn,
   enableSessionReplay = false,
+  replaySampleRates = DEFAULT_REPLAY_SAMPLE_RATES,
   enableFeedbackWidget = false,
   enableLogs = false,
   enableTracing = false,
   enableProfiling = false,
   enableReactNavigation = false,
 }: SentryInitOptions) {
+  const { sessionSampleRate, onErrorSampleRate } = replaySampleRates;
+  const sessionComment =
+    sessionSampleRate === 0
+      ? getOnErrorOnlyComment("  ")
+      : `  // Define how likely Replay events are sampled.
+  // This sets the sample rate to be ${Math.round(sessionSampleRate * 100)}%. You may want this to be 100% while
+  // in development and sample at a lower rate in production`;
   return `import * as Sentry from '@sentry/react-native';
 
 Sentry.init({
@@ -243,13 +255,11 @@ ${
 ${
   enableSessionReplay
     ? `
-  // Define how likely Replay events are sampled.
-  // This sets the sample rate to be 10%. You may want this to be 100% while
-  // in development and sample at a lower rate in production
-  replaysSessionSampleRate: ${sessionReplaySampleRate},
+${sessionComment}
+  replaysSessionSampleRate: ${sessionSampleRate},
 
   // Define how likely Replay events are sampled when an error occurs.
-  replaysOnErrorSampleRate: ${sessionReplayOnErrorSampleRate},
+  replaysOnErrorSampleRate: ${onErrorSampleRate},
 `
     : ""
 }${getSentryIntegrationsPlainTextSnippet(

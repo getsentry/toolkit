@@ -227,6 +227,7 @@ Apologies for the inconvenience!`,
         dsn,
         selectedFeatures,
         reduceDataCollection,
+        projectData.replaySampleRates,
       );
     },
   );

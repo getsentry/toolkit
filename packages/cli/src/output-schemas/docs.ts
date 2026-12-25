@@ -1,45 +1,43 @@
 /**
- * Output schema of `sentry docs list`.
+ * Output schemas of the `sentry docs` commands.
  */
 
 import {
   array,
+  boolean,
   description,
-  type InferOutput,
   object,
+  optional,
   pipe,
   string,
 } from "valibot";
 
-/** One matching documentation page. */
-const DocsSearchResultSchema = object({
-  title: pipe(string(), description("Page title")),
-  description: pipe(string(), description("Page description")),
-  url: pipe(
-    string(),
-    description(
-      "Markdown URL of the page on docs.sentry.io; fetch it to read the page",
-    ),
-  ),
-  breadcrumbs: pipe(
-    array(string()),
-    description("Titles of the page's parent sections"),
-  ),
-});
-
-/** `--fields` / SKILL.md documentation schema for a docs search. */
-export const DocsSearchOutputSchema = object({
+/** `docs list`: matching pages of the docs index. */
+export const DocsListOutputSchema = object({
   results: pipe(
-    array(DocsSearchResultSchema),
-    description("Matching pages, best match first"),
-  ),
-  warnings: pipe(
-    array(string()),
-    description(
-      "What the search changed about the input, such as a corrected typo",
+    array(
+      object({
+        title: string(),
+        url: string(),
+        description: optional(string()),
+      }),
     ),
+    description("Matching pages: title, URL and description"),
   ),
 });
 
-/** What `sentry docs list` outputs. */
-export type DocsSearchOutput = InferOutput<typeof DocsSearchOutputSchema>;
+/** `docs query`: the docs service's answer, plus the context sent with it. */
+export const DocsQueryOutputSchema = object({
+  answer: pipe(string(), description("The answer")),
+  sources: pipe(array(string()), description("URLs of the pages it used")),
+  detectedContext: pipe(
+    object({
+      frameworks: array(string()),
+      languages: array(string()),
+      sentryConfigured: boolean(),
+    }),
+    description(
+      "Project context found in the current directory and sent with the question: frameworks, languages, and whether Sentry is set up",
+    ),
+  ),
+});

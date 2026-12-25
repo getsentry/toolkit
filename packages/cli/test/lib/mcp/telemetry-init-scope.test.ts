@@ -28,8 +28,8 @@ test("binds the client when init runs inside the command's pre-init span", async
       sentryProtocol: "https",
       agentProviderFromFlag: false,
       experimental: false,
-      finalSkills: new Set(),
-      disabledSkills: [],
+      finalAccess: new Set(),
+      disabledAccess: [],
     });
   });
 

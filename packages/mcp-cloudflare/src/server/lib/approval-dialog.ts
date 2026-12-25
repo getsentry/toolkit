@@ -1,5 +1,5 @@
 import type { ClientInfo } from "@cloudflare/workers-oauth-provider";
-import skillDefinitions from "@sentry/mcp-core/skillDefinitions";
+import accessDefinitions from "@sentry/mcp-core/accessDefinitions";
 import { logError, logIssue, logWarn } from "@sentry/mcp-core/telem/logging";
 import {
   type OAuthState,
@@ -10,18 +10,21 @@ import { z } from "zod";
 import { getUrlHost, sanitizeHrefUrl, sanitizeHtml } from "./html-utils";
 
 const COOKIE_NAME = "mcp-approved-clients";
-export const SKILL_PREFERENCES_COOKIE_NAME = "mcp-skill-preferences";
+// Keeps its pre-rename name so browsers keep the access they remembered.
+export const ACCESS_PREFERENCES_COOKIE_NAME = "mcp-skill-preferences";
 const ONE_YEAR_IN_SECONDS = 31536000;
-const MAX_SKILL_PREFERENCE_CLIENTS = 10;
-// Hosted OAuth approvals only mint active skills. Deprecated skills may still
+const MAX_ACCESS_PREFERENCE_CLIENTS = 10;
+// Hosted OAuth approvals only mint active access. Deprecated access may still
 // work for existing grants or explicit stdio use, but not through this form.
-const APPROVABLE_SKILLS = skillDefinitions.filter((skill) => !skill.deprecated);
-const APPROVABLE_SKILL_IDS = new Set(
-  APPROVABLE_SKILLS.map((skill) => skill.id),
+const APPROVABLE_ACCESS = accessDefinitions.filter(
+  (access) => !access.deprecated,
+);
+const APPROVABLE_ACCESS_IDS = new Set(
+  APPROVABLE_ACCESS.map((access) => access.id),
 );
 
-type SkillPreferencesCookie = {
-  clients: Array<[clientId: string, skills: string[]]>;
+type AccessPreferencesCookie = {
+  clients: Array<[clientId: string, access: string[]]>;
 };
 /**
  * Imports a secret key string for HMAC-SHA256 signing.
@@ -217,25 +220,25 @@ async function getApprovedClientsFromCookie(
   }
 }
 
-function filterApprovableSkillIds(input: unknown): string[] {
+function filterApprovableAccessIds(input: unknown): string[] {
   if (!Array.isArray(input)) return [];
 
   return [
     ...new Set(
       input.filter(
-        (skill): skill is string =>
-          typeof skill === "string" && APPROVABLE_SKILL_IDS.has(skill),
+        (access): access is string =>
+          typeof access === "string" && APPROVABLE_ACCESS_IDS.has(access),
       ),
     ),
   ];
 }
 
 /**
- * Parses the signed skill preference cookie format and drops invalid entries.
+ * Parses the signed access preference cookie format and drops invalid entries.
  */
-function parseSkillPreferencesPayload(
+function parseAccessPreferencesPayload(
   payload: string,
-): SkillPreferencesCookie | null {
+): AccessPreferencesCookie | null {
   try {
     const parsed = JSON.parse(payload) as unknown;
     if (
@@ -246,21 +249,21 @@ function parseSkillPreferencesPayload(
       return null;
     }
 
-    const clients: SkillPreferencesCookie["clients"] = [];
+    const clients: AccessPreferencesCookie["clients"] = [];
     for (const entry of (parsed as { clients: unknown[] }).clients) {
       if (!Array.isArray(entry) || entry.length !== 2) {
         continue;
       }
       const pair: unknown[] = entry;
-      const [clientId, skills] = pair;
+      const [clientId, access] = pair;
       if (typeof clientId !== "string" || !clientId) {
         continue;
       }
-      const filteredSkills = filterApprovableSkillIds(skills);
-      if (filteredSkills.length === 0) {
+      const filteredAccess = filterApprovableAccessIds(access);
+      if (filteredAccess.length === 0) {
         continue;
       }
-      clients.push([clientId, filteredSkills]);
+      clients.push([clientId, filteredAccess]);
     }
 
     return { clients };
@@ -269,31 +272,31 @@ function parseSkillPreferencesPayload(
   }
 }
 
-async function getSkillPreferencesFromCookie(
+async function getAccessPreferencesFromCookie(
   cookieHeader: string | null,
   secret: string,
-): Promise<SkillPreferencesCookie> {
+): Promise<AccessPreferencesCookie> {
   const payload = await getSignedCookiePayload(
     cookieHeader,
-    SKILL_PREFERENCES_COOKIE_NAME,
+    ACCESS_PREFERENCES_COOKIE_NAME,
     secret,
   );
   if (!payload) return { clients: [] };
 
-  return parseSkillPreferencesPayload(payload) ?? { clients: [] };
+  return parseAccessPreferencesPayload(payload) ?? { clients: [] };
 }
 
 /**
- * Returns signed remembered skills for preselecting the consent form only.
+ * Returns signed remembered access for preselecting the consent form only.
  */
-export async function getRememberedSkillsForClient(
+export async function getRememberedAccessForClient(
   cookieHeader: string | null,
   clientId: string,
   cookieSecret: string,
 ): Promise<string[] | undefined> {
   if (!clientId) return undefined;
 
-  const preferences = await getSkillPreferencesFromCookie(
+  const preferences = await getAccessPreferencesFromCookie(
     cookieHeader,
     cookieSecret,
   );
@@ -303,30 +306,30 @@ export async function getRememberedSkillsForClient(
 }
 
 /**
- * Updates the skill preference cookie as a newest-last, ten-client LRU.
+ * Updates the access preference cookie as a newest-last, ten-client LRU.
  */
-async function createSkillPreferencesSetCookie(
+async function createAccessPreferencesSetCookie(
   request: Request,
   clientId: string,
-  skills: string[],
+  access: string[],
   cookieSecret: string,
 ): Promise<string> {
-  const preferences = await getSkillPreferencesFromCookie(
+  const preferences = await getAccessPreferencesFromCookie(
     request.headers.get("Cookie"),
     cookieSecret,
   );
-  const filteredSkills = filterApprovableSkillIds(skills);
+  const filteredAccess = filterApprovableAccessIds(access);
   const clients = preferences.clients.filter(([id]) => id !== clientId);
 
-  if (filteredSkills.length > 0) {
-    clients.push([clientId, filteredSkills]);
+  if (filteredAccess.length > 0) {
+    clients.push([clientId, filteredAccess]);
   }
 
   const payload = JSON.stringify({
-    clients: clients.slice(-MAX_SKILL_PREFERENCE_CLIENTS),
-  } satisfies SkillPreferencesCookie);
+    clients: clients.slice(-MAX_ACCESS_PREFERENCE_CLIENTS),
+  } satisfies AccessPreferencesCookie);
   const cookieValue = await createSignedCookieValue(payload, cookieSecret);
-  return `${SKILL_PREFERENCES_COOKIE_NAME}=${cookieValue}; HttpOnly; Secure; Path=/; SameSite=Lax; Max-Age=${ONE_YEAR_IN_SECONDS}`;
+  return `${ACCESS_PREFERENCES_COOKIE_NAME}=${cookieValue}; HttpOnly; Secure; Path=/; SameSite=Lax; Max-Age=${ONE_YEAR_IN_SECONDS}`;
 }
 
 /**
@@ -390,10 +393,10 @@ export interface ApprovalDialogOptions {
    */
   cookieSecret: string;
   /**
-   * Skill IDs to preselect. When omitted, all approvable skills are selected.
+   * Access IDs to preselect. When omitted, all approvable access is selected.
    */
-  // Undefined when no remembered skills cookie exists.
-  defaultSkills?: string[] | undefined;
+  // Undefined when no remembered access cookie exists.
+  defaultAccess?: string[] | undefined;
 }
 
 /**
@@ -464,29 +467,29 @@ export async function renderApprovalDialog(
   request: Request,
   options: ApprovalDialogOptions,
 ): Promise<Response> {
-  const { client, scope, redirectUri, state, cookieSecret, defaultSkills } =
+  const { client, scope, redirectUri, state, cookieSecret, defaultAccess } =
     options;
-  const defaultSkillIds =
-    defaultSkills === undefined
-      ? new Set(APPROVABLE_SKILLS.map((skill) => skill.id))
-      : new Set(filterApprovableSkillIds(defaultSkills));
+  const defaultAccessIds =
+    defaultAccess === undefined
+      ? new Set(APPROVABLE_ACCESS.map((access) => access.id))
+      : new Set(filterApprovableAccessIds(defaultAccess));
 
-  // Skill definitions are bundled at build time. Tool counts are left out on
+  // Access definitions are bundled at build time. Tool counts are left out on
   // purpose: clients find tools through harness tool search, so the number of
-  // tools a skill adds says nothing useful about what the user is granting.
+  // tools an access adds says nothing useful about what the user is granting.
   // Each row is a <details>: the checkbox label toggles the grant, and the rest
   // of the row expands the description, so the list stays short without JS.
-  const skillsHtml = APPROVABLE_SKILLS.map(
-    (skill) => `
-            <details class="skill">
+  const accessHtml = APPROVABLE_ACCESS.map(
+    (access) => `
+            <details class="access">
               <summary>
                 <label>
-                  <input type="checkbox" name="skill" value="${sanitizeHtml(skill.id)}"${defaultSkillIds.has(skill.id) ? " checked" : ""}>
-                  <span class="skill-name">${sanitizeHtml(skill.name)}</span>
+                  <input type="checkbox" name="access" value="${sanitizeHtml(access.id)}"${defaultAccessIds.has(access.id) ? " checked" : ""}>
+                  <span class="access-name">${sanitizeHtml(access.name)}</span>
                 </label>
                 <svg class="chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
               </summary>
-              <p class="skill-description">${sanitizeHtml(skill.description)}</p>
+              <p class="access-description">${sanitizeHtml(access.description)}</p>
             </details>`,
   ).join("");
 
@@ -679,15 +682,15 @@ export async function renderApprovalDialog(
 
       fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
 
-      .skills {
+      .access-list {
         border: 1px solid var(--border);
         border-radius: var(--radius);
         overflow: hidden;
       }
 
-      .skill + .skill { border-top: 1px solid var(--border); }
+      .access + .access { border-top: 1px solid var(--border); }
 
-      .skill summary {
+      .access summary {
         display: flex;
         align-items: center;
         gap: 0.5rem;
@@ -696,10 +699,10 @@ export async function renderApprovalDialog(
         cursor: pointer;
       }
 
-      .skill summary::-webkit-details-marker { display: none; }
-      .skill summary:hover { background: rgba(255, 255, 255, 0.03); }
+      .access summary::-webkit-details-marker { display: none; }
+      .access summary:hover { background: rgba(255, 255, 255, 0.03); }
 
-      .skill label {
+      .access label {
         display: flex;
         flex: 1;
         align-items: center;
@@ -709,7 +712,7 @@ export async function renderApprovalDialog(
       }
 
       /* Drawn by hand: native dark-mode checkboxes render unchecked as a filled gray box. */
-      .skill input {
+      .access input {
         flex-shrink: 0;
         display: grid;
         place-items: center;
@@ -723,12 +726,12 @@ export async function renderApprovalDialog(
         cursor: pointer;
       }
 
-      .skill input:checked {
+      .access input:checked {
         border-color: var(--accent);
         background: var(--accent);
       }
 
-      .skill input:checked::after {
+      .access input:checked::after {
         content: "";
         width: 0.3rem;
         height: 0.6rem;
@@ -738,7 +741,7 @@ export async function renderApprovalDialog(
         transform: rotate(45deg);
       }
 
-      .skill-name { font-weight: 500; }
+      .access-name { font-weight: 500; }
 
       .chevron {
         flex-shrink: 0;
@@ -748,9 +751,9 @@ export async function renderApprovalDialog(
         transition: transform 150ms;
       }
 
-      .skill[open] .chevron { transform: rotate(180deg); }
+      .access[open] .chevron { transform: rotate(180deg); }
 
-      .skill-description {
+      .access-description {
         padding: 0 1rem 0.875rem 2.75rem;
         color: var(--text-muted);
         font-size: 0.875rem;
@@ -835,7 +838,7 @@ export async function renderApprovalDialog(
         <input type="hidden" name="state" value="${encodedState}">
 
         <fieldset aria-label="Permissions">
-          <div class="skills">${skillsHtml}
+          <div class="access-list">${accessHtml}
           </div>
         </fieldset>
 
@@ -885,8 +888,8 @@ export interface ParsedApprovalResult {
   state: ApprovalState;
   /** Headers to set on approval. Empty when authorization is denied. */
   headers: Headers;
-  /** Selected skills. Empty when authorization is denied. */
-  skills: string[];
+  /** Selected access. Empty when authorization is denied. */
+  access: string[];
   /** Whether the user approved or denied authorization. */
   decision: "approve" | "deny";
 }
@@ -896,7 +899,7 @@ export interface ParsedApprovalResult {
  *
  * @param request - The incoming POST Request object containing the form data.
  * @param cookieSecret - The secret key used to sign the approval cookie.
- * @returns The parsed consent decision, state, skills, and response headers.
+ * @returns The parsed consent decision, state, access, and response headers.
  * @throws If the request method is not POST, form data is invalid, or state is missing.
  */
 export async function parseRedirectApproval(
@@ -909,7 +912,7 @@ export async function parseRedirectApproval(
 
   let state: ApprovalState;
   let clientId: string;
-  let skills: string[];
+  let access: string[];
   let decision: "approve" | "deny";
 
   try {
@@ -938,8 +941,8 @@ export async function parseRedirectApproval(
     state = decoded.data;
     clientId = state.oauthReqInfo.clientId;
 
-    // Extract skill selections from checkboxes - collect all 'skill' field values
-    skills = filterApprovableSkillIds(formData.getAll("skill"));
+    // Extract access selections from checkboxes - collect all 'access' field values
+    access = filterApprovableAccessIds(formData.getAll("access"));
     // Forms opened before this field existed submit no decision; those were
     // approval-only forms, so preserve their original behavior.
     decision = formDecision === "deny" ? "deny" : "approve";
@@ -956,7 +959,7 @@ export async function parseRedirectApproval(
   }
 
   if (decision === "deny") {
-    return { decision, state, headers: new Headers(), skills: [] };
+    return { decision, state, headers: new Headers(), access: [] };
   }
 
   // Get existing approved clients
@@ -980,15 +983,15 @@ export async function parseRedirectApproval(
   );
   headers.append(
     "Set-Cookie",
-    await createSkillPreferencesSetCookie(
+    await createAccessPreferencesSetCookie(
       request,
       clientId,
-      skills,
+      access,
       cookieSecret,
     ),
   );
 
-  return { decision, state, headers, skills };
+  return { decision, state, headers, access };
 }
 
 // sanitizeHtml function is now imported from "./html-utils"

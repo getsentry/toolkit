@@ -6,12 +6,16 @@
  * system binaries required. The same WASM code path parses Mach-O/ELF/PE/PDB.
  */
 
-import { DebugSession, ObjectFile } from "@sentry/symbolic";
+import { readFileSync } from "node:fs";
+import { Archive, DebugSession, ObjectFile, PeFile } from "@sentry/symbolic";
+import { unzipSync } from "fflate";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { reportCliError } from "../../../src/lib/error-reporting.js";
 import {
   createIl2cppLineMapping,
   createSourceBundle,
+  createSourceBundleFromPaths,
+  type DifObjectInfo,
   extractEmbeddedPpdb,
   listSources,
   parseDebugFile,
@@ -193,6 +197,73 @@ describe("createSourceBundle", () => {
   });
 });
 
+describe("createSourceBundleFromPaths", () => {
+  const PDB = new URL(
+    "../../fixtures/dif/probe/CrashWithException.pdb",
+    import.meta.url,
+  );
+
+  /** The files of a bundle by name. */
+  function unzipBundle(bundle: Uint8Array | null): Record<string, string> {
+    const files = unzipSync(bundle as Uint8Array);
+    return Object.fromEntries(
+      Object.entries(files).map(([name, data]) => [
+        name,
+        new TextDecoder().decode(data),
+      ]),
+    );
+  }
+
+  test("builds the same bundle as a full parse", () => {
+    const data = new Uint8Array(readFileSync(PDB));
+    const object = parseDebugFile(data).objects[0] as DifObjectInfo;
+    const paths = listSources(data).objects[0]?.files.map((file) => file.path);
+    const readSource = (path: string) =>
+      path.endsWith(".h") ? toBytes(`// ${path}`) : null;
+
+    const parsed = createSourceBundle(data, "Crash.pdb", readSource);
+    const listed = createSourceBundleFromPaths(
+      object,
+      "Crash.pdb",
+      new Set(paths),
+      readSource,
+    );
+
+    expect(parsed.fileCount).toBeGreaterThan(0);
+    expect({ ...listed, bundle: null }).toEqual({ ...parsed, bundle: null });
+    expect(unzipBundle(listed.bundle)).toEqual(unzipBundle(parsed.bundle));
+  });
+
+  test("skips files that are missing or not UTF-8", () => {
+    const contents: Record<string, Uint8Array> = {
+      "/src/a.c": toBytes("int a;"),
+      "/src/b.bin": new Uint8Array([0xff, 0xfe]),
+    };
+    const result = createSourceBundleFromPaths(
+      { arch: "x86_64", debugId: "0f13a5da-412a-fbf7-c866-2048f3294f3d" },
+      "app.pdb",
+      ["/src/a.c", "/src/b.bin", "/src/missing.c"],
+      (path) => contents[path] ?? null,
+    );
+    expect(result.fileCount).toBe(1);
+    expect(Object.keys(unzipBundle(result.bundle)).toSorted()).toEqual([
+      "files/src/a.c",
+      "manifest.json",
+    ]);
+  });
+
+  test("produces no bundle when no file is available", () => {
+    const result = createSourceBundleFromPaths(
+      { arch: "x86_64", debugId: "0f13a5da-412a-fbf7-c866-2048f3294f3d" },
+      "app.pdb",
+      ["/src/missing.c"],
+      () => null,
+    );
+    expect(result.fileCount).toBe(0);
+    expect(result.bundle).toBeNull();
+  });
+});
+
 describe("listSources", () => {
   test("lists the source files an object references", () => {
     const info = listSources(toBytes(BREAKPAD_WITH_SOURCE));
@@ -231,7 +302,7 @@ describe("WASM handle cleanup", () => {
 
   // Each ObjectFile and DebugSession keeps the file's bytes alive in WASM
   // memory. Finalizers never run inside the synchronous source-bundle loop of
-  // `debug-files upload`, so a handle left for them to free pins every file
+  // `debug-file upload`, so a handle left for them to free pins every file
   // until the 4 GiB WASM heap runs out (`RuntimeError: unreachable`).
   const fat = () => new Uint8Array(watchFatMachO());
   const cases: [string, () => unknown][] = [
@@ -271,6 +342,55 @@ describe("WASM handle cleanup", () => {
     const free = vi.spyOn(DebugSession.prototype, "free");
     listSources(fat());
     expect(free).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("recovery from a parser trap", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const fat = () => new Uint8Array(watchFatMachO());
+  // 2 GiB is over wasm32's isize::MAX, so the WASM allocator aborts with a
+  // trap. Node allocates the zeroed input lazily.
+  const trapping = () => new Uint8Array(2 ** 31);
+
+  test("replaces the WASM instance so later files still parse", () => {
+    parseDebugFile(fat());
+    const fromOldInstance = new Archive(fat());
+
+    expect(() => parseDebugFile(trapping())).toThrow(
+      expect.objectContaining({ name: "RuntimeError" }),
+    );
+
+    expect(() => fromOldInstance.fileFormat).toThrow(/stale object/);
+    expect(parseDebugFile(fat()).objects).toHaveLength(2);
+  });
+
+  const trap = Object.assign(new Error("unreachable"), {
+    name: "RuntimeError",
+  });
+
+  test("extractEmbeddedPpdb rethrows a trap even when freeing fails", () => {
+    vi.spyOn(PeFile.prototype, "embeddedPpdb").mockImplementation(() => {
+      throw trap;
+    });
+    vi.spyOn(PeFile.prototype, "free").mockImplementation(() => {
+      throw new Error("attempted to take ownership of Rust value");
+    });
+    const managedPe = new Uint8Array(
+      readFileSync(
+        new URL("../../fixtures/dif/embedded-ppdb.dll", import.meta.url),
+      ),
+    );
+    expect(() => extractEmbeddedPpdb(managedPe)).toThrow(trap);
+  });
+
+  test("listSources does not swallow a trap in one object", () => {
+    vi.spyOn(ObjectFile.prototype, "debugSession").mockImplementation(() => {
+      throw trap;
+    });
+    expect(() => listSources(fat())).toThrow(trap);
   });
 });
 

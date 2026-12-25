@@ -1,3 +1,10 @@
+import {
+  DEFAULT_REPLAY_SAMPLE_RATES,
+  formatSampleRate,
+  getOnErrorOnlyComment,
+  type ReplaySampleRates,
+} from "../utils/replay-sample-rates.js";
+
 /**
  * The Xcode build phase that uploads debug symbols with `sentry debug-files
  * upload`. Xcode doesn't use the user's shell `PATH`, so the script adds the
@@ -9,6 +16,10 @@
  * `SENTRY_ORG` and `SENTRY_PROJECT`, which the script exports because CI has
  * no `.sentryclirc` (it is gitignored). Upload failures are Xcode warnings,
  * never build failures.
+ *
+ * The script calls `debug-files`, the old name of `debug-file`, because the
+ * installed `sentry` can be a release from before the rename, and every
+ * release still routes the old name.
  */
 export function getRunScriptTemplate(
   orgSlug: string,
@@ -42,13 +53,13 @@ fi
 
 /**
  * Whether `shellScript` is a Sentry debug-file upload build phase: one that
- * runs `debug-files upload` (the wizard's, which picks `sentry` or `npx
- * sentry` first), or an older one that runs `sentry-cli`.
+ * runs `debug-files upload` or `debug-file upload` (the wizard's, which picks
+ * `sentry` or `npx sentry` first), or an older one that runs `sentry-cli`.
  */
 export function isSentryUploadScript(shellScript: string): boolean {
   return (
     shellScript.includes("sentry-cli") ||
-    /\bdebug-files\s+upload\b/.test(shellScript)
+    /\bdebug-files?\s+upload\b/.test(shellScript)
   );
 }
 
@@ -72,7 +83,20 @@ export type SnippetOptions = {
   enableProfiling: boolean;
   /** Session Replay records on its own, with or without tracing. */
   enableReplay: boolean;
+  /** Session Replay sample rates for the org's plan. */
+  replaySampleRates?: ReplaySampleRates | undefined;
 };
+
+/** The comment above the replay sample rates of the init snippets. */
+function getReplayComment(
+  { sessionSampleRate, onErrorSampleRate }: ReplaySampleRates,
+  indent: string,
+): string {
+  if (sessionSampleRate === 0) {
+    return getOnErrorOnlyComment(indent);
+  }
+  return `${indent}// Record Session Replays for ${Math.round(sessionSampleRate * 100)}% of sessions and ${Math.round(onErrorSampleRate * 100)}% of sessions with an error.`;
+}
 
 export function getSwiftSnippet({
   dsn,
@@ -80,6 +104,7 @@ export function getSwiftSnippet({
   enableTracing,
   enableProfiling,
   enableReplay,
+  replaySampleRates = DEFAULT_REPLAY_SAMPLE_RATES,
 }: SnippetOptions): string {
   let snippet = `        SentrySDK.start { options in
             options.dsn = "${dsn}"
@@ -115,10 +140,10 @@ export function getSwiftSnippet({
   if (enableReplay) {
     snippet += `
             #if os(iOS) || os(tvOS)
-            // Record Session Replays for 10% of sessions and 100% of sessions with an error.
+${getReplayComment(replaySampleRates, "            ")}
             // Visit ${SESSION_REPLAY_DOCS_URL} to learn more.
-            options.sessionReplay.sessionSampleRate = 0.1
-            options.sessionReplay.onErrorSampleRate = 1.0
+            options.sessionReplay.sessionSampleRate = ${formatSampleRate(replaySampleRates.sessionSampleRate)}
+            options.sessionReplay.onErrorSampleRate = ${formatSampleRate(replaySampleRates.onErrorSampleRate)}
             #endif
 `;
   }
@@ -151,6 +176,7 @@ export function getObjcSnippet({
   enableTracing,
   enableProfiling,
   enableReplay,
+  replaySampleRates = DEFAULT_REPLAY_SAMPLE_RATES,
 }: SnippetOptions): string {
   let snippet = `    [SentrySDK startWithConfigureOptions:^(SentryOptions * options) {
         options.dsn = @"${dsn}";
@@ -187,10 +213,10 @@ export function getObjcSnippet({
   if (enableReplay) {
     snippet += `
         #if TARGET_OS_IOS || TARGET_OS_TV
-        // Record Session Replays for 10% of sessions and 100% of sessions with an error.
+${getReplayComment(replaySampleRates, "        ")}
         // Visit ${SESSION_REPLAY_DOCS_URL} to learn more.
-        options.sessionReplay.sessionSampleRate = 0.1;
-        options.sessionReplay.onErrorSampleRate = 1.0;
+        options.sessionReplay.sessionSampleRate = ${formatSampleRate(replaySampleRates.sessionSampleRate)};
+        options.sessionReplay.onErrorSampleRate = ${formatSampleRate(replaySampleRates.onErrorSampleRate)};
         #endif
 `;
   }

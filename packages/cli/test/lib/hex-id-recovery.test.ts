@@ -60,6 +60,21 @@ describe("preNormalize", () => {
     });
   });
 
+  // Each input hid whitespace, a label or a sentinel behind a dash or a
+  // prefix, so a second call changed the result (property test, seed 1092170098).
+  test.each([
+    ["0 -", { cleaned: "0" }],
+    ["0\t-", { cleaned: "0" }],
+    ["span- 0", { cleaned: "0" }],
+    ["span- id=0abc", { cleaned: "0abc" }],
+    ["e-vent_id=abc", { cleaned: "abc" }],
+    ["a--id=1", { cleaned: "1" }],
+    ["fa-lse", { cleaned: "false", sentinel: "false" }],
+  ])("is idempotent for %j", (input, expected) => {
+    expect(preNormalize(input)).toEqual(expected);
+    expect(preNormalize(expected.cleaned)).toEqual(expected);
+  });
+
   test("strips a key= or key: label (CLI-1F5)", () => {
     expect(preNormalize(`id=${VALID_32}`)).toEqual({ cleaned: VALID_32 });
     expect(preNormalize(`event_id: ${VALID_32}`)).toEqual({

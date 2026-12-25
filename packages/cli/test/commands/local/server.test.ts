@@ -160,12 +160,6 @@ test.each([
       return response;
     };
     const output: string[] = [];
-    const stdout = vi
-      .spyOn(process.stdout, "write")
-      .mockImplementation((chunk) => {
-        output.push(chunk.toString());
-        return true;
-      });
     const info = vi.spyOn(logger, "info").mockImplementation(() => {});
     try {
       await consumeSSE({
@@ -174,6 +168,7 @@ test.each([
         activeFilters: new Set(),
         signal: AbortSignal.timeout(1200),
         useJson: true,
+        onRecord: (record) => output.push(JSON.stringify(record)),
         quiet,
       });
       expect(requests).toBe(1);
@@ -185,7 +180,6 @@ test.each([
       }
     } finally {
       globalThis.fetch = savedFetch;
-      stdout.mockRestore();
       info.mockRestore();
     }
   },
@@ -261,12 +255,6 @@ test("keeps reading after a retained reset notification until Close", async () =
       { headers: { "Content-Type": "text/event-stream" } },
     );
   const output: string[] = [];
-  const stdout = vi
-    .spyOn(process.stdout, "write")
-    .mockImplementation((chunk) => {
-      output.push(chunk.toString());
-      return true;
-    });
   const signal = AbortSignal.timeout(1000);
   try {
     await consumeSSE({
@@ -274,13 +262,13 @@ test("keeps reading after a retained reset notification until Close", async () =
       activeFilters: new Set(),
       signal,
       useJson: true,
+      onRecord: (record) => output.push(JSON.stringify(record)),
     });
     expect(signal.aborted).toBe(false);
     expect(output).toHaveLength(1);
     expect(output.join("")).toContain("after reset");
   } finally {
     globalThis.fetch = savedFetch;
-    stdout.mockRestore();
   }
 });
 
@@ -504,6 +492,9 @@ describe("sentry local serve --open", () => {
       signal.trigger();
       await command;
       expectViewerHint();
+      expect(info.mock.calls.map((c) => String(c[0]))).toContainEqual(
+        expect.stringContaining("OTLP:"),
+      );
     } finally {
       signal.restore();
     }
@@ -1247,6 +1238,82 @@ describe("buildApp", () => {
       "https://myapp.local",
     );
     expect(retention.buffer.read({ all: true })).toHaveLength(1);
+  });
+
+  test("a loopback-bound receiver answers only loopback-addressed requests, except ingest", async () => {
+    const retention = createLocalRetentionBuffer(10);
+    const app = buildApp(retention.buffer, {
+      uiActions: true,
+      retention,
+      allowedOrigins: ["https://myapp.local"],
+    });
+    const foreign = { Host: "other.example:8969" };
+    const refused = await Promise.all([
+      app.request("http://localhost:8969/stream", { headers: foreign }),
+      app.request("http://localhost:8969/capabilities", { headers: foreign }),
+      app.request("http://localhost:8969/envelope/abc", { headers: foreign }),
+      app.request("http://localhost:8969/clear", {
+        method: "DELETE",
+        headers: foreign,
+      }),
+      app.request("http://other.example:8969/stream"),
+    ]);
+    expect(refused.map((response) => response.status)).toEqual([
+      403, 403, 403, 403, 403,
+    ]);
+
+    const loopback = await app.request("http://127.0.0.1:8969/capabilities", {
+      headers: { Host: "127.0.0.1:8969" },
+    });
+    expect(loopback.status).toBe(200);
+
+    // A container reaches the host as host.docker.internal, a tunnel by its
+    // own hostname: ingest from either still lands.
+    for (const authority of ["host.docker.internal:8969", "tunnel.example"]) {
+      // oxlint-disable-next-line no-await-in-loop -- posts in order into one buffer
+      const ingest = await app.request(`http://${authority}/api/0/envelope/`, {
+        method: "POST",
+        headers: { Host: authority, "Content-Type": SENTRY_CONTENT_TYPE },
+        body: TEST_ENVELOPE,
+      });
+      expect(ingest.status).toBe(200);
+      // oxlint-disable-next-line no-await-in-loop -- posts in order into one buffer
+      const otlp = await app.request(`http://${authority}/stream/v1/traces`, {
+        method: "POST",
+        headers: { Host: authority, "Content-Type": "application/json" },
+        body: "{}",
+      });
+      expect(otlp.status).toBe(200);
+    }
+    const preflight = await app.request("http://tunnel.example/stream", {
+      method: "OPTIONS",
+      headers: {
+        Host: "tunnel.example",
+        Origin: "https://myapp.local",
+        "Access-Control-Request-Method": "POST",
+      },
+    });
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get("access-control-allow-origin")).toBe(
+      "https://myapp.local",
+    );
+  });
+
+  test("a receiver bound beyond loopback answers every authority it receives", async () => {
+    const retention = createLocalRetentionBuffer(10);
+    const app = buildApp(retention.buffer, { uiActions: false, retention });
+    const headers = { Host: "192.168.1.5:8969" };
+    const stream = await app.request("http://192.168.1.5:8969/stream", {
+      headers,
+    });
+    expect(stream.status).toBe(200);
+    await stream.body?.cancel();
+    const ingest = await app.request("http://192.168.1.5:8969/stream", {
+      method: "POST",
+      headers: { ...headers, "Content-Type": SENTRY_CONTENT_TYPE },
+      body: TEST_ENVELOPE,
+    });
+    expect(ingest.status).toBe(200);
   });
 
   test("--allowed-origin does not widen what the hosted viewer can do", async () => {

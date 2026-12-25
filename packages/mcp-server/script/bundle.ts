@@ -33,7 +33,7 @@ const MAX_BUNDLE_BYTES = 5 * 1024 * 1024;
 /**
  * Inputs that serve the CLI but not this package: commands other than `mcp`,
  * `auth`, `cli defaults`, `cli fix`, and `help` (flag completion reads
- * `local/loopback.ts`, a leaf module of host constants), agent skills, shell
+ * `local/loopback.ts`, a leaf module of host constants), agent access, shell
  * completions, syntax highlighting, terminal images
  * (the kitty/sixel help banner and dashboards, and `pngjs`),
  * build/sourcemap/debug-file processing, the SQLite WASM fallback for
@@ -44,7 +44,7 @@ const MAX_BUNDLE_BYTES = 5 * 1024 * 1024;
  */
 const FORBIDDEN_INPUTS: ReadonlyArray<RegExp> = [
   /[\\/]packages[\\/]cli[\\/]src[\\/](?:app\.ts$|commands[\\/](?!auth[\\/]|cli[\\/](?:defaults|fix)\.ts$|help\.ts$|mcp\.ts$|local[\\/]loopback\.ts$))/,
-  /[\\/]packages[\\/]cli[\\/]src[\\/]lib[\\/](?:agent-skills|complete|completions)\.ts$/,
+  /[\\/]packages[\\/]cli[\\/]src[\\/]lib[\\/](?:agent-access|complete|completions)\.ts$/,
   /[\\/]packages[\\/]cli[\\/]src[\\/]lib[\\/](?:sixel|sixel-image|kitty-image|formatters[\\/]sixel-dashboard)\.ts$/,
   /[\\/]packages[\\/]cli[\\/]src[\\/]generated[\\/]banner-image\.ts$/,
   /[\\/]packages[\\/]cli[\\/]src[\\/]lib[\\/](?:bash-hook|build|dif|react-native|snapshots|sourcemap|wasm)[\\/]/,

@@ -60,7 +60,7 @@ it("saves, edits, reloads, and reruns the stored axes over MCP", async () => {
   );
   const server = buildServer({
     context: getServerContext({
-      grantedSkills: new Set(["inspect", "project-management"]),
+      grantedAccess: new Set(["inspect", "project-management"]),
     }),
   });
   const client = new Client({ name: "saved-query-workflow", version: "1" });

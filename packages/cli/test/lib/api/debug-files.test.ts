@@ -23,7 +23,7 @@ import {
   type DifFile,
   uploadDebugFiles,
 } from "../../../src/lib/api/debug-files.js";
-import { ApiError, ValidationError } from "../../../src/lib/errors.js";
+import { TimeoutError, ValidationError } from "../../../src/lib/errors.js";
 import { must, at } from "../../helpers.js";
 
 const { assembleMock, uploadChunkPayloadsMock } = vi.hoisted(() => ({
@@ -423,7 +423,7 @@ describe("uploadDebugFiles", () => {
     expect(results[0]?.detail).toBe("corrupt object");
   });
 
-  test("wait mode throws ApiError when assembly does not finish in time", async () => {
+  test("wait mode throws TimeoutError when assembly does not finish in time", async () => {
     const dif = makeDif("slow.so", "debug bytes", "id-4");
     // Always "assembling" → never terminal. maxWaitMs=0 trips the deadline.
     assembleMock.mockImplementation(async (_org, _project, assembleBody) => {
@@ -438,7 +438,7 @@ describe("uploadDebugFiles", () => {
         wait: true,
         maxWaitMs: 0,
       }),
-    ).rejects.toBeInstanceOf(ApiError);
+    ).rejects.toBeInstanceOf(TimeoutError);
   });
 
   test("batches multiple files into one assemble request", async () => {
@@ -674,8 +674,8 @@ describe("uploadDebugFiles", () => {
     await vi.runAllTimersAsync();
     const err = await promise;
 
-    expect(err).toBeInstanceOf(ApiError);
-    expect((err as ApiError).detail).toContain("within 1s");
+    expect(err).toBeInstanceOf(TimeoutError);
+    expect((err as TimeoutError).message).toContain("within 1s");
   });
 
   test("does not clamp when the server advertises no maxWait (0)", async () => {

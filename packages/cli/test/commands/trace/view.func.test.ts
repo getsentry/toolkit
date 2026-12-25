@@ -95,6 +95,7 @@ describe("formatTraceView", () => {
     traceId: "abc123",
     duration: 245,
     spanCount: 1,
+    errorCount: 0,
     projects: ["test-project"],
     startTimestamp: 1_700_000_000,
   };
@@ -534,6 +535,26 @@ describe("viewCommand.func", () => {
     );
   });
 
+  test("--fields selects the error and failed span counts", async () => {
+    const spans: TraceSpan[] = [
+      {
+        span_id: "root",
+        start_timestamp: 1,
+        additional_attributes: { "span.status": "internal_error" },
+        errors: [{ event_type: "error" }],
+      },
+    ];
+    expect(await renderTraceJson("errorCount,failedSpanCount", spans)).toEqual({
+      errorCount: 1,
+      failedSpanCount: 1,
+    });
+    expect(getDetailedTraceSpy).toHaveBeenCalledWith(
+      "test-org",
+      "aaaa1111bbbb2222cccc3333dddd4444",
+      { additionalAttributes: ["span.status"] },
+    );
+  });
+
   test("--fields summary-only selection preserves JSON detail fetching", async () => {
     expect(await renderTraceJson("traceId")).toEqual({
       traceId: "aaaa1111bbbb2222cccc3333dddd4444",
@@ -562,6 +583,22 @@ describe("viewCommand.func", () => {
     expect(output).toContain("aaaa1111bbbb2222cccc3333dddd4444");
     // Explicit org/project triggers project-filtered hint
     expect(output).toContain("Filtered to project");
+  });
+
+  test("links a Sentry Local trace by the target it was read from", async () => {
+    getDetailedTraceSpy.mockResolvedValue(sampleSpans);
+
+    const { context, stdoutWrite } = createMockContext();
+    const func = await loadCommand(viewCommand);
+    await func.call(
+      context,
+      { json: false, web: false, spans: 100 },
+      "@local/aaaa1111bbbb2222cccc3333dddd4444",
+    );
+
+    expect(stdoutWrite.mock.calls.map((c) => c[0]).join("")).toMatch(
+      /sentry trace view --web '?@local\/aaaa1111bbbb2222cccc3333dddd4444/,
+    );
   });
 
   describe("linked replays", () => {
@@ -740,7 +777,7 @@ describe("viewCommand.func", () => {
     expect(getDetailedTraceSpy).toHaveBeenCalledWith(
       "my-org",
       "aaaa1111bbbb2222cccc3333dddd4444",
-      { additionalAttributes: undefined },
+      { additionalAttributes: ["span.status"] },
     );
   });
 
@@ -1057,6 +1094,14 @@ describe("flattenSpanTree", () => {
     expect(result).toHaveLength(2);
     expect(result[0]?.span_id).toBe("root-1");
     expect(result[1]?.span_id).toBe("root-2");
+  });
+
+  test("leaves out errors whose span is missing", () => {
+    const result = flattenSpanTree([
+      { span_id: "root", start_timestamp: 1 },
+      { span_id: "e1", start_timestamp: 1, event_type: "error" },
+    ]);
+    expect(result.map(({ span_id }) => span_id)).toEqual(["root"]);
   });
 
   test("handles spans with empty children array", () => {

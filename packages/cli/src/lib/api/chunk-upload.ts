@@ -49,6 +49,7 @@ import {
   destroyHttp1Dispatcher,
 } from "../http1-dispatcher.js";
 import { logger } from "../logger.js";
+import { poll } from "../polling.js";
 import { resolveOrgRegion } from "../region.js";
 import { getSdkConfig } from "../sentry-client.js";
 import {
@@ -780,67 +781,74 @@ function isInvalidProjectsError(error: unknown): boolean {
 }
 
 /**
- * Poll an assemble request until the server reports completion.
+ * Re-send an assemble request until `isDone` accepts the response. The server
+ * finds the assembly by its checksum, so the same request reads its state.
  *
- * `assemble` re-sends the same assemble body on each poll (the server uses
- * the checksum to look up existing assembly state). By default returns when
- * the state is `"ok"` or `"created"`; set `waitForOk` to block until the server
- * finishes processing (`"ok"` only). Throws on `"error"` or timeout.
+ * @param params.assemble - Sends the assemble request
+ * @param params.isDone - Whether assembly is done; throws when it failed
+ * @param params.entityName - What is assembled, for the timeout message
+ * @param params.timeoutMs - How long to wait
+ * @returns The last response
+ * @throws {TimeoutError} When assembly takes longer than `timeoutMs`
+ */
+export async function pollAssemble<T>(params: {
+  assemble: () => Promise<T | null>;
+  isDone: (response: T) => boolean;
+  entityName: string;
+  timeoutMs?: number;
+}): Promise<T> {
+  const {
+    assemble,
+    isDone,
+    entityName,
+    timeoutMs = ASSEMBLE_MAX_WAIT_MS,
+  } = params;
+  return await poll({
+    fetchState: assemble,
+    shouldStop: isDone,
+    pollIntervalMs: ASSEMBLE_POLL_INTERVAL_MS,
+    timeoutMs,
+    timeoutMessage: `${entityName} assembly did not complete within ${Math.round(timeoutMs / 1000)}s`,
+    timeoutHint:
+      "Sentry may still finish it. Run the command again to check: it sends only what Sentry doesn't have yet.",
+  });
+}
+
+/**
+ * Poll the assembly of one file until the server reports completion.
+ *
+ * By default returns when the state is `"ok"` or `"created"`; set `waitForOk`
+ * to block until the server finishes processing (`"ok"` only).
  *
  * @param params.assemble - Sends the assemble request and returns its state
  * @param params.endpoint - The assemble endpoint path, for error messages
  * @param params.entityName - Human-readable name for error messages
  * @param params.waitForOk - Keep polling on `"created"`, returning only on `"ok"`
- * @param params.deadlineMs - Override the default poll timeout window
+ * @param params.timeoutMs - Override the default poll timeout window
+ * @throws {ApiError} When assembly fails
+ * @throws {TimeoutError} When assembly takes too long
  */
 export async function pollAssembly(params: {
   assemble: () => Promise<AssembleResponse>;
   endpoint: string;
   entityName: string;
   waitForOk?: boolean;
-  deadlineMs?: number;
+  timeoutMs?: number;
 }): Promise<void> {
-  const {
-    assemble,
-    endpoint,
+  const { endpoint, entityName, waitForOk = false, ...rest } = params;
+  await pollAssemble({
+    ...rest,
     entityName,
-    waitForOk = false,
-    deadlineMs = ASSEMBLE_MAX_WAIT_MS,
-  } = params;
-  const deadline = Date.now() + deadlineMs;
-
-  while (Date.now() < deadline) {
-    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
-    await new Promise((r) => setTimeout(r, ASSEMBLE_POLL_INTERVAL_MS));
-
-    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
-    const pollResult = await assemble();
-
-    if (pollResult.state === "ok") {
-      return;
-    }
-
-    // When not waiting for full processing, an accepted ("created") bundle is
-    // sufficient; otherwise keep polling until it flips to "ok".
-    if (pollResult.state === "created" && !waitForOk) {
-      return;
-    }
-
-    if (pollResult.state === "error") {
-      throw new ApiError(
-        `${entityName} assembly failed`,
-        500,
-        pollResult.detail ?? "Unknown error",
-        endpoint,
-      );
-    }
-    // "not_found", "assembling", or ("created" while waiting) — keep polling
-  }
-
-  throw new ApiError(
-    `${entityName} assembly timed out`,
-    408,
-    `Assembly did not complete within ${deadlineMs / 1000}s`,
-    endpoint,
-  );
+    isDone: ({ state, detail }) => {
+      if (state === "error") {
+        throw new ApiError(
+          `${entityName} assembly failed`,
+          500,
+          detail ?? "Unknown error",
+          endpoint,
+        );
+      }
+      return state === "ok" || (state === "created" && !waitForOk);
+    },
+  });
 }

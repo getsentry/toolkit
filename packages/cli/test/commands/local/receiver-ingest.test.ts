@@ -1,4 +1,9 @@
-import { gzipSync } from "node:zlib";
+import {
+  brotliCompressSync,
+  deflateSync,
+  gzipSync,
+  zstdCompressSync,
+} from "node:zlib";
 import { describe, expect, test } from "vitest";
 import { createLocalControlPlane } from "../../../src/commands/local/control-plane.js";
 import { createLocalRetentionBuffer } from "../../../src/commands/local/retention-buffer.js";
@@ -186,9 +191,33 @@ describe.each([false, true])("bounded receiver (scoped: %s)", (scoped) => {
   );
 
   test.each([
+    ["gzip", gzipSync],
+    ["deflate", deflateSync],
+    ["br", brotliCompressSync],
+    ["zstd", zstdCompressSync],
+  ])("decodes %s", async (encoding, compress) => {
+    const fixture = receiver(scoped);
+    const response = await fixture.app.request(fixture.path, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-sentry-envelope",
+        "Content-Encoding": encoding,
+      },
+      body: new Uint8Array(compress(envelope)),
+    });
+    expect(response.status).toBe(200);
+    expect(
+      at(fixture.buffer.read({ all: true }), 0)
+        .getData()
+        .toString(),
+    ).toBe(envelope);
+  });
+
+  test.each([
     [{ "Content-Type": "application/json" }, envelope, 415],
     [{ "Content-Encoding": "unknown" }, envelope, 415],
     [{ "Content-Encoding": "gzip" }, "corrupt", 400],
+    [{ "Content-Encoding": "zstd" }, "corrupt", 400],
   ] as const)(
     "returns controlled errors for %j",
     async (headers, body, status) => {
@@ -206,15 +235,18 @@ describe.each([false, true])("bounded receiver (scoped: %s)", (scoped) => {
     },
   );
 
-  test("bounds decompressed output", async () => {
+  test.each([
+    ["gzip", gzipSync],
+    ["zstd", zstdCompressSync],
+  ])("bounds decompressed %s output", async (encoding, compress) => {
     const fixture = receiver(scoped);
     const response = await fixture.app.request(fixture.path, {
       method: "POST",
       headers: {
         "Content-Type": "application/x-sentry-envelope",
-        "Content-Encoding": "gzip",
+        "Content-Encoding": encoding,
       },
-      body: new Uint8Array(gzipSync(Buffer.alloc(33 * 1024 * 1024, 120))),
+      body: new Uint8Array(compress(Buffer.alloc(33 * 1024 * 1024, 120))),
     });
     expect(response.status).toBe(413);
     expect(fixture.buffer.read({ all: true })).toHaveLength(0);
@@ -625,9 +657,8 @@ describe.each([false, true])("repeated event IDs (scoped: %s)", (scoped) => {
     ).toEqual(bodies);
   });
 
-  test("keeps one event whose ID is only in its item, as event list shows it", async () => {
+  test("keeps one event whose ID is only in its item", async () => {
     const fixture = receiver(scoped);
-    // Without a header event ID, event list uses the item's.
     for (const [itemHeader, payload] of [
       [{ type: "event" }, { event_id: eventId, message: "payload id" }],
       [{ type: "event", event_id: eventId }, { message: "item header id" }],
@@ -707,9 +738,6 @@ test.each([
         "base64",
       ).toString(),
     ).toBe(body);
-    expect(
-      await (await plane.app.request(`${base}/events`, { headers })).json(),
-    ).toEqual({ events: [] });
     const accepted = await plane.app.request(ingest, {
       method: "POST",
       headers: { "Content-Type": "application/x-sentry-envelope" },

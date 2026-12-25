@@ -10,6 +10,7 @@ import findDashboards from "./find-dashboards";
 import getDashboardDetails from "./get-dashboard-details";
 import createDashboard from "./create-dashboard";
 import updateDashboard from "./update-dashboard";
+import deleteAttributeContext from "./delete-attribute-context";
 import deleteDashboard from "./delete-dashboard";
 import createExploreSavedQuery from "./create-explore-saved-query";
 import getExploreSavedQuery from "./get-explore-saved-query";
@@ -94,7 +95,7 @@ const legacyGetAIConversationDetails = {
   ...getAgentConversationDetails,
   name: "get_ai_conversation_details",
   title: "Get AI Conversation Details (Deprecated)",
-  includeInSkillDefinitions: false,
+  includeInAccessDefinitions: false,
   deprecated: { replacedBy: ["get_agent_conversation_details"] },
   description:
     "Deprecated alias for get_agent_conversation_details; use that tool instead.",
@@ -104,7 +105,7 @@ const legacySearchAIConversations = {
   ...searchAgentConversations,
   name: "search_ai_conversations",
   title: "Search AI Conversations (Deprecated)",
-  includeInSkillDefinitions: false,
+  includeInAccessDefinitions: false,
   deprecated: { replacedBy: ["search_agent_conversations"] },
   description:
     "Deprecated alias for search_agent_conversations; use that tool instead.",
@@ -151,6 +152,7 @@ const catalogTools = withFreshReadInputs({
   get_dashboard_details: getDashboardDetails,
   create_dashboard: createDashboard,
   update_dashboard: updateDashboard,
+  delete_attribute_context: deleteAttributeContext,
   delete_dashboard: deleteDashboard,
   create_explore_saved_query: createExploreSavedQuery,
   get_explore_saved_query: getExploreSavedQuery,

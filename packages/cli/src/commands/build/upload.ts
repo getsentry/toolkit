@@ -13,6 +13,9 @@ import { mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SentryContext } from "../../context.js";
+import { BuildUploadOutputSchema } from "../../generated/output-schemas/build.js";
+import type { BuildUploadOutputSchema as BuildUploadOutputSchemaSource } from "../../output-schemas/build.js";
+import type { InferOutput } from "valibot";
 import {
   type BuildUploadMetadata,
   uploadBuild,
@@ -79,22 +82,10 @@ type UploadFlags = {
 } & VcsFlags;
 
 /** Result for a single uploaded path. */
-type BuildUploadEntry = {
-  /** The build file path. */
-  path: string;
-  /** The assembled artifact URL, or `null` if this path failed. */
-  artifactUrl: string | null;
-  /** Failure reason, or `null` on success. */
-  error: string | null;
-};
+type BuildUploadEntry = BuildUploadResult["builds"][number];
 
 /** Structured result for `build upload`. */
-type BuildUploadResult = {
-  /** Per-path outcomes. */
-  builds: BuildUploadEntry[];
-  /** Number of builds successfully uploaded. */
-  uploadedCount: number;
-};
+type BuildUploadResult = InferOutput<typeof BuildUploadOutputSchemaSource>;
 
 /** Human-readable formatter for the upload result. */
 function formatUploadResult(data: BuildUploadResult): string {
@@ -229,6 +220,7 @@ export const uploadCommand = buildCommand({
   },
   output: {
     human: formatUploadResult,
+    schema: BuildUploadOutputSchema,
   },
   parameters: {
     positional: uploadArguments({

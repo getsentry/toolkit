@@ -21,6 +21,7 @@
  */
 
 import type { SentryContext } from "../../context.js";
+import { IssueMergeOutputSchema } from "../../generated/output-schemas/issue.js";
 import { type MergeIssuesResult, mergeIssues } from "../../lib/api-client.js";
 import { sentry } from "../../lib/app-identity.js";
 import { buildCommand } from "../../lib/command.js";
@@ -73,7 +74,7 @@ function formatMerged(result: MergeCommandResult): string {
   return `${head}\n${children}\n\nSee: ${url}`;
 }
 
-function jsonTransform(result: MergeCommandResult, fields?: string[]): unknown {
+function jsonTransform(result: MergeCommandResult, fields?: string[]) {
   return filterFieldsIfSet(
     {
       org: result.org,
@@ -280,6 +281,7 @@ export const mergeCommand = buildCommand({
   output: {
     human: formatMerged,
     jsonTransform,
+    schema: IssueMergeOutputSchema,
   },
   parameters: {
     // Optional, so a missing issue gets the count error below, which

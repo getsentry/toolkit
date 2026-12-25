@@ -13,7 +13,7 @@ import { z } from "zod";
 import { defineTool } from "./internal/tool-helpers/define";
 import { buildServer } from "./server";
 import { MAX_SERVER_INSTRUCTIONS_LENGTH } from "./server-instructions";
-import type { Skill } from "./skills";
+import type { Access } from "./access";
 import catalogTools from "./tools/catalog/index";
 import { MAX_TOOL_DESCRIPTION_LENGTH } from "./tools/types";
 import type { ServerContext } from "./types";
@@ -22,7 +22,7 @@ vi.mock("@sentry/core/server", () => ({
   wrapMcpServerWithSentry: vi.fn((server) => server),
 }));
 
-const ALL_SKILLS = new Set<Skill>([
+const ALL_ACCESS = new Set<Access>([
   "inspect",
   "triage",
   "project-management",
@@ -74,7 +74,7 @@ interface ClientSurface {
 async function readSurface(experimentalMode: boolean): Promise<ClientSurface> {
   const context: ServerContext = {
     accessToken: "test-token",
-    grantedSkills: ALL_SKILLS,
+    grantedAccess: ALL_ACCESS,
     constraints: { organizationSlug: null, projectSlug: null },
     sentryHost: "sentry.io",
   };
@@ -286,7 +286,7 @@ describe("structured output", () => {
       name: "lint_probe",
       title: "Lint Probe",
       description: "Probe.",
-      skills: ["inspect"],
+      access: ["inspect"],
       requiredScopes: [],
       inputSchema: {},
       outputSchema: z.object({ count: z.number() }),

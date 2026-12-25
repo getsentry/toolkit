@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-trace
-version: 4.9.0-dev.0
+version: 4.10.0-dev.0
 description: View distributed traces
 requires:
   bins: ["sentry"]
@@ -60,9 +60,15 @@ sentry trace list my-org/backend -c next
 
 # Find a project across organizations
 sentry trace list backend
+
+# List slow traces from the Sentry Local session 'web', with no login
+sentry trace list @local/web -q "span.duration:>100ms"
+
+# List traces from the newest open Sentry Local session
+sentry trace list @local/
 ```
 
-### `sentry trace view <org/project/trace-id...>`
+### `sentry trace view [<org>/<project>/]<trace-id>`
 
 View details of a specific trace
 
@@ -70,13 +76,27 @@ View details of a specific trace
 
 | Argument | Description |
 |----------|-------------|
-| `<org/project/trace-id...>` | [&lt;org&gt;/&lt;project&gt;/]&lt;trace-id&gt; - Target (optional) and trace ID (required) |
+| `[<org>/<project>/]<trace-id>` | [&lt;org&gt;/&lt;project&gt;/]&lt;trace-id&gt; - Target (optional) and trace ID (required) |
 
 **Flags:**
 - `-w, --web - Open in browser`
 - `--full - Fetch full span attributes (auto-enabled with --json)`
 - `--spans <value> - Span tree depth limit (number, "all" for unlimited, "no" to disable) - (default: "3")`
 - `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `traceId` | string | Trace ID |
+| `duration` | number | Trace duration in milliseconds |
+| `spanCount` | number | Spans in the trace |
+| `projects` | array | Slugs of the projects in it |
+| `rootTransaction` | string | Name of the root transaction |
+| `rootOp` | string | Operation of the root span |
+| `startTimestamp` | number | When the trace started, in Unix seconds |
+| `replayId` | string \| null | Newest replay linked to the trace, null when there is none; absent when the lookup failed |
+| `spans` | unknown | Root spans, each with span_id, op, description, timestamps and project_slug, its attributes under data (--full or --json), and its children |
 
 **Examples:**
 
@@ -99,6 +119,9 @@ sentry trace view abc123def456abc123def456abc12345 -w
 # Find a project across organizations
 sentry trace view cli-server abc123def456abc123def456abc12345
 
+# View a trace that Sentry Local captured, with no login
+sentry trace view @local/abc123def456abc123def456abc12345
+
 # Select the trace ID and an attribute across the whole span tree
 sentry trace view abc123def456abc123def456abc12345 --json --fields traceId,http.method
 
@@ -112,7 +135,7 @@ sentry trace view abc123def456abc123def456abc12345 --json --fields spans.span_id
 sentry trace view abc123def456abc123def456abc12345 --json --fields spans.children.additional_attributes.http.method
 ```
 
-### `sentry trace logs <org/project/trace-id...>`
+### `sentry trace logs [<org>/[<project>/]]<trace-id>`
 
 View logs associated with a trace
 
@@ -120,7 +143,7 @@ View logs associated with a trace
 
 | Argument | Description |
 |----------|-------------|
-| `<org/project/trace-id...>` | [&lt;org&gt;/[&lt;project&gt;/]]&lt;trace-id&gt; - Optional org/project and required trace ID |
+| `[<org>/[<project>/]]<trace-id>` | [&lt;org&gt;/[&lt;project&gt;/]]&lt;trace-id&gt; - Optional org/project and required trace ID |
 
 **Flags:**
 - `-w, --web - Open trace in browser`
@@ -129,6 +152,19 @@ View logs associated with a trace
 - `-q, --query <value> - Filter query (e.g., "severity:error", "project:backend", "project:[a,b]")`
 - `-s, --sort <value> - Sort order: "newest" (default) or "oldest" - (default: "newest")`
 - `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | string |  |
+| `project.id` | number |  |
+| `trace` | string |  |
+| `severity_number` | number |  |
+| `severity` | string |  |
+| `timestamp` | string |  |
+| `timestamp_precise` | number |  |
+| `message` | string \| null |  |
 
 **Examples:**
 
@@ -153,6 +189,9 @@ sentry trace logs --json abc123def456abc123def456abc12345
 
 # Logs for a trace in an explicit organization
 sentry trace logs my-org/abc123def456abc123def456abc12345
+
+# View the logs of a trace that Sentry Local captured, with no login
+sentry trace logs @local/abc123def456abc123def456abc12345
 ```
 
 All commands also support `--json`, `--fields`, `--help`, `--log-level`, and `--verbose` flags.

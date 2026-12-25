@@ -22,9 +22,11 @@ import {
   getLocalUiConnectionUrl,
 } from "../../commands/local/ui.js";
 import { stringifyUnknown } from "../errors.js";
+import { shellQuote } from "../utils.js";
 import { logger } from "../logger.js";
 import { blue, bold, cyan, green, muted, red, yellow } from "./colors.js";
 import { stripAnsi } from "./plain-detect.js";
+import { isFailedSpanStatus } from "./trace-items.js";
 import type {
   AttributeSource,
   SemanticSpanDisplay,
@@ -78,10 +80,18 @@ export function sanitize(text: string): string {
   return noCtrl.replace(BIDI_RE, "");
 }
 
+/**
+ * A session label, ID, or process name for a command in a hint: quoted
+ * unless it is a plain word, so a label with spaces stays one argument.
+ */
+export function commandArg(value: string): string {
+  return /^[\w.:-]+$/.test(value) ? value : shellQuote(sanitize(value));
+}
+
 /** Canonical content type for Sentry envelopes. */
 export const SENTRY_CONTENT_TYPE = "application/x-sentry-envelope";
 
-/** Output format options for `--format`. */
+/** Output format options for the hidden `--format`, kept for `-F json`. */
 export const FORMAT_VALUES = ["human", "json"] as const;
 export type FormatValue = (typeof FORMAT_VALUES)[number];
 
@@ -406,7 +416,7 @@ type EventSummary = (
   logger?: string | undefined;
 };
 
-/** Summarize an `event` item for its tail line, JSON record, or `event list` entry. */
+/** Summarize an `event` item for its tail line or JSON record. */
 export function summarizeEvent(event: Record<string, unknown>): EventSummary {
   if (isUndecodedEvent(event)) {
     return {
@@ -924,26 +934,6 @@ function formatSpanTraceHint(span: StreamedSpan): string {
     : "";
 }
 
-/**
- * Span statuses that are not failures: `ok`, OTel's `unset`, and the two that
- * Sentry's failure rate also leaves out, `cancelled` and `unknown`.
- */
-const NON_FAILED_SPAN_STATUSES = new Set([
-  "ok",
-  "unset",
-  "cancelled",
-  "unknown",
-]);
-
-/** Whether a span status marks a failed span, such as `internal_error` or `error`. */
-export function isFailedSpanStatus(status: unknown): boolean {
-  return (
-    typeof status === "string" &&
-    status !== "" &&
-    !NON_FAILED_SPAN_STATUSES.has(status.toLowerCase())
-  );
-}
-
 /** How many of `spans` have a failed `status`. */
 function countFailedSpans(spans: readonly unknown[]): number {
   return spans.filter(
@@ -984,10 +974,9 @@ function showsHead(group: SpanSegment<StreamedSpan>): boolean {
 
 /**
  * The label of a segment group's tail line, unsanitized: its head span's
- * label, or the segment name for late spans. `local event list` titles span
- * batches with it, so both name a batch the same way.
+ * label, or the segment name for late spans.
  */
-export function spanSegmentLabel(group: SpanSegment<StreamedSpan>): string {
+function spanSegmentLabel(group: SpanSegment<StreamedSpan>): string {
   return showsHead(group)
     ? spanDisplay(group.head).label
     : (group.name ?? UNNAMED_SPAN);
@@ -1715,6 +1704,11 @@ const NOT_TELEMETRY_ITEM_TYPES = new Set([
   "client_report",
 ]);
 
+/** Whether an item type is telemetry, not housekeeping an SDK sends on its own. */
+export function isTelemetryItemType(type: string | undefined): boolean {
+  return type !== undefined && !NOT_TELEMETRY_ITEM_TYPES.has(type);
+}
+
 /**
  * Whether an envelope shows the app is set up: it holds an item the active
  * filters let through, or, with no filters, any item that is not
@@ -1737,7 +1731,7 @@ export function envelopeHasTelemetry(
     }
     return activeFilters.size > 0
       ? isItemIncluded(type, activeFilters, item)
-      : type !== undefined && !NOT_TELEMETRY_ITEM_TYPES.has(type);
+      : isTelemetryItemType(type);
   });
 }
 

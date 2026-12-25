@@ -181,6 +181,10 @@ export const listCommand = buildListCommand("agent-conversation", {
         run: 'agent-conversation list -q "gen_ai.tool.name:search_issues"',
       },
       {
+        description: "Only show conversations from production",
+        run: 'agent-conversation list -q "environment:production"',
+      },
+      {
         description: "Paginate through project results",
         run: "agent-conversation list my-org/my-project -c next",
       },

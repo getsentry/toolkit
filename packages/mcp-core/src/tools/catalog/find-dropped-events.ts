@@ -41,7 +41,7 @@ export const findDroppedEventsOutputSchema = z.object({
 export default defineTool({
   name: "find_dropped_events",
   title: "Find Dropped Events",
-  skills: ["inspect"],
+  access: ["inspect"],
   requiredScopes: ["event:read"],
   description:
     "Find events Sentry dropped before storing them (SDK sampling, filters, rate limits, quota, spike protection), as dropped and accepted volume over time by outcome and reason. Each drop is tagged intentional (sampling, filters) or unintentional (quota, abuse). Use it to explain flat, low, or missing data that searches, charts, and dashboards cannot show; no drops means the data is complete.",

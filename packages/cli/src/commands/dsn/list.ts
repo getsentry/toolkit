@@ -5,6 +5,7 @@
 
 import pLimit from "p-limit";
 import type { SentryContext } from "../../context.js";
+import { DsnListItemSchema } from "../../generated/output-schemas/dsn.js";
 import { ORG_FANOUT_CONCURRENCY } from "../../lib/api/infrastructure.js";
 import {
   listOrganizationDsns,
@@ -25,7 +26,7 @@ import {
 import { formatMultipleProjectsFooter } from "../../lib/dsn/index.js";
 import { ApiError, ContextError, withAuthGuard } from "../../lib/errors.js";
 import { type DsnListItem, formatDsnList } from "../../lib/formatters/dsn.js";
-import { CommandOutput } from "../../lib/formatters/output.js";
+import { CommandOutput, listOrArrayOf } from "../../lib/formatters/output.js";
 import {
   buildListCommand,
   buildListLimitFlag,
@@ -339,6 +340,7 @@ export const listCommand = buildListCommand("dsn", {
     human: formatDsnList,
     jsonTransform: (result: ListResult<DsnListItem>, fields?: string[]) =>
       jsonTransformListResult(result, fields),
+    schema: listOrArrayOf(DsnListItemSchema),
   },
   parameters: {
     positional: LIST_TARGET_POSITIONAL,

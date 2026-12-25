@@ -1,7 +1,7 @@
 /**
  * Measure the MCP Apps views that hosts download.
  *
- * Builds the server with every skill, lists its resources, and reads each
+ * Builds the server with every access, lists its resources, and reads each
  * `ui://` resource through `resources/read`, as a host does before it renders
  * a view. Reports raw, gzip, and brotli bytes against the view's budget.
  *
@@ -16,7 +16,7 @@ import { brotliCompressSync, constants, gzipSync } from "node:zlib";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { buildServer } from "../src/server.ts";
-import { ALL_SKILLS } from "../src/skills.ts";
+import { ALL_ACCESS } from "../src/access.ts";
 import { UI_RESOURCES } from "../src/ui-resources.ts";
 
 interface ViewStats {
@@ -68,7 +68,7 @@ async function readViews(): Promise<ViewStats[]> {
   const server = buildServer({
     context: {
       accessToken: "measure-ui",
-      grantedSkills: new Set(ALL_SKILLS),
+      grantedAccess: new Set(ALL_ACCESS),
       constraints: { organizationSlug: null, projectSlug: null },
       sentryHost: "sentry.io",
     },

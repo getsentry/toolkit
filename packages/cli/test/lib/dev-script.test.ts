@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   type DetectOptions,
   detectDevCommand as detectWithEnv,
+  readComposeWithoutApp,
 } from "../../src/lib/dev-script.js";
 import { whichSync } from "../../src/lib/which.js";
 import { TEST_TMP_DIR } from "../constants.js";
@@ -129,26 +130,34 @@ describe("detectDevCommand", () => {
 
   test("detects go.mod", async () => {
     await writeFile(join(tmpDir, "go.mod"), "module example.com/myapp");
+    await writeFile(join(tmpDir, "main.go"), "// x\npackage main\n");
     const result = await detectDevCommand(tmpDir);
     expect(result).not.toBeNull();
     expect(result!.args).toEqual(["go", "run", "."]);
     expect(result!.source).toBe("go.mod");
   });
 
-  test("detects docker-compose.yml", async () => {
-    await writeFile(join(tmpDir, "docker-compose.yml"), "version: '3'");
-    const result = await detectDevCommand(tmpDir);
-    expect(result).not.toBeNull();
-    expect(result!.args).toEqual(["docker", "compose", "up"]);
-    expect(result!.source).toBe("docker-compose.yml");
+  test.each([
+    ["lib.go", "package lib\n"],
+    ["main_test.go", "package main\n"],
+    ["gen.go", "//go:build ignore\n\npackage main\n"],
+  ])("ignores a go.mod with only %s", async (name, source) => {
+    await writeFile(join(tmpDir, "go.mod"), "module example.com/myapp");
+    await writeFile(join(tmpDir, name), source);
+    expect(await detectDevCommand(tmpDir)).toBeNull();
   });
 
-  test("detects compose.yml", async () => {
-    await writeFile(join(tmpDir, "compose.yml"), "version: '3'");
-    const result = await detectDevCommand(tmpDir);
-    expect(result).not.toBeNull();
-    expect(result!.args).toEqual(["docker", "compose", "up"]);
-    expect(result!.source).toBe("compose.yml");
+  test.each([
+    "compose.yaml",
+    "compose.yml",
+    "docker-compose.yml",
+    "docker-compose.yaml",
+  ])("detects %s", async (filename) => {
+    await writeFile(join(tmpDir, filename), "services: {}");
+    expect(await detectDevCommand(tmpDir)).toMatchObject({
+      args: ["docker", "compose", "up"],
+      source: filename,
+    });
   });
 
   test("returns null for empty directory", async () => {
@@ -481,13 +490,13 @@ describe("detectDevCommand: Flask", () => {
 
   test("ignores FLASK_APP outside a Python project", async () => {
     await writeFile(join(tmpDir, "go.mod"), "module example.com/myapp");
+    await writeFile(join(tmpDir, "main.go"), "// x\npackage main\n");
     const result = await detectDevCommand(tmpDir, {
       env: { FLASK_APP: "app" },
     });
     expect(result).toEqual({
       args: ["go", "run", "."],
       source: "go.mod",
-      dsnOnly: true,
     });
   });
 
@@ -787,7 +796,6 @@ describe("detectDevCommand: Rust, Ruby, and PHP", () => {
     expect(result).toEqual({
       args: ["cargo", "run"],
       source: "Cargo.toml",
-      dsnOnly: true,
     });
   });
 
@@ -825,7 +833,6 @@ describe("detectDevCommand: Rust, Ruby, and PHP", () => {
     expect(result).toEqual({
       args: ["bundle", "exec", "rackup"],
       source: "config.ru (Rack)",
-      dsnOnly: true,
     });
   });
 
@@ -839,7 +846,6 @@ describe("detectDevCommand: Rust, Ruby, and PHP", () => {
       expect(result).toEqual({
         args: ["ruby", "bin/rails", "server"],
         source: "bin/rails (Rails)",
-        dsnOnly: true,
       });
     },
   );
@@ -866,7 +872,6 @@ describe("detectDevCommand: Rust, Ruby, and PHP", () => {
     expect(result).toEqual({
       args: ["ruby", "bin/dev"],
       source: "bin/dev (Rails)",
-      dsnOnly: true,
     });
   });
 
@@ -937,12 +942,151 @@ describe("detectDevCommand: Rust, Ruby, and PHP", () => {
     expect(result!.source).toBe("main.py");
   });
 
+  describe("a Compose file with no app of the project", () => {
+    const DATABASES = `services:
+  postgres:
+    image: postgres:17
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./init:/docker-entrypoint-initdb.d
+      - ./postgres.conf:/opt/postgres.conf:ro
+      - ~/.pgpass:/root/.pgpass
+      - { type: bind, source: ./logs, target: /var/log/postgresql }
+  redis: { image: redis }
+`;
+    const DOCKER = ["docker", "compose", "up"];
+
+    beforeEach(async () => {
+      await writeFile(join(tmpDir, "postgres.conf"), "");
+    });
+
+    test("is skipped for the Makefile, and named", async () => {
+      await writeFile(join(tmpDir, "compose.yaml"), DATABASES);
+      expect(await detectDevCommand(tmpDir)).toBeNull();
+      expect(await readComposeWithoutApp(tmpDir, {})).toEqual({
+        filename: "compose.yaml",
+        services: ["postgres", "redis"],
+      });
+      await writeFile(join(tmpDir, "Makefile"), "dev:\n\tnode server.js\n");
+      expect((await detectDevCommand(tmpDir))!.args).toEqual(["make", "dev"]);
+    });
+
+    test.each([
+      ["a build", "  web: { build: . }"],
+      ["develop", "  web: { image: x, develop: { watch: [] } }"],
+      ["mounted source", "  web: { image: node, volumes: ['.:/app'] }"],
+      [
+        "mounted source in the long form",
+        "  web: { image: node, volumes: [{ type: bind, source: ./web, target: /app }] }",
+      ],
+      [
+        "a mounted build that isn't there yet",
+        "  web: { image: node, volumes: ['./dist:/app/dist:ro'] }",
+      ],
+      [
+        "a mount from a variable",
+        "  web: { image: node, volumes: ['${SRC:-.}:/app'] }",
+      ],
+      ["extends", "  web: { extends: { file: x.yaml, service: web } }"],
+      ["include", "include: [other.yaml]"],
+      ["YAML it can't read", "  web: ["],
+      ["a tag it doesn't know", "  web: { image: !reset null }"],
+    ])("still runs with %s", async (_, more) => {
+      await writeFile(join(tmpDir, "compose.yaml"), `${DATABASES}${more}\n`);
+      expect((await detectDevCommand(tmpDir))!.args).toEqual(DOCKER);
+    });
+
+    test("still runs when the override file has the app", async () => {
+      await writeFile(join(tmpDir, "docker-compose.yml"), DATABASES);
+      await writeFile(
+        join(tmpDir, "docker-compose.override.yml"),
+        "services: { redis: { ports: ['6379:6379'] } }",
+      );
+      expect(await detectDevCommand(tmpDir)).toBeNull();
+      await writeFile(
+        join(tmpDir, "docker-compose.override.yml"),
+        "services: { web: { build: . } }",
+      );
+      expect((await detectDevCommand(tmpDir))!.args).toEqual(DOCKER);
+    });
+
+    test("still runs when a variable picks the files or profiles", async () => {
+      await writeFile(join(tmpDir, "compose.yaml"), DATABASES);
+      const env = { COMPOSE_PROFILES: "app" };
+      expect((await detectDevCommand(tmpDir, { env }))!.args).toEqual(DOCKER);
+      await writeFile(join(tmpDir, ".env"), "COMPOSE_FILE=other.yaml\n");
+      expect((await detectDevCommand(tmpDir))!.args).toEqual(DOCKER);
+    });
+  });
+
   test("Cargo.toml wins over go.mod and compose", async () => {
     await writeFile(join(tmpDir, "Cargo.toml"), CARGO);
     await touch("src", "main.rs");
     await writeFile(join(tmpDir, "go.mod"), "module example.com/myapp");
+    await writeFile(join(tmpDir, "main.go"), "// x\npackage main\n");
     await writeFile(join(tmpDir, "compose.yml"), "services: {}\n");
     const result = await detectDevCommand(tmpDir);
     expect(result!.source).toBe("Cargo.toml");
+  });
+});
+
+describe("detectDevCommand: Makefile", () => {
+  test.each([
+    ["a plain rule", "dev:\n\tnpm run dev\n"],
+    ["prerequisites", ".PHONY: dev\ndev: deps\n\tnpm run dev\n"],
+    ["several targets", "start dev serve:\n\tnpm run dev\n"],
+    ["a double-colon rule", "dev::\n\tnpm run dev\n"],
+    ["CRLF line endings", "all:\r\n\techo\r\ndev:\r\n\tnpm run dev\r\n"],
+  ])("runs make dev for %s", async (_name, makefile) => {
+    await writeFile(join(tmpDir, "Makefile"), makefile);
+    expect(await detectDevCommand(tmpDir, { env: {} })).toEqual({
+      args: ["make", "dev"],
+      source: "Makefile dev target",
+    });
+  });
+
+  test.each([
+    ["only .PHONY names it", ".PHONY: dev\nbuild:\n\ttrue\n"],
+    ["it is a prerequisite", "all: dev\n\ttrue\n"],
+    ["it is part of a name", "dev-server:\n\ttrue\nmy.dev:\n\ttrue\n"],
+    ["it is a variable", "dev := 1\ndev ::= 1\ndev :::= 1\ndev = a:b\n"],
+    ["it is a comment", "# dev: starts the app\nbuild:\n\ttrue\n"],
+    ["it is in a recipe", "build:\n\tdev: x\n"],
+  ])("finds nothing when %s", async (_name, makefile) => {
+    await writeFile(join(tmpDir, "Makefile"), makefile);
+    expect(await detectDevCommand(tmpDir)).toBeNull();
+  });
+
+  test("runs another target, and names the ones it runs side by side", async () => {
+    await writeFile(
+      join(tmpDir, "Makefile"),
+      "run:\n\t$(MAKE) -j2 api web\napi:\n\tuvicorn app:app\nweb:\n\tnpm run dev\n",
+    );
+    expect(await detectDevCommand(tmpDir, { env: {} })).toEqual({
+      args: ["make", "run"],
+      source: "Makefile run target",
+      makeProcesses: [
+        { name: "api", command: "make api" },
+        { name: "web", command: "make web" },
+      ],
+    });
+  });
+
+  test("reads the file make picks", async () => {
+    await writeFile(join(tmpDir, "GNUmakefile"), "build:\n\ttrue\n");
+    await writeFile(join(tmpDir, "Makefile"), "dev:\n\ttrue\n");
+    expect(await detectDevCommand(tmpDir)).toBeNull();
+  });
+
+  test("finds nothing inside make, so a dev target can't run itself", async () => {
+    await writeFile(join(tmpDir, "Makefile"), "dev:\n\tsentry local\n");
+    const env = { MAKELEVEL: "1" };
+    expect(await detectDevCommand(tmpDir, { env })).toBeNull();
+  });
+
+  test("comes after every other marker", async () => {
+    await writeFile(join(tmpDir, "Makefile"), "dev:\n\tdocker compose up\n");
+    await writeFile(join(tmpDir, "compose.yml"), "services: {}\n");
+    expect((await detectDevCommand(tmpDir))!.source).toBe("compose.yml");
   });
 });

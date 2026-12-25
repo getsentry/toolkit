@@ -34,7 +34,7 @@ export const createDashboardOutputSchema = z.object({
 export default defineTool({
   name: "create_dashboard",
   title: "Create Dashboard",
-  skills: ["project-management"],
+  access: ["project-management"],
   requiredScopes: ["org:read"],
   description: (context) =>
     [
@@ -77,6 +77,7 @@ export default defineTool({
       "Default time range, such as `24h` or `14d`.",
     ),
   },
+  undo: { tool: "delete_dashboard" },
   annotations: {
     readOnlyHint: false,
     destructiveHint: false,

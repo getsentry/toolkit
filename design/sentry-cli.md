@@ -6,8 +6,9 @@ a terminal, with as little setup as the current project allows.
 ## Intent
 
 - Zero config. The CLI finds the org and project from the arguments, then
-  the saved defaults, then DSNs in the project, so most commands run with no
-  target.
+  DSNs in the project, then the saved defaults, so most commands run with no
+  target. DSNs beat the saved defaults because the defaults are global and
+  were saved in some other directory.
 - Commands follow `gh` conventions, so a user who knows `gh` can guess them.
 - Agents are first-class users. Every list and view command has JSON output
   and predictable behavior, and the CLI ships its own agent skill.
@@ -101,10 +102,6 @@ a terminal, with as little setup as the current project allows.
   `--timezone`, `--failure-issue-threshold`, and `--recovery-threshold` still
   require `--schedule`: a check-in can update a monitor only with its
   schedule, and a DSN cannot read the current one.
-
-- `sentry dashboard widget edit` and `delete` still need `--index` or
-  `--title` to name the widget: the variadic `[<org/project>] <dashboard>`
-  arguments they share leave no positional slot for it.
 
 - `sentry dashboard view --refresh` keeps redrawing through a flag instead of
   its own command.

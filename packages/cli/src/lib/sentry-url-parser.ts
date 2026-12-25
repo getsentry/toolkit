@@ -8,6 +8,10 @@
  * so that subsequent API calls reach the correct instance.
  */
 
+import {
+  matchSentryWebPage,
+  type SentryWebPageMatch,
+} from "@sentry/api/client";
 import { isSaaSTrustOrigin } from "@sentry/toolkit-core/sentry-origin";
 import {
   clearPersistedDefaultUrl,
@@ -57,297 +61,97 @@ export type ParsedSentryUrl = {
   dashboardId?: string;
 };
 
+/** What a URL names in its organization. */
+type UrlItem = Omit<ParsedSentryUrl, "baseUrl" | "org">;
+
 /**
- * Try to match /organizations/{org}/... path patterns.
- *
- * @returns Parsed result or null if pattern doesn't match
+ * The current path of a page, for the ones that links from before a move
+ * still use: `traces/{id}/` and `replays/{id}/`.
  */
-function matchOrganizationsPath(
-  baseUrl: string,
+function toCurrentPath(segments: string[]): string[] {
+  const [root, ...rest] = segments;
+  if (root === "traces" && rest.length > 0) {
+    return [
+      "explore",
+      "traces",
+      "trace",
+      ...rest.slice(rest[0] === "trace" ? 1 : 0),
+    ];
+  }
+  return root === "traces" || root === "replays"
+    ? ["explore", ...segments]
+    : segments;
+}
+
+/**
+ * The web page at a path, or the one that the path is a part of: a tab such as
+ * `issues/{id}/activity/` belongs to `issues/{id}/`.
+ */
+function findPage(segments: string[]): SentryWebPageMatch | undefined {
+  for (let length = segments.length; length > 0; length -= 1) {
+    // The SDK decodes parameters. Escape them, so callers get what the URL has
+    // and `%2F` can't turn into a separator.
+    const path = segments.slice(0, length).join("/").replaceAll("%", "%25");
+    const match = matchSentryWebPage(`/${path}/`);
+    if (match) {
+      return match;
+    }
+  }
+  return;
+}
+
+/** What a web page shows, or null when its ID is malformed. */
+function pageItem(match: SentryWebPageMatch): UrlItem | null {
+  switch (match.page) {
+    case "issue":
+      return { issueId: match.path.issue_id };
+    case "issueEvent":
+      return { issueId: match.path.issue_id, eventId: match.path.event_id };
+    case "trace":
+      return { traceId: match.path.trace_id };
+    case "replay": {
+      const replayId = tryNormalizeHexId(match.path.replay_id);
+      return replayId ? { replayId } : null;
+    }
+    case "dashboard":
+      return { dashboardId: match.path.dashboard_id };
+    case "projectSettings":
+      return { project: match.path.project_slug };
+    default:
+      // A list, such as `issues`, names only the organization.
+      return {};
+  }
+}
+
+/** Match the paths that `@sentry/api` doesn't describe. */
+function otherItem(
   segments: string[],
   searchParams: URLSearchParams,
-): ParsedSentryUrl | null {
-  if (segments[0] !== "organizations" || !segments[1]) {
-    return null;
+): UrlItem | null {
+  const [root, second, third] = segments;
+  if (root === "share" && second === "issue" && third) {
+    return { shareId: third };
   }
-
-  const org = segments[1];
-
-  // /organizations/{org}/issues/{id}/ (optionally with /events/{eventId}/)
-  if (segments[2] === "issues" && segments[3]) {
-    const eventId =
-      segments[4] === "events" && segments[5] ? segments[5] : undefined;
-    return { baseUrl, org, issueId: segments[3], eventId };
+  if (root === "feedback" && segments.length === 1) {
+    const match = searchParams.get("feedbackSlug")?.match(FEEDBACK_SLUG_RE);
+    return match ? { project: match[1], issueId: match[2] } : {};
   }
-
-  if (segments[2] === "share" && segments[3] === "issue" && segments[4]) {
-    return { baseUrl, org, shareId: segments[4] };
-  }
-
-  const tracePath = matchTracePath(segments, 2);
-  if (tracePath.status === "detail") {
-    return { baseUrl, org, traceId: tracePath.traceId };
-  }
-
-  const replayPath = matchReplayPath(segments, 2);
-  if (replayPath.status === "detail") {
-    return { baseUrl, org, replayId: replayPath.replayId };
-  }
-  if (replayPath.status === "invalid") {
-    return null;
-  }
-
-  const feedbackPath = matchFeedbackPath(segments, 2, searchParams);
-  if (feedbackPath) {
-    return { baseUrl, org, ...feedbackPath };
-  }
-
-  // /organizations/{org}/dashboard/{id}/
-  if (segments[2] === "dashboard" && segments[3]) {
-    return { baseUrl, org, dashboardId: segments[3] };
-  }
-
-  // /organizations/{org}/ (org only)
-  return { baseUrl, org };
+  const isList =
+    root === "explore" && (second === "traces" || second === "replays");
+  return isList || segments.length === 0 ? {} : null;
 }
 
 /**
- * Try to match /settings/{org}/projects/{project}/ path pattern.
- *
- * @returns Parsed result or null if pattern doesn't match
+ * The organization in a SaaS hostname such as `my-org.sentry.io`. Self-hosted
+ * instances don't use this pattern.
  */
-function matchSettingsPath(
-  baseUrl: string,
-  segments: string[],
-): ParsedSentryUrl | null {
-  if (
-    segments[0] !== "settings" ||
-    !segments[1] ||
-    segments[2] !== "projects" ||
-    !segments[3]
-  ) {
-    return null;
-  }
-
-  return { baseUrl, org: segments[1], project: segments[3] };
-}
-
-/**
- * Match the path portion of a SaaS subdomain-style URL against known patterns.
- *
- * Extracts entity-specific fields (issueId, traceId, dashboardId, etc.)
- * from the path segments. Returns a partial result to merge with org/baseUrl,
- * or null if no pattern matches.
- */
-function matchSubdomainPath(
-  segments: string[],
-  searchParams: URLSearchParams,
-): Omit<ParsedSentryUrl, "baseUrl" | "org"> | null {
-  // /issues/{id}/ (optionally with /events/{eventId}/)
-  if (segments[0] === "issues" && segments[1]) {
-    const eventId =
-      segments[2] === "events" && segments[3] ? segments[3] : undefined;
-    return { issueId: segments[1], eventId };
-  }
-  const tracePath = matchTracePath(segments, 0);
-  if (tracePath.status === "detail") {
-    return { traceId: tracePath.traceId };
-  }
-  if (tracePath.status === "list") {
-    // A bare trace list URL (e.g. `/explore/traces/`) resolves to the org,
-    // matching the replay-list behavior below.
-    return {};
-  }
-
-  const replayPath = matchReplayPath(segments, 0);
-  if (replayPath.status === "detail") {
-    return { replayId: replayPath.replayId };
-  }
-  if (replayPath.status === "invalid") {
-    return null;
-  }
-  if (replayPath.status === "list") {
-    return {};
-  }
-  return matchSubdomainTailPath(segments, searchParams);
-}
-
-function matchSubdomainTailPath(
-  segments: string[],
-  searchParams: URLSearchParams,
-): Omit<ParsedSentryUrl, "baseUrl" | "org"> | null {
-  // /settings/projects/{project}/ (org-scoped subdomain settings URL)
-  if (segments[0] === "settings" && segments[1] === "projects" && segments[2]) {
-    return { project: segments[2] };
-  }
-  // /dashboard/{id}/
-  if (segments[0] === "dashboard" && segments[1]) {
-    return { dashboardId: segments[1] };
-  }
-  // /share/issue/{shareId}/
-  if (segments[0] === "share" && segments[1] === "issue" && segments[2]) {
-    return { shareId: segments[2] };
-  }
-  const feedbackPath = matchFeedbackPath(segments, 0, searchParams);
-  if (feedbackPath) {
-    return feedbackPath;
-  }
-  // Bare org subdomain URL (no path segments)
-  if (segments.length === 0) {
-    return {};
-  }
-  return null;
-}
-
-/**
- * Match a trace path, canonical or legacy.
- *
- * The trace detail view is mounted at `trace/:traceSlug/`. Canonical URLs are
- * `explore/traces/trace/{id}/`; the `trace/` segment is what distinguishes a
- * detail URL from the traces list. Legacy `traces/{id}/` (no `explore/` prefix,
- * no `trace/` segment) is still accepted so previously-copied links keep
- * resolving.
- *
- * The `trace/` segment is only optional in the legacy non-`explore/` form.
- * Under the `explore/` prefix the `trace/` segment is required — otherwise a
- * URL like `explore/traces/{something}/` (e.g. a future sub-route) would be
- * misread as a trace detail with a bogus ID.
- */
-function matchTracePath(
-  segments: string[],
-  startIndex: number,
-): { status: "absent" | "list" } | { status: "detail"; traceId: string } {
-  let index = startIndex;
-  const hasExplorePrefix = segments[index] === "explore";
-  if (hasExplorePrefix) {
-    index += 1;
-  }
-  if (segments[index] !== "traces") {
-    return { status: "absent" };
-  }
-  index += 1;
-
-  const hasTraceSegment = segments[index] === "trace";
-  if (hasTraceSegment) {
-    index += 1;
-  } else if (hasExplorePrefix) {
-    // `explore/traces/` without the `trace/` segment is the list route (or an
-    // unrelated sub-route), never a detail — don't treat the next segment as an ID.
-    return { status: "list" };
-  }
-
-  const traceId = segments[index];
-  if (!traceId) {
-    return { status: "list" };
-  }
-
-  return { status: "detail", traceId };
-}
-
-/** Match a Feedback detail path and extract its project slug and group ID. */
-function matchFeedbackPath(
-  segments: string[],
-  startIndex: number,
-  searchParams: URLSearchParams,
-): Omit<ParsedSentryUrl, "baseUrl" | "org"> | null {
-  if (
-    segments[startIndex] !== "feedback" ||
-    segments.length !== startIndex + 1
-  ) {
-    return null;
-  }
-
-  const feedbackSlug = searchParams.get("feedbackSlug");
-  const match = feedbackSlug?.match(FEEDBACK_SLUG_RE);
-  if (!match) {
-    return {};
-  }
-  return { project: match[1], issueId: match[2] };
-}
-
-function matchReplayPath(
-  segments: string[],
-  startIndex: number,
-):
-  | { status: "absent" | "list" | "invalid" }
-  | { status: "detail"; replayId: string } {
-  let replayId: string | undefined;
-
-  if (
-    segments[startIndex] === "explore" &&
-    segments[startIndex + 1] === "replays"
-  ) {
-    replayId = segments[startIndex + 2];
-  } else if (segments[startIndex] === "replays") {
-    replayId = segments[startIndex + 1];
-  } else {
-    return { status: "absent" };
-  }
-
-  if (!replayId) {
-    return { status: "list" };
-  }
-
-  const normalizedReplayId = tryNormalizeHexId(replayId);
-  if (!normalizedReplayId) {
-    return { status: "invalid" };
-  }
-
-  return { status: "detail", replayId: normalizedReplayId };
-}
-
-/**
- * Try to extract org from a SaaS subdomain-style URL.
- *
- * Matches `https://{org}.sentry.io/issues/{id}/` and similar paths
- * where the org is in the hostname rather than the URL path.
- * Only applies to SaaS URLs — self-hosted instances don't use this pattern.
- *
- * @returns Parsed result or null if not a subdomain-style SaaS URL with a known path
- */
-function matchSubdomainOrg(
-  baseUrl: string,
-  hostname: string,
-  segments: string[],
-  searchParams: URLSearchParams,
-): ParsedSentryUrl | null {
-  // Must be a subdomain of sentry.io (e.g., "my-org.sentry.io")
-  if (!hostname.endsWith(`.${DEFAULT_SENTRY_HOST}`)) {
-    return null;
-  }
-
-  const org = hostname.slice(0, -`.${DEFAULT_SENTRY_HOST}`.length);
-
-  // Skip region subdomains (us.sentry.io, de.sentry.io, etc.) —
-  // these are API hosts, not org subdomains.
-  if (org.length <= 2) {
-    return null;
-  }
-
-  const pathResult = matchSubdomainPath(segments, searchParams);
-  if (!pathResult) {
-    return null;
-  }
-  return { baseUrl, org, ...pathResult };
-}
-
-/**
- * Try to match /share/issue/{shareId}/ path pattern.
- *
- * Catches share URLs on non-subdomain hosts (bare `sentry.io`, self-hosted).
- * Subdomain share URLs (e.g., `gibush-kq.sentry.io/share/issue/...`) are
- * handled by {@link matchSubdomainOrg} which extracts the org from the subdomain.
- *
- * @returns Parsed result or null if pattern doesn't match
- */
-function matchSharePath(
-  baseUrl: string,
-  segments: string[],
-): ParsedSentryUrl | null {
-  if (segments[0] !== "share" || segments[1] !== "issue" || !segments[2]) {
-    return null;
-  }
-  return { baseUrl, shareId: segments[2] };
+function orgFromHostname(hostname: string): string | undefined {
+  const suffix = `.${DEFAULT_SENTRY_HOST}`;
+  const org = hostname.endsWith(suffix)
+    ? hostname.slice(0, -suffix.length)
+    : "";
+  // Region subdomains (us.sentry.io, de.sentry.io) are API hosts.
+  return org.length > 2 ? org : undefined;
 }
 
 /**
@@ -397,13 +201,24 @@ export function parseSentryUrl(input: string): ParsedSentryUrl | null {
 
   const baseUrl = `${url.protocol}//${url.host}`;
   const segments = url.pathname.split("/").filter(Boolean);
+  const orgInPath = segments[0] === "organizations" ? segments[1] : undefined;
+  const path = toCurrentPath(orgInPath ? segments.slice(2) : segments);
 
-  return (
-    matchOrganizationsPath(baseUrl, segments, url.searchParams) ??
-    matchSettingsPath(baseUrl, segments) ??
-    matchSubdomainOrg(baseUrl, url.hostname, segments, url.searchParams) ??
-    matchSharePath(baseUrl, segments)
+  const page = findPage(
+    orgInPath ? ["organizations", orgInPath, ...path] : path,
   );
+  const item = page ? pageItem(page) : otherItem(path, url.searchParams);
+  if (orgInPath) {
+    // Any other page still names the organization.
+    return item || !page ? { baseUrl, org: orgInPath, ...item } : null;
+  }
+  // A project's settings have the organization in the path too.
+  const org = page?.path.organization_slug ?? orgFromHostname(url.hostname);
+  if (item && org) {
+    return { baseUrl, org, ...item };
+  }
+  // A share link works without an organization.
+  return item?.shareId ? { baseUrl, ...item } : null;
 }
 
 /**

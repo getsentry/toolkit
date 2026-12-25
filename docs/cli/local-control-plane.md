@@ -1,8 +1,8 @@
 # Local daemon and browser viewer
 
-`local run --session <name>` and `local serve --session <name>` capture into an
-isolated session owned by a background, loopback-only daemon. Both join the
-open session with that name and create one only when none is open, so runs at
+`local run` and `local serve` capture into an isolated session owned by a
+background, loopback-only daemon. `--session <name>` names it, and it has the
+directory's name otherwise. Both join the open session with that name and create one only when none is open, so runs at
 the same time share a session. Each holds a lease on it: a session that runs
 created closes when the last lease ends, and one made with `local session
 create` stays open until `local session close`. A lease ends when the run gives
@@ -23,16 +23,30 @@ after, and the next session command starts it again.
 ```sh
 sentry local run --session web -- npm run dev
 sentry local session list --json
-sentry local event list web --json
-sentry local event view web <event-id> --json
-sentry local trace list web
-sentry local trace view web <trace-id>
+sentry local tail web
+sentry issue list @local/web --json
+sentry event view @local/<event-id> --json
+sentry trace list @local/web
+sentry trace view @local/<trace-id>
 sentry local envelope list web --json
 sentry local session reset web
 sentry local session close web
 sentry local daemon status
 sentry local daemon stop
 ```
+
+The daemon can't listen on another interface or take listed origins, and one
+that already runs keeps its port. With a non-loopback `--host`, with
+`--allowed-origin`, or with a `--port` other than 8969, both commands therefore
+use a plain receiver of their own, without a session. They do that too when the
+daemon can't start, for example because the daemon of another config directory
+holds 8969. With `--session`, each of these is an error instead
+(`joinCommandSession` in `command-session.ts`).
+
+When a plain receiver or an older Spotlight already runs on port 8969, such as
+one in a container, a `local run` without `--session` captures into its session
+on the daemon's free port, and each app port (`app-port.ts`) also sends a copy
+to that receiver. A copy that fails is dropped.
 
 `local run --verify` uses an ephemeral receiver and cannot be combined with
 `--session` or `--open`. Invalid combinations are rejected before a receiver or
@@ -44,6 +58,13 @@ used, because an SDK that ignores `SENTRY_SPOTLIGHT` still sends to 8969. A busy
 `--port` that you pass fails right away. Verify prints no viewer link, because
 its receiver stops after the first envelope.
 
+The daemon's plain `/stream` and `/api/<project>/envelope/`, and OTLP's
+`/v1/traces` and `/v1/logs` there, take envelopes for the newest open session,
+the one that `@local` reads by default. An SDK that knows only the port, such as
+with `spotlight: true`, then needs no setup. As at a plain receiver, these may
+be addressed to another hostname, such as `10.0.2.2` from an Android emulator.
+They answer 404 when no session is open.
+
 Each session has one URL, such as `http://127.0.0.1:8969/stream/<id>`. SDKs
 POST envelopes to it and viewers GET its event stream. It carries no key.
 The stream first replays the envelopes the session holds, then sends a
@@ -54,22 +75,30 @@ session's stream ends there; an open one goes on with new envelopes.
 transport posts to, and `<url>/api/<project>/envelope/`, which Go, Rust, Ruby,
 and PHP build from a DSN such as `http://local@127.0.0.1:<port>/stream/<id>/0`.
 Node.js and Python post to the URL as is. Ruby uses only the host and port
-from `SENTRY_SPOTLIGHT` and posts to `/stream`, so the session path is lost,
-and Ruby needs the DSN form. Session create and view also return
-that DSN as `dsn`, on the IP address the daemon listens on, such as
+from `SENTRY_SPOTLIGHT` and posts to `/stream`, so outside `local run` the
+session path is lost, and Ruby needs the DSN form. Session create and view
+also return that DSN as `dsn`, on the IP address the daemon listens on, such as
 `http://key@127.0.0.1:<port>/stream/<id>/0`.
-`local run --session` sets `SENTRY_DSN` to it when `SENTRY_DSN` is unset and the
-app is a detected Ruby, Go, or Rust app, the command is a Go, Rust, Elixir, or
-Ruby tool (`go`, `cargo`, `mix`, `iex`, `elixir`, `ruby`, `bundle`, `rails`,
-`rake`, `rackup`, `puma`, `sidekiq`, `rspec`), or a project with a `Gemfile`
-starts through `foreman`, `overmind`, or a `bin/` script. It warns when a
-`.env`, `.env.local`, or `.env.development` file also sets `SENTRY_DSN`, since
-dotenv loaders that keep existing variables then use the session DSN. Other
-commands get only `SENTRY_SPOTLIGHT`: the Node.js and Python SDKs read both
-variables and would send every event twice, and so does a Deno app that uses
-`npm:@sentry/node`. Compiled Go and Rust binaries, and `@sentry/deno`, which
-never reads `SENTRY_DSN`, take `dsn` from `local session view <name> --json`
-by hand. Those SDKs copy
+`local run` gives each app a loopback port that forwards to its receiver or
+session URL until the run exits, whatever path the SDK posts to. Browser
+variables such as `VITE_SENTRY_SPOTLIGHT` keep the receiver's or session's URL,
+so a bundle or an open tab still works after a restart. `SENTRY_SPOTLIGHT` and
+`SENTRY_DSN` both name the app's port. An SDK that reads both sends every
+envelope twice, and the port forwards one: it drops an envelope whose items,
+apart from client reports, already arrived the other way. The items must match
+byte for byte, so two equal logs that an app sends the same way both stay.
+`SENTRY_DSN` is `http://key@127.0.0.1:<port>/stream/0`; its path is under
+`/stream`, so receivers of every version drop the spans SDKs record for their
+own deliveries. The app gets no DSN when the environment sets one, also under a
+framework prefix such as `NEXT_PUBLIC_SENTRY_DSN`, or when `http_proxy` is set,
+since the SDK would send through the proxy. One in a dotenv file doesn't count:
+dotenv loaders keep variables that are already set, so `local run` warns that
+its DSN wins. In a directory whose only project file is Python's, the app gets
+no DSN, since with one `sentry-python` sends only sampled traces to Spotlight.
+`SENTRY_DSN` is then empty when a dotenv file there has a DSN, and unset
+otherwise. An SDK that reads only `SENTRY_DSN`, such as Go's, reaches the run
+only when it gets one. Outside `local run`, such SDKs take `dsn` from
+`local session view <name> --json`. SDKs copy
 the DSN into each envelope header, so the daemon drops the header's `dsn` key
 before it stores or streams a session envelope.
 Anything on the machine that can reach the daemon can read or send to any
@@ -85,69 +114,26 @@ count of the rest, and the CLI prints a one-line note to stderr. Close, reset, a
 retention changes refuse such a name with HTTP 409 `ambiguous_session`. For control
 clients it lists every match in `sessions` with its `id`, `state`, and `createdAt`;
 viewer and SDK requests get the code only. The CLI reports it as a user error. Daemons from older CLIs answered every shared-name lookup with that 409.
-Session lookup commands accept names quoted or as separate words. For `event view` and
-`envelope view`, the final argument is the telemetry ID; preceding arguments
-form the session name. Event lookup uses the Sentry event ID from the envelope
-header, event/transaction item header, or payload, in that order; envelopes
-without an event ID retain their generated envelope ID as the lookup key.
-Replay SDKs send every segment of a replay with the replay ID as its event ID,
-so a replay segment's lookup key is `<replay_id>:<segment_id>`.
-`event view` resolves a reference in this order: the event ID equal to it; a
-bare replay ID, when every event ID that starts with it is
-`<reference>:<segment_id>`, opens the lowest segment; a prefix of 8 or more
-characters that exactly one event ID starts with. Hex references match in any
-case. A prefix that matches several events gets HTTP 409 with code
-`ambiguous_event` and every matching ID in `eventIds`; the CLI reports it as an
-error (exit code 23) that lists the first 10. A reference shorter than 8
-characters matches no prefix, so short lookup keys keep working.
+Session lookup commands accept names quoted or as separate words. For
+`envelope view`, the final argument is the envelope ID; preceding arguments
+form the session name.
 
-Without `--json`, `session list`, `event list`, and `envelope list` print
-tables. The event table shows each ID as its shortest unique prefix of at least
-8 characters, so it can be passed to `event view`. Uniqueness ignores case, like
-hex references do, so IDs that differ only in case show in full and open by the
-exact match. `--json` prints the control
-plane's response unchanged.
+Without `--json`, `session list` and `envelope list` print tables. `--json`
+prints the control plane's response unchanged. `envelope list` names each
+envelope's item types, and `envelope view` returns one envelope's raw bytes in
+base64.
 
-Each `event list` entry keeps `envelopeId`, `eventId`, and `itemTypes`, and adds
-a summary of the envelope's main item (the first event or transaction, else the
-first log or span batch, else the first item), so an agent can pick what to open
-without viewing every event. Events get the same `type`, `level`, and `title`
-as their `local tail` line: `type` is `error` for an exception, `message` for
-an event without one (`captureMessage`, Python `logging`), or the item type
-(`transaction`, `log`, `span`, `session`, …). A log batch takes its `level`,
-`title`, and `timestamp` from its most severe log. A span batch takes its
-`timestamp` from its segment root, the span marked `is_segment`, else the
-span whose parent is not in the batch, and its `title` from the tail line of
-that segment, such as `GET /ok` for a request span named only `GET`. A
-`feedback` item is titled with its message, not the page or request it was
-sent from. A `sessions` aggregate is titled like the viewer, such as
-`Session counts: 5 exited`. `level`, `title`
-(cut to 200 characters), `timestamp` (ISO 8601, read like the tail reads it), and `traceId`
-appear when the item has them, `count` gives the number of logs in a log batch,
-or the spans in a span batch that the tail counts (`[N spans]` and
-`[+N spans]`, so not the segment spans), and `receivedAt` is
-when the receiver accepted the envelope. `event view` returns the same fields with the envelope.
+The regular commands read issues, events, traces, spans, and logs through the
+Sentry-compatible API under `/api/0/`, such as `sentry log list @local/web`.
+There the daemon joins every retained transaction, span (v1 and v2), and error
+event by trace ID, whatever process sent it, so a request that crosses
+processes is one tree. A span hangs under the span its `parent_span_id` names,
+or is a root when that span is not in the session. An error goes under the span
+in its `contexts.trace.span_id`, else it stays on the trace. A span is failed
+when its status is anything but `ok`, `unset`, `cancelled`, or `unknown`, like
+Sentry's failure rate.
 
-`trace list` and `trace view` read `/sessions/<id>/traces` and
-`/sessions/<id>/traces/<trace-id>`. The daemon joins every retained
-transaction, span (v1 and v2), error event, and log by trace ID, whatever
-process sent it, so a request that crosses processes is one tree. A span hangs
-under the span its `parent_span_id` names, or is a root when that span is not in
-the session. An error goes under the span in its `contexts.trace.span_id`, and a
-log under its `span_id` or `sentry.trace.parent_span_id`; the rest stay on the
-trace. A span is failed when its status is anything but `ok`, `unset`,
-`cancelled`, or `unknown`, like Sentry's failure rate. Each list entry has
-`traceId`, `root`, `rootOp`, `startTimestamp`, `durationMs` (earliest start to
-latest end), `spanCount`, `failedSpanCount`, `errorCount`, and `logCount`;
-`trace view` adds `spans` (the tree, in the hosted trace API's span shape, plus
-`status`, `errors`, and `logs`) and the trace-level `errors` and `logs`. Trace
-IDs resolve like event IDs: the whole ID or a prefix of 8 or more characters,
-in any case. A prefix that matches several traces gets HTTP 409 with code
-`ambiguous_trace` and every match in `traceIds`. A daemon from an older CLI
-answers 404 to these routes; the CLI then asks you to run `local daemon
-restart`.
-
-A session, event, trace, or envelope that does not exist, or that retention has
+A session or envelope that does not exist, or that retention has
 evicted, fails with a not-found error (exit code 23) that names what is missing
 and the list command to run, including with `--json`.
 
@@ -161,7 +147,7 @@ Both stop and restart wait for the previous daemon to release its state and owne
 before reporting success; a rejected stop or shutdown timeout reports an error while
 preserving discovery.
 `daemon stop` and `daemon restart` warn about sessions that were still
-capturing, and `daemon stop` lists them in `capturingSessions`. A `local run --session` or `local serve --session` attached to
+capturing, and `daemon stop` lists them in `capturingSessions`. A `local run` or `local serve` attached to
 one prints a single warning once the daemon is gone and stops reconnecting. A
 wrapped app keeps running, but nothing captures its telemetry until the command
 is restarted.
@@ -178,21 +164,21 @@ process dies during that critical section, startup preserves the guard and repor
 its path; confirm the owning process has stopped before removing the guard and
 retrying.
 Startup waits through the listener retry window and preserves active startup locks.
-If a server that is not a Local daemon, such as a foreground `local serve` or a
-`local run` without `--session`, already answers on the port, startup fails right
-away and asks you to stop it or pass `--port`.
+If a server that is not a Local daemon, such as an older Spotlight, a foreground
+`local serve --host 0.0.0.0`, already holds port 8969, the
+daemon starts on a free port instead and prints which one. Commands find it
+through the discovery file, and session URLs and DSNs carry that port. With an
+explicit `--port` that such a server holds, startup fails right away and asks
+you to stop it or pass another `--port`.
 Concurrent foreground and managed starts join the same daemon: session creation
 waits for a live foreground owner to publish authenticated discovery, even if a
 competing child exits before that owner finishes binding.
 Incomplete owner files receive a five-second grace period. Once safely reclaimed,
 ownership is claimed under the same guard, including on the final retry.
 
-When a managed daemon owns the requested port, plain `local run` and `local serve`
-cannot use its protected receiver as a legacy `/stream` endpoint. A plain
-`local run` without `--port` then captures on a free port and says so, because the
-daemon keeps the default port while it retains sessions. With an explicit
-`--port`, and for `local serve`, they require `--session <name>` or a different
-`--port`.
+The daemon keeps port 8969 while it retains sessions. A `local run` that needs a
+plain receiver, as with `--allowed-origin`, then captures on a free port and says
+so. `local serve` asks for another `--port`.
 
 ## Envelope retention
 
@@ -325,8 +311,8 @@ View events at https://local.sentry.dev/?url=http%3A%2F%2Flocalhost%3A8969%2Fstr
 
 Session create/view and daemon start/status summaries include the same link.
 It opens the hosted viewer and connects to the plain receiver address, so named
-sessions appear in the picker automatically. Output for one session (`run
---session`, `serve --session`, and session create/view) also adds that
+sessions appear in the picker automatically. Output for one session (`run`,
+`serve`, and session create/view) also adds that
 session's ID, so the viewer opens it instead of the first session:
 
 ```text
@@ -349,7 +335,7 @@ that permission is unanswered, the landing shows an **Allow access** card whose
 button sends one request to the receiver's `/health` to raise Chrome's prompt.
 After a block, the card explains how to turn it back on in site settings. A
 viewer served from localhost never needs it. Alternatively, run either
-command with `--session <name> --open` to open that link on that session.
+command with `--open` to open that link on its session.
 The picker groups sessions as **Capturing** and **Saved**, including sessions
 created after the viewer opens. The daemon sends changes as they happen; Refresh
 sessions reconnects to the list. Each row shows the last folders of the working directory;
@@ -473,7 +459,7 @@ has no event ID, as Relay answers; sentry-elixir retries anything else.
 A receiver or session keeps one copy of an error, transaction, or feedback
 envelope per event ID while that copy is retained; a resent copy, such as one
 from an SDK that sends to both Spotlight and a DSN, still gets 200 but is not
-stored or streamed. The event ID is the one `local event list` shows: the
+stored or streamed. The event ID is the
 header `event_id`, else the event or transaction item's. Envelopes with no
 event ID, and other item types that reuse one (replay segments share the
 replay ID, and sentry-java and sentry-elixir give each check-in status the
@@ -490,7 +476,7 @@ are malformed remain available for raw inspection and byte-exact download throug
 their receiver IDs. An event item that is not JSON shows as `invalid`, not as an error.
 Receivers drop `http.client` spans and breadcrumbs for requests to their own
 loopback `/_local/` and `/stream` routes on the same port, which SDKs record for
-their own deliveries, and do not retain an envelope that has nothing else left.
+their own deliveries. They do not retain an envelope that has nothing else left.
 Clearing a capture invalidates pending admissions, and closing a session drains
 accepted work before its final stream event.
 
@@ -504,3 +490,26 @@ npm and native binaries on Linux, macOS, and Windows.
 
 `pnpm --filter local test` includes viewer tests with a real receiver and SSE
 connection, as well as scoped reset/close integration coverage.
+
+### Agent-debugging fixture
+
+`packages/cli/test/fixtures/local-agent-server.ts` is a small Hono server that
+produces a normal database request, an agent/MCP trace, and an intentional
+failure. It sends only to the local server unless you set `SENTRY_DSN`. Don't
+run it with production credentials.
+
+```bash
+# Terminal 1: the receiver
+sentry local serve --json --attributes
+
+# Terminal 2: the fixture
+SENTRY_SPOTLIGHT=http://localhost:8969/stream \
+  pnpm --filter sentry run ts test/fixtures/local-agent-server.ts
+
+# Terminal 3: one request per telemetry shape; the last one returns HTTP 500
+curl http://127.0.0.1:3030/api/users/42
+curl -X POST http://127.0.0.1:3030/api/agent/run \
+  -H 'content-type: application/json' \
+  -d '{"prompt":"Where is the rate limit configured?"}'
+curl -i http://127.0.0.1:3030/api/broken
+```

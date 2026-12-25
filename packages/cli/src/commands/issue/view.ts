@@ -28,6 +28,7 @@ import {
   FRESH_FLAG,
 } from "../../lib/list-command.js";
 import { logger } from "../../lib/logger.js";
+import { serverOf } from "../../lib/org-server.js";
 import { resolveEffectiveOrg } from "../../lib/region.js";
 import {
   collectReplayIds,
@@ -308,14 +309,7 @@ async function openIssuesInBrowser(
 
   const issues = await mapIssueArgsConcurrently(
     argsToOpen,
-    async (issueArg) => {
-      const { issue } = await resolveIssue({
-        issueArg,
-        cwd,
-        command: "view",
-      });
-      return issue;
-    },
+    async (issueArg) => await resolveIssue({ issueArg, cwd, command: "view" }),
     (issueArg, reason) => {
       log.warn(
         `Failed to open issue ${issueArg.text}: ${stringifyUnknown(reason)}`,
@@ -323,13 +317,14 @@ async function openIssuesInBrowser(
     },
   );
 
-  for (const issue of issues) {
+  for (const { issue } of issues) {
     // oxlint-disable-next-line no-await-in-loop -- opens browser tabs one at a time, in order
     await openInBrowser(issue.permalink, "issue");
   }
 }
 
 export const viewCommand = buildCommand({
+  supportsLocal: true,
   docs: {
     brief: "View details of one or more issues",
     fullDescription:
@@ -352,6 +347,10 @@ export const viewCommand = buildCommand({
       {
         description: "View the most recent issue",
         run: "issue view @latest",
+      },
+      {
+        description: "View the most recent issue in Sentry Local (no login)",
+        run: "issue view @local/@latest",
       },
       {
         description:
@@ -460,6 +459,14 @@ export const viewCommand = buildCommand({
       issues: views,
       requestedCount: issueArgs.length,
     });
+    const local = views.find(({ org }) => !serverOf(org).sentryIssues);
+    if (local) {
+      const events = sentry`issue events ${local.org}/${local.issue.id}`;
+      const note = serverOf(local.org).issuesNote;
+      return {
+        hint: `Tip: Use '${events}' to list its events.${note ? `\n${note}` : ""}`,
+      };
+    }
     return {
       hint: `Tip: Use '${sentry`issue explain ${primaryArg}`}' for AI root cause analysis`,
     };

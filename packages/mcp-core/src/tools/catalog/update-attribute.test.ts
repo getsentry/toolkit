@@ -29,7 +29,6 @@ const params: UpdateAttributeParams = {
   organizationSlug: "sentry-mcp-evals",
   regionUrl: null,
   projectSlug: "cloudflare-mcp",
-  delete: false,
   datasets: ["spans"],
   attributeKey: "custom.tier",
   attributeType: "string",
@@ -261,12 +260,7 @@ describe("update_attribute", () => {
   });
 
   describe("rejected before calling Sentry", () => {
-    it.each<[string, Partial<UpdateAttributeParams>, string]>([
-      [
-        "a delete",
-        { delete: true },
-        "update_attribute does not support context deletion yet.",
-      ],
+    it.each<[string, Record<string, unknown>, string]>([
       [
         "an array attribute",
         { attributeType: "array" },
@@ -277,11 +271,14 @@ describe("update_attribute", () => {
         { datasets: [] },
         "Pass at least one dataset in `datasets`.",
       ],
-    ])("rejects %s", async (_case, overrides, message) => {
-      mockSave([savedContext()]);
-
-      await expectUserInputError(update(overrides), message);
-      expect(requests).toHaveLength(0);
+    ])("rejects %s", (_case, overrides, message) => {
+      expect(() =>
+        prepareToolParams({
+          tool: updateAttribute,
+          params: { ...params, ...overrides },
+          context: getServerContext(),
+        }),
+      ).toThrow(message);
     });
   });
 
@@ -323,7 +320,6 @@ describe("update_attribute", () => {
         organizationSlug: "sentry-mcp-evals",
         regionUrl: null,
         projectSlug: "cloudflare-mcp",
-        delete: false,
         datasets: ["spans"],
         attributeKey: "custom.tier",
         attributeType: "string",

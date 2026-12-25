@@ -755,10 +755,10 @@ describe("acquireLock", () => {
 
   test("propagates the mkdir EEXIST when the parent path is a regular file", () => {
     // Edge case from review: if the lock's parent path is an existing regular
-    // file, mkdirSync throws EEXIST. Because mkdir runs OUTSIDE the
-    // writeFileSync try/catch, that EEXIST propagates directly. If mkdir were
-    // inside the try, the EEXIST would be routed into handleExistingLock,
-    // which would then fail reading the lock under a non-directory with a
+    // file, mkdirSync throws EEXIST. Because mkdir runs OUTSIDE the lock
+    // loop, that EEXIST propagates directly. If it reached the loop, the
+    // EEXIST would be taken for a held lock, and reading the lock under a
+    // non-directory would then fail with a
     // misleading ENOTDIR. Asserting EEXIST therefore guards mkdir's placement.
     const fileAsDir = join(testDir, "not-a-dir");
     writeFileSync(fileAsDir, "i am a file");

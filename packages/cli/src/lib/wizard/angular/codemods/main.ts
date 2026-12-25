@@ -11,6 +11,10 @@ import {
   type ProxifiedModule,
 } from "magicast";
 import { getDataCollectionSnippet } from "../../utils/data-collection.js";
+import {
+  DEFAULT_REPLAY_SAMPLE_RATES,
+  type ReplaySampleRates,
+} from "../../utils/replay-sample-rates.js";
 
 /** Add the Sentry import and `Sentry.init()` call to the entry module. */
 export function updateAppEntryMod(
@@ -21,6 +25,7 @@ export function updateAppEntryMod(
     replay: boolean;
   },
   reduceDataCollection: boolean,
+  replaySampleRates: ReplaySampleRates = DEFAULT_REPLAY_SAMPLE_RATES,
 ): ProxifiedModule {
   originalAppModuleMod.imports.$add({
     from: "@sentry/angular",
@@ -33,6 +38,7 @@ export function updateAppEntryMod(
     dsn,
     selectedFeatures,
     reduceDataCollection,
+    replaySampleRates,
   );
 
   return originalAppModuleMod;
@@ -47,8 +53,13 @@ function insertInitCall(
     replay: boolean;
   },
   reduceDataCollection: boolean,
+  replaySampleRates: ReplaySampleRates,
 ): void {
-  const initCallArgs = getInitCallArgs(dsn, selectedFeatures);
+  const initCallArgs = getInitCallArgs(
+    dsn,
+    selectedFeatures,
+    replaySampleRates,
+  );
   const initCall = builders.functionCall("Sentry.init", initCallArgs);
   const originalAppModuleModAst = originalAppModuleMod.$ast as t.Program;
 
@@ -86,6 +97,7 @@ export function getInitCallArgs(
     performance: boolean;
     replay: boolean;
   },
+  replaySampleRates: ReplaySampleRates = DEFAULT_REPLAY_SAMPLE_RATES,
 ): InitCallArgs {
   const initCallArgs: InitCallArgs = {
     dsn,
@@ -105,8 +117,10 @@ export function getInitCallArgs(
     if (selectedFeatures.replay) {
       integrations.push(builders.functionCall("Sentry.replayIntegration"));
 
-      initCallArgs["replaysSessionSampleRate"] = 0.1;
-      initCallArgs["replaysOnErrorSampleRate"] = 1.0;
+      initCallArgs["replaysSessionSampleRate"] =
+        replaySampleRates.sessionSampleRate;
+      initCallArgs["replaysOnErrorSampleRate"] =
+        replaySampleRates.onErrorSampleRate;
     }
   }
 

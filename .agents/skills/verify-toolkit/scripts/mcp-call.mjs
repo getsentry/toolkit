@@ -59,7 +59,7 @@ const [command, args] =
         [
           "--experimental-strip-types",
           "--import",
-          join(repo, "scripts/strip-types-resolve.mjs"),
+          pathToFileURL(join(repo, "scripts/strip-types-resolve.mjs")).href,
           join(repo, "packages/mcp-server-evals/src/bin/start-mock-stdio.ts"),
           ...opts.serverArgs,
         ],

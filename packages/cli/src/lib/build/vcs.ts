@@ -18,6 +18,7 @@ import {
   getHeadCommit,
   getMergeBase,
   getRemoteDefaultBranch,
+  getRemoteHost,
   getRemoteUrl,
   getRepositoryName,
   normalizeSha,
@@ -136,17 +137,10 @@ export const VCS_PROVIDERS = [
 
 /** Extract a provider name (e.g. `github`) from a git remote URL's host. */
 function providerFromRemoteUrl(url: string): string | undefined {
-  let host: string | undefined;
-  try {
-    host = new URL(url).hostname;
-  } catch {
-    // SCP-style (git@host:owner/repo) — pull the host between "@" and ":".
-    host = url.match(/@([^:/]+)[:/]/)?.[1];
-  }
+  const host = getRemoteHost(url);
   if (!host) {
     return undefined;
   }
-  host = host.replace(/\.$/, "").toLowerCase();
   if (host.endsWith(".ghe.com")) {
     return "github_enterprise";
   }

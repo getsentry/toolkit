@@ -1,14 +1,12 @@
 import * as Sentry from "@sentry/cloudflare";
+import {
+  DOCS_BASE_URL,
+  DOCTREE_URL,
+  normalizeDocPath,
+} from "@sentry/toolkit-core/docs-search";
 import { trackFetchDuration } from "../metrics";
 
-const BASE_URL = "https://docs.sentry.io";
 const FETCH_TIMEOUT_MS = 15_000; // 15s — .md endpoint is CDN-served, fail fast if slow
-
-// Regex literals are hoisted to module scope per the lint rule
-// (lint/performance/useTopLevelRegex) — avoids re-compilation on every call.
-const TRAILING_MD_RE = /\.md$/;
-const TRAILING_SLASHES_RE = /\/+$/;
-const QUERY_OR_FRAGMENT_RE = /[?#].*$/s;
 
 /**
  * Cache TTLs.
@@ -93,38 +91,6 @@ function cachedFetch(url: string, ttlSeconds: number): Promise<string> {
 }
 
 /**
- * Normalize a docs.sentry.io path so it works with the .md API.
- *
- * Accepts:
- *   - "/platforms/javascript/guides/nextjs/"
- *   - "/platforms/javascript/guides/nextjs"
- *   - "platforms/javascript/guides/nextjs"
- *   - "https://docs.sentry.io/platforms/javascript/guides/nextjs/"
- *   - "/platforms/javascript/guides/nextjs/.md" (no-op)
- *   - any of the above followed by a "?query" and/or "#fragment" (dropped)
- *
- * Returns a path with a single leading slash and no trailing slash.
- */
-export function normalizeDocPath(path: string): string {
-  // Drop the query string and fragment first: they are not part of the page
-  // path, and the ".md" suffix has to land on the pathname.
-  let p = path.trim().replace(QUERY_OR_FRAGMENT_RE, "");
-  // Strip absolute URL prefix
-  if (p === BASE_URL || p.startsWith(`${BASE_URL}/`)) {
-    p = p.slice(BASE_URL.length);
-  }
-  // Strip trailing .md if a caller mistakenly included it
-  p = p.replace(TRAILING_MD_RE, "");
-  // Collapse trailing slashes
-  p = p.replace(TRAILING_SLASHES_RE, "");
-  // Ensure single leading slash
-  if (!p.startsWith("/")) {
-    p = `/${p}`;
-  }
-  return p;
-}
-
-/**
  * Fetch the pre-rendered Markdown for a single docs.sentry.io page.
  *
  * Hits `https://docs.sentry.io/<path>.md`. The .md endpoint returns
@@ -136,7 +102,7 @@ export function normalizeDocPath(path: string): string {
  */
 export function fetchDocPage(path: string): Promise<string> {
   const normalized = normalizeDocPath(path);
-  return cachedFetch(`${BASE_URL}${normalized}.md`, PAGE_TTL);
+  return cachedFetch(`${DOCS_BASE_URL}${normalized}.md`, PAGE_TTL);
 }
 
 /**
@@ -146,10 +112,5 @@ export function fetchDocPage(path: string): Promise<string> {
  * Cached for 12h since it's ~6MB and changes infrequently.
  */
 export function fetchDocTree(): Promise<string> {
-  return cachedFetch(`${BASE_URL}/doctree.json`, DOCTREE_TTL);
-}
-
-/** Build the public docs.sentry.io URL for a given path (no .md suffix). */
-export function buildDocsUrl(path: string): string {
-  return `${BASE_URL}${normalizeDocPath(path)}/`;
+  return cachedFetch(DOCTREE_URL, DOCTREE_TTL);
 }

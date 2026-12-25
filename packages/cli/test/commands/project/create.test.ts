@@ -23,6 +23,12 @@ vi.mock("../../../src/lib/api/organizations.js");
 vi.mock("../../../src/lib/api/repositories.js");
 vi.mock("../../../src/lib/api/code-mappings.js");
 vi.mock("../../../src/lib/resolve-target.js");
+// The bundled snapshot stands in for the release registry's platform list.
+vi.mock("../../../src/lib/release-registry.js", async () => {
+  const { SNAPSHOT_PLATFORM_IDS } =
+    await import("../../../src/lib/platform-snapshot.js");
+  return { getPlatformIds: async () => [...SNAPSHOT_PLATFORM_IDS] };
+});
 
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for vi.spyOn mocking
 import * as codeMappingsApi from "../../../src/lib/api/code-mappings.js";
@@ -541,10 +547,8 @@ describe("project create", () => {
     const { context } = createMockContext();
     const func = await loadCommand(createCommand);
 
-    const err = parseFailure(
-      await rejection(
-        func.call(context, { json: false }, "my-app:javascript-node"),
-      ),
+    const err = await rejection(
+      func.call(context, { json: false }, "my-app:javascript-node"),
     );
     expect(err).toBeInstanceOf(ValidationError);
     expect((err as ValidationError).exitCode).toBe(EXIT.VALIDATION);
@@ -1039,10 +1043,8 @@ describe("project create", () => {
     const func = await loadCommand(createCommand);
 
     // python.django.rest → python-django-rest (not a valid platform)
-    const err = parseFailure(
-      await rejection(
-        func.call(context, { json: false }, "my-app:python.django.rest"),
-      ),
+    const err = await rejection(
+      func.call(context, { json: false }, "my-app:python.django.rest"),
     );
     expect(err).toBeInstanceOf(CliError);
     expect(err.message).toContain("Invalid platform 'python-django-rest'");
@@ -1189,15 +1191,8 @@ describe("project create", () => {
   test("invalid platform identifies its project pair", async () => {
     const { context } = createMockContext();
     const func = await loadCommand(createCommand);
-    const err = parseFailure(
-      await rejection(
-        func.call(
-          context,
-          { json: false },
-          "proj1:node",
-          "proj2:not-a-platform",
-        ),
-      ),
+    const err = await rejection(
+      func.call(context, { json: false }, "proj1:node", "proj2:not-a-platform"),
     );
     expect(err).toBeInstanceOf(ValidationError);
     expect(err.message).toContain("Invalid platform 'not-a-platform'");
@@ -1309,13 +1304,11 @@ describe("project create", () => {
     const { context } = createMockContext();
     const func = await loadCommand(createCommand);
 
-    const err = parseFailure(
-      await rejection(
-        func.call(
-          context,
-          { json: false, "dry-run": true },
-          "my-app:invalid-platform",
-        ),
+    const err = await rejection(
+      func.call(
+        context,
+        { json: false, "dry-run": true },
+        "my-app:invalid-platform",
       ),
     );
     expect(err).toBeInstanceOf(CliError);
@@ -1671,6 +1664,35 @@ describe("project create", () => {
       expect(output).toContain("linked");
       expect(output).toContain("Set up Python");
       expect(output).toContain("(recommended)");
+      expect(output).not.toContain("Wizard:");
+    });
+
+    test("gives the wizard command for a platform that has a wizard", async () => {
+      const { context, stdoutWrite } = createMockContext();
+      const func = await loadCommand(createCommand);
+      await func.call(context, { json: true }, "my-app:javascript-nextjs");
+
+      expect(jsonOutput(stdoutWrite).setup?.wizard).toBe(
+        "sentry wizard acme-corp/my-app nextjs",
+      );
+    });
+
+    test("gives no wizard command for a platform without one", async () => {
+      const { context, stdoutWrite } = createMockContext();
+      const func = await loadCommand(createCommand);
+      await func.call(context, { json: true }, "my-app:python");
+
+      expect(jsonOutput(stdoutWrite).setup).not.toHaveProperty("wizard");
+    });
+
+    test("shows the wizard command in human output", async () => {
+      const { context, stdoutWrite } = createMockContext();
+      const func = await loadCommand(createCommand);
+      await func.call(context, { json: false }, "my-app:apple-ios");
+
+      const output = stdoutWrite.mock.calls.map((c) => c[0]).join("");
+      expect(output).toContain("Wizard:");
+      expect(output).toContain("sentry wizard acme-corp/my-app ios");
     });
   });
 });

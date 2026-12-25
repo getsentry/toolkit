@@ -16,7 +16,7 @@ import {
   setProviderBaseUrls,
 } from "@sentry/mcp-core/internal/agents/provider-factory";
 import { buildServer } from "@sentry/mcp-core/server";
-import { findRetainedSkillTools } from "@sentry/mcp-core/skills";
+import { findRetainedAccessTools } from "@sentry/mcp-core/access";
 import { sentryBeforeSend } from "@sentry/mcp-core/telem/sentry";
 import { startStdio } from "@sentry/mcp-core/transports/stdio";
 import type {
@@ -433,16 +433,16 @@ export function installProcessHandlers(): (
 }
 
 /**
- * Warn about disabled skills that remove no tools, because another granted
- * skill still grants each of them. The logger writes to stderr, which keeps
+ * Warn about disabled access that remove no tools, because another granted
+ * access still grants each of them. The logger writes to stderr, which keeps
  * stdout free for the transport.
  */
-export function warnIneffectiveDisabledSkills(config: McpServerConfig): void {
-  for (const skill of config.disabledSkills) {
-    const retained = findRetainedSkillTools(tools, config.finalSkills, skill);
+export function warnIneffectiveDisabledAccess(config: McpServerConfig): void {
+  for (const access of config.disabledAccess) {
+    const retained = findRetainedAccessTools(tools, config.finalAccess, access);
     if (retained) {
       logger.warn(
-        `Disabling the "${skill}" skill removed no tools. ${retained.tools.join(", ")} stay enabled through ${retained.grantedBy.join(", ")}.`,
+        `Disabling the "${access}" access removed no tools. ${retained.tools.join(", ")} stay enabled through ${retained.grantedBy.join(", ")}.`,
       );
     }
   }
@@ -457,7 +457,7 @@ export async function serveMcpStdio(
   setServerVersion(CLI_VERSION);
   configureAgentProvider(config, options.env);
   initMcpTelemetry(config);
-  warnIneffectiveDisabledSkills(config);
+  warnIneffectiveDisabledAccess(config);
 
   if (config.experimental) {
     logger.info(
@@ -468,7 +468,7 @@ export async function serveMcpStdio(
   const exitAfterError = installProcessHandlers();
   const context: ServerContext = {
     accessToken: options.accessToken,
-    grantedSkills: config.finalSkills,
+    grantedAccess: config.finalAccess,
     constraints: {
       organizationSlug: config.organizationSlug ?? null,
       projectSlug: config.projectSlug ?? null,

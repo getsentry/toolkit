@@ -174,16 +174,16 @@ Top-level layout:
   only the CLI needs; the bundle script fails on commands, markdown rendering,
   agent skills, completions, terminal images, and the SQLite WASM fallback.
 - **`src/commands/`** — one directory per command group (`agent-conversation`,
-  `alert`, `auth`, `build`, `cli`, `code-mappings`, `dashboard`,
-  `debug-files`, `docs`, `dsn`, `event`, `feedback`, `integration`, `issue`,
+  `alert`, `auth`, `build`, `cli`, `code-mapping`, `dashboard`,
+  `debug-file`, `docs`, `dsn`, `event`, `feedback`, `integration`, `issue`,
   `local`, `log`, `monitor`, `org`, `platform`, `project`, `release`,
   `replay`, `repo`, `snapshots`, `sourcemap`, `span`, `status`, `team`,
   `token`, `trace`, `trial`) plus standalone command files (`api.ts`,
   `explore.ts`, `help.ts`, `info.ts`, `init.ts`, `mcp.ts`, `schema.ts`, plus
   the hidden `bash-hook.ts`, `send-event.ts`, and `send-envelope.ts`). A
   command for one platform, language, or build tool goes in the group for
-  the artifact it handles, not at the top level: `debug-files proguard`,
-  `debug-files dart-symbol-map`, `debug-files wasm split`, and
+  the artifact it handles, not at the top level: `debug-file proguard`,
+  `debug-file dart-symbol-map`, `debug-file wasm split`, and
   `sourcemap react-native`. When a command moves, keep its old top-level
   name as a hidden route in `app.ts` and the manifest, because build scripts
   call it. The library SDK drops hidden routes, so add the old SDK accessor
@@ -265,7 +265,7 @@ Lint enforcement: `stderr.write()` is banned in command files (GritQL rule). Use
 
 `output.schema` drives `--fields` completion, the JSON field table in `--help`, and the skill references. Nothing validates output against it, so declare each field once and derive the TypeScript type from the schema; the compiler then keeps the two in sync ([#1824](https://github.com/getsentry/toolkit/issues/1824)).
 
-Every command with `--json` declares an `output.schema`; `test/lib/output-schema-coverage.test.ts` enforces it. Its `EXCEPTIONS` list holds the few commands whose JSON has no fixed shape (`explore`, `api`, `schema`). Its `FROZEN` list holds the commands that had no schema when the check landed. It only shrinks: delete a command's entry when you add its schema, and never add one.
+Every visible command takes `--json` and declares an `output.schema`; `test/lib/output-schema-coverage.test.ts` enforces both. A command whose JSON is a bare value declares a scalar schema (`pipe(string(), description(…))`); it has no fields, so `--fields`, the help table, and the skill reference skip it. Its `NO_JSON` list holds the commands that can't take `--json` (`mcp`, whose stdout carries JSON-RPC). Its `EXCEPTIONS` list holds the few commands whose JSON has no fixed shape (`explore`, `api`, `schema`).
 
 The schemas live in `src/output-schemas/<area>.ts` (one module per top-level command), which only the build loads ([#1914](https://github.com/getsentry/toolkit/issues/1914)). `script/generate-output-schemas.ts` (part of `generate:docs`) reads each exported `…Schema` and writes its field list and `--fields` paths to the gitignored `src/generated/output-schemas/<area>.ts`, under the same export name. A command imports that data as its `output.schema`, so a run loads only its own route's field lists, and none of the schemas:
 
@@ -372,14 +372,18 @@ and only shrink.
   the named exceptions. Reuse a verb before adding one. CODEOWNERS asks for a
   review of every change to that file. `src/command-manifest.ts` fails to
   compile on a visible top-level command that `TOP_LEVEL_COMMANDS` doesn't
-  list: use `group()` for a noun and `hidden()` for an alias.
+  list: use `group()` for a noun and `hidden()` for an alias. To rename a
+  shipped command, keep its old name routing (a `hidden()` route or a route
+  alias) and add it to `RENAMED_COMMANDS` in `script/generate-sdk.ts`, which
+  keeps the old SDK accessor and type names as deprecated aliases.
 
-- **One verb subcommand per action.** `issue assign`, `issue priority`,
+- **One verb subcommand per action.** `issue assign`, `issue prioritize`,
   `issue resolve`, not `issue edit --assignee … --priority …`. A subcommand
   named `edit`, `update`, `set`, `change`, `modify`, or `patch` fails the
-  test; the alert-rule and widget `edit` commands are the exceptions.
+  test; the alert-rule and widget `edit` commands are the exceptions, and
+  so is `platform set`, which sets one field.
 - **No required flags.** A value the command cannot run without is a
-  positional: `issue assign <issue>... <assignee>`, `issue priority
+  positional: `issue assign <issue>... <assignee>`, `issue prioritize
   <issue>... <priority>`. Flags are optional add-ons (`--reason`, `--json`).
   For issues followed by one value, use `issuesWithValuePositional` from
   `src/commands/issue/positional.ts`.
@@ -394,7 +398,8 @@ and only shrink.
   `sentry-cli/no-dependent-flags` lint rule rejects a flag `brief` or a
   `ValidationError` that says a flag requires, or only works with, another
   flag, or that a flag is required ("--x is required", "specify --x or
-  --y"). Its `DEPENDENT_FLAG_EXCEPTIONS` list is frozen and only shrinks.
+  --y", a brief that starts with "Required:"), and a `ContextError` that names
+  a flag as the missing value. Its `DEPENDENT_FLAG_EXCEPTIONS` list is frozen and only shrinks.
 - **A switch that can take a value is `inlineOnly`, with a `--no-` flag.**
   `--wait`/`--wait=600`/`--no-wait` and `--strip`/`--strip=all`/`--no-strip`:
   the value attaches with `=`, so a bare flag never swallows the next
@@ -429,10 +434,10 @@ rather than org `<x>`, `validate: false` to recover malformed IDs once the
 target is known. The result is a `target` string for `parseOrgProjectInput`
 and the IDs. Add a kind to `ID_KINDS` rather than validating IDs in a command;
 the `sentry-cli/no-ad-hoc-id-arguments` lint rule rejects hand-written ID
-parsing (`parseSlashSeparatedArg`, `HEX_ID_RE`, ...) in commands and kinds
-defined outside `ID_KINDS`. A kind without names gets a hint to search
-(`search`) when text is passed for an ID: `validate()` throws it, so it comes
-after any recovery.
+parsing (`parseSlashSeparatedArg`, `HEX_ID_RE`, `parseOrgScopedArg`, ...) in
+commands and kinds defined outside `ID_KINDS`. A kind without names gets a
+hint to search (`search`) when text is passed for an ID: `validate()` throws
+it, so it comes after any recovery.
 
 Some kinds name items without an ID (`IdKind.names`): a dashboard by its
 title (`ID_KINDS.dashboard`; unquoted words after a target are one title),
@@ -445,6 +450,16 @@ fall back to the whole input as the title. Dashboard commands take
 reads a target and a title filter instead (`parseDashboardListArgs`).
 `event view` checks for an issue before an event ID, with
 `ID_KINDS.issue.distinctForm` (`parseEventViewInput`).
+Items that live in an org and never in a project (`IdKind.orgOnly`: tokens,
+releases, and the names `team create` and `token create` take) read one
+`<org>/<rest>` token with everything after the org as the ID or name, so a
+token name or release version keeps its slashes; the org is a lowercase slug,
+so `My Token/prod` is all name. A command that takes such a name and no ID
+parses `[<org>/]<name>` with `parseOrgNameInput` and a name-only kind
+(`ID_KINDS.release`, `newTeam`, `newToken`), not an org-slug regex of its
+own. Items that live in a project (`IdKind.inProject`: client keys and issue
+alert rules) read `[<org>/]<project>/<rest>` the same way, with
+`needsProject`.
 `test/lib/argument-conventions.test.ts` feeds the same inputs to every
 command that takes IDs, issues, or releases, through the command's own
 positional; add a new command to its tables, and encode a legitimate
@@ -515,9 +530,9 @@ and gets `{ ref, target }` from `await rule.resolved`.
 
 **Upload positionals:** a command that uploads files takes
 `[<org>/<project>] <path>...` from `uploadArguments({ brief, usageHint })` in
-`src/lib/upload-target.ts` (`debug-files upload`, `debug-files proguard
-upload`, `debug-files dart-symbol-map upload`, `sourcemap upload`, `build
-upload`, `snapshots upload`, `code-mappings upload`). The first argument is
+`src/lib/upload-target.ts` (`debug-file upload`, `debug-file proguard
+upload`, `debug-file dart-symbol-map upload`, `sourcemap upload`, `build
+upload`, `snapshot upload`, `code-mapping upload`). The first argument is
 the target only when it is not on disk and is slug-shaped; when it resolves,
 the resolver logs one stderr line saying it was read as the target.
 A command that takes one path passes `single: { name, brief }`: a lone
@@ -574,6 +589,15 @@ this for trace targets). Commands that recover a malformed ID (`trace view`,
 `resolveTraceArguments` do this for trace IDs. A missing ID or a bad target
 still fails the parse.
 
+Its `args` list is the one place the positional's syntax is written: each
+entry is one argument word (`name`, plus `prefix`, `optional`, `variadic`),
+so `[{ name: "event-id", prefix: "org/project" }]` is
+`[<org>/<project>/]<event-id>`. `buildCommand` turns it into the usage line
+of `--help`, `sentry help --json`, the docs and the skill references, since
+Stricli can only print an array positional as `<placeholder>...`. Error
+hints that show the usage use `formatArgs(ARGS)` on the same list. There is
+no `docs.customUsage`; `CommandDocumentation` leaves it out.
+
 Which argument is the ID and which is its target is decided by
 `grammar/id-arguments.pegjs`, not by counting arguments in TypeScript. The
 grammar knows no kind of ID: the command's `ID_KINDS` entry tells it what an
@@ -612,7 +636,7 @@ takes:
 | Issue as a flag value (`issue merge --into`) | `parseIssueReference` | what `ISSUE_TARGET` completes |
 | Git ref, commit, or repository (`--base-ref`, `--head-sha`, `--repo`, `--commit REPO@SHA`, `set-commits --from`) | `parseVcsRef` (branch and tag names as the remote knows them), `parseGitRef` (refs git resolves locally), `parseGitCommit`, `parseGitRepo` (`owner/repo` of the remotes), `parseRepoCommitList` | read from git in the shell's directory; nothing outside a work tree |
 | A structured value with its own grammar (`issue archive --until`, `api <endpoint>`) | `parseArchiveUntil`, `parseApiEndpoint` | the grammar: `forever`, `auto`, `10x`, `10x/5m`, …; API schema paths one segment at a time, with cached orgs and projects for their placeholders |
-| Local session (`local session view`, `local event list`, …) | `parseLocalSession` | the running Local daemon's session IDs, described by label and state, then labels only one session has (none with whitespace). Read from `local-sessions.json`, an owner-only snapshot the daemon rewrites when a session is created, closed, or expires and removes on shutdown; it holds IDs, labels, states, and expiries, and is ignored once its daemon's PID has exited. `<session envelope>` and `<session event>` complete only the session: envelope and event IDs exist only in the daemon's memory |
+| Local session (`local session view`, `local envelope list`, …) | `parseLocalSession` | the running Local daemon's session IDs, described by label and state, then labels only one session has (none with whitespace). Read from `local-sessions.json`, an owner-only snapshot the daemon rewrites when a session is created, closed, or expires and removes on shutdown; it holds IDs, labels, states, and expiries, and is ignored once its daemon's PID has exited. `<session envelope>` completes only the session: envelope IDs exist only in the daemon's memory |
 | Stored account | `parseAccountSelector` | stored accounts (`auth switch`, `auth logout`, `org list --account`) |
 | CLI command path | `parseCommandPath` | route names, one segment per word (`help`) |
 | URL | `parseUrl` (the command validates it) | nothing |
@@ -864,7 +888,7 @@ that fits your use case):
 When `--limit` exceeds `API_MAX_PER_PAGE` (100), list commands MUST transparently
 fetch multiple pages to fill the requested limit. Always do this with
 `paginate()` from `src/lib/api/infrastructure.ts`; never write the cursor loop
-yourself. The `sentry-cli/no-manual-pagination` lint rule rejects loops that
+yourself. The `toolkit/no-manual-pagination` lint rule rejects loops that
 follow cursors and count toward a limit.
 
 ```typescript
@@ -925,13 +949,18 @@ All command docs and skill files are generated via `pnpm run generate:docs`. Thi
 - **Hints name the running program**: the same code runs as `sentry`, `npx sentry`, and `sentry-mcp`, so write a hint's command with the `` sentry`…` `` tag from `src/lib/app-identity.ts`, without the program name (`` sentry`issue list ${org}/` ``), inside the function that builds the hint. The tag inserts interpolated values as they are and nothing rewrites a hint later, so errors such as `ContextError` print usage lines as given. Keep a command in a constant or table as a `LazyCommand`, `` const usageHint = () => sentry`issue view <id>` ``, and call it where the hint is shown: the entry point registers the program only after the command modules load (`test/lib/app-identity-import.test.ts` checks that no hint is built at import). Command help prose (`docs`, `fullDescription`, `brief`) stays `sentry …`; `docs.examples` steps leave the program out. Lint (`sentry-cli/no-hardcoded-sentry-command`) flags a bare `sentry <route>` (routes come from `src/command-manifest.ts`), and `pnpm run check:doc-examples` checks each tag's command and flags against the route tree.
 - **Examples belong to the command**: add them to `docs.examples` (`{ description, run }[]`, see `src/commands/agent-conversation/list.ts`). Write each step without the program name, as `run: "issue list my-org/"`; `--help` adds the running program and the generated docs and skill references add `sentry`. A step inside other shell text keeps that text around it, as `{ prefix: "sudo ", args: "cli fix" }`. They render in `--help`, the generated docs, and the skill references. Don't hand-write examples in `fullDescription` (an `Examples:` block, or indented `sentry …` lines under any label) or an Examples heading in a fragment; the `sentry-cli/no-examples-in-full-description` lint rule and `pnpm run check:fragments` reject both.
 - **Target syntax belongs to the positional**: describe accepted target forms in the positional `brief` (use `ORG_ALL_TARGET_BRIEF` or `PROJECT_TARGET_BRIEF` from `src/lib/list-command.ts` for `[<org>/][<project>]` targets), not in a `Target patterns:` block. The brief renders in `--help`, the generated docs, and the skill references.
-- Use fragments in `apps/cli-docs/src/fragments/commands/` only for prose the command metadata can't carry: guides, permissions, caveats.
+- **Keep `fullDescription` to 200 words**, and state each fact once: `sentry-cli/short-full-description` rejects a longer one.
+- The docs page shows `fullDescription` under each command. Use fragments in `apps/cli-docs/src/fragments/commands/` only for prose the command metadata can't carry: guides, permissions, caveats. `pnpm run check:fragments` rejects a fragment that shares eight words in a row with a description on the same page.
 - `pnpm run check:fragments` also rejects any shell code block in a fragment that runs a `sentry` command, whatever its heading. Multi-step workflows belong in `docs.examples` too: pass `run` an array of steps (see `release create` and `local run`), and every step is checked and shown in `--help`, the docs, and the skill. Reserve `<!-- allow-commands: <reason> -->` (on the line directly above the block) for sample output and guides that interleave non-`sentry` commands.
 - `pnpm run check:fragments` validates fragment ↔ route consistency.
 - Positional `placeholder` values must be descriptive: `"org/project/trace-id"` not `"args"`.
 - Don't restate a value flag's `default` in its `brief`; help and docs already show it (`test/lib/flag-briefs.test.ts`).
 - `pnpm run check:doc-examples` also checks string-literal `sdk.run(…)` calls in TypeScript fences and `@example` JSDoc (`src/index.ts`). They are found by parsing with the TypeScript compiler (`script/sdk-run-calls.ts`); don't add regex-based source parsing.
 - Lists that mirror code (scanned DSN extensions, alias examples, destructive commands, detected agents, the `library-usage.md` `sdk.run()` sample built from `issue list` examples) are generated sections in `script/generate-docs-sections.ts`; add new mirrors there instead of hand-writing them.
+
+### Wizard Integrations
+
+Each `sentry wizard` integration registers itself: its directory under `src/lib/wizard/` has an `integration.ts` that exports `integration`, its id, picker label, Sentry platforms and `run`, typed `as const satisfies WizardIntegrationDefinition` (`src/lib/wizard/utils/types.ts`). The `wizard-integrations` generator step collects every `src/lib/wizard/*/**/integration.ts` into `src/generated/wizard-integrations.ts` (committed, so type-aware lint sees the ids; the pre-commit hook regenerates it), which the integration ids, the picker and `sentry platform list`'s wizard column read. Adding an integration takes no edit outside its directory. `run` loads the flow with a dynamic `import()`, so `integration.ts` stays light.
 
 ### Wizard Questions
 
@@ -941,6 +970,7 @@ Every wizard prompt (`clack.confirm`, `clack.select`, `clack.multiselect`, `clac
 - One id is one question. Reuse an id only for a prompt asked in the same words, or for a yes/no question that several prompts word differently (`continue-unsupported`, `modify-config`), which goes in `WIZARD_ANSWER_FLAGS` (`src/lib/wizard/utils/answers.ts`) with its canonical wording. The generator rejects anything else.
 - Before adding a yes/no question, which adds a flag, reuse an id that means the same; infer the answer from the project with the prompt's `inferred` (as `uses-ci` does from CI config files); or, for a step only a person can do, such as pasting a snippet, ask with `clack.atTerminal`, which has no id and logs its `followUp` without a terminal. `test/lib/wizard/utils/answer-flags.test.ts` freezes the flags and lists the most similar questions when one is added.
 - Import prompts only from `clack` in `prompts.ts`: oxlint rejects `@clack/prompts` and `terminal` elsewhere in `src/lib/wizard/`, and `clack` leaves off clack's prompts that take no id, such as `password`.
+- Write output only through `clack` (its log helpers, `note`, `spinner`, `rawOutput`), never to `process.stdout`: under `sentry wizard --json` they add `messages` to the one object the run ends with (`src/lib/wizard/utils/json-output.ts`), and a question nothing answered becomes its `question` and stops the run instead of asking. A child process that would inherit stdout sends it to stderr while `wizardRecordSink()` is set, as `runBuildCommand` does.
 - A test that stands in for the person at the terminal stubs `terminal.select` (and the other prompts) from `prompts.ts`, not `clack.select`, so flags and `--answers` still answer. For a `clack.atTerminal` step, it stubs `terminal.attached` to return `true`, and the `@clack/prompts` prompt.
 
 ### Valibot Schemas for Validation
@@ -1100,6 +1130,12 @@ capture skips the 4xx/network silencing and the `api_error` context, so user
 errors pile into one issue with no detail (CLI-10). The
 `no-raw-capture-exception` CLI Oxlint rule enforces this.
 
+To reword a failed API call, such as a 403, use
+`explainApiError(error, summary, advice)` from `src/lib/errors.ts`. It shows
+the reason Sentry gave before your advice, and leaves the advice out when it
+can't help, such as for an org policy. The `keep-api-error-reason` CLI Oxlint
+rule rejects a `new ApiError` that replaces a failure and drops its reason.
+
 ### Process Exit
 
 Do not end the CLI with `process.exit()`, including forced-exit timers. A
@@ -1176,6 +1212,8 @@ Don't copy a pattern from a neighboring file without this check. The wizards wer
 | Table/markdown output | `src/lib/formatters/` directory |
 | Pagination | `src/lib/db/pagination.ts`, `src/lib/list-command.ts` |
 | Independent async work over a list (instead of `await` in a loop) | `src/lib/fan-out.ts` (`mapBounded(items, fn, concurrency)`): pass `ORG_FANOUT_CONCURRENCY` for API calls, `CONCURRENCY_LIMIT` (`src/lib/scan/constants.ts`) for local files. Oxlint's `no-await-in-loop` is on for the whole repo, tests included. A loop that must stay sequential (cursor pages, polling, retries, ordered writes, first match wins) gets `// oxlint-disable-next-line no-await-in-loop -- <reason>`. |
+| Waiting for an API result | `src/lib/polling.ts` (`poll`): return `null` from `fetchState` to keep waiting after an error that may pass. `sentry-cli/use-poll-helper` rejects a loop that sleeps in `src/commands/` (except `local/`) and `src/lib/api/`; a bounded `for` retry and `abortableSleep` streams pass. |
+| The host or `owner/repo` of a git remote | `src/lib/git.ts` (`getRemoteHost`, `parseRemoteUrl`). `sentry-cli/no-git-host-regex` rejects a regex that names a git host. |
 | Error classes | `src/lib/errors.ts` (never create ad-hoc error types) |
 | Search query building | `src/lib/search-query.ts` (wraps `@sentry/toolkit-core/search-query`), `src/lib/arg-parsing.ts` |
 
@@ -1354,7 +1392,7 @@ Tests that need a database or config directory **must** use `useTestConfigDir()`
 - `const baseDir = process.env[CONFIG_DIR_ENV_VAR]!` at module scope — This captures a value that may be stale
 - Manual `beforeEach`/`afterEach` that sets/deletes `SENTRY_CONFIG_DIR`
 
-**Why**: Vitest runs each test file in a worker pool (see `test:unit` in `package.json`), so each file runs in its own worker process. That bounds most cross-file leaks to a single worker, but `process.env` is still shared within a file's lifecycle — if your `afterEach` deletes the env var, the next describe/test's module-level code (or a beforeEach that re-reads env) gets `undefined`, causing `TypeError: The "paths[0]" property must be of type string`. Also, `TEST_TMP_DIR` is namespaced by `VITEST_POOL_ID` in `test/constants.ts` so parallel workers don't wipe each other's temp state during preload.
+**Why**: Vitest runs each test file in a worker pool (see `test:unit` in `package.json`), so each file runs in its own worker process. That bounds most cross-file leaks to a single worker, but `process.env` is still shared within a file's lifecycle — if your `afterEach` deletes the env var, the next describe/test's module-level code (or a beforeEach that re-reads env) gets `undefined`, causing `TypeError: The "paths[0]" property must be of type string`. Also, `TEST_TMP_DIR` is namespaced by the Vitest run and `VITEST_POOL_ID` in `test/constants.ts`, so parallel workers and parallel runs don't wipe each other's temp state during preload.
 
 ```typescript
 // CORRECT: Use the helper

@@ -2,26 +2,16 @@
 
 ## Setting up Sentry interactively
 
-`sentry wizard` sets up the Sentry SDK in the project in the current
-directory. It asks a few questions, installs the SDK for your framework,
-writes its configuration, and sets up source map or debug file uploads. It
-takes an optional `<org>/<project>` first, then an optional integration:
+The arguments are an optional `<org>/<project>`, then an optional integration:
 
-- Pass an integration, such as `nextjs`, to skip the integration picker.
-- Pass `<org>/<project>` first to skip the org and project pickers, or
-  `<org>/` to pick only the project. Without it, the wizard asks; it doesn't
-  detect a project from your files.
-- An integration id is never read as a project or org, and a single bare
-  word is always read as an integration. Write a project or org with a `/`:
-  `my-org/my-project`, `my-org/`, or `/my-project`. For a project spelled
-  like an integration, write `my-org/nextjs`.
+- The integration takes any case and `-`, `_` or `.` separators: `reactNative` and
+  `react_native` are `react-native`, and `next.js` is `nextjs`.
+- Without a project, the wizard asks; it doesn't detect one from your files.
+- For a project spelled like an integration, write `my-org/nextjs`.
 - `-f`/`--force` changes a project with uncommitted changes without asking,
   and installs the SDK even when the package manager's checks fail.
-- Every question has an id. A yes/no question's flag is named after it:
-  `--replay` answers yes and `--no-replay` answers no, in every wizard that
-  asks it. `--answers <file>` answers any question; see
-  [Answering questions](#answering-questions). The wizard still asks the
-  questions nothing answered.
+- Yes/no flags work in every wizard that asks the question. To answer the others,
+  see [Answering questions](#answering-questions).
 - For `apple-snapshots`, `--app-target` and `--hosted-test-target` name the
   Xcode app target and hosted XCTest target to use instead of picking them.
   Without a terminal, the wizard uses the only target or stops with the list,
@@ -48,19 +38,13 @@ whether it builds in CI, from a CI config (`.github`, `.gitlab-ci.yml`,
 `Jenkinsfile`, …). A flag or the
 `--answers` file still wins.
 
-It logs in with your `sentry auth login` account, or starts a login when you
-have none, on the Sentry instance the rest of the CLI uses: `SENTRY_URL`, or
-the stored login's. To use a self-hosted instance, log in to it first with
+The wizard uses the Sentry instance the rest of the CLI uses: `SENTRY_URL`, or the
+stored login's. To use a self-hosted instance, log in to it first with
 `sentry auth login --url`.
 
-Set `SENTRY_SPOTLIGHT=1` to set up Spotlight for local development instead,
-with no Sentry account or login. Telemetry follows the CLI's settings
-(`SENTRY_CLI_NO_TELEMETRY`, `DO_NOT_TRACK`, `sentry cli defaults`), and the
-global `--verbose` flag shows the wizard's debug output.
-
-`sentry wizard` changes your project's files. To have a coding agent set up
-Sentry instead, run `sentry init`, which prints the agent's setup guide and
-changes nothing.
+Telemetry follows the CLI's settings (`SENTRY_CLI_NO_TELEMETRY`, `DO_NOT_TRACK`,
+`sentry cli defaults`), and the global `--verbose` flag shows the wizard's debug
+output.
 
 ## Answering questions
 
@@ -143,7 +127,7 @@ or package name.
 | `project-name` | text | What should the new project be called? |
 | `react-router-reveal` | `true` or `false` | Would you like to try running … to generate entry files? |
 | `reduce-pii` | `true` or `false` | Sentry collects request data, user info, and other context by default. Do you want to reduce this to avoid sending personally identifiable information (PII)? More info: … |
-| `run-framework-wizard` | one option | … |
+| `run-framework-wizard` | one option: `"redirect"`, `"continue"`, `"stop"` | Do you want to run the … wizard now? |
 | `sveltekit-tracing` | one option: `"exit-to-upgrade"`, `"install-with-kit-tracing"`, `"install-without-kit-tracing"` | Do you want to continue anyway? |
 | `tool-config-path` | text | Please enter the path to your … config file: |
 | `tunnel-route` | `true` or `false` | Do you want to route Sentry requests in the browser through your Next.js server to avoid ad blockers? |
@@ -154,6 +138,79 @@ or package name.
 | `xcode-project` | one option | Which project do you want to add Sentry to? |
 | `xcode-target` | one option | … |
 <!-- GENERATED:END wizard-questions -->
+
+## Running from a script or agent
+
+With `--json`, the wizard never asks a question. It writes one JSON object to
+standard output when the run ends, however it ends, instead of its terminal
+output:
+
+- `outcome`: `success`, `cancelled`, `aborted`, `needs-answer` or `error`,
+  and `exitCode`.
+- `integration`, `org` and `project`, once known, and the `packages` it
+  installed with their package manager.
+- `files`: the files it changed, from `git status` before and after the run,
+  relative to the repository root, or `null` outside a git repository. A file
+  that was already changed counts only if the run changed it again.
+- `question`, when a question nothing answered stopped the run: its `id`, the
+  kind of `answer` it takes, its `options` and `default`, and a `hint` saying
+  how to answer it. The run then exits with code 1.
+- `rerun`, with `question`: how to run the wizard again. `target` is the
+  `<org>/<project>` the run set up, once known, so a project it created isn't
+  created again. `answers` holds the answers it was given, plus `force`,
+  `update-packages` and `modify-config` set to keep what it already did:
+  continue with the files it changed, keep the packages it installed, and
+  keep the Sentry config it wrote. An answer you gave for one of those wins.
+- `messages`: what the wizard logged as it ran, in order: `log` messages
+  with a `level`, the `step`s it started, and `snippet`s to copy as they
+  are, all without colors.
+
+To answer the `question`, add its answer under its `id` to `rerun.answers`,
+and pass them to `--answers` (`-` reads them from standard input) with
+`rerun.target` as the target. The run starts over, but it doesn't redo what
+the last one did, and the questions answered before stay answered. The
+wizard's examples show this with `jq`. A Next.js run whose answers file
+gives the package manager and `reduce-pii` ends with:
+
+```json
+{
+  "outcome": "needs-answer",
+  "exitCode": 1,
+  "integration": "nextjs",
+  "packages": [{ "name": "@sentry/nextjs@^11", "packageManager": "npm" }],
+  "files": ["package-lock.json", "package.json"],
+  "question": {
+    "id": "tunnel-route",
+    "answer": "boolean",
+    "message": "Do you want to route Sentry requests in the browser through your Next.js server to avoid ad blockers?",
+    "options": [
+      { "value": true, "label": "Yes" },
+      { "value": false, "label": "No" }
+    ],
+    "default": true,
+    "hint": "pass --tunnel-route or --no-tunnel-route"
+  },
+  "rerun": {
+    "answers": {
+      "force": true,
+      "update-packages": false,
+      "modify-config": false,
+      "package-manager": "NPM",
+      "reduce-pii": false
+    }
+  },
+  "messages": [
+    { "type": "log", "level": "info", "message": "Please select your package manager. NPM (--answers)" },
+    { "type": "step", "message": "Installing @sentry/nextjs with NPM." },
+    { "type": "log", "level": "success", "message": "Installed @sentry/nextjs with NPM." },
+    { "type": "log", "level": "info", "message": "Sentry collects request data, user info, and other context by default. Do you want to reduce this to avoid sending personally identifiable information (PII)? no (--answers)" }
+  ]
+}
+```
+
+With `jq`, `.outcome` says how it ended, `.question.id` names what to answer
+next, `.rerun.answers` is what to pass next, and `.files[]?` lists the
+changed files.
 
 ## Coming from `@sentry/wizard`
 

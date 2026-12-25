@@ -840,6 +840,7 @@ const SKILL_LAYOUT: readonly [path: string, note: string][] = [
   [".cursor/skills/sentry-cli/references", "Symlink to the plugin references"],
   ["plugins/README.md", "This file"],
   ["plugins/sentry-cli/.claude-plugin/plugin.json", "Plugin manifest"],
+  ["plugins/sentry-cli/README.md", "Plugin directory listing"],
   [
     "plugins/sentry-cli/skills/sentry-cli/SKILL.md",
     "CLI usage skill (generated)",

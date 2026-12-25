@@ -13,6 +13,7 @@
  */
 
 import type { SentryContext } from "../../context.js";
+import { CliCompletionOutputSchema } from "../../generated/output-schemas/cli.js";
 import { buildCommand } from "../../lib/command.js";
 import { choiceParser } from "../../lib/completion-target.js";
 import { getCompletionScript } from "../../lib/completions.js";
@@ -50,6 +51,7 @@ export const completionCommand = buildCommand({
   },
   output: {
     human: (script: string) => script,
+    schema: CliCompletionOutputSchema,
   },
   parameters: {
     flags: {},

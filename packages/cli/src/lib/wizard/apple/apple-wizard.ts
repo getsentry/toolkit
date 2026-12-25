@@ -175,6 +175,7 @@ async function runAppleWizardWithTelementry(
     enableTracing,
     enableProfiling,
     enableReplay,
+    replaySampleRates: projectData.replaySampleRates,
   });
 
   // Step - Fastlane Configuration

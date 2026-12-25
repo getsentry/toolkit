@@ -48,9 +48,9 @@ describe("buildUpdateIssueSideQuests", () => {
     }
   });
 
-  it("lists the related issues that are still unresolved", () => {
+  it("lists the related issues that are still unresolved", async () => {
     expect(
-      buildUpdateIssueSideQuests(
+      await buildUpdateIssueSideQuests(
         { organizationSlug, relatedIssues: relatedIssues() },
         session,
       ),
@@ -77,7 +77,7 @@ describe("buildUpdateIssueSideQuests", () => {
     `);
   });
 
-  it("records the listed issues' short IDs and the open count on the span", () => {
+  it("records the listed issues' short IDs and the open count on the span", async () => {
     const attributes = captureSpanAttributes();
     const related = relatedIssues();
     const open = related.data[1]!;
@@ -86,7 +86,7 @@ describe("buildUpdateIssueSideQuests", () => {
       issue: { ...open.issue, shortId: `WEB-${index + 1}` },
     }));
 
-    buildUpdateIssueSideQuests(
+    await buildUpdateIssueSideQuests(
       { organizationSlug, relatedIssues: related },
       session,
     );
@@ -98,13 +98,13 @@ describe("buildUpdateIssueSideQuests", () => {
     expect(attributes[RELATED_ISSUES_OPEN_COUNT_ATTRIBUTE]).toBe(4);
   });
 
-  it("returns nothing when every related issue is resolved or ignored", () => {
+  it("returns nothing when every related issue is resolved or ignored", async () => {
     const attributes = captureSpanAttributes();
     const related = relatedIssues();
     related.data[1]!.issue.status = "ignored";
 
     expect(
-      buildUpdateIssueSideQuests(
+      await buildUpdateIssueSideQuests(
         { organizationSlug, relatedIssues: related },
         session,
       ),
@@ -113,9 +113,9 @@ describe("buildUpdateIssueSideQuests", () => {
     expect(attributes).not.toHaveProperty(RELATED_ISSUES_OPEN_COUNT_ATTRIBUTE);
   });
 
-  it("leaves out issues outside a project-scoped session's project", () => {
+  it("leaves out issues outside a project-scoped session's project", async () => {
     expect(
-      buildUpdateIssueSideQuests(
+      await buildUpdateIssueSideQuests(
         {
           organizationSlug,
           relatedIssues: relatedIssues(),
@@ -125,7 +125,7 @@ describe("buildUpdateIssueSideQuests", () => {
       ),
     ).toBeUndefined();
     expect(
-      buildUpdateIssueSideQuests(
+      await buildUpdateIssueSideQuests(
         {
           organizationSlug,
           relatedIssues: relatedIssues(),
@@ -136,7 +136,7 @@ describe("buildUpdateIssueSideQuests", () => {
     ).toHaveLength(1);
   });
 
-  it("says the count is a lower bound when a relation type fills its page", () => {
+  it("says the count is a lower bound when a relation type fills its page", async () => {
     const related = relatedIssues();
     const open = related.data[1]!;
     related.data = Array.from({ length: RELATED_ISSUES_LIMIT }, (_, index) => ({
@@ -145,10 +145,10 @@ describe("buildUpdateIssueSideQuests", () => {
     }));
 
     const [quest] =
-      buildUpdateIssueSideQuests(
+      (await buildUpdateIssueSideQuests(
         { organizationSlug, relatedIssues: related },
         session,
-      ) ?? [];
+      )) ?? [];
 
     expect(quest!.tip).toBe(
       "At least 5 issues related to this one are still open. Check whether this change covers them too.",

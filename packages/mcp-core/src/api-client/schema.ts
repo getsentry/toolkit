@@ -128,6 +128,7 @@ export const ProjectSchema = z
     hasReplays: z.boolean().optional(),
     hasLogs: z.boolean().optional(),
     firstTransactionEvent: z.boolean().optional(),
+    hasMonitors: z.boolean().optional(),
   })
   .passthrough() satisfies z.ZodType<SentryNamedResource>;
 
@@ -731,6 +732,21 @@ export const UptimeCheckSchema = z
 
 export const UptimeCheckListSchema = z.array(UptimeCheckSchema);
 
+/**
+ * One monitor's entry in GET /organizations/{org}/uptime-summary/, from
+ * UptimeSummarySerializer in getsentry/sentry
+ * (src/sentry/uptime/endpoints/serializers.py).
+ */
+export const UptimeSummarySchema = z.object({
+  totalChecks: z.number(),
+  failedChecks: z.number(),
+  downtimeChecks: z.number(),
+  missedWindowChecks: z.number(),
+});
+
+/** The uptime-summary response maps each uptime detector ID to its summary. */
+export const UptimeSummaryMapSchema = z.record(z.string(), UptimeSummarySchema);
+
 export const ReleaseDetailsSchema = ReleaseSchema.extend({
   adoptionStages: z.unknown().optional(),
   authors: z.array(ApiActorSchema).optional(),
@@ -957,7 +973,7 @@ export const RELATED_ISSUE_TYPE_STATUSES = [
 ] as const;
 
 /**
- * Issues related to an issue, from the private
+ * Issues related to an issue, from the experimental
  * `/organizations/{org}/issues/{issue_id}/related/` endpoint. Types and
  * statuses are enums: `getRelatedIssues` always names the types it asks for,
  * so a type Sentry adds later can't show up here.
@@ -2710,6 +2726,28 @@ export const TimeseriesAnnotationSchema = z.object({
 export const TimeseriesAnnotationListSchema = z.array(
   TimeseriesAnnotationSchema,
 );
+
+export const UsageByOutcomeSchema = z
+  .object({
+    groups: z.array(
+      z.object({
+        by: z.object({
+          outcome: z.string(),
+          reason: z
+            .string()
+            .nullish()
+            .transform((reason) => (reason === "none" ? "" : (reason ?? ""))),
+        }),
+        totals: z.object({ "sum(quantity)": z.number() }),
+      }),
+    ),
+  })
+  .transform(({ groups }) =>
+    groups.map(({ by, totals }) => ({
+      ...by,
+      quantity: totals["sum(quantity)"],
+    })),
+  );
 
 export const DroppedEventsBucketSchema = z
   .object({

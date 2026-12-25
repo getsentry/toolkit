@@ -17,6 +17,7 @@ import {
 } from "../../../../src/lib/wizard/nuxt/sdk-setup.js";
 import { WizardExitError } from "../../../../src/lib/errors.js";
 import type { PackageManager } from "../../../../src/lib/wizard/utils/package-manager.js";
+import { DEFAULT_REPLAY_SAMPLE_RATES } from "../../../../src/lib/wizard/utils/replay-sample-rates.js";
 
 const { askShouldAddPackageOverrideMock } = vi.hoisted(() => ({
   askShouldAddPackageOverrideMock: vi.fn(),
@@ -94,7 +95,11 @@ describe("createConfigFiles", () => {
       writeFileSync(path.join(dir, "sentry.server.config.js"), "");
       process.chdir(dir);
 
-      await createConfigFiles("https://key@o1.ingest.sentry.io/2", true);
+      await createConfigFiles(
+        "https://key@o1.ingest.sentry.io/2",
+        true,
+        DEFAULT_REPLAY_SAMPLE_RATES,
+      );
 
       const printed = write.mock.calls.map(([chunk]) => String(chunk));
       expect(printed).toHaveLength(2);
@@ -129,7 +134,11 @@ describe("addSDKModule", () => {
           url: "https://sentry.io/",
           selfHosted: false,
         });
-        await createConfigFiles("https://key@o1.ingest.sentry.io/2", false);
+        await createConfigFiles(
+          "https://key@o1.ingest.sentry.io/2",
+          false,
+          DEFAULT_REPLAY_SAMPLE_RATES,
+        );
       };
 
       await expect(configureSdk()).rejects.toBeInstanceOf(WizardExitError);

@@ -18,6 +18,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import type { Server } from "node:http";
+import { createServer } from "node:net";
 import { join } from "node:path";
 import { isSea } from "../../lib/react-native/wrap-call.js";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -44,6 +45,7 @@ import {
   writeLocalSessionSnapshot,
 } from "./session-snapshot.js";
 import { createLocalSessionStore, type LocalSession } from "./session-store.js";
+import type { LocalProcess } from "../../output-schemas/local.js";
 
 export const LOCAL_DAEMON_STATE_FILENAME = "local-control-plane.json";
 export const LOCAL_DAEMON_PROTOCOL_VERSION = 1;
@@ -80,6 +82,8 @@ export type LocalDaemonSession = {
   readonly reused?: boolean;
   /** The run's hold on a session joined with `reuse`; older daemons omit it. */
   readonly leaseId?: string;
+  /** Whether the daemon takes {@link processSessionUrls}; older ones don't. */
+  readonly processUrls?: boolean;
 };
 
 function statePath(directory: string): string {
@@ -191,20 +195,27 @@ function isSameDaemonState(a: LocalDaemonState, b: LocalDaemonState): boolean {
   );
 }
 
-/** Arguments for re-executing this CLI as a native binary or Node entrypoint. */
-export function buildLocalDaemonArgs(host: string, port: number): string[] {
+/**
+ * Arguments that make `process.execPath` run this CLI again with `args`, as a
+ * native binary or a Node entrypoint.
+ */
+export function selfArgs(args: readonly string[]): string[] {
   const prefix: string[] = [];
   if (!isSea()) {
     const entrypoint = process.argv[1];
     if (!entrypoint) {
       throw new Error(
-        "Could not determine the Sentry CLI entrypoint for Local daemon startup.",
+        "Could not determine the Sentry CLI entrypoint to start it in the background.",
       );
     }
     prefix.push(...process.execArgv, entrypoint);
   }
-  return [
-    ...prefix,
+  return [...prefix, ...args];
+}
+
+/** Arguments that start the daemon in the foreground of a new process. */
+export function buildLocalDaemonArgs(host: string, port: number): string[] {
+  return selfArgs([
     "local",
     "daemon",
     "start",
@@ -213,7 +224,7 @@ export function buildLocalDaemonArgs(host: string, port: number): string[] {
     host,
     "--port",
     String(port),
-  ];
+  ]);
 }
 
 /** Serialize ownership creation, stale recovery and release across processes. */
@@ -569,12 +580,63 @@ async function waitForLocalDaemon(
   return undefined;
 }
 
-/** Start the daemon child and wait until its authenticated discovery state is available. */
+/**
+ * Pick a port the OS reports free on `host`. Another process can take it
+ * before the daemon binds it; the daemon then fails with a port-in-use error.
+ */
+function findFreePort(host: string): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.once("error", reject);
+    server.listen(0, host, () => {
+      const address = server.address();
+      server.close(() => {
+        if (address && typeof address === "object") resolve(address.port);
+        else
+          reject(new Error("Could not find a free port for the Local daemon."));
+      });
+    });
+  });
+}
+
+/**
+ * The port for a daemon started without `--port`: {@link DEFAULT_PORT}, or a
+ * free port when something that is not a Local daemon holds it, such as an
+ * older Spotlight or a plain `local serve`. Commands find the daemon through
+ * its discovery state, so it needs no fixed port.
+ */
+async function defaultDaemonPort(host: string): Promise<number> {
+  const holder = await probeLocalHealth(
+    formatLocalServerUrl(host, DEFAULT_PORT),
+    500,
+  );
+  if (
+    holder !== "foreign" &&
+    holder !== "receiver" &&
+    holder !== "unresponsive"
+  ) {
+    return DEFAULT_PORT;
+  }
+  const port = await findFreePort(host);
+  logger.info(
+    `Port ${DEFAULT_PORT} is held by another process, so the Local daemon listens on port ${port} instead.`,
+  );
+  return port;
+}
+
+/**
+ * Start the daemon child and wait until its authenticated discovery state is
+ * available.
+ *
+ * Without a `port`, the daemon starts on {@link defaultDaemonPort}. An
+ * explicit `port` that another server holds fails.
+ */
 export async function ensureLocalDaemon({
   host = "localhost",
-  port = DEFAULT_PORT,
+  port,
 }: {
   host?: string | undefined;
+  /** The port the user chose with `--port`; omitted when they chose none. */
   port?: number | undefined;
 } = {}): Promise<LocalDaemonState> {
   if (!isLoopbackHost(host))
@@ -620,20 +682,23 @@ export async function ensureLocalDaemon({
       // A daemon child would only wait out the listener retries behind a
       // server that is not a Local daemon. A Local daemon there may be a
       // foreground owner still publishing discovery, so startup waits for it.
-      const holder = await probeLocalHealth(
-        formatLocalServerUrl(host, port),
-        500,
-      );
-      if (holder === "foreign") throw portInUseError(port);
-      if (holder === "receiver") {
-        // A plain receiver answers /health like Spotlight's sidecar does, so
-        // the probe cannot tell `local serve` from `local run`; name both.
-        throw portInUseError(
-          port,
-          `another server, such as '${sentry`local serve`}' or '${sentry`local run`}' without --session`,
+      const daemonPort = port ?? (await defaultDaemonPort(host));
+      if (port !== undefined) {
+        const holder = await probeLocalHealth(
+          formatLocalServerUrl(host, port),
+          500,
         );
+        if (holder === "foreign") throw portInUseError(port);
+        if (holder === "receiver") {
+          // A plain receiver answers /health like Spotlight's sidecar does, so
+          // the probe cannot tell `local serve` from `local run`; name both.
+          throw portInUseError(
+            port,
+            `another server, such as '${sentry`local serve`}' or '${sentry`local run`}' with this --port`,
+          );
+        }
       }
-      child = spawn(process.execPath, buildLocalDaemonArgs(host, port), {
+      child = spawn(process.execPath, buildLocalDaemonArgs(host, daemonPort), {
         detached: true,
         env: process.env,
         stdio: "ignore",
@@ -650,9 +715,9 @@ export async function ensureLocalDaemon({
         const hostFlag = host === "localhost" ? "" : ` --host ${host}`;
         startupError =
           code === EXIT.VALIDATION
-            ? portInUseError(port)
+            ? portInUseError(daemonPort)
             : new CliError(
-                `Local daemon exited before startup (status ${code ?? signal}). Run '${sentry`local daemon start --foreground${hostFlag} --port ${port}`}' to see why.`,
+                `Local daemon exited before startup (status ${code ?? signal}). Run '${sentry`local daemon start --foreground${hostFlag} --port ${daemonPort}`}' to see why.`,
               );
       });
       child.unref();
@@ -676,13 +741,17 @@ export async function ensureLocalDaemon({
   }
 }
 
-/** Run the daemon until an explicit control-plane stop request or process signal arrives. */
+/**
+ * Run the daemon until an explicit control-plane stop request or process
+ * signal arrives. Without a `port`, it listens on {@link defaultDaemonPort}.
+ */
 export async function runLocalDaemonForeground({
   host = "localhost",
-  port = DEFAULT_PORT,
+  port,
 }: {
   host?: string;
-  port?: number;
+  /** The port the user chose with `--port`; omitted when they chose none. */
+  port?: number | undefined;
 } = {}): Promise<void> {
   if (!isLoopbackHost(host)) {
     throw new Error("The Local control-plane host must be loopback-only.");
@@ -702,6 +771,7 @@ export async function runLocalDaemonForeground({
     }
   };
   try {
+    const listenPort = port ?? (await defaultDaemonPort(host));
     const token = randomBytes(32).toString("base64url");
     let stop: (() => void) | undefined;
     const stopRequested = new Promise<void>((resolve) => {
@@ -710,12 +780,12 @@ export async function runLocalDaemonForeground({
     const controlPlane = createLocalControlPlane({
       controlToken: token,
       host,
-      port,
+      port: listenPort,
       onStop: () => stop?.(),
       // For shell completion, which cannot ask the daemon
       sessionStore: createLocalSessionStore({ onChange: snapshotSessions }),
     });
-    listening = await tryListen(controlPlane.app, port, host);
+    listening = await tryListen(controlPlane.app, listenPort, host);
     const state: LocalDaemonState = {
       host,
       pid: process.pid,
@@ -818,7 +888,8 @@ export async function createLocalDaemonSession({
   readonly cwd: string;
   readonly host?: string;
   readonly label: string;
-  readonly port?: number;
+  /** The port the user chose with `--port`; see {@link ensureLocalDaemon}. */
+  readonly port?: number | undefined;
   /**
    * Join the open session with this label instead of creating another; give
    * it back with {@link releaseLocalDaemonSession}.
@@ -914,4 +985,52 @@ export async function releaseLocalDaemonSession(
     },
   );
   await response.body?.cancel();
+}
+
+/**
+ * Where one process of a run sends: its own URL and DSN under the session's,
+ * so the daemon knows which process sent what. The session's own from a daemon
+ * that takes no process URLs.
+ */
+export function processSessionUrls(
+  session: Pick<LocalDaemonSession, "ingestUrl" | "dsn" | "processUrls">,
+  name: string,
+): { ingestUrl: string; dsn: string | undefined } {
+  if (!session.processUrls) {
+    return { ingestUrl: session.ingestUrl, dsn: session.dsn };
+  }
+  const suffix = `/process/${encodeURIComponent(name)}`;
+  return {
+    ingestUrl: `${session.ingestUrl}${suffix}`,
+    // A session DSN ends with its project ID, `/stream/<id>/0`.
+    dsn: session.dsn?.replace(/\/0$/, `${suffix}/0`),
+  };
+}
+
+/**
+ * Tell the daemon what the processes of this run are doing, so
+ * `local session restart` can find them. `unsupported` is a daemon from
+ * before `local session restart` (HTTP 404), and `unavailable` a run with no lease or
+ * a request that failed otherwise.
+ */
+export async function reportLocalDaemonProcesses(
+  session: Pick<LocalDaemonSession, "id" | "leaseId">,
+  processes: readonly LocalProcess[],
+): Promise<"reported" | "unsupported" | "unavailable"> {
+  const state = await getRunningLocalDaemon();
+  if (!(state && session.leaseId)) {
+    return "unavailable";
+  }
+  const response = await requestLocalDaemon(
+    state,
+    `/sessions/${encodeURIComponent(session.id)}/processes`,
+    {
+      body: JSON.stringify({ leaseId: session.leaseId, processes }),
+      headers: { "Content-Type": "application/json" },
+      method: "POST",
+    },
+  );
+  await response.body?.cancel();
+  if (response.ok) return "reported";
+  return response.status === 404 ? "unsupported" : "unavailable";
 }

@@ -28,6 +28,7 @@ import {
   installPackage,
 } from "../../../../src/lib/wizard/utils/clack/index.js";
 import { clack } from "../../../../src/lib/wizard/utils/clack/prompts.js";
+import { DEFAULT_REPLAY_SAMPLE_RATES } from "../../../../src/lib/wizard/utils/replay-sample-rates.js";
 
 const mocks = vi.hoisted(() => ({ isatty: vi.fn() }));
 
@@ -116,6 +117,7 @@ describe("React Native SDK version on the SwiftPM path", () => {
     vi.spyOn(clack, "outro").mockImplementation(() => undefined);
     vi.mocked(getOrAskForProjectData).mockResolvedValue({
       spotlight: false,
+      replaySampleRates: DEFAULT_REPLAY_SAMPLE_RATES,
       selfHosted: false,
       sentryUrl: "https://sentry.io/",
       authToken: "sntrys_token",

@@ -29,15 +29,19 @@ import {
 } from "../../../lib/list-command.js";
 import { logger } from "../../../lib/logger.js";
 import {
-  type BoundArguments,
   boundArguments,
+  type BoundArguments,
+  formatArgs,
+  type PositionalArg,
 } from "../../../lib/positional-parse.js";
 import { applySentryUrlContext } from "../../../lib/sentry-url-parser.js";
 import type { EventViewAttachment } from "../../../types/index.js";
 import { fetchEventWithContext, resolveEventTarget } from "../view.js";
 
-const usageHint = () =>
-  sentry`event attachment list [<org>/<project>/]<event-id>`;
+const ARGS: readonly PositionalArg[] = [
+  { name: "event-id", prefix: "org/project" },
+];
+const usageHint = () => sentry`event attachment list ${formatArgs(ARGS)}`;
 
 /** An event named by the arguments, before its project is resolved. */
 export type AttachmentEventInput = {
@@ -173,7 +177,7 @@ export const listCommand = buildCommand({
   },
   parameters: {
     positional: boundArguments({
-      placeholder: "org/project/event-id",
+      args: ARGS,
       brief: "[<org>/<project>/]<event-id> - The event",
       kind: ORG_PROJECT_TARGET,
       parse: (args) => parseAttachmentEventInput(args, usageHint()),

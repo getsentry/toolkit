@@ -13,6 +13,7 @@
 import { readFile } from "node:fs/promises";
 import { text } from "node:stream/consumers";
 import type { SentryContext } from "../context.js";
+import { WizardOutputSchema } from "../generated/output-schemas/wizard.js";
 import { sentry } from "../lib/app-identity.js";
 import {
   type ParsedOrgProject,
@@ -26,10 +27,13 @@ import {
 } from "../lib/completion-target.js";
 import { getEnv } from "../lib/env.js";
 import { ValidationError, WizardExitError } from "../lib/errors.js";
+import { CommandOutput } from "../lib/formatters/output.js";
 import { parseBoolValue } from "../lib/parse-bool.js";
 import {
-  type BoundArguments,
   boundArguments,
+  type BoundArguments,
+  formatArgs,
+  type PositionalArg,
 } from "../lib/positional-parse.js";
 import { applySentryUrlContext } from "../lib/sentry-url-parser.js";
 import { isTelemetryEnabled } from "../lib/telemetry.js";
@@ -39,6 +43,7 @@ import {
   runWizard,
   type WizardIntegration,
 } from "../lib/wizard/run.js";
+import { recordWizardRun } from "../lib/wizard/utils/json-output.js";
 import {
   answerFlagBrief,
   parseWizardAnswers,
@@ -47,12 +52,17 @@ import {
   type WizardAnswers,
   type WizardFlagId,
 } from "../lib/wizard/utils/answers.js";
+import type { WizardOutput } from "../output-schemas/wizard.js";
 import { topLevelBrief } from "../top-level-briefs.js";
 
-const USAGE = "[<org>/<project>] [<integration>]";
-const usageHint = () => sentry`wizard ${USAGE}`;
+const ARGS: readonly PositionalArg[] = [
+  { name: "org/project", optional: true },
+  { name: "integration", optional: true },
+];
+const usageHint = () => sentry`wizard ${formatArgs(ARGS)}`;
 
 type WizardFlags = {
+  readonly json: boolean;
   readonly force: boolean;
   readonly "app-target"?: string;
   readonly "hosted-test-target"?: string;
@@ -217,38 +227,28 @@ export const wizardCommand = buildCommand({
   auth: false,
   docs: {
     brief: topLevelBrief("wizard"),
-    customUsage: [USAGE],
     fullDescription:
       "Set up Sentry in the project in the current directory. The wizard " +
       "asks you a few questions, installs the Sentry SDK for your framework, " +
       "writes its configuration, and sets up source map or debug file " +
-      "uploads.\n\n" +
-      "It logs in with your `sentry auth login` account (or starts a login) " +
-      "on the Sentry instance the rest of the CLI uses, and lets you pick or " +
-      "create the Sentry project to send data to. Pass `<org>/<project>` " +
-      "first to skip those questions, or `<org>/` to pick only the project. " +
-      "Pass an integration, such as `nextjs`, to skip the integration " +
-      `picker. Integrations: ${INTEGRATION_IDS.join(", ")}. Any case and ` +
-      "`-`, `_` or `.` separators work, so `reactNative` and `react_native` " +
-      "are `react-native`, and `next.js` is `nextjs`.\n\n" +
-      "An integration id is never read as a project or org, and a single " +
-      "bare word is always read as an integration. To name a project or " +
-      "org, write it with a `/`: `my-org/my-project`, `my-org/`, or " +
-      "`/my-project` (for a project spelled like an integration, " +
-      "`my-org/nextjs`).\n\n" +
-      "Every question has an id. A yes/no question's flag is named after " +
-      "it: `--replay` answers yes and `--no-replay` answers no, in every " +
-      "wizard that asks it. `--answers <file>` answers any question, from a " +
-      "JSON object keyed by question id, such as " +
-      '`{"tracing": true, "package-manager": "pnpm"}`; `--answers -` reads ' +
-      "it from standard input. A flag wins over the file, and the wizard " +
-      "still asks the questions nothing answered.\n\n" +
+      "uploads. To have a coding agent do it instead, run `sentry init`.\n\n" +
+      "It logs in with your `sentry auth login` account, or starts a login. " +
+      "Pass `<org>/<project>` to skip choosing a Sentry project, or `<org>/` " +
+      "to choose one in that organization.\n\n" +
+      "Pass an integration to skip choosing one: " +
+      `${INTEGRATION_IDS.join(", ")}. ` +
+      "A single word is always read as an integration, so write a project " +
+      "with a `/`, as in `/my-project`.\n\n" +
+      "Every question has an id. Yes/no questions have flags, such as " +
+      "`--replay` and `--no-replay`. `--answers <file>` answers any " +
+      "question, from a JSON object keyed by id, such as " +
+      '`{"tracing": true, "package-manager": "pnpm"}`. A flag wins over the ' +
+      "file, and the wizard still asks what neither answers.\n\n" +
+      "With `--json`, the wizard asks nothing and writes one JSON object " +
+      "at the end. If a question has no answer, it exits with code 1; " +
+      "`question` names it, and `rerun` holds what to pass to run again.\n\n" +
       "Set `SENTRY_SPOTLIGHT=1` to set up Spotlight for local development " +
-      "instead, without a Sentry account or login. Use the global " +
-      "`--verbose` flag for the wizard's debug output.\n\n" +
-      "The wizard changes files in your project. To have a coding agent set " +
-      "up Sentry instead, run `sentry init`, which prints the agent's setup " +
-      "guide and changes nothing.",
+      "instead, without a Sentry account.",
     examples: [
       {
         description: "Pick an integration and a project, then set it up",
@@ -268,14 +268,38 @@ export const wizardCommand = buildCommand({
         run: "wizard my-org/my-project nextjs --answers answers.json",
       },
       {
+        description:
+          "Set up Next.js for a script or agent, writing a JSON object",
+        run: "wizard my-org/my-project nextjs --answers answers.json --json",
+      },
+      {
+        description:
+          "Answer the question a --json run stopped at, and run it again",
+        run: [
+          {
+            args: "wizard my-org/my-project nextjs --answers answers.json --json",
+            suffix: " > run.json",
+          },
+          {
+            prefix: `jq '.rerun.answers + {"tunnel-route": true}' run.json | `,
+            args: 'wizard "$(jq -r .rerun.target run.json)" nextjs --answers - --json',
+          },
+        ],
+      },
+      {
         description: "Set up Next.js for Spotlight, without a Sentry account",
         run: { prefix: "SENTRY_SPOTLIGHT=1 ", args: "wizard nextjs" },
       },
     ],
   },
+  output: {
+    // Only --json yields: a person sees the wizard's own terminal output.
+    human: (_output: WizardOutput) => "",
+    schema: WizardOutputSchema,
+  },
   parameters: {
     positional: boundArguments({
-      placeholder: "org/project-or-integration",
+      args: ARGS,
       brief:
         "<org>/<project> to set up (skips the project picker), then the integration (skips the integration picker)",
       kind: ORG_PROJECT_TARGET,
@@ -322,7 +346,6 @@ export const wizardCommand = buildCommand({
     },
     aliases: { f: "force" },
   },
-  // oxlint-disable-next-line require-yield -- The wizard prints its own interactive output; the command yields none.
   async *func(this: SentryContext, flags: WizardFlags, args: WizardArguments) {
     const { target, integration } = await args.resolved;
     const fromFile =
@@ -330,8 +353,8 @@ export const wizardCommand = buildCommand({
         ? {}
         : await readAnswersFile(flags.answers, this.stdin);
     setWizardAnswers(answersFromFlags(flags), fromFile);
-    try {
-      await runWizard({
+    const run = () =>
+      runWizard({
         integration,
         wizardOptions: {
           telemetryEnabled: isTelemetryEnabled(),
@@ -345,6 +368,16 @@ export const wizardCommand = buildCommand({
           hostedTestTarget: flags["hosted-test-target"],
         },
       });
+    try {
+      if (flags.json) {
+        const outcome = await recordWizardRun(this.cwd, run);
+        yield new CommandOutput(outcome.output);
+        if (outcome.failed) {
+          throw outcome.error;
+        }
+      } else {
+        await run();
+      }
     } catch (error) {
       if (!(error instanceof WizardExitError)) {
         throw error;

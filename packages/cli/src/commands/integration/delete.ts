@@ -9,9 +9,16 @@
 
 import { inlineCode } from "@sentry/toolkit-core/markdown";
 import type { SentryContext } from "../../context.js";
+import { IntegrationDeleteOutputSchema } from "../../generated/output-schemas/integration.js";
+import type { IntegrationDeleteOutputSchema as IntegrationDeleteOutputSchemaSource } from "../../output-schemas/integration.js";
+import type { InferOutput } from "valibot";
 import { deleteIntegration, getIntegration } from "../../lib/api-client.js";
 import { ORG_TARGET } from "../../lib/completion-target.js";
-import { ApiError, ValidationError } from "../../lib/errors.js";
+import {
+  ApiError,
+  explainApiError,
+  ValidationError,
+} from "../../lib/errors.js";
 import { renderMarkdown } from "../../lib/formatters/markdown.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
 import { ID_KINDS, parseIdArguments } from "../../lib/id-arguments.js";
@@ -23,8 +30,10 @@ import {
   isConfirmationBypassed,
 } from "../../lib/mutate-command.js";
 import {
-  type BoundArguments,
   boundArguments,
+  type BoundArguments,
+  formatArgs,
+  type PositionalArg,
 } from "../../lib/positional-parse.js";
 import { ensureScopesForAction } from "../../lib/scope-recovery.js";
 import {
@@ -34,8 +43,10 @@ import {
 } from "../../lib/target-positional.js";
 import { sentry } from "../../lib/app-identity.js";
 
-const USAGE = "[<org>/]<integration-id>";
-const usageHint = () => sentry`integration delete ${USAGE}`;
+const ARGS: readonly PositionalArg[] = [
+  { name: "integration-id", prefix: "org" },
+];
+const usageHint = () => sentry`integration delete ${formatArgs(ARGS)}`;
 
 const log = logger.withTag("integration.delete");
 
@@ -45,14 +56,7 @@ const log = logger.withTag("integration.delete");
  */
 const DELETE_SCOPE = "org:integrations";
 
-type DeleteResult = {
-  deleted: boolean;
-  org: string;
-  id: string;
-  name: string;
-  provider: string;
-  dryRun?: boolean;
-};
+type DeleteResult = InferOutput<typeof IntegrationDeleteOutputSchemaSource>;
 
 type DeleteFlags = {
   readonly yes: boolean;
@@ -125,7 +129,7 @@ export function parseIntegrationArguments(
 }
 
 /**
- * Explain a 403 from the delete call. Sentry's 403 body names neither the
+ * Explain a 403 from the delete call. Sentry's reason may name neither the
  * scope nor the role, and the generic hint ("re-authenticate") doesn't help
  * when the user's org role is what's missing.
  *
@@ -137,23 +141,21 @@ function enrichDeleteError(error: unknown, scopeMissing: boolean): unknown {
   if (!(error instanceof ApiError && error.status === 403)) {
     return error;
   }
-  const detail = scopeMissing
+  const advice = scopeMissing
     ? `Your saved login predates the '${DELETE_SCOPE}' scope. Re-authorization needs an interactive terminal and is skipped with --yes or --json.\n  ` +
       `Run this command in a terminal without --yes or --json to re-authorize, or use an auth token with the '${DELETE_SCOPE}' scope.`
     : `Removing integrations requires the '${DELETE_SCOPE}' permission, which Sentry grants to org owners and managers.\n  ` +
       `If you use an auth token, make sure it has the '${DELETE_SCOPE}' scope.`;
-  return new ApiError(
+  return explainApiError(
+    error,
     "Not allowed to remove this integration",
-    403,
-    detail,
-    error.endpoint,
+    advice,
   );
 }
 
 export const deleteCommand = buildDeleteCommand({
   docs: {
     brief: "Remove an installed integration",
-    customUsage: [USAGE],
     fullDescription:
       "Uninstall an integration from an organization. Sentry also removes the " +
       "integration's linked issues and stops syncing with the provider.\n\n" +
@@ -179,10 +181,11 @@ export const deleteCommand = buildDeleteCommand({
   },
   output: {
     human: formatIntegrationDeleted,
+    schema: IntegrationDeleteOutputSchema,
   },
   parameters: {
     positional: boundArguments({
-      placeholder: "org/integration-id",
+      args: ARGS,
       brief: "[<org>/]<integration-id> - Integration to remove",
       kind: ORG_TARGET,
       parse: parseIntegrationArguments,

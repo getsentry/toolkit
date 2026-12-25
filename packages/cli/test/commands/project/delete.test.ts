@@ -274,9 +274,10 @@ describe("project delete", () => {
       expect(error).toBeInstanceOf(ApiError);
       const apiErr = error as ApiError;
       expect(apiErr.status).toBe(403);
-      expect(apiErr.message).toContain("role is 'member'");
-      expect(apiErr.message).toContain("Contact an org admin");
-      expect(apiErr.message).not.toContain("sentry auth login");
+      expect(apiErr.format()).toContain("You do not have permission");
+      expect(apiErr.format()).toContain("role is 'member'");
+      expect(apiErr.format()).toContain("Contact an org admin");
+      expect(apiErr.format()).not.toContain("sentry auth login");
     }
   });
 
@@ -301,9 +302,9 @@ describe("project delete", () => {
       expect(error).toBeInstanceOf(ApiError);
       const apiErr = error as ApiError;
       expect(apiErr.status).toBe(403);
-      expect(apiErr.message).toContain("('owner') should have permission");
-      expect(apiErr.message).toContain("project:admin");
-      expect(apiErr.message).not.toContain("sentry auth login");
+      expect(apiErr.format()).toContain("('owner') should have permission");
+      expect(apiErr.format()).toContain("project:admin");
+      expect(apiErr.format()).not.toContain("sentry auth login");
     }
   });
 
@@ -323,9 +324,9 @@ describe("project delete", () => {
       expect(error).toBeInstanceOf(ApiError);
       const apiErr = error as ApiError;
       expect(apiErr.status).toBe(403);
-      expect(apiErr.message).toContain("Manager, Owner, or Admin");
-      expect(apiErr.message).toContain("sentry org view");
-      expect(apiErr.message).not.toContain("sentry auth login");
+      expect(apiErr.format()).toContain("Manager, Owner, or Admin");
+      expect(apiErr.format()).toContain("sentry org view");
+      expect(apiErr.format()).not.toContain("sentry auth login");
     }
   });
 

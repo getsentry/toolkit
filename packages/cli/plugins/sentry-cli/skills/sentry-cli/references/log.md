@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-log
-version: 4.9.0-dev.0
+version: 4.10.0-dev.0
 description: View Sentry logs
 requires:
   bins: ["sentry"]
@@ -11,7 +11,7 @@ requires:
 
 View Sentry logs
 
-### `sentry log list <org/project-or-trace-id...>`
+### `sentry log list [<target>]`
 
 List logs from a project
 
@@ -19,7 +19,7 @@ List logs from a project
 
 | Argument | Description |
 |----------|-------------|
-| `<org/project-or-trace-id...>` | [&lt;org&gt;/[&lt;project&gt;/]]&lt;trace-id&gt;, &lt;org&gt;/&lt;project&gt;, or &lt;project&gt; |
+| `[<target>]` | [&lt;org&gt;/[&lt;project&gt;/]]&lt;trace-id&gt;, &lt;org&gt;/&lt;project&gt;, or &lt;project&gt; |
 
 **Flags:**
 - `-n, --limit <value> - Number of log entries (1-1000) - (default: "100")`
@@ -65,9 +65,12 @@ sentry log list --json | jq '.data[] | select(.severity == "error")'
 
 # Filter by trace in an explicit organization
 sentry log list my-org/abc123def456abc123def456abc12345
+
+# List error logs from the Sentry Local session 'web', with no login
+sentry log list @local/web -q 'severity:error'
 ```
 
-### `sentry log tail <org/project-or-trace-id...>`
+### `sentry log tail [<target>]`
 
 Stream new logs from a project or trace
 
@@ -75,7 +78,7 @@ Stream new logs from a project or trace
 
 | Argument | Description |
 |----------|-------------|
-| `<org/project-or-trace-id...>` | [&lt;org&gt;/[&lt;project&gt;/]]&lt;trace-id&gt;, &lt;org&gt;/&lt;project&gt;, or &lt;project&gt; |
+| `[<target>]` | [&lt;org&gt;/[&lt;project&gt;/]]&lt;trace-id&gt;, &lt;org&gt;/&lt;project&gt;, or &lt;project&gt; |
 
 **Flags:**
 - `-n, --limit <value> - Max log entries per poll (1-1000) - (default: "100")`
@@ -108,11 +111,14 @@ sentry log tail my-org/backend -q 'severity:error'
 # Stream the logs of a trace
 sentry log tail abc123def456abc123def456abc12345
 
+# Stream the logs of the Sentry Local session 'web', with no login
+sentry log tail @local/web
+
 # Stream JSONL for another tool
 sentry log tail --json | jq 'select(.severity == "error")'
 ```
 
-### `sentry log view <org/project/log-id...>`
+### `sentry log view [<org>/<project>] <log-id...>`
 
 View details of one or more log entries
 
@@ -120,11 +126,34 @@ View details of one or more log entries
 
 | Argument | Description |
 |----------|-------------|
-| `<org/project/log-id...>` | [&lt;org&gt;/&lt;project&gt;] &lt;log-id&gt; [&lt;log-id&gt;...] - Target (optional) and one or more log IDs |
+| `[<org>/<project>] <log-id...>` | [&lt;org&gt;/&lt;project&gt;] &lt;log-id&gt; [&lt;log-id&gt;...] - Target (optional) and one or more log IDs |
 
 **Flags:**
 - `-w, --web - Open in browser`
 - `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `sentry.item_id` | string | Unique log entry ID |
+| `timestamp` | string | Log timestamp (ISO 8601) |
+| `timestamp_precise` | number | Nanosecond-precision timestamp |
+| `message` | string \| null | Log message |
+| `severity` | string \| null | Severity level (error, warning, info, debug) |
+| `trace` | string \| null | Trace ID |
+| `project` | string \| null | Project slug |
+| `environment` | string \| null | Environment |
+| `release` | string \| null | Release version |
+| `sdk.name` | string \| null | SDK name |
+| `sdk.version` | string \| null | SDK version |
+| `span_id` | string \| null | Span ID |
+| `code.function` | string \| null | Function that emitted the log |
+| `code.file.path` | string \| null | File that emitted the log |
+| `code.line.number` | string \| null | Line that emitted the log |
+| `sentry.otel.kind` | string \| null | OpenTelemetry span kind |
+| `sentry.otel.status_code` | string \| null | OpenTelemetry status code |
+| `sentry.otel.instrumentation_scope.name` | string \| null | OpenTelemetry instrumentation scope |
 
 **Examples:**
 
@@ -140,6 +169,9 @@ sentry log view 968c763c740cfda8b6728f27fb9e9b01 -w
 
 # Find a project across organizations
 sentry log view backend 968c763c740cfda8b6728f27fb9e9b01
+
+# View a log entry that Sentry Local captured, with no login
+sentry log view @local/968c763c740cfda8b6728f27fb9e9b01
 ```
 
 All commands also support `--json`, `--fields`, `--help`, `--log-level`, and `--verbose` flags.

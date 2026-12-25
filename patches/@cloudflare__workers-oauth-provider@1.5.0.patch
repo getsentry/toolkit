@@ -1,0 +1,33 @@
+diff --git a/dist/oauth-provider.d.ts b/dist/oauth-provider.d.ts
+index f2ec80a60100cec4159eefd8087034f86d5bf888..16bf66f67928ff033b694b2604357cab3b0f47ce 100644
+--- a/dist/oauth-provider.d.ts
++++ b/dist/oauth-provider.d.ts
+@@ -1250,6 +1250,12 @@ interface OAuthProviderOptions<Env = Cloudflare.Env> {
+    * shorten that or limit it to clients you choose, or `false` to keep no copy.
+    */
+   clientIdMetadataDocumentFallback?: ClientIdMetadataDocumentFallbackOptions | boolean;
++  /**
++   * Operator-managed metadata keyed by exact client ID URL. Entries take precedence
++   * over remote CIMD fetches and are validated with the same metadata rules.
++   * Requires CIMD to be enabled. The operator owns updates and revocation.
++   */
++  clientIdMetadataDocuments?: Readonly<Record<string, unknown>>;
+   /**
+    * Prefix for the cookies the consent and upstream helpers set (`<prefix>consent`,
+    * `<prefix>upstream`, `<prefix>approvals`). Must start with `__Host-`, which keeps them
+diff --git a/dist/oauth-provider.js b/dist/oauth-provider.js
+index d9a46c8bf456c364ae107930f3415b71de2f44ef..5e12efaf354e6ffcc65ae40a910ea707fd5468ca 100644
+--- a/dist/oauth-provider.js
++++ b/dist/oauth-provider.js
+@@ -5192,6 +5192,11 @@ var OAuthProviderImpl = class {
+ 				const clientKey$1 = `client:${clientId}`;
+ 				return env.OAUTH_KV.get(clientKey$1, { type: "json" });
+ 			}
++			const documents = this.options.clientIdMetadataDocuments;
++			if (documents && Object.hasOwn(documents, clientId)) {
++				validateClientIdentifierUrl(clientId);
++				return resolveClientIdMetadataDocument(clientId, documents[clientId], this.serverCapabilities);
++			}
+ 			if (!this.hasGlobalFetchStrictlyPublic()) throw new Error(`CIMD is enabled but 'global_fetch_strictly_public' compatibility flag is not set.`);
+ 			try {
+ 				return await fetchClientIdMetadataDocument(clientId, this.serverCapabilities, env.OAUTH_KV, this.options.clientIdMetadataDocumentFallback);

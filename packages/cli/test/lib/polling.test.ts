@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import {
   abortableSleep,
   parsePollInterval,
+  poll,
   withProgress,
 } from "../../src/lib/polling.js";
 
@@ -36,6 +37,22 @@ afterEach(() => {
     value: originalIsTTY,
   });
   vi.restoreAllMocks();
+});
+
+describe("poll", () => {
+  test("shows nothing without getProgressMessage", async () => {
+    vi.useFakeTimers();
+    const stdoutWrite = enableInteractiveOutput();
+    const states = [false, true];
+    const result = poll({
+      fetchState: async () => states.shift() ?? null,
+      shouldStop: (ready) => ready,
+      pollIntervalMs: 1000,
+    });
+    await vi.advanceTimersByTimeAsync(1000);
+    await expect(result).resolves.toBe(true);
+    expect(stdoutWrite).not.toHaveBeenCalled();
+  });
 });
 
 describe("withProgress", () => {

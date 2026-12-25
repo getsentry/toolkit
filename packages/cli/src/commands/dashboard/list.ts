@@ -27,6 +27,7 @@ import { CommandOutput, listOf } from "../../lib/formatters/output.js";
 import { type Column, writeTable } from "../../lib/formatters/table.js";
 import { fuzzyMatch } from "../../lib/fuzzy.js";
 import {
+  appendSortHint,
   buildListCommand,
   buildListLimitFlag,
   paginationHint,
@@ -50,10 +51,17 @@ import { DashboardListItemSchema } from "../../generated/output-schemas/dashboar
 /** Command key for pagination cursor storage */
 export const PAGINATION_KEY = "dashboard-list";
 
+const SORT_VALUES = ["title", "date"] as const;
+
+type SortValue = (typeof SORT_VALUES)[number];
+
+const DEFAULT_SORT: SortValue = "title";
+
 type ListFlags = {
   readonly web: boolean;
   readonly fresh: boolean;
   readonly limit: number;
+  readonly sort: SortValue;
   readonly cursor?: string;
   readonly json: boolean;
   readonly fields?: string[];
@@ -289,6 +297,7 @@ async function fetchDashboards(
     serverCursor: string | undefined;
     afterId: string | undefined;
     glob: ((input: string) => boolean) | undefined;
+    sort: SortValue;
   },
 ): Promise<FetchResult> {
   let { serverCursor, afterId } = opts;
@@ -296,14 +305,13 @@ async function fetchDashboards(
   const allTitles: string[] = [];
   let cursorToStore: string | undefined;
 
-  // Filters titles client-side, so it cannot count rows with paginate(). It
-  // always uses one page size and resumes mid-page via afterId bookmarks.
-  // oxlint-disable-next-line sentry-cli/no-manual-pagination
+  // oxlint-disable-next-line toolkit/no-manual-pagination -- filters titles client-side, so paginate() can't count rows; resumes mid-page via afterId bookmarks
   for (let page = 0; page < MAX_PAGINATION_PAGES; page++) {
     // oxlint-disable-next-line no-await-in-loop -- each page needs the cursor from the page before
     const { data, nextCursor } = await listDashboardsPaginated(orgSlug, {
       perPage: opts.perPage,
       cursor: serverCursor,
+      sort: opts.sort === "date" ? "-dateCreated" : undefined,
     });
 
     // Collect all titles for fuzzy suggestions when filtering matches nothing
@@ -350,13 +358,16 @@ async function fetchDashboards(
 function buildHint(
   result: DashboardListResult,
   orgSlug: string,
+  sort: SortValue,
 ): string | undefined {
-  const filterArg = result.titleFilter ? ` '${result.titleFilter}'` : "";
+  const args = result.titleFilter ? [`'${result.titleFilter}'`] : [];
+  appendSortHint(args, sort, DEFAULT_SORT);
+  const command = [sentry`dashboard list ${orgSlug}/`, ...args].join(" ");
   const navRaw = paginationHint({
     hasPrev: !!result.hasPrev,
     hasMore: !!result.hasMore,
-    prevHint: sentry`dashboard list ${orgSlug}/${filterArg} -c prev`,
-    nextHint: sentry`dashboard list ${orgSlug}/${filterArg} -c next`,
+    prevHint: `${command} -c prev`,
+    nextHint: `${command} -c next`,
   });
   const nav = navRaw ? ` ${navRaw}` : "";
   const url = buildDashboardsListUrl(orgSlug);
@@ -400,6 +411,10 @@ export const listCommand = buildListCommand("dashboard", {
         run: "dashboard list my-org/ '*API*'",
       },
       {
+        description: "Show the newest dashboards first",
+        run: "dashboard list --sort date",
+      },
+      {
         description: "Fetch the next page",
         run: "dashboard list -c next",
       },
@@ -431,8 +446,14 @@ export const listCommand = buildListCommand("dashboard", {
         default: false,
       },
       limit: buildListLimitFlag("dashboards"),
+      sort: {
+        kind: "enum",
+        values: SORT_VALUES,
+        brief: "Sort by title (A to Z) or date created (newest first)",
+        default: DEFAULT_SORT,
+      },
     },
-    aliases: { w: "web", n: "limit" },
+    aliases: { w: "web", n: "limit", s: "sort" },
   },
   async *func(
     this: SentryContext,
@@ -452,6 +473,7 @@ export const listCommand = buildListCommand("dashboard", {
     // glob matching — 'Error*' and 'error*' produce identical results.
     const contextKey = buildPaginationContextKey("dashboard", orgSlug, {
       ...(titleFilter && { q: titleFilter.toLowerCase() }),
+      ...(flags.sort !== DEFAULT_SORT && { sort: flags.sort }),
     });
     const { cursor: rawCursor, direction } = resolveCursor(
       flags.cursor,
@@ -486,6 +508,7 @@ export const listCommand = buildListCommand("dashboard", {
             serverCursor,
             afterId,
             glob,
+            sort: flags.sort,
           }),
       ),
     );
@@ -514,6 +537,6 @@ export const listCommand = buildListCommand("dashboard", {
     };
     yield new CommandOutput(outputData);
 
-    return { hint: buildHint(outputData, orgSlug) };
+    return { hint: buildHint(outputData, orgSlug, flags.sort) };
   },
 });

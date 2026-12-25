@@ -5,7 +5,10 @@
  * and server context. Uses advanced TypeScript patterns for type-safe parameter
  * extraction and handler registration.
  */
-import type { Skill } from "./skills";
+import type { TipHistory } from "./internal/side-quests";
+import type { Access } from "./access";
+
+export type { TipHistory };
 
 /**
  * Project capabilities indicating what data types the project has
@@ -100,13 +103,13 @@ export type ServerContext = {
   userId?: string | null;
   userIpAddress?: string | null;
   clientId?: string;
-  /** Primary authorization method - granted skills for tool access control */
-  grantedSkills?: Set<Skill> | ReadonlySet<Skill>;
+  /** Primary authorization method - granted access for tool access control */
+  grantedAccess?: Set<Access> | ReadonlySet<Access>;
   // URL-based session constraints
   constraints: Constraints;
   /** Whether experimental tools are enabled */
   experimentalMode?: boolean;
-  /** Tool names available after mode, skill, constraint, and capability filters */
+  /** Tool names available after mode, access, constraint, and capability filters */
   availableToolNames?: ReadonlySet<string>;
   /** Tool names registered directly in the current MCP tools/list surface */
   directToolNames?: ReadonlySet<string>;
@@ -140,6 +143,8 @@ export type ServerContext = {
    * default credential's token.
    */
   credentialRouter?: CredentialRouter;
+  /** The user's side quest history. Unset where it can't be stored. */
+  tipHistory?: TipHistory;
   /**
    * Aborts when the MCP client cancels the tool call. Set only on a per-call
    * copy of the context (see `withCallSignal`), never on the session context.

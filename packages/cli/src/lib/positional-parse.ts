@@ -36,14 +36,19 @@ import { ArgumentParseError } from "@stricli/core";
 import type { SentryContext } from "../context.js";
 import {
   type CompletionTarget,
+  getCompletionTarget,
   withCompletionTarget,
 } from "./completion-target.js";
+import { namesLocal } from "./local-server.js";
 
 /** Destructive-command checks of {@link boundPositional} values. */
 const destructiveChecks = new WeakMap<object, () => void>();
 
-/** Parsers made by {@link boundPositional}. */
-const boundParsers = new WeakSet<object>();
+/** Binds one raw argument; what a {@link boundPositional} parser does. */
+type Bind = (this: unknown, input?: string) => unknown;
+
+/** The {@link Bind} of each parser made by {@link boundPositional}. */
+const boundParsers = new WeakMap<object, Bind>();
 
 /**
  * Parses every argument of a {@link boundArguments} positional at once, into
@@ -56,6 +61,81 @@ const argumentParsers = new WeakMap<object, ArgumentsParser>();
 
 /** Leading arguments {@link skipLeadingArgument} left out, by bound value. */
 const skippedArguments = new WeakMap<object, string>();
+
+/** Usage lines of {@link boundArguments} positionals, from their `args`. */
+const argumentUsages = new WeakMap<object, string>();
+
+/**
+ * One argument word in the usage line of a {@link boundArguments}
+ * positional.
+ */
+export type PositionalArg = {
+  /**
+   * The word's placeholder. Each part between `/` or `:` is its own
+   * placeholder: `event-id` is `<event-id>`, `org/project` is
+   * `<org>/<project>`, and `name:platform` is `<name>:<platform>`.
+   */
+  readonly name: string;
+  /**
+   * An optional target written in front of the word, joined by a slash:
+   * `org` is `[<org>/]`, `org/project` is `[<org>/<project>/]`, and
+   * `org/[project]` is `[<org>/[<project>/]]`.
+   */
+  readonly prefix?: "org" | "org/project" | "org/[project]";
+  /** The word can be left out. */
+  readonly optional?: boolean;
+  /** The word can repeat. */
+  readonly variadic?: boolean;
+};
+
+const PREFIX_USAGE: Record<NonNullable<PositionalArg["prefix"]>, string> = {
+  org: "[<org>/]",
+  "org/project": "[<org>/<project>/]",
+  "org/[project]": "[<org>/[<project>/]]",
+};
+
+/** Separators between the placeholders of one argument word. */
+const NAME_SEPARATOR_RE = /([/:])/;
+
+/** One argument word of a usage line. */
+function formatArg({
+  name,
+  prefix,
+  optional,
+  variadic,
+}: PositionalArg): string {
+  const placeholders = name
+    .split(NAME_SEPARATOR_RE)
+    .map((part) => (NAME_SEPARATOR_RE.test(part) ? part : `<${part}>`))
+    .join("");
+  const word = `${prefix ? PREFIX_USAGE[prefix] : ""}${placeholders}`;
+  if (optional) {
+    return `[${word}${variadic ? "..." : ""}]`;
+  }
+  if (!variadic) {
+    return word;
+  }
+  // `<issue...>` for one placeholder, `<name>:<platform>...` for several
+  return NAME_SEPARATOR_RE.test(name)
+    ? `${word}...`
+    : word.replace(/>$/, "...>");
+}
+
+/**
+ * The usage line of `args`, such as `[<org>/<project>/]<event-id>`. Commands
+ * use it for usage in error hints, and `buildCommand` for `--help` and
+ * introspection.
+ */
+export function formatArgs(args: readonly PositionalArg[]): string {
+  return args.map(formatArg).join(" ");
+}
+
+/** The usage line of a {@link boundArguments} positional, if it is one. */
+export function argumentsUsage(positional: unknown): string | undefined {
+  return typeof positional === "object" && positional !== null
+    ? argumentUsages.get(positional)
+    : undefined;
+}
 
 /**
  * A parsed positional value bound to its resolver, which runs once, on the
@@ -103,7 +183,7 @@ export function boundPositional<T, R, C>(
   resolve: (value: T, context: C, raw: string | undefined) => Promise<R>,
   checkDestructive?: (value: T, context: C) => void,
 ): (this: C, input?: string) => BoundPositional<T, R> {
-  const parser = withCompletionTarget(kind, function (this: C, input?: string) {
+  const bind = function (this: C, input?: string): BoundPositional<T, R> {
     const value = new BoundPositional(input, parse(input), (parsed: T) =>
       resolve(parsed, this, input),
     );
@@ -111,8 +191,15 @@ export function boundPositional<T, R, C>(
       destructiveChecks.set(value, () => checkDestructive(value.parsed, this));
     }
     return value;
+  };
+  const parser = withCompletionTarget(kind, function (this: C, input?: string) {
+    // `buildCommand` binds `@local` after it refuses commands that don't read
+    // it, so there it never fails here as a malformed argument
+    return namesLocal(input)
+      ? (input as unknown as BoundPositional<T, R>)
+      : bind.call(this, input);
   });
-  boundParsers.add(parser);
+  boundParsers.set(parser, bind as Bind);
   return parser;
 }
 
@@ -130,6 +217,8 @@ export type BoundArguments<T, R> = BoundPositional<T, R, readonly string[]>;
  * {@link ArgumentParseError}, which fails like any other argument (exit 252),
  * unless an argument is `help`: then it turns into the command's help.
  *
+ * @param options.args - The argument words, for the usage line (see
+ *   {@link formatArgs})
  * @param options.kind - What the arguments complete; omit for none
  * @param options.parse - Parses all the arguments, possibly none; may
  *   throw. Must have no side effects
@@ -137,7 +226,7 @@ export type BoundArguments<T, R> = BoundPositional<T, R, readonly string[]>;
  *   context and the raw arguments
  */
 export function boundArguments<T, R>(options: {
-  readonly placeholder: string;
+  readonly args: readonly PositionalArg[];
   readonly brief: string;
   readonly kind?: CompletionTarget;
   readonly parse: (raw: readonly string[]) => T;
@@ -155,16 +244,23 @@ export function boundArguments<T, R>(options: {
   };
 } {
   const identity = (input: string) => input;
+  // Stricli names the arguments by this, e.g. `org/project/event-id`
+  const placeholder = options.args
+    .map(({ name, prefix }) =>
+      [prefix?.replace(/[[\]]/g, ""), name].filter(Boolean).join("/"),
+    )
+    .join(" ");
   const positional = {
     kind: "array",
     parameter: {
-      placeholder: options.placeholder,
+      placeholder,
       brief: options.brief,
       parse: options.kind
         ? withCompletionTarget(options.kind, identity)
         : identity,
     },
   } as const;
+  const usage = formatArgs(options.args);
   argumentParsers.set(positional, function (this: unknown, values) {
     const raw = [...values];
     let parsed: T;
@@ -172,9 +268,7 @@ export function boundArguments<T, R>(options: {
       parsed = options.parse(raw);
     } catch (error) {
       throw new ArgumentParseError(
-        options.placeholder as ConstructorParameters<
-          typeof ArgumentParseError
-        >[0],
+        usage as ConstructorParameters<typeof ArgumentParseError>[0],
         raw.join(" "),
         error,
       );
@@ -183,6 +277,7 @@ export function boundArguments<T, R>(options: {
       options.resolve(value, this as SentryContext, raw),
     );
   });
+  argumentUsages.set(positional, usage);
   return positional;
 }
 
@@ -204,6 +299,10 @@ export function skipLeadingArgument<P>(
     return positional;
   }
   const skipping = { ...(positional as object) } as P & object;
+  const usage = argumentUsages.get(positional as object);
+  if (usage) {
+    argumentUsages.set(skipping, usage);
+  }
   argumentParsers.set(skipping, function (this: unknown, values) {
     const [first, ...rest] = values;
     if (first === undefined || !skip(first)) {
@@ -254,19 +353,16 @@ export function sdkParamsOf(
 
 /** A Stricli positional definition — the subset that carries the parsers. */
 type PositionalDef =
-  | { kind: "tuple"; parameters: readonly { parse?: unknown }[] }
-  | { kind: "array"; parameter: { parse?: unknown } };
+  | { kind: "tuple"; parameters: readonly PositionalParam[] }
+  | { kind: "array"; parameter: PositionalParam };
 
-/** The {@link boundPositional} parser at a positional index, if any. */
-function boundParserAt(
-  def: PositionalDef,
-  index: number,
-): ((this: unknown, input?: string) => unknown) | undefined {
+type PositionalParam = { parse?: unknown; placeholder?: string };
+
+/** The {@link Bind} of the positional at an index, if it has one. */
+function bindAt(def: PositionalDef, index: number): Bind | undefined {
   const parse =
     def.kind === "array" ? def.parameter.parse : def.parameters[index]?.parse;
-  return typeof parse === "function" && boundParsers.has(parse)
-    ? (parse as (this: unknown, input?: string) => unknown)
-    : undefined;
+  return typeof parse === "function" ? boundParsers.get(parse) : undefined;
 }
 
 /**
@@ -276,9 +372,9 @@ function boundParserAt(
  *
  * Stricli already ran the {@link boundPositional} parsers for typed input.
  * This covers callers that skip its scanner (the SDK invoke path, tests
- * calling the loaded func), which pass raw strings, and omitted optional
- * positionals, which Stricli leaves `undefined`. Other positionals are left
- * as they are.
+ * calling the loaded func), which pass raw strings, `@local` targets, and
+ * omitted optional positionals, which Stricli leaves `undefined`. Other
+ * positionals are left as they are.
  *
  * @param context - Passed to each parser as `this`, as Stricli does
  * @throws The parser's error for an invalid raw string, or an
@@ -307,11 +403,50 @@ export function applyBoundPositionals(
       : args.length;
   return Array.from({ length: count }, (_, index) => {
     const arg = args[index];
-    const parse = boundParserAt(def, index);
+    const bind = bindAt(def, index);
     const missing = arg === undefined && def.kind === "tuple";
-    return parse && (typeof arg === "string" || missing)
-      ? parse.call(context, arg)
-      : arg;
+    if (!bind || !(typeof arg === "string" || missing)) {
+      return arg;
+    }
+    try {
+      return bind.call(context, arg);
+    } catch (error) {
+      if (!namesLocal(arg)) {
+        throw error;
+      }
+      // Stricli's scanner left it unparsed, so fail as its parser would
+      const { placeholder = "argument" } =
+        (def.kind === "array" ? def.parameter : def.parameters[index]) ?? {};
+      throw new ArgumentParseError(
+        placeholder as ConstructorParameters<typeof ArgumentParseError>[0],
+        arg as string,
+        error,
+      );
+    }
+  });
+}
+
+/** Completion kinds of positionals that can name an organization. */
+const ORG_KINDS: ReadonlySet<CompletionTarget | undefined> = new Set([
+  "org",
+  "org/project",
+  "issue",
+  "dashboard",
+  "project-spec",
+] as const);
+
+/** What the user typed for the positionals that can name an organization. */
+export function orgArguments(
+  args: readonly unknown[],
+  positional: unknown,
+): unknown[] {
+  const def = positional as PositionalDef | undefined;
+  return args.flatMap((arg, index) => {
+    const parse =
+      def?.kind === "array"
+        ? def.parameter.parse
+        : def?.parameters[index]?.parse;
+    return ORG_KINDS.has(getCompletionTarget(parse)) ? rawPositional(arg) : [];
   });
 }
 

@@ -9,7 +9,6 @@ import { spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
-  readFileSync,
   realpathSync,
   renameSync,
   unlinkSync,
@@ -30,7 +29,12 @@ import {
   UpgradeTransportError,
 } from "./errors.js";
 import { logger } from "./logger.js";
-import { isProcessRunning } from "./process-utils.js";
+import {
+  createLockFile,
+  isLockHolderRunning,
+  readLockPid,
+  removeLockFile,
+} from "./pid-lock.js";
 /** Known directories where the curl installer may place the binary */
 export const KNOWN_CURL_DIRS = [".local/bin", "bin", ".sentry/bin"];
 
@@ -625,74 +629,33 @@ export function acquireLock(lockPath: string): void {
   // SENTRY_INSTALL_DIR). Without this, writeFileSync crashes with
   // `ENOENT ... open '.../sentry.lock'` (CLI-1E1, CLI-1RV).
   //
-  // Kept OUTSIDE the try/catch below so mkdir failures (EEXIST when the parent
+  // Kept OUTSIDE the lock loop below so mkdir failures (EEXIST when the parent
   // path is a regular file, ENOTDIR, EACCES) propagate directly as the genuine
-  // errors they are. If mkdir ran inside the try, its EEXIST would be routed
-  // into handleExistingLock and re-interpreted as a lock-contention case —
-  // surfacing a misleading ENOTDIR (from reading the lock under a non-dir)
-  // instead of the real EEXIST.
+  // errors they are. If mkdir's EEXIST reached the loop, it would be
+  // re-interpreted as a lock-contention case — surfacing a misleading ENOTDIR
+  // (from reading the lock under a non-dir) instead of the real EEXIST.
   mkdirSync(dirname(lockPath), { recursive: true, mode: 0o755 });
 
-  try {
-    // Try atomic exclusive creation — fails if file exists
-    writeFileSync(lockPath, String(process.pid), { flag: "wx" });
-  } catch (error) {
-    // If error is not "file exists", re-throw
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
-      throw error;
+  // A dead holder's lock, or one with no PID, is stale: remove it and try
+  // again. Another process can win the next create, so this loops.
+  while (!createLockFile(lockPath, String(process.pid))) {
+    const existingPid = readLockPid(lockPath);
+    if (isLockHolderRunning(existingPid)) {
+      // If the lock holder is our parent process (upgrade command spawned
+      // setup --install), take over the lock instead of failing. This allows
+      // the download→install pipeline to stay locked against concurrent upgrades
+      // while handing off from parent to child.
+      if (existingPid === process.ppid) {
+        writeFileSync(lockPath, String(process.pid));
+        return;
+      }
+      throw new UpgradeError(
+        "execution_failed",
+        "Another upgrade is already in progress",
+      );
     }
-    // File exists — check if it's a stale lock
-    handleExistingLock(lockPath);
+    removeLockFile(lockPath);
   }
-}
-
-/**
- * Handle an existing lock file by checking if it's stale.
- * If stale, removes it and retries acquisition. If active, throws.
- */
-function handleExistingLock(lockPath: string): void {
-  let content: string;
-  try {
-    content = readFileSync(lockPath, "utf-8").trim();
-  } catch (error) {
-    // Only retry if file disappeared (ENOENT) — race condition with another process
-    // For other errors (EACCES, etc.), re-throw to avoid infinite recursion
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-      acquireLock(lockPath);
-      return;
-    }
-    throw error;
-  }
-
-  const existingPid = Number.parseInt(content, 10);
-
-  if (!Number.isNaN(existingPid) && isProcessRunning(existingPid)) {
-    // If the lock holder is our parent process (upgrade command spawned
-    // setup --install), take over the lock instead of failing. This allows
-    // the download→install pipeline to stay locked against concurrent upgrades
-    // while handing off from parent to child.
-    if (existingPid === process.ppid) {
-      writeFileSync(lockPath, String(process.pid));
-      return;
-    }
-    throw new UpgradeError(
-      "execution_failed",
-      "Another upgrade is already in progress",
-    );
-  }
-
-  // Stale lock from dead process — remove and retry
-  try {
-    unlinkSync(lockPath);
-  } catch (error) {
-    // Only proceed if file already gone (ENOENT)
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
-      throw error;
-    }
-  }
-
-  // Retry acquisition (recursive call handles race with other processes)
-  acquireLock(lockPath);
 }
 
 /**

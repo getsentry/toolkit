@@ -28,7 +28,6 @@ import {
   itemTypeToFilterCategory,
 } from "../../../src/lib/formatters/local.js";
 import { createReceiverEnvelope } from "../../../src/commands/local/envelope.js";
-import { summarizeEnvelope } from "../../../src/commands/local/event-summary.js";
 import { parseEventTimestamp } from "../../../src/commands/local/timestamp.js";
 import { stripAnsi } from "../../../src/lib/formatters/plain-detect.js";
 import { at } from "../../helpers.js";
@@ -1582,7 +1581,6 @@ test("an event item that is not JSON never shows as an error", () => {
   expect(stripAnsi(line ?? "")).toContain("[INVALID]");
   const [json] = formatEnvelopeLinesJson(container, new Set());
   expect(JSON.parse(json ?? "{}")).toMatchObject({ type: "invalid" });
-  expect(summarizeEnvelope(parsed)).toMatchObject({ type: "invalid" });
   // The tail keeps it under -f error.
   expect(formatEnvelopeLines(container, new Set(["error"]))).toHaveLength(1);
 });

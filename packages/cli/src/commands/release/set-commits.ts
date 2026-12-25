@@ -428,24 +428,19 @@ export const setCommitsCommand = buildCommand({
     brief: "Set commits for a release",
     fullDescription:
       "Associate commits with a release.\n\n" +
-      "Use --auto to let Sentry discover commits via your repository integration\n" +
-      "(matches the origin remote against Sentry repos; without a git checkout it\n" +
-      "uses the repository and commit from CI variables such as GITHUB_REPOSITORY),\n" +
-      "or --local to read commits from the local git history.\n" +
-      "When the org has no repository integration or no Sentry repository\n" +
-      "matches, --auto warns and falls back to the local git history: the\n" +
-      "commits since the previous release, or the last --initial-depth commits\n" +
-      "when there is none or its commit is not in the local history. Without a\n" +
-      "git checkout, it fails instead. With no flag, set-commits does the same.\n\n" +
-      "For monorepos, --path restricts commits to one or more subtrees\n" +
-      "(comma-separated). It implies --local and cannot be combined with\n" +
-      "--auto or --commit, whose ranges are expanded server-side.\n\n" +
-      "Use --from <ref> to read the local range <ref>..HEAD (e.g. the previous\n" +
-      "release tag through the current checkout). It implies --local, reads the\n" +
-      "whole range (--initial-depth does not apply), and combines with --path to\n" +
-      "scope a monorepo release to the files that changed since the last release.\n" +
-      "Like --path, it cannot be combined with --auto or --commit. Requires a\n" +
-      "full (non-shallow) checkout spanning the range.",
+      "With --auto, or no flag, Sentry finds the commits through your repository\n" +
+      "integration, by matching the origin remote. Without a git checkout, the\n" +
+      "repository and commit come from CI variables such as GITHUB_REPOSITORY.\n\n" +
+      "When Sentry has no integration or matching repository, the command warns\n" +
+      "and reads the local git history instead, as --local does; without a git\n" +
+      "checkout, it fails. It reads the commits since the previous release, or\n" +
+      "the last --initial-depth commits when there is none or its commit is not\n" +
+      "in the local history.\n\n" +
+      "Use --from <ref> to read all of <ref>..HEAD, such as from the previous\n" +
+      "release tag. The checkout must not be shallow. For a monorepo, --path\n" +
+      "keeps only commits that touch the given paths. They can be combined.\n" +
+      "Both read the local history, so neither works with --auto or --commit,\n" +
+      "whose ranges Sentry expands.",
     examples: [
       {
         description: "Associate commits using the repository integration",

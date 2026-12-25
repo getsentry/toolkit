@@ -12,6 +12,8 @@ export type ParsedReceiverEnvelope = {
     Record<string, unknown> & { __spotlight_envelope_id: string },
     [ItemHeader, Record<string, unknown>][],
   ];
+  /** Name of the run's process that sent it, when it used the process's URL. */
+  process?: string;
 };
 /** Lazily decoded delivery with byte-exact raw access and stable identity. */
 export type ReceiverEnvelope = {
@@ -55,16 +57,8 @@ export type ReceiverBuffer = {
 };
 
 const identities = new WeakMap<ReceiverEnvelope, string>();
-/** Epoch milliseconds when each delivery received its identity. */
-const receivedTimes = new WeakMap<ReceiverEnvelope, number>();
 /** Duplicate keys of deliveries; see receiverDuplicateKey. */
 const duplicateKeys = new WeakMap<ReceiverEnvelope, string>();
-
-/** Record a delivery's identity and the time it was received. */
-function trackDelivery(container: ReceiverEnvelope, id: string): void {
-  identities.set(container, id);
-  receivedTimes.set(container, Date.now());
-}
 
 // Item payloads that are not one JSON document even without a content type:
 // replay recordings are a JSON line plus (usually gzip) rrweb bytes.
@@ -115,7 +109,7 @@ export function prepareReceiverEnvelope(container: ReceiverEnvelope): string {
   const existing = identities.get(container);
   if (existing) return existing;
   const id = uuidv7();
-  trackDelivery(container, id);
+  identities.set(container, id);
   const parse = container.getParsedEnvelope.bind(container);
   let attempted = false;
   let parsed: ParsedReceiverEnvelope | null = null;
@@ -163,17 +157,6 @@ function parseJson(bytes: Buffer): unknown {
 }
 
 /**
- * Return when the receiver accepted a delivery, in epoch milliseconds, or
- * `undefined` when that was not recorded.
- */
-export function receiverEnvelopeReceivedAt(
-  container: ReceiverEnvelope,
-): number | undefined {
-  prepareReceiverEnvelope(container);
-  return receivedTimes.get(container);
-}
-
-/**
  * Sentry framing uses byte lengths, not lines, for opaque and multiline items.
  * Unlike @sentry/core's transport parser, reject truncated lengths.
  */
@@ -191,7 +174,7 @@ function frame(body: Buffer): {
 }
 
 /** Frame the items that start at `start`, the byte after the header line. */
-function frameItems(body: Buffer, start: number): FramedItem[] | null {
+export function frameItems(body: Buffer, start: number): FramedItem[] | null {
   let offset = start;
   function line(): Buffer {
     const newline = body.indexOf(10, offset);
@@ -287,6 +270,9 @@ function decode(
   return [{ ...header, __spotlight_envelope_id: id }, items];
 }
 
+/** What `local serve` serves on the OTLP port. */
+const OTLP_PORT_PATHS = ["/v1/traces", "/v1/logs"];
+
 function effectivePort(url: URL): string {
   return url.port || (url.protocol === "https:" ? "443" : "80");
 }
@@ -304,12 +290,13 @@ function ownRouteMatcher(receiverUrl: string): (value: unknown) => boolean {
     const candidate = value.slice(value.lastIndexOf(" ") + 1);
     if (!URL.canParse(candidate)) return false;
     const url = new URL(candidate);
+    if (!isLoopbackHost(url.hostname)) return false;
     return (
-      isLoopbackHost(url.hostname) &&
       effectivePort(url) === port &&
       (url.pathname === "/stream" ||
         url.pathname.startsWith("/stream/") ||
-        url.pathname.startsWith("/_local/"))
+        url.pathname.startsWith("/_local/") ||
+        OTLP_PORT_PATHS.some((path) => url.pathname.startsWith(path)))
     );
   };
 }
@@ -398,8 +385,8 @@ function withoutOwnRequests(
  * Browser and Python SDKs instrument their own POSTs to Local, and each
  * resulting span is delivered by another instrumented POST. Remove http.client
  * spans and breadcrumbs that target this receiver's loopback `/_local/`,
- * `/stream`, or `/stream/<id>` routes. Returns the body unchanged when none match, and null when
- * nothing else remains.
+ * `/stream`, or `/stream/<id>` routes, or its OTLP port. Returns the body
+ * unchanged when none match, and null when nothing else remains.
  */
 export function withoutOwnDeliveries(
   body: Buffer,
@@ -407,7 +394,12 @@ export function withoutOwnDeliveries(
 ): Buffer | null {
   // Matching envelopes are parsed here and again by lazy decode; that costs
   // a few hundred milliseconds only for tens of thousands of spans.
-  if (!body.includes("/_local/") && !body.includes("/stream")) return body;
+  if (
+    !["/_local/", "/stream", ...OTLP_PORT_PATHS].some((path) =>
+      body.includes(path),
+    )
+  )
+    return body;
   let framed: ReturnType<typeof frame>;
   let items: (FramedItem | null)[];
   try {
@@ -497,10 +489,10 @@ const UNIQUE_EVENT_ITEM_TYPES = new Set(["event", "transaction", "feedback"]);
 
 /**
  * `<item type>:<event ID>` for an envelope that holds an event, transaction,
- * or feedback, with the event ID `local event list` shows. An SDK that sends
- * both to Spotlight and to a DSN on the same receiver delivers each of them
- * twice with this key. Reads only the item header lines, and an item payload
- * only when the envelope header has no event ID.
+ * or feedback. An SDK that sends both to Spotlight and to a DSN on the same
+ * receiver delivers each of them twice with this key. Reads only the item
+ * header lines, and an item payload only when the envelope header has no event
+ * ID.
  */
 export function receiverDuplicateKey(
   body: Buffer,
@@ -534,6 +526,8 @@ export function createReceiverEnvelope(input: {
   userAgent?: string | undefined;
   /** What makes a later delivery a copy of this one; see receiverDuplicateKey. */
   duplicateKey?: string | undefined;
+  /** Name of the run's process that sent it. */
+  process?: string | undefined;
 }): ReceiverEnvelope {
   const contentType =
     input.contentType?.split(";")[0]?.trim().toLowerCase() ||
@@ -549,7 +543,12 @@ export function createReceiverEnvelope(input: {
         attempted = true;
         try {
           const envelope = decode(input.body, id, input.userAgent);
-          if (envelope) parsed = { envelope };
+          if (envelope) {
+            parsed = {
+              envelope,
+              ...(input.process && { process: input.process }),
+            };
+          }
         } catch {
           // Malformed input remains available byte-for-byte in raw retention.
           logger.debug("Local receiver retained an undecodable envelope.");
@@ -564,7 +563,7 @@ export function createReceiverEnvelope(input: {
           header.type ? [header.type] : [],
         ) ?? null,
   };
-  trackDelivery(container, id);
+  identities.set(container, id);
   if (input.duplicateKey) duplicateKeys.set(container, input.duplicateKey);
   return container;
 }

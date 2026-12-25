@@ -1,5 +1,5 @@
 /**
- * Snapshot image collection for `snapshots upload`.
+ * Snapshot image collection for `snapshot upload`.
  *
  * Walks a directory for PNG/JPEG screenshots (skipping hidden files), reads each
  * image's dimensions (header-only, via `image-size`) and SHA-256, and loads any
@@ -13,7 +13,7 @@ import { stringifyUnknown, ValidationError } from "../errors.js";
 import { logger } from "../logger.js";
 import { walkFiles } from "../scan/walker.js";
 
-const log = logger.withTag("snapshots.images");
+const log = logger.withTag("snapshot.images");
 
 /** Matches a file extension (for deriving the sidecar `.json` path). */
 const FILE_EXTENSION = /\.[^./\\]+$/;

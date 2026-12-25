@@ -13,8 +13,8 @@ Toolkit contains the Sentry CLI, the Sentry MCP server, and shared code. Product
 - **MCP tool count**: `EXPOSE_ALL_TOOLS` lists every tool and relies on harness tool search. The gateway surface it falls back to (`TOP_LEVEL_TOOL_NAMES`) targets ≤20, hard limit 25.
 - **Quality gate**: `pnpm run typecheck && pnpm run lint && pnpm run test` must pass before committing.
 - **Dependency direction**: `sentry` (cli) → `@sentry/mcp-core` → `@sentry/toolkit-core`, and `@sentry/mcp-cloudflare` → `@sentry/mcp-core`; never the reverse. mcp-core and toolkit-core never import the CLI. Inject CLI-only capabilities (SQLite cache, local-file DSN detection, file uploads) through interfaces defined in mcp-core or toolkit-core. `pnpm run lint` enforces this; see docs/architecture/overview.md#package-dependency-direction.
-- **Lint rules**: Write new lint rules for Oxlint: a built-in rule in `.oxlintrc.json`, or a custom rule in `packages/cli/lint-rules/cli-oxlint-plugin.js`. Do not add ast-grep rules. See docs/contributing/coding-guidelines.md#formatting-and-linting.
-- **Sentry scopes**: A scope for an unreleased feature needs no toolkit change: `sentry auth login --scope` requests unknown scopes with a warning. Add it to the default remote MCP or CLI login scopes only when the feature launches, and never add a second scope set or per-connection scopes (experimental mode, URL, skills). See docs/operations/security.md#adding-a-sentry-scope.
+- **Lint rules**: Write new lint rules for Oxlint: a built-in rule in `.oxlintrc.json`, or a custom rule in `lint-rules/toolkit-oxlint-plugin.js` (`toolkit/`) when it spans packages or covers mcp-core, and in `packages/cli/lint-rules/cli-oxlint-plugin.js` (`sentry-cli/`) when only the CLI follows it. A suppression of a `toolkit/` rule says why after `--`. Do not add ast-grep rules. See docs/contributing/coding-guidelines.md#formatting-and-linting.
+- **Sentry scopes**: A scope for an unreleased feature needs no toolkit change: `sentry auth login --scope` requests unknown scopes with a warning. Add it to the default remote MCP or CLI login scopes only when the feature launches, and never add a second scope set or per-connection scopes (experimental mode, URL, access). See docs/operations/security.md#adding-a-sentry-scope.
 - **Package CI**: Put checks for one workspace package in its `package.json` scripts and `sentryCi`, which `test.yml` runs per project. Do not add a workflow for them. See docs/operations/github-actions.md#package-ci-checks.
 
 ## Enforced Rules
@@ -22,7 +22,11 @@ Toolkit contains the Sentry CLI, the Sentry MCP server, and shared code. Product
 | Rule                                                                                                                                            | Enforced by                                                      |
 | ----------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
 | Move Cloudflare traffic only with `deployVersions()`, never `wrangler versions deploy`; Cloudflare 404s (100146) on a fresh version for seconds | `scripts/deploy-workflow.test.mjs` (`pnpm run test:ci-projects`) |
-| Remote MCP asks Sentry for exactly `SCOPES` on every connection, whatever its experimental mode, URL, or skills                                 | `packages/mcp-cloudflare/src/server/oauth/authorize.test.ts`     |
+| Remote MCP asks Sentry for exactly `SCOPES` on every connection, whatever its experimental mode, URL, or access                                 | `packages/mcp-cloudflare/src/server/oauth/authorize.test.ts`     |
+| Every MCP tool that writes declares `undo`, and its reversing tool or action exists                                                             | `packages/mcp-core/src/tools/tool-contract.test.ts`              |
+| A non-experimental MCP tool needs only scopes in `SCOPES`, so a tool leaves experimental mode with its scopes                                   | `packages/mcp-core/src/tools/tool-contract.test.ts`              |
+| A skill in `skills/` has no `sentry-` prefix, because MCP clients add the server name                                                           | `packages/mcp-core/src/server.agent-skills.test.ts`              |
+| The CLI installs every shared skill as `sentry-<name>`, because agents share one skills folder                                                  | `packages/cli/test/lib/agent-skills.test.ts`                     |
 
 ## Repository Structure
 
@@ -62,6 +66,7 @@ toolkit/
 **Read before MCP tool changes:**
 
 - docs/contributing/adding-tools.md — Tool implementation guide
+- docs/contributing/adding-agent-skills.md — Agent skills served through the MCP Skills extension
 - docs/contributing/tool-responses.md — Conventions every tool result follows (goals and rules: design/mcp-tool-responses.md)
 - docs/testing/overview.md — Testing requirements and snapshot policy
 - docs/contributing/common-patterns.md — Error handling, Zod schemas, shared formatting patterns
@@ -131,8 +136,9 @@ pnpm run typecheck && pnpm run lint && pnpm run test
 # Token overhead
 pnpm run measure-tokens                   # Check tool definition size
 
-# Definitions (run after changing tools, skills, or agent prompts)
+# Definitions (run after changing tools, access, or agent prompts)
 pnpm run --filter @sentry/mcp-core generate-definitions
+pnpm run --filter @sentry/mcp-core generate-agent-skills   # after changing skills/
 ```
 
 ## QA Playbook

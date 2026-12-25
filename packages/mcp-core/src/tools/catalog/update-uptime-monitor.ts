@@ -54,7 +54,7 @@ function hasDefinedUpdate(
 export default defineTool({
   name: "update_uptime_monitor",
   title: "Update Uptime Monitor",
-  skills: ["project-management"],
+  access: ["project-management"],
   requiredScopes: ["project:write"],
   description: [
     "Update a Sentry uptime monitor: URL, interval, timeout, HTTP method, headers, body, status, owner, environment, or failure thresholds. Omitted fields other than status stay unchanged.",
@@ -99,6 +99,7 @@ export default defineTool({
     recoveryThreshold: z.number().int().min(1).optional(),
     downtimeThreshold: z.number().int().min(1).optional(),
   },
+  undo: "self",
   annotations: {
     readOnlyHint: false,
     destructiveHint: true,
@@ -137,6 +138,7 @@ export default defineTool({
       hasDefinedUpdate(params.downtimeThreshold);
 
     if (!hasUpdate) {
+      // oxlint-disable-next-line toolkit/no-handler-input-checks -- Sentry's partial PUT accepts {} as a no-op write with an audit entry
       throw new UserInputError(
         "Provide at least one field to update on the uptime monitor.",
       );

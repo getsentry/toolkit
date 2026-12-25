@@ -113,6 +113,14 @@ export const ProjectCreateOutputSchema = looseObject({
         object({
           platform: pipe(string(), description("Platform display name")),
           docsUrl: pipe(string(), description("Setup guide")),
+          wizard: optional(
+            pipe(
+              string(),
+              description(
+                "Wizard command that sets up the project, when the platform has a setup wizard",
+              ),
+            ),
+          ),
           signals: pipe(
             array(ProjectSetupSignalSchema),
             description("Signals the platform supports"),
@@ -122,4 +130,17 @@ export const ProjectCreateOutputSchema = looseObject({
       ),
     ),
   ),
+});
+
+/** `project delete`: what was deleted, or what would be with `--dry-run`. */
+export const ProjectDeleteOutputSchema = object({
+  deleted: pipe(
+    optional(literal(true)),
+    description("True once the project is deleted"),
+  ),
+  dryRun: DryRunOutputField,
+  org: pipe(string(), description("Organization slug")),
+  project: pipe(string(), description("Project slug")),
+  name: pipe(optional(string()), description("Project name (--dry-run)")),
+  url: pipe(optional(string()), description("Project URL (--dry-run)")),
 });

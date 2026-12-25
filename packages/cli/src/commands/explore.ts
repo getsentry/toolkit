@@ -14,8 +14,10 @@ import {
 import { resolveEventsSort } from "@sentry/toolkit-core/events-sort";
 import type { SentryContext } from "../context.js";
 import {
+  EXPLORE_TOP_EVENTS,
   isReplaySortValue,
   listReplays,
+  MAX_TOP_EVENTS,
   REPLAY_SORT_FIELDS,
   queryEvents,
   queryEventsTimeSeries,
@@ -71,6 +73,7 @@ import {
   targetPatternExplanation,
 } from "../lib/list-command.js";
 import { logger } from "../lib/logger.js";
+import { serverOf } from "../lib/org-server.js";
 import {
   parseMetricAggregate,
   resolveMetricField,
@@ -452,6 +455,42 @@ function validateMetricsFields(fieldList: string[]): void {
   );
 }
 
+/**
+ * Refuse aggregates on `@local`, which computes none, with the same command
+ * in plain fields. The default columns include one, so a bare
+ * `explore @local/<session>` ends here. Other datasets are the daemon's to
+ * refuse.
+ */
+function validatePlainFields(
+  org: string,
+  project: string | undefined,
+  fieldList: readonly string[],
+  flags: ExploreFlags,
+): void {
+  const { sort, ...rest } = flags;
+  const sortField = sort?.replace(/^-/, "") ?? "";
+  const aggregate = [...fieldList, sortField].find(isAggregateFieldOrEquation);
+  const examples = serverOf(org).plainFields?.[flags.dataset];
+  if (!(aggregate && examples)) {
+    return;
+  }
+  const plain = (flags.field ?? []).filter(
+    (field) => !isAggregateFieldOrEquation(field),
+  );
+  const command = appendFlagHints(
+    sentry`explore ${shellQuote(`${org}/${project ?? ""}`)}`,
+    {
+      ...rest,
+      field: plain.length > 0 ? plain : [...examples],
+      ...(sort && !isAggregateFieldOrEquation(sortField) && { sort }),
+    },
+  );
+  throw new ValidationError(
+    `${org} computes no aggregates, such as '${aggregate}'. List plain fields instead:\n  ${command}`,
+    "field",
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Dataset configuration
 // ---------------------------------------------------------------------------
@@ -537,18 +576,20 @@ function resolveEventsQuery(
   };
 }
 
-/** Reject table-only flags and dimensions before a temporal query is sent. */
+/**
+ * Reject table-only flags before a temporal query is sent. `--sort` and
+ * `--limit` rank and count the groups of a grouped time series, so they need
+ * a non-aggregate `--field` to group by.
+ */
 function validateTimeSeriesFlags(flags: ExploreFlags): void {
   if (flags["time-series"] === undefined) {
     return;
   }
-  for (const flag of ["cursor", "limit", "sort"] as const) {
-    if (flags[flag] !== undefined) {
-      throw new ValidationError(
-        `--${flag} is only available for tables. Time series return all buckets in chronological order; use --period and --time-series to control the range and granularity.`,
-        flag,
-      );
-    }
+  if (flags.cursor !== undefined) {
+    throw new ValidationError(
+      "--cursor is only available for tables. Time series return all buckets in chronological order; use --period and --time-series to control the range and granularity.",
+      "cursor",
+    );
   }
   if (flags.dataset === "replays" && !flags.metric) {
     throw new ValidationError(
@@ -556,13 +597,21 @@ function validateTimeSeriesFlags(flags: ExploreFlags): void {
       "dataset",
     );
   }
-  const dimensions = flags.field?.filter(
+  const grouped = flags.field?.some(
     (field) => !isAggregateFieldOrEquation(field),
   );
-  if (dimensions?.length) {
+  for (const flag of ["sort", "limit"] as const) {
+    if (flags[flag] !== undefined && !grouped) {
+      throw new ValidationError(
+        `--${flag} ranks the groups of a grouped time series. Add a field to group by, such as -F release, or omit --time-series for a table.`,
+        flag,
+      );
+    }
+  }
+  if (flags.limit !== undefined && flags.limit > MAX_TOP_EVENTS) {
     throw new ValidationError(
-      `Time series require aggregate fields, such as count() or p95(span.duration). Grouping is not supported: ${dimensions.join(", ")}. Use --query to filter these fields or omit --time-series for a grouped table.`,
-      "field",
+      `A grouped time series returns at most ${MAX_TOP_EVENTS} groups; got --limit ${flags.limit}.`,
+      "limit",
     );
   }
 }
@@ -693,6 +742,7 @@ function buildResultHint(rowCount: number, nav: string): string | undefined {
 // ---------------------------------------------------------------------------
 
 export const exploreCommand = buildListCommand("explore", {
+  supportsLocal: true,
   docs: {
     brief: topLevelBrief("explore"),
     fullDescription:
@@ -702,9 +752,10 @@ export const exploreCommand = buildListCommand("explore", {
       "and equations. Results default to a table.\n\n" +
       "Use --time-series to calculate aggregates in time buckets with an automatic interval, " +
       "or pass a bucket duration such as --time-series 15m (-b 15m). " +
-      "Time series use one chart per aggregate on graphics-capable terminals, with table fallback. " +
+      "Time series use one chart per series on graphics-capable terminals, with table fallback. " +
       "This is a single historical query, not a live stream. " +
-      "Grouping, --sort, --limit, and --cursor are table-only.\n\n" +
+      `A non-aggregate --field splits each aggregate into its top groups (${EXPLORE_TOP_EVENTS} by default, as on the Explore page, up to ${MAX_TOP_EVENTS} with --limit, ranked by --sort or the first aggregate), ` +
+      'plus an "Other" series for the rest. --cursor is table-only.\n\n' +
       "Datasets:\n" +
       "  errors   Error events (default)\n" +
       "  spans    Span data\n" +
@@ -778,6 +829,14 @@ export const exploreCommand = buildListCommand("explore", {
         run: 'explore my-org/my-agent --dataset spans -F "count()" -q "gen_ai.operation.type:tool gen_ai.tool.name:search_issues" --time-series 1d --period 7d',
       },
       {
+        description: "Hourly errors for the 9 releases with the most errors",
+        run: 'explore my-org/cli -F release -F "count()" --time-series 1h --period 24h',
+      },
+      {
+        description: "p95 latency over time for the 3 slowest span operations",
+        run: 'explore my-org/cli --dataset spans -F span.op -F "p95(span.duration)" --sort "-p95(span.duration)" -n 3 --time-series',
+      },
+      {
         description: "Error counts in 15-minute buckets over the last hour",
         run: "explore my-org/cli --time-series 15m --period 1h",
       },
@@ -822,6 +881,10 @@ export const exploreCommand = buildListCommand("explore", {
       {
         description: "Pipe JSON to jq",
         run: "explore my-org/cli -F title -F \"count()\" --json | jq '.data[:5]'",
+      },
+      {
+        description: "List errors that Sentry Local captured, with no login",
+        run: "explore @local/web -F id -F title -F timestamp",
       },
     ],
   },
@@ -894,7 +957,7 @@ export const exploreCommand = buildListCommand("explore", {
         kind: "parsed",
         parse: textParser(parseLimit),
         placeholder: "number",
-        brief: `Number of table rows (1-${LIST_MAX_LIMIT}, default: ${DEFAULT_LIMIT})`,
+        brief: `Number of table rows (1-${LIST_MAX_LIMIT}, default: ${DEFAULT_LIMIT}), or of groups in a grouped time series (1-${MAX_TOP_EVENTS}, default: ${EXPLORE_TOP_EVENTS})`,
         optional: true,
       },
       "time-series": TIME_SERIES_FLAG,
@@ -945,6 +1008,10 @@ export const exploreCommand = buildListCommand("explore", {
       project && (flags.metric || dataset !== "replays")
         ? await resolveLogProjectId(org, project)
         : undefined;
+    validatePlainFields(org, project, fieldList, {
+      ...flags,
+      period: timeRange,
+    });
 
     // `-m agg(name)`, or the deprecated `-m name --agg agg`; sum by default.
     const metric = flags.metric
@@ -1038,6 +1105,16 @@ export const exploreCommand = buildListCommand("explore", {
         timeParams,
         timeSeriesFlagInterval(flags["time-series"]),
       );
+      const aggregates = fieldList.filter(isAggregateFieldOrEquation);
+      const groupBy = fieldList.filter(
+        (field) => !isAggregateFieldOrEquation(field),
+      );
+      if (aggregates.length === 0) {
+        throw new ValidationError(
+          `Time series need an aggregate field to plot, such as -F "count()", next to the grouping fields: ${groupBy.join(", ")}.`,
+          "field",
+        );
+      }
       const response = await withProgress(
         {
           message: `Querying ${resolved.dataset} time series in ${project ? `${org}/${project}` : org}...`,
@@ -1045,12 +1122,17 @@ export const exploreCommand = buildListCommand("explore", {
         },
         () =>
           queryEventsTimeSeries(org, {
-            fields: fieldList,
+            fields: aggregates,
             dataset: resolved.dataset,
             query: resolved.query,
             projectId,
             interval,
             ...timeParams,
+            ...(groupBy.length > 0 && {
+              groupBy,
+              sort: flags.sort,
+              limit: flags.limit,
+            }),
           }).catch((error: unknown): never => {
             const fieldError = toExploreFieldError(error, {
               dataset: datasetDisplayName(resolved.dataset),
@@ -1058,8 +1140,8 @@ export const exploreCommand = buildListCommand("explore", {
               userFields: (flags.field ?? []).filter(
                 (field) => !flags.metric || !isAggregateFieldOrEquation(field),
               ),
-              sort: undefined,
-              userSort: undefined,
+              sort: flags.sort,
+              userSort: flags.sort,
             });
             throw toSearchQueryError(fieldError, flags.query);
           }),

@@ -5,7 +5,7 @@ import { HttpResponse, http } from "msw";
 import { describe, expect, it, vi } from "vitest";
 import { buildServer } from "./server";
 import { MAX_SERVER_INSTRUCTIONS_LENGTH } from "./server-instructions";
-import type { Skill } from "./skills";
+import type { Access } from "./access";
 import { getStructuredContent } from "./test-utils/structured-content";
 import tools from "./tools/index";
 import { EXPOSE_ALL_TOOLS } from "./tools/exposure";
@@ -17,7 +17,7 @@ vi.mock("@sentry/core/server", () => ({
   wrapMcpServerWithSentry: vi.fn((server) => server),
 }));
 
-const ALL_SKILLS = new Set<Skill>([
+const ALL_ACCESS = new Set<Access>([
   "inspect",
   "triage",
   "project-management",
@@ -27,7 +27,7 @@ const ALL_SKILLS = new Set<Skill>([
 function getContext(overrides: Partial<ServerContext> = {}): ServerContext {
   return {
     accessToken: "test-token",
-    grantedSkills: ALL_SKILLS,
+    grantedAccess: ALL_ACCESS,
     constraints: { organizationSlug: null, projectSlug: null },
     sentryHost: "sentry.io",
     ...overrides,
@@ -119,14 +119,14 @@ function findClosedObjects(schema: unknown, path: string[] = []): string[] {
 
 // server.test.ts covers the gateway surface used when the flag is off.
 describe.skipIf(!EXPOSE_ALL_TOOLS)("buildServer with EXPOSE_ALL_TOOLS", () => {
-  it("lists every skill-granted tool and drops the catalog gateway", async () => {
+  it("lists every access-granted tool and drops the catalog gateway", async () => {
     const toolNames = await listToolNames(getContext());
 
     const expected = Object.values(tools)
       .filter(
         (tool) =>
           isToolVisibleInMode(tool, false) &&
-          tool.skills.some((skill) => ALL_SKILLS.has(skill)) &&
+          tool.access.some((access) => ALL_ACCESS.has(access)) &&
           tool.name !== "search_sentry_tools" &&
           tool.name !== "execute_sentry_tool" &&
           !tool.deprecated &&
@@ -226,11 +226,13 @@ describe.skipIf(!EXPOSE_ALL_TOOLS)("buildServer with EXPOSE_ALL_TOOLS", () => {
       MAX_SERVER_INSTRUCTIONS_LENGTH,
     );
     expect(instructions).toMatchInlineSnapshot(`
-      "Use Sentry tools for questions about the user's production apps or Sentry account: errors, crashes, issues, stack traces, traces, spans, slow requests, logs, metrics, replays, profiles, releases, monitors, alert rules, and Sentry SDK setup and docs.
-      - For a Sentry URL or an issue, event, trace, or replay ID, call get_sentry_resource first.
-      - Do not look up the organization first; tools default to it when the user has one. Read \`org/project\` notation as the organization and project slugs. If a tool asks for organizationSlug, call find_organizations and pass the slug and regionUrl it returns.
-      - search_issues finds grouped problems ("what's broken", "top issues"); search_errors, search_logs, search_traces, search_metrics, search_profiles, search_replays find individual events, counts, and aggregates.
-      - When you plan or write a spec for a Sentry SDK setup, a standard setup is errors, tracing and logs together: each has its own included quota, and Sentry links them so an error shows its request and the logs around it. Leave tracing or logs out only when the user says so."
+      "Use Sentry tools for the user's production apps (errors, crashes, issues, traces, slow requests, logs, metrics, replays, profiles, releases, monitors, alerts), their Sentry account, and adding Sentry or error monitoring to an app.
+      - User is new, unsure what to do, or getting empty results: call find_projects. No projects: offer to set up their app. Has projects: offer to review top issues with search_issues.
+      - App setup: reuse the app's project (find_dsns) or offer to create one (create_project), install the SDK per search_docs, then confirm a test error with search_errors. No code access: give the user the steps.
+      - Set up errors, tracing, and logs together unless told otherwise; each has its own included quota.
+      - Sentry URL, or issue, event, trace, or replay ID: call get_sentry_resource first.
+      - Don't look up the org first; tools default to the user's only org. If a tool asks for one, call find_organizations. \`org/project\` means org and project slugs.
+      - search_issues finds grouped problems ("what's broken"); search_errors, search_logs, search_traces, search_metrics, search_profiles, and search_replays find events, counts, and aggregates."
     `);
   });
 
@@ -256,9 +258,9 @@ describe.skipIf(!EXPOSE_ALL_TOOLS)("buildServer with EXPOSE_ALL_TOOLS", () => {
     });
   });
 
-  it("still gates tools by granted skills", async () => {
+  it("still gates tools by granted access", async () => {
     const toolNames = await listToolNames(
-      getContext({ grantedSkills: new Set<Skill>(["inspect"]) }),
+      getContext({ grantedAccess: new Set<Access>(["inspect"]) }),
     );
 
     expect(toolNames).toContain("get_issue_details");
@@ -273,7 +275,7 @@ describe.skipIf(!EXPOSE_ALL_TOOLS)("buildServer with EXPOSE_ALL_TOOLS", () => {
 
   it("calls a formerly catalog-only tool directly", async () => {
     const result = await withClient(
-      getContext({ grantedSkills: new Set<Skill>(["inspect"]) }),
+      getContext({ grantedAccess: new Set<Access>(["inspect"]) }),
       (client) => client.callTool({ name: "whoami", arguments: {} }),
     );
 
