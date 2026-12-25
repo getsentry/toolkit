@@ -1416,10 +1416,18 @@ describe("Local daemon E2E", () => {
       Sentry.init({ dsn: process.env.SENTRY_DSN, spotlight: process.env.SENTRY_SPOTLIGHT });
       function pay(order) { return order.card.number; }
       function reserve(id) { throw new RangeError("item " + id + " is out of stock"); }
+      // The latest event names its issue. Events of the same millisecond count
+      // in the order they arrive, which can differ from the order sent.
+      let time = Date.now() / 1000;
+      function capture(error) {
+        const timestamp = (time += 0.001);
+        Sentry.captureException(error, (scope) =>
+          scope.addEventProcessor((event) => ({ ...event, timestamp })));
+      }
       for (const id of [1001, 1002, 1003]) {
-        try { pay({}); } catch (error) { Sentry.captureException(error); }
+        try { pay({}); } catch (error) { capture(error); }
         if (id === 1003) continue;
-        try { reserve(id); } catch (error) { Sentry.captureException(error); }
+        try { reserve(id); } catch (error) { capture(error); }
       }
       Sentry.flush(5000);`,
     );
