@@ -26,6 +26,7 @@ import {
   signalApp,
   startsOwnProcessGroup,
   terminalSignalsProcess,
+  trackCompose,
 } from "../../lib/child-signals.js";
 import { buildCommand } from "../../lib/command.js";
 import { detectFromEnv, SENTRY_DSN_ENV } from "../../lib/dsn/env.js";
@@ -1341,10 +1342,12 @@ export const runCommand = buildCommand({
 
     // A shell command's app runs under the shell, which passes no signal on,
     // and several apps can't all hold the terminal's foreground, so each gets
-    // its own group to stop, also on a terminal.
-    const ownGroup = shellCommands
-      ? process.platform !== "win32"
-      : startsOwnProcessGroup();
+    // its own group to stop, also on a terminal. So does Docker Compose, which
+    // a Ctrl-C in the terminal would reach twice; see `trackCompose`.
+    const ownGroup =
+      shellCommands || composeApps.size > 0
+        ? process.platform !== "win32"
+        : startsOwnProcessGroup();
     const piped = useJson || captureOutput;
     // Where `stdio: "inherit"` would have sent the app's output, or nowhere
     // when --json records it as logs instead. Several processes get their
@@ -1535,6 +1538,9 @@ export const runCommand = buildCommand({
             });
       } catch (err) {
         throw appSpawnError(app, err);
+      }
+      if (composeApps.has(app.name)) {
+        trackCompose(child, !!app.composeProject && (piped || !isatty(1)));
       }
       proc.child = child;
       proc.forwarder = interruptForwarder(child, ownGroup);
@@ -2245,10 +2251,10 @@ async function* runWithVerify(
   const useJson = flags.json;
   // Compose prints the ports of its containers, not those they get here.
   const piped = useJson || (flags["capture-output"] && !compose);
-  // The shell passes no signal on, so its app gets its own group to stop.
-  const ownGroup = shell
-    ? process.platform !== "win32"
-    : startsOwnProcessGroup();
+  // The shell passes no signal on, so its app gets its own group to stop, as
+  // does Docker Compose.
+  const ownGroup =
+    shell || isCompose ? process.platform !== "win32" : startsOwnProcessGroup();
   try {
     const [cmd = "", ...cmdArgs] = compose?.args ?? wrangler.args;
     const options = {
@@ -2265,6 +2271,9 @@ async function* runWithVerify(
       ? spawn(cmd, [], { ...options, shell })
       : spawnUserCommand(cmd, cmdArgs, { ...options, resolveCwd: cwd });
     forwardChildOutput(child, useJson);
+    if (isCompose) {
+      trackCompose(child, !!compose && (piped || !isatty(1)));
+    }
     if (!compose) {
       pages.watch(SINGLE_COMMAND_NAME, child);
     }

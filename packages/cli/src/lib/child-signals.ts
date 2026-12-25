@@ -126,6 +126,34 @@ export function startsOwnProcessGroup(
   return groups !== undefined && groups.tpgid <= 0;
 }
 
+/** Docker Compose apps: whether `docker` passes a stop on, and if one was sent. */
+const composeApps = new WeakMap<
+  ChildProcess,
+  { dockerPassesOn: boolean; stopping: boolean }
+>();
+
+/**
+ * Tell Docker Compose to stop only once, as the second time it kills its
+ * containers.
+ *
+ * `docker` tells its Compose plugin to stop when it gets a signal, so a signal
+ * to their group would reach the plugin twice.
+ *
+ * @param dockerPassesOn - Whether it does that. When its output is a terminal
+ *   it expects the plugin to get the signal too, so the group gets it.
+ */
+export function trackCompose(
+  child: ChildProcess,
+  dockerPassesOn: boolean,
+): void {
+  composeApps.set(child, { dockerPassesOn, stopping: false });
+}
+
+/** Whether `child` is a Docker Compose that was already told to stop. */
+export function isComposeStopping(child: ChildProcess): boolean {
+  return composeApps.get(child)?.stopping === true;
+}
+
 /**
  * Send `signal` to the app: to its whole process group when it has its own
  * (the group id is the app's pid), otherwise to the app process only.
@@ -136,6 +164,19 @@ export function signalApp(
   ownGroup: boolean,
 ): void {
   const pid = child.pid;
+  const compose = composeApps.get(child);
+  if (compose && signal !== "SIGKILL") {
+    const first = !compose.stopping;
+    compose.stopping = true;
+    // A hangup would end it and leave its containers running.
+    if (signal === "SIGHUP") {
+      signal = "SIGTERM";
+    }
+    if (first && compose.dockerPassesOn) {
+      child.kill(signal);
+      return;
+    }
+  }
   if (!ownGroup || pid === undefined || pid <= 1) {
     child.kill(signal);
     return;

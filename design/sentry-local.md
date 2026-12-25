@@ -281,6 +281,9 @@ account.
   theirs or takes over standard input (`sentry-local#docker-compose`). It adds
   no `extra_hosts`: Docker refuses to start a service that also has
   `network_mode: service:...`.
+- A run tells Docker Compose to stop once, however the run ends, and waits for
+  its containers; a second time, Compose kills them. Only a second Ctrl-C does
+  that.
 - A container can't reach loopback on Docker Engine for Linux, so there each
   service's port listens on the address of Docker's default bridge, `docker0`,
   which Docker names. The run opens it, never the daemon or a receiver, and
