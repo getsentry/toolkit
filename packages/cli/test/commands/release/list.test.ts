@@ -98,6 +98,14 @@ async function list(
   args: string | readonly string[],
   flags: Record<string, unknown> = {},
 ): Promise<string> {
+  return (await listOutput(args, flags)).stdout;
+}
+
+/** Off a terminal, hints go to stderr. */
+async function listOutput(
+  args: string | readonly string[],
+  flags: Record<string, unknown> = {},
+): Promise<{ stdout: string; stderr: string }> {
   const mock = mockProcess();
   const context: SentryContext = {
     configDir: configDir(),
@@ -111,7 +119,7 @@ async function list(
   };
   const func = await loadCommand(listCommand);
   await func.call(context, { ...DEFAULT_FLAGS, ...flags }, ...[args].flat());
-  return mock.output.stdout;
+  return mock.output;
 }
 
 describe("release list <target> <query>", () => {
@@ -151,23 +159,58 @@ describe("release list <target> <query>", () => {
     );
   });
 
-  test("keeps an explicit environment", async () => {
-    await list(["test-org/web", "1.2"], { environment: ["staging"] });
+  test("leaves an environment filter in the search", async () => {
+    const query = "1.2 environment:[staging,qa]";
+    await list(["test-org/web", query]);
 
-    expect(at(releaseRequests(), 0).getAll("environment")).toEqual(["staging"]);
+    const request = at(releaseRequests(), 0);
+    expect(request.get("query")).toBe(query);
+    expect(request.has("environment")).toBe(false);
+  });
+
+  test("the deprecated --environment still filters, and points to the search", async () => {
+    const write = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    await list(["test-org/web", "1.2"], { environment: ["staging,qa"] });
+    const stderr = write.mock.calls.map((call) => String(call[0])).join("");
+    write.mockRestore();
+
+    expect(at(releaseRequests(), 0).getAll("environment")).toEqual([
+      "staging",
+      "qa",
+    ]);
+    expect(stderr).toContain("--environment is deprecated: use a search");
+    expect(stderr).toContain(
+      "sentry release list my-org/ 'environment:production'",
+    );
   });
 
   test("without a search, still defaults to production", async () => {
-    await list("test-org/web");
+    const { stderr } = await listOutput("test-org/web");
 
     expect(at(releaseRequests(), 0).getAll("environment")).toEqual([
       "production",
     ]);
+    expect(stderr).toContain(
+      "Environment: production (to change it, add a search such as 'environment:staging')",
+    );
   });
 });
 
 describe("release list <word>", () => {
-  const NOTE = "Matching releases by version instead.";
+  test("filters the detected project by environment", async () => {
+    process.env["SENTRY_ORG"] = "test-org";
+    process.env["SENTRY_PROJECT"] = "web";
+    await list("environment:staging");
+
+    const request = at(
+      releaseRequests().filter((r) => r.get("query") !== null),
+      0,
+    );
+    expect(request.get("query")).toBe("environment:staging");
+    expect(request.has("environment")).toBe(false);
+  });
+
+  const NOTE = "Showing matching releases instead.";
 
   test("lists the project with that name", async () => {
     process.env["SENTRY_ORG"] = "test-org";

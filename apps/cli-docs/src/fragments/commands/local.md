@@ -8,7 +8,7 @@ Put `sentry local run --` in front of the command that starts your app, as in `s
 
 With no command, `sentry local run` starts the processes in your [`process-compose.yaml`](#use-a-process-compose-file), or else looks for your project's dev command: a `package.json` script (`dev`, `develop`, `serve`, `start:dev`, or `start`), or the usual one for Laravel, Rails, Django, FastAPI, Flask, Rack, Rust, Go, Docker Compose, or a `Makefile` with a target such as `dev` or `start`. A bare `sentry local` does the same, and only listens for events when it finds none.
 
-A Docker Compose file that only starts things like databases doesn't count, because none of its services builds or mounts your code. If one of them is your app, run `sentry local run -- docker compose up`.
+A Docker Compose file that only starts things like databases doesn't count, because none of its services builds or mounts your code. If one of them is your app, run `sentry local run -- docker compose up`. To start them next to your app, see [Use Docker Compose](#use-docker-compose).
 
 Your events stay on your machine, unless your code or environment sets a DSN: then they also go to Sentry as usual. A `SENTRY_DSN` in a `.env` file isn't used. To send to Sentry too, start your app with `SENTRY_DSN=<your DSN> sentry local run -- npm run dev`.
 
@@ -75,7 +75,7 @@ Sentry.init({
 
 While `sentry local run` is active, browser events then go only to your machine. If your API runs on another origin, its CORS settings must allow the `sentry-trace` and `baggage` headers.
 
-If your page isn't served from `localhost`, allow its origin: `sentry local run -A https://myapp.local -- npm run dev`.
+This works from any origin, such as `https://myapp.local`. Only code that sends to a fixed `http://localhost:8969`, such as `spotlightBrowserIntegration()` without a `sidecarUrl`, gets a 403 from a page that isn't on `localhost`. Pass it `sidecarUrl: localUrl`, or allow the origin: `sentry local run -A https://myapp.local -- npm run dev`.
 
 ### Cloudflare Workers
 
@@ -139,7 +139,7 @@ Give each app a name and a command: `sentry local run --app web='npm run dev' --
 
 An app runs in the folder with its name, if there is one: `web` runs in `web/`. For any other folder, add `--app-cwd`, as in `--app api='npm run dev' --app-cwd api=services/api`. For a command that has to run in the current folder although there is a `web/`, add `@root` to the name: `--app web@root='node web/server.js'`. A bare `--app @root='npm run dev'` gets the current folder's name.
 
-If each app has its own folder and nothing at the top starts them all, run `sentry local run` there. It looks for apps in your top-level folders, `apps/`, and `services/`, and prints a command like the one above. In a terminal, it also offers to write the apps to a `process-compose.yaml`, which the next `sentry local run` starts. It starts nothing now, so check the commands first, for example for two apps on the same port.
+If each app has its own folder and nothing at the top starts them all, run `sentry local run` there. It looks for apps in your top-level folders, `apps/`, and `services/`, and prints a command like the one above, with your Docker Compose file if it starts their databases. In a terminal, it also offers to write the apps to a `process-compose.yaml`, which the next `sentry local run` starts. It starts nothing now, so check the commands first, for example for two apps on the same port.
 
 ### Use a process-compose file
 
@@ -151,10 +151,31 @@ Crashed processes aren't restarted. If the file uses something `sentry local run
 
 `sentry local run -- docker compose up` sends events from every service, with no change to your Compose files. The services are named in your events, so `sentry log list @local/<session> -q process:web` shows only what `web` sent.
 
+To start containers next to your apps, such as their databases, add them with `--app`, as in `sentry local run --app web='npm run dev' --app containers='docker compose up'`. They send their events too, and stop with the run.
+
+The apps don't wait for the containers. If yours needs its database at startup, set the order in a [`process-compose.yaml`](#use-a-process-compose-file):
+
+```yaml
+processes:
+  containers:
+    command: docker compose up
+    readiness_probe:
+      period_seconds: 2
+      failure_threshold: 60
+      exec:
+        command: docker compose exec -T db pg_isready
+  web:
+    command: npm run dev
+    depends_on:
+      containers:
+        condition: process_healthy
+```
+
 A service keeps a DSN that you set in the Compose file itself. One that comes from a `.env` file isn't used, as with other apps.
 
 If nothing arrives:
 
+- **Your `--app` or process-compose command does more than run `docker compose`?** Give it only that, as in `docker compose -f dev.yml up`, without quotes, variables, or `&&`.
 - **You use `docker compose up -d`?** Run `sentry local run --detach -- docker compose up` instead.
 - **You're on Linux with a firewall such as `ufw`?** Allow Docker's networks to reach your machine at `172.17.0.1`.
 - **Your service is only on an `internal` network?** It can't reach your machine, so add it to another network while you develop.
@@ -240,7 +261,9 @@ Add `--json` to any of them. With the session in front, as in `@local/web/4c79f6
 
 Runs that use the same name at the same time share a session, so you can start services in separate terminals and still see their traces together. In different directories, give them the same `--session`.
 
-Sessions work only on `localhost`. With `--host 0.0.0.0`, `--allowed-origin`, or a `--port` other than 8969, there is no session, and your events are gone when the command stops.
+Commands such as `sentry local tail` can't read the session of a command that uses `--host 0.0.0.0` or `--allowed-origin`, and its events are gone when that command stops.
+
+With `sentry local serve --host 0.0.0.0`, anyone who can reach your machine on that port can read the captured events. `sentry local run --host 0.0.0.0` only takes events from other machines.
 
 Without a name, `session create` uses the directory's. A session's name also works
 in `@local/my-app`.

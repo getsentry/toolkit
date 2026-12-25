@@ -20,7 +20,12 @@ import {
   reportIngestStatus,
   trackReceiverRequest,
 } from "./receiver-ingest.js";
-import { type Context, Hono } from "hono";
+import {
+  type Context,
+  Hono,
+  type HonoRequest,
+  type MiddlewareHandler,
+} from "hono";
 import { cors } from "hono/cors";
 import { HTTPException } from "hono/http-exception";
 import { streamSSE } from "hono/streaming";
@@ -110,7 +115,7 @@ const SESSION_OTLP_PATHS = [SESSION_PATH, PROCESS_PATH].flatMap((path) =>
  * Where SDKs send that know only the daemon's port, such as with
  * `spotlight: true`: the ingest and OTLP paths of a receiver without sessions.
  */
-const UNSCOPED_INGEST_RE =
+export const UNSCOPED_INGEST_RE =
   /^(?:\/stream)?(\/api\/[^/]+\/envelope\/?|\/v1\/(?:traces|logs)\/?)?$/;
 const SESSION_UI_ACTIONS = new Set(["reset", "close", "retention"]);
 
@@ -158,6 +163,13 @@ function hasControlCapability(request: Request, controlToken: string): boolean {
 function isLoopbackBrowserRequest(request: Request): boolean {
   const origin = request.headers.get("origin");
   return origin === null || LOOPBACK_ORIGIN_RE.test(origin);
+}
+
+/** A request's method, or the one that a preflight asks about. */
+export function requestedMethod(request: HonoRequest): string {
+  return request.method === "OPTIONS"
+    ? (request.header("access-control-request-method") ?? "")
+    : request.method;
 }
 
 /** Create the in-process HTTP application hosted by the detached Local daemon. */
@@ -232,18 +244,15 @@ export function createLocalControlPlane({
   };
 
   // Without a session, an envelope goes to the one that `@local` reads. As at
-  // a receiver, an emulator or a tunnel may use another hostname for this. The
-  // session's own route still checks a browser's origin.
+  // a receiver, an emulator or a tunnel may use another hostname for this. Any
+  // website knows these paths, so only local pages may use them.
   app.use("*", async (c, next) => {
-    const method =
-      c.req.method === "OPTIONS"
-        ? c.req.header("access-control-request-method")
-        : c.req.method;
     const suffix = UNSCOPED_INGEST_RE.exec(c.req.path);
-    if (method !== "POST" || !suffix) {
+    if (requestedMethod(c.req) !== "POST" || !suffix) {
       await next();
       return;
     }
+    if (!isLoopbackBrowserRequest(c.req.raw)) return c.body(null, 403);
     const newest = newestSession(sessionStoreSource(sessionStore));
     if (newest?.state !== "open") return c.body(null, 404);
     const url = new URL(c.req.url);
@@ -282,26 +291,44 @@ export function createLocalControlPlane({
     await next();
     return;
   });
+  const allowHeaders = [
+    "Content-Type",
+    "Content-Encoding",
+    "User-Agent",
+    "Last-Event-ID",
+  ];
   const loopbackCors = cors({
-    allowHeaders: [
-      "Content-Type",
-      "Content-Encoding",
-      "User-Agent",
-      "Last-Event-ID",
-    ],
+    allowHeaders,
     allowMethods: ["GET", "POST", "OPTIONS"],
     origin: (origin) => (LOOPBACK_ORIGIN_RE.test(origin) ? origin : null),
   });
+  const anyOriginCors = cors({
+    allowHeaders,
+    allowMethods: ["POST", "OPTIONS"],
+    origin: (origin) => origin,
+  });
+  // An app on any origin may send to the URL that its run gave it. Other
+  // websites can guess a session's name, but not its ID, so none of them can
+  // add events that an agent would then read.
+  const ingestCors: MiddlewareHandler = async (c, next) => {
+    if (isLoopbackBrowserRequest(c.req.raw)) return await loopbackCors(c, next);
+    const id = c.req.param("id");
+    if (
+      requestedMethod(c.req) !== "POST" ||
+      !sessionStore.list().some((session) => session.id === id)
+    ) {
+      return c.body(null, 403);
+    }
+    if (c.req.header("access-control-request-private-network") === "true") {
+      c.header("Access-Control-Allow-Private-Network", "true");
+    }
+    return await anyOriginCors(c, next);
+  };
   for (const path of [
     ...SESSION_INGEST_PATHS,
     ...SESSION_OTLP_PATHS.map(([otlpPath]) => otlpPath),
   ])
-    app.use(path, async (c, next) => {
-      if (!isLoopbackBrowserRequest(c.req.raw)) {
-        return c.body(null, 403);
-      }
-      return await loopbackCors(c, next);
-    });
+    app.use(path, ingestCors);
   const hostedCors = cors({
     allowHeaders: ["Last-Event-ID"],
     allowMethods: ["GET", "OPTIONS"],
@@ -310,16 +337,10 @@ export function createLocalControlPlane({
   for (const path of [SESSION_PATH, "/stream"])
     app.use(path, async (c, next) => {
       const origin = c.req.header("origin") ?? "";
+      if (requestedMethod(c.req) === "POST") return await ingestCors(c, next);
       // Session URLs carry no key, so other sites must not even open them.
       if (!isLoopbackBrowserRequest(c.req.raw) && !isHostedUiOrigin(origin))
         return c.body(null, 403);
-      const isWrite =
-        c.req.method === "POST" ||
-        (c.req.method === "OPTIONS" &&
-          c.req.header("access-control-request-method") !== "GET");
-      if (isWrite && !isLoopbackBrowserRequest(c.req.raw)) {
-        return c.body(null, 403);
-      }
       if (!isHostedUiOrigin(origin)) {
         return await loopbackCors(c, next);
       }

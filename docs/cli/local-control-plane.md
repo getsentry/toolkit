@@ -35,33 +35,47 @@ sentry local daemon status
 sentry local daemon stop
 ```
 
-The daemon can't listen on another interface or take listed origins, and one
-that already runs keeps its port. With a non-loopback `--host`, with
-`--allowed-origin`, or with a `--port` other than 8969, both commands therefore
-use a plain receiver of their own, without a session. They do that too when the
-daemon can't start, for example because the daemon of another config directory
-holds 8969. With `--session`, each of these is an error instead
+A session doesn't need the daemon. With a non-loopback `--host`, with
+`--allowed-origin`, or when the daemon can't start, the command hosts the same
+control plane in its own process, on a free loopback port
+(`hostLocalSessions`). The session then ends with the command, and commands
+such as `local tail` can't find it. `--detach` and `--wait` still need the
+daemon, and `--session` still refuses such a `--host` or `--allowed-origin`
 (`joinCommandSession` in `command-session.ts`).
 
-When a plain receiver or an older Spotlight already runs on port 8969, such as
+For an address that the session's own URL doesn't cover, such as another
+`--port`, the command listens there and forwards to the session
+(`session-listener.ts`):
+
+| Request                                       | `local serve` | `local run` |
+| --------------------------------------------- | ------------- | ----------- |
+| `POST` of envelopes and OTLP                  | Yes           | Yes         |
+| `GET /health`                                 | Yes           | Yes         |
+| `GET /`, `/stream`, and the `@local` API      | Yes           | No          |
+| Control API, session list, and viewer actions | No            | No          |
+
+`GET /stream` there is the session's own stream, not the session list. With
+`local serve --host 0.0.0.0`, anyone who can reach the address can read the
+events.
+
+When another receiver, such as Spotlight, already runs on port 8969, such as
 one in a container, a `local run` without `--session` captures into its session
 on the daemon's free port, and each app port (`app-port.ts`) also sends a copy
 to that receiver. A copy that fails is dropped.
 
-`local run --verify` uses an ephemeral receiver and cannot be combined with
-`--session` or `--open`. Invalid combinations are rejected before a receiver or
-application is started. Omit `--verify` to capture into a retained daemon session.
-The receiver tries port 8969 first. When that port is busy, for example because
+`local run --verify` with a single command holds its session itself, because it
+stops after the first envelope. With `--session` or several commands, it uses
+the daemon's session and checks that a trace crosses them. `--open` is refused.
+A single command tries port 8969 first. When that port is busy, for example because
 the daemon holds it, verify uses a free port instead, and the app gets URLs for
 that port. If no event arrives in time, the timeout message names the port it
 used, because an SDK that ignores `SENTRY_SPOTLIGHT` still sends to 8969. A busy
-`--port` that you pass fails right away. Verify prints no viewer link, because
-its receiver stops after the first envelope.
+`--port` that you pass fails right away.
 
 The daemon's plain `/stream` and `/api/<project>/envelope/`, and OTLP's
 `/v1/traces` and `/v1/logs` there, take envelopes for the newest open session,
 the one that `@local` reads by default. An SDK that knows only the port, such as
-with `spotlight: true`, then needs no setup. As at a plain receiver, these may
+with `spotlight: true`, then needs no setup. These may
 be addressed to another hostname, such as `10.0.2.2` from an Android emulator.
 They answer 404 when no session is open.
 
@@ -79,9 +93,9 @@ from `SENTRY_SPOTLIGHT` and posts to `/stream`, so outside `local run` the
 session path is lost, and Ruby needs the DSN form. Session create and view
 also return that DSN as `dsn`, on the IP address the daemon listens on, such as
 `http://key@127.0.0.1:<port>/stream/<id>/0`.
-`local run` gives each app a loopback port that forwards to its receiver or
+`local run` gives each app a loopback port that forwards to its
 session URL until the run exits, whatever path the SDK posts to. Browser
-variables such as `VITE_SENTRY_SPOTLIGHT` keep the receiver's or session's URL,
+variables such as `VITE_SENTRY_SPOTLIGHT` keep the session's URL,
 so a bundle or an open tab still works after a restart. `SENTRY_SPOTLIGHT` and
 `SENTRY_DSN` both name the app's port. An SDK that reads both sends every
 envelope twice, and the port forwards one: it drops an envelope whose items,
@@ -103,7 +117,10 @@ the DSN into each envelope header, so the daemon drops the header's `dsn` key
 before it stores or streams a session envelope.
 Anything on the machine that can reach the daemon can read or send to any
 session. Browser pages can't: the daemon answers only loopback requests, and
-only loopback pages and the hosted viewer pass its origin checks.
+only loopback pages and the hosted viewer pass its origin checks. The exception
+is sending events to a URL with the session's ID, which pages of any origin
+can do. With the session's name, or at `/stream` and
+`/api/<project>/envelope/`, they get a 403.
 Use `--clientId <key>` to make session creation idempotent for retries. Once a
 retained session expires, reusing its key creates a fresh session.
 A session ID resolves to exactly that session. For reads, a name resolves to its newest
@@ -176,13 +193,13 @@ competing child exits before that owner finishes binding.
 Incomplete owner files receive a five-second grace period. Once safely reclaimed,
 ownership is claimed under the same guard, including on the final retry.
 
-The daemon keeps port 8969 while it retains sessions. A `local run` that needs a
-plain receiver, as with `--allowed-origin`, then captures on a free port and says
-so. `local serve` asks for another `--port`.
+The daemon keeps port 8969 while it retains sessions. A command that needs an
+address of its own, as with `--allowed-origin`, then listens on a free port and
+says so.
 
 ## Envelope retention
 
-Each session or plain receiver retains 500 envelopes by default. Set a limit from
+Each session retains 500 envelopes by default. Set a limit from
 1 to 50,000 with `--max-envelopes` on `local session create`, `local run`, or
 `local serve`. A `local run --session` that joins an open session leaves its
 limit as it is; change it with `local session retention`. For example:
@@ -197,9 +214,7 @@ Increasing the limit preserves existing envelopes, their IDs, and active streams
 previously evicted envelopes cannot be recovered. Lowering below the retained count
 is rejected without changing any data. Clear envelopes first to reduce that limit.
 Changing capacity does not reset the session's three-hour lifecycle retention.
-An explicit limit also configures an existing plain receiver; ordinary attachment
-preserves its current setting. Older receivers that cannot apply the flag report an
-error. Retrying session creation with the same client ID preserves its original settings.
+Retrying session creation with the same client ID preserves its original settings.
 
 The viewer follows the receiver's envelope limit and retains every decoded item
 inside each retained envelope. Its History capacity control can update a loopback
@@ -310,7 +325,7 @@ View events at https://local.sentry.dev/?url=http%3A%2F%2Flocalhost%3A8969%2Fstr
 ```
 
 Session create/view and daemon start/status summaries include the same link.
-It opens the hosted viewer and connects to the plain receiver address, so named
+It opens the hosted viewer and connects to the daemon's address, so named
 sessions appear in the picker automatically. Output for one session (`run`,
 `serve`, and session create/view) also adds that
 session's ID, so the viewer opens it instead of the first session:
@@ -355,7 +370,7 @@ and removes it from the URL after startup. Opening a new session
 link in a tab that is already open switches to that session and clears the link
 from the URL the same way. A session stream link on its own does not fill the
 picker.
-A plain receiver can still connect without a picker. The viewer reads only
+A receiver without sessions, such as Spotlight, still connects without a picker. The viewer reads only
 `/stream/<id>` session URLs, so a daemon started by an older CLI, which uses
 `/_local/v1/sessions/<id>/stream`, needs a restart after upgrading; restarting
 clears its in-memory telemetry. One picker
@@ -456,7 +471,7 @@ sampled function rows are not counted.
 Receiver ingestion bounds encoded bodies to 10 MiB and decoded bodies to 32 MiB.
 Accepted envelopes get 200 with `{"id":"<event_id>"}`, or `{}` when the header
 has no event ID, as Relay answers; sentry-elixir retries anything else.
-A receiver or session keeps one copy of an error, transaction, or feedback
+A session keeps one copy of an error, transaction, or feedback
 envelope per event ID while that copy is retained; a resent copy, such as one
 from an SDK that sends to both Spotlight and a DSN, still gets 200 but is not
 stored or streamed. The event ID is the

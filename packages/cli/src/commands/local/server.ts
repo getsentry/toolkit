@@ -1,4 +1,3 @@
-import { sentry } from "../../lib/app-identity.js";
 import { detectDevCommand } from "../../lib/dev-script.js";
 import {
   choiceParser,
@@ -6,41 +5,26 @@ import {
   textParser,
 } from "../../lib/completion-target.js";
 import {
-  isHostedUiOrigin,
   LOCAL_OVERSIZED_EVENT,
   LOCAL_PROCESS_COMMAND_EVENT,
   LOCAL_SESSION_EVENT,
   type LocalProcessCommand,
 } from "./viewer-protocol.js";
 export { isHostedUiOrigin } from "./viewer-protocol.js";
-import {
-  isLoopbackAddressed,
-  isLoopbackHost,
-  LOOPBACK_ORIGIN_RE,
-} from "./loopback.js";
-import { mountLocalSentryApi, receiverSource } from "./sentry-api.js";
+import { isLoopbackHost } from "./loopback.js";
 import { parseSessionName } from "./session-name.js";
 import {
   ALLOWED_ORIGIN_FLAG,
-  createAllowedOrigins,
-  isAllowedOrigin,
   validateAllowedOriginsScope,
-  warnAllowedOriginsIgnored,
 } from "./allowed-origins.js";
 import { crashSummary } from "./crash-error.js";
 
 /**
  * sentry local serve
  *
- * Start a local development server that captures Sentry SDK envelopes,
- * or attach to one already running on the same port.
- *
- * On startup the command probes `http://<host>:<port>/health`. If a Local or
- * Spotlight receiver is already listening, the command attaches as an SSE
- * consumer and tails events from it. Any other server there is an error.
- * Otherwise it starts its own Hono HTTP server.
- *
- * The command runs until interrupted (Ctrl-C / SIGTERM).
+ * Capture what Sentry SDKs send into a session, and tail it until interrupted
+ * (Ctrl-C / SIGTERM). Also the parts of a tail and a listener that the other
+ * `sentry local` commands share.
  */
 
 import type { Server } from "node:http";
@@ -48,27 +32,14 @@ import { connect } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
 import { serve } from "@hono/node-server";
 import {
-  ingestReceiverEnvelope,
-  ingestResponse,
   MAX_DECODED_BYTES,
-  onOversizedEnvelope,
-  readReceiverBody,
   receiverEnvelopeId,
-  reportIngestStatus,
   type ReceiverEnvelope,
-  type ReceiverBuffer,
 } from "./receiver-ingest.js";
-import { type Context, Hono } from "hono";
-import { cors } from "hono/cors";
-import { streamSSE } from "hono/streaming";
+import type { Hono } from "hono";
 import type { SentryContext } from "../../context.js";
 import { buildCommand, numberParser } from "../../lib/command.js";
-import {
-  PORT_HELD_BY_DAEMON_FIELD,
-  PORT_IN_USE_FIELD,
-  ValidationError,
-} from "../../lib/errors.js";
-import { redactCredentialText } from "../../lib/credential-redaction.js";
+import { PORT_IN_USE_FIELD, ValidationError } from "../../lib/errors.js";
 import { bold } from "../../lib/formatters/colors.js";
 import type {
   FilterValue,
@@ -80,10 +51,9 @@ import {
   FORMAT_VALUES,
   printLocalViewerHint,
   createReplayTracker,
-  formatEnvelopeLines,
-  formatEnvelopeLinesJson,
   formatItem,
   formatItemJson,
+  formatUndecodedEnvelopeLine,
   isItemIncluded,
   SENTRY_CONTENT_TYPE,
 } from "../../lib/formatters/local.js";
@@ -91,25 +61,15 @@ import { logger, printLine } from "../../lib/logger.js";
 import { LocalObservationSchema } from "../../generated/output-schemas/local.js";
 import type { LocalObservation } from "../../output-schemas/local.js";
 import {
-  formatLocalServerUrl,
-  getLocalUiConnectionUrl,
   openLocalUiIfRequested,
   validateOpenHost,
   validateSessionHost,
 } from "./ui.js";
 
-import {
-  createLocalRetentionBuffer,
-  type LocalRetentionBuffer,
-  OPTIONAL_MAX_ENVELOPES_FLAG,
-  RetentionLimitError,
-  validateMaxEnvelopes,
-} from "./retention-buffer.js";
-import { LOCAL_RETENTION_EVENT } from "./retention-limits.js";
+import { OPTIONAL_MAX_ENVELOPES_FLAG } from "./retention-buffer.js";
 import {
   capturedLines,
   isCapturedOutput,
-  tailShowsContainer,
   tailShowsEnvelope,
 } from "./output-capture.js";
 import { findProcessCompose } from "./process-compose.js";
@@ -139,13 +99,6 @@ export const MAX_BODY_BYTES = 10 * 1024 * 1024;
 
 /** Shortest gap between two oversized-envelope warnings in one terminal. */
 const OVERSIZED_WARNING_INTERVAL_MS = 5000;
-
-/**
- * Flush for each foreground receiver's oversized-envelope warning. The count it
- * holds back would be lost if the CLI exits within the interval, so the
- * receiver's HTTP server runs it on close.
- */
-const receiverShutdownFlushes = new WeakMap<Hono, () => void>();
 
 /** Warns about envelopes rejected as too large (HTTP 413). */
 type OversizedEnvelopeWarning = {
@@ -303,63 +256,6 @@ export function parsePort(value: string): number {
 
 export { isLoopbackHost } from "./loopback.js";
 
-type LocalReceiverOptions = {
-  /**
-   * Set when the receiver itself is loopback-bound: enables stateful UI
-   * routes, and refuses requests not addressed to loopback, except ingest.
-   */
-  uiActions?: boolean;
-  retention?: LocalRetentionBuffer;
-  /** `--allowed-origin` values, trusted like loopback origins. */
-  allowedOrigins?: readonly string[] | undefined;
-};
-
-function isHostedUiStreamRequest(request: {
-  method: string;
-  path: string;
-  header: (name: string) => string | undefined;
-}): boolean {
-  if (
-    !isHostedUiOrigin(request.header("origin")) ||
-    request.path !== "/stream"
-  ) {
-    return false;
-  }
-
-  return (
-    request.method === "GET" ||
-    (request.method === "OPTIONS" &&
-      request.header("access-control-request-method") === "GET")
-  );
-}
-
-/** The receiver's ingest paths, which take `POST`: envelopes and OTLP/HTTP. */
-const INGEST_PATH_RE =
-  /^\/(?:stream(?:\/v1\/(?:traces|logs)\/?)?|api\/[^/]+\/envelope\/?)$/;
-
-/** An SDK or OTLP exporter sending telemetry, or a browser's preflight for it. */
-function isIngestRequest(request: {
-  method: string;
-  path: string;
-  header: (name: string) => string | undefined;
-}): boolean {
-  return (
-    INGEST_PATH_RE.test(request.path) &&
-    (request.method === "POST" ||
-      (request.method === "OPTIONS" &&
-        request.header("access-control-request-method") === "POST"))
-  );
-}
-
-/**
- * Build the Hono application.
- *
- * CORS is restricted to localhost origins, the origins the user listed with
- * `--allowed-origin`, and the production/current-preview Sentry Local UIs.
- * Dev stacks send from arbitrary `localhost:*` ports (Vite, Next, Astro,
- * etc.). The hosted UIs may read only the SSE envelope stream.
- */
-
 /**
  * Build a subscriber callback that serializes envelopes to an SSE stream.
  *
@@ -415,341 +311,11 @@ export function buildSSEHandler(
   };
 }
 
-export function buildApp(
-  buffer: ReceiverBuffer,
-  { uiActions = false, retention, allowedOrigins }: LocalReceiverOptions = {},
-): Hono {
-  const app = new Hono();
-  const allowed = createAllowedOrigins(allowedOrigins);
-  const isTrustedOrigin = (origin: string) =>
-    LOOPBACK_ORIGIN_RE.test(origin) || isAllowedOrigin(allowed, origin);
-
-  const hostedRetentionCors = cors({
-    origin: (origin) => (isHostedUiOrigin(origin) ? origin : null),
-    allowMethods: ["POST", "OPTIONS"],
-    allowHeaders: ["Content-Type"],
-  });
-
-  app.use("*", async (c, next) => {
-    c.header("X-Powered-By", SERVER_IDENTIFIER);
-    await next();
-  });
-
-  // A loopback-bound receiver answers only requests addressed to loopback,
-  // like the daemon, except SDK ingest, which a container may address as
-  // `host.docker.internal` or a tunnel by its own hostname. A receiver bound
-  // to another interface accepts every authority on that interface.
-  if (uiActions)
-    app.use("*", async (c, next) => {
-      if (
-        !isIngestRequest(c.req) &&
-        !isLoopbackAddressed(c.req.url, c.req.header("host"))
-      )
-        return c.body(null, 403);
-      await next();
-      return;
-    });
-
-  const localhostCors = cors({
-    origin: (origin) => (isTrustedOrigin(origin) ? origin : null),
-    allowMethods: ["GET", "POST", "DELETE", "OPTIONS"],
-    allowHeaders: [
-      "Content-Type",
-      "Content-Encoding",
-      "User-Agent",
-      "Last-Event-ID",
-    ],
-  });
-  const hostedStreamCors = cors({
-    origin: (origin) => (isHostedUiOrigin(origin) ? origin : null),
-    allowMethods: ["GET", "OPTIONS"],
-    allowHeaders: ["Last-Event-ID"],
-  });
-
-  app.use("*", async (c, next) => {
-    const requestOrigin = c.req.header("origin") ?? "";
-    const hostedUiOrigin = isHostedUiOrigin(requestOrigin);
-    const hostedStreamRequest = isHostedUiStreamRequest(c.req);
-
-    const hostedRetentionRequest =
-      hostedUiOrigin &&
-      uiActions &&
-      retention &&
-      c.req.path === "/retention" &&
-      (c.req.method === "POST" ||
-        (c.req.method === "OPTIONS" &&
-          c.req.header("access-control-request-method") === "POST"));
-    // CORS alone cannot stop simple POSTs. Hosted viewers may only read the
-    // stream or change its validated retention limit; other controls stay local.
-    if (hostedUiOrigin && !hostedStreamRequest && !hostedRetentionRequest) {
-      return c.body(null, 403);
-    }
-
-    if (!hostedStreamRequest && !hostedRetentionRequest) {
-      // A listed origin can be a tunnel or LAN host, which Chrome treats as
-      // less private than loopback and preflights with this header.
-      if (
-        c.req.method === "OPTIONS" &&
-        c.req.header("access-control-request-private-network") === "true" &&
-        isAllowedOrigin(allowed, requestOrigin)
-      ) {
-        c.header("Access-Control-Allow-Private-Network", "true");
-      }
-      return await localhostCors(c, next);
-    }
-
-    if (c.req.method === "OPTIONS") {
-      const isPrivateNetworkRequest =
-        c.req.header("access-control-request-private-network") === "true";
-      c.header("Access-Control-Allow-Origin", requestOrigin);
-      c.header(
-        "Access-Control-Allow-Methods",
-        hostedRetentionRequest ? "POST, OPTIONS" : "GET, OPTIONS",
-      );
-      c.header(
-        "Access-Control-Allow-Headers",
-        hostedRetentionRequest ? "Content-Type" : "Last-Event-ID",
-      );
-      if (isPrivateNetworkRequest) {
-        c.header("Access-Control-Allow-Private-Network", "true");
-      }
-      c.header(
-        "Vary",
-        [
-          "Origin",
-          "Access-Control-Request-Headers",
-          ...(isPrivateNetworkRequest
-            ? ["Access-Control-Request-Private-Network"]
-            : []),
-        ].join(", "),
-      );
-      return c.body(null, 204);
-    }
-
-    return hostedRetentionRequest
-      ? await hostedRetentionCors(c, next)
-      : await hostedStreamCors(c, next);
-  });
-
-  app.get("/health", (c) => c.text("OK"));
-
-  // The receiver serves no UI. Send a browser that opens it to the hosted
-  // viewer, connected to this receiver, as the "View events at" link does.
-  app.get("/", (c) => {
-    const viewerUrl = getLocalUiConnectionUrl(c.req.url);
-    return viewerUrl ? c.redirect(viewerUrl) : c.notFound();
-  });
-
-  // These endpoints deliberately describe and manage only the in-memory
-  // receiver session. Only validated retention updates are available to the
-  // trusted hosted viewer; other controls require a loopback-served Local UI.
-  app.get("/capabilities", (c) =>
-    uiActions
-      ? c.json({
-          actions: { clear: true, envelope: true },
-          retention: "session",
-          ...retention?.getSettings(),
-        })
-      : c.body(null, 403),
-  );
-
-  app.post("/retention", async (c) => {
-    const origin = c.req.header("origin");
-    if (
-      !uiActions ||
-      !retention ||
-      (origin && !isTrustedOrigin(origin) && !isHostedUiOrigin(origin))
-    )
-      return c.body(null, 403);
-    const input: unknown = await c.req.json().catch(() => undefined);
-    const value =
-      typeof input === "object" && input !== null && "maxEnvelopes" in input
-        ? input.maxEnvelopes
-        : undefined;
-    try {
-      validateMaxEnvelopes(value);
-      await retention.resize(value);
-      return c.json(retention.getSettings());
-    } catch (error) {
-      if (error instanceof RetentionLimitError)
-        return c.json({ error: error.message }, error.status);
-      throw error;
-    }
-  });
-
-  app.delete("/clear", (c) => {
-    if (!uiActions) {
-      return c.body(null, 403);
-    }
-    buffer.clear();
-    return c.body(null, 204);
-  });
-
-  app.get("/envelope/:id", (c) => {
-    if (!uiActions) {
-      return c.body(null, 403);
-    }
-    try {
-      const container = buffer.read({
-        envelopeId: c.req.param("id"),
-      })[0];
-      if (!container) {
-        return c.body(null, 404);
-      }
-      return new Response(new Uint8Array(container.getData()), {
-        headers: { "Content-Type": container.getContentType() },
-      });
-    } catch (err) {
-      logger.debug(
-        `Envelope lookup failed: ${err instanceof Error ? err.message : String(err)}`,
-      );
-      return c.body(null, 404);
-    }
-  });
-
-  // This receiver runs in the foreground command, so it warns in its terminal.
-  const oversized = createOversizedEnvelopeWarning();
-  onOversizedEnvelope(buffer, oversized.warn);
-  receiverShutdownFlushes.set(app, oversized.flush);
-  const ingest = async (c: Context) => {
-    const body = await readReceiverBody(c.req.raw, MAX_BODY_BYTES);
-    if (typeof body === "number") {
-      reportIngestStatus(buffer, body);
-      return c.body(null, body);
-    }
-    // Browser SDKs using sendBeacon() set Content-Type to text/plain to
-    // avoid CORS preflight. Detect this via the sentry_client query param
-    // and override to the canonical Sentry envelope content type.
-    let contentType = c.req.header("content-type") ?? "";
-    if (
-      c.req.query("sentry_client")?.startsWith("sentry.javascript.browser") &&
-      c.req.header("origin")
-    ) {
-      contentType = SENTRY_CONTENT_TYPE;
-    }
-    const contentEncoding = c.req.header("content-encoding");
-    const userAgent = c.req.header("user-agent");
-
-    const result = await ingestReceiverEnvelope(buffer, {
-      body,
-      encoding: contentEncoding,
-      contentType,
-      receiverUrl: c.req.url,
-      userAgent,
-    });
-
-    reportIngestStatus(buffer, result);
-    return ingestResponse(c, result);
-  };
-
-  app.post("/stream", ingest);
-  app.post("/api/:projectId/envelope/", ingest);
-  app.post("/api/:projectId/envelope", ingest);
-
-  // OTLP/HTTP exporters take `/stream` as their endpoint and append
-  // `/v1/<signal>`, as for a session URL.
-  for (const signal of ["traces", "logs"] as const)
-    for (const path of [`/stream/v1/${signal}`, `/stream/v1/${signal}/`])
-      app.post(path, async (c: Context) => {
-        const { ingestOtlp, otlpResponse } = await import("./otlp.js");
-        const outcome = await ingestOtlp(buffer, signal, {
-          body: await readReceiverBody(c.req.raw, MAX_BODY_BYTES),
-          contentType: c.req.header("content-type"),
-          encoding: c.req.header("content-encoding"),
-          receiverUrl: c.req.url,
-          userAgent: c.req.header("user-agent"),
-        });
-        return otlpResponse(c, outcome);
-      });
-
-  /**
-   * SSE stream — overlay / UI clients connect here to receive a
-   * live feed of envelopes. The SSE event format:
-   *   - `event` is the content type (e.g., "application/x-sentry-envelope"),
-   *     suffixed with `;base64` when the client passed `?base64`
-   *   - `id` is the envelope UUID (enables reconnection)
-   *   - `data` is the parsed envelope JSON ([header, items])
-   */
-  app.get("/stream", (c) => {
-    // Presence, not value: clients connect with a bare `?base64` as often
-    // as `?base64=1`, so an empty string still means "yes".
-    const useBase64 = c.req.query("base64") !== undefined;
-    return streamSSE(c, async (stream) => {
-      const lastEventId = c.req.header("Last-Event-ID");
-      const onEnvelope = buildSSEHandler(stream, useBase64);
-      const sendSettings = (settings: {
-        maxEnvelopes: number;
-        retainedEnvelopes: number;
-      }) => {
-        void stream
-          .writeSSE({
-            event: LOCAL_RETENTION_EVENT,
-            data: JSON.stringify(settings),
-          })
-          .catch((error) =>
-            logger.debug("Local retention stream closed", error),
-          );
-      };
-      const unsubscribeSettings =
-        retention && c.req.query("retention") === "1"
-          ? retention.subscribeSettings(sendSettings)
-          : () => {};
-      if (retention && c.req.query("retention") === "1")
-        sendSettings(retention.getSettings());
-      const readerId = buffer.subscribe(onEnvelope, lastEventId);
-      const unsubscribeOversized = onOversizedEnvelope(buffer, () => {
-        void stream
-          .writeSSE({ event: LOCAL_OVERSIZED_EVENT, data: "{}" })
-          .catch((error) => logger.debug("Local stream closed", error));
-      });
-
-      await new Promise<void>((resolve) => {
-        stream.onAbort(() => {
-          buffer.unsubscribe(readerId);
-          unsubscribeSettings();
-          unsubscribeOversized();
-          resolve();
-        });
-      });
-    });
-  });
-
-  // The Sentry API of organization `@local`, served like `/stream` on whatever
-  // interface the receiver listens on.
-  mountLocalSentryApi(app, receiverSource(buffer));
-
-  return app;
-}
-
-/**
- * Install signal handlers that stop the HTTP server on Ctrl-C / SIGTERM.
- *
- * Returns a Promise that resolves when shutdown is complete. The command
- * awaits this so the generator stays alive until the user interrupts.
- */
-function waitForShutdown(server: Server): Promise<void> {
-  return new Promise<void>((resolve) => {
-    let shuttingDown = false;
-    const onSigint = () => shutdown("SIGINT");
-    const onSigterm = () => shutdown("SIGTERM");
-
-    function shutdown(signal: NodeJS.Signals) {
-      if (shuttingDown) {
-        // oxlint-disable-next-line sentry-cli/no-process-exit -- a second SIGINT/SIGTERM during shutdown.
-        process.exit(0);
-      }
-      shuttingDown = true;
-      logger.log(`Received ${signal}, shutting down...`);
-      process.removeListener("SIGINT", onSigint);
-      process.removeListener("SIGTERM", onSigterm);
-      server.close(() => resolve());
-      if (typeof server.closeAllConnections === "function") {
-        server.closeAllConnections();
-      }
-    }
-
-    process.on("SIGINT", onSigint);
-    process.on("SIGTERM", onSigterm);
+/** Stop a server, closing keep-alive sockets such as SSE readers. */
+export function shutdownServer(server: Server): Promise<void> {
+  return new Promise((resolve) => {
+    server.close(() => resolve());
+    server.closeAllConnections();
   });
 }
 
@@ -800,9 +366,6 @@ export function tryListen(
       }) as unknown as Server;
 
       server.once("listening", () => {
-        // Print held-back drop counts before the process can exit.
-        const flush = receiverShutdownFlushes.get(app);
-        if (flush) server.once("close", flush);
         const addr = server.address();
         const boundPort = typeof addr === "object" && addr ? addr.port : port;
         resolve({ server, port: boundPort });
@@ -886,76 +449,6 @@ export async function probeLocalHealth(
   return "receiver";
 }
 
-/**
- * Check whether a receiver to attach to is already serving on the given URL.
- *
- * A receiver is recognized by its {@link SERVER_IDENTIFIER} header, not by a
- * 2xx: Spotlight's own sidecar can answer `/health` with a 5xx while still
- * holding the port and ingesting envelopes, and attaching to it is right.
- *
- * Only a refused connection counts as "no server". Any other holder, such as
- * `python -m http.server` or a listener that never answers `/health`, throws a
- * port-in-use error: attaching to it would lose every event.
- */
-export async function isServerRunning(url: string): Promise<boolean> {
-  const holder = await probeLocalHealth(url, 2000);
-  if (holder === "daemon") {
-    throw new ValidationError(
-      "A Sentry Local daemon is using this port. Add --session <name> or choose another --port.",
-      PORT_HELD_BY_DAEMON_FIELD,
-    );
-  }
-  if (holder === "foreign" || holder === "unresponsive") {
-    throw portInUseError(Number(new URL(url).port || 80));
-  }
-  return holder === "receiver";
-}
-
-/** Apply only an explicitly requested limit when attaching to an existing receiver. */
-export async function configureExistingRetention(
-  url: string,
-  maxEnvelopes?: number,
-): Promise<void> {
-  if (maxEnvelopes === undefined) return;
-  validateMaxEnvelopes(maxEnvelopes);
-  let response: Response;
-  try {
-    response = await fetch(`${url}/retention`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ maxEnvelopes }),
-      signal: AbortSignal.timeout(5000),
-    });
-  } catch {
-    throw new ValidationError(
-      "Could not configure retention on the existing receiver. Start a receiver with --max-envelopes on another port.",
-      "max-envelopes",
-    );
-  }
-  const body: unknown = await response.json().catch(() => undefined);
-  if (!response.ok) {
-    const detail =
-      typeof body === "object" &&
-      body !== null &&
-      "error" in body &&
-      typeof body.error === "string"
-        ? body.error
-        : "The existing receiver does not support retention changes; choose another port.";
-    throw new ValidationError(redactCredentialText(detail), "max-envelopes");
-  }
-  if (
-    typeof body !== "object" ||
-    body === null ||
-    !("maxEnvelopes" in body) ||
-    body.maxEnvelopes !== maxEnvelopes
-  ) {
-    throw new ValidationError(
-      "The existing receiver did not confirm the requested retention limit; choose another port.",
-      "max-envelopes",
-    );
-  }
-}
-
 /** Mutable state for the SSE line parser. */
 type SSEParserState = {
   eventType: string;
@@ -1007,9 +500,8 @@ type SessionReader = {
 
 /** Options for consuming an SSE stream. */
 export type ConsumeSSEOptions = {
-  url: string;
-  /** A full scoped stream URL, when consuming a daemon-owned session. */
-  streamUrl?: string | undefined;
+  /** The session's stream URL. */
+  streamUrl: string;
   activeFilters: ReadonlySet<FilterValue>;
   signal: AbortSignal;
   quiet?: boolean;
@@ -1119,7 +611,6 @@ async function consumeSSEWithWarning(
   warnOversized: () => void,
 ): Promise<void> {
   const {
-    url,
     streamUrl,
     activeFilters,
     signal,
@@ -1141,7 +632,6 @@ async function consumeSSEWithWarning(
   while (!signal.aborted) {
     // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
     const result = await attemptSSEConnection({
-      url,
       streamUrl,
       activeFilters,
       signal,
@@ -1183,9 +673,7 @@ async function consumeSSEWithWarning(
       // `/health` answered but `/stream` never opened, so nothing will ever
       // be printed. Say so — `local run` keeps the child process going, and
       // without this it just looks like events stopped arriving.
-      logger.warn(
-        `Could not attach to the event stream at ${streamUrl ?? `${url}/stream`}`,
-      );
+      logger.warn(`Could not attach to the event stream at ${streamUrl}`);
       return;
     }
     // Reset backoff after a successful connection that later dropped,
@@ -1244,7 +732,7 @@ async function attemptSSEConnection(
     logger.debug(
       `SSE error: ${err instanceof Error ? err.message : String(err)}`,
     );
-    if (opts.streamUrl && !conn.wasConnected && isConnectionRefused(err)) {
+    if (!conn.wasConnected && isConnectionRefused(err)) {
       return "session-gone";
     }
     // If we got a 200 response before the error, the connection existed
@@ -1255,8 +743,7 @@ async function attemptSSEConnection(
 
 /** Options for a single SSE connection attempt. */
 type ConsumeSSEOnceOptions = {
-  url: string;
-  streamUrl?: string | undefined;
+  streamUrl: string;
   activeFilters: ReadonlySet<FilterValue>;
   signal: AbortSignal;
   quiet: boolean;
@@ -1287,7 +774,6 @@ async function consumeSSEOnce(
   opts: ConsumeSSEOnceOptions,
 ): Promise<boolean | "retained" | "session-gone"> {
   const {
-    url,
     activeFilters,
     signal,
     quiet,
@@ -1307,12 +793,12 @@ async function consumeSSEOnce(
   if (lastEventId) {
     headers["Last-Event-ID"] = lastEventId;
   }
-  const res = await fetch(opts.streamUrl ?? `${url}/stream`, {
+  const res = await fetch(opts.streamUrl, {
     headers,
     signal,
   });
   if (!res.ok) {
-    if (opts.streamUrl && res.status === 404) {
+    if (res.status === 404) {
       logger.debug("The Local session stream returned HTTP 404");
       return "session-gone";
     }
@@ -1445,11 +931,17 @@ function processSSEEvent(
   replays: ReplayTracker,
 ): void {
   const { useJson, outputPrefix } = output;
+  let envelope: [Record<string, unknown>, [{ type?: string }, unknown][]];
   try {
-    const envelope = JSON.parse(data) as [
-      Record<string, unknown>,
-      [{ type?: string }, unknown][],
-    ];
+    envelope = JSON.parse(data) as typeof envelope;
+  } catch (error) {
+    logger.debug("Could not decode an envelope", error);
+    if (!useJson && activeFilters.size === 0) {
+      writeTailLine(formatUndecodedEnvelopeLine(), output);
+    }
+    return;
+  }
+  try {
     const [header, items] = envelope;
     if (!tailShowsEnvelope(header, useJson || outputPrefix !== undefined)) {
       return;
@@ -1561,9 +1053,8 @@ export const serverCommand = buildCommand({
     fullDescription:
       "Start a local development server that captures envelopes from\n" +
       "Sentry SDKs in your dev stack and tails them to the terminal.\n\n" +
-      "Events stay in a session for three hours after it stops. With --port,\n" +
-      "--host 0.0.0.0 or --allowed-origin, it starts its own server instead,\n" +
-      "or connects to the one on that port, and keeps nothing.\n" +
+      "Events stay in a session for three hours after it stops. With\n" +
+      "--host 0.0.0.0 or --allowed-origin, the session ends with the command.\n" +
       "Use --open to launch the Sentry Local UI.\n\n" +
       "A bare `sentry local` runs the project's dev command instead, as\n" +
       "`sentry local run` does, when it detects one. --quiet always serves.\n\n" +
@@ -1597,7 +1088,8 @@ export const serverCommand = buildCommand({
         run: "local serve --json",
       },
       {
-        description: "Let a browser app on a custom dev origin send events",
+        description:
+          "Let pages of a custom origin send to a hard-coded localhost:8969",
         run: "local serve -A https://myapp.local",
       },
       {
@@ -1618,7 +1110,8 @@ export const serverCommand = buildCommand({
       host: {
         kind: "parsed",
         parse: parseBindHost,
-        brief: "Hostname to bind to",
+        brief:
+          "Hostname to bind to; with 0.0.0.0, other machines can read the events",
         default: "localhost",
       },
       quiet: {
@@ -1656,7 +1149,7 @@ export const serverCommand = buildCommand({
     },
   },
   auth: false,
-  // A receiver sends nothing to Sentry, so a `.sentryclirc` URL is never used.
+  // This sends nothing to Sentry, so a `.sentryclirc` URL is never used.
   skipRcUrlCheck: true,
   streams: true,
   async *func(this: SentryContext, flags: LocalFlags) {
@@ -1673,189 +1166,73 @@ export const serverCommand = buildCommand({
     validateSessionHost(flags.session, flags.host);
     validateAllowedOriginsScope(flags["allowed-origin"], flags.session);
     const activeFilters = new Set(flags.filter);
-    const port = flags.port ?? DEFAULT_PORT;
-    const url = formatLocalServerUrl(flags.host, port);
 
     // Join the open session with this name and hold a lease, so serve never
     // closes a session a run still uses.
     const { joinCommandSession } = await import("./command-session.js");
-    const { listenOtlpPort, OTLP_HTTP_PORT, sessionOtlpReceiver } =
-      await import("./otlp-port.js");
-    const session = await joinCommandSession(flags, this.cwd);
-    if (session) {
-      const { leasedStreamUrl, releaseLocalDaemonSession } =
-        await import("./daemon.js");
-      const { origin } = new URL(session.streamUrl);
-      const controller = new AbortController();
-      const otlpUrl = await listenOtlpPort(
-        sessionOtlpReceiver(session.ingestUrl),
-        controller.signal,
-        flags.host,
-      );
-      logger.info(
-        session.reused
-          ? `Joining open session ${bold(session.label)}`
-          : "Sentry Local telemetry session",
-      );
-      printLocalViewerHint(session.streamUrl, useJson);
-      logger.info(`  Session: ${bold(session.id)} (${session.label})`);
-      // The daemon's own address outlives this session, so it can stay in an
-      // app's config.
-      logger.info(
-        `  Ingest: ${bold(`${origin}/stream`)} (goes to the newest open session)`,
-      );
-      logger.info(
-        otlpUrl
-          ? `  OTLP:   ${bold(otlpUrl)} (HTTP)`
-          : `  OTLP:   ${bold(`${origin}/stream`)} (HTTP; port ${OTLP_HTTP_PORT} is not available)`,
-      );
-      logger.info(
-        `  Set ${bold("SENTRY_SPOTLIGHT")}=${origin}/stream in your app`,
-      );
-      logger.info("Press Ctrl-C to stop.");
-      await openLocalUiIfRequested(flags.open, session.streamUrl);
-
-      const stop = () => controller.abort();
-      process.once("SIGINT", stop);
-      process.once("SIGTERM", stop);
-      try {
-        yield* records.until(
-          consumeSSE({
-            activeFilters,
-            quiet: flags.quiet,
-            showAttributes: flags.attributes,
-            signal: controller.signal,
-            streamUrl: leasedStreamUrl(session),
-            url: origin,
-            useJson,
-            onRecord: records.push,
-          }),
-        );
-      } finally {
-        process.removeListener("SIGINT", stop);
-        process.removeListener("SIGTERM", stop);
-        controller.abort();
-        await releaseLocalDaemonSession(session);
-      }
-      return;
-    }
-
-    if (await isServerRunning(url)) {
-      await configureExistingRetention(url, flags["max-envelopes"]);
-      logger.info(`Connected to existing server at ${bold(url)}`);
-      warnAllowedOriginsIgnored(flags["allowed-origin"], url);
-      printLocalViewerHint(url, useJson);
-      await openLocalUiIfRequested(flags.open, url);
-      if (activeFilters.size > 0) {
-        logger.info(`Filtering: ${[...activeFilters].join(", ")}`);
-      }
-      logger.info("Press Ctrl-C to stop.");
-
-      const ac = new AbortController();
-      const stop = () => ac.abort();
-      process.once("SIGINT", stop);
-      process.once("SIGTERM", stop);
-
-      try {
-        yield* records.until(
-          consumeSSE({
-            url,
-            activeFilters,
-            signal: ac.signal,
-            quiet: flags.quiet,
-            useJson,
-            onRecord: records.push,
-            showAttributes: flags.attributes,
-          }),
-        );
-      } catch (err: unknown) {
-        if (!(err instanceof DOMException && err.name === "AbortError")) {
-          throw err;
-        }
-      } finally {
-        process.removeListener("SIGINT", stop);
-        process.removeListener("SIGTERM", stop);
-      }
-      logger.log("Disconnected.");
-      return;
-    }
-
-    const retention = createLocalRetentionBuffer(flags["max-envelopes"]);
-    const buffer = retention.buffer;
-
-    if (!flags.quiet) {
-      const replays = createReplayTracker();
-      buffer.subscribe((container) => {
-        try {
-          if (!tailShowsContainer(container, useJson)) {
-            return;
-          }
-          const lines = useJson
-            ? formatEnvelopeLinesJson(
-                container,
-                activeFilters,
-                flags.attributes,
-              )
-            : formatEnvelopeLines(
-                container,
-                activeFilters,
-                flags.attributes,
-                replays,
-              );
-          for (const line of lines) {
-            writeTailLine(line, { useJson, onRecord: records.push });
-          }
-        } catch (err) {
-          logger.debug(
-            `Failed to format envelope: ${err instanceof Error ? err.message : String(err)}`,
-          );
-        }
-      });
-    }
-
-    const app = buildApp(buffer, {
-      uiActions: isLoopbackHost(flags.host),
-      retention,
-      allowedOrigins: flags["allowed-origin"],
-    });
-
-    const { server, port: boundPort } = await tryListen(app, port, flags.host);
-    const closed = new AbortController();
-    server.once("close", () => closed.abort());
-    const otlpUrl = await listenOtlpPort(app, closed.signal, flags.host);
-
-    const listenUrl = formatLocalServerUrl(flags.host, boundPort);
-    logger.info("Sentry Local Dev Server");
-    printLocalViewerHint(listenUrl, useJson);
-    logger.info(`  Ingest: ${bold(`${listenUrl}/stream`)}`);
-    logger.info(`  Events: ${bold(`${listenUrl}/stream`)} (SSE)`);
+    const { listenOtlpPort, OTLP_HTTP_PORT } = await import("./otlp-port.js");
+    const { createSessionListener } = await import("./session-listener.js");
+    const { leasedStreamUrl } = await import("./daemon.js");
+    const session = await joinCommandSession(flags, this.cwd, { reads: true });
+    const { origin } = new URL(session.streamUrl);
+    const address = session.listenUrl ?? origin;
+    const controller = new AbortController();
+    const otlpUrl = await listenOtlpPort(
+      createSessionListener(session, {
+        host: flags.host,
+        reads: false,
+        allowedOrigins: flags["allowed-origin"],
+      }),
+      controller.signal,
+      flags.host,
+    );
+    logger.info(
+      session.reused
+        ? `Joining open session ${bold(session.label)}`
+        : "Sentry Local telemetry session",
+    );
+    // Beyond loopback, such as in a container, only the listener is reachable.
+    const viewerUrl = isLoopbackHost(flags.host)
+      ? session.streamUrl
+      : `${address}/stream`;
+    printLocalViewerHint(viewerUrl, useJson);
+    logger.info(`  Session: ${bold(session.id)} (${session.label})`);
+    // The daemon's own address outlives this session, so it can stay in an
+    // app's config.
+    logger.info(
+      `  Ingest: ${bold(`${address}/stream`)}${session.ownBuffer || session.listenUrl ? "" : " (goes to the newest open session)"}`,
+    );
     logger.info(
       otlpUrl
         ? `  OTLP:   ${bold(otlpUrl)} (HTTP)`
-        : `  OTLP:   ${bold(`${listenUrl}/stream`)} (HTTP; port ${OTLP_HTTP_PORT} is not available)`,
-    );
-    logger.info("");
-    logger.info(
-      `  Set ${bold("SENTRY_SPOTLIGHT")}=${listenUrl}/stream in your app`,
+        : `  OTLP:   ${bold(`${address}/stream`)} (HTTP; port ${OTLP_HTTP_PORT} is not available)`,
     );
     logger.info(
-      `  Or run: ${bold(sentry`local run -p ${boundPort} -- <your-command>`)}`,
+      `  Set ${bold("SENTRY_SPOTLIGHT")}=${address}/stream in your app`,
     );
-    if (activeFilters.size > 0) {
-      logger.info(`  Filtering: ${[...activeFilters].join(", ")}`);
-    }
-    if (flags["allowed-origin"]?.length) {
-      logger.info(`  Allowed origins: ${flags["allowed-origin"].join(", ")}`);
-    }
-    if (useJson) {
-      logger.info("  Output: JSON");
-    }
-    logger.info("");
     logger.info("Press Ctrl-C to stop.");
+    await openLocalUiIfRequested(flags.open, viewerUrl);
 
-    await openLocalUiIfRequested(flags.open, listenUrl);
-
-    yield* records.until(waitForShutdown(server));
-    logger.log("Server stopped.");
+    const stop = () => controller.abort();
+    process.once("SIGINT", stop);
+    process.once("SIGTERM", stop);
+    try {
+      yield* records.until(
+        consumeSSE({
+          activeFilters,
+          quiet: flags.quiet,
+          showAttributes: flags.attributes,
+          signal: controller.signal,
+          streamUrl: leasedStreamUrl(session),
+          useJson,
+          onRecord: records.push,
+        }),
+      );
+    } finally {
+      process.removeListener("SIGINT", stop);
+      process.removeListener("SIGTERM", stop);
+      controller.abort();
+      await session.release();
+    }
   },
 });

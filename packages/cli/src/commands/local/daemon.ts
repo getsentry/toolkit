@@ -17,7 +17,6 @@ import {
   stat,
   writeFile,
 } from "node:fs/promises";
-import type { Server } from "node:http";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { isSea } from "../../lib/react-native/wrap-call.js";
@@ -38,13 +37,18 @@ import {
   PORT_RETRY_TIMEOUT_MS,
   probeLocalHealth,
   portInUseError,
+  shutdownServer,
   tryListen,
 } from "./server.js";
 import {
   removeLocalSessionSnapshot,
   writeLocalSessionSnapshot,
 } from "./session-snapshot.js";
-import { createLocalSessionStore, type LocalSession } from "./session-store.js";
+import {
+  createLocalSessionStore,
+  type LocalSession,
+  type LocalSessionStore,
+} from "./session-store.js";
 import type { LocalProcess } from "../../output-schemas/local.js";
 
 export const LOCAL_DAEMON_STATE_FILENAME = "local-control-plane.json";
@@ -92,13 +96,6 @@ function statePath(directory: string): string {
 
 function startupLockPath(directory: string): string {
   return join(directory, "local-control-plane.lock");
-}
-
-function shutdownServer(server: Server): Promise<void> {
-  return new Promise((resolve) => {
-    server.close(() => resolve());
-    server.closeAllConnections();
-  });
 }
 
 /** Read daemon discovery metadata, treating absent or malformed files as stale. */
@@ -489,6 +486,45 @@ async function releaseStaleLocalDaemon(
   });
 }
 
+/** The control plane that this process hosts itself, in place of the daemon. */
+let hosted: LocalDaemonState | undefined;
+
+/**
+ * Hold sessions in this command instead of the daemon, until `close`. Every
+ * session request of this process then goes there. Nothing is written to disk,
+ * so other commands can't find them.
+ */
+export async function hostLocalSessions(): Promise<{
+  sessionStore: LocalSessionStore;
+  close: () => Promise<void>;
+}> {
+  const host = "localhost";
+  const token = randomBytes(32).toString("base64url");
+  const port = await findFreePort(host);
+  const { app, sessionStore } = createLocalControlPlane({
+    controlToken: token,
+    host,
+    port,
+  });
+  const { server } = await tryListen(app, port, host, { retries: 0 });
+  // A command that fails before it closes this must still exit.
+  server.unref();
+  hosted = {
+    host,
+    pid: process.pid,
+    port,
+    token,
+    version: LOCAL_DAEMON_PROTOCOL_VERSION,
+  };
+  return {
+    sessionStore,
+    close: async () => {
+      hosted = undefined;
+      await shutdownServer(server);
+    },
+  };
+}
+
 /**
  * Find the running daemon. Discovery stays in place for a live process that
  * may be busy; it is cleared only when it is proven stale.
@@ -496,6 +532,7 @@ async function releaseStaleLocalDaemon(
 async function discoverLocalDaemon(
   waitForResponse = false,
 ): Promise<LocalDaemonState | undefined> {
+  if (hosted) return hosted;
   const directory = getConfigDir();
   const state = await readLocalDaemonState(directory);
   if (!state) return;
@@ -886,7 +923,7 @@ export async function createLocalDaemonSession({
   readonly clientId?: string;
   readonly maxEnvelopes?: number | undefined;
   readonly cwd: string;
-  readonly host?: string;
+  readonly host?: string | undefined;
   readonly label: string;
   /** The port the user chose with `--port`; see {@link ensureLocalDaemon}. */
   readonly port?: number | undefined;

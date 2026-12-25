@@ -551,8 +551,8 @@ function trimWithProjectGuarantee(
  * Follows the issue list pattern: fetch all, sort, trim with project
  * guarantee (at least 1 release per project in output).
  *
- * When there is neither an `--environment` nor a search, auto-defaults to
- * `production` or `prod` if the primary project has that environment.
+ * Without a search, auto-defaults to `production` or `prod` if the primary
+ * project has that environment.
  *
  * A search without a detected project covers the detected org.
  */
@@ -608,11 +608,8 @@ async function handleAutoDetectWithProject(
   if (resolved.footer) {
     hintParts.push(resolved.footer);
   }
-  // Only show env hint when it was auto-applied (not when user passed -e)
   if (effectiveExtra.environment && !extra.environment) {
-    hintParts.push(
-      `Environment: ${effectiveExtra.environment.join(", ")} (use -e to change)`,
-    );
+    hintParts.push(formatDefaultEnvironmentHint(effectiveExtra.environment));
   }
 
   return {
@@ -651,7 +648,7 @@ async function searchReleases(
   if (value.items.length === 0) {
     return;
   }
-  const note = `No project '${word}'. Matching releases by version instead.`;
+  const note = `No project '${word}'. Showing matching releases instead.`;
   return {
     ...value,
     header: value.header ? `${note}\n${value.header}` : note,
@@ -703,12 +700,15 @@ async function resolveEnvForParsedTarget(
 /** Known production environment names to auto-detect as default. */
 const PRODUCTION_ENV_NAMES = ["production", "prod"];
 
+/** Say which environment was picked by default, and how to pick another. */
+function formatDefaultEnvironmentHint(environment: readonly string[]): string {
+  return `Environment: ${environment.join(", ")} (to change it, add a search such as 'environment:staging')`;
+}
+
 /**
- * Resolve environment filter for the API call.
+ * Resolve the default environment for a project.
  *
- * When the user passes `-e`, those values are used directly.
- * When no `-e` is given and we have a detected project, check if
- * `production` or `prod` exists and default to it — matching the
+ * Checks if `production` or `prod` exists and defaults to it — matching the
  * Sentry web UI's default behavior of showing production releases.
  *
  * Returns `undefined` (all environments) if no production env is found.
@@ -734,6 +734,7 @@ async function resolveDefaultEnvironment(
 type ListFlags = {
   readonly limit: number;
   readonly sort: ReleaseSortValue;
+  /** Deprecated: the filter now goes in the search, `environment:<name>`. */
   readonly environment?: readonly string[];
   readonly period: ReleaseHealthPeriod;
   readonly status: string;
@@ -798,7 +799,7 @@ export const listCommand = buildListCommand("release", {
       },
       {
         description: "Filter by environment",
-        run: "release list --environment production",
+        run: "release list my-org/ 'environment:production'",
       },
       {
         description: "Show the last 7 days of health data",
@@ -829,7 +830,7 @@ export const listCommand = buildListCommand("release", {
         {
           placeholder: "query",
           brief:
-            "Part of a version, or release search syntax; searches all environments unless -e is set",
+            "Part of a version, or release search syntax; covers all environments unless it names one",
           parse: textParser((value: string) => sanitizeQuery(value)),
           optional: true as const,
         },
@@ -844,12 +845,14 @@ export const listCommand = buildListCommand("release", {
           "Sort: date, sessions, users, crash_free_sessions (cfs), crash_free_users (cfu)",
         default: DEFAULT_SORT,
       },
+      // Deprecated: the search filters by environment too.
       environment: {
         kind: "parsed" as const,
         parse: parseEnvironmentList,
-        brief: "Filter by environment (repeatable, comma-separated)",
+        brief: "Filter by environment (same as searching 'environment:<name>')",
         variadic: true as const,
         optional: true as const,
+        hidden: true as const,
       },
       period: {
         kind: "parsed" as const,
@@ -886,6 +889,11 @@ export const listCommand = buildListCommand("release", {
           .map((s) => s.trim())
           .filter(Boolean)
       : undefined;
+    if (envFilter) {
+      log.warn(
+        `--environment is deprecated: use a search, such as ${sentry`release list my-org/ 'environment:production'`}`,
+      );
+    }
     const extra: ExtraApiOptions = {
       query,
       sort: flags.sort,
@@ -894,7 +902,7 @@ export const listCommand = buildListCommand("release", {
       status: flags.status,
     };
 
-    // Smart env default: when no -e given and we know the project, check
+    // Smart env default: without a search, when we know the project, check
     // if "production"/"prod" exists and auto-select it. Applies to explicit
     // (org/project) here; auto-detect handles its own default in the override.
     const resolvedExtra = await resolveEnvForParsedTarget(extra, parsed);
@@ -919,7 +927,7 @@ export const listCommand = buildListCommand("release", {
     // Returning it again would duplicate the text.
     if (resolvedExtra.environment && !envFilter) {
       return {
-        hint: `Environment: ${resolvedExtra.environment.join(", ")} (use -e to change)`,
+        hint: formatDefaultEnvironmentHint(resolvedExtra.environment),
       };
     }
     return { hint: result.hint };

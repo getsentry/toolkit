@@ -6,6 +6,7 @@ import {
   injectComposeEnv,
   parseComposeCommand,
   readComposeProject,
+  composeWords,
 } from "../../../src/commands/local/docker-compose.js";
 import { logger } from "../../../src/lib/logger.js";
 import { useTestConfigDir } from "../../helpers.js";
@@ -47,6 +48,21 @@ describe("parseComposeCommand", () => {
     expect(parseComposeCommand(["docker", "run", "x"])).toBeUndefined();
     expect(parseComposeCommand(["npm", "run", "dev"])).toBeUndefined();
   });
+});
+
+test("takes a shell command that is only a Compose command", () => {
+  expect(composeWords(" docker compose  -f dev.yml up db ")).toEqual(
+    "docker compose -f dev.yml up db".split(" "),
+  );
+  for (const command of [
+    "npm run dev",
+    "docker compose up && npm start",
+    "TAG=1 docker compose up",
+    "docker compose -f $FILE up",
+    "docker compose -f 'my file.yml' up",
+  ]) {
+    expect(composeWords(command)).toBeUndefined();
+  }
 });
 
 test("finds the default files as Compose does, also from a subdirectory", async () => {
