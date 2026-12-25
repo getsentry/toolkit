@@ -64,7 +64,10 @@ import {
   type ToolRegistry,
 } from "./tools/catalog-runtime/availability";
 import tools from "./tools/index";
-import { isCatalogInfrastructureToolName } from "./tools/surfaces";
+import {
+  isCatalogInfrastructureToolName,
+  RENAMED_TOOLS,
+} from "./tools/surfaces";
 import type { StructuredToolOutput, ToolOutput } from "./tools/types";
 import type { ServerContext } from "./types";
 import { registerUiResources } from "./ui-resources";
@@ -109,9 +112,10 @@ type RequestHandler = (
 ) => Promise<Result>;
 
 /**
- * Makes calls to tool names this server did not register visible.
+ * Runs calls to a renamed tool's old name, and makes calls to other tool names
+ * this server did not register visible.
  *
- * The SDK rejects them with a -32602 JSON-RPC error before any of our
+ * The SDK rejects unknown names with a -32602 JSON-RPC error before any of our
  * handlers run. Sentry's MCP instrumentation treats -32602 as a client error
  * and leaves the `tools/call` span status unset, so these calls showed up as
  * successful 0ms spans without our request attributes. This marks the span as
@@ -119,7 +123,7 @@ type RequestHandler = (
  * Issues, and explains the removed gateway tools that older sessions still
  * call.
  */
-function markUnknownToolCalls(
+function handleUnregisteredToolCalls(
   server: McpServer,
   registeredToolNames: ReadonlySet<string>,
   spanAttributes: Record<string, SpanAttributeValue>,
@@ -142,6 +146,14 @@ function markUnknownToolCalls(
     const name = request.params?.["name"];
     if (typeof name !== "string" || registeredToolNames.has(name)) {
       return await handleToolsCall(request, ctx);
+    }
+
+    const newName = RENAMED_TOOLS.get(name);
+    if (newName !== undefined && registeredToolNames.has(newName)) {
+      return await handleToolsCall(
+        { ...request, params: { ...request.params, name: newName } },
+        ctx,
+      );
     }
 
     const activeSpan = getActiveSpan();
@@ -428,7 +440,7 @@ export function buildServer({
   // Registration enables this by default, but each server's tool catalog is fixed.
   if (registrations.length > 0) {
     server.server.registerCapabilities({ tools: { listChanged: false } });
-    markUnknownToolCalls(
+    handleUnregisteredToolCalls(
       server,
       new Set(registrations.map(({ name }) => name)),
       toolCallSpanAttributes,

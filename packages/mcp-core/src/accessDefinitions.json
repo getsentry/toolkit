@@ -153,13 +153,8 @@
         "requiredScopes": ["project:read"]
       },
       {
-        "name": "get_profile",
-        "description": "Analyze aggregated CPU profiles (flamegraph) for one Sentry transaction: hot paths, per-function p75/p95/p99, user versus library code, and regressions against a baseline period. For one profile by ID or URL, use get_profile_details.",
-        "requiredScopes": ["event:read"]
-      },
-      {
         "name": "get_profile_details",
-        "description": "Inspect one Sentry profile by profile ID, profiler ID, or URL: transaction, trace, release, and runtime details, sample and thread structure, and top frames. Handles transaction and continuous profiles. For aggregated hot paths across a transaction, use get_profile.",
+        "description": "Inspect one Sentry profile by profile ID, profiler ID, or URL: transaction, trace, release, and runtime details, sample and thread structure, and top frames. Handles transaction and continuous profiles. For aggregated hot paths across a transaction, use get_transaction_profile.",
         "requiredScopes": ["event:read"]
       },
       {
@@ -200,6 +195,11 @@
       {
         "name": "get_trace_details",
         "description": "Get an overview of one Sentry trace by trace ID: trace statistics, a span breakdown, and a link to the trace in Sentry. Shows a condensed subset of spans, not every span; to list all spans in a trace, use search_traces.",
+        "requiredScopes": ["event:read"]
+      },
+      {
+        "name": "get_transaction_profile",
+        "description": "Analyze aggregated CPU profiles (flamegraph) for one Sentry transaction: hot paths, per-function p75/p95/p99, user versus library code, and regressions against a baseline period. For one profile by ID or URL, use get_profile_details.",
         "requiredScopes": ["event:read"]
       },
       {
@@ -254,7 +254,7 @@
       },
       {
         "name": "search_profiles",
-        "description": "Search Sentry transaction profiles to find profile IDs and profiled transactions. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. Open a result with get_profile or get_profile_details for flamegraphs and hotspots. The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written; a rejected or empty search suggests a fix.",
+        "description": "Search Sentry transaction profiles to find profile IDs and profiled transactions. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. Open a result with get_transaction_profile or get_profile_details for flamegraphs and hotspots. The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written; a rejected or empty search suggests a fix.",
         "requiredScopes": ["event:read"]
       },
       {
@@ -364,7 +364,7 @@
       },
       {
         "name": "search_profiles",
-        "description": "Search Sentry transaction profiles to find profile IDs and profiled transactions. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. Open a result with get_profile or get_profile_details for flamegraphs and hotspots. The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written; a rejected or empty search suggests a fix.",
+        "description": "Search Sentry transaction profiles to find profile IDs and profiled transactions. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. Open a result with get_transaction_profile or get_profile_details for flamegraphs and hotspots. The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written; a rejected or empty search suggests a fix.",
         "requiredScopes": ["event:read"]
       },
       {
@@ -560,7 +560,7 @@
       },
       {
         "name": "search_profiles",
-        "description": "Search Sentry transaction profiles to find profile IDs and profiled transactions. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. Open a result with get_profile or get_profile_details for flamegraphs and hotspots. The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written; a rejected or empty search suggests a fix.",
+        "description": "Search Sentry transaction profiles to find profile IDs and profiled transactions. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. Open a result with get_transaction_profile or get_profile_details for flamegraphs and hotspots. The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written; a rejected or empty search suggests a fix.",
         "requiredScopes": ["event:read"]
       },
       {
