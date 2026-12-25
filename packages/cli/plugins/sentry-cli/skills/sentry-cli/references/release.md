@@ -20,12 +20,11 @@ List releases with adoption and health metrics
 | Argument | Description |
 |----------|-------------|
 | `[<org/project>]` | &lt;org&gt;/ (all projects), &lt;org&gt;/&lt;project&gt;, or &lt;name&gt; (a project, else matching versions) |
-| `[<query>]` | Part of a version, or release search syntax; searches all environments unless -e is set |
+| `[<query>]` | Part of a version, or release search syntax; covers all environments unless it names one |
 
 **Flags:**
 - `-n, --limit <value> - Maximum number of releases to list - (default: "25")`
 - `-s, --sort <value> - Sort: date, sessions, users, crash_free_sessions (cfs), crash_free_users (cfu) - (default: "date")`
-- `-e, --environment <value>... - Filter by environment (repeatable, comma-separated)`
 - `-t, --period <value> - Health data period: 1h, 24h, 48h, 7d, 14d, 30d, or 90d - (default: "14d")`
 - `--status <value> - Filter by status: open (default) or archived - (default: "open")`
 - `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
@@ -99,7 +98,7 @@ sentry release list 1.2
 sentry release list --sort cfs
 
 # Filter by environment
-sentry release list --environment production
+sentry release list my-org/ 'environment:production'
 
 # Show the last 7 days of health data
 sentry release list --period 7d
