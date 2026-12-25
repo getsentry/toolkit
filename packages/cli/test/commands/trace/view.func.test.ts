@@ -61,6 +61,7 @@ vi.mock("../../../src/lib/resolve-target.js", async (importOriginal) => {
 
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as resolveTarget from "../../../src/lib/resolve-target.js";
+import { logger } from "../../../src/lib/logger.js";
 import type { TraceSpan } from "../../../src/types/sentry.js";
 import { loadCommand, issueProject } from "../../helpers.js";
 import type { ReplayListItem } from "../../../src/types/replay.js";
@@ -555,7 +556,7 @@ describe("viewCommand.func", () => {
     );
   });
 
-  test("--fields summary-only selection preserves JSON detail fetching", async () => {
+  test("--fields summary-only selection skips the per-span detail requests", async () => {
     expect(await renderTraceJson("traceId")).toEqual({
       traceId: "aaaa1111bbbb2222cccc3333dddd4444",
     });
@@ -564,7 +565,32 @@ describe("viewCommand.func", () => {
       "aaaa1111bbbb2222cccc3333dddd4444",
       { additionalAttributes: undefined },
     );
-    expect(fetchMultiSpanDetailsSpy).toHaveBeenCalled();
+    expect(fetchMultiSpanDetailsSpy).not.toHaveBeenCalled();
+  });
+
+  test("logs about ten progress lines for a large trace", async () => {
+    const spans: TraceSpan[] = Array.from({ length: 200 }, (_, i) => ({
+      span_id: `span-${i}`,
+      start_timestamp: 1,
+    }));
+    fetchMultiSpanDetailsSpy.mockImplementation((all, { onProgress }) => {
+      for (const index of all.keys()) {
+        onProgress?.(index + 1, all.length);
+      }
+      return Promise.resolve(new Map());
+    });
+    const withTagSpy = vi.spyOn(logger, "withTag").mockReturnValue(logger);
+    const infoSpy = vi.spyOn(logger, "info").mockReturnValue(undefined);
+    try {
+      await renderTraceJson("spans", spans);
+      expect(infoSpy).toHaveBeenCalledTimes(10);
+      expect(infoSpy).toHaveBeenLastCalledWith(
+        "Fetching span data (200/200)...",
+      );
+    } finally {
+      infoSpy.mockRestore();
+      withTagSpy.mockRestore();
+    }
   });
 
   test("writes human output with summary and span tree", async () => {
