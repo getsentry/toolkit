@@ -136,7 +136,7 @@ Rename a DSN
 sentry dsn rename my-org/my-project/Default Production
 
 # Rename a key, naming it by its DSN
-sentry dsn rename https://0123456789abcdef0123456789abcdef@o1.ingest.sentry.io/42 Production
+sentry dsn rename https://examplePublicKey@o0.ingest.sentry.io/0 Production
 ```
 
 ### `sentry dsn enable [<org>/<project>/]<key>`
@@ -171,7 +171,7 @@ Enable a DSN
 sentry dsn enable my-org/my-project/Staging
 
 # Enable a key, naming it by its DSN
-sentry dsn enable https://0123456789abcdef0123456789abcdef@o1.ingest.sentry.io/42
+sentry dsn enable https://examplePublicKey@o0.ingest.sentry.io/0
 ```
 
 ### `sentry dsn disable [<org>/<project>/]<key>`
@@ -206,7 +206,7 @@ Disable a DSN
 sentry dsn disable my-org/my-project/Staging
 
 # Disable a key, naming it by its DSN
-sentry dsn disable https://0123456789abcdef0123456789abcdef@o1.ingest.sentry.io/42
+sentry dsn disable https://examplePublicKey@o0.ingest.sentry.io/0
 ```
 
 ### `sentry dsn rate-limit [<org>/<project>/]<key> <limit>`
