@@ -7,6 +7,7 @@ import {
   array,
   boolean,
   description,
+  type InferOutput,
   literal,
   looseObject,
   nullable,
@@ -144,3 +145,14 @@ export const ProjectDeleteOutputSchema = object({
   name: pipe(optional(string()), description("Project name (--dry-run)")),
   url: pipe(optional(string()), description("Project URL (--dry-run)")),
 });
+
+/** JSON output of `project unlink`. */
+export const ProjectUnlinkOutputSchema = object({
+  org: pipe(string(), description("Organization slug")),
+  project: pipe(string(), description("Project slug")),
+  repository: pipe(string(), description("Name of the unlinked repository")),
+  dryRun: DryRunOutputField,
+});
+
+/** JSON output of `project unlink`. */
+export type ProjectUnlinkOutput = InferOutput<typeof ProjectUnlinkOutputSchema>;

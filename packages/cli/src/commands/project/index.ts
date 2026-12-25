@@ -4,6 +4,7 @@ import { createCommand } from "./create.js";
 import { deleteCommand } from "./delete.js";
 import { listCommand } from "./list.js";
 import { renameCommand } from "./rename.js";
+import { unlinkCommand } from "./unlink.js";
 import { viewCommand } from "./view.js";
 
 export const projectRoute = buildRouteMap({
@@ -12,6 +13,7 @@ export const projectRoute = buildRouteMap({
     delete: deleteCommand,
     list: listCommand,
     rename: renameCommand,
+    unlink: unlinkCommand,
     view: viewCommand,
   },
   defaultCommand: "view",

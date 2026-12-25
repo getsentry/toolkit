@@ -229,6 +229,46 @@ Rename a project
 sentry project rename my-org/web web-frontend
 ```
 
+### `sentry project unlink <org/project> <repository>`
+
+Unlink a repository from a project
+
+**Destructive:** This command deletes data or makes changes that can't easily be undone. Use `--dry-run` to preview the changes first. Confirm with the user before running it.
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `<org/project>` | &lt;org&gt;/&lt;project&gt; or &lt;project&gt; (search across orgs) |
+| `<repository>` | Repository name, such as owner/repo |
+
+**Flags:**
+- `-y, --yes - Skip confirmation prompt`
+- `-f, --force - Force the operation without confirmation`
+- `-n, --dry-run - Show what would happen without making changes`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `org` | string | Organization slug |
+| `project` | string | Project slug |
+| `repository` | string | Name of the unlinked repository |
+| `dryRun` | boolean | True when --dry-run made no change |
+
+**Examples:**
+
+```bash
+# Unlink a repository (prompts for confirmation)
+sentry project unlink my-org/web my-org/web-app
+
+# Unlink without confirmation
+sentry project unlink my-org/web my-org/web-app --yes
+
+# Preview the change
+sentry project unlink my-org/web my-org/web-app --dry-run
+```
+
 ### `sentry project view [<org/project>]`
 
 View details of a project
