@@ -270,71 +270,6 @@ sentry issue activity CLI-G5 --comments
 sentry issue activity CLI-G5 --limit 100 --json
 ```
 
-### `sentry issue related <issue>`
-
-Find issues related to an issue
-
-**Arguments:**
-
-| Argument | Description |
-|----------|-------------|
-| `<issue>` | Issue: @latest, @most_frequent, &lt;org&gt;/ID, &lt;org&gt;/&lt;project&gt;#ID, &lt;project&gt;-suffix, ID, suffix, or quoted search text |
-
-**Flags:**
-- `--type <value>... - Look only for these relation types, repeatable or comma-separated: similar_stacktrace, same_trace, contributing, same_title, same_supergroup`
-- `-n, --limit <value> - Most issues to find for each relation type (1-100) - (default: "10")`
-
-**JSON Fields** (use `--json --fields` to select specific fields):
-
-`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
-
-| Field | Type | Description |
-|-------|------|-------------|
-| `org` | string | Organization slug |
-| `issueId` | string | Numeric issue ID |
-| `shortId` | string | Issue short ID |
-| `permalink` | string \| null | Issue URL |
-| `relatedIssues` | array | Related issues, those related in more ways first |
-| `relatedIssues[].id` | string | Numeric issue ID |
-| `relatedIssues[].shortId` | string | Human-readable short ID (e.g. PROJ-ABC) |
-| `relatedIssues[].title` | string | Issue title |
-| `relatedIssues[].culprit` | string \| null | Function or module where the issue occurs |
-| `relatedIssues[].count` | string | Total number of events in the issue |
-| `relatedIssues[].userCount` | number | Number of users affected by the issue |
-| `relatedIssues[].firstSeen` | string \| null | When the issue was first seen (ISO 8601) |
-| `relatedIssues[].lastSeen` | string \| null | When the issue was last seen (ISO 8601) |
-| `relatedIssues[].level` | string | Severity level of the issue |
-| `relatedIssues[].status` | string | Issue status |
-| `relatedIssues[].permalink` | string | URL of the issue in Sentry |
-| `relatedIssues[].project` | object | Project the issue belongs to |
-| `relatedIssues[].metadata` | object | Issue metadata |
-| `relatedIssues[].assignedTo` | object \| null | User or team the issue is assigned to |
-| `relatedIssues[].priority` | string | Triage priority |
-| `relatedIssues[].platform` | string | Platform |
-| `relatedIssues[].substatus` | string \| null | Issue substatus |
-| `relatedIssues[].isUnhandled` | boolean | Whether the issue is unhandled |
-| `relatedIssues[].seerFixabilityScore` | number \| null | Seer AI fixability score (0-1) |
-| `relatedIssues[].relations` | array | How the issue is related, one entry per type |
-| `relatedIssues[].relations[].type` | string | Relation type |
-| `relatedIssues[].relations[].score` | number | How similar the stack traces are, from 0 to 1. Only for similar_stacktrace |
-| `relationTypes` | array | Whether each requested relation type ran |
-| `relationTypes[].type` | string | Relation type |
-| `relationTypes[].status` | string | ok: it ran. not_applicable: it doesn't apply to this issue. unavailable: it failed |
-| `relationTypes[].detail` | string | Why the type didn't run |
-
-**Examples:**
-
-```bash
-# Find the issues related to an issue
-sentry issue related CLI-G5
-
-# Find only likely duplicates
-sentry issue related CLI-G5 --type similar_stacktrace,same_title
-
-# Output as JSON
-sentry issue related CLI-G5 --json
-```
-
 ### `sentry issue user-reports <issue>`
 
 List the feedback users left on an issue's events
@@ -498,6 +433,7 @@ View details of one or more issues
 - `-w, --web - Open in browser`
 - `--force - Allow --web to open more than 5 issues`
 - `--spans <value> - Span tree depth limit (number, "all" for unlimited, "no" to disable) - (default: "3")`
+- `--related[=<value>] - Add related issues, such as duplicates. Attach types with = to check only those: --related=similar_stacktrace,same_title`
 - `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
 
 **JSON Fields** (use `--json --fields` to select specific fields):
@@ -534,6 +470,7 @@ View details of one or more issues
 | `externalIssues[].serviceType` | string | Sentry App slug |
 | `externalIssues[].displayName` | string |  |
 | `externalIssues[].webUrl` | string |  |
+| `relatedIssues` | object \| null | Issues related to this one, such as duplicates; null when they couldn't be loaded. Fetched only with --related or when --fields names it |
 
 **Examples:**
 
@@ -558,6 +495,12 @@ sentry issue view my-org/FRONT-ABC
 
 # Use a GitHub-style identifier (the "#" replaces the final slash)
 sentry issue view my-org/my-project#FRONT-ABC
+
+# Check for duplicates and other related issues
+sentry issue view FRONT-ABC --related
+
+# Check only for some types of related issues
+sentry issue view FRONT-ABC --related=similar_stacktrace,same_title
 
 # Open issues in the browser (up to 5 tabs by default)
 sentry issue view FRONT-ABC BACK-2 -w

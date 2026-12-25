@@ -69,7 +69,7 @@ toolkit/
 │       │   │   ├── event/       # analytics, download, list, send, view
 │       │   │   ├── feedback/    # list, resolve, spam, unresolve, view
 │       │   │   ├── integration/ # delete, list
-│       │   │   ├── issue/       # activity, archive, assign, comment, events, explain, link, list, merge, plan, prioritize, related, resolve, tags, unassign, unlink, unresolve, user-reports, view
+│       │   │   ├── issue/       # activity, archive, assign, comment, events, explain, link, list, merge, plan, prioritize, resolve, tags, unassign, unlink, unresolve, user-reports, view
 │       │   │   ├── local/       # close, create, list, reset, restart, retention, run, serve, start, status, stop, tail, view
 │       │   │   ├── log/         # list, tail, view
 │       │   │   ├── member/      # list

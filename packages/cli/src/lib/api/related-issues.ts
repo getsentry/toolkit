@@ -16,6 +16,8 @@ import {
   string,
 } from "valibot";
 import type { SentryIssue } from "../../types/index.js";
+import { ValidationError } from "../errors.js";
+import { parseFieldsList } from "../formatters/json.js";
 import { getOrgSdkConfig, unwrapValidatedResult } from "./infrastructure.js";
 
 /**
@@ -32,6 +34,27 @@ export const ISSUE_RELATION_TYPES = [
 
 /** A way Sentry relates issues. */
 export type IssueRelationType = (typeof ISSUE_RELATION_TYPES)[number];
+
+/**
+ * Parse comma-separated relation types. An empty list means every type.
+ *
+ * @throws {ValidationError} When a type is unknown
+ */
+export function parseIssueRelationTypes(
+  input: string,
+): readonly IssueRelationType[] {
+  const types = parseFieldsList(input.toLowerCase()).map((value) => {
+    const type = ISSUE_RELATION_TYPES.find((known) => known === value);
+    if (!type) {
+      throw new ValidationError(
+        `Invalid relation type "${value}". Must be one of: ${ISSUE_RELATION_TYPES.join(", ")}`,
+        "related",
+      );
+    }
+    return type;
+  });
+  return types.length > 0 ? types : ISSUE_RELATION_TYPES;
+}
 
 const RelatedIssuesSchema = looseObject({
   data: array(

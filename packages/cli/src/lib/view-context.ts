@@ -1,12 +1,13 @@
 /**
- * Context that JSON `--fields` can add: the issue's Seer analysis and Sentry
- * App links (`issue view`), and an event's suspect commit, code location, and
- * agent conversations (`event view`).
+ * Context that JSON `--fields` can add: the issue's Seer analysis, Sentry
+ * App links, and related issues (`issue view`), and an event's suspect commit,
+ * code location, and agent conversations (`event view`).
  *
  * A lookup runs only when `--fields` names its field, so plain views make no
  * extra requests. Each one is best-effort and gets {@link CONTEXT_TIMEOUT_MS};
  * a failed or slow one is logged at debug level and its field is `null` or
- * `[]`.
+ * `[]`. Related issues differ: `issue view --related` asks for them too, so
+ * they get the full request time and a failure is reported.
  */
 
 import type { InferOutput } from "valibot";
@@ -16,11 +17,14 @@ import {
   type EventCommitters,
   getAutofixState,
   getEventCommitters,
+  getRelatedIssues,
   getStacktraceLink,
+  type IssueRelationType,
   listAppIssueLinks,
   listSpans,
 } from "./api-client.js";
 import { extractEntry } from "./formatters/human.js";
+import { ApiError, stringifyUnknown } from "./errors.js";
 import { logger } from "./logger.js";
 import { omitUndefined } from "./omit-undefined.js";
 import { tryParseTimestamp } from "./time-range.js";
@@ -34,11 +38,10 @@ import type { SentryEvent, StackFrame } from "../types/index.js";
 
 const log = logger.withTag("view-context");
 
+type IssueViewOutput = InferOutput<typeof IssueViewOutputFields>;
+
 /** Context that depends only on the issue. */
-export type IssueContext = Pick<
-  InferOutput<typeof IssueViewOutputFields>,
-  "seer" | "externalIssues"
->;
+export type IssueContext = Pick<IssueViewOutput, "seer" | "externalIssues">;
 
 /** Context that depends on one event. */
 export type EventContext = Pick<
@@ -57,7 +60,7 @@ type AgentConversation = NonNullable<
  * Whether `--fields` names `field` or one of its subfields, such as
  * `seer.rootCause`.
  */
-function isRequested(
+export function isRequested(
   fields: readonly string[] | undefined,
   field: string,
 ): boolean {
@@ -158,6 +161,69 @@ export async function fetchIssueContext(
     ),
   ]);
   return omitUndefined({ seer, externalIssues });
+}
+
+/** Most related issues to find for each relation type. */
+const MAX_RELATED_PER_TYPE = 10;
+
+/** Related issues, or `null` and the reason when they couldn't be loaded. */
+type RelatedIssuesResult = {
+  relatedIssues: IssueViewOutput["relatedIssues"];
+  relatedIssuesError?: string;
+};
+
+/**
+ * Find the issues related to an issue. Never rejects: a failure must not hide
+ * the issue itself.
+ *
+ * @param types - Relation types to look for
+ */
+export async function fetchRelatedIssues(
+  orgSlug: string,
+  issueId: string,
+  types: readonly IssueRelationType[],
+): Promise<RelatedIssuesResult> {
+  try {
+    const { data, meta } = await getRelatedIssues(orgSlug, issueId, {
+      types,
+      limit: MAX_RELATED_PER_TYPE,
+    });
+    return {
+      relatedIssues: {
+        issues: data.map(({ issue, relations }) => ({
+          id: issue.id,
+          shortId: issue.shortId,
+          title: issue.title,
+          project: issue.project?.slug ?? null,
+          status: issue.status ?? null,
+          lastSeen: issue.lastSeen ?? null,
+          permalink: issue.permalink ?? null,
+          relations: relations.map(({ type, score }) => ({
+            type,
+            ...omitUndefined({ score }),
+          })),
+        })),
+        types: meta.types.map(({ type, status, detail }) => ({
+          type,
+          status,
+          ...omitUndefined({ detail }),
+        })),
+      },
+    };
+  } catch (error) {
+    log.debug("Failed to fetch related issues", error);
+    return { relatedIssues: null, relatedIssuesError: relatedFailure(error) };
+  }
+}
+
+function relatedFailure(error: unknown): string {
+  if (!(error instanceof ApiError)) {
+    return stringifyUnknown(error);
+  }
+  // The issue itself was just loaded, so the endpoint is what's missing.
+  return error.status === 404
+    ? "This Sentry server doesn't support them."
+    : (error.detail ?? error.message);
 }
 
 /** The endpoint returns the issue's suspect commit grouped by author. */

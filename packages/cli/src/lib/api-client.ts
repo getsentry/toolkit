@@ -144,6 +144,7 @@ export {
   getRelatedIssues,
   ISSUE_RELATION_TYPES,
   type IssueRelationType,
+  parseIssueRelationTypes,
 } from "./api/related-issues.js";
 export {
   buildIssueListCollapse,
