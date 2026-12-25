@@ -1238,25 +1238,12 @@ export function formatFallbackLine(label: string): string {
 }
 
 /**
- * Say why an envelope prints no events. Relay rejects these too; the receiver
- * keeps the raw bytes, but without this line the tail looks like it got an
- * empty envelope.
+ * Say why an envelope prints no events. Relay rejects these too; the session
+ * keeps the raw bytes, but without this line the tail looks like it got
+ * nothing.
  */
-function formatUndecodedEnvelopeLine(label: string): string {
-  return `${muted(formatTime())} ${formatType("invalid")} ${bold(sanitize(label))} could not be decoded: an item is cut off or malformed`;
-}
-
-/** Resolve a human label for a completely unparseable envelope. */
-export function resolveUnparseableLabel(container: {
-  getContentType: () => string;
-  getEventTypes: () => string[] | null;
-}): string {
-  const types = container.getEventTypes();
-  if (types && types.length > 0) {
-    return types.join("+");
-  }
-  const ct = container.getContentType();
-  return ct === "application/x-sentry-envelope" ? "envelope" : ct;
+export function formatUndecodedEnvelopeLine(): string {
+  return `${muted(formatTime())} ${formatType("invalid")} ${bold("envelope")} could not be decoded: an item is cut off or malformed`;
 }
 
 /** Strip BiDi from a string value, returning undefined for non-strings. */
@@ -1733,103 +1720,6 @@ export function envelopeHasTelemetry(
       ? isItemIncluded(type, activeFilters, item)
       : isTelemetryItemType(type);
   });
-}
-
-/**
- * Format a freshly received envelope as NDJSON lines.
- *
- * Each item produces one JSON line. Filtering works identically to
- * the human formatter.
- */
-export function formatEnvelopeLinesJson(
-  container: {
-    getParsedEnvelope: () => {
-      envelope: [Record<string, unknown>, [{ type?: string }, unknown][]];
-    } | null;
-    getContentType: () => string;
-    getEventTypes: () => string[] | null;
-  },
-  activeFilters: ReadonlySet<FilterValue>,
-  showAttributes = false,
-): string[] {
-  const parsed = container.getParsedEnvelope();
-  if (!parsed) {
-    return [];
-  }
-
-  const [header, items] = parsed.envelope;
-  const lines: string[] = [];
-  for (const [itemHeader, itemPayload] of items) {
-    const payload = itemPayload as Record<string, unknown>;
-    if (!isItemIncluded(itemHeader.type, activeFilters, payload)) {
-      continue;
-    }
-    lines.push(
-      ...formatItemJson(
-        itemHeader.type,
-        payload,
-        header,
-        showAttributes,
-        itemHeader,
-      ),
-    );
-  }
-  return lines;
-}
-
-/**
- * Format a freshly received envelope for terminal output.
- *
- * When `activeFilters` is non-empty, only items whose category matches
- * one of the filter values are rendered; non-matching items are silently
- * dropped. When empty, all items are shown. A tail passes its own `replays`
- * so each session replay prints once.
- */
-export function formatEnvelopeLines(
-  container: {
-    getParsedEnvelope: () => {
-      envelope: [Record<string, unknown>, [{ type?: string }, unknown][]];
-    } | null;
-    getContentType: () => string;
-    getEventTypes: () => string[] | null;
-  },
-  activeFilters: ReadonlySet<FilterValue>,
-  showAttributes = false,
-  replays: ReplayTracker = createReplayTracker(),
-): string[] {
-  const parsed = container.getParsedEnvelope();
-  if (!parsed) {
-    if (activeFilters.size > 0) {
-      return [];
-    }
-    return [formatUndecodedEnvelopeLine(resolveUnparseableLabel(container))];
-  }
-
-  const [header, items] = parsed.envelope;
-  const lines: string[] = [];
-  for (const [itemHeader, itemPayload] of items) {
-    const payload = itemPayload as Record<string, unknown>;
-    if (!isItemIncluded(itemHeader.type, activeFilters, payload)) {
-      continue;
-    }
-    lines.push(
-      ...formatItem(
-        itemHeader.type,
-        payload,
-        header,
-        itemHeader.type ?? container.getContentType(),
-        { showAttributes, replays },
-      ),
-    );
-  }
-
-  // Items can print nothing on purpose (later replay segments), so the
-  // fallback line is only for an envelope with no items and no active
-  // filters.
-  if (lines.length > 0 || items.length > 0 || activeFilters.size > 0) {
-    return lines;
-  }
-  return [formatFallbackLine(resolveUnparseableLabel(container))];
 }
 
 /** Human control-plane summaries add a viewer link without altering JSON data. */

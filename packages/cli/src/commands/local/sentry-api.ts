@@ -5,7 +5,7 @@
  *
  * Each handler is a plain function over a {@link LocalApiSource}: request
  * parameters in, status and body out. {@link mountLocalSentryApi} puts them on
- * the daemon's or a receiver's HTTP app under `/api/0`. Bodies use the
+ * the control plane's HTTP app under `/api/0`. Bodies use the
  * `@sentry/api` types of the routes, and only the fields, sorts, and
  * parameters those commands send are served. Any other route answers {@link notServed}.
  *
@@ -141,9 +141,7 @@ export type LocalApiSession = Pick<
 >;
 
 /**
- * Telemetry the routes read. The daemon passes its session store
- * ({@link sessionStoreSource}); a plain receiver could pass its one buffer as
- * a single session.
+ * Telemetry the routes read; see {@link sessionStoreSource}.
  */
 export type LocalApiSource = {
   /** Every session, after expired ones are dropped. */
@@ -174,28 +172,6 @@ export function sessionStoreSource(store: LocalSessionStore): LocalApiSource {
     },
     envelopes: (sessionId) => bufferEnvelopes(store.getBuffer(sessionId)),
     stream: (sessionId) => `/stream/${encodeURIComponent(sessionId)}`,
-  };
-}
-
-/** Project slug of a plain receiver's one session. */
-const RECEIVER_PROJECT = "default";
-
-/**
- * A plain receiver (`local serve` or `local run` without a session) as a
- * {@link LocalApiSource}: its buffer is one open session, `default`.
- */
-export function receiverSource(buffer: ReceiverBuffer): LocalApiSource {
-  const session: LocalApiSession = {
-    id: RECEIVER_PROJECT,
-    label: RECEIVER_PROJECT,
-    createdAt: Date.now(),
-    state: "open",
-  };
-  return {
-    sessions: () => [session],
-    find: (reference) => (reference === RECEIVER_PROJECT ? session : undefined),
-    envelopes: () => bufferEnvelopes(buffer),
-    stream: () => "/stream",
   };
 }
 
@@ -1229,10 +1205,8 @@ function webPage(
 // ---------------------------------------------------------------------------
 
 /**
- * Mount the routes on the daemon's or a receiver's app, after its own origin
- * checks. The routes add no CORS headers: browser pages can't read the
- * daemon's, a receiver's follow its loopback and `--allowed-origin` rules,
- * and the hosted viewer can read neither.
+ * Mount the routes on the control plane's app, after its own origin checks.
+ * The routes add no CORS headers, so browser pages can't read them.
  */
 export function mountLocalSentryApi(app: Hono, source: LocalApiSource): void {
   serve(app, "getProject", ({ path }) =>
@@ -1310,7 +1284,7 @@ export function mountLocalSentryApi(app: Hono, source: LocalApiSource): void {
     const page = webPage(source, { org: c.req.param("org"), url: c.req.url });
     return "location" in page ? c.redirect(page.location) : respond(page.error);
   });
-  // GET only: a receiver ingests envelopes at POST /api/<project>/envelope/.
+  // GET only: SDKs send envelopes to POST /api/<project>/envelope/.
   app.get(`${API_BASE_PATH}/*`, (c) =>
     respond(notServed(c.req.method, new URL(c.req.url).pathname)),
   );

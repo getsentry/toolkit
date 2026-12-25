@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { describe, expect, test, vi } from "vitest";
 import { startAppPort } from "../../../src/commands/local/app-port.js";
-import { shutdownServer } from "../../../src/commands/local/run.js";
+import { shutdownServer } from "../../../src/commands/local/server.js";
 import { originalFetch } from "../../helpers.js";
 
 const ENVELOPE = [

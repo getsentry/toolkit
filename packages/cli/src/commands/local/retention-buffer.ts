@@ -57,7 +57,7 @@ export function validateMaxEnvelopes(value: unknown): asserts value is number {
 }
 const limitFlag = {
   kind: "parsed",
-  brief: "Maximum envelopes retained by this receiver or session",
+  brief: "Maximum envelopes retained by this session",
   parse: textParser((value: string): number => {
     const parsed = /^\d+$/.test(value) ? Number(value) : NaN;
     if (!isValidMaxEnvelopes(parsed))

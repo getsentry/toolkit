@@ -8,11 +8,8 @@
  * browser bundles. Browser SDKs do not read those variants yet; the app
  * passes the URL to `spotlightBrowserIntegration` itself.
  *
- * If no server is already running on the target port, one is started
- * automatically in the background and shut down when the child exits.
- * If a Local or Spotlight receiver is already running, this command attaches
- * to it as an SSE consumer so events still tail to the terminal. Another
- * process on the default port makes it capture on a free port instead.
+ * The app's events go to a session, which this command joins or creates, and
+ * tails to the terminal.
  */
 
 import {
@@ -20,11 +17,9 @@ import {
   type StdioOptions,
   spawn,
 } from "node:child_process";
-import type { Server } from "node:http";
 import type { Writable } from "node:stream";
 import { join, relative, resolve, sep } from "node:path";
 import { isatty } from "node:tty";
-import type { Hono } from "hono";
 import type { SentryContext } from "../../context.js";
 import { sentry } from "../../lib/app-identity.js";
 import {
@@ -49,8 +44,6 @@ import { detectDocsContext } from "../../lib/docs-context.js";
 import {
   CliError,
   EXIT,
-  PORT_HELD_BY_DAEMON_FIELD,
-  PORT_IN_USE_FIELD,
   signalExitCode,
   ValidationError,
   VerifyFailedError,
@@ -59,10 +52,7 @@ import {
 import { bold } from "../../lib/formatters/colors.js";
 import {
   type FilterValue,
-  createReplayTracker,
   envelopeHasTelemetry,
-  formatEnvelopeLines,
-  formatEnvelopeLinesJson,
   type FormatValue,
   printLocalViewerHint,
   commandArg,
@@ -80,34 +70,25 @@ import {
   wranglerSetupHint,
 } from "../../lib/wrangler.js";
 import {
-  type LocalDaemonSession,
   leasedStreamUrl,
   processSessionUrls,
-  releaseLocalDaemonSession,
   reportLocalDaemonProcesses,
 } from "./daemon.js";
 import { type AppPortForContainer, startAppPort } from "./app-port.js";
 import {
-  buildApp,
   consumeSSE,
   type ConsumeSSEOptions,
   DEFAULT_PORT,
-  isLoopbackHost,
-  isServerRunning,
-  configureExistingRetention,
   type JsonOutput,
   LOCAL_ATTRIBUTES_FLAG,
   LOCAL_FILTER_FLAG,
   LOCAL_FORMAT_FLAG,
   LOCAL_TAIL_OUTPUT,
   parsePort,
-  writeTailLine,
-  tryListen,
 } from "./server.js";
 import {
   ALLOWED_ORIGIN_FLAG,
   validateAllowedOriginsScope,
-  warnAllowedOriginsIgnored,
 } from "./allowed-origins.js";
 import {
   formatLocalServerUrl,
@@ -116,10 +97,7 @@ import {
   validateSessionHost,
 } from "./ui.js";
 
-import {
-  createLocalRetentionBuffer,
-  OPTIONAL_MAX_ENVELOPES_FLAG,
-} from "./retention-buffer.js";
+import { OPTIONAL_MAX_ENVELOPES_FLAG } from "./retention-buffer.js";
 import { createRecordStream } from "../../lib/record-stream.js";
 import type { LocalObservation } from "../../output-schemas/local.js";
 import {
@@ -144,7 +122,6 @@ import {
   outputCaptureEnv,
   prefixLines,
   SETTLE_MS,
-  tailShowsContainer,
 } from "./output-capture.js";
 import {
   type ComposeProject,
@@ -174,7 +151,7 @@ import {
 } from "./process-names.js";
 import { defaultSessionName, parseSessionName } from "./session-name.js";
 import { startProbe } from "./readiness-probe.js";
-import { joinCommandSession } from "./command-session.js";
+import { type CommandSession, joinCommandSession } from "./command-session.js";
 import { splitSessionArgument } from "./run-session-argument.js";
 import {
   formatDetachedRun,
@@ -297,19 +274,6 @@ async function warnReplacedDsns(
   );
 }
 
-/**
- * Shut down a background server, closing all connections so keep-alive
- * sockets (e.g. SSE subscribers) don't block exit.
- */
-export function shutdownServer(server: Server): Promise<void> {
-  return new Promise<void>((done) => {
-    server.close(() => done());
-    if (typeof server.closeAllConnections === "function") {
-      server.closeAllConnections();
-    }
-  });
-}
-
 /** Parse a timeout value, ensuring it's a non-negative integer. */
 export function parseTimeout(value: string): number {
   const n = Number(value);
@@ -330,39 +294,24 @@ function isPackageJsonSource(source: string): boolean {
   return source.startsWith("package.json");
 }
 
-/**
- * A live event tail for the duration of the child process, plus the teardown
- * to run once it exits. Produced either by {@link startBackgroundServer} (we
- * own the server) or {@link attachToExistingServer} (someone else does).
- */
+/** A live event tail for the run, plus the teardown once it ends. */
 type EventTail = {
-  url: string;
   cleanup: () => Promise<void>;
   /**
    * Whether the tail stopped reading before the run ended, such as when it
    * could not attach, so it may have missed what arrived.
    */
-  stoppedEarly?: () => boolean;
+  stoppedEarly: () => boolean;
 };
 
-type EventTailOptions = {
-  port: number;
-  /**
-   * Capture on a free port when the daemon or a server that is not a receiver
-   * holds `port`. Only for the default port: a `--port` the user chose stays
-   * an error.
-   */
-  freePortIfHeld?: boolean;
-  host: string;
-  activeFilters: ReadonlySet<FilterValue>;
-  output: JsonOutput;
-  showAttributes: boolean;
-  maxEnvelopes?: number | undefined;
-  /** `--allowed-origin` values, for a receiver this run starts. */
-  allowedOrigins?: readonly string[] | undefined;
-  /** Called with each decoded envelope the receiver gets. */
-  onEnvelope?: ((envelope: TraceLinkEnvelope) => void) | undefined;
-};
+/** How to find the events of a run that named no session of its own. */
+function sessionNotice({ id, label, ownBuffer }: CommandSession): string {
+  return `Session ${bold(label)} (${id}). ${
+    ownBuffer
+      ? "It ends with this command."
+      : `See its events later with ${sentry`local tail ${commandArg(label)}`}.`
+  }`;
+}
 
 /**
  * Pipe the app's output when this run reads it: to record it, or to keep
@@ -379,22 +328,13 @@ function forwardChildOutput(child: ChildProcess, useJson: boolean): void {
   child.stderr?.pipe(process.stderr, { end: false });
 }
 
-/**
- * Tail events from a server this command did not start.
- *
- * Something else already owns the port — most often the Spotlight desktop
- * app's own sidecar, or a `sentry local serve` in another terminal. Without
- * this, `run` stayed completely silent for the whole session: envelopes
- * reached the other server, but nothing was ever printed here. Attaching as
- * an SSE consumer is what `sentry local serve` does in the same situation.
- */
-function attachToExistingServer({
+/** Print the events of the run's session until the run ends. */
+function tailSession({
   activeFilters,
   onEnvelope,
   onProcessCommand,
   showAttributes,
   streamUrl,
-  url,
   output,
   onStoppedEarly,
 }: {
@@ -404,14 +344,12 @@ function attachToExistingServer({
   /** Called when the tail ends before the run, as when its session closes. */
   onStoppedEarly?: (() => void) | undefined;
   showAttributes: boolean;
-  streamUrl?: string;
-  url: string;
+  streamUrl: string;
   output: JsonOutput;
 }): EventTail {
   const ac = new AbortController();
   let stoppedEarly = false;
   const tail = consumeSSE({
-    url,
     streamUrl,
     activeFilters,
     signal: ac.signal,
@@ -434,205 +372,12 @@ function attachToExistingServer({
     });
 
   return {
-    url,
     cleanup: async () => {
       ac.abort();
       await tail;
     },
     stoppedEarly: () => stoppedEarly,
   };
-}
-
-/**
- * Start a background dev server and subscribe to its buffer so incoming
- * envelopes are printed inline, matching the behavior of `sentry local serve`.
- */
-async function startBackgroundServer({
-  port,
-  host,
-  activeFilters,
-  output,
-  showAttributes,
-  maxEnvelopes,
-  allowedOrigins,
-  onEnvelope,
-}: EventTailOptions): Promise<EventTail> {
-  const { useJson } = output;
-  const retention = createLocalRetentionBuffer(maxEnvelopes);
-  const buffer = retention.buffer;
-  const app = buildApp(buffer, {
-    uiActions: isLoopbackHost(host),
-    retention,
-    allowedOrigins,
-  });
-  const { server, port: boundPort } = await tryListen(app, port, host);
-  const url = formatLocalServerUrl(host, boundPort);
-
-  const replays = createReplayTracker();
-  const subscriptionId = buffer.subscribe((container) => {
-    try {
-      if (onEnvelope) {
-        const parsed = container.getParsedEnvelope();
-        if (parsed) {
-          onEnvelope(parsed.envelope);
-        }
-      }
-      if (!tailShowsContainer(container, useJson)) {
-        return;
-      }
-      const formatLines = useJson
-        ? formatEnvelopeLinesJson(container, activeFilters, showAttributes)
-        : formatEnvelopeLines(
-            container,
-            activeFilters,
-            showAttributes,
-            replays,
-          );
-      for (const line of formatLines) {
-        writeTailLine(line, output);
-      }
-    } catch (err) {
-      logger.debug(
-        `Failed to format envelope: ${err instanceof Error ? err.message : String(err)}`,
-      );
-    }
-  });
-
-  return {
-    url,
-    cleanup: async () => {
-      buffer.unsubscribe(subscriptionId);
-      logger.info("Stopping background server...");
-      await shutdownServer(server);
-    },
-  };
-}
-
-/**
- * Say that this run listens on `boundPort` because `defaultPort` is taken.
- * An SDK that hard-codes the default port sends there instead, so the
- * notice says to use SENTRY_SPOTLIGHT.
- *
- * @param reason - Why the default port is taken, e.g. "is held by another process"
- */
-function freePortNotice(
-  defaultPort: number,
-  boundPort: number,
-  reason: string,
-): string {
-  return `Port ${defaultPort} ${reason}, so this run listens on port ${boundPort} instead. SDKs that hard-code ${defaultPort} won't reach it; make sure they read SENTRY_SPOTLIGHT.`;
-}
-
-/**
- * Get a live event tail on `host:port`, whichever way is available.
- *
- * Prefers attaching to a receiver that already holds the port so we never
- * compete with it, and probes again if the bind loses a race. Anything else on
- * the port fails with a port-in-use error, unless `freePortIfHeld` lets this
- * run capture on a free port instead.
- */
-async function openEventTail({
-  port,
-  freePortIfHeld = false,
-  host,
-  activeFilters,
-  output,
-  showAttributes,
-  maxEnvelopes,
-  allowedOrigins,
-  onEnvelope,
-}: EventTailOptions): Promise<EventTail> {
-  const url = formatLocalServerUrl(host, port);
-
-  /**
-   * Whether a receiver to attach to holds `port`, or, when `freePortIfHeld`
-   * lets this run move off a held port, why it captures on a free one instead.
-   */
-  const probe = async (): Promise<{
-    running: boolean;
-    heldNotice?: (boundPort: number) => string;
-  }> => {
-    try {
-      return { running: await isServerRunning(url) };
-    } catch (err) {
-      if (!(freePortIfHeld && err instanceof ValidationError)) throw err;
-      if (err.field === PORT_HELD_BY_DAEMON_FIELD) {
-        // The daemon stays up while it retains sessions, so a run that can't
-        // use one gets its own receiver.
-        return {
-          running: false,
-          heldNotice: (bound) =>
-            freePortNotice(port, bound, "is held by the Local daemon"),
-        };
-      }
-      if (err.field === PORT_IN_USE_FIELD) {
-        // A server that is not a receiver would drop every event.
-        return {
-          running: false,
-          heldNotice: (bound) =>
-            freePortNotice(port, bound, "is held by another process"),
-        };
-      }
-      throw err;
-    }
-  };
-
-  const attach = async (): Promise<EventTail> => {
-    await configureExistingRetention(url, maxEnvelopes);
-    warnAllowedOriginsIgnored(allowedOrigins, url);
-    return attachToExistingServer({
-      activeFilters,
-      onEnvelope,
-      showAttributes,
-      url,
-      output,
-    });
-  };
-
-  const start = async (
-    heldNotice: ((boundPort: number) => string) | undefined,
-  ): Promise<EventTail> => {
-    const bg = await startBackgroundServer({
-      maxEnvelopes,
-      port: heldNotice ? 0 : port,
-      host,
-      activeFilters,
-      output,
-      showAttributes,
-      allowedOrigins,
-      onEnvelope,
-    });
-    if (heldNotice) {
-      logger.info(heldNotice(Number(new URL(bg.url).port)));
-    }
-    logger.info(`Background server listening on ${bold(bg.url)}`);
-    return bg;
-  };
-
-  const first = await probe();
-  if (first.running) {
-    logger.info(`Connected to existing server at ${bold(url)}`);
-    return await attach();
-  }
-  if (!first.heldNotice) {
-    logger.info("No server detected, starting one in the background...");
-  }
-  try {
-    return await start(first.heldNotice);
-  } catch (err) {
-    if (!(err instanceof ValidationError && err.field === PORT_IN_USE_FIELD)) {
-      throw err;
-    }
-    // Something grabbed the port between the probe and the bind. Attach only
-    // if it is a receiver; anything else would drop every event.
-    const second = await probe();
-    if (second.running) {
-      logger.warn(`Port ${port} is in use; attaching to it instead`);
-      return await attach();
-    }
-    if (!second.heldNotice) throw err;
-    return await start(second.heldNotice);
-  }
 }
 
 /**
@@ -1096,7 +841,8 @@ export const runCommand = buildCommand({
         run: "local run --open -- npm run dev",
       },
       {
-        description: "Let a browser app on a custom dev origin send events",
+        description:
+          "Let pages of a custom origin send to a hard-coded localhost:8969",
         run: "local run -A https://myapp.local -- npm run dev",
       },
       {
@@ -1219,16 +965,20 @@ export const runCommand = buildCommand({
   async *func(this: SentryContext, flags: RunFlags, ...words: string[]) {
     // Library calls have no argv.
     const argv = (this.process as Partial<NodeJS.Process> | undefined)?.argv;
-    const { session, command: rawArgs } = splitSessionArgument(words, argv, {
-      hasApps: (flags.app?.length ?? 0) > 0,
-      session: flags.session,
-    });
-    if (session !== flags.session) {
-      flags.session = session;
+    const { session: label, command: rawArgs } = splitSessionArgument(
+      words,
+      argv,
+      {
+        hasApps: (flags.app?.length ?? 0) > 0,
+        session: flags.session,
+      },
+    );
+    if (label !== flags.session) {
+      flags.session = label;
       // Makes a word that was meant as part of the command easy to spot.
       const running =
         flags.app?.map(({ name }) => name).join(", ") ?? rawArgs.join(" ");
-      logger.info(`Running ${running} in session ${session}`);
+      logger.info(`Running ${running} in session ${label}`);
     }
     // `-F json` is the hidden spelling of `--json` from before it existed.
     if (flags.format === "json") {
@@ -1306,20 +1056,13 @@ export const runCommand = buildCommand({
       return;
     }
 
-    const port = flags.port ?? DEFAULT_PORT;
-    let url = formatLocalServerUrl(flags.host, port);
-    let daemonSession: LocalDaemonSession | undefined;
-    let daemonSessionId: string | undefined;
-    let daemonIngestUrl: string | undefined;
-    let daemonStreamUrl: string | undefined;
-
     const useJson = flags.json;
     const records = createRecordStream<LocalObservation>();
     const output: JsonOutput = { useJson, onRecord: records.push };
     const activeFilters = new Set(flags.filter);
     // With --verify, a run of several apps, or a session run, waits for a
     // trace that links two services, then stops the apps. Only what arrives
-    // from now on counts, not what an existing receiver or session replays.
+    // from now on counts, not what the session replays.
     const runStart = Date.now();
     const traceLinks = flags.verify
       ? createTraceLinkTracker({ since: runStart })
@@ -1358,16 +1101,12 @@ export const runCommand = buildCommand({
       flags.verify && flags.timeout === 0
         ? DEFAULT_VERIFY_TIMEOUT_S
         : flags.timeout;
-    // Gives back the run's lease. With discardIfEmpty, an empty session that
-    // this run created is removed instead of retained. A failure here must not
-    // hide why the run stopped; the daemon also drops the lease when the
-    // run's stream closes.
+    // With discardIfEmpty, an empty session that this run created is removed
+    // instead of retained. A failure here must not hide why the run stopped;
+    // the daemon also drops the lease when the run's stream closes.
     const releaseSession = async (discardIfEmpty: boolean) => {
-      if (!daemonSession) {
-        return;
-      }
       try {
-        await releaseLocalDaemonSession(daemonSession, { discardIfEmpty });
+        await session.release({ discardIfEmpty });
       } catch (error) {
         logger.debug("Could not release the Local session", error);
       }
@@ -1378,61 +1117,38 @@ export const runCommand = buildCommand({
       restart?: (name: string) => void;
       stop?: () => void;
     } = {};
-    const joined = await joinCommandSession(flags, this.cwd);
-    const tail = joined
-      ? await (async () => {
-          if (joined.reused) {
-            logger.info(
-              `Joining open session ${bold(joined.label)} (${joined.id})`,
-            );
-          } else if (!flags.session) {
-            logger.info(
-              `Session ${bold(joined.label)} (${joined.id}). See its events later with ${sentry`local tail ${commandArg(joined.label)}`}.`,
-            );
-          }
-          if (joined.otherServer) {
-            logger.info(
-              `Your app's events also go to the server at ${bold(joined.otherServer)}.`,
-            );
-          }
-          daemonSession = joined;
-          daemonSessionId = joined.id;
-          daemonIngestUrl = joined.ingestUrl;
-          daemonStreamUrl = joined.streamUrl;
-          try {
-            return attachToExistingServer({
-              activeFilters,
-              onEnvelope,
-              onProcessCommand: (command) =>
-                processControl.restart?.(command.name),
-              // Closing the session is how a user stops a background run, and
-              // without the daemon nothing could reach it any more.
-              onStoppedEarly: inBackground
-                ? () => processControl.stop?.()
-                : undefined,
-              showAttributes: flags.attributes,
-              streamUrl: leasedStreamUrl(joined),
-              url: new URL(joined.streamUrl).origin,
-              output,
-            });
-          } catch (err) {
-            await releaseSession(true);
-            throw err;
-          }
-        })()
-      : await openEventTail({
-          maxEnvelopes: flags["max-envelopes"],
-          port,
-          freePortIfHeld: flags.port === undefined,
-          host: flags.host,
-          activeFilters,
-          output,
-          showAttributes: flags.attributes,
-          allowedOrigins: flags["allowed-origin"],
-          onEnvelope,
-        });
+    const session = await joinCommandSession(flags, this.cwd, {
+      needsDaemon: inBackground,
+    });
+    // Other commands find only a session that the daemon holds.
+    const shared = !session.ownBuffer;
+    if (session.reused) {
+      logger.info(
+        `Joining open session ${bold(session.label)} (${session.id})`,
+      );
+    } else if (!flags.session || !shared) {
+      logger.info(sessionNotice(session));
+    }
+    if (session.listenUrl) {
+      logger.info(`Also listening on ${bold(session.listenUrl)}`);
+    }
+    if (session.otherServer) {
+      logger.info(
+        `Your app's events also go to the server at ${bold(session.otherServer)}.`,
+      );
+    }
+    const tail = tailSession({
+      activeFilters,
+      onEnvelope,
+      onProcessCommand: (command) => processControl.restart?.(command.name),
+      // Closing the session is how a user stops a background run, and
+      // without the daemon nothing could reach it any more.
+      onStoppedEarly: inBackground ? () => processControl.stop?.() : undefined,
+      showAttributes: flags.attributes,
+      streamUrl: leasedStreamUrl(session),
+      output,
+    });
     let apps: AppCommand[];
-    let spotlightUrl: string;
     // For the notice when nothing arrives: what kept the apps from getting a
     // DSN, and whether the app is a Worker.
     let dsnBlockedBy: string | undefined;
@@ -1442,41 +1158,29 @@ export const runCommand = buildCommand({
     let reportsProcesses = false;
     const runPid = inBackground ? process.pid : undefined;
     try {
-      url = tail.url;
-      const viewerStreamUrl = daemonStreamUrl ?? url;
-      printLocalViewerHint(viewerStreamUrl, useJson);
+      printLocalViewerHint(session.streamUrl, useJson);
+      await openLocalUiIfRequested(flags.open, session.streamUrl);
 
-      await openLocalUiIfRequested(flags.open, viewerStreamUrl);
-
-      spotlightUrl = daemonIngestUrl ?? `${url}/stream`;
-      // In a session, an app's URL names its process for `-q process:<name>`.
-      const urlsFor = (name: string) =>
-        daemonSession
-          ? processSessionUrls(daemonSession, name)
-          : { ingestUrl: spotlightUrl, dsn: undefined };
+      // An app's URL names its process for `-q process:<name>`.
+      const urlsFor = (name: string) => processSessionUrls(session, name);
       const named: readonly NamedCommand[] = shellCommands ?? [
         { name: SINGLE_COMMAND_NAME, command: args.join(" ") },
       ];
       // The daemon learns the run's processes, so `local session restart`
       // can find them. A daemon from before that command refuses this.
-      const reported = daemonSession
-        ? await reportLocalDaemonProcesses(
-            daemonSession,
-            named.map(({ name, command }) => ({
-              name,
-              command,
-              state: "starting",
-              restarts: 0,
-              runPid,
-            })),
-          ).catch((error: unknown) => {
-            logger.debug(
-              "Could not report processes to the Local daemon",
-              error,
-            );
-            return "unavailable" as const;
-          })
-        : undefined;
+      const reported = await reportLocalDaemonProcesses(
+        session,
+        named.map(({ name, command }) => ({
+          name,
+          command,
+          state: "starting",
+          restarts: 0,
+          runPid,
+        })),
+      ).catch((error: unknown) => {
+        logger.debug("Could not report processes to the Local daemon", error);
+        return "unavailable" as const;
+      });
       if (inBackground && reported !== "reported") {
         throw new CliError(
           `The Local daemon doesn't take this run's processes, so it can't run in the background. Restart the daemon with ${sentry`local daemon restart`}; that ends its open sessions.`,
@@ -1488,7 +1192,7 @@ export const runCommand = buildCommand({
         );
       }
       reportsProcesses = reported === "reported";
-      const copyTo = joined?.otherServer && `${joined.otherServer}/stream`;
+      const copyTo = session.otherServer && `${session.otherServer}/stream`;
       /** Where an app sends, and its environment. */
       const envFor = async (name: string, own?: NamedCommand) => {
         const { ingestUrl, dsn } = urlsFor(name);
@@ -1529,7 +1233,7 @@ export const runCommand = buildCommand({
         const app = await envFor(SINGLE_COMMAND_NAME);
         const wrangler = await injectWranglerSpotlightBinding(
           args,
-          app.env["SENTRY_SPOTLIGHT"] ?? spotlightUrl,
+          app.env["SENTRY_SPOTLIGHT"] ?? session.ingestUrl,
           this.cwd,
         );
         if (wrangler.injected) {
@@ -1572,9 +1276,9 @@ export const runCommand = buildCommand({
         : apps.find((app) => app.dsnBlockedBy)?.dsnBlockedBy;
       const anyDsn = apps.some((app) => app.childDsn);
       logger.info(
-        daemonSessionId
-          ? `${anyDsn ? "SENTRY_SPOTLIGHT and SENTRY_DSN" : "SENTRY_SPOTLIGHT"} configured for session ${daemonSessionId}. Use ${sentry`local session view ${daemonSessionId} --json`} for its URL and DSN.`
-          : `Receiving events at ${spotlightUrl}`,
+        shared
+          ? `${anyDsn ? "SENTRY_SPOTLIGHT and SENTRY_DSN" : "SENTRY_SPOTLIGHT"} configured for session ${session.id}. Use ${sentry`local session view ${session.id} --json`} for its URL and DSN.`
+          : `Receiving events at ${session.ingestUrl}`,
       );
     } catch (err) {
       await compose?.cleanup();
@@ -1633,7 +1337,7 @@ export const runCommand = buildCommand({
     const pages = flags.verify
       ? createPageVisitor({
           ownUrls: [
-            spotlightUrl,
+            session.ingestUrl,
             ...apps.map(({ env }) => env["SENTRY_SPOTLIGHT"]),
           ],
           hasSent: (name) => sent.get(name)?.telemetry === true,
@@ -1670,10 +1374,7 @@ export const runCommand = buildCommand({
     // Reports go out in order, so the daemon ends with the latest state.
     let reporting = Promise.resolve();
     const reportProcesses = () => {
-      if (!(reportsProcesses && daemonSession) || ended) {
-        return;
-      }
-      const session = daemonSession;
+      if (!reportsProcesses || ended) return;
       const snapshot = procs.map((proc) => ({
         ...describeProcess(proc),
         runPid,
@@ -1722,8 +1423,8 @@ export const runCommand = buildCommand({
         return;
       }
       if (!ended && (failed || proc.restarts > 0) && !allExited()) {
-        const restartHint = daemonSession
-          ? ` Restart it with ${sentry`local session restart ${commandArg(daemonSession.label)} ${commandArg(name)}`}.`
+        const restartHint = shared
+          ? ` Restart it with ${sentry`local session restart ${commandArg(session.label)} ${commandArg(name)}`}.`
           : "";
         logger.warn(
           `${bold(name)} exited with code ${exit.signal ? signalExitCode(exit.signal) : exit.code}.${restartHint}`,
@@ -1968,7 +1669,7 @@ export const runCommand = buildCommand({
       interruptState.interrupted = true;
       void stopApps();
     };
-    if (inBackground && tail.stoppedEarly?.()) {
+    if (inBackground && tail.stoppedEarly()) {
       processControl.stop();
     }
 
@@ -2062,7 +1763,7 @@ export const runCommand = buildCommand({
       process.removeListener("SIGINT", onSigint);
       process.removeListener("SIGTERM", onSigterm);
       process.removeListener("SIGHUP", onSighup);
-      // The receiver must still be up to take the last lines.
+      // The session must still be up to take the last lines.
       await Promise.all(
         procs.flatMap(({ capture }) => (capture ? [capture.close()] : [])),
       );
@@ -2093,16 +1794,14 @@ export const runCommand = buildCommand({
     // can't tell whether anything arrived.
     const crashed =
       exitCode !== 0 && !interruptState.interrupted && !interruptState.timedOut;
-    if (
-      !(traceLinks || arrivals.telemetry || crashed || tail.stoppedEarly?.())
-    ) {
+    if (!(traceLinks || arrivals.telemetry || crashed || tail.stoppedEarly())) {
       logger.warn(
         nothingArrivedNotice({
           housekeeping: arrivals.housekeeping,
           worker,
           dsnBlockedBy,
           bridgeAddress: compose && composeProject?.bridgeAddress,
-          session: daemonSession?.label,
+          session: shared ? session.label : undefined,
           workerHint: `A Worker sends nothing until it handles a request. ${wranglerSetupHint()}`,
           agent: detectAgent() !== undefined,
         }),
@@ -2114,7 +1813,7 @@ export const runCommand = buildCommand({
         traceLinks,
         timeout: interruptState.timedOut ? timeout : undefined,
         exitCode,
-        session: daemonSession?.label,
+        session: shared ? session.label : undefined,
       });
       return;
     }
@@ -2346,7 +2045,7 @@ function reportTraceVerification({
   traceLinks: TraceLinkTracker;
   timeout: number | undefined;
   exitCode: number;
-  /** The session label, or undefined for a run with its own receiver. */
+  /** The session label, or undefined when no other run can join it. */
   session: string | undefined;
 }): void {
   if (link) {
@@ -2384,45 +2083,8 @@ function reportTraceVerification({
 }
 
 /**
- * Bind the verify receiver without waiting out another listener.
- *
- * The receiver only lives until the first envelope and every URL the app gets
- * is built from the bound port, so any free port works. The default port is
- * tried first for SDKs that hard-code it, and a busy default (most often the
- * daemon) falls back to an OS-assigned port. A busy `--port` the user chose
- * fails right away.
- */
-async function listenForVerify(
-  app: Hono,
-  port: number | undefined,
-  host: string,
-): Promise<{ server: Server; port: number; fellBack: boolean }> {
-  try {
-    const bound = await tryListen(app, port ?? DEFAULT_PORT, host, {
-      retries: 0,
-    });
-    return { ...bound, fellBack: false };
-  } catch (err) {
-    if (!(err instanceof ValidationError && err.field === PORT_IN_USE_FIELD)) {
-      throw err;
-    }
-    if (port !== undefined) {
-      throw new ValidationError(
-        `Port ${port} is already in use. Stop whatever holds it, pass a different --port, or omit --port to verify on a free port.`,
-        PORT_IN_USE_FIELD,
-      );
-    }
-    const bound = await tryListen(app, 0, host, { retries: 0 });
-    logger.info(
-      freePortNotice(DEFAULT_PORT, bound.port, "is held by another process"),
-    );
-    return { ...bound, fellBack: true };
-  }
-}
-
-/**
- * Run in --verify mode: start a background server, subscribe to the buffer
- * for the first envelope, and race between envelope arrival, timeout,
+ * Run in --verify mode: hold a session, subscribe to its buffer for the first
+ * envelope, and race between envelope arrival, timeout,
  * and child exit.
  */
 // oxlint-disable-next-line require-yield -- The command contract requires an async generator even when it yields no output.
@@ -2443,24 +2105,14 @@ async function* runWithVerify(
   },
 ): AsyncGenerator<never, void, unknown> {
   const shell = named ? (named.shell ?? true) : false;
-  const retention = createLocalRetentionBuffer(flags["max-envelopes"]);
-  const buffer = retention.buffer;
-  const app = buildApp(buffer, {
-    uiActions: isLoopbackHost(flags.host),
-    retention,
-    allowedOrigins: flags["allowed-origin"],
-  });
-  const {
-    server,
-    port: boundPort,
-    fellBack,
-  } = await listenForVerify(app, flags.port, flags.host);
-  const url = formatLocalServerUrl(flags.host, boundPort);
-  // No viewer link: this receiver shuts down after the first envelope.
-  logger.info(`Verify server listening on ${bold(url)}`);
-
-  const spotlightUrl = `${url}/stream`;
-
+  const session = await joinCommandSession(flags, cwd, { oneOff: true });
+  const buffer = session.ownBuffer;
+  if (!buffer) throw new CliError("This run doesn't hold its session");
+  // No viewer link: the session ends after the first envelope.
+  logger.info(sessionNotice(session));
+  if (session.listenUrl) {
+    logger.info(`Verify server listening on ${bold(session.listenUrl)}`);
+  }
   // Only telemetry the active filters show counts: an SDK sends sessions and
   // client reports even when nothing else reaches Sentry Local. Remember what
   // did arrive, so a timeout can say the SDK connected.
@@ -2488,7 +2140,7 @@ async function* runWithVerify(
   };
 
   const { env: childEnv, dsnBlockedBy } = await buildAppEnv({
-    ingestUrl: spotlightUrl,
+    ingestUrl: session.ingestUrl,
     commandSource,
     cwd,
     named,
@@ -2498,7 +2150,7 @@ async function* runWithVerify(
     ? { args, injected: false }
     : await injectWranglerSpotlightBinding(
         args,
-        childEnv["SENTRY_SPOTLIGHT"] ?? spotlightUrl,
+        childEnv["SENTRY_SPOTLIGHT"] ?? session.ingestUrl,
         cwd,
       );
   if (wrangler.injected) {
@@ -2512,7 +2164,7 @@ async function* runWithVerify(
     composeProject &&
     (await startCompose(
       composeProject,
-      () => spotlightUrl,
+      () => session.ingestUrl,
       cwd,
       services?.observe,
     ));
@@ -2528,7 +2180,7 @@ async function* runWithVerify(
   }
 
   const pages = createPageVisitor({
-    ownUrls: [spotlightUrl, childEnv["SENTRY_SPOTLIGHT"]],
+    ownUrls: [session.ingestUrl, childEnv["SENTRY_SPOTLIGHT"]],
     hasSent: (app) => awaited?.missing().includes(app) === false,
   });
   let child: ChildProcess;
@@ -2565,7 +2217,7 @@ async function* runWithVerify(
     }
   } catch (err) {
     await compose?.cleanup();
-    await shutdownServer(server);
+    await session.release();
     throw appSpawnError({ args: wrangler.args, shell, cwd }, err);
   }
 
@@ -2663,7 +2315,7 @@ async function* runWithVerify(
     process.removeListener("SIGINT", onSigint);
     process.removeListener("SIGTERM", onSigterm);
     process.removeListener("SIGHUP", onSighup);
-    await shutdownServer(server);
+    await session.release();
   }
 
   // Re-emit the signal after cleanup so the default handler terminates the
@@ -2700,7 +2352,7 @@ async function* runWithVerify(
         );
       }
       if (connected) {
-        // The SDK reached this receiver, so the DSN and port hints don't apply.
+        // The SDK reached this run, so the DSN and port hints don't apply.
         throw new VerifyFailedError(
           `Verification timed out after ${verifyTimeout}s: ${connected}`,
         );
@@ -2712,11 +2364,10 @@ async function* runWithVerify(
       } else {
         logger.warn(dsnHint(compose ? compose.dsnBlockedBy : dsnBlockedBy));
       }
-      if (fellBack) {
-        // An SDK that ignores SENTRY_SPOTLIGHT still sends to the busy default
-        // port, so it reaches whatever holds that port instead of this receiver.
+      const { port } = new URL(session.listenUrl ?? session.ingestUrl);
+      if (flags.port === undefined && port !== String(DEFAULT_PORT)) {
         logger.warn(
-          freePortNotice(DEFAULT_PORT, boundPort, "is held by another process"),
+          `This run listens on port ${port}, so SDKs that hard-code ${DEFAULT_PORT} can't reach it. Make sure they read SENTRY_SPOTLIGHT.`,
         );
       }
       throw new VerifyFailedError(

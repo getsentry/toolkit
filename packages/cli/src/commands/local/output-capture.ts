@@ -193,19 +193,6 @@ export function tailShowsEnvelope(
   return !isCapturedOutput(header) || (showsOutput && !insideOutputCapture());
 }
 
-/** {@link tailShowsEnvelope} for a buffered envelope; one that didn't parse shows. */
-export function tailShowsContainer(
-  container: {
-    getParsedEnvelope: () => {
-      envelope: [Record<string, unknown>, unknown];
-    } | null;
-  },
-  showsOutput: boolean,
-): boolean {
-  const header = container.getParsedEnvelope()?.envelope[0];
-  return header === undefined || tailShowsEnvelope(header, showsOutput);
-}
-
 /**
  * The lines of a `log` item that {@link buildOutputEnvelope} made, as the
  * terminal of `local run` showed them, but without the app's colors.
