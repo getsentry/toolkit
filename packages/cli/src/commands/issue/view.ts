@@ -5,11 +5,18 @@
  */
 
 import type { SentryContext } from "../../context.js";
-import { getLatestEvent, listReplayIdsForIssue } from "../../lib/api-client.js";
+import {
+  getLatestEvent,
+  ISSUE_RELATION_TYPES,
+  type IssueRelationType,
+  listReplayIdsForIssue,
+  parseIssueRelationTypes,
+} from "../../lib/api-client.js";
 import { sentry } from "../../lib/app-identity.js";
 import { spansFlag } from "../../lib/arg-parsing.js";
 import { openInBrowser } from "../../lib/browser.js";
 import { buildCommand } from "../../lib/command.js";
+import { choiceListParser } from "../../lib/completion-target.js";
 import { stringifyUnknown } from "../../lib/errors.js";
 import { plainSafeMuted } from "../../lib/formatters/human.js";
 import {
@@ -42,7 +49,11 @@ import {
   issuesPositional,
 } from "./positional.js";
 import { mapIssueArgsConcurrently, resolveIssue } from "./utils.js";
-import { fetchIssueContext } from "../../lib/view-context.js";
+import {
+  fetchIssueContext,
+  fetchRelatedIssues,
+  isRequested,
+} from "../../lib/view-context.js";
 import { IssueViewOutputSchema } from "../../generated/output-schemas/issue.js";
 
 const log = logger.withTag("issue.view");
@@ -60,7 +71,31 @@ type ViewFlags = {
   readonly spans: number;
   readonly fresh: boolean;
   readonly fields?: string[];
+  /** SDK callers pass the string form, which Stricli has not parsed. */
+  readonly related?: readonly IssueRelationType[] | string;
 };
+
+/**
+ * The relation types to look up: those of `--related`, or every type when
+ * `--fields` names the related issues.
+ *
+ * @returns `undefined` when the output has no related issues
+ */
+function resolveRelationTypes({
+  json,
+  fields,
+  related,
+}: ViewFlags): readonly IssueRelationType[] | undefined {
+  const types =
+    typeof related === "string" ? parseIssueRelationTypes(related) : related;
+  // An empty `--fields` filters nothing out.
+  if (!(json && fields?.length)) {
+    return types;
+  }
+  return isRequested(fields, "relatedIssues")
+    ? (types ?? ISSUE_RELATION_TYPES)
+    : undefined;
+}
 
 /**
  * Try to fetch the latest event for an issue.
@@ -219,13 +254,17 @@ async function prefetchIssueDetails(
 }
 
 /**
- * Resolve one issue and attach latest event, replays, optional span tree, and
- * the context that `fields` names.
+ * Resolve one issue and attach latest event, replays, optional span tree, the
+ * context that `fields` names, and the issues related by `relationTypes`.
  */
 async function buildSingleIssueViewData(
   issueArg: IssueArgument,
   cwd: string,
-  { spans, fields }: Pick<FetchMultipleIssueViewsOptions, "spans" | "fields">,
+  {
+    spans,
+    fields,
+    relationTypes,
+  }: Omit<FetchMultipleIssueViewsOptions, "issueArgs" | "cwd">,
 ): Promise<SingleIssueViewData> {
   const prefetched = await prefetchIssueDetails(issueArg, spans);
   const { org: orgSlug, issue } = await resolveIssue({
@@ -236,11 +275,12 @@ async function buildSingleIssueViewData(
 
   // A merged issue resolves to a different ID than the one requested, so the
   // prefetched details would belong to the old issue.
-  const [{ event, ...details }, context] = await Promise.all([
+  const [{ event, ...details }, context, related] = await Promise.all([
     prefetched?.org === orgSlug && prefetched.issueId === issue.id
       ? prefetched.details
       : fetchIssueDetails(orgSlug, issue.id, spans),
     orgSlug ? fetchIssueContext(orgSlug, issue.id, fields) : {},
+    relationTypes && fetchRelatedIssues(orgSlug, issue.id, relationTypes),
   ]);
 
   return {
@@ -249,6 +289,7 @@ async function buildSingleIssueViewData(
     event: event ?? null,
     ...details,
     ...context,
+    ...related,
   };
 }
 
@@ -262,6 +303,8 @@ type FetchMultipleIssueViewsOptions = {
   spans: number;
   /** JSON `--fields`; the context lookups run only for fields it names */
   fields?: readonly string[] | undefined;
+  /** Relation types to find related issues by; `undefined` skips the lookup */
+  relationTypes?: readonly IssueRelationType[] | undefined;
 };
 
 /**
@@ -333,6 +376,12 @@ export const viewCommand = buildCommand({
       "With --json, naming seer or externalIssues in --fields adds the issue's " +
       "existing Seer analysis (it never starts a run) or tickets linked through " +
       "Sentry Apps. They are fetched only when named.\n\n" +
+      "With --related, up to 10 related issues of each type are added:\n" +
+      "  similar_stacktrace  Similar stack trace, in the same project\n" +
+      "  same_trace          Errors in the same trace, in any project\n" +
+      "  contributing        The errors behind a metric issue\n" +
+      "  same_title          Same title in the same project, in the last 14 days\n" +
+      "  same_supergroup     Same root cause according to Seer, in any project\n\n" +
       ISSUE_FORMATS_HELP +
       "\n\n" +
       "Full short IDs use SENTRY_ORG, .sentryclirc, or 'sentry cli defaults' for the org.\n" +
@@ -369,6 +418,14 @@ export const viewCommand = buildCommand({
         description:
           'Use a GitHub-style identifier (the "#" replaces the final slash)',
         run: "issue view my-org/my-project#FRONT-ABC",
+      },
+      {
+        description: "Check for duplicates and other related issues",
+        run: "issue view FRONT-ABC --related",
+      },
+      {
+        description: "Check only for some types of related issues",
+        run: "issue view FRONT-ABC --related=similar_stacktrace,same_title",
       },
       {
         description: "Open issues in the browser (up to 5 tabs by default)",
@@ -430,6 +487,15 @@ export const viewCommand = buildCommand({
         default: false,
       },
       ...spansFlag,
+      related: {
+        kind: "parsed",
+        parse: choiceListParser(ISSUE_RELATION_TYPES, parseIssueRelationTypes),
+        brief:
+          "Add related issues, such as duplicates. Attach types with = to check only those: --related=similar_stacktrace,same_title",
+        placeholder: "types",
+        optional: true,
+        inlineOnly: true,
+      },
       fresh: FRESH_FLAG,
     },
     aliases: { ...FRESH_ALIASES, w: "web" },
@@ -453,7 +519,17 @@ export const viewCommand = buildCommand({
       cwd,
       spans: flags.spans,
       fields: flags.json ? flags.fields : undefined,
+      relationTypes: resolveRelationTypes(flags),
     });
+    if (flags.json) {
+      for (const { issue, relatedIssuesError } of views) {
+        if (relatedIssuesError) {
+          log.warn(
+            `Could not load issues related to ${issue.shortId}: ${relatedIssuesError}`,
+          );
+        }
+      }
+    }
 
     yield new CommandOutput({
       issues: views,

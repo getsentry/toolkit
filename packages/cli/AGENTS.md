@@ -404,7 +404,8 @@ and only shrink.
   `--wait`/`--wait=600`/`--no-wait` and `--strip`/`--strip=all`/`--no-strip`:
   the value attaches with `=`, so a bare flag never swallows the next
   argument. Use `WAIT_FLAG` and `NO_WAIT_FLAG` in `src/lib/upload-flags.ts` as
-  the model, and reject the pair together.
+  the model, and reject the pair together. Leave out a `--no-` flag that would
+  do nothing: `issue view --related[=types]` is off unless passed.
 - **Magic identifiers start with `@`**: `@latest`, `@most_frequent`,
   `@me`. The prefix keeps them apart from IDs and names, so `me` is still a
   username. Reject an unknown `@` form instead of sending it on.
