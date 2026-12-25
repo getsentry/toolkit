@@ -223,6 +223,8 @@ export {
   listReleasesForProject,
   listReleasesPaginated,
   NO_REPO_INTEGRATIONS_MESSAGE,
+  RELEASE_HEALTH_PERIODS,
+  type ReleaseHealthPeriod,
   type ReleaseSortValue,
   setCommitsAuto,
   setCommitsLocal,

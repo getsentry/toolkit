@@ -105,8 +105,11 @@ export type ListReleasesOptions = {
   project?: number[];
   /** Filter by environment names (repeated query param). */
   environment?: string[] | undefined;
-  /** Stats period for health data, e.g. "24h", "7d", "90d". */
-  statsPeriod?: string;
+  /**
+   * Period of the health data and the session-based sorts. The API's own
+   * `statsPeriod` instead drops releases created before it.
+   */
+  summaryStatsPeriod?: ReleaseHealthPeriod;
   /** Filter by release status: "open" (active) or "archived". */
   status?: string;
 };
@@ -121,6 +124,12 @@ const SESSION_SORTS = new Set([
   "crash_free_sessions",
   "crash_free_users",
 ]);
+
+/**
+ * Sentry versions that can't chart 90 days of release health reject the period
+ * with this 400, which doesn't name the period.
+ */
+const UNSUPPORTED_90D_DETAIL = "interval should divide one day";
 
 export async function listReleasesPaginated(
   orgSlug: string,
@@ -141,7 +150,7 @@ export async function listReleasesPaginated(
       health: options.health ? "1" : undefined,
       project: options.project,
       environment: options.environment,
-      statsPeriod: options.statsPeriod,
+      summaryStatsPeriod: options.summaryStatsPeriod,
       status: options.status,
     } as NonNullable<ListOrganizationReleasesData["query"]> & {
       // Supported at runtime but absent from the OpenAPI spec
@@ -150,10 +159,27 @@ export async function listReleasesPaginated(
     },
   });
 
-  return unwrapPaginatedResult<SentryRelease[]>(
-    result,
-    "Failed to list releases",
-  );
+  try {
+    return unwrapPaginatedResult<SentryRelease[]>(
+      result,
+      "Failed to list releases",
+    );
+  } catch (error) {
+    if (
+      options.summaryStatsPeriod === "90d" &&
+      error instanceof ApiError &&
+      error.status === 400 &&
+      error.detail?.includes(UNSUPPORTED_90D_DETAIL)
+    ) {
+      throw new ApiError(
+        "This Sentry server can't show release health for 90 days",
+        error.status,
+        "Use a shorter period, such as --period 30d",
+        error.endpoint,
+      );
+    }
+    throw error;
+  }
 }
 
 /**
@@ -182,6 +208,21 @@ export async function listReleasesForProject(
   });
   return data;
 }
+
+/** Release health periods Sentry accepts (`STATS_PERIODS` in getsentry/sentry). */
+export const RELEASE_HEALTH_PERIODS = [
+  "1h",
+  "24h",
+  "1d",
+  "48h",
+  "2d",
+  "7d",
+  "14d",
+  "30d",
+  "90d",
+] as const;
+
+export type ReleaseHealthPeriod = (typeof RELEASE_HEALTH_PERIODS)[number];
 
 /** Sort options for the release list endpoint. */
 export type ReleaseSortValue =
