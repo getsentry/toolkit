@@ -387,18 +387,17 @@ require_glibc() {
   install_v3 "$needs"
 }
 
-# The macOS builds embed Node.js 24, which needs macOS 13.5 or later. On an
-# older Mac the binary crashes at launch with a segmentation fault, so stop
-# before the download. Node.js 22 still runs on macOS 11, so the npm package
-# works there. v3 is no fallback: it has no `sentry` command.
+# The macOS builds embed Node.js 24. Node.js supports it on macOS 13.5 or
+# later, but CLI telemetry shows the binary running on macOS 12 too. Nothing
+# shows that it runs on macOS 11, so stop there before the download. Node.js 22
+# supports macOS 11, so the npm package works there. v3 is no fallback: it has
+# no `sentry` command.
 require_macos() {
   local macos_version
   macos_version=$(sw_vers -productVersion 2>/dev/null) || return 0
   matches "$macos_version" '^[0-9]+\.[0-9]+' || return 0
-  local major="${macos_version%%.*}" minor="${macos_version#*.}"
-  minor="${minor%%[!0-9]*}"
-  [ $((major * 1000 + minor)) -lt 13005 ] || return 0
-  die "Sentry CLI v4 needs macOS 13.5 or later, and this Mac runs macOS ${macos_version}. Install Node.js 22 and run: npm install -g sentry" "detect-macos"
+  [ "${macos_version%%.*}" -lt 12 ] || return 0
+  die "Sentry CLI v4 needs macOS 12 or later, and this Mac runs macOS ${macos_version}. Install Node.js 22 and run: npm install -g sentry" "detect-macos"
 }
 
 # Usage: install_v3 <reason>. Replaces this script with the v3 install steps
