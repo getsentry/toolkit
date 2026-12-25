@@ -1,5 +1,5 @@
 /**
- * Structured output for `get_profile` (aggregated transaction flamegraph).
+ * Structured output for `get_transaction_profile` (aggregated transaction flamegraph).
  *
  * Frames are bucketed once in `frames` and referenced by index from
  * `topFunctions`, hot path stacks, and leaves, so deep shared parents are not

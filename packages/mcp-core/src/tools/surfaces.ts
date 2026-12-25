@@ -43,6 +43,19 @@ export const TOP_LEVEL_TOOL_NAMES = [
 // surface now that search_sentry_tools and execute_sentry_tool are primary primitives.
 export const EXPERIMENTAL_TOP_LEVEL_TOOL_NAMES = TOP_LEVEL_TOOL_NAMES;
 
+/**
+ * Old tool names that still run under their new name, for sessions and scripts
+ * that hold the old one. They are never in tools/list.
+ *
+ * `get_profile`: OpenAI hosts call a tool with this name with `{}`, as if it
+ * returned the connected account's profile
+ * (https://developers.openai.com/plugins/build/auth#support-multiple-accounts).
+ * Do not list a tool under it unless it does.
+ */
+export const RENAMED_TOOLS: ReadonlyMap<string, string> = new Map([
+  ["get_profile", "get_transaction_profile"],
+]);
+
 const topLevelToolNames = new Set<string>(TOP_LEVEL_TOOL_NAMES);
 const wrapperToolNames = new Set<string>(WRAPPER_TOOL_NAMES);
 const catalogInfrastructureToolNames = new Set<string>(

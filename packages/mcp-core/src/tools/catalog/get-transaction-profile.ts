@@ -24,6 +24,9 @@ import {
   getProfileOutputSchema,
 } from "../support/profile/flamegraph-output";
 
+const TRANSACTION_NAME_HINT =
+  "Pass the exact transaction name, such as `/api/users`. Find profiled transactions with search_profiles.";
+
 /** Explain a missing analysis or comparison; omitted when every period has data. */
 function emptyProfileGuidance(periods: {
   current: { period: string; hasData: boolean };
@@ -98,7 +101,7 @@ function resolveProfileParams(params: {
 }
 
 export default defineTool({
-  name: "get_profile",
+  name: "get_transaction_profile",
   title: "Get Transaction Profile",
   access: ["inspect"],
   requiredScopes: ["event:read"],
@@ -128,11 +131,14 @@ export default defineTool({
         "Project slug or numeric ID; required unless profileUrl has it.",
       ),
     transactionName: z
-      .string()
+      .string({
+        error: (issue) =>
+          issue.input == null ? TRANSACTION_NAME_HINT : undefined,
+      })
       .trim()
-      .min(1)
+      .min(1, TRANSACTION_NAME_HINT)
       .describe(
-        "Exact, case-sensitive transaction name, such as /api/users or POST /graphql. Find names with search_traces.",
+        "Exact, case-sensitive transaction name, such as /api/users or POST /graphql. Find profiled transactions with search_profiles.",
       ),
 
     // Time params
@@ -140,7 +146,7 @@ export default defineTool({
 
     // Comparison mode
     compareAgainstPeriod: ParamPeriod.optional().describe(
-      "Baseline time window to compare against, for regression detection.",
+      "Baseline window for finding regressions, e.g. `30d`. Both windows end now, so make it longer than `period`.",
     ),
 
     // Analysis options

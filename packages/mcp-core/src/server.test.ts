@@ -1622,7 +1622,7 @@ describe("buildServer", () => {
       expect(toolNames).not.toContain("get_doc");
       expect(toolNames).not.toContain("get_issue_details");
       expect(toolNames).not.toContain("get_trace_details");
-      expect(toolNames).not.toContain("get_profile");
+      expect(toolNames).not.toContain("get_transaction_profile");
     });
 
     it("keeps docs tools catalog-only and executable under inspect and legacy docs grants", async () => {

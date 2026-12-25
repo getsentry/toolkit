@@ -3,7 +3,7 @@ import { flamegraphFixture, mswServer } from "@sentry/mcp-server-mocks";
 import { http, HttpResponse } from "msw";
 import { describe, it, expect } from "vitest";
 import { getProfileOutputSchema } from "../support/profile/flamegraph-output";
-import getProfile from "./get-profile";
+import getTransactionProfile from "./get-transaction-profile";
 
 const context = {
   constraints: {
@@ -13,9 +13,9 @@ const context = {
   userId: "1",
 };
 
-describe("get_profile", () => {
+describe("get_transaction_profile", () => {
   it("marks profile analysis as open-world because it reads Sentry APIs", () => {
-    expect(getProfile.annotations).toEqual({
+    expect(getTransactionProfile.annotations).toEqual({
       readOnlyHint: true,
       destructiveHint: false,
       openWorldHint: true,
@@ -24,7 +24,7 @@ describe("get_profile", () => {
 
   describe("single period analysis", () => {
     it("analyzes a transaction profile", async () => {
-      const result = await getProfile.handler(
+      const result = await getTransactionProfile.handler(
         {
           organizationSlug: "sentry-mcp-evals",
           projectSlugOrId: "cloudflare-mcp",
@@ -129,7 +129,7 @@ describe("get_profile", () => {
     });
 
     it("returns no analysis for an unknown transaction", async () => {
-      const result = await getProfile.handler(
+      const result = await getTransactionProfile.handler(
         {
           organizationSlug: "sentry-mcp-evals",
           projectSlugOrId: "cloudflare-mcp",
@@ -181,7 +181,7 @@ describe("get_profile", () => {
         ),
       );
 
-      const result = await getProfile.handler(
+      const result = await getTransactionProfile.handler(
         {
           organizationSlug: "sentry-mcp-evals",
           projectSlugOrId: 4509062593708032,
@@ -209,7 +209,7 @@ describe("get_profile", () => {
     });
 
     it("works with numeric project ID", async () => {
-      const result = await getProfile.handler(
+      const result = await getTransactionProfile.handler(
         {
           organizationSlug: "sentry-mcp-evals",
           projectSlugOrId: 4509062593708032,
@@ -236,7 +236,7 @@ describe("get_profile", () => {
 
   describe("comparison mode", () => {
     it("compares transaction profiles between periods", async () => {
-      const result = await getProfile.handler(
+      const result = await getTransactionProfile.handler(
         {
           organizationSlug: "sentry-mcp-evals",
           projectSlugOrId: "cloudflare-mcp",
@@ -297,7 +297,7 @@ describe("get_profile", () => {
     });
 
     it("returns no comparison when both periods have no data", async () => {
-      const result = await getProfile.handler(
+      const result = await getTransactionProfile.handler(
         {
           organizationSlug: "sentry-mcp-evals",
           projectSlugOrId: "cloudflare-mcp",
@@ -335,7 +335,7 @@ describe("get_profile", () => {
     });
 
     it("includes library code when focusOnUserCode is false", async () => {
-      const result = await getProfile.handler(
+      const result = await getTransactionProfile.handler(
         {
           organizationSlug: "sentry-mcp-evals",
           projectSlugOrId: "cloudflare-mcp",
@@ -429,7 +429,7 @@ describe("get_profile", () => {
       ),
     );
 
-    const result = await getProfile.handler(
+    const result = await getTransactionProfile.handler(
       {
         organizationSlug: "sentry-mcp-evals",
         projectSlugOrId: "cloudflare-mcp",
@@ -477,7 +477,7 @@ describe("get_profile", () => {
       ),
     );
 
-    const result = await getProfile.handler(
+    const result = await getTransactionProfile.handler(
       {
         organizationSlug: "sentry-mcp-evals",
         projectSlugOrId: "cloudflare-mcp",
@@ -506,7 +506,7 @@ describe("get_profile", () => {
   describe("parameter validation", () => {
     it("throws when organizationSlug is missing without profileUrl", async () => {
       await expect(
-        getProfile.handler(
+        getTransactionProfile.handler(
           {
             projectSlugOrId: "cloudflare-mcp",
             transactionName: "/api/users",
@@ -530,7 +530,7 @@ describe("get_profile", () => {
 
     it("requires transactionName in its input schema", () => {
       expect(
-        z.object(getProfile.inputSchema).safeParse({
+        z.object(getTransactionProfile.inputSchema).safeParse({
           organizationSlug: "sentry-mcp-evals",
           projectSlugOrId: "cloudflare-mcp",
         }).success,
@@ -539,7 +539,7 @@ describe("get_profile", () => {
 
     it("throws when projectSlugOrId is missing", async () => {
       await expect(
-        getProfile.handler(
+        getTransactionProfile.handler(
           {
             organizationSlug: "sentry-mcp-evals",
             transactionName: "/api/users",
@@ -563,7 +563,7 @@ describe("get_profile", () => {
 
     it("throws for invalid profile URL", async () => {
       await expect(
-        getProfile.handler(
+        getTransactionProfile.handler(
           {
             profileUrl: "https://sentry.io/issues/123",
             period: "7d",
@@ -587,7 +587,7 @@ describe("get_profile", () => {
 
     it("rejects profile URLs outside the active constrained session", async () => {
       await expect(
-        getProfile.handler(
+        getTransactionProfile.handler(
           {
             profileUrl:
               "https://other-org.sentry.io/explore/profiling/profile/frontend/flamegraph/?profilerId=abc123",
