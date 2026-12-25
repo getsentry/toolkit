@@ -1,12 +1,15 @@
 /** Reading a process-compose file as the named processes of a run. */
 
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import {
   findProcessCompose,
+  formatProcessCompose,
+  hasProcessCompose,
   readProcessCompose,
+  writeProcessCompose,
 } from "../../../src/commands/local/process-compose.js";
 import { ValidationError } from "../../../src/lib/errors.js";
 
@@ -386,6 +389,29 @@ processes:
     await writeFile(join(dir, "process-compose.override.yaml"), "");
     await expect(read("processes: {api: {command: x}}")).rejects.toThrow(
       "process-compose.override.yaml is not supported yet",
+    );
+  });
+
+  test("reads back the file it writes for suggested apps, and keeps it", async () => {
+    const directory = "apps/it's #1 $HOME";
+    await mkdir(join(dir, directory), { recursive: true });
+    const command = "FOO='${BAR} $$ $1' flask --app 'app:f()' # yes: no";
+    const text = await formatProcessCompose([
+      { name: "123", directory, command },
+      { name: "null", directory, command: "true" },
+    ]);
+    expect(hasProcessCompose(dir)).toBe(false);
+    await writeProcessCompose(dir, text);
+    expect(hasProcessCompose(dir)).toBe(true);
+    const file = await readProcessCompose(dir, { BAR: "x", HOME: "y" });
+    expect(file?.warnings).toEqual([]);
+    expect(file?.processes).toMatchObject([
+      { name: "123", command, cwd: join(dir, directory) },
+      { name: "null", command: "true" },
+    ]);
+    await expect(writeProcessCompose(dir, "x")).rejects.toThrow("EEXIST");
+    expect(await readFile(join(dir, "process-compose.yaml"), "utf-8")).toBe(
+      text,
     );
   });
 });

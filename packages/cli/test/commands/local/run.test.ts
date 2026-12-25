@@ -45,6 +45,10 @@ import {
 import { app } from "../../../src/app.js";
 import type { SentryContext } from "../../../src/context.js";
 import { openBrowser } from "../../../src/lib/browser.js";
+import { readProcessCompose } from "../../../src/commands/local/process-compose.js";
+import { detectAgent } from "../../../src/lib/detect-agent.js";
+import { prompt } from "../../../src/lib/prompt.js";
+import { canShowSelectPrompt } from "../../../src/lib/select-prompt.js";
 import { logger } from "../../../src/lib/logger.js";
 import { whichSync } from "../../../src/lib/which.js";
 import {
@@ -120,6 +124,15 @@ vi.mock("node:child_process", async (importOriginal) => {
   };
 });
 
+vi.mock("../../../src/lib/prompt.js", () => ({ prompt: vi.fn() }));
+vi.mock("../../../src/lib/select-prompt.js", () => ({
+  canShowSelectPrompt: vi.fn(() => false),
+}));
+vi.mock("../../../src/lib/detect-agent.js", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../../../src/lib/detect-agent.js")>();
+  return { ...actual, detectAgent: vi.fn(actual.detectAgent) };
+});
 vi.mock("../../../src/lib/browser.js", () => ({
   openBrowser: vi.fn().mockResolvedValue(true),
 }));
@@ -336,6 +349,82 @@ describe("sentry local run", () => {
     expect(String(error)).toContain("ready-made images: db, cache.");
     expect(String(error)).toContain("  docker compose up -d\n");
     expect(String(error)).toContain("--app web=");
+  });
+
+  describe("the offer of a process-compose file", () => {
+    const flags = { port: 0, host: "localhost", verify: false, timeout: 0 };
+    const file = () => join(tmpDir, "process-compose.yaml");
+
+    beforeEach(async () => {
+      vi.stubEnv("CI", "");
+      vi.mocked(detectAgent).mockReturnValue(undefined);
+      vi.mocked(canShowSelectPrompt).mockReturnValue(true);
+      vi.mocked(prompt).mockReset();
+      for (const name of ["api", "web"]) {
+        // oxlint-disable-next-line no-await-in-loop -- two small folders
+        await mkdir(join(tmpDir, name));
+        // oxlint-disable-next-line no-await-in-loop -- two small folders
+        await writeFile(
+          join(tmpDir, name, "package.json"),
+          JSON.stringify({ scripts: { dev: "touch started" } }),
+        );
+      }
+    });
+    afterEach(() => {
+      vi.unstubAllEnvs();
+      vi.mocked(detectAgent).mockReset();
+      vi.mocked(canShowSelectPrompt).mockReset();
+    });
+
+    const run = async () => {
+      const func = (await runCommand.loader()) as unknown as RunFunc;
+      await func.call(makeContext(tmpDir), flags);
+    };
+
+    test("writes it after a yes, and starts nothing", async () => {
+      // The type of the last overload, a text prompt.
+      vi.mocked(prompt).mockResolvedValue(true as never);
+      await run();
+      expect(prompt).toHaveBeenCalledWith(
+        "Write this to process-compose.yaml?",
+        { type: "confirm", initial: false },
+      );
+      expect((await readProcessCompose(tmpDir, {}))?.processes).toMatchObject([
+        { name: "api", command: "npm run dev", cwd: join(tmpDir, "api") },
+        { name: "web", command: "npm run dev", cwd: join(tmpDir, "web") },
+      ]);
+      expect(existsSync(join(tmpDir, "web", "started"))).toBe(false);
+    });
+
+    test.each([false, Symbol("clack:cancel")])(
+      "writes nothing after %s",
+      async (answer) => {
+        vi.mocked(prompt).mockResolvedValue(answer as never);
+        await expect(run()).rejects.toThrow("--app api=");
+        expect(existsSync(file())).toBe(false);
+      },
+    );
+
+    test.each([
+      [
+        "without a terminal",
+        () => vi.mocked(canShowSelectPrompt).mockReturnValue(false),
+      ],
+      ["in CI", () => vi.stubEnv("CI", "true")],
+      [
+        "for an agent",
+        () => vi.mocked(detectAgent).mockReturnValue({ name: "claude" }),
+      ],
+      [
+        "next to an override file",
+        () => writeFile(join(tmpDir, "process-compose.override.yml"), ""),
+      ],
+      ["for one app", () => rm(join(tmpDir, "api"), { recursive: true })],
+    ])("doesn't ask %s", async (_, prepare) => {
+      await prepare();
+      await expect(run()).rejects.toThrow("--app web=");
+      expect(prompt).not.toHaveBeenCalled();
+    });
   });
 
   test("auto-detects dev command from package.json", async () => {

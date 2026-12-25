@@ -247,12 +247,15 @@ account.
   started, not only its shell.
 - With no command, a run starts what the project's process-compose file
   names, before it looks for one dev command. The file only fills in the
-  same named processes that `--app` gives; nothing writes one, and the
-  process-compose binary is never needed.
+  same named processes that `--app` gives, and the process-compose binary is
+  never needed.
 - When a run finds nothing to start, the error names the apps in the project's
   folders as `--app` options to paste. It never starts them
   (`sentry-local#suggested-apps`): in real projects such a guess is often
-  wrong, incomplete, or has two apps on one port.
+  wrong, incomplete, or has two apps on one port. To a person at a terminal
+  it offers to write several of them to a new process-compose file, which is
+  never written without a yes, over another file, or for a run to start at
+  once (`sentry-local#write-process-compose`).
 - A Docker Compose file is no dev command when it clearly has no app of the
   project: no service builds one or gets the project's source
   (`sentry-local#compose-without-app`). Starting only databases looks like a

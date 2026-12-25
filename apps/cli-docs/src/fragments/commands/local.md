@@ -139,7 +139,7 @@ Give each app a name and a command: `sentry local run --app web='npm run dev' --
 
 An app runs in the folder with its name, if there is one: `web` runs in `web/`. For any other folder, add `--app-cwd`, as in `--app api='npm run dev' --app-cwd api=services/api`. For a command that has to run in the current folder although there is a `web/`, add `@root` to the name: `--app web@root='node web/server.js'`. A bare `--app @root='npm run dev'` gets the current folder's name.
 
-If each app has its own folder and nothing at the top starts them all, run `sentry local run` there. It looks for apps in your top-level folders, `apps/`, and `services/`, and prints a command like the one above. It starts nothing, so check the command first, for example for two apps on the same port.
+If each app has its own folder and nothing at the top starts them all, run `sentry local run` there. It looks for apps in your top-level folders, `apps/`, and `services/`, and prints a command like the one above. In a terminal, it also offers to write the apps to a `process-compose.yaml`, which the next `sentry local run` starts. It starts nothing now, so check the commands first, for example for two apps on the same port.
 
 ### Use a process-compose file
 

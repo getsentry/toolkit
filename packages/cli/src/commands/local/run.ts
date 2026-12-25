@@ -68,7 +68,10 @@ import {
   commandArg,
   sanitize,
 } from "../../lib/formatters/local.js";
+import { setInteractivePromptsAllowed } from "../../lib/interactive-prompts.js";
 import { logger } from "../../lib/logger.js";
+import { prompt } from "../../lib/prompt.js";
+import { canShowSelectPrompt } from "../../lib/select-prompt.js";
 import { spawnFailureError } from "../../lib/spawn-failure.js";
 import { spawnUserCommand, windowsEnvKey } from "../../lib/windows-spawn.js";
 import {
@@ -150,7 +153,13 @@ import {
   parseComposeCommand,
   readComposeProject,
 } from "./docker-compose.js";
-import { readProcessCompose } from "./process-compose.js";
+import {
+  formatProcessCompose,
+  hasProcessCompose,
+  NEW_FILENAME,
+  readProcessCompose,
+  writeProcessCompose,
+} from "./process-compose.js";
 import {
   type DependencyState,
   dependencyStatus,
@@ -175,7 +184,11 @@ import {
 } from "./detached-run.js";
 import { createPageVisitor } from "./page-visit.js";
 import { COMPOSE_STOP_GRACE_MS, gracefulKill } from "./stop-app.js";
-import { appOptions, findSuggestedApps } from "./suggested-apps.js";
+import {
+  appOptions,
+  findSuggestedApps,
+  type SuggestedApp,
+} from "./suggested-apps.js";
 import { addItemTypes, waitForServices } from "./verify-services.js";
 import type { LocalProcess } from "../../output-schemas/local.js";
 
@@ -647,8 +660,47 @@ export function augmentPathForNode(
   return augmented;
 }
 
+/**
+ * Offer to write a process-compose file for the apps in the project's folders,
+ * when a person is there to answer. Returns whether it did.
+ */
+async function offerProcessCompose(
+  cwd: string,
+  apps: readonly SuggestedApp[],
+): Promise<boolean> {
+  if (
+    apps.length < 2 ||
+    hasProcessCompose(cwd) ||
+    !canShowSelectPrompt() ||
+    process.env["CI"] ||
+    detectAgent()
+  ) {
+    return false;
+  }
+  const text = await formatProcessCompose(apps);
+  logger.info(
+    `Nothing in this folder says what to start, but its folders have apps:\n\n${text}`,
+  );
+  const answer = await prompt(`Write this to ${NEW_FILENAME}?`, {
+    type: "confirm",
+    initial: false,
+  });
+  // Ctrl-C gives a symbol.
+  if (answer !== true) {
+    return false;
+  }
+  await writeProcessCompose(cwd, text);
+  logger.info(
+    `Wrote ${NEW_FILENAME}. Check its commands, and give apps that use the same port different ones. Then start them with ${sentry`local run`}.`,
+  );
+  return true;
+}
+
 /** The error shown when no command was given and none was detected. */
-async function autoDetectErrorMessage(cwd: string): Promise<string> {
+async function autoDetectErrorMessage(
+  cwd: string,
+  apps: readonly SuggestedApp[],
+): Promise<string> {
   const compose = await readComposeWithoutApp(cwd, process.env);
   const composeLines = compose
     ? [
@@ -658,7 +710,6 @@ async function autoDetectErrorMessage(cwd: string): Promise<string> {
         `If one of them is your app: ${sentry`local run -- docker compose up`}`,
       ]
     : [];
-  const apps = await findSuggestedApps(cwd);
   if (apps.length > 0) {
     return [
       "No command provided, and nothing in this folder says what to start.",
@@ -886,7 +937,10 @@ type ResolvedCommands = {
   shellCommands?: readonly NamedCommand[] | undefined;
 };
 
-/** Take the commands from --app or after --, or else detect them in `cwd`. */
+/**
+ * Take the commands from --app or after --, or else detect them in `cwd`.
+ * Undefined when the user took the offer of a process-compose file to check.
+ */
 async function resolveCommands(
   apps: readonly NamedCommand[],
   stripped: string[],
@@ -895,7 +949,7 @@ async function resolveCommands(
     folders,
     verify,
   }: { cwd: string; folders: readonly AppFolder[]; verify: boolean },
-): Promise<ResolvedCommands> {
+): Promise<ResolvedCommands | undefined> {
   const given = { args: stripped, commandSource: "" };
   const placed = placeApps(apps, folders, cwd);
   if (placed.length > 0) {
@@ -926,8 +980,12 @@ async function resolveCommands(
   }
   const detected = await detectDevCommand(cwd);
   if (!detected) {
+    const apps = await findSuggestedApps(cwd);
+    if (await offerProcessCompose(cwd, apps)) {
+      return undefined;
+    }
     throw new ValidationError(
-      await autoDetectErrorMessage(cwd),
+      await autoDetectErrorMessage(cwd, apps),
       "command.missing",
     );
   }
@@ -1175,6 +1233,7 @@ export const runCommand = buildCommand({
     // `-F json` is the hidden spelling of `--json` from before it existed.
     if (flags.format === "json") {
       flags.json = true;
+      setInteractivePromptsAllowed(false);
     }
     if (flags.open && flags.verify) {
       throw new ValidationError("--open cannot be used with --verify.", "open");
@@ -1193,15 +1252,15 @@ export const runCommand = buildCommand({
     validateSessionHost(flags.session, flags.host);
 
     const stripped = rawArgs[0] === "--" ? rawArgs.slice(1) : rawArgs;
-    const { args, commandSource, shellCommands } = await resolveCommands(
-      flags.app ?? [],
-      stripped,
-      {
-        cwd: this.cwd,
-        folders: flags["app-cwd"] ?? [],
-        verify: flags.verify,
-      },
-    );
+    const resolved = await resolveCommands(flags.app ?? [], stripped, {
+      cwd: this.cwd,
+      folders: flags["app-cwd"] ?? [],
+      verify: flags.verify,
+    });
+    if (!resolved) {
+      return;
+    }
+    const { args, commandSource, shellCommands } = resolved;
     const composeProject = shellCommands
       ? undefined
       : await readComposeProject(args, this.cwd);
