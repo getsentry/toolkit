@@ -464,8 +464,8 @@ async function fetchReleasesForTarget(
  * Build a comparator for client-side merge-sort of multi-project results.
  *
  * The API already returns per-project results in the requested sort order,
- * so this mirrors the same ordering for the cross-project merge. All
- * comparators sort descending (highest/newest first).
+ * so this mirrors the same ordering for the cross-project merge: newest or
+ * highest first, except crash-free rates, where the lowest come first.
  */
 function buildMergeSorter(
   sort: ReleaseSortValue,
@@ -482,7 +482,12 @@ function buildMergeSorter(
   };
 }
 
-/** Extract the numeric value used for sorting from a release. */
+/** Crash rate in percent, or -1 without health data so those sort last. */
+function crashRate(crashFree: number | null | undefined): number {
+  return crashFree === null || crashFree === undefined ? -1 : 100 - crashFree;
+}
+
+/** Extract the numeric value used for sorting from a release, highest first. */
 function getSortValue(r: ReleaseWithOrg, sort: ReleaseSortValue): number {
   const h = getHealthData(r);
   switch (sort) {
@@ -493,9 +498,9 @@ function getSortValue(r: ReleaseWithOrg, sort: ReleaseSortValue): number {
     case "users":
       return h?.totalUsers ?? 0;
     case "crash_free_sessions":
-      return h?.crashFreeSessions ?? -1;
+      return crashRate(h?.crashFreeSessions);
     case "crash_free_users":
-      return h?.crashFreeUsers ?? -1;
+      return crashRate(h?.crashFreeUsers);
     default:
       return r.dateCreated ? new Date(r.dateCreated).getTime() : 0;
   }
@@ -753,8 +758,8 @@ export const listCommand = buildListCommand("release", {
       "  date                 # by creation date (default)\n" +
       "  sessions             # by total sessions\n" +
       "  users                # by total users\n" +
-      "  crash_free_sessions  # by crash-free session rate (aliases: stable_sessions, cfs)\n" +
-      "  crash_free_users     # by crash-free user rate (aliases: stable_users, cfu)\n\n" +
+      "  crash_free_sessions  # by crash-free session rate, worst first (aliases: stable_sessions, cfs)\n" +
+      "  crash_free_users     # by crash-free user rate, worst first (aliases: stable_users, cfu)\n\n" +
       "--period sets the time range of the sessions, crash-free rate, and crashes.\n" +
       "It doesn't filter releases by age. Adoption always covers the last 24 hours.\n\n" +
       "Alias: `sentry releases` → `sentry release list`",
@@ -780,11 +785,15 @@ export const listCommand = buildListCommand("release", {
         run: "release list my-org/my-project 'release.version:>=2.0.0'",
       },
       {
+        description: "Find releases created in the last 30 days",
+        run: "release list my-org/ 'release.created:-30d'",
+      },
+      {
         description: "Search the detected project",
         run: "release list 1.2",
       },
       {
-        description: "Sort by crash-free sessions",
+        description: "Show the worst crash-free session rates first",
         run: "release list --sort cfs",
       },
       {

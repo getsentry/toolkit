@@ -371,6 +371,41 @@ describe("dsn list", () => {
     expect(requestedPaths).not.toContain("/api/0/projects/");
   });
 
+  test("lists the other projects when a detected DSN's project doesn't exist", async () => {
+    setDefaultOrganization(null);
+    setDefaultProject(null);
+    const [first, second] = DEFAULT_PROJECTS as [Project, Project];
+    await writeFile(
+      join(configDir(), "app.ts"),
+      ["42", "43", "44"]
+        .map(
+          (id) =>
+            `init("https://${"a".repeat(32)}@o1.ingest.us.sentry.io/${id}");`,
+        )
+        .join("\n"),
+    );
+    const serve = mockProjectApi([first, second], (target, url) =>
+      keyPage(target, url, 1),
+    );
+    globalThis.fetch = mockFetch(async (input, init) => {
+      const { pathname } = new URL(new Request(input, init).url);
+      return pathname.includes("/44/")
+        ? response({ detail: "Project does not exist" }, undefined, 404)
+        : await serve(input, init);
+    });
+
+    const result = await invokeJson();
+    expect(
+      result.data.map((item: { project: string }) => item.project).sort(),
+    ).toEqual(["other-project", "test-project"]);
+    expect(result.errors).toMatchObject([
+      { project: expect.stringMatching(/\/44$/), status: 404 },
+    ]);
+
+    const human = await invoke({ json: false });
+    expect(human.output() + human.diagnostics()).not.toContain("Found 3");
+  });
+
   test.each([false, true])(
     "surfaces failed projects without treating them as empty (allDenied=%s)",
     async (allDenied) => {

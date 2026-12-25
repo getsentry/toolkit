@@ -180,9 +180,6 @@ export async function updateDashboard(
   body: {
     title: string;
     widgets: DashboardWidget[];
-    projects?: number[] | undefined;
-    environment?: string[] | undefined;
-    period?: string | null | undefined;
   },
 ): Promise<DashboardDetail> {
   const config = getOrgSdkConfig();
