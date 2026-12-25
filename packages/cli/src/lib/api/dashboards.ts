@@ -16,6 +16,10 @@ import {
   updateOrganizationDashboard,
 } from "@sentry/api";
 import {
+  applyDashboardFilters,
+  readDashboardFilters,
+} from "@sentry/toolkit-core/dashboard-filters";
+import {
   type DashboardDroppedEventsDataset,
   dashboardDroppedEventsDatasets,
   type DroppedEventsSummary,
@@ -772,7 +776,8 @@ function widgetErrorMessage(error: unknown): string {
 }
 
 /**
- * Query data for all widgets in a dashboard in parallel.
+ * Query data for all widgets in a dashboard in parallel, with the dashboard's
+ * saved filters applied.
  *
  * Uses a concurrency limit to avoid overwhelming the API.
  * Failed queries produce `{ type: "error" }` results rather than
@@ -790,7 +795,18 @@ export async function queryAllWidgets(
   dashboard: DashboardDetail,
   options: WidgetQueryOptions = {},
 ): Promise<Map<number, WidgetDataResult>> {
-  const widgets = dashboard.widgets ?? [];
+  const filters = readDashboardFilters(dashboard.filters);
+  const widgets = (dashboard.widgets ?? []).map((widget) => ({
+    ...widget,
+    queries: widget.queries?.map((query) => ({
+      ...query,
+      conditions: applyDashboardFilters(
+        query.conditions,
+        filters,
+        widget.widgetType,
+      ),
+    })),
+  }));
   // When absolute start/end are provided, skip relative statsPeriod —
   // the API treats them as mutually exclusive.
   const statsPeriod =

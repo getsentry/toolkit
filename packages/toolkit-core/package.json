@@ -7,6 +7,10 @@
     "node": ">=22.13"
   },
   "exports": {
+    "./dashboard-filters": {
+      "types": "./src/dashboard-filters.ts",
+      "default": "./src/dashboard-filters.ts"
+    },
     "./dashboard-transformations": {
       "types": "./src/dashboard-transformations.ts",
       "default": "./src/dashboard-transformations.ts"

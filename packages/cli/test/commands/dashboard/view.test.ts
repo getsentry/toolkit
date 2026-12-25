@@ -14,7 +14,7 @@ describe("dashboard view command", () => {
     vi.restoreAllMocks();
   });
 
-  test("--json includes the saved widget definitions and project filter", async () => {
+  test("--json includes the saved widget definitions and filters", async () => {
     vi.spyOn(resolve, "resolveOrgFromTarget").mockResolvedValue("test-org");
     vi.spyOn(resolve, "resolveDashboardId").mockResolvedValue("123");
     vi.spyOn(region, "resolveOrgRegion").mockResolvedValue("https://sentry.io");
@@ -36,6 +36,7 @@ describe("dashboard view command", () => {
       id: "123",
       title: "Backend",
       projects: [42],
+      filters: { release: ["web@1.0"] },
       widgets: [widget],
     });
 
@@ -55,6 +56,11 @@ describe("dashboard view command", () => {
 
     const output = JSON.parse(write.mock.calls.map((c) => c[0]).join(""));
     expect(output.projects).toEqual([42]);
+    expect(output.filters).toEqual({
+      releases: ["web@1.0"],
+      releaseIds: [],
+      globalFilters: [],
+    });
     expect(output.widgets).toEqual([
       { ...widget, data: { type: "scalar", value: 7 } },
     ]);

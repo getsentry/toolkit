@@ -448,6 +448,107 @@ describe("widget sort resolution", () => {
   });
 });
 
+describe("saved dashboard filters", () => {
+  const REGION = "https://us.sentry.io";
+  const FILTERS = {
+    release: ["web@1.0", "web@1.1"],
+    globalFilter: [
+      {
+        dataset: "spans",
+        tag: { key: "browser.name", name: "browser.name" },
+        value: "browser.name:[Chrome]",
+      },
+      {
+        dataset: "error-events",
+        tag: { key: "level", name: "level" },
+        value: "level:error",
+      },
+    ],
+  };
+  const RELEASE = 'release:["web@1.0","web@1.1"]';
+
+  beforeEach(() => {
+    listOrganizationEventsMock.mockReset();
+    listOrganizationEventsMock.mockResolvedValue({
+      data: { data: [], meta: {} },
+      response: new Response(),
+    });
+    listOrganizationEventsTimeseriesMock.mockReset();
+    listOrganizationEventsTimeseriesMock.mockResolvedValue({
+      data: { timeSeries: [] },
+      response: new Response(),
+    });
+  });
+
+  /** The searches sent for one widget with the given query conditions. */
+  async function searches(
+    displayType: string,
+    widgetType: string,
+    conditions: string[],
+    filters?: Record<string, unknown>,
+  ) {
+    await queryAllWidgets(REGION, "test-org", {
+      ...makeDashboard([
+        {
+          title: "Widget",
+          displayType,
+          widgetType,
+          queries: conditions.map((condition) => ({
+            aggregates: ["count()"],
+            columns: [],
+            conditions: condition,
+          })),
+        },
+      ]),
+      ...(filters ? { filters } : {}),
+    });
+    return [
+      ...listOrganizationEventsMock.mock.calls,
+      ...listOrganizationEventsTimeseriesMock.mock.calls,
+    ].map((call) => call[0]?.query?.query);
+  }
+
+  test.each(["table", "top_n", "big_number", "line", "area", "bar"])(
+    "filters %s widgets",
+    async (displayType) => {
+      expect(
+        await searches(displayType, "spans", ["a:1 OR b:2"], FILTERS),
+      ).toEqual([`(a:1 OR b:2) ${RELEASE} browser.name:[Chrome]`]);
+    },
+  );
+
+  test.each(["table", "top_n", "big_number", "line", "area", "bar"])(
+    "keeps the query of %s widgets without filters",
+    async (displayType) => {
+      expect(await searches(displayType, "spans", ["a:1 OR b:2"], {})).toEqual([
+        "a:1 OR b:2",
+      ]);
+    },
+  );
+
+  test.each([
+    ["spans", `${RELEASE} browser.name:[Chrome]`],
+    ["error-events", `${RELEASE} level:error`],
+    ["logs", RELEASE],
+    ["tracemetrics", RELEASE],
+  ])("applies only the global filters of %s", async (widgetType, expected) => {
+    expect(await searches("table", widgetType, [""], FILTERS)).toEqual([
+      expected,
+    ]);
+  });
+
+  test("filters every query of a chart", async () => {
+    expect(await searches("line", "logs", ["a:1", ""], FILTERS)).toEqual([
+      `(a:1) ${RELEASE}`,
+      RELEASE,
+    ]);
+  });
+
+  test("sends no search when a widget has none and no filter applies", async () => {
+    expect(await searches("line", "spans", [""])).toEqual([undefined]);
+  });
+});
+
 describe("big_number widgets", () => {
   const REGION = "https://us.sentry.io";
   const AGGREGATE = "p95(span.duration)";

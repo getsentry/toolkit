@@ -68,6 +68,34 @@ export const DashboardViewOutputSchema = object({
       description("Project IDs of the saved filter; [-1] means all projects"),
     ),
   ),
+  filters: optional(
+    pipe(
+      object({
+        releases: pipe(array(string()), description("Release filter")),
+        releaseIds: pipe(array(string()), description("Release ID filter")),
+        globalFilters: pipe(
+          array(
+            object({
+              dataset: pipe(
+                nullable(string()),
+                description("Dataset (`widgetType`) the filter applies to"),
+              ),
+              tagKey: pipe(
+                nullable(string()),
+                description("Tag or attribute being filtered"),
+              ),
+              value: pipe(
+                nullable(string()),
+                description("Search condition, such as browser.name:[Chrome]"),
+              ),
+            }),
+          ),
+          description("Filters that apply to widgets of one dataset"),
+        ),
+      }),
+      description("Saved filters, applied to the widgets' data"),
+    ),
+  ),
   widgets: pipe(
     array(
       object({

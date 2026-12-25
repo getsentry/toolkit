@@ -295,6 +295,34 @@ describe("formatDashboardWithData", () => {
       expect(lines[1]).not.toContain("Env:");
     });
 
+    test("renders the saved filters on one line", () => {
+      const data = makeDashboardData({
+        filters: {
+          releases: ["web@1.0"],
+          releaseIds: [],
+          globalFilters: [
+            {
+              dataset: "spans",
+              tagKey: "browser.name",
+              value: "browser.name:[Chrome]",
+            },
+            { dataset: "logs", tagKey: "severity", value: null },
+          ],
+        },
+      });
+      const lines = formatDashboardWithData(data).split("\n");
+      expect(lines[2]).toBe(
+        'Filters: release:"web@1.0", browser.name:[Chrome] (spans)',
+      );
+    });
+
+    test("omits the filters line when no filter is saved", () => {
+      const data = makeDashboardData({
+        filters: { releases: [], releaseIds: [], globalFilters: [] },
+      });
+      expect(formatDashboardWithData(data)).not.toContain("Filters:");
+    });
+
     test("renders URL on third line", () => {
       const url = "https://sentry.io/organizations/my-org/dashboard/42/";
       const data = makeDashboardData({ url });
