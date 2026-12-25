@@ -18,8 +18,6 @@ import {
 import { safeParse } from "valibot";
 import { describe, expect, test } from "vitest";
 import { createLocalControlPlane } from "../../../src/commands/local/control-plane.js";
-import { createLocalRetentionBuffer } from "../../../src/commands/local/retention-buffer.js";
-import { buildApp } from "../../../src/commands/local/server.js";
 import { createLocalSessionStore } from "../../../src/commands/local/session-store.js";
 import {
   getIssue,
@@ -1412,59 +1410,5 @@ describe("HTTP", () => {
       "http://attacker.example:8969/api/0/projects/@local/web/",
     );
     expect(foreign.status).toBe(403);
-  });
-});
-
-describe("plain receiver", () => {
-  test("serves its buffer as project 'default' on any interface", async () => {
-    const { buffer } = createLocalRetentionBuffer(50);
-    const app = buildApp(buffer, { uiActions: true });
-    const ingest = await app.request("http://localhost:8969/api/0/envelope/", {
-      method: "POST",
-      headers: { "Content-Type": "application/x-sentry-envelope" },
-      body: checkout,
-    });
-    expect(ingest.status).toBe(200);
-
-    const project = await app.request(
-      "http://localhost:8969/api/0/projects/@local/default/",
-    );
-    expect(await project.json()).toMatchObject({ slug: "default" });
-    const trace = await app.request(
-      `http://localhost:8969/api/0/organizations/@local/trace/${TRACE_ID}/`,
-    );
-    expect(await trace.json()).toMatchObject([
-      { event_id: "a000000000000001", project_slug: "default" },
-    ]);
-
-    const hosted = await app.request(
-      "http://localhost:8969/api/0/projects/@local/default/",
-      { headers: { Origin: "https://local.sentry.dev" } },
-    );
-    expect(hosted.status).toBe(403);
-
-    // On loopback, reads must be addressed to loopback, like `/stream`.
-    const foreign = await app.request(
-      "http://localhost:8969/api/0/projects/@local/default/",
-      { headers: { Host: "other.example:8969" } },
-    );
-    expect(foreign.status).toBe(403);
-
-    // Bound beyond loopback (`--host 0.0.0.0`), it still serves them.
-    const exposed = buildApp(buffer, { uiActions: false });
-    const remote = await exposed.request(
-      "http://192.168.1.5:8969/api/0/projects/@local/default/",
-    );
-    expect(remote.status).toBe(200);
-    expect(await remote.json()).toMatchObject({ slug: "default" });
-    const remoteIngest = await exposed.request(
-      "http://192.168.1.5:8969/api/0/envelope/",
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/x-sentry-envelope" },
-        body: users,
-      },
-    );
-    expect(remoteIngest.status).toBe(200);
   });
 });

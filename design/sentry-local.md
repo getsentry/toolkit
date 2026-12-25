@@ -15,7 +15,7 @@ account.
   every event. It can read a whole trace, across every process in a session,
   without parsing envelopes.
 - Telemetry stays on the machine and is temporary. It lives in memory, can be
-  read only over loopback unless the user binds a receiver to another
+  read only over loopback unless the user runs `local serve` on another
   interface, and ends when the daemon stops.
 - Existing Sentry SDK Spotlight transports work unchanged, and an app
   instrumented only with OpenTelemetry shows its traces and logs too.
@@ -23,7 +23,7 @@ account.
 ## Entry points
 
 - `sentry local run`, which wraps an app, and `sentry local serve`, which
-  starts a receiver and tails its events. A bare `sentry local` runs the
+  opens a session and tails its events. A bare `sentry local` runs the
   detected dev command and serves when it finds none; an explicit
   `local run` that finds none fails, so CI notices.
 - `sentry local run --verify`, which checks that an app's SDK sends events,
@@ -47,13 +47,15 @@ account.
 - No `sentry local` command needs a login.
 - The daemon listens only on loopback addresses and answers only requests
   addressed to loopback, so `--session` takes only a loopback `--host`. SDK
-  ingest at its plain URL is the exception, as at a receiver.
+  ingest at its plain URL is the exception.
 - `local run` and `local serve` always capture into a session, so everything
   that reads one works on every run, also after it ended. Without `--session`,
-  it's the open one named after the directory. They start a receiver of their
-  own only for what the daemon can't do: another interface, listed origins, or
-  a port the user chose; when no daemon can start; and for a `--verify` that
-  needs only one event.
+  it's the open one named after the directory. A session
+  only groups what processes send, and doesn't need the daemon. The daemon
+  holds it so that it outlasts the command and others can join it. The command
+  holds it itself, and it ends with the command, for what a shared daemon must
+  not do: listen on another interface, or trust listed origins. The same goes
+  for a `--verify` that needs only one event, and when no daemon can start.
 - When a receiver already runs on the port, such as one in a container, a
   `local run` without `--session` still captures into its session, and sends a
   copy of what its apps send to that receiver. Other services may send there,
@@ -64,31 +66,33 @@ account.
   open one, which `@local` also reads by default. An SDK that knows only port
   8969 then works without setup. With several sessions open, that can be the
   wrong one.
-- A receiver that `local serve` or `local run` starts listens on loopback
-  unless the user passes another `--host`, such as `0.0.0.0` inside a
-  container. It then accepts events from that interface, and `--open` is not
-  available.
-- A loopback-bound receiver answers only requests addressed to loopback, as
+- `local serve` and `local run` listen on the `--host` and `--port` that the
+  user passes, for their session only. That address takes what SDKs and OTLP
+  exporters send. At `local serve` it also serves the session's stream and its
+  `@local` API, so with `--host 0.0.0.0`, other machines can read the events.
+  A viewer outside a container needs that. `local run` serves no events there,
+  and neither serves the control API or the list of sessions
+  (`sentry-local#session-listener`). `--open` needs a loopback `--host`.
+- An address on loopback answers only requests addressed to loopback, as
   the daemon does, except SDK ingest (`POST` to `/stream` or
   `/api/<project>/envelope/`, and its preflight), which a container or a
-  tunnel may address by another hostname. A receiver bound to another
-  interface answers every request it receives.
+  tunnel may address by another hostname. On another interface, any
+  hostname works.
 - Each session has one URL, `http://localhost:8969/stream/<id>`: SDKs post
   envelopes to it and viewers read its stream. The daemon's own `/stream`
   sends its session list and updates it as sessions start and close.
 - OpenTelemetry exporters send traces and logs over OTLP/HTTP, in protobuf
   or JSON, to `/v1/traces` and `/v1/logs` under a session URL, under one of
-  its process URLs, or under a receiver's `/stream`. That is the same base URL as `SENTRY_SPOTLIGHT`, so
+  its process URLs, or under `/stream` for the newest open one. That is the same base URL as `SENTRY_SPOTLIGHT`, so
   `local run` gives it to the app as `OTEL_EXPORTER_OTLP_ENDPOINT`, with
   `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`, unless the app already sets an
   endpoint. Local serves no gRPC and no metrics (`sentry-local#otlp-ingest`).
 - `local serve` also takes `/v1/traces` and `/v1/logs` on port 4318, where
   OpenTelemetry exporters send by default, for apps that `local run` didn't
-  start. It feeds the server that the command starts, on the same host and
+  start. It feeds the session of the command, on the same host and
   with the same Host and Origin checks. The port belongs to a real collector,
   so when it isn't free, `serve` says so and starts without it, and never
-  tries another port, which the app would not find. `serve` forwards what
-  arrives there to its session. `local run` and the daemon never listen
+  tries another port, which the app would not find. `local run` and the daemon never listen
   there: `run` gives its apps an endpoint (`sentry-local#otlp-port`).
 - Local turns OTLP spans and logs into Sentry spans and logs as Relay does,
   from Relay's own test cases: each service's entry span (no parent, or a
@@ -104,17 +108,22 @@ account.
   daemon through its discovery file, never by its port, and session URLs carry
   the port it got. A `--port` that is taken fails with an error.
 - Session URLs carry no key. Any process on the machine can read or send to a
-  session; browser pages can reach the daemon only from loopback origins and
-  the hosted viewer.
-- Browser pages can reach a receiver that `local serve` or `local run` starts
-  from loopback origins and the hosted viewer, and also from the origins and
-  hostnames the user lists with `--allowed-origin`. The hosted viewer can only
-  read the stream and change retention, even when listed. The daemon takes no
-  listed origins.
+  session. Browser pages can read one only from loopback origins and the
+  hosted viewer.
+- Pages of any origin can send events to a URL with the session's ID, which
+  `local run` gives its apps, so an app on `https://myapp.local` doesn't lose
+  its events without a word. At a URL that any website can guess, such as
+  `/stream` or one with the session's name, only loopback pages can. Agents
+  read sessions, so no website may add events to them
+  (`sentry-local#page-origins`).
+- With `--allowed-origin`, browser pages of the listed origins and hostnames
+  can also reach the address that `local serve` or `local run` listens on. The
+  hosted viewer can only read the stream there, even when listed. The daemon
+  takes no listed origins.
 - A closed session stays queryable for three hours, and every session ends
   when the daemon stops (`sentry-local#session-retained`,
   `sentry-local#stop-clears`).
-- Each session or receiver keeps its most recent envelopes, 500 by default,
+- Each session keeps its most recent envelopes, 500 by default,
   and a user can set the limit from 1 to 50,000.
 - `local run` gives every app `SENTRY_SPOTLIGHT` and a `SENTRY_DSN` that both
   send to the run, so it needs no list of SDKs or commands, and an SDK may read
@@ -139,7 +148,7 @@ account.
   `local run`. A word on its own, before an option as in
   `serve -- --port 3000`, or with other characters than a session name has, as
   in `./dev.sh -- build`, stays the command.
-- A session or receiver stores and shows an error, transaction, or feedback
+- A session stores and shows an error, transaction, or feedback
   once per event ID while it retains that event, so an SDK that sends to both
   Spotlight and a DSN does not show it twice. Replay segments, check-ins, logs,
   and spans are never dropped this way.
@@ -204,11 +213,8 @@ account.
 - `log tail` on `@local` tells new logs by ID, not by time: each process
   sends its logs in batches, so a log may arrive after newer ones of another
   process.
-- A receiver that `local serve` or `local run` starts instead of a session
-  serves the same routes for its buffer, as the one project `default`, on
-  whatever interface it listens on, like its stream.
 - `local run` records each line the app writes to stdout or stderr as a log
-  in its session or receiver, and still passes the output to the terminal;
+  in its session, and still passes the output to the terminal;
   `--no-capture-output` leaves the app the terminal. The human tails of
   `local run` and `local serve` don't print those logs, so no line shows twice;
   `local tail` prints them as plain lines, because no terminal shows them. With
@@ -227,9 +233,8 @@ account.
   a log known to come from that app counts, since another app can log the
   same text. SDK envelopes don't name their process, so `local run` gives each
   app a loopback port of its own, keeps which port is whose in memory, and
-  forwards what arrives there to the receiver or session. That needs nothing
-  from the receiver, so any version works, and nothing from the SDK but the
-  host and port. With an unknown sender, such as browser code or a port that
+  forwards what arrives there to the session. That needs nothing from the SDK
+  but the host and port. With an unknown sender, such as browser code or a port that
   couldn't open, recording goes on, because a duplicate line is better than a
   lost one. Lines after that point are dropped, including ones
   the SDK doesn't log.
@@ -243,7 +248,7 @@ account.
 - A `sentry local` command started by a capturing run neither records nor
   prints captured output, so output never loops back into itself.
 - `local run` with two or more quoted commands starts them together, all
-  sending to one receiver. Stopping them stops every process each command
+  sending to one session. Stopping them stops every process each command
   started, not only its shell.
 - With no command, a run starts what the project's process-compose file
   names, before it looks for one dev command. The file only fills in the
@@ -360,8 +365,8 @@ account.
   service are not enough, so agents that set up several services can tell
   connected traces from separate ones
   (`sentry-local#verify-session-trace`).
-- A trace check counts only what the receiver takes after the run starts.
-  A receiver or session the run attaches to replays what it already holds,
+- A trace check counts only what the session takes after the run starts.
+  A session the run joins replays what it already holds,
   and a trace from an earlier run would pass without proving this one
   (`sentry-local#verify-commands-trace`). One service that starts a separate
   transaction under its own span also passes, because segments don't name
@@ -401,6 +406,5 @@ account.
 - Issues can't be sorted by users, and searches don't read an error's user or
   stack trace, only its tags and main fields.
 - The viewer reads only the SSE stream: the hosted viewer may not read
-  `/api/0` on the daemon or a receiver, and the CLI reaches only the
-  daemon's, never a receiver's.
+  `/api/0`, and the CLI reads only sessions that the daemon holds.
 - `--web` opens a session in the viewer, not the trace, log, or event itself.

@@ -954,13 +954,6 @@ describe("Local control plane", () => {
     // oxlint-disable no-await-in-loop -- posts in order into one session buffer
     for (const suffix of ["/stream", "/api/0/envelope/", "/api/0/envelope"]) {
       expect((await post(`${ingest}${suffix}`)).status).toBe(200);
-      expect(
-        (
-          await post(`${ingest}${suffix}`, {
-            Origin: "https://example.com",
-          })
-        ).status,
-      ).toBe(403);
     }
     // oxlint-enable no-await-in-loop
     expect(
@@ -1080,79 +1073,78 @@ describe("Local control plane", () => {
     expect(streamed).not.toContain("local@127.0.0.1");
   });
 
-  test("protects session ingestion from remote browser writes", async () => {
-    const plane = createLocalControlPlane({ controlToken: CONTROL_TOKEN });
-    const session = plane.sessionStore.create({
-      label: "sdk",
-      cwd: "/work/sdk",
-    });
-    const path = `/stream/${session.id}`;
-    await Promise.all(
-      ["https://example.com"].map(async (origin) => {
-        expect(
-          (
-            await plane.app.request(path, {
-              method: "POST",
-              headers: { Origin: origin },
-            })
-          ).status,
-        ).toBe(403);
-        expect(
-          (
-            await plane.app.request(path, {
-              method: "OPTIONS",
-              headers: {
-                Origin: origin,
-                "Access-Control-Request-Method": "POST",
-              },
-            })
-          ).status,
-        ).toBe(403);
-      }),
-    );
-    const preflight = await plane.app.request(path, {
+  /** An event as an SDK posts it from a page, and the preflight for it. */
+  const fromPage = (origin: string) => [
+    {
+      method: "POST",
+      headers: { Origin: origin, "Content-Type": "text/plain" },
+      body: '{}\n{"type":"event"}\n{"message":"hi"}',
+    },
+    {
       method: "OPTIONS",
       headers: {
-        Origin: "http://localhost:5173",
+        Origin: origin,
         "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Private-Network": "true",
       },
-    });
-    expect(preflight.status).toBe(204);
-    expect(preflight.headers.get("access-control-allow-origin")).toBe(
-      "http://localhost:5173",
-    );
-  });
+    },
+  ];
 
-  test("rejects remote browser writes through the legacy scoped stream route", async () => {
+  test.each(["https://myapp.local", "null"])(
+    "takes events from a page of origin %s at a URL with the session's ID",
+    async (origin) => {
+      const plane = createLocalControlPlane({ controlToken: CONTROL_TOKEN });
+      const { id } = plane.sessionStore.create({ label: "web", cwd: "/web" });
+      const buffer = plane.sessionStore.getBuffer(id);
+      const paths = [
+        `/stream/${id}`,
+        `/stream/${id}/api/0/envelope/`,
+        `/stream/${id}/process/api`,
+        `/stream/${id}/process/api/api/0/envelope/`,
+      ];
+      for (const [index, path] of paths.entries()) {
+        for (const init of fromPage(origin)) {
+          // oxlint-disable-next-line no-await-in-loop -- posts in order
+          const response = await plane.app.request(path, init);
+          expect(response.ok, `${init.method} ${path}`).toBe(true);
+          expect(response.headers.get("access-control-allow-origin")).toBe(
+            origin,
+          );
+        }
+        expect(buffer.read({ all: true })).toHaveLength(index + 1);
+      }
+      // It can't read them back.
+      for (const path of paths) {
+        // oxlint-disable-next-line no-await-in-loop -- a few requests
+        const read = await plane.app.request(path, {
+          headers: { Origin: origin },
+        });
+        expect(read.status, path).toBe(403);
+        expect(read.headers.get("access-control-allow-origin")).toBe(null);
+      }
+    },
+  );
+
+  test("refuses events from other websites at URLs they can guess", async () => {
     const plane = createLocalControlPlane({ controlToken: CONTROL_TOKEN });
-    const session = plane.sessionStore.create({ label: "web", cwd: "/web" });
-    const path = `/stream/${session.id}?sentry_client=sentry.javascript.browser/10.0`;
-    await Promise.all(
-      ["https://example.com", "https://local.sentry.dev"].map(
-        async (origin) => {
-          const response = await plane.app.request(path, {
-            method: "POST",
-            headers: { Origin: origin, "Content-Type": "text/plain" },
-            body: '{"event_id":"origin-test"}\n{"type":"event"}\n{"message":"forged"}',
-          });
-          expect(response.status).toBe(403);
-          expect(
-            plane.sessionStore.getBuffer(session.id).read({ all: true }),
-          ).toHaveLength(0);
-          expect(
-            (
-              await plane.app.request(path, {
-                method: "OPTIONS",
-                headers: {
-                  Origin: origin,
-                  "Access-Control-Request-Method": "POST",
-                },
-              })
-            ).status,
-          ).toBe(403);
-        },
-      ),
-    );
+    const { id } = plane.sessionStore.create({ label: "web", cwd: "/web" });
+    for (const path of [
+      "/stream",
+      "/api/0/envelope/",
+      "/v1/traces",
+      "/stream/web",
+      "/stream/web/api/0/envelope/",
+      "/stream/web/process/api",
+      "/stream/web/v1/traces",
+      "/stream/missing",
+    ]) {
+      for (const init of fromPage("https://evil.example")) {
+        // oxlint-disable-next-line no-await-in-loop -- a few requests
+        const { status } = await plane.app.request(path, init);
+        expect(status, `${init.method} ${path}`).toBe(403);
+      }
+    }
+    expect(plane.sessionStore.getBuffer(id).read({ all: true })).toEqual([]);
   });
 
   test("streams a session to subscribers and 404s an unknown session", async () => {
@@ -1449,10 +1441,9 @@ describe("Local daemon receiver compatibility", () => {
       "https://local.sentry.dev",
     );
     await response.body?.cancel();
-    const mutation = await plane.app.request(path, {
+    const mutation = await plane.app.request(`${path}/ui/reset`, {
       method: "POST",
       headers: { Origin: "https://local.sentry.dev" },
-      body: "invalid",
     });
     expect(mutation.status).toBe(403);
   });

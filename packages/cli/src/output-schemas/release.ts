@@ -2,7 +2,11 @@
  * Output schemas of the `sentry release` commands.
  */
 
-import { vDeployResponse, vOrgReleaseResponse } from "@sentry/api/valibot";
+import {
+  vDeployResponse,
+  vListOrganizationReleaseCommitsResponse,
+  vOrgReleaseResponse,
+} from "@sentry/api/valibot";
 import {
   array,
   boolean,
@@ -84,6 +88,30 @@ export const SentryDeploySchema = looseObject({
     ),
   ),
 });
+
+const sdkCommit = vListOrganizationReleaseCommitsResponse.item.entries;
+
+/** `release commits`: a commit in the release. */
+export const SentryCommitSchema = looseObject({
+  id: sdkCommit.id,
+  message: optional(sdkCommit.message),
+  dateCreated: optional(sdkCommit.dateCreated),
+  author: optional(
+    pipe(
+      looseObject({
+        name: optional(pipe(string(), description("Author name"))),
+        email: optional(pipe(string(), description("Author email"))),
+      }),
+      description("Commit author, or an empty object when unknown"),
+    ),
+  ),
+  repository: optional(sdkCommit.repository),
+  pullRequest: optional(sdkCommit.pullRequest),
+  releases: optional(sdkCommit.releases),
+});
+
+/** A commit in a release. */
+export type SentryCommit = InferOutput<typeof SentryCommitSchema>;
 
 /**
  * The fields `--dry-run` changes on the release it reports: the `dryRun`

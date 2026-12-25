@@ -5,6 +5,7 @@
  * Supports --refresh for auto-refreshing live display.
  */
 
+import { readDashboardFilters } from "@sentry/toolkit-core/dashboard-filters";
 import type { SentryContext } from "../../context.js";
 import {
   type DashboardDroppedData,
@@ -89,6 +90,8 @@ function buildViewData(
     title: string;
     dateCreated?: string | undefined;
     environment?: string[] | undefined;
+    projects?: number[] | undefined;
+    filters?: Record<string, unknown> | undefined;
   },
   widgetResults: Map<number, WidgetDataResult>,
   widgets: DashboardWidget[],
@@ -108,9 +111,12 @@ function buildViewData(
     url: opts.url,
     dateCreated: dashboard.dateCreated,
     environment: dashboard.environment,
+    projects: dashboard.projects,
+    filters: readDashboardFilters(dashboard.filters),
     rendererPreference: opts.rendererPreference,
     graphicsCap: opts.graphicsCap,
     widgets: widgets.map((w, i) => ({
+      id: w.id,
       title: w.title,
       displayType: w.displayType,
       widgetType: w.widgetType,
@@ -118,6 +124,8 @@ function buildViewData(
         | string
         | undefined,
       layout: w.layout,
+      interval: w.interval,
+      limit: w.limit,
       queries: w.queries,
       data: widgetResults.get(i) ?? {
         type: "error" as const,

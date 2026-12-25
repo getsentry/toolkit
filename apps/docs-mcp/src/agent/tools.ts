@@ -1,4 +1,8 @@
 import {
+  buildDocsUrl,
+  normalizeDocPath,
+} from "@sentry/toolkit-core/docs-search";
+import {
   asSchema,
   type JSONSchema7,
   type JSONValue,
@@ -7,11 +11,7 @@ import {
 } from "ai";
 import { z } from "zod";
 import { searchPages } from "../sentry-docs/doctree";
-import {
-  buildDocsUrl,
-  fetchDocPage,
-  normalizeDocPath,
-} from "../sentry-docs/fetcher";
+import { fetchDocPage } from "../sentry-docs/fetcher";
 
 /**
  * Truncate a fetched doc page to keep the agent's context window bounded.

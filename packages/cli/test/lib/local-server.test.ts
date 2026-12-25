@@ -9,6 +9,7 @@ import { getConfigDir } from "../../src/lib/db/index.js";
 import {
   LOCAL_COMMANDS,
   resetLocalServerForTesting,
+  resolveLocalServerUrl,
   setLocalServerLocator,
 } from "../../src/lib/local-server.js";
 import {
@@ -63,6 +64,46 @@ async function stderrOf(...args: string[]): Promise<string> {
   }
   return stderr;
 }
+
+describe("resolveLocalServerUrl", () => {
+  const URL_A = "http://localhost:8969";
+  const URL_B = "http://localhost:9000";
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  test("looks the daemon up once for a burst of requests", async () => {
+    const locate = vi.fn(async () => URL_A);
+    setLocalServerLocator(locate);
+
+    const urls = await Promise.all([
+      resolveLocalServerUrl(),
+      resolveLocalServerUrl(),
+    ]);
+    urls.push(await resolveLocalServerUrl());
+
+    expect(urls).toEqual([URL_A, URL_A, URL_A]);
+    expect(locate).toHaveBeenCalledTimes(1);
+  });
+
+  test("finds a daemon that restarted on another port", async () => {
+    vi.useFakeTimers();
+    setLocalServerLocator(async () => URL_A);
+    await resolveLocalServerUrl();
+    setLocalServerLocator(async () => URL_B);
+    vi.advanceTimersByTime(5000);
+
+    expect(await resolveLocalServerUrl()).toBe(URL_B);
+  });
+
+  test("looks again after it found no daemon", async () => {
+    await expect(resolveLocalServerUrl()).rejects.toThrow("isn't running");
+    setLocalServerLocator(async () => URL_A);
+
+    expect(await resolveLocalServerUrl()).toBe(URL_A);
+  });
+});
 
 const REFUSED = "is not available on Sentry Local";
 

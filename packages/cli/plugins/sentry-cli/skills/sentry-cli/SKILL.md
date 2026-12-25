@@ -669,6 +669,7 @@ Work with Sentry releases
 - `sentry release restore <org/version>` — Restore an archived release
 - `sentry release deploy <org/version> <environment> [<name>]` — Create a deploy for a release
 - `sentry release deploys <org/version>` — List deploys for a release
+- `sentry release commits <org/version>` — List commits in a release
 - `sentry release set-commits <org/version>` — Set commits for a release
 - `sentry release propose-version` — Propose a release version
 

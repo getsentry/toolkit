@@ -44,7 +44,6 @@ import { LogRecord } from "../../../src/generated/otlp/opentelemetry/proto/logs/
 import { Resource } from "../../../src/generated/otlp/opentelemetry/proto/resource/v1/resource.js";
 import { Span } from "../../../src/generated/otlp/opentelemetry/proto/trace/v1/trace.js";
 import { createLocalRetentionBuffer } from "../../../src/commands/local/retention-buffer.js";
-import { buildApp } from "../../../src/commands/local/server.js";
 import renames from "../../../src/generated/attribute-renames.json" with { type: "json" };
 
 const FIXTURES = join(import.meta.dirname, "../../fixtures/local/otlp");
@@ -715,25 +714,35 @@ function storedItem(
   return item;
 }
 
-describe("OTLP/HTTP on a receiver", () => {
+describe("OTLP/HTTP", () => {
+  /** A session, and `post` to a path under its URL. */
+  const setup = () => {
+    const plane = createLocalControlPlane({ controlToken: "otlp-test" });
+    const { id } = plane.sessionStore.create({ label: "otel", cwd: "/work" });
+    return {
+      buffer: plane.sessionStore.getBuffer(id),
+      base: `http://localhost:8969/stream/${id}`,
+      app: plane.app,
+    };
+  };
   const post = (
-    app: ReturnType<typeof buildApp>,
+    { app, base }: ReturnType<typeof setup>,
     path: string,
     body: BodyInit,
     headers: Record<string, string>,
   ) =>
-    app.request(`http://localhost:8969${path}`, {
+    app.request(`${base}${path}`, {
       method: "POST",
       body,
       headers,
     });
 
-  test("takes protobuf traces at /stream/v1/traces as a span v2 item", async () => {
-    const { buffer } = createLocalRetentionBuffer(10);
-    const app = buildApp(buffer);
+  test("takes protobuf traces at /v1/traces as a span v2 item", async () => {
+    const session = setup();
+    const { buffer } = session;
     const response = await post(
-      app,
-      "/stream/v1/traces",
+      session,
+      "/v1/traces",
       Buffer.from(PROTOBUF.traces, "base64"),
       { "Content-Type": "application/x-protobuf" },
     );
@@ -782,11 +791,12 @@ describe("OTLP/HTTP on a receiver", () => {
     });
   });
 
-  test("takes gzipped JSON logs at /stream/v1/logs/ as a log item", async () => {
-    const { buffer } = createLocalRetentionBuffer(10);
+  test("takes gzipped JSON logs at /v1/logs/ as a log item", async () => {
+    const session = setup();
+    const { buffer } = session;
     const response = await post(
-      buildApp(buffer),
-      "/stream/v1/logs/",
+      session,
+      "/v1/logs/",
       gzipSync(jsonBody(LOGS_JSON)),
       {
         "Content-Type": "application/json; charset=utf-8",
@@ -823,24 +833,24 @@ describe("OTLP/HTTP on a receiver", () => {
   });
 
   test("answers errors with a google.rpc.Status in the request's format, as Relay", async () => {
-    const { buffer } = createLocalRetentionBuffer(10);
-    const app = buildApp(buffer);
+    const session = setup();
+    const { buffer } = session;
 
-    const unsupported = await post(app, "/stream/v1/traces", "", {
+    const unsupported = await post(session, "/v1/traces", "", {
       "Content-Type": "text/plain",
     });
     expect(unsupported.status).toBe(415);
     expect(await unsupported.json()).toMatchObject({ code: 3 });
 
-    const invalidJson = await post(app, "/stream/v1/logs", "{", {
+    const invalidJson = await post(session, "/v1/logs", "{", {
       "Content-Type": "application/json",
     });
     expect(invalidJson.status).toBe(400);
     expect(await invalidJson.json()).toMatchObject({ code: 3 });
 
     const invalidProtobuf = await post(
-      app,
-      "/stream/v1/traces",
+      session,
+      "/v1/traces",
       Uint8Array.of(0x0a, 0x05),
       {
         "Content-Type": "application/x-protobuf",
@@ -856,8 +866,8 @@ describe("OTLP/HTTP on a receiver", () => {
     ]).toEqual([0x08, 0x03, 0x12]);
 
     const empty = await post(
-      app,
-      "/stream/v1/traces",
+      session,
+      "/v1/traces",
       jsonBody({ resourceSpans: [] }),
       {
         "Content-Type": "application/json",
@@ -868,7 +878,8 @@ describe("OTLP/HTTP on a receiver", () => {
   });
 
   test("drops spans of the exporter's own requests to Local", async () => {
-    const { buffer } = createLocalRetentionBuffer(10);
+    const session = setup();
+    const { buffer } = session;
     const span = (spanId: string, url: string) => ({
       traceId: "89143b0763095bd9c9955e8175d1fb24",
       spanId,
@@ -879,18 +890,15 @@ describe("OTLP/HTTP on a receiver", () => {
       ],
     });
     await post(
-      buildApp(buffer),
-      "/stream/v1/traces",
+      session,
+      "/v1/traces",
       jsonBody({
         resourceSpans: [
           {
             scopeSpans: [
               {
                 spans: [
-                  span(
-                    "0000000000000001",
-                    "http://localhost:8969/stream/v1/traces",
-                  ),
+                  span("0000000000000001", `${session.base}/v1/traces`),
                   span("0000000000000002", "https://example.com/api"),
                 ],
               },
@@ -908,7 +916,7 @@ describe("OTLP/HTTP on a receiver", () => {
 });
 
 describe("OTLP/HTTP on a daemon session", () => {
-  test("takes traces and logs under the session URL, and only from loopback origins", async () => {
+  test("takes traces and logs under the session URL, from any origin", async () => {
     const plane = createLocalControlPlane({ controlToken: "otlp-test" });
     const session = plane.sessionStore.create({ label: "otel", cwd: "/work" });
     const post = (path: string, headers: Record<string, string> = {}) =>
@@ -925,7 +933,7 @@ describe("OTLP/HTTP on a daemon session", () => {
     expect((await post("/v1/logs/")).status).toBe(200);
     expect(
       (await post("/v1/traces", { Origin: "https://example.com" })).status,
-    ).toBe(403);
+    ).toBe(200);
     expect(
       (
         await plane.app.request(
@@ -942,7 +950,7 @@ describe("OTLP/HTTP on a daemon session", () => {
       .read({ all: true })
       .map((container) => container.getEventTypes());
     expect(types).toEqual(expect.arrayContaining([["log"], ["span"]]));
-    expect(types).toHaveLength(2);
+    expect(types).toHaveLength(3);
 
     plane.sessionStore.close(session.id);
     const closed = await post("/v1/traces");

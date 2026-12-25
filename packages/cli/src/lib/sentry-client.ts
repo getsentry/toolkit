@@ -74,7 +74,11 @@ import {
   storeCachedResponse,
 } from "./response-cache.js";
 import { scopeRequest } from "./target-scope.js";
-import { isManualHttpTracing, withTracingSpan } from "./telemetry.js";
+import {
+  isManualHttpTracing,
+  keepInTransaction,
+  withTracingSpan,
+} from "./telemetry.js";
 import {
   assertCredentialScope,
   isRequestOriginTrustedForContext,
@@ -325,7 +329,9 @@ const responseCache: TransportCache = {
       : await lookupCachedResponse("GET", url, requestHeaders, identity),
   store: async ({ url, requestHeaders, identity }, response) => {
     if (identity !== LOCAL_IDENTITY) {
-      await storeCachedResponse("GET", url, requestHeaders, response, identity);
+      await keepInTransaction(
+        storeCachedResponse("GET", url, requestHeaders, response, identity),
+      );
     }
   },
   /** Prefix computation: {@link computeInvalidationPrefixes}. */

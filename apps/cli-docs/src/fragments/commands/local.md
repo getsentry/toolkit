@@ -75,7 +75,7 @@ Sentry.init({
 
 While `sentry local run` is active, browser events then go only to your machine. If your API runs on another origin, its CORS settings must allow the `sentry-trace` and `baggage` headers.
 
-If your page isn't served from `localhost`, allow its origin: `sentry local run -A https://myapp.local -- npm run dev`.
+This works from any origin, such as `https://myapp.local`. Only code that sends to a fixed `http://localhost:8969`, such as `spotlightBrowserIntegration()` without a `sidecarUrl`, gets a 403 from a page that isn't on `localhost`. Pass it `sidecarUrl: localUrl`, or allow the origin: `sentry local run -A https://myapp.local -- npm run dev`.
 
 ### Cloudflare Workers
 
@@ -261,7 +261,9 @@ Add `--json` to any of them. With the session in front, as in `@local/web/4c79f6
 
 Runs that use the same name at the same time share a session, so you can start services in separate terminals and still see their traces together. In different directories, give them the same `--session`.
 
-Sessions work only on `localhost`. With `--host 0.0.0.0`, `--allowed-origin`, or a `--port` other than 8969, there is no session, and your events are gone when the command stops.
+Commands such as `sentry local tail` can't read the session of a command that uses `--host 0.0.0.0` or `--allowed-origin`, and its events are gone when that command stops.
+
+With `sentry local serve --host 0.0.0.0`, anyone who can reach your machine on that port can read the captured events. `sentry local run --host 0.0.0.0` only takes events from other machines.
 
 Without a name, `session create` uses the directory's. A session's name also works
 in `@local/my-app`.

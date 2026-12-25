@@ -53,6 +53,7 @@ import {
   resolveCursor,
 } from "./db/pagination.js";
 import {
+  ApiError,
   type AuthGuardSuccess,
   ResolutionError,
   ValidationError,
@@ -1120,6 +1121,14 @@ export async function handleProjectSearch<TEntity, TWithOrg>(
         }),
       ),
     );
+    // A 400 rejects the request itself, such as a flag or search the server
+    // can't handle, so it must not read as "none found"
+    const rejected = results.find(
+      (r) => !r.ok && r.error instanceof ApiError && r.error.status === 400,
+    );
+    if (rejected && !rejected.ok) {
+      throw rejected.error;
+    }
     allItems = results
       .filter((r): r is AuthGuardSuccess<TWithOrg[]> => r.ok)
       .flatMap((r) => r.value);
