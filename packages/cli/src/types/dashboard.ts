@@ -880,22 +880,20 @@ export function stripWidgetServerFields(
  * Prepare a full dashboard for PUT update.
  * Retains widget and query identities so Sentry updates existing records.
  *
+ * Leaves out the saved filters (projects, environment, time range, releases,
+ * global filters). Sentry keeps them when none are sent, but sending any of
+ * them replaces the whole set.
+ *
  * @param dashboard - Dashboard detail from GET response
  * @returns Object with title and cleaned widgets, ready for PUT body
  */
 export function prepareDashboardForUpdate(dashboard: DashboardDetail): {
   title: string;
   widgets: DashboardWidget[];
-  projects?: number[] | undefined;
-  environment?: string[] | undefined;
-  period?: string | null | undefined;
 } {
   return {
     title: dashboard.title,
     widgets: (dashboard.widgets ?? []).map(stripWidgetServerFields),
-    projects: dashboard.projects,
-    environment: dashboard.environment,
-    period: dashboard.period,
   };
 }
 
