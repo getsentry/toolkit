@@ -13,6 +13,7 @@ import {
   getOrganizationPreviousReleaseWithCommits,
   getOrganizationRelease,
   type ListOrganizationReleasesData,
+  listOrganizationReleaseCommits,
   listOrganizationReleaseDeploys,
   listOrganizationReleases,
   listProjectEnvironments as sdkListProjectEnvironments,
@@ -21,6 +22,7 @@ import {
 import { encodeApiPathSegment } from "@sentry/api/client";
 import { vOrgReleaseResponse } from "@sentry/api/valibot";
 import { looseObject } from "valibot";
+import type { SentryCommit } from "../../output-schemas/release.js";
 import type {
   SentryDeploy,
   SentryRelease,
@@ -468,6 +470,30 @@ export async function deleteRelease(
   });
 
   unwrapResult(result, `Failed to delete release '${version}'`);
+}
+
+/**
+ * List a release's commits, one page at a time.
+ *
+ * @param orgSlug - Organization slug
+ * @param version - Release version
+ * @param options - Pagination parameters (perPage, cursor)
+ */
+export async function listReleaseCommitsPaginated(
+  orgSlug: string,
+  version: string,
+  options: { perPage?: number | undefined; cursor?: string | undefined } = {},
+): Promise<PaginatedResponse<SentryCommit[]>> {
+  const result = await listOrganizationReleaseCommits({
+    ...getOrgSdkConfig(),
+    path: { organization_id_or_slug: orgSlug, version },
+    query: omitUndefined({ per_page: options.perPage, cursor: options.cursor }),
+  });
+
+  return unwrapPaginatedResult<SentryCommit[]>(
+    result,
+    `Failed to list commits for release '${version}'`,
+  );
 }
 
 /**

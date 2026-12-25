@@ -593,6 +593,56 @@ sentry release deploys my-org/1.0.0
 sentry release deploys 1.0.0 --json
 ```
 
+### `sentry release commits <org/version>`
+
+List commits in a release
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `<org/version>` | [&lt;org&gt;/]&lt;version&gt; - Release version |
+
+**Flags:**
+- `-n, --limit <value> - Maximum number of commits to list - (default: "25")`
+- `-c, --cursor <value> - Navigate pages: "next", "prev", "first" (or raw cursor string)`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | string | Commit SHA |
+| `message` | string \| null | Commit message |
+| `dateCreated` | string | When the commit was made (ISO 8601) |
+| `author` | object | Commit author, or an empty object when unknown |
+| `repository` | object | Repository the commit belongs to |
+| `pullRequest` | object \| null | Pull request the commit belongs to |
+| `releases` | array | Releases that contain the commit |
+| `releases[].version` | string | Version of the release |
+| `releases[].shortVersion` | string | Short version of the release |
+| `releases[].ref` | string \| null | Commit ref of the release |
+| `releases[].url` | string \| null | URL of the release |
+| `releases[].dateReleased` | string \| null | When the release was released (ISO 8601) |
+| `releases[].dateCreated` | string | When the release was created (ISO 8601) |
+
+**Examples:**
+
+```bash
+# List commits in a release
+sentry release commits 1.0.0
+
+# List commits in a release in an explicit organization
+sentry release commits my-org/1.0.0
+
+# Fetch the next page
+sentry release commits my-org/1.0.0 -c next
+
+# Output as JSON
+sentry release commits 1.0.0 --json
+```
+
 ### `sentry release set-commits <org/version>`
 
 Set commits for a release
