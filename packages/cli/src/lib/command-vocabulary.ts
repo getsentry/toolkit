@@ -134,6 +134,7 @@ export const COMMAND_NAME_EXCEPTIONS: Readonly<Record<string, string>> = {
   "dsn loader": "Changes the Loader Script settings of a key",
   "dsn rate-limit": "Sets or removes the rate limit of a key",
   "issue activity": "Lists the issue's activity, which has no plural",
+  "issue related": "Lists the related issues, and `issues` is implied",
   "local session retention": "Views or sets one setting of a session",
   "sourcemap react-native gradle":
     "Called by the React Native SDK's Gradle build step",

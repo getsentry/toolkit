@@ -141,6 +141,11 @@ export {
 } from "./api/issue-notes.js";
 export { getIssueTag } from "./api/issue-tags.js";
 export {
+  getRelatedIssues,
+  ISSUE_RELATION_TYPES,
+  type IssueRelationType,
+} from "./api/related-issues.js";
+export {
   buildIssueListCollapse,
   findIssueInOrgs,
   getIssueByShortId,

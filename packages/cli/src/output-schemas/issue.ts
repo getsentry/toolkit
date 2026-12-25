@@ -315,6 +315,58 @@ export const IssueActivityOutputSchema = object({
 /** Data `issue activity` emits. */
 export type IssueActivityOutput = InferOutput<typeof IssueActivityOutputSchema>;
 
+/** JSON output of `issue related`: the related issues and what was checked. */
+export const IssueRelatedOutputSchema = object({
+  org: pipe(string(), description("Organization slug")),
+  issueId: pipe(string(), description("Numeric issue ID")),
+  shortId: pipe(string(), description("Issue short ID")),
+  permalink: nullableString("Issue URL"),
+  relatedIssues: pipe(
+    array(
+      looseObject({
+        ...SentryIssueSchema.entries,
+        relations: pipe(
+          array(
+            looseObject({
+              type: pipe(string(), description("Relation type")),
+              score: optional(
+                pipe(
+                  number(),
+                  description(
+                    "How similar the stack traces are, from 0 to 1. Only for similar_stacktrace",
+                  ),
+                ),
+              ),
+            }),
+          ),
+          description("How the issue is related, one entry per type"),
+        ),
+      }),
+    ),
+    description("Related issues, those related in more ways first"),
+  ),
+  relationTypes: pipe(
+    array(
+      looseObject({
+        type: pipe(string(), description("Relation type")),
+        status: pipe(
+          string(),
+          description(
+            "ok: it ran. not_applicable: it doesn't apply to this issue. unavailable: it failed",
+          ),
+        ),
+        detail: optional(
+          pipe(string(), description("Why the type didn't run")),
+        ),
+      }),
+    ),
+    description("Whether each requested relation type ran"),
+  ),
+});
+
+/** Data `issue related` emits. */
+export type IssueRelatedOutput = InferOutput<typeof IssueRelatedOutputSchema>;
+
 /** A legacy user report on an issue, as `issue user-reports` emits it. */
 export const IssueUserReportSchema = object({
   id: pipe(string(), description("User report ID")),

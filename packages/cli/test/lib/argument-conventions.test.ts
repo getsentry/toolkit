@@ -51,6 +51,7 @@ import { linkCommand as issueLinkCommand } from "../../src/commands/issue/link.j
 import { mergeCommand as issueMergeCommand } from "../../src/commands/issue/merge.js";
 import { planCommand as issuePlanCommand } from "../../src/commands/issue/plan.js";
 import { resolveCommand as issueResolveCommand } from "../../src/commands/issue/resolve.js";
+import { relatedCommand as issueRelatedCommand } from "../../src/commands/issue/related.js";
 import { tagsCommand as issueTagsCommand } from "../../src/commands/issue/tags.js";
 import { unlinkCommand as issueUnlinkCommand } from "../../src/commands/issue/unlink.js";
 import { unresolveCommand as issueUnresolveCommand } from "../../src/commands/issue/unresolve.js";
@@ -615,6 +616,7 @@ const ISSUE_COMMANDS: readonly [IssueCommand, ...IssueCommand[]] = [
   ["issue plan", issuePlanCommand],
   ["issue tags", issueTagsCommand],
   ["issue activity", issueActivityCommand],
+  ["issue related", issueRelatedCommand],
   ["issue user-reports", issueUserReportsCommand],
   ["issue comment", issueCommentCommand, COMMENT_SHAPE],
   ["issue link", issueLinkCommand],

@@ -11,6 +11,7 @@ import { listCommand } from "./list.js";
 import { mergeCommand } from "./merge.js";
 import { planCommand } from "./plan.js";
 import { prioritizeCommand } from "./prioritize.js";
+import { relatedCommand } from "./related.js";
 import { resolveCommand } from "./resolve.js";
 import { tagsCommand } from "./tags.js";
 import { unlinkCommand } from "./unlink.js";
@@ -24,6 +25,7 @@ export const issueRoute = buildRouteMap({
     events: eventsCommand,
     tags: tagsCommand,
     activity: activityCommand,
+    related: relatedCommand,
     "user-reports": userReportsCommand,
     explain: explainCommand,
     plan: planCommand,
@@ -51,6 +53,7 @@ export const issueRoute = buildRouteMap({
       "  events     List events for a specific issue\n" +
       "  tags       Show the top values of an issue tag\n" +
       "  activity   Show the activity feed and comments of an issue\n" +
+      "  related    Find issues related to an issue\n" +
       "  user-reports  List the feedback users left on an issue's events\n" +
       "  view       View details of one or more issues\n" +
       "  explain    Analyze one or more issues using Seer AI\n" +
