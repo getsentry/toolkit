@@ -51,6 +51,7 @@ export const CliDefaultsOutputSchema = object({
       "agent-skills": onOff("Agent skills install preference"),
       graphics: onOff("Graphics preference"),
       tips: onOff("Tips preference"),
+      "auto-link": onOff("Repository link preference"),
     }),
     description("Every default after the command, null when unset"),
   ),

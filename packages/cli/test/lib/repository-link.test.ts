@@ -44,6 +44,7 @@ import {
   getCachedRepoProjects,
   setCachedRepoProjects,
 } from "../../src/lib/db/repo-project-cache.js";
+import { setOnOffPreference } from "../../src/lib/db/defaults.js";
 import { endBackgroundRequests } from "../../src/lib/background-requests.js";
 import { ApiError, RateLimitError } from "../../src/lib/errors.js";
 import { markDryRun, withInvocation } from "../../src/lib/env.js";
@@ -163,6 +164,14 @@ describe("saveRepositoryLink", () => {
     await saveRepositoryLink("/repo", WEB);
 
     expect(mockLink).toHaveBeenCalledTimes(1);
+  });
+
+  test("does nothing with the auto-link preference off", async () => {
+    setOnOffPreference("auto-link", false);
+
+    await saveRepositoryLink("/repo", WEB);
+
+    expect(mockFindSentryRepository).not.toHaveBeenCalled();
   });
 
   test("does nothing with --dry-run", async () => {

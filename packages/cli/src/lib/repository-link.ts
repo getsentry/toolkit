@@ -36,6 +36,7 @@ import {
   getBackgroundSignal,
   runBackgroundWrite,
 } from "./background-requests.js";
+import { getOnOffPreference } from "./db/defaults.js";
 import { getDatabase } from "./db/index.js";
 import { detectAllDsns } from "./dsn/index.js";
 import { ApiError } from "./errors.js";
@@ -90,7 +91,7 @@ function wasUnlinked(projectId: string, repositoryId: string): boolean {
 /**
  * Link the project to the repository of the checkout at `cwd`, and say so,
  * unless it is already linked, was unlinked here, or was checked in the last
- * week. Does nothing with `--dry-run`.
+ * week. Does nothing with `--dry-run` or `sentry cli defaults auto-link off`.
  *
  * Only sentry.io is supported: an older self-hosted server would ignore the
  * `cli` source and save the link as one a person made.
@@ -108,7 +109,8 @@ export async function saveRepositoryLink(
     if (
       isDryRun() ||
       isPersistenceDisabled() ||
-      !isSentrySaasUrl(getApiBaseUrl())
+      !isSentrySaasUrl(getApiBaseUrl()) ||
+      getOnOffPreference("auto-link") === false
     ) {
       return;
     }
