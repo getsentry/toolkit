@@ -62,9 +62,16 @@ export const DashboardViewOutputSchema = object({
   environment: optional(
     pipe(array(string()), description("Environment filter")),
   ),
+  projects: optional(
+    pipe(
+      array(number()),
+      description("Project IDs of the saved filter; [-1] means all projects"),
+    ),
+  ),
   widgets: pipe(
     array(
       object({
+        id: optional(pipe(string(), description("Widget ID"))),
         title: pipe(string(), description("Widget title")),
         displayType: pipe(nullable(string()), description("Display type")),
         widgetType: optional(pipe(string(), description("Dataset"))),
@@ -72,6 +79,15 @@ export const DashboardViewOutputSchema = object({
           pipe(string(), description("Markdown content of a text widget")),
         ),
         layout: optional(DashboardWidgetLayoutSchema),
+        interval: optional(
+          pipe(string(), description("Saved series interval, such as 5m")),
+        ),
+        limit: optional(
+          pipe(
+            nullable(number()),
+            description("Saved maximum number of series or rows"),
+          ),
+        ),
         queries: optional(array(DashboardWidgetQuerySchema)),
         data: WidgetDataResultSchema,
       }),
