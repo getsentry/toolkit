@@ -6,7 +6,9 @@
  * belongs to. Linking them with the `cli` source lets the next lookup by
  * repository find the project at once, and lets Seer and other Sentry
  * features use the link. Guesses, such as a project found from the directory
- * name, are never saved.
+ * name, are never saved. A DSN copied from another project is the other way to
+ * get it wrong, so a project that a person or the CLI already linked to a
+ * different repository is left alone.
  *
  * Only commands that send something about this checkout to the project link
  * it: the uploads and `release create`. A link changes the project for
@@ -25,6 +27,7 @@
 import { getProject } from "./api/projects.js";
 import {
   findSentryRepository,
+  hasTrustedRepositoryLink,
   linkProjectToRepository,
 } from "./api/repositories.js";
 import { getBackgroundSignal } from "./background-requests.js";
@@ -128,6 +131,12 @@ async function linkToRepository(
         l.id === String(target.projectId) || l.slug === target.project,
     );
     if (isLinked) {
+      return true;
+    }
+    if (await hasTrustedRepositoryLink(target.org, target.project, signal)) {
+      log.debug(
+        `Not linking '${target.org}/${target.project}' to repository "${repoName}": it is linked to another one`,
+      );
       return true;
     }
     // A DSN holds the project's ID; the message names the project instead.

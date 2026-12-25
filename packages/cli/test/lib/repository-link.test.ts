@@ -7,12 +7,14 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 const {
   mockFindSentryRepository,
   mockLink,
+  mockHasTrustedLink,
   mockGetProject,
   mockInferRepositoryName,
   mockBaseUrl,
 } = vi.hoisted(() => ({
   mockFindSentryRepository: vi.fn(),
   mockLink: vi.fn(),
+  mockHasTrustedLink: vi.fn(),
   mockGetProject: vi.fn(),
   mockInferRepositoryName: vi.fn(),
   mockBaseUrl: vi.fn(() => "https://sentry.io"),
@@ -20,6 +22,7 @@ const {
 
 vi.mock("../../src/lib/api/repositories.js", () => ({
   findSentryRepository: mockFindSentryRepository,
+  hasTrustedRepositoryLink: mockHasTrustedLink,
   linkProjectToRepository: mockLink,
 }));
 vi.mock("../../src/lib/api/projects.js", () => ({
@@ -64,6 +67,8 @@ beforeEach(() => {
   mockFindSentryRepository.mockReset();
   mockLink.mockReset();
   mockLink.mockResolvedValue(undefined);
+  mockHasTrustedLink.mockReset();
+  mockHasTrustedLink.mockResolvedValue(false);
   mockInferRepositoryName.mockReset();
   mockInferRepositoryName.mockReturnValue({
     name: "acme/web",
@@ -138,6 +143,15 @@ describe("saveRepositoryLink", () => {
     mockFindSentryRepository.mockResolvedValue(
       repoWithProjects([{ id: "10", slug: "web" }]),
     );
+
+    await saveRepositoryLink("/repo", WEB);
+
+    expect(mockLink).not.toHaveBeenCalled();
+  });
+
+  test("leaves a project alone that is linked to another repository", async () => {
+    mockFindSentryRepository.mockResolvedValue(repoWithProjects([]));
+    mockHasTrustedLink.mockResolvedValue(true);
 
     await saveRepositoryLink("/repo", WEB);
 
