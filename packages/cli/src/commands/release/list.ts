@@ -12,6 +12,8 @@ import {
   listProjectEnvironments,
   listReleasesForProject,
   listReleasesPaginated,
+  RELEASE_HEALTH_PERIODS,
+  type ReleaseHealthPeriod,
   type ReleaseSortValue,
 } from "../../lib/api-client.js";
 import { sentry } from "../../lib/app-identity.js";
@@ -19,7 +21,6 @@ import type { ParsedOrgProject } from "../../lib/arg-parsing.js";
 import {
   choiceParser,
   parseEnvironmentList,
-  parseRelativePeriod,
   textParser,
 } from "../../lib/completion-target.js";
 import { ApiError, ResolutionError, withAuthGuard } from "../../lib/errors.js";
@@ -87,7 +88,7 @@ const SORT_ALIASES: Record<string, ReleaseSortValue> = {
 };
 
 const DEFAULT_SORT: ReleaseSortValue = "date";
-const DEFAULT_PERIOD = "90d";
+const DEFAULT_PERIOD: ReleaseHealthPeriod = "14d";
 const DEFAULT_STATUS = "open";
 
 /** Release statuses `--status` filters by. */
@@ -105,6 +106,16 @@ function parseSortFlag(value: string): ReleaseSortValue {
     ", ",
   );
   throw new Error(`Invalid sort value. Must be one of: ${allAccepted}`);
+}
+
+function parsePeriodFlag(value: string): ReleaseHealthPeriod {
+  const period = RELEASE_HEALTH_PERIODS.find((p) => p === value);
+  if (!period) {
+    throw new Error(
+      `Invalid period. Must be one of: ${RELEASE_HEALTH_PERIODS.join(", ")}`,
+    );
+  }
+  return period;
 }
 
 // ---------------------------------------------------------------------------
@@ -258,7 +269,7 @@ const MUTED_ANSI = "\x1b[38;2;137;130;148m";
 /** Extra API options shared across listForOrg, listPaginated, and listForProject. */
 type ExtraApiOptions = Pick<
   ListReleasesOptions,
-  "query" | "sort" | "environment" | "statsPeriod" | "status"
+  "query" | "sort" | "environment" | "summaryStatsPeriod" | "status"
 >;
 
 /** The search, filters, and sort to repeat in pagination hints. */
@@ -271,8 +282,8 @@ function formatHintArgs(extra: ExtraApiOptions): string | undefined {
   if (extra.environment?.length) {
     parts.push(`-e ${shellQuote(extra.environment.join(","))}`);
   }
-  if (extra.statsPeriod !== DEFAULT_PERIOD) {
-    parts.push(`--period ${extra.statsPeriod}`);
+  if (extra.summaryStatsPeriod !== DEFAULT_PERIOD) {
+    parts.push(`--period ${extra.summaryStatsPeriod}`);
   }
   if (extra.status !== DEFAULT_STATUS) {
     parts.push(`--status ${extra.status}`);
@@ -478,9 +489,9 @@ function getSortValue(r: ReleaseWithOrg, sort: ReleaseSortValue): number {
     case "date":
       return r.dateCreated ? new Date(r.dateCreated).getTime() : 0;
     case "sessions":
-      return h?.totalSessions24h ?? 0;
+      return h?.totalSessions ?? 0;
     case "users":
-      return h?.totalUsers24h ?? 0;
+      return h?.totalUsers ?? 0;
     case "crash_free_sessions":
       return h?.crashFreeSessions ?? -1;
     case "crash_free_users":
@@ -719,7 +730,7 @@ type ListFlags = {
   readonly limit: number;
   readonly sort: ReleaseSortValue;
   readonly environment?: readonly string[];
-  readonly period: string;
+  readonly period: ReleaseHealthPeriod;
   readonly status: string;
   readonly json: boolean;
   readonly cursor?: string;
@@ -744,6 +755,8 @@ export const listCommand = buildListCommand("release", {
       "  users                # by total users\n" +
       "  crash_free_sessions  # by crash-free session rate (aliases: stable_sessions, cfs)\n" +
       "  crash_free_users     # by crash-free user rate (aliases: stable_users, cfu)\n\n" +
+      "--period sets the time range of the sessions, crash-free rate, and crashes.\n" +
+      "It doesn't filter releases by age. Adoption always covers the last 24 hours.\n\n" +
       "Alias: `sentry releases` → `sentry release list`",
     examples: [
       {
@@ -831,8 +844,8 @@ export const listCommand = buildListCommand("release", {
       },
       period: {
         kind: "parsed" as const,
-        parse: parseRelativePeriod,
-        brief: "Health stats period (e.g., 24h, 7d, 14d, 90d)",
+        parse: choiceParser(RELEASE_HEALTH_PERIODS, parsePeriodFlag),
+        brief: "Health data period: 1h, 24h, 48h, 7d, 14d, 30d, or 90d",
         default: DEFAULT_PERIOD,
       },
       status: {
@@ -868,7 +881,7 @@ export const listCommand = buildListCommand("release", {
       query,
       sort: flags.sort,
       environment: envFilter,
-      statsPeriod: flags.period,
+      summaryStatsPeriod: flags.period,
       status: flags.status,
     };
 

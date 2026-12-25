@@ -32,7 +32,7 @@ const configDir = useTestConfigDir("release-list-", {
 const DEFAULT_FLAGS = {
   limit: 1,
   sort: "date",
-  period: "90d",
+  period: "14d",
   status: "open",
   json: false,
   fresh: false,
@@ -262,5 +262,100 @@ describe("release list pagination with filters", () => {
     await expect(
       list(["test-org/", "2.0"], { cursor: "next" }),
     ).rejects.toThrow("No next page");
+  });
+});
+
+describe("release list --period", () => {
+  test("finds releases older than 90 days", async () => {
+    // Sentry drops releases created before `statsPeriod`
+    releasesRoute.response = (url: string) =>
+      new URL(url).searchParams.has("statsPeriod")
+        ? []
+        : [{ version: "web@1.2.0", dateCreated: "2020-01-01T00:00:00Z" }];
+
+    expect(await list(["test-org/", "1.2"])).toContain("web@1.2.0");
+    expect(await list("test-org/web")).toContain("web@1.2.0");
+  });
+
+  test.each(["test-org/", "test-org/web", "web"])(
+    "sets the period of the health data for %s",
+    async (target) => {
+      process.env["SENTRY_ORG"] = "test-org";
+      await list(target, { period: "7d", sort: "crash_free_sessions" });
+
+      const request = at(releaseRequests(), 0);
+      expect(request.get("summaryStatsPeriod")).toBe("7d");
+      expect(request.get("sort")).toBe("crash_free_sessions");
+      expect(request.has("statsPeriod")).toBe(false);
+    },
+  );
+
+  test("sorts the detected project by sessions in the period", async () => {
+    process.env["SENTRY_ORG"] = "test-org";
+    process.env["SENTRY_PROJECT"] = "web";
+    const release = (
+      version: string,
+      totalSessions: number,
+      totalSessions24h: number,
+    ) => ({
+      version,
+      projects: [
+        {
+          slug: "web",
+          healthData: { hasHealthData: true, totalSessions, totalSessions24h },
+        },
+      ],
+    });
+    releasesRoute.response = [
+      release("web@1.0.0", 900, 1),
+      release("web@2.0.0", 50, 40),
+    ];
+    const output = await list([], { sort: "sessions", limit: 2 });
+
+    expect(output.indexOf("web@1.0.0")).toBeGreaterThan(-1);
+    expect(output.indexOf("web@1.0.0")).toBeLessThan(
+      output.indexOf("web@2.0.0"),
+    );
+  });
+
+  test.each(["test-org/", "test-org/web", "web", "1.2"])(
+    "says when the server can't show 90 days for %s",
+    async (target) => {
+      process.env["SENTRY_ORG"] = "test-org";
+      process.env["SENTRY_PROJECT"] = "web";
+      releasesRoute.status = 400;
+      releasesRoute.response = {
+        detail: "The interval should divide one day without a remainder.",
+      };
+
+      await expect(list(target, { period: "90d" })).rejects.toMatchObject({
+        message: "This Sentry server can't show release health for 90 days",
+        detail: "Use a shorter period, such as --period 30d",
+      });
+    },
+  );
+
+  test("keeps other errors for 90 days", async () => {
+    releasesRoute.status = 400;
+    releasesRoute.response = { detail: "Invalid release version" };
+
+    await expect(
+      list(["test-org/", "release.version:>="], { period: "90d" }),
+    ).rejects.toMatchObject({ detail: "Invalid release version" });
+  });
+
+  test("accepts only the periods Sentry does", () => {
+    const { parse } = (
+      listCommand as unknown as {
+        parameters: {
+          flags: { period: { parse: (value: string) => string } };
+        };
+      }
+    ).parameters.flags.period;
+
+    expect(parse("48h")).toBe("48h");
+    expect(() => parse("60d")).toThrow(
+      "Invalid period. Must be one of: 1h, 24h, 1d, 48h, 2d, 7d, 14d, 30d, 90d",
+    );
   });
 });
