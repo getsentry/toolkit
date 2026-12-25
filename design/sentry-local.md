@@ -253,6 +253,12 @@ account.
   folders as `--app` options to paste. It never starts them
   (`sentry-local#suggested-apps`): in real projects such a guess is often
   wrong, incomplete, or has two apps on one port.
+- A Docker Compose file is no dev command when it clearly has no app of the
+  project: no service builds one or gets the project's source
+  (`sentry-local#compose-without-app`). Starting only databases looks like a
+  working run that never gets an event. In doubt, Compose starts, and a list
+  of known database images is never kept. An image of the app that was built
+  elsewhere looks like a database, so the error says how to start it anyway.
 - A Makefile is read, never run, to find what to start: `make -n` runs its
   `$(shell ...)` calls. Targets that make would run side by side become
   processes only when that changes nothing else, and make still resolves what

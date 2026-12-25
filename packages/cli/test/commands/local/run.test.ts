@@ -325,6 +325,17 @@ describe("sentry local run", () => {
       "sentry local run --app web='npm run dev'",
     );
     expect(existsSync(join(tmpDir, "web", "started"))).toBe(false);
+
+    await writeFile(
+      join(tmpDir, "compose.yaml"),
+      "services: { db: { image: postgres }, cache: { image: redis } }",
+    );
+    const error: unknown = await func
+      .call(makeContext(tmpDir), flags)
+      .catch((reason: unknown) => reason);
+    expect(String(error)).toContain("ready-made images: db, cache.");
+    expect(String(error)).toContain("  docker compose up -d\n");
+    expect(String(error)).toContain("--app web=");
   });
 
   test("auto-detects dev command from package.json", async () => {

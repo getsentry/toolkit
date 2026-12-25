@@ -466,7 +466,18 @@ describe("Local daemon E2E", () => {
       try {
         const port = String(await availablePort());
         const run = await runCli(
-          ["local", "run", "--session", "stack", "--port", port],
+          // Typed, as a file with only ready-made images isn't started by itself.
+          [
+            "local",
+            "run",
+            "stack",
+            "--port",
+            port,
+            "--",
+            "docker",
+            "compose",
+            "up",
+          ],
           options,
         );
         expect(run).toMatchObject({ exitCode: 0 });
