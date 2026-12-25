@@ -1,12 +1,17 @@
 /**
- * Save the projects the CLI found from a DSN as links to the checkout's
+ * Save the project the CLI found from a DSN as a link to the checkout's
  * repository in Sentry.
  *
  * A DSN in the code is a confident sign of which project a repository
  * belongs to. Linking them with the `cli` source lets the next lookup by
- * repository find the project at once, and lets Seer, stack trace linking,
- * and other Sentry features use the link. Guesses, such as a project found
- * from the directory name, are never saved.
+ * repository find the project at once, and lets Seer and other Sentry
+ * features use the link. Guesses, such as a project found from the directory
+ * name, are never saved.
+ *
+ * Only commands that send something about this checkout to the project link
+ * it: the uploads and `release create`. A link changes the project for
+ * everyone in the organization, so a command that only reads must not call
+ * this, and target resolution, which they share, must not either.
  *
  * Callers don't await it, so it runs alongside the command, and its
  * requests are aborted when the command finishes (see
@@ -17,6 +22,7 @@
  * @module
  */
 
+import { getProject } from "./api/projects.js";
 import {
   findSentryRepository,
   linkProjectToRepository,
@@ -29,8 +35,10 @@ import { getMetadata, setMetadata } from "./db/utils.js";
 import { isPersistenceDisabled } from "./env.js";
 import { inferRepositoryName } from "./git.js";
 import { logger } from "./logger.js";
+import type { ResolvedTarget } from "./resolve-target.js";
 import { getApiBaseUrl } from "./sentry-client.js";
 import { isSentrySaasUrl } from "./sentry-urls.js";
+import { isAllDigits } from "./utils.js";
 
 const log = logger.withTag("repository-link");
 
@@ -40,16 +48,16 @@ const REPOSITORY_LINK_RECHECK_MS = 7 * 24 * 60 * 60 * 1000;
 /** Client errors that can pass by themselves, so a later run tries again. */
 const RETRYABLE_CLIENT_STATUSES = new Set([401, 408, 429]);
 
-/** A project found from a DSN. */
-type DsnProject = {
-  org: string;
-  project: string;
-  projectId?: number | undefined;
-};
+/** The project a command writes to, and whether a DSN named it. */
+type LinkTarget = Pick<
+  ResolvedTarget,
+  "org" | "project" | "projectId" | "fromDsn"
+>;
 
 /**
- * Link each project to the repository of the checkout at `cwd`, unless it
- * is already linked or was checked in the last week.
+ * Link the project to the repository of the checkout at `cwd`, and say so,
+ * unless it is already linked or was checked in the last week. Does nothing
+ * for a project that no DSN named.
  *
  * Only sentry.io is supported: an older self-hosted server would ignore the
  * `cli` source and save the link as one a person made.
@@ -57,15 +65,15 @@ type DsnProject = {
  * Never rejects, so callers can start it without awaiting it.
  *
  * @param cwd - Directory of the checkout
- * @param projects - Projects found from DSNs in that checkout
+ * @param target - Project that `resolveOrgAndProject` found for `cwd`
  */
-export async function saveRepositoryLinks(
+export async function saveRepositoryLink(
   cwd: string,
-  projects: DsnProject[],
+  target: LinkTarget,
 ): Promise<void> {
   try {
     if (
-      projects.length === 0 ||
+      !target.fromDsn ||
       isPersistenceDisabled() ||
       !isSentrySaasUrl(getApiBaseUrl())
     ) {
@@ -77,30 +85,21 @@ export async function saveRepositoryLinks(
     }
 
     const db = getDatabase();
-    const keyOf = (p: DsnProject) =>
-      `repo_link.${repo.name.toLowerCase()}.${p.org}/${p.projectId ?? p.project}`;
-    const checked = getMetadata(db, projects.map(keyOf), "cache_metadata");
-    const due = projects.filter(
-      (p) =>
-        Date.now() - Number(checked.get(keyOf(p)) ?? 0) >=
-        REPOSITORY_LINK_RECHECK_MS,
-    );
-
-    const signal = getBackgroundSignal();
-    await Promise.all(
-      due.map(async (p) => {
-        if (await saveRepositoryLink(repo.name, p, signal)) {
-          setMetadata(db, { [keyOf(p)]: String(Date.now()) }, "cache_metadata");
-        }
-      }),
-    );
+    const key = `repo_link.${repo.name.toLowerCase()}.${target.org}/${target.projectId ?? target.project}`;
+    const checked = getMetadata(db, [key], "cache_metadata").get(key);
+    if (Date.now() - Number(checked ?? 0) < REPOSITORY_LINK_RECHECK_MS) {
+      return;
+    }
+    if (await linkToRepository(repo.name, target, getBackgroundSignal())) {
+      setMetadata(db, { [key]: String(Date.now()) }, "cache_metadata");
+    }
   } catch (error) {
-    log.debug(`Could not save repository links for "${cwd}"`, error);
+    log.debug(`Could not save the repository link for "${cwd}"`, error);
   }
 }
 
 /**
- * Link one project to the repository when Sentry knows the repository and
+ * Link a project to the repository when Sentry knows the repository and
  * does not link the project to it yet.
  *
  * @returns Whether the pair is settled: linked, already linked, or not
@@ -108,14 +107,14 @@ export async function saveRepositoryLinks(
  *   worth retrying on a later run: a server or network error, an expired
  *   login (401), a timeout (408), or a rate limit (429).
  */
-async function saveRepositoryLink(
+async function linkToRepository(
   repoName: string,
-  p: DsnProject,
+  target: LinkTarget,
   signal: AbortSignal,
 ): Promise<boolean> {
   try {
     const { match } = await findSentryRepository(
-      p.org,
+      target.org,
       repoName,
       ["projects"],
       signal,
@@ -126,18 +125,24 @@ async function saveRepositoryLink(
     const linked = Array.isArray(match["projects"]) ? match["projects"] : [];
     const isLinked = linked.some(
       (l: { id?: unknown; slug?: unknown }) =>
-        l.id === String(p.projectId) || l.slug === p.project,
+        l.id === String(target.projectId) || l.slug === target.project,
     );
     if (isLinked) {
       return true;
     }
-    await linkProjectToRepository(p.org, p.project, match.id, signal);
+    // A DSN holds the project's ID; the message names the project instead.
+    const project = isAllDigits(target.project)
+      ? (await getProject(target.org, target.project)).slug
+      : target.project;
+    await linkProjectToRepository(target.org, project, match.id, signal);
     clearRepoProjectCache();
-    log.debug(`Linked '${p.org}/${p.project}' to repository "${repoName}"`);
+    log.info(
+      `Linked project '${target.org}/${project}' to repository '${repoName}' in Sentry`,
+    );
     return true;
   } catch (error) {
     log.debug(
-      `Could not link '${p.org}/${p.project}' to repository "${repoName}"`,
+      `Could not link '${target.org}/${target.project}' to repository "${repoName}"`,
       error,
     );
     return (

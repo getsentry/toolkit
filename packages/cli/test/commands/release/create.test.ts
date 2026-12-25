@@ -30,6 +30,9 @@ vi.mock("../../../src/lib/resolve-target.js", async (importOriginal) => {
   return mockFunctionExports(actual);
 });
 
+const saveRepositoryLink = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock("../../../src/lib/repository-link.js", () => ({ saveRepositoryLink }));
+
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as resolveTarget from "../../../src/lib/resolve-target.js";
 import type { SentryRelease } from "../../../src/types/index.js";
@@ -258,6 +261,34 @@ describe("release create", () => {
     expect(typeof parsed.dateReleased).toBe("string");
     expect(parsed).not.toHaveProperty("finalize");
   });
+
+  test.each([false, true])(
+    "links the detected project to the repository, but not with --dry-run (dryRun=%s)",
+    async (dryRun) => {
+      saveRepositoryLink.mockClear();
+      const detected = {
+        org: "my-org",
+        project: "my-project",
+        orgDisplay: "my-org",
+        projectDisplay: "my-project",
+        fromDsn: true,
+      } as const;
+      resolveOrgSpy.mockResolvedValue({ org: "my-org" });
+      resolveOrgAndProjectSpy.mockResolvedValue(detected);
+      createReleaseSpy.mockResolvedValue(sampleRelease);
+
+      const func = await loadCommand(createCommand);
+      await func.call(
+        createMockContext("/repo").context,
+        { finalize: false, "dry-run": dryRun, json: true },
+        "1.0.0",
+      );
+
+      expect(saveRepositoryLink.mock.calls).toEqual(
+        dryRun ? [] : [["/repo", detected]],
+      );
+    },
+  );
 
   test("--dry-run previews the detected project", async () => {
     resolveOrgSpy.mockResolvedValue({ org: "my-org" });
