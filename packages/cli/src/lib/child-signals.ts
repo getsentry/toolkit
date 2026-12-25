@@ -16,19 +16,47 @@ type TerminalGroups = {
   tpgid: number;
 };
 
+const INTEGER_RE = /^-?\d+$/;
+
+function parseIntegerField(field: string | undefined): number | undefined {
+  if (field === undefined || !INTEGER_RE.test(field)) {
+    return undefined;
+  }
+  const value = Number(field);
+  return Number.isSafeInteger(value) ? value : undefined;
+}
+
+function isValidPid(pid: number): boolean {
+  return Number.isSafeInteger(pid) && pid > 0;
+}
+
+function isValidAppGroupPid(pid: number): boolean {
+  return Number.isSafeInteger(pid) && pid > 1;
+}
+
 /**
  * Read `pgrp` and `tpgid` from a `/proc/<pid>/stat` line.
  *
  * The command name in parentheses can hold spaces and `)`, so the fields are
  * read after the last `)`.
  */
-function parseStatGroups(stat: string): TerminalGroups {
+function parseStatGroups(stat: string): TerminalGroups | undefined {
+  const closeIdx = stat.lastIndexOf(")");
+  if (closeIdx === -1) {
+    return undefined;
+  }
   // After "pid (comm) ": state ppid pgrp session tty_nr tpgid ...
-  const fields = stat
-    .slice(stat.lastIndexOf(")") + 1)
-    .trim()
-    .split(/\s+/);
-  return { pgrp: Number(fields[2]), tpgid: Number(fields[5]) };
+  const afterComm = stat.slice(closeIdx + 1).trim();
+  if (!afterComm) {
+    return undefined;
+  }
+  const fields = afterComm.split(/\s+/);
+  const pgrp = parseIntegerField(fields[2]);
+  const tpgid = parseIntegerField(fields[5]);
+  if (pgrp === undefined || tpgid === undefined) {
+    return undefined;
+  }
+  return { pgrp, tpgid };
 }
 
 function isForeground({ pgrp, tpgid }: TerminalGroups): boolean {
@@ -43,7 +71,8 @@ function isForeground({ pgrp, tpgid }: TerminalGroups): boolean {
  * @internal Exported for testing.
  */
 export function isForegroundStat(stat: string): boolean {
-  return isForeground(parseStatGroups(stat));
+  const groups = parseStatGroups(stat);
+  return groups !== undefined && isForeground(groups);
 }
 
 /**
@@ -54,6 +83,9 @@ function readTerminalGroups(
   pid: number,
   platform: NodeJS.Platform,
 ): TerminalGroups | undefined {
+  if (!isValidPid(pid)) {
+    return undefined;
+  }
   try {
     if (platform === "linux") {
       return parseStatGroups(readFileSync(`/proc/${pid}/stat`, "utf8"));
@@ -67,10 +99,16 @@ function readTerminalGroups(
         timeout: 1000,
       },
     );
-    const [pgrp = Number.NaN, tpgid = Number.NaN] = output
-      .trim()
-      .split(/\s+/)
-      .map(Number);
+    const trimmed = output.trim();
+    if (!trimmed) {
+      return undefined;
+    }
+    const parts = trimmed.split(/\s+/);
+    const pgrp = parseIntegerField(parts[0]);
+    const tpgid = parseIntegerField(parts[1]);
+    if (pgrp === undefined || tpgid === undefined) {
+      return undefined;
+    }
     return { pgrp, tpgid };
   } catch (error) {
     log.debug(`Could not read the process group of ${pid}`, error);
@@ -136,7 +174,7 @@ export function signalApp(
   ownGroup: boolean,
 ): void {
   const pid = child.pid;
-  if (!ownGroup || pid === undefined || pid <= 1) {
+  if (!ownGroup || pid === undefined || !isValidAppGroupPid(pid)) {
     child.kill(signal);
     return;
   }
@@ -149,7 +187,7 @@ export function signalApp(
 
 /** Whether any process is left in the app's own process group `pid`. */
 export function appIsRunning(pid: number): boolean {
-  if (pid <= 1) {
+  if (!isValidAppGroupPid(pid)) {
     return false;
   }
   try {
