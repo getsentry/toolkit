@@ -345,7 +345,7 @@ describe("sentry local run", () => {
       .call(makeContext(tmpDir), flags)
       .catch((reason: unknown) => reason);
     expect(String(error)).toContain("ready-made images: db, cache.");
-    expect(String(error)).toContain("  docker compose up -d\n");
+    expect(String(error)).toContain("They start together with your app.");
     expect(String(error)).toContain("--app web=");
   });
 

@@ -8,7 +8,9 @@ Put `sentry local run --` in front of the command that starts your app, as in `s
 
 With no command, `sentry local run` starts the processes in your [`process-compose.yaml`](#use-a-process-compose-file), or else looks for your project's dev command: a `package.json` script (`dev`, `develop`, `serve`, `start:dev`, or `start`), or the usual one for Laravel, Rails, Django, FastAPI, Flask, Rack, Rust, Go, Docker Compose, or a `Makefile` with a target such as `dev` or `start`. A bare `sentry local` does the same, and only listens for events when it finds none.
 
-A Docker Compose file that only starts things like databases doesn't count, because none of its services builds or mounts your code. If one of them is your app, run `sentry local run -- docker compose up`.
+A Docker Compose file that only starts ready-made images, such as databases, isn't your dev command, because none of its services builds or mounts your code. Instead, `sentry local run` starts those services first, waits until they're up, and then starts your app. Services that use Sentry send their events too. At the end it stops the ones it started, and leaves those that were already running.
+
+It doesn't start them when you type the command, as in `sentry local run -- npm run dev`, or when your dev command uses Docker Compose itself. If one of the images is your app, run `sentry local run -- docker compose up`.
 
 Your events stay on your machine, unless your code or environment sets a DSN: then they also go to Sentry as usual. A `SENTRY_DSN` in a `.env` file isn't used. To send to Sentry too, start your app with `SENTRY_DSN=<your DSN> sentry local run -- npm run dev`.
 

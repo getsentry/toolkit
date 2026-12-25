@@ -17,6 +17,8 @@ export type DetectedCommand = {
   source: string;
   /** The package.json script that `args` runs. */
   script?: string;
+  /** Set when the Makefile mentions Compose, so a target may start it. */
+  mayStartCompose?: boolean;
   /** Advice to show when the command may not be what the user wants. */
   hint?: string;
   /**
@@ -920,11 +922,13 @@ async function tryMakefile(
     return null;
   }
   try {
-    const found = findMakeTarget(await readFile(join(cwd, filename), "utf-8"));
+    const source = await readFile(join(cwd, filename), "utf-8");
+    const found = findMakeTarget(source);
     return found
       ? {
           args: ["make", found.target],
           source: `Makefile ${found.target} target`,
+          ...(source.includes("compose") && { mayStartCompose: true }),
           ...(found.processes && { makeProcesses: found.processes }),
         }
       : null;

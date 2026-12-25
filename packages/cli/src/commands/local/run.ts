@@ -154,6 +154,11 @@ import {
   readComposeProject,
 } from "./docker-compose.js";
 import {
+  type BackingServices,
+  startBackingServices,
+  startsCompose,
+} from "./backing-services.js";
+import {
   formatProcessCompose,
   hasProcessCompose,
   NEW_FILENAME,
@@ -705,8 +710,7 @@ async function autoDetectErrorMessage(
   const composeLines = compose
     ? [
         "",
-        `${compose.filename} only starts ready-made images: ${compose.services.join(", ")}. If your app needs them, start them first:`,
-        "  docker compose up -d",
+        `${compose.filename} only starts ready-made images: ${compose.services.join(", ")}. They start together with your app.`,
         `If one of them is your app: ${sentry`local run -- docker compose up`}`,
       ]
     : [];
@@ -930,6 +934,8 @@ type ResolvedCommands = {
   args: string[];
   commandSource: string;
   shellCommands?: readonly NamedCommand[] | undefined;
+  /** Whether a Compose file's databases can start with it. */
+  startsBacking?: boolean;
 };
 
 /**
@@ -954,7 +960,11 @@ async function resolveCommands(
         "app",
       );
     }
-    return { ...given, shellCommands: placed };
+    return {
+      ...given,
+      shellCommands: placed,
+      startsBacking: !startsCompose(placed.map(({ command }) => command)),
+    };
   }
   if (stripped.length > 0) {
     return { ...given, shellCommands: splitAppCommands(stripped) };
@@ -971,7 +981,13 @@ async function resolveCommands(
     for (const warning of file.warnings) {
       logger.warn(warning);
     }
-    return { ...given, shellCommands: file.processes };
+    return {
+      ...given,
+      shellCommands: file.processes,
+      startsBacking: !startsCompose(
+        file.processes.map(({ command }) => command),
+      ),
+    };
   }
   const detected = await detectDevCommand(cwd);
   if (!detected) {
@@ -1000,7 +1016,11 @@ async function resolveCommands(
     logger.info(
       `Detected ${detected.source}: ${processes.map(({ command }) => command).join(", ")}`,
     );
-    return { ...given, shellCommands: processes };
+    return {
+      ...given,
+      shellCommands: processes,
+      startsBacking: !detected.mayStartCompose,
+    };
   }
   logger.info(`Detected ${detected.source}: ${detected.args.join(" ")}`);
   if (detected.hint) {
@@ -1009,6 +1029,7 @@ async function resolveCommands(
   return {
     args: detected.args,
     commandSource: detected.source,
+    startsBacking: !(detected.mayStartCompose || startsCompose(detected.args)),
   };
 }
 
@@ -1255,7 +1276,7 @@ export const runCommand = buildCommand({
     if (!resolved) {
       return;
     }
-    const { args, commandSource, shellCommands } = resolved;
+    const { args, commandSource, shellCommands, startsBacking } = resolved;
     const composeProject = shellCommands
       ? undefined
       : await readComposeProject(args, this.cwd);
@@ -1292,12 +1313,21 @@ export const runCommand = buildCommand({
       flags.session === undefined &&
       (!shellCommands || single)
     ) {
-      yield* runWithVerify(single ? [single.command] : args, flags, {
-        cwd: single?.cwd ?? this.cwd,
-        commandSource,
-        named: single,
-        composeProject,
-      });
+      // Without this run's variables: the first event has to be the app's.
+      const backing = startsBacking
+        ? await startBackingServices(this.cwd)
+        : undefined;
+      try {
+        yield* runWithVerify(single ? [single.command] : args, flags, {
+          cwd: single?.cwd ?? this.cwd,
+          commandSource,
+          named: single,
+          composeProject,
+          backing,
+        });
+      } finally {
+        await backing?.stop();
+      }
       return;
     }
 
@@ -1428,6 +1458,7 @@ export const runCommand = buildCommand({
     let dsnBlockedBy: string | undefined;
     let worker = false;
     let compose: Awaited<ReturnType<typeof startCompose>>;
+    let backing: BackingServices | undefined;
     // Whether the daemon takes this run's process states, for restarts.
     let reportsProcesses = false;
     const runPid = inBackground ? process.pid : undefined;
@@ -1501,6 +1532,16 @@ export const runCommand = buildCommand({
         }
         return { ...app, captureUrl: ingestUrl };
       };
+      const injectCompose = (project: ComposeProject) =>
+        startCompose(
+          project,
+          (service) => urlsFor(service).ingestUrl,
+          this.cwd,
+          noteSender,
+        );
+      if (startsBacking) {
+        backing = await startBackingServices(this.cwd, injectCompose);
+      }
       if (shellCommands) {
         apps = await Promise.all(
           shellCommands.map(async (named) => ({
@@ -1524,14 +1565,7 @@ export const runCommand = buildCommand({
           logger.info(wranglerInjectedMessage());
           worker = true;
         }
-        compose =
-          composeProject &&
-          (await startCompose(
-            composeProject,
-            (service) => urlsFor(service).ingestUrl,
-            this.cwd,
-            noteSender,
-          ));
+        compose = composeProject && (await injectCompose(composeProject));
         apps = [
           {
             name: SINGLE_COMMAND_NAME,
@@ -1565,6 +1599,7 @@ export const runCommand = buildCommand({
       );
     } catch (err) {
       await compose?.cleanup();
+      await backing?.stop();
       await tail.cleanup();
       await releaseSession(true);
       throw err;
@@ -2043,6 +2078,7 @@ export const runCommand = buildCommand({
         await stopApps();
       }
       await compose?.cleanup();
+      await backing?.stop();
       for (const { forwarder } of procs) {
         forwarder?.dispose();
       }
@@ -2421,12 +2457,14 @@ async function* runWithVerify(
     commandSource,
     named,
     composeProject,
+    backing,
   }: {
     cwd: string;
     commandSource: string;
     /** The named command that `args` holds as one shell command line, if any. */
     named: NamedCommand | undefined;
     composeProject: ComposeProject | undefined;
+    backing: BackingServices | undefined;
   },
 ): AsyncGenerator<never, void, unknown> {
   const shell = named ? (named.shell ?? true) : false;
@@ -2643,6 +2681,7 @@ async function* runWithVerify(
     );
   } finally {
     await compose?.cleanup();
+    await backing?.stop();
     if (subscriptionId) {
       buffer.unsubscribe(subscriptionId);
     }

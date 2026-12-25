@@ -385,7 +385,7 @@ async function readProject(
 }
 
 /** The last line of what a failed Docker command said, or the error itself. */
-function failureReason(error: unknown): string {
+export function failureReason(error: unknown): string {
   const stderr =
     error instanceof Error && "stderr" in error ? String(error.stderr) : "";
   if (stderr.includes("unknown flag: --")) {

@@ -421,6 +421,84 @@ describe("Local daemon E2E", () => {
     spawnSync("docker", ["compose", "version"]).status === 0 &&
     spawnSync("docker", ["info"]).status === 0;
   test.skipIf(!hasDocker)(
+    "docker compose databases start before the app and stop after it",
+    { timeout: 120_000 },
+    async () => {
+      const cwd = join(getConfigDir(), `databases-${process.pid}`);
+      await mkdir(cwd, { recursive: true });
+      const loop = "trap 'exit 0' TERM; while :; do sleep 1; done";
+      const event = '{}\\n{"type":"event"}\\n{"message":"from the image"}';
+      const image = (command: string, more: object = {}) => ({
+        image: "busybox:1.37",
+        command: ["sh", "-c", `${command}; ${loop}`],
+        ...more,
+      });
+      await writeFile(
+        join(cwd, "compose.yaml"),
+        JSON.stringify({
+          services: {
+            db: image("sleep 1; touch /ready", {
+              healthcheck: {
+                test: ["CMD", "test", "-f", "/ready"],
+                interval: "1s",
+                retries: 30,
+              },
+            }),
+            api: image(
+              `printf '${event}' > /tmp/e; wget -q -O- --header 'Content-Type: application/x-sentry-envelope' --post-file /tmp/e $$SENTRY_SPOTLIGHT`,
+            ),
+          },
+        }),
+      );
+      const states = () =>
+        spawnSync(
+          "docker",
+          ["compose", "ps", "-a", "--format", "{{.Service}} {{.State}}"],
+          { cwd, encoding: "utf-8" },
+        )
+          .stdout.trim()
+          .split("\n")
+          .sort();
+      await writeFile(
+        join(cwd, "app.cjs"),
+        `const { execFileSync } = require("child_process");
+console.log("db is " + execFileSync("docker", ["compose", "ps", "db", "--format", "{{.Health}}"]));
+setTimeout(() => {}, 1000);`,
+      );
+      await writeFile(
+        join(cwd, "package.json"),
+        JSON.stringify({ scripts: { dev: "node app.cjs" } }),
+      );
+      const options = {
+        cwd,
+        env: {
+          SENTRY_CONFIG_DIR: getConfigDir(),
+          SENTRY_CLI_NO_TELEMETRY: "1",
+          SENTRY_AUTH_TOKEN: "",
+          SENTRY_TOKEN: "",
+        },
+      };
+      try {
+        const port = String(await availablePort());
+        const run = await runCli(
+          ["local", "run", "--session", "databases", "--port", port],
+          options,
+        );
+        expect(run.exitCode, run.stderr).toBe(0);
+        expect(run.stdout).toContain("db is healthy");
+        expect(states()).toEqual(["api exited", "db exited"]);
+        const { stdout } = await runCli(
+          ["issue", "list", "@local/databases", "-q", "process:api", "--json"],
+          options,
+        );
+        expect(stdout).toContain("from the image");
+      } finally {
+        spawnSync("docker", ["compose", "down", "-t", "0"], { cwd });
+      }
+    },
+  );
+
+  test.skipIf(!hasDocker)(
     "docker compose services send to the run by name",
     { timeout: 120_000 },
     async () => {

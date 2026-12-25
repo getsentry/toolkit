@@ -256,6 +256,12 @@ account.
   working run that never gets an event. In doubt, Compose starts, and a list
   of known database images is never kept. An image of the app that was built
   elsewhere looks like a database, so the error says how to start it anyway.
+- The services of such a file start before the apps that the run finds or gets
+  with `--app`, and get the run's variables, as an image can use Sentry too
+  (`sentry-local#backing-services`). The run touches only what it started: a
+  container that already runs is neither replaced nor stopped. A command that
+  the user types starts nothing extra, nor does one that uses Compose itself.
+  Without Docker the apps start anyway, as their database can be elsewhere.
 - A Makefile is read, never run, to find what to start: `make -n` runs its
   `$(shell ...)` calls. Targets that make would run side by side become
   processes only when that changes nothing else, and make still resolves what
@@ -377,6 +383,8 @@ account.
 - Compose services are senders of a run, not its processes: `session view`,
   `session restart`, and `--wait` see one `docker compose`, and captured output
   is under its name, not the service's.
+- `--verify` for one app starts a Compose file's databases without the run's
+  variables, so that only the app's own event counts.
 - Docker Compose gets no variables when a script, a Makefile, `--app`, or a
   process-compose file starts it, nor with rootless Docker or Podman on Linux.
 - `local run` reads no `process_log_ready` condition, `liveness_probe`,
