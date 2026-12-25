@@ -171,8 +171,8 @@ describe("command metadata in generated references", () => {
     ]);
     expect(docs).toContain(":::caution[Destructive]");
     expect(skill).toContain("**Destructive:**");
-    // Only the `project delete` section carries it
-    expect(docs.match(/:::caution\[Destructive\]/g)).toHaveLength(1);
+    // Only the `project delete` and `project unlink` sections carry it
+    expect(docs.match(/:::caution\[Destructive\]/g)).toHaveLength(2);
   });
 
   test("the generated project reference retains create examples", async () => {

@@ -71,6 +71,7 @@ const {
   mockGetWorkTreePrefix,
   mockGetCachedRepoProjects,
   mockSetCachedRepoProjects,
+  mockSaveRepositoryLink,
 } = vi.hoisted(() => ({
   mockGetDefaultOrganization: vi.fn<typeof getDefaultOrganization>(() => null),
   mockGetDefaultProject: vi.fn<typeof getDefaultProject>(() => null),
@@ -131,6 +132,13 @@ const {
   mockSetCachedRepoProjects: vi.fn(() => {
     /* no-op */
   }),
+  mockSaveRepositoryLink: vi.fn(async () => {
+    /* no-op */
+  }),
+}));
+
+vi.mock("../../src/lib/repository-link.js", () => ({
+  saveRepositoryLink: mockSaveRepositoryLink,
 }));
 
 vi.mock("../../src/lib/db/repo-project-cache.js", () => ({
@@ -251,6 +259,7 @@ function resetAllMocks() {
   mockGetWorkTreePrefix.mockReset();
   mockGetCachedRepoProjects.mockReset();
   mockSetCachedRepoProjects.mockReset();
+  mockSaveRepositoryLink.mockClear();
 
   // Set sensible defaults
   mockGetDefaultOrganization.mockReturnValue(null);
@@ -280,6 +289,25 @@ function resetAllMocks() {
   mockInferRepositoryName.mockReturnValue(undefined);
   mockGetWorkTreePrefix.mockReturnValue(undefined);
   mockGetCachedRepoProjects.mockReturnValue(undefined);
+}
+
+/** A DSN found in the checkout's code, already resolved to its project. */
+function checkoutDsn(projectId: string) {
+  return {
+    raw: `https://abc@o123.ingest.sentry.io/${projectId}`,
+    protocol: "https",
+    publicKey: "abc",
+    host: "o123.ingest.sentry.io",
+    projectId,
+    orgId: "123",
+    source: "code" as const,
+    resolved: {
+      orgSlug: "acme",
+      orgName: "Acme",
+      projectSlug: `project-${projectId}`,
+      projectName: `Project ${projectId}`,
+    },
+  };
 }
 
 /** Links `acme/web` to projects in two organizations. */
@@ -855,7 +883,16 @@ describe("resolveOrgAndProject", () => {
     expect(result).not.toBeNull();
     expect(result?.org).toBe("dsn-org");
     expect(result?.project).toBe("dsn-project");
-    expect(result?.fromDsn).toBe(true);
+  });
+
+  test("links the project of a DSN in the checkout, without waiting for it", async () => {
+    mockDetectDsn.mockResolvedValue(checkoutDsn("456"));
+    mockSaveRepositoryLink.mockReturnValueOnce(new Promise(() => {}));
+
+    const result = await resolveOrgAndProject({ cwd: "/test" });
+
+    expect(result?.projectId).toBe(456);
+    expect(mockSaveRepositoryLink.mock.calls).toEqual([["/test", result]]);
   });
 
   test("falls back to directory inference when DSN detection fails", async () => {
@@ -881,7 +918,7 @@ describe("resolveOrgAndProject", () => {
     expect(result).not.toBeNull();
     expect(result?.org).toBe("inferred-org");
     expect(result?.project).toBe("my-project");
-    expect(result?.fromDsn).toBeUndefined();
+    expect(mockSaveRepositoryLink).not.toHaveBeenCalled();
   });
 
   test("uses the strongest project linked to the git remote's repository", async () => {
@@ -951,6 +988,27 @@ describe("resolveOrgAndProject", () => {
 describe("resolveAllTargets", () => {
   beforeEach(() => {
     resetAllMocks();
+  });
+
+  test.each([
+    { name: "links a sole project", all: [checkoutDsn("456")], links: 1 },
+    {
+      name: "links none of several",
+      all: [checkoutDsn("456"), checkoutDsn("789")],
+      links: 0,
+    },
+  ])("$name", async ({ all, links }) => {
+    mockDetectAllDsns.mockResolvedValue({
+      primary: at(all, 0),
+      all,
+      hasMultiple: all.length > 1,
+      fingerprint: "",
+    });
+
+    const { targets } = await resolveAllTargets({ cwd: "/test" });
+
+    expect(targets).toHaveLength(all.length);
+    expect(mockSaveRepositoryLink).toHaveBeenCalledTimes(links);
   });
 
   test("returns single target from CLI flags", async () => {

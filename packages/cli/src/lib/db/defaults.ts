@@ -9,6 +9,7 @@
  * - `defaults.agent-skills` — agent skill install preference (`"on"` / `"off"`)
  * - `defaults.graphics` — inline terminal graphics preference (`"on"` / `"off"`)
  * - `defaults.tips` — `Tip:` hint preference (`"on"` / `"off"`)
+ * - `defaults.auto-link` — repository link preference (`"on"` / `"off"`)
  */
 
 import { getDatabase } from "./index.js";
@@ -26,6 +27,7 @@ export const ON_OFF_PREFERENCES = [
   "agent-skills",
   "graphics",
   "tips",
+  "auto-link",
 ] as const;
 
 /** Name of an on/off preference. */

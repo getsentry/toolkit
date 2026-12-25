@@ -96,6 +96,9 @@ sentry cli defaults graphics off
 # Hide Tip: hints in command output
 sentry cli defaults tips off
 
+# Stop linking projects to repositories automatically
+sentry cli defaults auto-link off
+
 # Clear a single default
 sentry cli defaults org --clear
 

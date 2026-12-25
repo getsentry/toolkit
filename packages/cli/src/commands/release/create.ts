@@ -26,7 +26,6 @@ import {
   resolveOrgAndProject,
   resolveTargetSlugs,
 } from "../../lib/resolve-target.js";
-import { saveRepositoryLink } from "../../lib/repository-link.js";
 import type { SentryRelease, WithOutputFields } from "../../types/index.js";
 import { type ReleaseTarget, releaseParameter } from "./parse.js";
 import { ReleaseCreateOutputSchema } from "../../generated/output-schemas/release.js";
@@ -55,7 +54,6 @@ async function resolveReleaseProjects(
   org: string,
   version: string,
   cwd: string,
-  dryRun: boolean,
 ): Promise<string[]> {
   if (flagProjects) {
     return flagProjects.flatMap((p) => p.split(",")).map((p) => p.trim());
@@ -64,10 +62,6 @@ async function resolveReleaseProjects(
   const detected = await resolveOrgAndProject({ cwd, usageHint: usage });
   const target = detected ? await resolveTargetSlugs(detected) : null;
   if (target?.org === org) {
-    if (!dryRun) {
-      // Not awaited: linking runs alongside the command and never rejects.
-      void saveRepositoryLink(cwd, target);
-    }
     return [target.project];
   }
   const source = target?.detectedFrom ? ` (from ${target.detectedFrom})` : "";
@@ -231,7 +225,6 @@ export const createCommand = buildCommand({
         org,
         version,
         this.cwd,
-        flags["dry-run"],
       ),
     };
     if (flags.ref) {

@@ -48,7 +48,7 @@ The `sentry` CLI follows conventions from well-known tools — if you're familia
 
 ### Safety Rules
 
-- Always confirm with the user before running destructive commands: `alert issues delete`, `alert metrics delete`, `cli uninstall`, `dashboard widget delete`, `integration delete`, `issue merge`, `issue unlink`, `project delete`, `release delete`, `team unlink`, `token delete`, `trial start`
+- Always confirm with the user before running destructive commands: `alert issues delete`, `alert metrics delete`, `cli uninstall`, `dashboard widget delete`, `integration delete`, `issue merge`, `issue unlink`, `project delete`, `project unlink`, `release delete`, `team unlink`, `token delete`, `trial start`
 - For mutations, verify the org/project context looks correct in the command output before proceeding with further changes
 - Never store or log authentication tokens — the CLI manages credentials automatically
 - If the CLI reports the wrong org/project, override with explicit `<org>/<project>` arguments
@@ -455,6 +455,7 @@ Work with Sentry projects
 - `sentry project delete <org/project>` — Delete a project
 - `sentry project list [<org/project>]` — List projects
 - `sentry project rename <org/project> <new-slug>` — Rename a project
+- `sentry project unlink <org/project> <repository>` — Unlink a repository from a project
 - `sentry project view [<org/project>]` — View details of a project
 
 → Full flags and examples: `references/project.md`

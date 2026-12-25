@@ -47,7 +47,6 @@ import {
   resolveOrgAndProject,
   resolveProjectBoundTarget,
 } from "./resolve-target.js";
-import { saveRepositoryLink } from "./repository-link.js";
 import { resolveEffectiveOrg } from "./region.js";
 import { setOrgProjectContext } from "./telemetry.js";
 
@@ -357,8 +356,6 @@ export function uploadArguments(options: {
       if (!resolved) {
         throw new ContextError("Organization and project", usageHint);
       }
-      // Not awaited: linking runs alongside the upload and never rejects.
-      void saveRepositoryLink(context.cwd, resolved);
       return resolved;
     },
   });

@@ -7,6 +7,7 @@
  * - `org` / `organization` — default organization slug
  * - `project` — default project slug
  * - `telemetry` — telemetry preference (on/off)
+ * - `auto-link` — link detected projects to the git repository (on/off)
  * - `url` — Sentry instance URL (for self-hosted)
  * - `ca-cert` — path to PEM file with custom CA certificates
  */
@@ -261,6 +262,7 @@ export const defaultsCommand = buildCommand({
       "| `agent-skills` | Install agent skills on setup/upgrade (on/off, yes/no, true/false, 1/0) |\n" +
       "| `graphics` | Render images inline on capable terminals (on/off, yes/no, true/false, 1/0) |\n" +
       "| `tips` | Show `Tip:` hints in command output (on/off, yes/no, true/false, 1/0). `SENTRY_DISABLE_TIPS` overrides it at runtime |\n" +
+      "| `auto-link` | Link projects found from a DSN to the git repository in Sentry (on/off, yes/no, true/false, 1/0) |\n" +
       "| `url` | Sentry instance URL (for self-hosted installations) |\n" +
       "| `headers` | Custom HTTP headers for self-hosted proxies (semicolon-separated `Name: Value`) |\n" +
       "| `ca-cert` | Path to PEM file with custom CA certificates (for corporate proxies) |",
@@ -310,6 +312,10 @@ export const defaultsCommand = buildCommand({
       {
         description: "Hide Tip: hints in command output",
         run: "cli defaults tips off",
+      },
+      {
+        description: "Stop linking projects to repositories automatically",
+        run: "cli defaults auto-link off",
       },
       {
         description: "Clear a single default",

@@ -11,6 +11,7 @@ const {
   mockGetProject,
   mockInferRepositoryName,
   mockBaseUrl,
+  mockDetectAllDsns,
 } = vi.hoisted(() => ({
   mockFindSentryRepository: vi.fn(),
   mockLink: vi.fn(),
@@ -18,6 +19,7 @@ const {
   mockGetProject: vi.fn(),
   mockInferRepositoryName: vi.fn(),
   mockBaseUrl: vi.fn(() => "https://sentry.io"),
+  mockDetectAllDsns: vi.fn(),
 }));
 
 vi.mock("../../src/lib/api/repositories.js", () => ({
@@ -27,6 +29,9 @@ vi.mock("../../src/lib/api/repositories.js", () => ({
 }));
 vi.mock("../../src/lib/api/projects.js", () => ({
   getProject: mockGetProject,
+}));
+vi.mock("../../src/lib/dsn/index.js", () => ({
+  detectAllDsns: mockDetectAllDsns,
 }));
 vi.mock("../../src/lib/git.js", () => ({
   inferRepositoryName: mockInferRepositoryName,
@@ -39,9 +44,14 @@ import {
   getCachedRepoProjects,
   setCachedRepoProjects,
 } from "../../src/lib/db/repo-project-cache.js";
-import { abortBackgroundRequests } from "../../src/lib/background-requests.js";
+import { setOnOffPreference } from "../../src/lib/db/defaults.js";
+import { endBackgroundRequests } from "../../src/lib/background-requests.js";
 import { ApiError, RateLimitError } from "../../src/lib/errors.js";
-import { saveRepositoryLink } from "../../src/lib/repository-link.js";
+import { markDryRun, withInvocation } from "../../src/lib/env.js";
+import {
+  rememberUnlink,
+  saveRepositoryLink,
+} from "../../src/lib/repository-link.js";
 import { useTestConfigDir } from "../helpers.js";
 
 useTestConfigDir("repository-link-");
@@ -50,7 +60,6 @@ const WEB = {
   org: "acme",
   project: "web",
   projectId: 10,
-  fromDsn: true,
 } as const;
 /** A DSN whose project is not cached: only its ID is known. */
 const WEB_BY_ID = { ...WEB, project: "10" } as const;
@@ -67,6 +76,7 @@ beforeEach(() => {
   mockFindSentryRepository.mockReset();
   mockLink.mockReset();
   mockLink.mockResolvedValue(undefined);
+  mockGetProject.mockReset();
   mockHasTrustedLink.mockReset();
   mockHasTrustedLink.mockResolvedValue(false);
   mockInferRepositoryName.mockReset();
@@ -75,6 +85,12 @@ beforeEach(() => {
     remote: "origin",
   });
   mockBaseUrl.mockReturnValue("https://sentry.io");
+  mockDetectAllDsns.mockResolvedValue({
+    all: [
+      { projectId: "10", source: "code" },
+      { projectId: "10", source: "env_file" },
+    ],
+  });
 });
 
 /** What linking `target` prints on stderr. */
@@ -124,8 +140,45 @@ describe("saveRepositoryLink", () => {
     expect(await printedBy(WEB)).not.toContain("Linked");
   });
 
-  test("does nothing for a project that no DSN named", async () => {
-    await saveRepositoryLink("/repo", { org: "acme", project: "web" });
+  test("says how to undo the link", async () => {
+    mockFindSentryRepository.mockResolvedValue(repoWithProjects([]));
+
+    expect(await printedBy(WEB)).toContain(
+      "project unlink acme/web acme/web --yes",
+    );
+  });
+
+  test("does not link a pair again that was unlinked here", async () => {
+    mockFindSentryRepository.mockResolvedValue(repoWithProjects([]));
+    rememberUnlink("10", "77");
+
+    await saveRepositoryLink("/repo", WEB);
+
+    expect(mockLink).not.toHaveBeenCalled();
+  });
+
+  test("still links a project after another repository was unlinked from it", async () => {
+    mockFindSentryRepository.mockResolvedValue(repoWithProjects([]));
+    rememberUnlink("10", "78");
+
+    await saveRepositoryLink("/repo", WEB);
+
+    expect(mockLink).toHaveBeenCalledTimes(1);
+  });
+
+  test("does nothing with the auto-link preference off", async () => {
+    setOnOffPreference("auto-link", false);
+
+    await saveRepositoryLink("/repo", WEB);
+
+    expect(mockFindSentryRepository).not.toHaveBeenCalled();
+  });
+
+  test("does nothing with --dry-run", async () => {
+    await withInvocation(process.env, async () => {
+      markDryRun();
+      await saveRepositoryLink("/repo", WEB);
+    });
 
     expect(mockFindSentryRepository).not.toHaveBeenCalled();
   });
@@ -152,6 +205,34 @@ describe("saveRepositoryLink", () => {
   test("leaves a project alone that is linked to another repository", async () => {
     mockFindSentryRepository.mockResolvedValue(repoWithProjects([]));
     mockHasTrustedLink.mockResolvedValue(true);
+
+    await saveRepositoryLink("/repo", WEB);
+
+    expect(mockLink).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    {
+      name: "the DSNs name several projects",
+      all: [
+        { projectId: "10", source: "code" },
+        { projectId: "42", source: "code" },
+      ],
+    },
+    {
+      name: "the DSN comes from the environment",
+      all: [{ projectId: "10", source: "env" }],
+    },
+    {
+      name: "the code names another project than the environment",
+      all: [
+        { projectId: "42", source: "code" },
+        { projectId: "10", source: "env" },
+      ],
+    },
+  ])("does not link when $name", async ({ all }) => {
+    mockFindSentryRepository.mockResolvedValue(repoWithProjects([]));
+    mockDetectAllDsns.mockResolvedValue({ all });
 
     await saveRepositoryLink("/repo", WEB);
 
@@ -197,22 +278,56 @@ describe("saveRepositoryLink", () => {
     expect(mockLink).toHaveBeenCalledTimes(2);
   });
 
-  test("aborts when the command finishes, and tries again on the next run", async () => {
-    mockFindSentryRepository.mockResolvedValue(repoWithProjects([]));
-    mockLink.mockImplementationOnce(
-      (_org: string, _project: string, _repo: string, signal: AbortSignal) =>
+  test("aborts a lookup when the command finishes, and tries again on the next run", async () => {
+    mockFindSentryRepository.mockImplementationOnce(
+      (_org: string, _repo: string, _expand: string[], signal: AbortSignal) =>
         new Promise((_resolve, reject) => {
           signal.addEventListener("abort", () => reject(new Error("aborted")));
         }),
     );
 
     const pending = saveRepositoryLink("/repo", WEB);
-    await vi.waitFor(() => expect(mockLink).toHaveBeenCalledTimes(1));
-    abortBackgroundRequests();
+    await endBackgroundRequests();
     await pending;
+    expect(mockLink).not.toHaveBeenCalled();
+
+    mockFindSentryRepository.mockResolvedValue(repoWithProjects([]));
     await saveRepositoryLink("/repo", WEB);
 
-    expect(mockLink).toHaveBeenCalledTimes(2);
+    expect(mockLink).toHaveBeenCalledTimes(1);
+  });
+
+  test("starts no link once the command has finished", async () => {
+    mockFindSentryRepository.mockResolvedValue(repoWithProjects([]));
+    const project = Promise.withResolvers<{ id: string; slug: string }>();
+    mockGetProject.mockReturnValue(project.promise);
+
+    const pending = saveRepositoryLink("/repo", WEB_BY_ID);
+    await vi.waitFor(() => expect(mockGetProject).toHaveBeenCalled());
+    await endBackgroundRequests();
+    project.resolve({ id: "10", slug: "web" });
+    await pending;
+
+    expect(mockLink).not.toHaveBeenCalled();
+  });
+
+  test("a link being saved when the command finishes is still reported", async () => {
+    mockFindSentryRepository.mockResolvedValue(repoWithProjects([]));
+    const saved = Promise.withResolvers<void>();
+    mockLink.mockReturnValue(saved.promise);
+    const write = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+
+    try {
+      void saveRepositoryLink("/repo", WEB);
+      await vi.waitFor(() => expect(mockLink).toHaveBeenCalledTimes(1));
+      const ended = endBackgroundRequests();
+      saved.resolve();
+      await ended;
+
+      expect(write.mock.calls.join("")).toContain("Linked project 'acme/web'");
+    } finally {
+      write.mockRestore();
+    }
   });
 
   test("does nothing when Sentry does not know the repository", async () => {
