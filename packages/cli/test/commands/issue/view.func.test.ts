@@ -283,6 +283,14 @@ describe("issue view related issues", () => {
     );
   });
 
+  test("an empty --fields keeps the issues --related asks for", async () => {
+    const parsed = JSON.parse(
+      await view({ related: ["same_title"], fields: [] }),
+    );
+
+    expect(parsed.relatedIssues.issues).toHaveLength(1);
+  });
+
   test("looks up each of several issues", async () => {
     vi.spyOn(issueUtils, "resolveIssue").mockImplementation(
       async ({ issueArg }) => {

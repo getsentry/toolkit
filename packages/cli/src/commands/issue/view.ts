@@ -88,7 +88,8 @@ function resolveRelationTypes({
 }: ViewFlags): readonly IssueRelationType[] | undefined {
   const types =
     typeof related === "string" ? parseIssueRelationTypes(related) : related;
-  if (!(json && fields)) {
+  // An empty `--fields` filters nothing out.
+  if (!(json && fields?.length)) {
     return types;
   }
   return isRequested(fields, "relatedIssues")
