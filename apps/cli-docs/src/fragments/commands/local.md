@@ -75,7 +75,7 @@ Sentry.init({
 
 While `sentry local run` is active, browser events then go only to your machine. If your API runs on another origin, its CORS settings must allow the `sentry-trace` and `baggage` headers.
 
-If your page isn't served from `localhost`, allow its origin: `sentry local run -A https://myapp.local -- npm run dev`.
+This works from any origin, such as `https://myapp.local`. Only code that sends to a fixed `http://localhost:8969`, such as `spotlightBrowserIntegration()` without a `sidecarUrl`, gets a 403 from a page that isn't on `localhost`. Pass it `sidecarUrl: localUrl`, or allow the origin: `sentry local run -A https://myapp.local -- npm run dev`.
 
 ### Cloudflare Workers
 

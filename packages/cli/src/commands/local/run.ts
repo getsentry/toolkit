@@ -841,7 +841,8 @@ export const runCommand = buildCommand({
         run: "local run --open -- npm run dev",
       },
       {
-        description: "Let a browser app on a custom dev origin send events",
+        description:
+          "Let pages of a custom origin send to a hard-coded localhost:8969",
         run: "local run -A https://myapp.local -- npm run dev",
       },
       {

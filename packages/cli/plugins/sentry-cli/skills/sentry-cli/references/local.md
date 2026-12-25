@@ -177,7 +177,7 @@ sentry local serve --quiet
 # Stream JSON records for scripts and agents
 sentry local serve --json
 
-# Let a browser app on a custom dev origin send events
+# Let pages of a custom origin send to a hard-coded localhost:8969
 sentry local serve -A https://myapp.local
 
 # Start the server and open the Sentry Local UI
@@ -468,7 +468,7 @@ sentry local session close app
 # Run your app and open the Sentry Local UI
 sentry local run --open -- npm run dev
 
-# Let a browser app on a custom dev origin send events
+# Let pages of a custom origin send to a hard-coded localhost:8969
 sentry local run -A https://myapp.local -- npm run dev
 
 # Stream agent-relevant JSON records without SDK housekeeping envelopes

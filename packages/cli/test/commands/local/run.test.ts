@@ -2702,12 +2702,13 @@ setTimeout(() => {}, 3000);
       process.execPath,
       "-e",
       `const headers = { Origin: "https://myapp.local", "Access-Control-Request-Method": "POST" };
-       require("node:http").request(process.env.VITE_SENTRY_SPOTLIGHT, { method: "OPTIONS", headers }, (res) => {
+       const url = new URL("/stream", process.env.VITE_SENTRY_SPOTLIGHT);
+       require("node:http").request(url, { method: "OPTIONS", headers }, (res) => {
          process.exit(res.headers["access-control-allow-origin"] === headers.Origin ? 0 : 7);
        }).end();`,
     );
     expect(spawnCapture.env?.["VITE_SENTRY_SPOTLIGHT"]).toMatch(
-      /^http:\/\/127\.0\.0\.1:\d+\/stream$/,
+      /^http:\/\/127\.0\.0\.1:\d+\/stream\/[\w-]+\/process\/1$/,
     );
   });
 });

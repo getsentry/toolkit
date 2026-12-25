@@ -117,7 +117,10 @@ the DSN into each envelope header, so the daemon drops the header's `dsn` key
 before it stores or streams a session envelope.
 Anything on the machine that can reach the daemon can read or send to any
 session. Browser pages can't: the daemon answers only loopback requests, and
-only loopback pages and the hosted viewer pass its origin checks.
+only loopback pages and the hosted viewer pass its origin checks. The exception
+is sending events to a URL with the session's ID, which pages of any origin
+can do. With the session's name, or at `/stream` and
+`/api/<project>/envelope/`, they get a 403.
 Use `--clientId <key>` to make session creation idempotent for retries. Once a
 retained session expires, reusing its key creates a fresh session.
 A session ID resolves to exactly that session. For reads, a name resolves to its newest

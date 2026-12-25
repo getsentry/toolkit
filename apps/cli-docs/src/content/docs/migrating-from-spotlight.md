@@ -120,7 +120,8 @@ Change your setup when:
   events go to the newest open one. Have the SDK read `SENTRY_SPOTLIGHT`.
 - **A `.env` file sets your `SENTRY_DSN`.** `local run` replaces it, so events
   no longer go to Sentry too. Set `SENTRY_DSN` in the environment to keep it.
-- **Your page isn't served from `localhost`.** See
+- **Your page isn't served from `localhost`, and its SDK hard-codes port
+  8969.** See
   [Browser origins](#browser-origins).
 
 [SDK setup](/commands/local/#sdk-setup) covers each runtime, including the
@@ -210,14 +211,22 @@ server's command.
 
 ## Browser origins
 
-`sentry local` accepts browser requests from loopback origins, such as
-`http://localhost:3000`, and from local.sentry.dev. For a page served from
-another origin, such as `https://myapp.local` or a tunnel, list it with
-`-A, --allowed-origin`, as with Spotlight:
+Pages of any origin, such as `https://myapp.local`, can send events to the
+URLs that `sentry local run` gives your app, such as `VITE_SENTRY_SPOTLIGHT`.
+These contain the session's ID, so other websites can't guess them.
+
+A page that isn't on `localhost` gets a 403 when it sends to a fixed
+`http://localhost:8969`, as `spotlightBrowserIntegration()` does without a
+`sidecarUrl`. Pass that integration the URL from `local run` as its
+`sidecarUrl`, or list the origin with `-A, --allowed-origin`, as with
+Spotlight:
 
 ```bash
 sentry local run -A https://myapp.local -- npm run dev
 ```
+
+Listed origins can also read the session's events. Otherwise, only pages on
+`localhost` and local.sentry.dev can.
 
 Some things differ from Spotlight:
 

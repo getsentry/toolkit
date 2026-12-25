@@ -155,12 +155,11 @@ export async function joinCommandSession(
   const listenUrl = listener && formatLocalServerUrl(flags.host, listener.port);
   return {
     ...joined,
-    // The session's own URLs work only from pages and machines it trusts.
+    // The session's own URLs work only on this machine.
     ...(opensUp &&
       listenUrl && {
-        ingestUrl: `${listenUrl}/stream`,
-        dsn: localDsn(`${listenUrl}/stream`),
-        processUrls: false,
+        ingestUrl: `${listenUrl}/stream/${joined.id}`,
+        dsn: localDsn(`${listenUrl}/stream/${joined.id}`),
       }),
     ownBuffer: host?.sessionStore.getBuffer(joined.id),
     listenUrl,

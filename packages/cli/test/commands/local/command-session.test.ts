@@ -115,9 +115,9 @@ test.each([
   expect(session.label).toBe("shop");
   expect(session.ownBuffer).toBeDefined();
   expect(session.listenUrl).toMatch(LISTENS);
-  // A container or a page of a listed origin can't use the session's own URL.
+  // A container can't use the session's own URL.
   if (!("oneOff" in options)) {
-    expect(session.ingestUrl).toBe(`${session.listenUrl}/stream`);
+    expect(session.ingestUrl).toBe(`${session.listenUrl}/stream/${session.id}`);
   }
   await session.release();
   expect(await daemon.getRunningLocalDaemon()).toBe(undefined);

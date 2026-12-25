@@ -1709,6 +1709,62 @@ fetch(dsn.origin + path + "/api/0/envelope/", {
     ]);
   }, 30_000);
 
+  test.each([[], ["--host", "0.0.0.0"]])(
+    "takes events that a page on another origin sends to its run's URLs (%s %s)",
+    async (...flags: string[]) => {
+      const app = join(getConfigDir(), "page.cjs");
+      // What an SDK in a page at https://myapp.local sends: with a DSN, a plain
+      // POST; with `spotlightBrowserIntegration`, one after a preflight.
+      await writeFile(
+        app,
+        `const { SENTRY_DSN, VITE_SENTRY_SPOTLIGHT } = process.env;
+const Origin = "https://myapp.local";
+const event = (message) => '{}\\n{"type":"event"}\\n' + JSON.stringify({ message });
+const dsn = SENTRY_DSN.replace("key@", "").replace(/\\/0$/, "/api/0/envelope/");
+const send = async (url, method, headers, body) => {
+  const { status, headers: answered } = await fetch(url, { method, headers: { Origin, ...headers }, body });
+  return [status, answered.get("access-control-allow-origin")];
+};
+(async () => {
+  const plain = { "Content-Type": "text/plain" };
+  console.log(JSON.stringify({
+    dsn: await send(dsn, "POST", plain, event("by DSN")),
+    preflight: await send(VITE_SENTRY_SPOTLIGHT, "OPTIONS", { "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "content-type" }),
+    url: await send(VITE_SENTRY_SPOTLIGHT, "POST", { "Content-Type": "application/x-sentry-envelope" }, event("by URL")),
+    guessed: await send(new URL("/stream", VITE_SENTRY_SPOTLIGHT), "POST", plain, event("guessed")),
+    read: await send(VITE_SENTRY_SPOTLIGHT, "GET"),
+  }));
+})();`,
+      );
+      const port = String(await availablePort());
+      const result = await runCli(
+        ["local", "run", "--port", port, ...flags, "--", process.execPath, app],
+        {
+          env: {
+            SENTRY_CONFIG_DIR: getConfigDir(),
+            SENTRY_CLI_NO_TELEMETRY: "1",
+            SENTRY_DSN: "",
+          },
+        },
+      );
+      expect(result.exitCode, result.stderr).toBe(0);
+      const sent = /^\{"dsn".*$/m.exec(result.stdout)?.[0] ?? "{}";
+      const taken = "https://myapp.local";
+      expect(JSON.parse(sent)).toEqual({
+        dsn: [200, taken],
+        preflight: [204, taken],
+        url: [200, taken],
+        guessed: [403, null],
+        // `run --host` serves no events at all.
+        read: [flags.length > 0 ? 404 : 403, null],
+      });
+      expect(result.stderr).toContain("by DSN");
+      expect(result.stderr).toContain("by URL");
+      expect(result.stderr).not.toContain("guessed");
+    },
+    30_000,
+  );
+
   test("leaves no session behind when the app cannot start", async () => {
     const result = await runCli(
       [

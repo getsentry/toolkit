@@ -108,8 +108,14 @@ account.
   daemon through its discovery file, never by its port, and session URLs carry
   the port it got. A `--port` that is taken fails with an error.
 - Session URLs carry no key. Any process on the machine can read or send to a
-  session; browser pages can reach the daemon only from loopback origins and
-  the hosted viewer.
+  session. Browser pages can read one only from loopback origins and the
+  hosted viewer.
+- Pages of any origin can send events to a URL with the session's ID, which
+  `local run` gives its apps, so an app on `https://myapp.local` doesn't lose
+  its events without a word. At a URL that any website can guess, such as
+  `/stream` or one with the session's name, only loopback pages can. Agents
+  read sessions, so no website may add events to them
+  (`sentry-local#page-origins`).
 - With `--allowed-origin`, browser pages of the listed origins and hostnames
   can also reach the address that `local serve` or `local run` listens on. The
   hosted viewer can only read the stream there, even when listed. The daemon

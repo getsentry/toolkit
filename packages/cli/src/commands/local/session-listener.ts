@@ -10,8 +10,12 @@ import { Hono } from "hono";
 import { proxy } from "hono/proxy";
 import { logger } from "../../lib/logger.js";
 import { createAllowedOrigins, isAllowedOrigin } from "./allowed-origins.js";
-import { UNSCOPED_INGEST_RE } from "./control-plane.js";
-import { isLoopbackAddressed, isLoopbackHost } from "./loopback.js";
+import { requestedMethod, UNSCOPED_INGEST_RE } from "./control-plane.js";
+import {
+  isLoopbackAddressed,
+  isLoopbackHost,
+  LOOPBACK_ORIGIN_RE,
+} from "./loopback.js";
 import { SERVER_IDENTIFIER } from "./server.js";
 import { getLocalUiConnectionUrl } from "./ui.js";
 
@@ -27,6 +31,14 @@ function sessionUrlFor(
   { url, method, reads }: { url: string; method: string; reads: boolean },
 ): string | undefined {
   const { pathname, search, searchParams } = new URL(url);
+  const own = new URL(streamUrl);
+  if (pathname.startsWith(own.pathname)) {
+    const rest = pathname.slice(own.pathname.length);
+    return method === "POST" &&
+      UNSCOPED_INGEST_RE.test(rest.replace(/^\/process\/[^/]+/, ""))
+      ? `${streamUrl}${rest}${search}`
+      : undefined;
+  }
   const ingest = method === "POST" && UNSCOPED_INGEST_RE.exec(pathname);
   if (ingest) return `${streamUrl}${ingest[1] ?? ""}${search}`;
   if (!reads || method !== "GET") return undefined;
@@ -109,16 +121,19 @@ export function createSessionListener(
     c.header("X-Powered-By", SERVER_IDENTIFIER);
   });
   app.get("/health", (c) => {
-    // Commands on other machines can't join it, so they needn't know it.
-    if (isLoopbackHost(host)) c.header(SESSION_HEADER, id);
+    // Only for commands on this machine: any page that knows the ID may send
+    // events, and one can read this under a hostname of its own.
+    if (
+      isLoopbackHost(host) &&
+      isLoopbackAddressed(c.req.url, c.req.header("host"))
+    ) {
+      c.header(SESSION_HEADER, id);
+    }
     return c.text("OK");
   });
   app.all("*", async (c) => {
     const { url } = c.req;
-    const method =
-      c.req.method === "OPTIONS"
-        ? (c.req.header("access-control-request-method") ?? "")
-        : c.req.method;
+    const method = requestedMethod(c.req);
     // On loopback, only SDKs may use another name for this machine, such as
     // `host.docker.internal`, so no website can read events by DNS rebinding.
     const isLocal = isLoopbackAddressed(url, c.req.header("host"));
@@ -137,9 +152,17 @@ export function createSessionListener(
     // from the app's requests by the address that the SDK used.
     const { host: authority, port } = new URL(url);
     const sessionHost = isLocal ? authority : `localhost:${port || "80"}`;
-    // The session knows only loopback origins, and refuses pages of others.
+    // Reads by pages of other origins are up to the session, which knows only
+    // loopback ones. So are events for its own URL, which it takes from any.
     const origin = c.req.header("origin");
     const isAllowed = isAllowedOrigin(allowed, origin);
+    if (
+      method === "POST" &&
+      !c.req.path.startsWith(new URL(streamUrl).pathname) &&
+      !(isAllowed || !origin || LOOPBACK_ORIGIN_RE.test(origin))
+    ) {
+      return c.body(null, 403);
+    }
     if (isAllowed) headers.set("origin", "http://localhost");
     const response = await proxy(target, {
       raw: c.req.raw,

@@ -916,7 +916,7 @@ describe("OTLP/HTTP", () => {
 });
 
 describe("OTLP/HTTP on a daemon session", () => {
-  test("takes traces and logs under the session URL, and only from loopback origins", async () => {
+  test("takes traces and logs under the session URL, from any origin", async () => {
     const plane = createLocalControlPlane({ controlToken: "otlp-test" });
     const session = plane.sessionStore.create({ label: "otel", cwd: "/work" });
     const post = (path: string, headers: Record<string, string> = {}) =>
@@ -933,7 +933,7 @@ describe("OTLP/HTTP on a daemon session", () => {
     expect((await post("/v1/logs/")).status).toBe(200);
     expect(
       (await post("/v1/traces", { Origin: "https://example.com" })).status,
-    ).toBe(403);
+    ).toBe(200);
     expect(
       (
         await plane.app.request(
@@ -950,7 +950,7 @@ describe("OTLP/HTTP on a daemon session", () => {
       .read({ all: true })
       .map((container) => container.getEventTypes());
     expect(types).toEqual(expect.arrayContaining([["log"], ["span"]]));
-    expect(types).toHaveLength(2);
+    expect(types).toHaveLength(3);
 
     plane.sessionStore.close(session.id);
     const closed = await post("/v1/traces");

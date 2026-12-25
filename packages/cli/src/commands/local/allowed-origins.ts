@@ -113,7 +113,7 @@ export function validateAllowedOriginsScope(
 ): void {
   if (entries?.length && session !== undefined) {
     throw new ValidationError(
-      "--allowed-origin cannot be used with --session. Daemon sessions accept browser pages only from loopback origins and the hosted viewer.",
+      "--allowed-origin cannot be used with --session. Pages of any origin can already send events to the URLs that a run gives your app.",
       FLAG,
     );
   }

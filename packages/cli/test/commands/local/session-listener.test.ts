@@ -178,6 +178,34 @@ describe("browser origins", () => {
     await responses[2].body?.cancel();
   });
 
+  test("takes events from pages of any origin at a URL with the session's ID", async () => {
+    // As `local run --host 0.0.0.0` gives it to its apps.
+    const app = session.listener({ host: "0.0.0.0", reads: false });
+    const origin = "https://myapp.local";
+    for (const suffix of ["", "/process/web/api/0/envelope/"]) {
+      const url = `${LAN}/stream/${session.id}${suffix}`;
+      const event = `{}\n{"type":"event"}\n{"message":"to '${suffix}'"}`;
+      for (const init of [preflight(origin), post({ Origin: origin }, event)]) {
+        // oxlint-disable-next-line no-await-in-loop -- posts in order
+        const response = await app.request(url, init);
+        expect(response.ok, `${init.method} ${url}`).toBe(true);
+        expect(response.headers.get("access-control-allow-origin")).toBe(
+          origin,
+        );
+      }
+    }
+    expect(session.buffer.read({ all: true })).toHaveLength(2);
+  });
+
+  test("names the session only to requests for this machine", async () => {
+    // A website can point a hostname of its own here, and then read this.
+    const health = await session
+      .listener()
+      .request("http://evil.example:8969/health");
+    expect(health.status).toBe(200);
+    expect(health.headers.get("x-sentry-local-session")).toBe(null);
+  });
+
   test("refuses pages of other origins", async () => {
     const app = session.listener({ allowedOrigins: ["https://myapp.local"] });
     const url = "http://localhost:8969/stream";

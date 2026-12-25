@@ -1088,7 +1088,8 @@ export const serverCommand = buildCommand({
         run: "local serve --json",
       },
       {
-        description: "Let a browser app on a custom dev origin send events",
+        description:
+          "Let pages of a custom origin send to a hard-coded localhost:8969",
         run: "local serve -A https://myapp.local",
       },
       {
