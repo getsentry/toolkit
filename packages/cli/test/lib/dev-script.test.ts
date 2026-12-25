@@ -129,10 +129,21 @@ describe("detectDevCommand", () => {
 
   test("detects go.mod", async () => {
     await writeFile(join(tmpDir, "go.mod"), "module example.com/myapp");
+    await writeFile(join(tmpDir, "main.go"), "// x\npackage main\n");
     const result = await detectDevCommand(tmpDir);
     expect(result).not.toBeNull();
     expect(result!.args).toEqual(["go", "run", "."]);
     expect(result!.source).toBe("go.mod");
+  });
+
+  test.each([
+    ["lib.go", "package lib\n"],
+    ["main_test.go", "package main\n"],
+    ["gen.go", "//go:build ignore\n\npackage main\n"],
+  ])("ignores a go.mod with only %s", async (name, source) => {
+    await writeFile(join(tmpDir, "go.mod"), "module example.com/myapp");
+    await writeFile(join(tmpDir, name), source);
+    expect(await detectDevCommand(tmpDir)).toBeNull();
   });
 
   test.each([
@@ -478,6 +489,7 @@ describe("detectDevCommand: Flask", () => {
 
   test("ignores FLASK_APP outside a Python project", async () => {
     await writeFile(join(tmpDir, "go.mod"), "module example.com/myapp");
+    await writeFile(join(tmpDir, "main.go"), "// x\npackage main\n");
     const result = await detectDevCommand(tmpDir, {
       env: { FLASK_APP: "app" },
     });
@@ -933,6 +945,7 @@ describe("detectDevCommand: Rust, Ruby, and PHP", () => {
     await writeFile(join(tmpDir, "Cargo.toml"), CARGO);
     await touch("src", "main.rs");
     await writeFile(join(tmpDir, "go.mod"), "module example.com/myapp");
+    await writeFile(join(tmpDir, "main.go"), "// x\npackage main\n");
     await writeFile(join(tmpDir, "compose.yml"), "services: {}\n");
     const result = await detectDevCommand(tmpDir);
     expect(result!.source).toBe("Cargo.toml");

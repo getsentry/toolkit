@@ -129,7 +129,11 @@ function runArgs(options: DetachedRunOptions): string[] {
     ...(maxEnvelopes === undefined
       ? []
       : ["--max-envelopes", String(maxEnvelopes)]),
-    ...apps.flatMap((app) => ["--app", `${app.name}=${app.command}`]),
+    ...apps.flatMap(({ name, command: line, cwd }) => [
+      "--app",
+      `${name}=${line}`,
+      ...(cwd === undefined ? [] : ["--app-cwd", `${name}=${cwd}`]),
+    ]),
     ...(command.length > 0 ? ["--", ...command] : []),
   ];
 }

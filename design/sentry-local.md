@@ -249,6 +249,10 @@ account.
   names, before it looks for one dev command. The file only fills in the
   same named processes that `--app` gives; nothing writes one, and the
   process-compose binary is never needed.
+- When a run finds nothing to start, the error names the apps in the project's
+  folders as `--app` options to paste. It never starts them
+  (`sentry-local#suggested-apps`): in real projects such a guess is often
+  wrong, incomplete, or has two apps on one port.
 - A Makefile is read, never run, to find what to start: `make -n` runs its
   `$(shell ...)` calls. Targets that make would run side by side become
   processes only when that changes nothing else, and make still resolves what
@@ -282,6 +286,13 @@ account.
   file behaves the same in both. When a dependency fails, the processes that
   wait for it are skipped and the run fails: it never waits for something
   that can't happen, nor passes with a process missing.
+- An `--app` runs in its `--app-cwd`, or else in the folder of the run's
+  directory that has its name, or else in that directory. `@root` after the
+  name, or as the name, and the name of the run's directory itself always
+  mean that directory, so a command for the project's root needs no
+  `--app-cwd` next to it. A command never
+  needs a `cd`, which would hide the folder that decides the app's language
+  and dotenv files.
 - Each process of a run has a name: the name of its `--app name=command` or
   its process-compose entry, or else its 1-based position. Two processes of a run never share
   a name. Captured output carries it as `service.name`.

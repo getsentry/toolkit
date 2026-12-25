@@ -22,7 +22,7 @@ import {
 } from "node:child_process";
 import type { Server } from "node:http";
 import type { Writable } from "node:stream";
-import { join, relative, resolve } from "node:path";
+import { join, relative, resolve, sep } from "node:path";
 import { isatty } from "node:tty";
 import type { Hono } from "hono";
 import type { SentryContext } from "../../context.js";
@@ -153,9 +153,11 @@ import {
   dependencyStatus,
 } from "./process-dependencies.js";
 import {
-  checkAppNames,
+  type AppFolder,
   type NamedCommand,
+  parseAppCwdFlag,
   parseAppFlag,
+  placeApps,
   SINGLE_COMMAND_NAME,
 } from "./process-names.js";
 import { defaultSessionName, parseSessionName } from "./session-name.js";
@@ -170,6 +172,7 @@ import {
 } from "./detached-run.js";
 import { createPageVisitor } from "./page-visit.js";
 import { COMPOSE_STOP_GRACE_MS, gracefulKill } from "./stop-app.js";
+import { appOptions, findSuggestedApps } from "./suggested-apps.js";
 import { addItemTypes, waitForServices } from "./verify-services.js";
 import type { LocalProcess } from "../../output-schemas/local.js";
 
@@ -193,6 +196,8 @@ type RunFlags = {
   readonly "allowed-origin"?: readonly string[];
   /** `--app name=command` values, one per process. */
   readonly app?: readonly NamedCommand[];
+  /** `--app-cwd name=folder` values, for apps not in a folder of their name. */
+  readonly "app-cwd"?: readonly AppFolder[];
   readonly detach: boolean;
   readonly wait: boolean;
 };
@@ -640,16 +645,31 @@ export function augmentPathForNode(
 }
 
 /** The error shown when no command was given and none was detected. */
-function autoDetectErrorMessage(): string {
+async function autoDetectErrorMessage(cwd: string): Promise<string> {
+  const apps = await findSuggestedApps(cwd);
+  if (apps.length > 0) {
+    return [
+      "No command provided, and nothing in this folder says what to start.",
+      "",
+      `Found ${apps.map(({ directory }) => `${directory}/`).join(", ")}. Check this command, then run it:`,
+      `  ${sentry`local run ${appOptions(apps, cwd)}`}`,
+      ...(apps.length > 1
+        ? [
+            "Give apps that use the same port different ones. To keep the list, put it in a process-compose.yaml.",
+          ]
+        : []),
+    ].join("\n");
+  }
   return [
     "No command provided and could not auto-detect a dev script.",
     `Usage: ${sentry`local run -- <command>`}`,
+    `Several apps: ${sentry`local run --app web='<command>' --app api='<command>'`}, or a process-compose.yaml`,
     "",
     "Supported auto-detection:",
     "  - process-compose.yaml (each of its processes, by name)",
     "  - artisan (Laravel: composer run dev, or php artisan serve)",
     "  - Gemfile with bin/rails (Rails: bin/dev, or bin/rails server)",
-    "  - package.json (scripts: dev, develop, serve, start)",
+    "  - package.json (scripts: dev, develop, serve, start:dev, start)",
     "  - manage.py (Django)",
     "  - a FastAPI app in app.py / main.py (uvicorn)",
     "  - a Flask app in app.py / main.py / wsgi.py (flask run)",
@@ -657,7 +677,7 @@ function autoDetectErrorMessage(): string {
     "  - FLASK_APP in a Python project (flask run)",
     "  - Gemfile with config.ru (Rack)",
     "  - Cargo.toml with a binary target (Rust)",
-    "  - go.mod (Go)",
+    "  - go.mod with a main package (Go)",
     "  - compose.yaml / docker-compose.yml (Docker Compose)",
     "  - Makefile with a dev target, or start, serve, run, ... that starts a server",
     "",
@@ -856,17 +876,22 @@ type ResolvedCommands = {
 async function resolveCommands(
   apps: readonly NamedCommand[],
   stripped: string[],
-  { cwd, verify }: { cwd: string; verify: boolean },
+  {
+    cwd,
+    folders,
+    verify,
+  }: { cwd: string; folders: readonly AppFolder[]; verify: boolean },
 ): Promise<ResolvedCommands> {
   const given = { args: stripped, commandSource: "" };
-  if (apps.length > 0) {
+  const placed = placeApps(apps, folders, cwd);
+  if (placed.length > 0) {
     if (stripped.length > 0) {
       throw new ValidationError(
         "Pass commands with --app or after --, not both.",
         "app",
       );
     }
-    return { ...given, shellCommands: checkAppNames(apps) };
+    return { ...given, shellCommands: placed };
   }
   if (stripped.length > 0) {
     return { ...given, shellCommands: splitAppCommands(stripped) };
@@ -887,7 +912,10 @@ async function resolveCommands(
   }
   const detected = await detectDevCommand(cwd);
   if (!detected) {
-    throw new ValidationError(autoDetectErrorMessage(), "command.missing");
+    throw new ValidationError(
+      await autoDetectErrorMessage(cwd),
+      "command.missing",
+    );
   }
   // --verify wants a trace across several processes, but only the first
   // telemetry of one, so there make starts them all, as `make dev` would.
@@ -1067,7 +1095,16 @@ export const runCommand = buildCommand({
         parse: textParser(parseAppFlag),
         placeholder: "name=command",
         brief:
-          "Start a named app through the shell, as in --app web='npm run dev' (repeatable)",
+          "Start a named app through the shell, as in --app web='npm run dev' (repeatable). It runs in the folder with its name, if there is one; web@root runs in the current folder",
+        variadic: true,
+        optional: true,
+      },
+      "app-cwd": {
+        kind: "parsed",
+        parse: textParser(parseAppCwdFlag),
+        placeholder: "name=folder",
+        brief:
+          "Folder that a named app runs in, as in --app-cwd api=services/api (repeatable)",
         variadic: true,
         optional: true,
       },
@@ -1147,6 +1184,7 @@ export const runCommand = buildCommand({
       stripped,
       {
         cwd: this.cwd,
+        folders: flags["app-cwd"] ?? [],
         verify: flags.verify,
       },
     );
@@ -1162,7 +1200,7 @@ export const runCommand = buildCommand({
     }
     if (detach) {
       const exitCode = yield* runDetached({
-        apps: flags.app ?? [],
+        apps: flags.app?.length ? (shellCommands ?? []) : [],
         command: stripped,
         expected: shellCommands ?? [{ name: SINGLE_COMMAND_NAME }],
         label: flags.session || defaultSessionName(this.cwd),
@@ -1449,9 +1487,10 @@ export const runCommand = buildCommand({
       }
       for (const app of apps) {
         const after = app.named?.dependsOn?.map(({ name }) => name) ?? [];
+        const folder = relative(this.cwd, app.cwd);
         logger.info(
           shellCommands
-            ? `Starting ${bold(app.name)}${after.length > 0 ? ` after ${after.join(", ")}` : ""}: ${app.args.join(" ")}`
+            ? `Starting ${bold(app.name)}${folder && ` in ${folder}${sep}`}${after.length > 0 ? ` after ${after.join(", ")}` : ""}: ${app.args.join(" ")}`
             : `Starting: ${bold(app.args.join(" "))}`,
         );
       }

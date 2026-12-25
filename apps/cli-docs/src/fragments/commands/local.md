@@ -6,7 +6,7 @@
 
 Put `sentry local run --` in front of the command that starts your app, as in `sentry local run -- npm run dev`. Your app starts as usual, and its errors, traces, and logs show in the terminal. Add `--open` to see them in the browser instead.
 
-With no command, `sentry local run` starts the processes in your [`process-compose.yaml`](#use-a-process-compose-file), or else looks for your project's dev command: a `package.json` script (`dev`, `develop`, `serve`, or `start`), or the usual one for Laravel, Rails, Django, FastAPI, Flask, Rack, Rust, Go, Docker Compose, or a `Makefile` with a target such as `dev` or `start`. A bare `sentry local` does the same, and only listens for events when it finds none.
+With no command, `sentry local run` starts the processes in your [`process-compose.yaml`](#use-a-process-compose-file), or else looks for your project's dev command: a `package.json` script (`dev`, `develop`, `serve`, `start:dev`, or `start`), or the usual one for Laravel, Rails, Django, FastAPI, Flask, Rack, Rust, Go, Docker Compose, or a `Makefile` with a target such as `dev` or `start`. A bare `sentry local` does the same, and only listens for events when it finds none.
 
 Your events stay on your machine, unless your code or environment sets a DSN: then they also go to Sentry as usual. A `SENTRY_DSN` in a `.env` file isn't used. To send to Sentry too, start your app with `SENTRY_DSN=<your DSN> sentry local run -- npm run dev`.
 
@@ -134,6 +134,10 @@ Each line your app prints also becomes a log, so you can read it next to your er
 ## Run several apps
 
 Give each app a name and a command: `sentry local run --app web='npm run dev' --app api='python manage.py runserver'`. They start together, and each line in the terminal starts with the app's name. When one app exits, the others stop too.
+
+An app runs in the folder with its name, if there is one: `web` runs in `web/`. For any other folder, add `--app-cwd`, as in `--app api='npm run dev' --app-cwd api=services/api`. For a command that has to run in the current folder although there is a `web/`, add `@root` to the name: `--app web@root='node web/server.js'`. A bare `--app @root='npm run dev'` gets the current folder's name.
+
+If each app has its own folder and nothing at the top starts them all, run `sentry local run` there. It looks for apps in your top-level folders, `apps/`, and `services/`, and prints a command like the one above. It starts nothing, so check the command first, for example for two apps on the same port.
 
 ### Use a process-compose file
 
