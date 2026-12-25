@@ -501,8 +501,8 @@ Query aggregate error data
 - `-F, --field <value>... - API field or aggregate (repeatable). E.g., title, "count()", "p50(span.duration)"`
 - `-q, --query <value> - Search query (Sentry search syntax)`
 - `-s, --sort <value> - Sort field (prefix with - for desc, e.g., "-count()")`
-- `-n, --limit <value> - Number of table rows (1-1000, default: 25), or of groups in a grouped time series (1-10, default: 9)`
-- `-b, --time-series <value> - Query time series (default: auto; optional bucket duration, e.g., 15m)`
+- `-n, --limit <value> - Number of table rows (1-1000, default: 25); the chart shows up to 10 groups (default: 9)`
+- `-b, --time-series <value> - Chart bucket size (default: auto, e.g., 15m)`
 - `-t, --period <value> - Time range: "7d", "2024-01-01..2024-02-01", ">=2024-01-01" - (default: "24h")`
 - `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
 - `-c, --cursor <value> - Navigate pages: "next", "prev", "first" (or raw cursor string)`
@@ -537,11 +537,11 @@ sentry event explore my-org/cli -F release -F "count()" --time-series 1h --perio
 # Events and users of one error issue over 14 days, as on its issue page (error issues only)
 sentry event explore my-org/cli -q "issue:CLI-1A" -F "count()" -F "count_unique(user)" --period 14d --time-series 4h
 
-# Error counts in 15-minute buckets over the last hour
+# Top errors, charted in 15-minute buckets over the last hour
 sentry event explore my-org/cli --time-series 15m --period 1h
 
 # Pipe JSON to jq
-sentry event explore my-org/cli -F title -F "count()" --json | jq '.data[:5]'
+sentry event explore my-org/cli -F title -F "count()" --json | jq '.table.data[:5]'
 
 # List errors that Sentry Local captured, with no login
 sentry event explore @local/web -F id -F title -F timestamp
