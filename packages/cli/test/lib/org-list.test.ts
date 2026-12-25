@@ -130,7 +130,6 @@ function makeConfig(
     paginationKey: "test-list",
     entityPlural: "widgets",
     commandPrefix: () => "sentry widget list",
-    listForOrg: vi.fn(() => Promise.resolve([])),
     listPaginated: vi.fn<ListPaginated>(() =>
       Promise.resolve({ data: [] as FakeEntity[] }),
     ),
@@ -171,30 +170,79 @@ describe("fetchOrgSafe", () => {
       { id: "2", name: "B" },
     ];
     const config = makeConfig({
-      listForOrg: vi.fn(() => Promise.resolve(items)),
+      listPaginated: vi.fn<ListPaginated>(() =>
+        Promise.resolve({ data: items }),
+      ),
     });
-    const result = await fetchOrgSafe(config, "my-org");
+    const result = await fetchOrgSafe(config, "my-org", 10);
 
-    expect(result).toHaveLength(2);
-    expect(result[0]).toEqual({ id: "1", name: "A", orgSlug: "my-org" });
-    expect(result[1]).toEqual({ id: "2", name: "B", orgSlug: "my-org" });
+    expect(result).toEqual({
+      items: [
+        { id: "1", name: "A", orgSlug: "my-org" },
+        { id: "2", name: "B", orgSlug: "my-org" },
+      ],
+      hasMore: false,
+    });
   });
 
-  test("returns empty array on non-auth error", async () => {
-    const config = makeConfig({
-      listForOrg: vi.fn(() => Promise.reject(new Error("network"))),
+  test("fetches only what the limit needs", async () => {
+    const listPaginated = vi.fn<ListPaginated>((_org, { perPage }) =>
+      Promise.resolve({
+        data: Array.from({ length: perPage }, (_, i) => ({
+          id: String(i),
+          name: `W${i}`,
+        })),
+        nextCursor: "0:100:0",
+      }),
+    );
+    const config = makeConfig({ listPaginated });
+
+    const result = await fetchOrgSafe(config, "my-org", 3);
+
+    expect(listPaginated).toHaveBeenCalledTimes(1);
+    expect(listPaginated).toHaveBeenCalledWith("my-org", {
+      cursor: undefined,
+      perPage: 3,
     });
-    const result = await fetchOrgSafe(config, "my-org");
-    expect(result).toEqual([]);
+    expect(result.items).toHaveLength(3);
+    expect(result.hasMore).toBe(true);
+  });
+
+  test("follows pages when the limit exceeds one page", async () => {
+    const listPaginated = vi.fn<ListPaginated>((_org, { cursor, perPage }) =>
+      Promise.resolve({
+        data: Array.from({ length: perPage }, (_, i) => ({
+          id: `${cursor}-${i}`,
+          name: "W",
+        })),
+        nextCursor: `${perPage}:${listPaginated.mock.calls.length}:0`,
+      }),
+    );
+    const result = await fetchOrgSafe(
+      makeConfig({ listPaginated }),
+      "my-org",
+      150,
+    );
+    expect(result.items).toHaveLength(150);
+  });
+
+  test("returns nothing on non-auth error", async () => {
+    const config = makeConfig({
+      listPaginated: vi.fn<ListPaginated>(() =>
+        Promise.reject(new Error("network")),
+      ),
+    });
+    const result = await fetchOrgSafe(config, "my-org", 10);
+    expect(result).toEqual({ items: [], hasMore: false });
   });
 
   test("rethrows AuthError", async () => {
     const config = makeConfig({
-      listForOrg: vi.fn(() =>
+      listPaginated: vi.fn<ListPaginated>(() =>
         Promise.reject(new AuthError("not_authenticated")),
       ),
     });
-    await expect(fetchOrgSafe(config, "my-org")).rejects.toThrow(AuthError);
+    await expect(fetchOrgSafe(config, "my-org", 10)).rejects.toThrow(AuthError);
   });
 });
 
@@ -223,10 +271,12 @@ describe("fetchAllOrgs", () => {
 
     const items: FakeEntity[] = [{ id: "1", name: "Widget" }];
     const config = makeConfig({
-      listForOrg: vi.fn(() => Promise.resolve(items)),
+      listPaginated: vi.fn<ListPaginated>(() =>
+        Promise.resolve({ data: items }),
+      ),
     });
 
-    const result = await fetchAllOrgs(config);
+    const { items: result } = await fetchAllOrgs(config, 10);
     expect(result).toHaveLength(2);
     expect(at(result, 0).orgSlug).toBe("org-a");
     expect(at(result, 1).orgSlug).toBe("org-b");
@@ -240,14 +290,14 @@ describe("fetchAllOrgs", () => {
 
     let callCount = 0;
     const config = makeConfig({
-      listForOrg: vi.fn(() => {
+      listPaginated: vi.fn<ListPaginated>(() => {
         callCount += 1;
         if (callCount === 1) return Promise.reject(new Error("forbidden"));
-        return Promise.resolve([{ id: "1", name: "Widget" }]);
+        return Promise.resolve({ data: [{ id: "1", name: "Widget" }] });
       }),
     });
 
-    const result = await fetchAllOrgs(config);
+    const { items: result } = await fetchAllOrgs(config, 10);
     expect(result).toHaveLength(1);
     expect(at(result, 0).orgSlug).toBe("org-b");
   });
@@ -258,12 +308,12 @@ describe("fetchAllOrgs", () => {
     ]);
 
     const config = makeConfig({
-      listForOrg: vi.fn(() =>
+      listPaginated: vi.fn<ListPaginated>(() =>
         Promise.reject(new AuthError("not_authenticated")),
       ),
     });
 
-    await expect(fetchAllOrgs(config)).rejects.toThrow(AuthError);
+    await expect(fetchAllOrgs(config, 10)).rejects.toThrow(AuthError);
   });
 });
 
@@ -536,7 +586,9 @@ describe("handleOrgAll", () => {
 describe("handleExplicitOrg", () => {
   test("returns items with org context", async () => {
     const config = makeConfig({
-      listForOrg: vi.fn(() => Promise.resolve([{ id: "1", name: "A" }])),
+      listPaginated: vi.fn<ListPaginated>(() =>
+        Promise.resolve({ data: [{ id: "1", name: "A" }] }),
+      ),
     });
 
     const result = await handleExplicitOrg({
@@ -551,7 +603,9 @@ describe("handleExplicitOrg", () => {
 
   test("includes org-scoped note in header when noteOrgScoped=true", async () => {
     const config = makeConfig({
-      listForOrg: vi.fn(() => Promise.resolve([{ id: "1", name: "A" }])),
+      listPaginated: vi.fn<ListPaginated>(() =>
+        Promise.resolve({ data: [{ id: "1", name: "A" }] }),
+      ),
     });
 
     const result = await handleExplicitOrg({
@@ -567,7 +621,9 @@ describe("handleExplicitOrg", () => {
 
   test("does not include org-scoped note when noteOrgScoped=false (default)", async () => {
     const config = makeConfig({
-      listForOrg: vi.fn(() => Promise.resolve([{ id: "1", name: "A" }])),
+      listPaginated: vi.fn<ListPaginated>(() =>
+        Promise.resolve({ data: [{ id: "1", name: "A" }] }),
+      ),
     });
 
     const result = await handleExplicitOrg({
@@ -581,7 +637,9 @@ describe("handleExplicitOrg", () => {
 
   test("header includes org-scoped note even in JSON mode (rendering decision is caller's)", async () => {
     const config = makeConfig({
-      listForOrg: vi.fn(() => Promise.resolve([{ id: "1", name: "A" }])),
+      listPaginated: vi.fn<ListPaginated>(() =>
+        Promise.resolve({ data: [{ id: "1", name: "A" }] }),
+      ),
     });
 
     const result = await handleExplicitOrg({
@@ -743,16 +801,16 @@ describe("handleProjectSearch", () => {
       ],
       orgs: [],
     });
-    const listForOrg = vi.fn(() =>
-      Promise.resolve([{ id: "1", name: "Repo A" }]),
+    const listPaginated = vi.fn<ListPaginated>(() =>
+      Promise.resolve({ data: [{ id: "1", name: "Repo A" }] }),
     );
-    const config = makeConfig({ listForOrg });
+    const config = makeConfig({ listPaginated });
 
     const result = await handleProjectSearch(config, "my-proj", {
       flags: { limit: 10, json: true },
     });
 
-    expect(listForOrg).toHaveBeenCalledWith("org-a");
+    expect(listPaginated).toHaveBeenCalledWith("org-a", expect.anything());
     expect(at(result.items, 0).orgSlug).toBe("org-a");
   });
 
@@ -764,17 +822,17 @@ describe("handleProjectSearch", () => {
       ],
       orgs: [],
     });
-    const listForOrg = vi.fn(() =>
-      Promise.resolve([{ id: "1", name: "Repo A" }]),
+    const listPaginated = vi.fn<ListPaginated>(() =>
+      Promise.resolve({ data: [{ id: "1", name: "Repo A" }] }),
     );
-    const config = makeConfig({ listForOrg });
+    const config = makeConfig({ listPaginated });
 
     await handleProjectSearch(config, "proj", {
       flags: { limit: 10, json: true },
     });
 
     // org-a should only be fetched once
-    expect(listForOrg).toHaveBeenCalledTimes(1);
+    expect(listPaginated).toHaveBeenCalledTimes(1);
   });
 
   test("calls orgAllFallback when slug matches an org and fallback provided", async () => {
@@ -809,6 +867,31 @@ describe("handleProjectSearch", () => {
     ).rejects.toThrow(ResolutionError);
   });
 
+  test("says more are available instead of a total it doesn't know", async () => {
+    findProjectsBySlugSpy.mockResolvedValue({
+      projects: [
+        { orgSlug: "org-a", slug: "my-proj", id: "1", name: "My Project" },
+      ],
+      orgs: [],
+    });
+    const config = makeConfig({
+      listPaginated: vi.fn<ListPaginated>(() =>
+        Promise.resolve({
+          data: [{ id: "1", name: "Widget" }],
+          nextCursor: "0:1:0",
+        }),
+      ),
+    });
+
+    const result = await handleProjectSearch(config, "my-proj", {
+      flags: { limit: 1, json: false },
+    });
+
+    expect(result.hint).toBe(
+      "Showing 1 widgets (more available). Use --limit to show more.",
+    );
+  });
+
   test("includes multi-org note in hint when project found in multiple orgs", async () => {
     findProjectsBySlugSpy.mockResolvedValue({
       projects: [
@@ -818,7 +901,9 @@ describe("handleProjectSearch", () => {
       orgs: [],
     });
     const config = makeConfig({
-      listForOrg: vi.fn(() => Promise.resolve([{ id: "1", name: "Widget" }])),
+      listPaginated: vi.fn<ListPaginated>(() =>
+        Promise.resolve({ data: [{ id: "1", name: "Widget" }] }),
+      ),
     });
 
     const result = await handleProjectSearch(config, "my-proj", {
@@ -842,18 +927,18 @@ describe("handleProjectSearch", () => {
         { id: "4", slug: "org-b", name: "Org B" },
       ],
     });
-    const listForOrg = vi.fn(() =>
-      Promise.resolve([{ id: "1", name: "Widget" }]),
+    const listPaginated = vi.fn<ListPaginated>(() =>
+      Promise.resolve({ data: [{ id: "1", name: "Widget" }] }),
     );
-    const config = makeConfig({ listForOrg });
+    const config = makeConfig({ listPaginated });
 
     const result = await handleProjectSearch(config, "my-proj", {
       flags: { limit: 10, json: false },
       org: "org-a",
     });
 
-    expect(listForOrg).toHaveBeenCalledTimes(1);
-    expect(listForOrg).toHaveBeenCalledWith("org-a");
+    expect(listPaginated).toHaveBeenCalledTimes(1);
+    expect(listPaginated).toHaveBeenCalledWith("org-a", expect.anything());
     expect(result.items.every((i) => i.orgSlug === "org-a")).toBe(true);
   });
 });
@@ -980,8 +1065,10 @@ describe("dispatchOrgScopedList", () => {
   });
 
   test("explicit mode falls back to org-scoped with note when no listForProject", async () => {
-    const listForOrg = vi.fn(() => Promise.resolve([{ id: "1", name: "R" }]));
-    const config = makeConfig({ listForOrg }); // no listForProject
+    const listPaginated = vi.fn<ListPaginated>(() =>
+      Promise.resolve({ data: [{ id: "1", name: "R" }] }),
+    );
+    const config = makeConfig({ listPaginated }); // no listForProject
 
     const result = await dispatchOrgScopedList({
       config,
@@ -990,7 +1077,7 @@ describe("dispatchOrgScopedList", () => {
       parsed: { type: "explicit", org: "my-org", project: "my-proj" },
     });
 
-    expect(listForOrg).toHaveBeenCalledWith("my-org");
+    expect(listPaginated).toHaveBeenCalledWith("my-org", expect.anything());
     expect(result.header).toContain("org-scoped");
   });
 
@@ -1277,8 +1364,6 @@ describe("dispatchOrgScopedList name filter", () => {
       cursor: undefined,
       perPage: 100,
     });
-    // listForOrg may return only the first page.
-    expect(config.listForOrg).not.toHaveBeenCalled();
     // The paginated `<org>/` tip would drop the filter.
     expect(result.hint ?? "").not.toContain("paginated");
   });

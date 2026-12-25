@@ -266,7 +266,7 @@ const MUTED_ANSI = "\x1b[38;2;137;130;148m";
 // Config builder
 // ---------------------------------------------------------------------------
 
-/** Extra API options shared across listForOrg, listPaginated, and listForProject. */
+/** Extra API options shared across listPaginated and listForProject. */
 type ExtraApiOptions = Pick<
   ListReleasesOptions,
   "query" | "sort" | "environment" | "summaryStatsPeriod" | "status"
@@ -299,14 +299,6 @@ function buildReleaseListConfig(
     entityPlural: "releases",
     commandPrefix: () => sentry`release list`,
     hintArgs: formatHintArgs(extra),
-    listForOrg: async (org) => {
-      const { data } = await listReleasesPaginated(org, {
-        perPage: 100,
-        health: true,
-        ...extra,
-      });
-      return data;
-    },
     listPaginated: (org, opts) =>
       listReleasesPaginated(org, { ...opts, health: true, ...extra }),
     listForProject: async (org, project) => {
