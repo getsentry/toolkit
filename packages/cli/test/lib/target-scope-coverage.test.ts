@@ -38,7 +38,7 @@ const WITHOUT_SENTRY_CREDENTIAL = [
   // Local servers: Sentry Local, the React Native bundler, and the user's app,
   // which its readiness probe checks and `--verify` visits.
   "commands/local/daemon.ts",
-  "commands/local/otlp-port.ts",
+  "commands/local/command-session.ts",
   "commands/local/output-capture.ts",
   "commands/local/page-visit.ts",
   "commands/local/readiness-probe.ts",
