@@ -89,6 +89,7 @@ The script skips regeneration if all outputs are newer than all inputs (tool sou
 1. Edit the body (below the `---` frontmatter) in `plugins/sentry-mcp/agents/sentry-mcp.md`.
 2. Copy the same change to `plugins/sentry-mcp-experimental/agents/sentry-mcp.md` — the two variants share the same prompt.
 3. Run `pnpm run --filter @sentry/mcp-core generate-definitions` to ensure `allowedTools` is still in sync.
+4. Run `pnpm --filter @sentry/mcp-core exec vitest run src/tools/agent-prompts.test.ts`. It fails when the prompt names a tool missing from its `allowedTools`, or when its bullet on the search tools' `query` stops saying they run it as written or promises natural language or repair before the search runs.
 
 Do **not** manually edit the `allowedTools` list — it will be overwritten on the next generation run.
 

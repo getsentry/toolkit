@@ -428,7 +428,7 @@ All API endpoints support time range filtering using either relative or absolute
 
 ### Overview
 
-Before translating queries, the tool fetches available attributes/fields for the organization. This ensures the AI knows about custom attributes specific to the organization.
+When the embedded agent suggests a fix for a search, it can fetch the organization's available attributes/fields. This lets it suggest custom attributes specific to the organization.
 
 ### Tags Endpoint (Errors Dataset)
 
@@ -555,7 +555,7 @@ const allFields = {
 };
 ```
 
-This ensures the AI knows about all available fields when translating queries.
+This ensures the AI knows about all available fields when it suggests a fix.
 
 ### Error Handling
 

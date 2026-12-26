@@ -351,7 +351,6 @@ Suggest feedback only for:
 - Unexpected errors, Sentry API 5xx errors, and embedded agent failures.
   `formatErrorForUser` adds these.
 - `search_sentry_tools` results with no match.
-- Translated event searches that return nothing.
 
 Do not suggest it for input, validation, permission, auth, rate limit,
 configuration, or AI provider errors, or for empty results that are expected.
