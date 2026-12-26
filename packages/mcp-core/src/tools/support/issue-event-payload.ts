@@ -102,6 +102,7 @@ export const issueEventSchema = z.object({
       documentUri: z.string().nullable(),
       sourceFile: z.string().nullable(),
       lineNumber: z.number().nullable(),
+      columnNumber: z.number().nullable(),
       disposition: z.string().nullable(),
       originalPolicy: z.string().nullable(),
     })
@@ -294,6 +295,8 @@ function mapCsp(event: Event): IssueEventPayload["csp"] {
     sourceFile: nonEmptyString(data["source_file"]),
     lineNumber:
       typeof data["line_number"] === "number" ? data["line_number"] : null,
+    columnNumber:
+      typeof data["column_number"] === "number" ? data["column_number"] : null,
     disposition: nonEmptyString(data["disposition"]),
     originalPolicy: nonEmptyString(data["original_policy"]),
   };
