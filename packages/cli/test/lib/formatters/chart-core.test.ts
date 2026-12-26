@@ -6,9 +6,11 @@ import { describe, expect, test } from "vitest";
 import {
   buildCategoricalChartModel,
   buildChartModel,
+  buildHeatmapModel,
   fadeIncompleteColor,
   hexToRgb,
   rasterizeChart,
+  rasterizeHeatmap,
   SERIES_PALETTE,
   seriesColor,
 } from "../../../src/lib/formatters/chart-core.js";
@@ -357,5 +359,127 @@ describe("rasterizeChart", () => {
     expect(leftBarAlpha).toBe(255);
     expect(rightBarAlpha).toBe(255);
     expect(gapAlpha).toBe(0);
+  });
+
+  test("ignores non-finite values in models and handles large series without stack overflow", () => {
+    const single = buildChartModel(
+      makeTimeseries({
+        series: [
+          {
+            label: "count()",
+            values: [
+              { timestamp: 1, value: 10 },
+              { timestamp: 2, value: Number.NaN },
+              { timestamp: 3, value: Number.POSITIVE_INFINITY },
+              { timestamp: 4, value: 25 },
+            ],
+          },
+        ],
+      }),
+    );
+    expect(single?.maxVal).toBe(25);
+    const singleImg = rasterizeChart(single!, {
+      width: Number.NaN,
+      height: Number.POSITIVE_INFINITY,
+    });
+    expect(singleImg?.width).toBe(16);
+    expect(singleImg?.height).toBe(8);
+
+    const stacked = buildChartModel(
+      makeTimeseries({
+        series: [
+          {
+            label: "a",
+            values: [
+              { timestamp: 1, value: 10 },
+              { timestamp: 2, value: Number.NaN },
+            ],
+          },
+          {
+            label: "b",
+            values: [
+              { timestamp: 1, value: 5 },
+              { timestamp: 2, value: 12 },
+            ],
+          },
+        ],
+      }),
+    );
+    expect(stacked?.maxVal).toBe(15);
+
+    const categorical = buildCategoricalChartModel(
+      makeTimeseries({
+        series: [
+          {
+            label: "US",
+            values: [
+              { timestamp: 1, value: Number.NaN },
+              { timestamp: 2, value: 15 },
+            ],
+          },
+        ],
+      }),
+    );
+    expect(categorical?.maxVal).toBe(15);
+
+    const heatmap = buildHeatmapModel(
+      makeTimeseries({
+        series: [
+          {
+            label: "row",
+            values: [
+              { timestamp: 1, value: Number.NaN },
+              { timestamp: 2, value: -5 },
+              { timestamp: 3, value: 20 },
+            ],
+          },
+        ],
+      }),
+    );
+    expect(heatmap?.maxVal).toBe(20);
+    const heatmapImg = rasterizeHeatmap(heatmap!, {
+      width: Number.NaN,
+      height: Number.NaN,
+    });
+    expect(heatmapImg?.width).toBe(16);
+    expect(heatmapImg?.height).toBe(8);
+
+    // Large series (>150k points) previously threw RangeError via Math.max(...values).
+    const largeValues = Array.from({ length: 160_000 }, (_, i) => ({
+      timestamp: i,
+      value: i === 159_999 ? 42 : 1,
+    }));
+    const largeModel = buildChartModel(
+      makeTimeseries({ series: [{ label: "big", values: largeValues }] }),
+    );
+    expect(largeModel?.maxVal).toBe(42);
+    const largeHeatmap = buildHeatmapModel(
+      makeTimeseries({ series: [{ label: "big", values: largeValues }] }),
+    );
+    expect(largeHeatmap?.maxVal).toBe(42);
+  });
+
+  test("returns undefined when rasterizing models with invalid maxVal or buckets", () => {
+    const model = buildChartModel(makeTimeseries())!;
+    expect(
+      rasterizeChart(
+        { ...model, maxVal: Number.NaN },
+        { width: 32, height: 16 },
+      ),
+    ).toBeUndefined();
+    expect(
+      rasterizeChart({ ...model, maxVal: 0 }, { width: 32, height: 16 }),
+    ).toBeUndefined();
+    expect(
+      rasterizeChart({ ...model, buckets: -1 }, { width: 32, height: 16 }),
+    ).toBeUndefined();
+
+    const heatmap = buildHeatmapModel(makeTimeseries())!;
+    expect(
+      rasterizeHeatmap(
+        { ...heatmap, maxVal: Number.NaN },
+        { width: 32, height: 16 },
+      ),
+    ).toBeUndefined();
   });
 });
