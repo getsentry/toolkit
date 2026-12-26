@@ -15,7 +15,9 @@ import { availableParallelism } from "node:os";
 import { promisify } from "node:util";
 import { deflateRaw as deflateRawCb } from "node:zlib";
 import { crc32 } from "../crc32.js";
+import { logger } from "../logger.js";
 
+const log = logger.withTag("sourcemap.zip");
 const deflateRaw = promisify(deflateRawCb);
 
 /**
@@ -149,6 +151,8 @@ export class ZipWriter {
 
   private readonly compression: ZipCompression;
 
+  private closed = false;
+
   private constructor(fh: FileHandle, compression: ZipCompression) {
     this.fh = fh;
     this.compression = compression;
@@ -188,7 +192,12 @@ export class ZipWriter {
     const header = Buffer.alloc(8);
     header.write("SYSB", 0, 4, "ascii");
     header.writeUInt32LE(2, 4);
-    await fh.write(header, 0, header.length);
+    try {
+      await fh.write(header, 0, header.length);
+    } catch (error) {
+      await writer.close();
+      throw error;
+    }
     writer.offset = 8;
 
     return writer;
@@ -202,10 +211,17 @@ export class ZipWriter {
    * Safe to call multiple times — subsequent calls are no-ops.
    */
   async close(): Promise<void> {
-    // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
-    await this.fh.close().catch(() => {
-      // Already closed — ignore
-    });
+    if (this.closed) {
+      return;
+    }
+    this.closed = true;
+    try {
+      await this.fh.close();
+    } catch (error) {
+      log.debug(
+        `Failed to close sourcemap archive handle: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 
   /**
@@ -245,29 +261,37 @@ export class ZipWriter {
     sources: readonly ZipEntrySource[],
     options: { concurrency?: number | undefined } = {},
   ): Promise<void> {
-    const maxEntries = Math.max(
-      1,
-      options.concurrency ?? READ_AHEAD_PER_CPU * availableParallelism(),
-    );
+    const requestedConcurrency = options.concurrency;
+    const maxEntries =
+      requestedConcurrency !== undefined &&
+      Number.isFinite(requestedConcurrency)
+        ? Math.max(1, Math.floor(requestedConcurrency))
+        : Math.max(1, READ_AHEAD_PER_CPU * availableParallelism());
     const inFlight: Promise<EncodedResult>[] = [];
     let bytesInFlight = 0;
     let next = 0;
     const startNext = (): void => {
       const source = sources[next] as ZipEntrySource;
       next += 1;
-      // Settle into a result object so entries still in flight when an
+      // Settle into a result object (catching synchronous read throws as well
+      // as async read/encode failures) so entries still in flight when an
       // earlier one fails never become unhandled rejections.
       inFlight.push(
-        source.read().then(
-          async (data): Promise<EncodedResult> => {
-            bytesInFlight += data.length;
+        (async (): Promise<EncodedResult> => {
+          let readBytes = 0;
+          try {
+            const data = await source.read();
+            readBytes = data.length;
+            bytesInFlight += readBytes;
             return {
               ok: true,
               entry: await this.encodeEntry(source.name, data),
             };
-          },
-          (error: unknown): EncodedResult => ({ ok: false, error }),
-        ),
+          } catch (error: unknown) {
+            bytesInFlight -= readBytes;
+            return { ok: false, error };
+          }
+        })(),
       );
     };
     const fill = (): void => {
@@ -424,7 +448,7 @@ export class ZipWriter {
 
       await this.fh.write(eocd, 0, eocd.length);
     } finally {
-      await this.fh.close();
+      await this.close();
     }
   }
 
