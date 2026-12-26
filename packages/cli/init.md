@@ -50,10 +50,30 @@ the path the installer printed. After an npm or Homebrew install, run
 sentry auth status
 ```
 
-If it reports that nobody is logged in, run `sentry auth login`. It prints a
-URL and a one-time code. Show both to the user and wait while they approve
-the login in their browser; the command finishes when they do. For a
-self-hosted Sentry, ask the user for its URL and pass `--url <url>`.
+If it reports that nobody is logged in, ask the user whether they have a
+Sentry account.
+
+If they do, run `sentry auth login`. It prints a URL and a one-time code. Show
+both to the user and wait while they approve the login in their browser; the
+command finishes when they do. For a self-hosted Sentry, ask the user for its
+URL and pass `--url <url>`.
+
+If they don't, offer to create one on sentry.io with `sentry auth signup`, and only
+go ahead when they say yes:
+
+1. Ask for their email, their name, a name for their organization, and whether
+   Sentry should store their data in the United States (`--region us`) or the
+   European Union (`--region de`). Don't pick a region for them. Ask whether
+   they agree to Sentry's Terms of Service (https://sentry.io/terms/) and
+   Privacy Policy (https://sentry.io/privacy/), and pass `--agree-terms` only
+   if they do.
+2. Run `sentry auth signup <email> --name "<name>" --org "<organization>" --region <us|de> --agree-terms --json`.
+   Sentry emails them a code.
+3. Ask them for the code, then run `sentry auth signup verify <code> --json`. That
+   creates the account and logs the CLI in.
+
+Never ask for a password: the account has none. Tell them Sentry emailed them a
+link to set one, and when it expires (`passwordSetupExpiresAt`).
 
 ## 3. Map the project
 
