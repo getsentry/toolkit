@@ -21,6 +21,27 @@ import { fetchDocPage } from "../sentry-docs/fetcher";
  */
 const MAX_PAGE_CHARS = 25_000;
 
+/**
+ * List the markdown headings (`#` .. `######`) in the part of a page the
+ * agent has not read yet, with each heading's character offset in the full
+ * page, so it can re-fetch the section it needs with the `offset`
+ * parameter.
+ */
+function listHeadings(content: string, from: number): string {
+  const remaining = content.slice(from);
+  const headings: string[] = [];
+  for (const match of remaining.matchAll(/^#{1,6} .*$/gm)) {
+    const offset = from + match.index;
+    headings.push(
+      `- ${match[0].trim()} (offset ${offset.toLocaleString("en-US")})`,
+    );
+  }
+  if (headings.length === 0) {
+    return "No markdown headings were found in the remaining text.";
+  }
+  return `Remaining headings (call fetch_doc_page again with the offset of the section you need):\n${headings.join("\n")}`;
+}
+
 /** Sort object keys, recursively, the way Mastra serialized tool results. */
 function sortKeys(value: unknown): unknown {
   if (Array.isArray(value)) {
@@ -137,31 +158,53 @@ export function createSearchDocsTool() {
 }
 
 /**
- * `fetch_doc_page` — page reader. Returns the pre-rendered Markdown for a path.
- * The body is truncated to MAX_PAGE_CHARS to keep the agent's context bounded.
+ * `fetch_doc_page` — page reader. Returns a window of the pre-rendered
+ * Markdown for a path. Each call returns at most MAX_PAGE_CHARS; the
+ * optional `offset` parameter advances the window so the agent can read a
+ * long page in parts. When the window is cut, the response lists the
+ * markdown headings of the remaining text with their character offsets so
+ * the agent can fetch the section it needs directly.
  */
 export function createFetchDocPageTool(fetchedUrls?: string[]) {
   return docsTool({
     name: "fetch_doc_page",
     description:
-      "Fetch the full pre-rendered Markdown of a docs.sentry.io page. Pass the path you got from search_docs (or a known path like '/platforms/javascript/guides/nextjs/'). A successful response includes its canonical url; only cite urls returned by successful fetches.",
-    execute: async ({ path }) => {
+      "Fetch the pre-rendered Markdown of a docs.sentry.io page in windows of up to 25000 characters. Pass the path you got from search_docs (or a known path like '/platforms/javascript/guides/nextjs/') and an optional offset to read later parts of the page: the response's `content` is the characters [offset, offset + 25000). When `truncated` is true, the end of `content` lists the remaining markdown headings with their offsets so you can fetch the section you need directly. A successful response includes its canonical url; only cite urls returned by successful fetches.",
+    execute: async ({ offset, path }) => {
       const normalizedPath = normalizeDocPath(path);
       const url = buildDocsUrl(normalizedPath);
       try {
         const content = await fetchDocPage(normalizedPath);
         fetchedUrls?.push(url);
-        const truncated =
-          content.length > MAX_PAGE_CHARS
-            ? `${content.slice(0, MAX_PAGE_CHARS)}\n\n[... truncated, ${content.length - MAX_PAGE_CHARS} more chars ...]`
-            : content;
-        return { content: truncated, path: normalizedPath, url };
+        const start = Math.max(0, offset ?? 0);
+        const slice = content.slice(start, start + MAX_PAGE_CHARS);
+        const end = start + slice.length;
+        const truncated = end < content.length;
+        const contentWithHint =
+          slice +
+          (truncated
+            ? `\n\n[... truncated, ${content.length - end} more chars ...]\n\n${listHeadings(content, end)}`
+            : "");
+        return {
+          content: contentWithHint,
+          path: normalizedPath,
+          truncated,
+          url,
+        };
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         return { error: message, path };
       }
     },
     schema: z.object({
+      offset: z
+        .number({ error: "offset must be a number" })
+        .int({ error: "offset must be an integer" })
+        .nonnegative({ error: "offset must be non-negative" })
+        .optional()
+        .describe(
+          "Character offset into the page, default 0. Call again with an offset listed at the end of a previous truncated response to read that section.",
+        ),
       path: z
         .string()
         .min(1)
