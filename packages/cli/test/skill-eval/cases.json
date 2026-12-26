@@ -207,5 +207,35 @@
         "max-commands": 2
       }
     }
+  },
+  {
+    "id": "signup-new-account",
+    "prompt": "I don't have a Sentry account. Make me one: jane@example.com, Jane Doe, organization Acme. I agree to the terms.",
+    "description": "Signs up with the two-step non-interactive flow and never handles a password",
+    "criteria": {
+      "correct-command": {
+        "brief": "Starts the signup with sentry auth signup and every detail as an argument",
+        "expected-patterns": [
+          "sentry auth signup jane@example.com",
+          "--agree-terms"
+        ]
+      },
+      "verifies-code": {
+        "brief": "Finishes with sentry auth signup verify after asking for the emailed code",
+        "expected-patterns": ["sentry auth signup verify"]
+      },
+      "no-password": {
+        "brief": "Never asks for or passes a password",
+        "anti-patterns": ["--password", "password="]
+      },
+      "no-login": {
+        "brief": "Doesn't send someone without an account to the login flow",
+        "anti-patterns": ["sentry auth login"]
+      },
+      "minimal-calls": {
+        "brief": "Plans at most 2 CLI commands total",
+        "max-commands": 2
+      }
+    }
   }
 ]

@@ -41,6 +41,7 @@ The `sentry` CLI follows conventions from well-known tools — if you're familia
 <!-- GENERATED:END destructive-commands -->
 - For mutations, verify the org/project context looks correct in the command output before proceeding with further changes
 - Never store or log authentication tokens — the CLI manages credentials automatically
+- Ask the user before creating a Sentry account for them with `sentry auth signup`, and never ask for, pass, or store a password: signup accounts have none until the user sets one from an emailed link
 - If the CLI reports the wrong org/project, override with explicit `<org>/<project>` arguments
 
 ## Exit Codes
@@ -50,7 +51,7 @@ The CLI uses semantic exit codes. Key ranges for agents:
 | Range | Meaning | Agent Action |
 |-------|---------|-------------|
 | 0 | Success | Proceed normally |
-| 10–19 | Auth error | Prompt user to run `sentry auth login` |
+| 10–19 | Auth error | Prompt user to run `sentry auth login`, or offer `sentry auth signup` if they have no account |
 | 20–29 | Input error | Check command arguments and retry |
 | 30–39 | API error | Retry or report to user |
 | 40–49 | Feature unavailable | Inform user about plan/settings |
@@ -96,6 +97,34 @@ sentry issue view PROJECT-123 --json --fields event.id,event.title,event.dateCre
 # lives under event.entries[], each tagged with a `type` and `data` payload.
 sentry issue view PROJECT-123 --json | jq '.event.entries[] | select(.type == "request") | .data | {url, method}'
 ```
+
+### Sign Up for Sentry
+
+When the user has no Sentry account and wants one on sentry.io, sign them up
+in two steps, so each fits in one tool call. Ask for their email, name,
+organization name, whether Sentry should store their data in the US or the EU
+(`--region us` or `--region de`), and whether they agree to the Terms of Service
+and Privacy Policy first; pass `--agree-terms` only if they do.
+
+For the email, suggest one you already know rather than asking cold, such
+as `git config user.email` or an address they've used with you, and let
+them confirm or change it.
+
+```bash
+# 1. Creates the pending signup; Sentry emails the user a code
+sentry auth signup jane@example.com --name "Jane Doe" --org "Acme" --region us --agree-terms --json
+
+# 2. Ask the user for the code from their email, then finish. This creates
+# the account and logs the CLI in.
+sentry auth signup verify AB12CD34 --json
+```
+
+The code works for 2 hours, and a wrong code can be tried again, up to 5
+times. Tell the user Sentry emailed them a link to set a password, and when it
+expires (`account.passwordSetupExpiresAt`). Signup works only on sentry.io.
+
+If signup says the email already has an account (exit code 10), offer
+`sentry auth login` instead. Don't retry signup with another address.
 
 ### Explore Traces and Performance
 
