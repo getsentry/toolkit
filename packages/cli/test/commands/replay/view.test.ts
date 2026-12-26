@@ -483,6 +483,155 @@ describe("viewCommand.func", () => {
     const output = stdoutWrite.mock.calls.map((call) => call[0]).join("");
     expect(output).toContain("5s");
   });
+
+  describe("--activity", () => {
+    const START = Date.parse("2025-01-01T00:00:00.000Z");
+
+    function breadcrumb(seconds: number, payload: Record<string, unknown>) {
+      const timestamp = START / 1000 + seconds;
+      return {
+        type: 5,
+        timestamp: timestamp * 1000,
+        data: { tag: "breadcrumb", payload: { timestamp, ...payload } },
+      };
+    }
+
+    function request(seconds: number, path: string, statusCode: number) {
+      const startTimestamp = START / 1000 + seconds;
+      return {
+        type: 5,
+        timestamp: startTimestamp * 1000,
+        data: {
+          tag: "performanceSpan",
+          payload: {
+            op: "resource.fetch",
+            description: path,
+            startTimestamp,
+            endTimestamp: startTimestamp + 0.5,
+            data: { method: "GET", statusCode },
+          },
+        },
+      };
+    }
+
+    const click = (seconds: number, selector: string) =>
+      breadcrumb(seconds, { category: "ui.click", message: selector });
+
+    beforeEach(() => {
+      resolveTargetSpy.mockResolvedValue({ org: "test-org" });
+      resolveReplaySpy.mockResolvedValue(
+        sampleReplay({ started_at: "2025-01-01T00:00:00.000Z" }),
+      );
+      // More than the 6 events shown without the flag, over two segments.
+      getReplayRecordingSegmentsSpy.mockResolvedValue([
+        [1, 2, 3, 4, 5, 6, 7].map((second) => click(second, `#item-${second}`)),
+        [request(70, "/api/ok", 200), request(65, "/api/broken", 500)],
+      ]);
+    });
+
+    async function view(flags: Record<string, unknown>) {
+      const { context, stdoutWrite } = createMockContext();
+      const func = await loadCommand(viewCommand);
+      await func.call(
+        context,
+        { json: true, web: false, fresh: false, ...flags },
+        REPLAY_ID,
+      );
+      return stdoutWrite.mock.calls.map((call) => call[0]).join("");
+    }
+
+    test("lists every notable event, from one read of the recording", async () => {
+      const { activity } = JSON.parse(await view({ activity: [] }));
+
+      expect(activity).toHaveLength(8);
+      expect(activity[0]).toEqual({
+        timestampMs: START + 1000,
+        label: "click",
+        details: [],
+        type: "click",
+        target: "#item-1",
+      });
+      expect(activity[7]).toEqual({
+        timestampMs: START + 65_000,
+        label: "request",
+        details: ["status=500", "duration=500ms"],
+        type: "network",
+        target: "GET /api/broken",
+      });
+      expect(getReplayRecordingSegmentsSpy).toHaveBeenCalledTimes(1);
+    });
+
+    test("lists every event of the given types", async () => {
+      const { activity } = JSON.parse(await view({ activity: "network" }));
+
+      expect(activity.map(({ target }: { target: string }) => target)).toEqual([
+        "GET /api/broken",
+        "GET /api/ok",
+      ]);
+    });
+
+    test("shows when each event happened and what it acted on", async () => {
+      const output = await view({ json: false, activity: ["network"] });
+
+      expect(output).toMatch(
+        /1m 5s · request · GET \/api\/broken · status=500/,
+      );
+      expect(output).not.toContain("#item-1");
+    });
+
+    test("keeps the first events without the flag", async () => {
+      const parsed = JSON.parse(await view({}));
+
+      expect(parsed.activity).toHaveLength(6);
+      expect(parsed.activity[0]).toEqual({
+        timestampMs: START + 1000,
+        label: "ui.click",
+        details: ["message=#item-1"],
+      });
+      expect(parsed).not.toHaveProperty("activityTypes");
+    });
+
+    test("names the types when the recording has no such events", async () => {
+      expect(
+        await view({ json: false, activity: ["input", "console"] }),
+      ).toContain("No input, console events recorded.");
+
+      getReplayRecordingSegmentsSpy.mockResolvedValue([
+        [request(1, "/api/ok", 200)],
+      ]);
+      expect(await view({ json: false, activity: [] })).toContain(
+        "No notable events recorded.",
+      );
+    });
+
+    test("still shows the replay when the recording can't be loaded", async () => {
+      getReplayRecordingSegmentsSpy.mockRejectedValue(
+        new ApiError("Failed to fetch recording", 500),
+      );
+
+      const output = await view({ json: false, activity: [] });
+      expect(output).toContain("Test User");
+      expect(output).toContain("Could not load the recording.");
+      expect(JSON.parse(await view({ activity: [] })).activity).toBeNull();
+    });
+
+    test("says so without the flag too, and keeps the JSON array", async () => {
+      getReplayRecordingSegmentsSpy.mockRejectedValue(
+        new ApiError("Failed to fetch recording", 500),
+      );
+
+      const output = await view({ json: false });
+      expect(output).toContain("Could not load the recording.");
+      expect(output).not.toContain("No activity events recorded.");
+      expect(JSON.parse(await view({})).activity).toEqual([]);
+    });
+
+    test("rejects an unknown type with the valid ones", async () => {
+      await expect(view({ activity: "click,scroll" })).rejects.toThrow(
+        'Invalid activity type "scroll". Must be one of: navigation, click, input, console, network, other',
+      );
+    });
+  });
 });
 
 describe("replayArguments", () => {

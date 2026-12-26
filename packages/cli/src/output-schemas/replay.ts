@@ -10,10 +10,12 @@ import {
   number,
   object,
   optional,
+  picklist,
   pipe,
   record,
   string,
 } from "valibot";
+import { REPLAY_TIMELINE_CATEGORIES } from "@sentry/toolkit-core/replay-timeline";
 import {
   buildReplayListItemShape,
   ReplayClickSchema,
@@ -70,6 +72,16 @@ export const ReplayActivityEventSchema = pipe(
       array(string()),
       description("Supplemental activity details"),
     ),
+    type: pipe(
+      optional(picklist(REPLAY_TIMELINE_CATEGORIES)),
+      description("Activity type (with --activity)"),
+    ),
+    target: pipe(
+      optional(nullable(string())),
+      description(
+        "What the event acted on: a selector, URL, or message (with --activity)",
+      ),
+    ),
   }),
   description("Summarized replay activity event"),
 );
@@ -125,8 +137,10 @@ export const ReplayRelatedTraceSchema = pipe(
 export const ReplayViewOutputFields = object({
   org: pipe(string(), description("Organization slug")),
   activity: pipe(
-    array(ReplayActivityEventSchema),
-    description("Summarized replay activity"),
+    nullable(array(ReplayActivityEventSchema)),
+    description(
+      "Replay activity: the first events, or every event --activity asks for. Null when --activity could not load the recording",
+    ),
   ),
   relatedIssues: pipe(
     array(ReplayRelatedIssueSchema),
