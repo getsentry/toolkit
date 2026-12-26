@@ -16,6 +16,7 @@ import { ValidationError } from "../../src/lib/errors.js";
 import {
   ageInDaysFromUuidV7,
   decodeUuidV7Timestamp,
+  isSpanId,
   validateHexId,
   validateSpanId,
 } from "../../src/lib/hex-id.js";
@@ -282,6 +283,42 @@ describe("validateSpanId", () => {
       expect(msg).not.toContain("trace ID");
     }
   });
+
+  test("accepts dash-separated 16-char hex span IDs", () => {
+    expect(validateSpanId("A1B2-C3D4-E5F6-7890")).toBe("a1b2c3d4e5f67890");
+    expect(validateSpanId("a1b2c3d4-e5f67890")).toBe("a1b2c3d4e5f67890");
+    expect(isSpanId("a1b2-c3d4-e5f6-7890")).toBe(true);
+  });
+
+  test("rejects leading, trailing, or consecutive dashes and preserves dashes in error messages", () => {
+    for (const invalid of [
+      "--a1b2c3d4e5f67890",
+      "-a1b2c3d4e5f67890",
+      "a1b2c3d4e5f67890-",
+      "a1b2--c3d4e5f67890",
+    ]) {
+      expect(isSpanId(invalid)).toBe(false);
+      expect(() => validateSpanId(invalid)).toThrow(ValidationError);
+    }
+
+    try {
+      validateSpanId("--help");
+      expect.unreachable("Should have thrown");
+    } catch (error) {
+      expect(error).toBeInstanceOf(ValidationError);
+      expect((error as ValidationError).message).toContain('"--help"');
+    }
+
+    try {
+      validateSpanId("aaaa1111-bbbb-2222-cccc-3333dddd4444");
+      expect.unreachable("Should have thrown");
+    } catch (error) {
+      expect(error).toBeInstanceOf(ValidationError);
+      expect((error as ValidationError).message).toContain(
+        "looks like a trace ID",
+      );
+    }
+  });
 });
 
 describe("property: validateHexId", () => {
@@ -429,5 +466,12 @@ describe("ageInDaysFromUuidV7", () => {
     const future = new Date(now.getTime() + 10 * 24 * 60 * 60 * 1000);
     const age = ageInDaysFromUuidV7(buildUuidV7(future), now);
     expect(age).toBeCloseTo(-10, 5);
+  });
+
+  test("returns null when now is an invalid Date", () => {
+    const past = new Date("2026-04-18T00:00:00Z");
+    expect(
+      ageInDaysFromUuidV7(buildUuidV7(past), new Date("invalid")),
+    ).toBeNull();
   });
 });
