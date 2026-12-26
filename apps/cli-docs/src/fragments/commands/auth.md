@@ -16,6 +16,20 @@ Use `--read-only` to request only read-only scopes — useful for tokens handed
 to AI agents or CI jobs that should not mutate Sentry state. Use `--scope` to
 request specific scopes (repeatable, comma-separated).
 
+## Signing up
+
+`sentry auth signup` creates an account on sentry.io without a browser:
+
+1. The CLI solves a short proof-of-work challenge in place of a captcha
+2. Sentry emails a code to the address you gave
+3. You enter the code, which creates the account and logs the CLI in
+
+The account has no password, so you never type one into a terminal or an
+agent. Sentry emails a link to set one, for logging in to sentry.io in a
+browser. If that link expires, use "Forgot password" on the login page.
+
+Signup works only on sentry.io, not on self-hosted Sentry.
+
 ## Setup codes
 
 `SENTRY_SETUP_CODE=... sentry auth bootstrap` exchanges a short-lived, single-use

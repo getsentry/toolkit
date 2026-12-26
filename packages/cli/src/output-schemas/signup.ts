@@ -1,5 +1,5 @@
 /**
- * Output schemas of `sentry signup`.
+ * Output schemas of `sentry auth signup`.
  */
 
 import {
@@ -28,5 +28,5 @@ export const SignupResultSchema = object({
   ),
 });
 
-/** What `sentry signup` outputs once the account exists. */
+/** What `sentry auth signup` outputs once the account exists. */
 export type SignupResult = InferOutput<typeof SignupResultSchema>;

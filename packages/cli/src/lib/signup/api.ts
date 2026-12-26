@@ -15,7 +15,7 @@ import { ApiError, CliError } from "../errors.js";
 import { fetchWithConnectionError } from "../oauth.js";
 import type { ProofOfWork } from "./proof-of-work.js";
 
-/** What `sentry signup` sends to create the account. */
+/** What `sentry auth signup` sends to create the account. */
 export type SignupDetails = {
   email: string;
   name: string;
