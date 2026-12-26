@@ -91,30 +91,7 @@ describe("get_span_details", () => {
       ### Core Fields
 
       \`\`\`json
-      {
-        "description": "tools/call search_events",
-        "duration": 5203,
-        "end_timestamp": 1713805463.608875,
-        "event_id": "aa8e7f3384ef4ff5850ba966b29ed10d",
-        "exclusive_time": 3495,
-        "hash": "4ed30c7c-4fae-4c79-b2f1-be95c24e7b04",
-        "is_segment": true,
-        "op": "function",
-        "organization": null,
-        "parent_span_id": null,
-        "profile_id": "",
-        "profiler_id": "",
-        "project_id": 4509109107622913,
-        "project_slug": "mcp-server",
-        "same_process_as_parent": true,
-        "sdk_name": "sentry.javascript.bun",
-        "span_id": "aa8e7f3384ef4ff5",
-        "start_timestamp": 1713805458.405616,
-        "status": null,
-        "timestamp": 1713805463.608875,
-        "trace": "b4d1aae7216b47ff8117cf4e09ce9d0b",
-        "transaction_id": "aa8e7f3384ef4ff5850ba966b29ed10d"
-      }
+      {"description":"tools/call search_events","duration":5203,"end_timestamp":1713805463.608875,"event_id":"aa8e7f3384ef4ff5850ba966b29ed10d","exclusive_time":3495,"hash":"4ed30c7c-4fae-4c79-b2f1-be95c24e7b04","is_segment":true,"op":"function","organization":null,"parent_span_id":null,"profile_id":"","profiler_id":"","project_id":4509109107622913,"project_slug":"mcp-server","same_process_as_parent":true,"sdk_name":"sentry.javascript.bun","span_id":"aa8e7f3384ef4ff5","start_timestamp":1713805458.405616,"status":null,"timestamp":1713805463.608875,"trace":"b4d1aae7216b47ff8117cf4e09ce9d0b","transaction_id":"aa8e7f3384ef4ff5850ba966b29ed10d"}
       \`\`\`
 
       ### Measurements
@@ -126,15 +103,7 @@ describe("get_span_details", () => {
       ### Tags
 
       \`\`\`json
-      {
-        "ai.input_messages": "1",
-        "ai.model_id": "gpt-4o-2024-08-06",
-        "ai.pipeline.name": "search_events",
-        "ai.response.finish_reason": "stop",
-        "ai.streaming": "false",
-        "ai.total_tokens.used": "435",
-        "server_name": "mcp-server"
-      }
+      {"ai.input_messages":"1","ai.model_id":"gpt-4o-2024-08-06","ai.pipeline.name":"search_events","ai.response.finish_reason":"stop","ai.streaming":"false","ai.total_tokens.used":"435","server_name":"mcp-server"}
       \`\`\`
 
       ### Data

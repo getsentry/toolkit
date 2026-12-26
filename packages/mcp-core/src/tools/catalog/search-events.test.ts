@@ -337,7 +337,7 @@ describe("search_events", () => {
     );
 
     expect(mockGenerateText).not.toHaveBeenCalled();
-    expect(result).toContain('"tags[type]": "Unified"');
+    expect(result).toContain('"tags[type]":"Unified"');
     expect(result).toContain(
       '- Query: `transaction:"VPN connections" tags[type]:Unified tags[country]:CN`',
     );
@@ -565,8 +565,8 @@ describe("search_events", () => {
     );
 
     expect(mockGenerateText).not.toHaveBeenCalled();
-    expect(result).toContain('"tags[type]": "Unified"');
-    expect(result).toContain('"tags[sequence]": "42"');
+    expect(result).toContain('"tags[type]":"Unified"');
+    expect(result).toContain('"tags[sequence]":"42"');
   });
 
   it("should include the sort field even when caller's explicit fields omit it", async () => {
@@ -1046,13 +1046,7 @@ describe("search_events", () => {
       Found 1 aggregate result:
 
       \`\`\`json
-      [
-        {
-          "transaction": "GET /api/users",
-          "p95(value,http.request.duration,distribution,millisecond)": 320,
-          "count(value,http.request.duration,distribution,millisecond)": 42
-        }
-      ]
+      [{"transaction":"GET /api/users","p95(value,http.request.duration,distribution,millisecond)":320,"count(value,http.request.duration,distribution,millisecond)":42}]
       \`\`\`
 
       ## Next Steps
