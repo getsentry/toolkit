@@ -179,12 +179,20 @@ describe("seer-utils", () => {
   });
 
   describe("getSeerSetupRequiredMessage", () => {
-    it.each(["scm_integration_required", "repos_not_linked"])(
-      "explains a 409 with %s",
+    const setupUrls = {
+      scm_integration_required: "https://sentry.example.com/integrations/",
+      repos_not_linked: "https://sentry.example.com/project-seer/",
+    };
+
+    it.each(["scm_integration_required", "repos_not_linked"] as const)(
+      "explains a 409 with %s and links where to fix it",
       (code) => {
-        expect(
-          getSeerSetupRequiredMessage({ detail: "Set up Seer first.", code }),
-        ).toContain("Set up Seer first.");
+        const message = getSeerSetupRequiredMessage(
+          { detail: "Set up Seer first.", code },
+          setupUrls,
+        );
+        expect(message).toContain("Set up Seer first.");
+        expect(message).toContain(setupUrls[code]);
       },
     );
 
@@ -192,7 +200,7 @@ describe("seer-utils", () => {
       "returns null for a 409 with code %s",
       (code) => {
         expect(
-          getSeerSetupRequiredMessage({ detail: "Conflict", code }),
+          getSeerSetupRequiredMessage({ detail: "Conflict", code }, setupUrls),
         ).toBeNull();
       },
     );

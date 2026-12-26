@@ -133,7 +133,10 @@ export default defineTool({
         // Sentry answers 409 with a setup code when the org has no SCM
         // integration or the project has no linked repositories.
         if (error instanceof ApiError && error.status === 409) {
-          const setupMessage = getSeerSetupRequiredMessage(error.responseBody);
+          const setupMessage = getSeerSetupRequiredMessage(
+            error.responseBody,
+            apiService.getSeerSetupUrls(orgSlug, issue.project.slug),
+          );
           if (setupMessage) {
             output += `## Analysis Not Started\n\n${setupMessage}\n`;
             return output;

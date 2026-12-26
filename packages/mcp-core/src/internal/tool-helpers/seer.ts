@@ -142,17 +142,16 @@ const SEER_CONTINUE_DENIAL_MESSAGES: Record<
   not_enough_credits: SEER_CONTINUE_OUT_OF_CREDITS_MESSAGE,
 };
 
-/**
- * Whether each 409 `code` in the API schema means Seer setup is missing.
- * Exhaustive for the same reason.
- */
-const SEER_SETUP_REQUIRED_CODES: Record<
+/** The 409 codes in the API schema that mean Seer setup is missing. */
+type SeerSetupCode = Exclude<
   NonNullable<AutofixConflictResponse["code"]>,
-  boolean
-> = {
-  scm_integration_required: true,
-  repos_not_linked: true,
-  run_in_flight: false,
+  "run_in_flight"
+>;
+
+/** What to do about each setup code. Exhaustive for the same reason. */
+const SEER_SETUP_STEPS: Record<SeerSetupCode, string> = {
+  scm_integration_required: "Connect GitHub or GitLab",
+  repos_not_linked: "Connect repositories to this project",
 };
 
 /**
@@ -197,18 +196,25 @@ function formatAutoReloadLink(
  */
 export function getSeerSetupRequiredMessage(
   responseBody: unknown,
+  setupUrls: Record<SeerSetupCode, string>,
 ): string | null {
   if (
     !isPlainObject(responseBody) ||
-    !lookupKnownKey(SEER_SETUP_REQUIRED_CODES, responseBody["code"]) ||
     typeof responseBody["detail"] !== "string"
   ) {
+    return null;
+  }
+  const step = lookupKnownKey(SEER_SETUP_STEPS, responseBody["code"]);
+  const url = lookupKnownKey(setupUrls, responseBody["code"]);
+  if (!step || !url) {
     return null;
   }
   return [
     responseBody["detail"],
     "",
     "Retrying won't help until someone sets this up in Sentry. Investigate without Seer by reading the issue and its events.",
+    "",
+    `**${step}**: ${url}`,
   ].join("\n");
 }
 
