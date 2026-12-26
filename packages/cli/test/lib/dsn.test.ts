@@ -75,6 +75,28 @@ describe("parseDsn edge cases", () => {
       orgId: "123",
     });
   });
+
+  test.each([
+    "ftp://key@o123.ingest.sentry.io/456",
+    "postgres://user:pass@db.example.com/mydb",
+    "redis://default:secret@cache.internal/0",
+  ])("rejects non-HTTP(S) URLs (%s)", (dsn) => {
+    expect(parseDsn(dsn)).toBeNull();
+  });
+
+  test("extracts orgId from SaaS host with explicit port and rejects o0 with port", () => {
+    const valid = parseDsn("https://abc123@o123.ingest.us.sentry.io:8443/456");
+    expect(valid).toEqual({
+      protocol: "https",
+      publicKey: "abc123",
+      host: "o123.ingest.us.sentry.io:8443",
+      projectId: "456",
+      orgId: "123",
+    });
+    expect(
+      parseDsn("https://abc123@o0.ingest.us.sentry.io:8443/456"),
+    ).toBeNull();
+  });
 });
 
 describe("placeholder helpers", () => {
@@ -183,5 +205,18 @@ describe("inferPackagePath", () => {
 
   test("returns undefined for non-monorepo directories", () => {
     expect(inferPackagePath("other/path/file.ts")).toBeUndefined();
+  });
+
+  test("normalizes Windows backslashes and leading ./ prefixes", () => {
+    expect(inferPackagePath("packages\\frontend\\src\\index.ts")).toBe(
+      "packages/frontend",
+    );
+    expect(inferPackagePath("./apps/web/.env")).toBe("apps/web");
+  });
+
+  test("ignores files directly under a monorepo root or hidden directories", () => {
+    expect(inferPackagePath("packages/.env")).toBeUndefined();
+    expect(inferPackagePath("packages/README.md")).toBeUndefined();
+    expect(inferPackagePath("packages/.hidden/src/index.ts")).toBeUndefined();
   });
 });
