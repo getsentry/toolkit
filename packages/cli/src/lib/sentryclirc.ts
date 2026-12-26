@@ -136,11 +136,14 @@ function isComplete(result: SentryCliRcConfig): boolean {
  * code signals something worth surfacing to the user.
  */
 function isNarrowAbsenceError(error: unknown): boolean {
-  if (error instanceof Error && "code" in error) {
-    const { code } = error as NodeJS.ErrnoException;
-    return code === "ENOENT" || code === "EACCES";
+  // Duck-type instead of `instanceof Error`: when the CLI runs as a library
+  // inside a host that uses another JS realm (vm contexts, test runners),
+  // Node's fs errors fail `instanceof Error` while still carrying `code`.
+  if (typeof error !== "object" || error === null || !("code" in error)) {
+    return false;
   }
-  return false;
+  const { code } = error as NodeJS.ErrnoException;
+  return code === "ENOENT" || code === "EACCES";
 }
 
 /**
