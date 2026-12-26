@@ -338,6 +338,8 @@ Retries are:
   fails (DNS, connection refused or reset, socket timeout), only GET, HEAD,
   OPTIONS, and writes Sentry marks idempotent retry, since any other write
   may already have reached Sentry.
+  A GET also retries when the connection drops while its body is read, except
+  for file downloads, which stream.
 - **Fail-fast otherwise** — configuration errors (such as a malformed token)
   are not retried.
   A rate-limited tool call returns a **Rate Limited** message with the retry
