@@ -34,6 +34,7 @@ allowedTools:
   - find_dropped_events
   - find_dsns
   - find_inbox_items
+  - find_investigations
   - find_metric_monitors
   - find_monitors
   - find_organizations
@@ -51,6 +52,7 @@ allowedTools:
   - get_event_attachment
   - get_event_stacktrace
   - get_explore_saved_query
+  - get_investigation
   - get_issue_activity
   - get_issue_breadcrumbs
   - get_issue_details

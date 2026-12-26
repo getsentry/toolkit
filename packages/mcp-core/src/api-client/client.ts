@@ -9,6 +9,7 @@ import {
   getOrganizationIssueAutofixState,
   getOrganizationIssueEvent,
   getOrganizationIssueTag,
+  getOrganizationNotebook,
   listOrganizationInbox,
   listOrganizationInboxCount,
   listOrganizationIssueEvents,
@@ -165,6 +166,11 @@ import {
   type ExploreSavedQueryWrite,
   exploreSavedQueryResponse,
 } from "./explore-saved-query";
+import {
+  InvestigationListSchema,
+  InvestigationSchema,
+  type InvestigationTriggerFilter,
+} from "./investigations";
 import { isLegacySpeedscopeProfile } from "./types";
 import {
   AgenticOnboardingRunSchema,
@@ -3936,6 +3942,77 @@ export class SentryApiService {
       throwOnError: true,
     });
     return IssueTagValuesSchema.parse(data);
+  }
+
+  /** The collection GET is private, so @sentry/api only generates the detail read. */
+  async listInvestigations(
+    {
+      organizationSlug,
+      query,
+      trigger,
+      archived,
+      limit,
+      cursor,
+    }: {
+      organizationSlug: string;
+      query?: string | undefined;
+      trigger?: InvestigationTriggerFilter | undefined;
+      archived?: boolean;
+      limit: number;
+      cursor?: string | undefined;
+    },
+    opts?: RequestOptions,
+  ) {
+    const search = new URLSearchParams({ per_page: String(limit) });
+    if (query) search.set("query", query);
+    if (trigger) search.set("trigger", trigger);
+    if (archived) search.set("status", "archived");
+    if (cursor) search.set("cursor", cursor);
+
+    const response = await this.request(
+      `${apiPath`/organizations/${organizationSlug}/notebooks/`}?${search}`,
+      undefined,
+      opts,
+    );
+    return {
+      investigations: InvestigationListSchema.parse(
+        await readJsonResponse(response),
+      ),
+      nextCursor: nextPageCursor(response),
+    };
+  }
+
+  async getInvestigation(
+    {
+      organizationSlug,
+      investigationId,
+    }: { organizationSlug: string; investigationId: string },
+    opts?: RequestOptions,
+  ) {
+    try {
+      const { data } = await getOrganizationNotebook({
+        client: this.sdkClient(
+          apiPath`/organizations/${organizationSlug}/notebooks/${investigationId}/`,
+          opts?.host,
+        ),
+        path: {
+          organization_id_or_slug: organizationSlug,
+          notebook_id: investigationId,
+        },
+        throwOnError: true,
+      });
+      return InvestigationSchema.parse(data);
+    } catch (error) {
+      // Sentry also returns 404 when investigations are unavailable to the caller.
+      if (error instanceof ApiNotFoundError) {
+        throw new ApiNotFoundError(
+          "Investigation not found. Check the organization, investigation ID, and access to Seer investigations.",
+          error.detail,
+          error.responseBody,
+        );
+      }
+      throw error;
+    }
   }
 
   /**
