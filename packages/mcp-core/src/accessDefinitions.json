@@ -445,7 +445,7 @@
     "tools": [
       {
         "name": "add_issue_note",
-        "description": "Add a comment (note) to a Sentry issue's activity feed, visible to the whole team. Use it to record findings or decisions; never post secrets or credentials.",
+        "description": "Add a comment (note) to a Sentry issue's activity feed, visible to the whole team, optionally mentioning users or teams to notify them. Use it to record findings or decisions; never post secrets or credentials.",
         "requiredScopes": ["event:write"]
       },
       {

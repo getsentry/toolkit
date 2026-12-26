@@ -47,7 +47,7 @@ export default defineTool({
   access: ["triage"],
   requiredScopes: ["event:write"],
   description:
-    "Add a comment (note) to a Sentry issue's activity feed, visible to the whole team. Use it to record findings or decisions; never post secrets or credentials.",
+    "Add a comment (note) to a Sentry issue's activity feed, visible to the whole team, optionally mentioning users or teams to notify them. Use it to record findings or decisions; never post secrets or credentials.",
   inputSchema: {
     organizationSlug: ParamOrganizationSlug.optional(),
     regionUrl: ParamRegionUrl.nullable().default(null),
@@ -59,6 +59,17 @@ export default defineTool({
       .min(1)
       .max(4096)
       .describe("The comment text, posted as is."),
+    mentions: z
+      .array(
+        z
+          .string()
+          .trim()
+          .regex(/^(user|team):\d+$/, "Use `user:<id>` or `team:<id>`."),
+      )
+      .optional()
+      .describe(
+        "Users and teams to notify, as `user:<id>` or `team:<id>`; each must be on the issue's project. `find_project_members` returns their actors. Sentry notifies only these, not `@` names in `text`.",
+      ),
   },
   undo: { irreversible: "No tool deletes an issue note." },
   annotations: {
@@ -94,6 +105,7 @@ export default defineTool({
       organizationSlug: parsed.organizationSlug,
       issueId: parsed.issueId,
       text: params.text,
+      mentions: params.mentions,
     });
 
     return structuredResult({

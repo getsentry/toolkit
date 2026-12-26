@@ -99,4 +99,46 @@ describe("add_issue_note", () => {
       }
     `);
   });
+
+  it("sends mentions so Sentry notifies the mentioned users and teams", async () => {
+    let requestBody: unknown;
+    mswServer.use(
+      http.post(
+        "*/api/0/organizations/:org/issues/:issueId/notes/",
+        async ({ request }) => {
+          requestBody = await request.json();
+          return HttpResponse.json({
+            id: "12345",
+            type: "note",
+            user: { name: "Test User" },
+            dateCreated: "2025-04-14T12:34:56.000Z",
+            data: { text: "@Jane can you take a look?" },
+          });
+        },
+      ),
+    );
+
+    await addIssueNote.handler(
+      {
+        organizationSlug: "sentry-mcp-evals",
+        regionUrl: null,
+        issueId: "CLOUDFLARE-MCP-41",
+        text: "@Jane can you take a look?",
+        mentions: ["user:42", "team:7"],
+      },
+      context,
+    );
+
+    expect(requestBody).toEqual({
+      text: "@Jane can you take a look?",
+      mentions: ["user:42", "team:7"],
+    });
+  });
+
+  it("rejects mentions that are not user or team actors", () => {
+    const mentions = addIssueNote.inputSchema.mentions;
+    expect(mentions.safeParse(["user:42", "team:7"]).success).toBe(true);
+    expect(mentions.safeParse(["jane@example.com"]).success).toBe(false);
+    expect(mentions.safeParse(["team:payments"]).success).toBe(false);
+  });
 });

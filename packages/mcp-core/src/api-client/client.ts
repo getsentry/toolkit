@@ -4829,10 +4829,13 @@ export class SentryApiService {
       organizationSlug,
       issueId,
       text,
+      mentions,
     }: {
       organizationSlug: string;
       issueId: string;
       text: string;
+      /** Actors to notify, as `user:<id>` or `team:<id>` */
+      mentions?: string[] | undefined;
     },
     opts?: RequestOptions,
   ): Promise<IssueComment> {
@@ -4840,7 +4843,7 @@ export class SentryApiService {
       apiPath`/organizations/${organizationSlug}/issues/${issueId}/notes/`,
       {
         method: "POST",
-        body: JSON.stringify({ text }),
+        body: JSON.stringify({ text, mentions }),
       },
       opts,
     );
