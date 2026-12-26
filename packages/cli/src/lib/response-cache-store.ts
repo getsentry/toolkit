@@ -203,22 +203,75 @@ function fromLegacy(legacy: LegacyEntry): ParsedEntry {
   };
 }
 
-function isStored(parsed: StoredEntry | LegacyEntry): parsed is StoredEntry {
-  // oxlint-disable-next-line typescript/no-unnecessary-condition -- a newer CLI may have written another version
+function isPlainObject(value: unknown): value is object {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function isStoredEntry(parsed: object): parsed is StoredEntry {
   return "v" in parsed && parsed.v === 2;
 }
 
-/** @throws {SyntaxError} If the file is not JSON */
-function parseEntry(raw: string): ParsedEntry {
-  const parsed = JSON.parse(raw) as StoredEntry | LegacyEntry;
-  return isStored(parsed) ? fromStored(parsed) : fromLegacy(parsed);
+function validateStored(parsed: StoredEntry): StoredEntry {
+  if (
+    typeof parsed.url !== "string" ||
+    typeof parsed.status !== "number" ||
+    typeof parsed.createdAt !== "number" ||
+    !Number.isFinite(parsed.createdAt) ||
+    typeof parsed.expiresAt !== "number" ||
+    !Number.isFinite(parsed.expiresAt) ||
+    !isPlainObject(parsed.headers) ||
+    !isPlainObject(parsed.body) ||
+    typeof parsed.body.data !== "string"
+  ) {
+    throw new TypeError("Malformed v2 cache entry");
+  }
+  return parsed;
 }
 
-/** When a file in either format expires; `undefined` if it is not JSON. */
+function validateLegacy(parsed: Partial<LegacyEntry>): LegacyEntry {
+  if (
+    typeof parsed.url !== "string" ||
+    typeof parsed.status !== "number" ||
+    typeof parsed.createdAt !== "number" ||
+    !Number.isFinite(parsed.createdAt) ||
+    !isPlainObject(parsed.headers) ||
+    !("body" in parsed)
+  ) {
+    throw new TypeError("Malformed legacy cache entry");
+  }
+  const legacy = parsed as LegacyEntry;
+  if (!Number.isFinite(legacyExpiresAt(legacy))) {
+    throw new TypeError("Malformed legacy cache entry expiry");
+  }
+  return legacy;
+}
+
+/** @throws {SyntaxError | TypeError} If the file is not a valid cache entry */
+function parseEntry(raw: string): ParsedEntry {
+  const parsed: unknown = JSON.parse(raw);
+  if (!isPlainObject(parsed)) {
+    throw new TypeError("Cache entry is not a JSON object");
+  }
+  return isStoredEntry(parsed)
+    ? fromStored(validateStored(parsed))
+    : fromLegacy(validateLegacy(parsed));
+}
+
+/** When a file in either format expires; `undefined` if it is not a valid entry. */
 function parseExpiresAt(raw: string): number | undefined {
   try {
-    const parsed = JSON.parse(raw) as StoredEntry | LegacyEntry;
-    return isStored(parsed) ? parsed.expiresAt : legacyExpiresAt(parsed);
+    const parsed: unknown = JSON.parse(raw);
+    if (!isPlainObject(parsed)) {
+      return;
+    }
+    const expiresAt = isStoredEntry(parsed)
+      ? parsed.expiresAt
+      : "url" in parsed && typeof parsed.url === "string"
+        ? legacyExpiresAt(parsed as LegacyEntry)
+        : undefined;
+    return typeof expiresAt === "number" && Number.isFinite(expiresAt)
+      ? expiresAt
+      : undefined;
   } catch (error) {
     log.debug("Found a corrupt cache file", error);
     return;
@@ -417,10 +470,14 @@ export function createFileStore(options: FileStoreOptions): FileStore {
           }
           try {
             // Both formats keep `identity` and `url` at the top level.
-            const entry = JSON.parse(raw) as Partial<LegacyEntry>;
+            const entry: unknown = JSON.parse(raw);
             if (
+              isPlainObject(entry) &&
+              "identity" in entry &&
               entry.identity === identity &&
-              entry.url?.startsWith(urlPrefix)
+              "url" in entry &&
+              typeof entry.url === "string" &&
+              entry.url.startsWith(urlPrefix)
             ) {
               await removeFile(path);
             }
