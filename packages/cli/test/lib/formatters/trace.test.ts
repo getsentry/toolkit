@@ -22,6 +22,8 @@ import {
   formatTracesHeader,
   formatTraceTable,
   type FlatSpan,
+  parseTraceFields,
+  selectsSpanData,
   spanListItemToFlatSpan,
   translateSpanQuery,
 } from "../../../src/lib/formatters/trace.js";
@@ -718,5 +720,35 @@ describe("spanListItemToFlatSpan", () => {
     expect(flat.op).toBeUndefined();
     expect(flat.description).toBeUndefined();
     expect(flat.duration_ms).toBeUndefined();
+  });
+});
+
+describe("selectsSpanData", () => {
+  test("is true without --fields", () => {
+    expect(selectsSpanData(parseTraceFields(undefined))).toBe(true);
+  });
+
+  test.each([
+    "spans",
+    "spans.0",
+    "spans.children",
+    "spans.children.0.children",
+    "spans.data",
+    "spans.data.http.method",
+    "spans.0.children.1.data.http.method",
+    "traceId,spans.children.data",
+  ])("%s includes data", (fields) => {
+    expect(selectsSpanData(parseTraceFields(fields.split(",")))).toBe(true);
+  });
+
+  test.each([
+    "traceId",
+    "traceId,duration,spanCount",
+    "http.method",
+    "spans.span_id",
+    "spans.0.children.1.op",
+    "spans.additional_attributes.data.size",
+  ])("%s leaves data out", (fields) => {
+    expect(selectsSpanData(parseTraceFields(fields.split(",")))).toBe(false);
   });
 });
