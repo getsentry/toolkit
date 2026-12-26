@@ -41,6 +41,9 @@ export const underline = (text: string): string => chalk.underline(text);
 export const boldUnderline = (text: string): string =>
   chalk.bold.underline(text);
 
+// oxlint-disable-next-line no-control-regex -- OSC 8 URLs must not contain C0/C1 control characters
+const OSC8_CONTROL_CHAR_RE = /[\x00-\x1f\x7f-\x9f]/;
+
 /**
  * Wrap text in an OSC 8 terminal hyperlink.
  *
@@ -58,7 +61,7 @@ export const boldUnderline = (text: string): string =>
  * @returns Text wrapped in OSC 8 hyperlink escape sequences
  */
 export function terminalLink(text: string, url: string = text): string {
-  if (isPlainOutput()) {
+  if (isPlainOutput() || !url || OSC8_CONTROL_CHAR_RE.test(url)) {
     return text;
   }
   // OSC 8 ; params ; URI BEL  text  OSC 8 ; ; BEL
@@ -98,12 +101,17 @@ const STATUS_COLORS: Partial<Record<string, (text: string) => string>> &
 /**
  * Color text based on issue status (case-insensitive)
  */
-export function statusColor(text: string, status: string | undefined): string {
+export function statusColor(text: string, status = ""): string {
   // Try exact match first (handles camelCase like resolvedInNextRelease),
   // then fall back to lowercase (handles unexpected uppercase from older instances).
+  const lowerKey = status.toLowerCase();
   const colorFn =
-    STATUS_COLORS[status ?? ""] ??
-    STATUS_COLORS[status?.toLowerCase() ?? ""] ??
+    (Object.hasOwn(STATUS_COLORS, status)
+      ? STATUS_COLORS[status]
+      : undefined) ??
+    (Object.hasOwn(STATUS_COLORS, lowerKey)
+      ? STATUS_COLORS[lowerKey]
+      : undefined) ??
     STATUS_COLORS.unresolved;
   return colorFn(text);
 }
@@ -123,7 +131,10 @@ const LEVEL_COLORS: Partial<Record<string, (text: string) => string>> &
  * Color text based on issue level (case-insensitive)
  */
 export function levelColor(text: string, level: string | undefined): string {
-  const colorFn = LEVEL_COLORS[level?.toLowerCase() ?? ""];
+  const key = level?.toLowerCase() ?? "";
+  const colorFn = Object.hasOwn(LEVEL_COLORS, key)
+    ? LEVEL_COLORS[key]
+    : undefined;
   return colorFn ? colorFn(text) : text;
 }
 
@@ -145,5 +156,8 @@ const FIXABILITY_COLORS: Record<FixabilityTier, (text: string) => string> = {
  * @param tier - Fixability tier label (`"high"`, `"med"`, or `"low"`)
  */
 export function fixabilityColor(text: string, tier: FixabilityTier): string {
-  return FIXABILITY_COLORS[tier](text);
+  const colorFn = Object.hasOwn(FIXABILITY_COLORS, tier)
+    ? FIXABILITY_COLORS[tier]
+    : undefined;
+  return colorFn ? colorFn(text) : text;
 }
