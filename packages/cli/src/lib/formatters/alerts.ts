@@ -1,10 +1,14 @@
 /** Human-readable inspection of metric detectors and linked workflows. */
+import { inspect } from "node:util";
 import { text } from "@sentry/toolkit-core/markdown";
 import type { GetOrganizationWorkflowResponse } from "@sentry/api";
 import { METRIC_MONITOR_PRIORITY } from "@sentry/toolkit-core/metric-monitor";
 import { metricAlertStatusLabel } from "../../commands/alert/metrics/status.js";
 import type { MetricAlertRule } from "../api/alerts.js";
+import { logger } from "../logger.js";
 import { mdKvTable, renderMarkdown } from "./markdown.js";
+
+const log = logger.withTag("alerts-formatter");
 
 export type MetricAlertViewResult = {
   orgSlug: string;
@@ -30,11 +34,29 @@ function asObject(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
+function hasNonEmptyValue(value: unknown): boolean {
+  return value !== undefined && value !== null && value !== "";
+}
+
 function valueText(value: unknown): string {
   if (value === undefined) {
     return "not returned";
   }
-  return typeof value === "string" ? value : JSON.stringify(value);
+  if (typeof value === "string") {
+    return value;
+  }
+  try {
+    const serialized: string | undefined = JSON.stringify(value);
+    if (typeof serialized === "string") {
+      return serialized;
+    }
+  } catch (err) {
+    log.debug("Failed to serialize metric alert value as JSON", { err });
+  }
+  return inspect(value, {
+    compact: true,
+    breakLength: Number.POSITIVE_INFINITY,
+  });
 }
 
 function table(rows: Row[], heading?: string): string {
@@ -67,7 +89,8 @@ function conditionText(value: unknown, detector: boolean): string {
   if (!condition || typeof condition["type"] !== "string") {
     return valueText(value);
   }
-  const operator = OPERATORS[condition["type"]] ?? condition["type"];
+  const type = condition["type"];
+  const operator = Object.hasOwn(OPERATORS, type) ? OPERATORS[type] : type;
   const comparison = valueText(condition["comparison"]);
   const result = conditionResult(condition["conditionResult"], detector);
   return `${operator} ${comparison} → ${result}`;
@@ -99,13 +122,16 @@ function actionSection(value: unknown, index: number): string {
     return table([["Action", valueText(value)]], `Action ${index + 1}`);
   }
   const config = asObject(action["config"]);
-  const target =
-    config?.["targetDisplay"] ||
-    config?.["targetIdentifier"] ||
-    (config?.["targetType"] === "issue_owners" ? "Issue owners" : undefined);
+  const target = hasNonEmptyValue(config?.["targetDisplay"])
+    ? config?.["targetDisplay"]
+    : hasNonEmptyValue(config?.["targetIdentifier"])
+      ? config?.["targetIdentifier"]
+      : config?.["targetType"] === "issue_owners"
+        ? "Issue owners"
+        : undefined;
   const rows: Row[] = [
     ["Provider", valueText(action["type"])],
-    ["Target", target ? valueText(target) : "not returned"],
+    ["Target", target !== undefined ? valueText(target) : "not returned"],
     ["Status", valueText(action["status"])],
   ];
   if (
