@@ -130,6 +130,7 @@
     "@types/yauzl": "3.4.0",
     "@typescript/typescript6": "catalog:",
     "@vitest/coverage-v8": "catalog:",
+    "altcha-lib": "2.10.0",
     "ast-types": "^0.16.3",
     "binpatch": "^0.4.2",
     "chalk": "catalog:",
