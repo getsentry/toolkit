@@ -121,6 +121,9 @@ function isHiddenByConstraints({
     (key === "find_organizations" && !!context.constraints.organizationSlug) ||
     (key === "find_projects" && !!context.constraints.projectSlug) ||
     (key === "create_project" && !!context.constraints.projectSlug) ||
+    // Sentry's size analysis response doesn't name the build's project, so a
+    // project-scoped session cannot keep to its project.
+    (key === "get_size_analysis" && !!context.constraints.projectSlug) ||
     // The inbox spans every project and Sentry cannot filter it by one, so a
     // project-scoped session cannot keep to its project.
     (INBOX_TOOL_NAMES.has(key) && !!context.constraints.projectSlug)

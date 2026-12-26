@@ -2829,3 +2829,89 @@ export const InboxItemSchema = z
 export const InboxItemListSchema = serializedList(InboxItemSchema);
 
 export const InboxCountSchema = z.object({ count: z.number() }).passthrough();
+
+/** Size analysis of a mobile build (`/preprodartifacts/{id}/size-analysis/`). */
+export const SizeAnalysisSchema = z.object({
+  buildId: z.string(),
+  state: z.string(),
+  appInfo: z.object({
+    appId: z.string().nullable(),
+    version: z.string().nullable(),
+  }),
+  errorMessage: z.string().nullable(),
+  downloadSize: z.number().nullable(),
+  installSize: z.number().nullable(),
+  // Keyed by insight type, plus a `platform` string.
+  insights: z
+    .record(
+      z.string(),
+      z.union([z.object({ totalSavings: z.number() }), z.string(), z.null()]),
+    )
+    .nullable(),
+  appComponents: z
+    .array(
+      z.object({
+        componentType: z.string(),
+        name: z.string(),
+        downloadSize: z.number(),
+        installSize: z.number(),
+      }),
+    )
+    .nullable(),
+  baseBuildId: z.string().nullable(),
+  comparisons: z
+    .array(
+      z.object({
+        metricsArtifactType: z.string(),
+        identifier: z.string().nullable(),
+        state: z.string(),
+        sizeMetricDiff: z
+          .object({
+            headInstallSize: z.number(),
+            headDownloadSize: z.number(),
+            baseInstallSize: z.number(),
+            baseDownloadSize: z.number(),
+          })
+          .nullable(),
+        diffItems: z
+          .array(
+            z.object({
+              path: z.string(),
+              type: z.string(),
+              sizeDiff: z.number(),
+            }),
+          )
+          .nullable(),
+      }),
+    )
+    .nullable(),
+});
+
+/** Mobile builds (`/organizations/{org}/builds/`). */
+export const MobileBuildListSchema = z.array(
+  z.object({
+    id: z.string(),
+    project_slug: z.string(),
+    app_info: z.object({
+      app_id: z.string().nullable(),
+      version: z.string().nullable(),
+      build_configuration: z.string().nullish(),
+      date_added: z.string().nullish(),
+    }),
+    // Has size_metrics only once the size analysis has completed.
+    size_info: z
+      .object({
+        state: z.number(),
+        size_metrics: z
+          .array(
+            z.object({
+              metrics_artifact_type: z.number(),
+              install_size_bytes: z.number(),
+              download_size_bytes: z.number(),
+            }),
+          )
+          .optional(),
+      })
+      .nullish(),
+  }),
+);

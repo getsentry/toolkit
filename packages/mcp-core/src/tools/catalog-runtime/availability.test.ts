@@ -138,6 +138,23 @@ describe("catalog availability", () => {
     expect(getSearchableToolNames(context)).not.toContain("create_project");
   });
 
+  it("hides get_size_analysis from project-scoped sessions", () => {
+    const toolNames = (constraints: Partial<ServerContext["constraints"]>) =>
+      getSearchableToolNames(
+        getServerContext({
+          grantedAccess: new Set<Access>(["inspect"]),
+          constraints,
+        }),
+      );
+
+    expect(toolNames({ organizationSlug: "my-org" })).toContain(
+      "get_size_analysis",
+    );
+    expect(
+      toolNames({ organizationSlug: "my-org", projectSlug: "my-project" }),
+    ).not.toContain("get_size_analysis");
+  });
+
   it("lists the inbox tools only in experimental, org-wide sessions", () => {
     const toolNames = (
       constraints: Partial<ServerContext["constraints"]>,

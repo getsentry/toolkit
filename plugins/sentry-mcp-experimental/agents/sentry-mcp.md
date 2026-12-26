@@ -35,6 +35,7 @@ allowedTools:
   - find_dsns
   - find_inbox_items
   - find_metric_monitors
+  - find_mobile_builds
   - find_monitors
   - find_organizations
   - find_project_members
@@ -63,6 +64,7 @@ allowedTools:
   - get_replay_details
   - get_sentry_mcp_info
   - get_sentry_resource
+  - get_size_analysis
   - get_snapshot
   - get_snapshot_image
   - get_span_details
