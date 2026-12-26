@@ -247,7 +247,7 @@ function sleep(ms: number): Promise<void> {
  * Wrap a fetch call with connection error handling.
  * Converts network errors into user-friendly ApiError messages.
  */
-async function fetchWithConnectionError(
+export async function fetchWithConnectionError(
   url: string,
   init: RequestInit,
   customHeadersTrusted?: boolean,
