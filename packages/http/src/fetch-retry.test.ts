@@ -190,4 +190,90 @@ describe("withRetry", () => {
       expect.objectContaining({ delayMs: 7, status: 429 }),
     );
   });
+
+  it("streams a non-retryable POST body without buffering it first", async () => {
+    const stream = new Response("large-upload").body;
+    let receivedBody: RequestInit["body"];
+    const fetch = vi.fn(
+      async (_input: Request | string | URL, init?: RequestInit) => {
+        receivedBody = init?.body;
+        return new Response("created", { status: 201 });
+      },
+    );
+
+    const response = await withRetry(fetch, { policy })(URL_, {
+      method: "POST",
+      body: stream,
+      duplex: "half",
+    });
+
+    expect(response.status).toBe(201);
+    expect(receivedBody).toBe(stream);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("buffers a POST stream body when retryableStatuses allows replaying any method", async () => {
+    const { fetch, sent } = scripted(
+      () => new Response("", { status: 429 }),
+      () => new Response("ok"),
+    );
+
+    await withRetry(fetch, {
+      policy,
+      retryableStatuses: new Map([[429, "any"]]),
+    })(URL_, {
+      method: "POST",
+      body: new Response("rate-limited").body,
+      duplex: "half",
+    });
+
+    expect(sent.map((request) => request.body)).toEqual([
+      "rate-limited",
+      "rate-limited",
+    ]);
+  });
+
+  it("lets init.signal = null override an aborted Request signal", async () => {
+    const controller = new AbortController();
+    controller.abort(new Error("stale signal"));
+    const request = new Request(URL_, { signal: controller.signal });
+    const { fetch } = scripted(
+      () => new Response("", { status: 503 }),
+      () => new Response("ok"),
+    );
+
+    const response = await withRetry(fetch, { policy })(request, {
+      signal: null,
+    });
+
+    expect(await response.text()).toBe("ok");
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("aborts and cancels stream buffering when the signal aborts mid-read", async () => {
+    const controller = new AbortController();
+    const reason = new Error("stop reading");
+    let cancelled = false;
+    const stalledStream = new ReadableStream<Uint8Array>({
+      pull() {
+        // Never enqueue a chunk; only abort/cancel ends this stream.
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const fetch = vi.fn(async () => new Response("ok"));
+
+    const pending = withRetry(fetch, { policy, idempotent: true })(URL_, {
+      method: "POST",
+      body: stalledStream,
+      signal: controller.signal,
+      duplex: "half",
+    });
+    controller.abort(reason);
+
+    await expect(pending).rejects.toBe(reason);
+    expect(cancelled).toBe(true);
+    expect(fetch).not.toHaveBeenCalled();
+  });
 });
