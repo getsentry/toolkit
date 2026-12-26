@@ -206,6 +206,9 @@ async function resolveFields(
         (targetKey || isTargetUrl
           ? undefined
           : (field.defaultValue ?? undefined));
+      // The URL's own key names the same issue, so resolve it as if omitted.
+      if (targetKey && String(value).toUpperCase() === targetKey)
+        value = undefined;
       const search = isTarget
         ? isTargetUrl
           ? params.externalIssueUrl
