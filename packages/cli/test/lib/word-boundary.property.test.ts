@@ -227,4 +227,12 @@ describe("property: special regex characters are escaped", () => {
     // However, the inner "test" part does match
     expect(matchesWordBoundary("test", "[test]")).toBe(true);
   });
+
+  test("empty or whitespace-only inputs never match", () => {
+    expect(matchesWordBoundary("", "my-project")).toBe(false);
+    expect(matchesWordBoundary("my-project", "")).toBe(false);
+    expect(matchesWordBoundary("", "")).toBe(false);
+    expect(matchesWordBoundary("   ", "my-project")).toBe(false);
+    expect(matchesWordBoundary("my-project", "   ")).toBe(false);
+  });
 });
