@@ -197,17 +197,38 @@ export function setCachedDsn(
   maybeCleanupCaches();
 }
 
-/** Update resolved org/project info after API resolution. */
+/**
+ * Update resolved org/project info after API resolution.
+ *
+ * When `expectedDsn` is provided, only updates the cached row if its stored DSN
+ * matches `expectedDsn`, preventing resolution of another DSN (e.g. a secondary
+ * monorepo DSN or `SENTRY_DSN` override) from overwriting a different cached DSN.
+ */
 export function updateCachedResolution(
   directory: string,
   resolved: ResolvedProjectInfo,
+  expectedDsn?: string,
 ): void {
   const db = getDatabase();
 
-  const exists = db
-    .query("SELECT 1 FROM dsn_cache WHERE directory = ?")
-    .get(directory);
-  if (!exists) {
+  if (expectedDsn !== undefined) {
+    db.query(`
+      UPDATE dsn_cache SET
+        resolved_org_slug = ?,
+        resolved_org_name = ?,
+        resolved_project_slug = ?,
+        resolved_project_name = ?,
+        last_accessed = ?
+      WHERE directory = ? AND dsn = ?
+    `).run(
+      resolved.orgSlug,
+      resolved.orgName,
+      resolved.projectSlug,
+      resolved.projectName,
+      Date.now(),
+      directory,
+      expectedDsn,
+    );
     return;
   }
 

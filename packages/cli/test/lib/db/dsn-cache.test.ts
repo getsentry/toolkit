@@ -152,6 +152,59 @@ describe("updateCachedResolution", () => {
       projectName: "Project",
     });
   });
+
+  test("only updates when expectedDsn matches cached DSN", async () => {
+    const cachedDsn = "https://abc@o123.ingest.sentry.io/456";
+    setCachedDsn(testProjectDir, {
+      dsn: cachedDsn,
+      projectId: "456",
+      source: "env_file",
+      resolved: {
+        orgSlug: "orig-org",
+        orgName: "Original Org",
+        projectSlug: "orig-project",
+        projectName: "Original Project",
+      },
+    });
+
+    // Mismatched expectedDsn must leave existing resolution untouched
+    updateCachedResolution(
+      testProjectDir,
+      {
+        orgSlug: "other-org",
+        orgName: "Other Org",
+        projectSlug: "other-project",
+        projectName: "Other Project",
+      },
+      "https://xyz@o999.ingest.sentry.io/888",
+    );
+
+    expect(getCachedDsn(testProjectDir)?.resolved).toEqual({
+      orgSlug: "orig-org",
+      orgName: "Original Org",
+      projectSlug: "orig-project",
+      projectName: "Original Project",
+    });
+
+    // Matching expectedDsn updates the cached resolution
+    updateCachedResolution(
+      testProjectDir,
+      {
+        orgSlug: "updated-org",
+        orgName: "Updated Org",
+        projectSlug: "updated-project",
+        projectName: "Updated Project",
+      },
+      cachedDsn,
+    );
+
+    expect(getCachedDsn(testProjectDir)?.resolved).toEqual({
+      orgSlug: "updated-org",
+      orgName: "Updated Org",
+      projectSlug: "updated-project",
+      projectName: "Updated Project",
+    });
+  });
 });
 
 describe("clearDsnCache", () => {
