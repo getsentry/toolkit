@@ -726,8 +726,8 @@ exit 127
     });
   });
 
-  // The macOS builds embed Node.js 24, which crashes at launch before macOS
-  // 13.5, so the installer stops before any download.
+  // The macOS builds are known to run on macOS 12 and later, so the installer
+  // stops before any download on older versions.
   describe("on macOS", () => {
     function fakeMacOS(version: string) {
       fakePlatform("Darwin", "x86_64");
@@ -736,7 +736,7 @@ exit 127
       });
     }
 
-    test.each(["12.7.6", "13.4.1"])(
+    test.each(["10.15.7", "11.7.11"])(
       "points macOS %s to the npm package",
       (version) => {
         fakeMacOS(version);
@@ -745,15 +745,15 @@ exit 127
 
         expect(result.status).not.toBe(0);
         expect(result.stderr).toContain(
-          `Sentry CLI v4 needs macOS 13.5 or later, and this Mac runs macOS ${version}. Install Node.js 22 and run: npm install -g sentry`,
+          `Sentry CLI v4 needs macOS 12 or later, and this Mac runs macOS ${version}. Install Node.js 22 and run: npm install -g sentry`,
         );
         expect(recorded("curl-urls")).toEqual([]);
         expect(recorded("setup-args")).toEqual([]);
       },
     );
 
-    test("installs on macOS 13.5", () => {
-      fakeMacOS("13.5");
+    test.each(["12.0.1", "13.4.1"])("installs on macOS %s", (version) => {
+      fakeMacOS(version);
       serve("sentry-darwin-x64");
 
       const result = install();
