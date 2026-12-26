@@ -6,7 +6,7 @@ import { listCommand } from "./list.js";
 import { loginCommand } from "./login.js";
 import { logoutCommand } from "./logout.js";
 import { refreshCommand } from "./refresh.js";
-import { signupCommand } from "./signup.js";
+import { signupRoute } from "./signup/index.js";
 import { statusCommand } from "./status.js";
 import { switchCommand } from "./switch.js";
 import { tokenCommand } from "./token.js";
@@ -21,7 +21,7 @@ export const authRoute = buildRouteMap({
     bootstrap: bootstrapCommand,
     logout: logoutCommand,
     refresh: refreshCommand,
-    signup: signupCommand,
+    signup: signupRoute,
     status: statusCommand,
     switch: switchCommand,
     token: tokenCommand,

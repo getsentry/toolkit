@@ -30,6 +30,13 @@ browser. If that link expires, use "Forgot password" on the login page.
 
 Signup works only on sentry.io, not on self-hosted Sentry.
 
+## Signing up from an agent
+
+Without a terminal, or with `--json`, `sentry auth signup` never asks questions:
+give the email, `--name`, `--org` and `--agree-terms` as arguments. It stops
+once Sentry emails the code, and `sentry auth signup verify <code>` finishes. The
+code works for 2 hours, and a wrong code can be tried again, up to 5 times.
+
 ## Setup codes
 
 `SENTRY_SETUP_CODE=... sentry auth bootstrap` exchanges a short-lived, single-use
