@@ -6,8 +6,9 @@
  * specific token coloring, edge cases, and formatSqlBlock structure.
  */
 
+import { SQLishParser, type Token } from "@sentry/sqlish";
 import chalk from "chalk";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { stripAnsi } from "../../../src/lib/formatters/plain-detect.js";
 import {
   colorizeSql,
@@ -121,6 +122,39 @@ describe("colorizeSql", () => {
     const result = colorizeSql(input);
     // Should not crash; stripped output should contain original text
     expect(stripAnsi(result)).toContain("GET");
+  });
+
+  test("ignores tokens with null content instead of aborting colorization", () => {
+    process.env["SENTRY_PLAIN_OUTPUT"] = "0";
+    const parseSpy = vi
+      .spyOn(SQLishParser.prototype, "parse")
+      .mockReturnValueOnce([
+        { type: "Keyword", content: "SELECT" },
+        { type: "GenericToken", content: null } as unknown as Token,
+        { type: "Whitespace", content: " " },
+        { type: "GenericToken", content: "1" },
+      ]);
+    try {
+      const result = colorizeSql("SELECT 1");
+      expect(result).toContain("\x1b[");
+      expect(stripAnsi(result)).toBe("SELECT 1");
+    } finally {
+      parseSpy.mockRestore();
+    }
+  });
+
+  test("falls back to uncolored SQL when parser throws", () => {
+    process.env["SENTRY_PLAIN_OUTPUT"] = "0";
+    const parseSpy = vi
+      .spyOn(SQLishParser.prototype, "parse")
+      .mockImplementationOnce(() => {
+        throw new Error("parse boom");
+      });
+    try {
+      expect(colorizeSql("SELECT 1")).toBe("SELECT 1");
+    } finally {
+      parseSpy.mockRestore();
+    }
   });
 });
 
