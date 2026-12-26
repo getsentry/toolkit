@@ -8,6 +8,7 @@ import {
   createDatasetAttributesTool,
   createValidateEventsSearchTool,
   fetchCustomAttributes,
+  formatDashNegationNote,
   formatEventsValidationResults,
   formatEventValue,
   formatSearchSuggestion,
@@ -741,6 +742,28 @@ describe("formatSearchSuggestion", () => {
     expect(
       formatSearchSuggestion({ ran, suggestion, dataset: "spans" }),
     ).toBeNull();
+  });
+});
+
+describe("formatDashNegationNote", () => {
+  it("names the ! fix for -key:value filters and -quoted phrases", () => {
+    const note = formatDashNegationNote(
+      '(-level:info OR level:error) -"timed out"',
+      "message",
+    );
+
+    expect(note).toContain("`!level:info` for `-level:info`");
+    expect(note).toContain('`!message:"timed out"` for `-"timed out"`');
+  });
+
+  it.each([
+    '!level:info !message:"timed out"',
+    "timestamp:-24h firstSeen:-7d",
+    "connection-reset error",
+    '"-quoted text"',
+    "",
+  ])("returns null for %j", (query) => {
+    expect(formatDashNegationNote(query, "message")).toBeNull();
   });
 });
 

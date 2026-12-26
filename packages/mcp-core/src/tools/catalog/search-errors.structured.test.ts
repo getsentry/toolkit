@@ -263,4 +263,27 @@ describe("search_errors structured output", () => {
     ]);
     expect(structuredContent.suggestedActions).toEqual([]);
   });
+
+  it("says to negate with ! when a search that negates with - finds nothing", async () => {
+    let sentQuery: string | null = null;
+    mswServer.use(
+      http.get(
+        "https://sentry.io/api/0/organizations/test-org/events/",
+        ({ request }) => {
+          sentQuery = new URL(request.url).searchParams.get("query");
+          return HttpResponse.json({ data: [] });
+        },
+      ),
+    );
+    // Sentry reads `-level` as a key and `-"..."` as literal text.
+    const query = 'level:error -level:info -"Slow request"';
+
+    const structuredContent = await runSearch({ query });
+
+    expect(sentQuery).toBe(query);
+    expect(structuredContent.notes).toEqual([
+      '**Note:** `query` negates with `-`, which Sentry search reads as part of the term: `-key:value` filters on a key named `-key`, and `-"text"` matches that literal text. Negate with `!` instead, such as `!level:info` for `-level:info` and `!message:"Slow request"` for `-"Slow request"`.',
+      "No results found. Try being more specific or using different terms in your search.",
+    ]);
+  });
 });
