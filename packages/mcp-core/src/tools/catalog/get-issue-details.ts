@@ -656,6 +656,14 @@ export default defineTool({
     issueId: ParamIssueShortId.optional(),
     eventId: ParamEventId.optional(),
     issueUrl: ParamIssueUrl.optional(),
+    environment: z
+      .string()
+      .trim()
+      .min(1)
+      .optional()
+      .describe(
+        "Filter the latest event to one environment (e.g. `production`). Ignored when `eventId` is provided.",
+      ),
     packageNames: ParamPackageNames.optional().describe(
       "Exact, case-sensitive package names recorded on the event. Returns their versions. Requires eventId.",
     ),
@@ -798,12 +806,16 @@ export default defineTool({
       );
     }
 
-    const { organizationSlug: orgSlug, issueId: parsedIssueId } =
-      parseIssueParams({
-        organizationSlug: params.organizationSlug,
-        issueId: params.issueId,
-        issueUrl: params.issueUrl,
-      });
+    const {
+      organizationSlug: orgSlug,
+      issueId: parsedIssueId,
+      environment: urlEnvironment,
+    } = parseIssueParams({
+      organizationSlug: params.organizationSlug,
+      issueId: params.issueId,
+      issueUrl: params.issueUrl,
+    });
+    const environment = params.environment ?? urlEnvironment;
 
     setTargetTagsAndAttributes({ organizationSlug: orgSlug });
 
@@ -844,6 +856,17 @@ export default defineTool({
         .getLatestEventForIssue({
           organizationSlug: orgSlug,
           issueId: String(issue.id),
+          environment,
+        })
+        .catch((error) => {
+          if (error instanceof ApiNotFoundError && environment) {
+            throw enhanceNotFoundError(error, {
+              organizationSlug: orgSlug,
+              issueId: String(issue.id),
+              environment,
+            });
+          }
+          throw error;
         })
         .then(async (event) => ({
           event,

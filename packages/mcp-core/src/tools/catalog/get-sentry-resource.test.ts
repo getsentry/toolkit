@@ -1222,6 +1222,7 @@ describe("get_sentry_resource", () => {
         "resourceType",
         "resourceId",
         "organizationSlug",
+        "environment",
         "packageNames",
         "issueUrl",
         "resourceUrl",
