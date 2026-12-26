@@ -62,6 +62,7 @@ allowedTools:
   - get_replay_details
   - get_sentry_mcp_info
   - get_sentry_resource
+  - get_size_analysis
   - get_snapshot
   - get_snapshot_image
   - get_span_details

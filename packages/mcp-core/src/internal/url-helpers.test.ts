@@ -469,6 +469,21 @@ describe("parseSentryUrl", () => {
     });
   });
 
+  it.each([
+    ["size/2017110/", { buildId: "2017110" }],
+    ["size/compare/2017110/", { buildId: "2017110" }],
+    [
+      "size/compare/2017110/1892387/?project=1",
+      { buildId: "2017110", baseBuildId: "1892387" },
+    ],
+  ])("parses the size analysis URL %s", (path, ids) => {
+    expect(parseSentryUrl(`https://my-org.sentry.io/preprod/${path}`)).toEqual({
+      type: "size_analysis",
+      organizationSlug: "my-org",
+      ...ids,
+    });
+  });
+
   describe("snapshot URLs", () => {
     it("parses snapshot URL with subdomain", () => {
       expect(
