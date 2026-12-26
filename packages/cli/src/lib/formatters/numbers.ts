@@ -34,6 +34,9 @@ export const standardFormatter = new Intl.NumberFormat("en-US", {
  * @example formatNumber(1500000) // "1.5M"
  */
 export function formatNumber(value: number): string {
+  if (!Number.isFinite(value)) {
+    return "—";
+  }
   if (Math.abs(value) >= 1_000_000) {
     return compactFormatter.format(value);
   }
@@ -48,6 +51,9 @@ export function formatNumber(value: number): string {
  * @example formatCompactCount(1200000) // "1.2M"
  */
 export function formatCompactCount(value: number): string {
+  if (!Number.isFinite(value)) {
+    return "—";
+  }
   return compactFormatter.format(value);
 }
 
@@ -84,6 +90,9 @@ export function appendUnitSuffix(
  * @example formatWithUnit(1500000, "byte")     // "1.5MB"
  */
 export function formatWithUnit(value: number, unit?: string | null): string {
+  if (!Number.isFinite(value)) {
+    return "—";
+  }
   return appendUnitSuffix(formatNumber(value), unit);
 }
 
@@ -96,6 +105,9 @@ export function formatCompactWithUnit(
   value: number,
   unit?: string | null,
 ): string {
+  if (!Number.isFinite(value)) {
+    return "—";
+  }
   return appendUnitSuffix(compactFormatter.format(Math.round(value)), unit);
 }
 
@@ -114,16 +126,23 @@ export function formatCompactWithUnit(
  * @example formatBytes(1073741824)  // "1.0 GB"
  */
 export function formatBytes(bytes: number): string {
-  if (bytes < 1024) {
+  if (!Number.isFinite(bytes)) {
+    return "—";
+  }
+  const abs = Math.abs(bytes);
+  if (abs < 1024) {
     return `${bytes} B`;
   }
-  if (bytes < 1024 * 1024) {
+  if (abs < 1024 * 1024) {
     return `${(bytes / 1024).toFixed(1)} KB`;
   }
-  if (bytes < 1024 * 1024 * 1024) {
+  if (abs < 1024 * 1024 * 1024) {
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   }
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
+  if (abs < 1024 * 1024 * 1024 * 1024) {
+    return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
+  }
+  return `${(bytes / (1024 * 1024 * 1024 * 1024)).toFixed(1)} TB`;
 }
 
 /**
@@ -133,7 +152,7 @@ export function formatBytes(bytes: number): string {
  * @example fmtPct(null) // "—"
  */
 export function fmtPct(value: number | null | undefined): string {
-  if (value === null || value === undefined) {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
     return "—";
   }
   return `${value.toFixed(1)}%`;
@@ -150,7 +169,7 @@ export function fmtPct(value: number | null | undefined): string {
  * @example fmtCount(null)    // "—"
  */
 export function fmtCount(value: number | null | undefined): string {
-  if (value === null || value === undefined) {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
     return "—";
   }
   return compactFormatter.format(value);
