@@ -146,9 +146,20 @@ function tmuxPlaceholderImage(
   size: { width: number; height: number },
   placement: TmuxKittyPlacement,
 ): string | undefined {
+  if (
+    !Number.isFinite(placement.cellWidth) ||
+    placement.cellWidth <= 0 ||
+    !Number.isFinite(placement.cellHeight) ||
+    placement.cellHeight <= 0 ||
+    !Number.isFinite(placement.maxColumns) ||
+    placement.maxColumns < 1
+  ) {
+    return;
+  }
+  const maxColumns = Math.floor(placement.maxColumns);
   const columns = Math.max(
     1,
-    Math.min(placement.maxColumns, Math.ceil(size.width / placement.cellWidth)),
+    Math.min(maxColumns, Math.ceil(size.width / placement.cellWidth)),
   );
   const rows = Math.max(
     1,
@@ -157,7 +168,7 @@ function tmuxPlaceholderImage(
         (size.width * placement.cellHeight),
     ),
   );
-  if (rows > ROW_COLUMN_DIACRITICS.length) {
+  if (!Number.isFinite(rows) || rows > ROW_COLUMN_DIACRITICS.length) {
     return;
   }
   // A random id keeps this image from replacing another one still on screen.
@@ -202,7 +213,13 @@ export function kittyImageSequence(
   size: { width: number; height: number },
   tmux?: TmuxKittyPlacement,
 ): string | undefined {
-  if (payload.length === 0 || size.width <= 0 || size.height <= 0) {
+  if (
+    payload.length === 0 ||
+    !Number.isFinite(size.width) ||
+    !Number.isFinite(size.height) ||
+    size.width <= 0 ||
+    size.height <= 0
+  ) {
     return;
   }
   if (tmux) {
