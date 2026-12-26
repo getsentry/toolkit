@@ -1102,7 +1102,7 @@ function formatJsonSection(title: string, value: object): string[] {
     title,
     "",
     "```json",
-    JSON.stringify(sortJsonValue(value), null, 2),
+    JSON.stringify(sortJsonValue(value)),
     "```",
     "",
   ];
