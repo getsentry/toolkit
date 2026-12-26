@@ -1886,6 +1886,26 @@ export const restHandlers: HttpHandler[] = buildHandlers([
       HttpResponse.json(filterInboxItems(new URL(request.url))),
   },
   {
+    method: "put",
+    path: "/api/0/organizations/:org/inbox/",
+    fetch: async ({ request }) => {
+      const url = new URL(request.url);
+      const update = await readJsonBody(request);
+      if (
+        update["isArchived"] === false &&
+        !url.searchParams.has("is_archived")
+      ) {
+        url.searchParams.set("is_archived", "true");
+      }
+      const ids = url.searchParams.getAll("id");
+      const items = filterInboxItems(url);
+      const updatedCount = ids.length
+        ? items.filter((item) => ids.includes(item.id)).length
+        : items.length;
+      return HttpResponse.json({ updatedCount });
+    },
+  },
+  {
     method: "get",
     path: "/api/0/organizations/:org/inbox/count/",
     fetch: ({ request }) =>

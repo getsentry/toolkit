@@ -46,6 +46,7 @@ import getTransactionProfile from "./get-transaction-profile";
 import getSpanDetails from "./get-span-details";
 import getReplayDetails from "./get-replay-details";
 import getEventAttachment from "./get-event-attachment";
+import updateInboxItems from "./update-inbox-items";
 import updateIssue from "./update-issue";
 import linkIssue from "./link-issue";
 import unlinkIssue from "./unlink-issue";
@@ -187,6 +188,7 @@ const catalogTools = withFreshReadInputs({
   get_span_details: getSpanDetails,
   get_replay_details: getReplayDetails,
   get_event_attachment: getEventAttachment,
+  update_inbox_items: updateInboxItems,
   update_issue: updateIssue,
   link_issue: linkIssue,
   unlink_issue: unlinkIssue,

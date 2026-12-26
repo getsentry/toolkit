@@ -4905,6 +4905,31 @@ export class SentryApiService {
     return InboxCountSchema.parse(data).count;
   }
 
+  async updateInboxItems(
+    organizationSlug: string,
+    selection: readonly [string, ...string[]] | "all",
+    action: "mark_read" | "mark_unread" | "archive" | "unarchive",
+  ) {
+    const path = apiPath`/organizations/${organizationSlug}/inbox/`;
+    const query = new URLSearchParams();
+    // Without IDs, Sentry updates the entire archive for unarchive or the entire active inbox otherwise.
+    if (selection !== "all") {
+      for (const id of selection) query.append("id", id);
+    }
+    const update =
+      action === "archive" || action === "unarchive"
+        ? { isArchived: action === "archive" }
+        : { isRead: action === "mark_read" };
+    const response = await this.requestJSON(
+      query.size ? `${path}?${query}` : path,
+      {
+        method: "PUT",
+        body: JSON.stringify(update),
+      },
+    );
+    return z.object({ updatedCount: z.number() }).parse(response).updatedCount;
+  }
+
   async getIssueActivity(
     {
       organizationSlug,

@@ -108,7 +108,7 @@ function isAllowedByAccess({
   );
 }
 
-const INBOX_TOOL_NAMES = new Set(["find_inbox_items"]);
+const INBOX_TOOL_NAMES = new Set(["find_inbox_items", "update_inbox_items"]);
 
 function isHiddenByConstraints({
   key,
