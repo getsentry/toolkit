@@ -177,7 +177,11 @@ function pruneCodeCaches(cacheDir: string): void {
     if (entry.endsWith(LEGACY_CACHE_FILE_SUFFIX)) {
       rmSync(path, { force: true });
     } else if (PLATFORM_CACHE_DIR_RE.test(entry)) {
-      builds.push({ path, mtime: statSync(path).mtimeMs });
+      // Another process may prune this entry between `readdirSync` and `statSync`.
+      const stats = statSync(path, { throwIfNoEntry: false });
+      if (stats) {
+        builds.push({ path, mtime: stats.mtimeMs });
+      }
     }
   }
   builds.sort((a, b) => b.mtime - a.mtime);
@@ -201,8 +205,13 @@ function writeCodeCaches(
     for (const [name, script] of scripts) {
       const path = join(buildDir, `${name}.bin`);
       const temporary = `${path}.${process.pid}.tmp`;
-      writeFileSync(temporary, script.createCachedData(), { mode: 0o600 });
-      renameSync(temporary, path);
+      try {
+        writeFileSync(temporary, script.createCachedData(), { mode: 0o600 });
+        renameSync(temporary, path);
+      } catch (error) {
+        rmSync(temporary, { force: true });
+        throw error;
+      }
     }
     pruneCodeCaches(cacheDir);
   } catch (error) {
@@ -265,17 +274,6 @@ export function createChunkLoader(
       return loaded.exports;
     }
     const { filename, dirname } = source.scope(name);
-    const module = {
-      exports: {},
-      id: filename,
-      filename,
-      path: dirname,
-      loaded: false,
-      children: [],
-      paths: [],
-    } as unknown as NodeJS.Module;
-    modules.set(name, module);
-
     const cachedData =
       buildDir === undefined
         ? undefined
@@ -309,6 +307,16 @@ export function createChunkLoader(
       filename: string,
       dirname: string,
     ) => void;
+    const module = {
+      exports: {},
+      id: filename,
+      filename,
+      path: dirname,
+      loaded: false,
+      children: [],
+      paths: [],
+    } as unknown as NodeJS.Module;
+    modules.set(name, module);
     try {
       run.call(
         module.exports,
