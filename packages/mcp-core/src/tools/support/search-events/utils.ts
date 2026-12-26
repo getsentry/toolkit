@@ -303,8 +303,8 @@ const sameList = (left?: readonly string[], right?: readonly string[]) =>
 
 /**
  * Hint that names the agent's suggested request, or null when it would not
- * help: it changes nothing that ran, drops the whole query, or trades a
- * structured filter for full-text matching.
+ * help: it changes nothing that ran, drops the whole query, trades a
+ * structured filter for full-text matching, or cuts the end off a filter value.
  */
 export function formatSearchSuggestion(params: {
   ran: SearchSuggestion;
@@ -318,7 +318,8 @@ export function formatSearchSuggestion(params: {
   const query = suggestion.query.trim();
   if (
     (!query && ran.query.trim() !== "") ||
-    isSemanticFilterDowngrade(ran.query, query, dataset)
+    isSemanticFilterDowngrade(ran.query, query, dataset) ||
+    truncatesFilterValue(ran.query, query)
   ) {
     return null;
   }
@@ -678,6 +679,27 @@ function isRegexFilterDowngrade(
           (FULL_TEXT_SEARCH_KEYS.has(repaired.key) &&
             isRelatedFilterValue(filter.value, repaired.value)),
       ),
+  );
+}
+
+/**
+ * True when `repairedQuery` has a filter value that is the start of a longer
+ * filter value in `originalQuery`, such as a host name missing its last
+ * character. The agent can rename a key, but a cut-off copy of the caller's
+ * value matches something else.
+ */
+function truncatesFilterValue(
+  originalQuery: string,
+  repairedQuery: string,
+): boolean {
+  const originalValues = new Set(
+    searchFilterOccurrences(originalQuery).map(({ value }) => value),
+  );
+  return searchFilterOccurrences(repairedQuery).some(
+    ({ value }) =>
+      value.length >= 3 &&
+      !originalValues.has(value) &&
+      [...originalValues].some((original) => original.startsWith(value)),
   );
 }
 
