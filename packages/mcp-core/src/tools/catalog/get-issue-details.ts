@@ -380,7 +380,12 @@ async function buildIssueDetailsPayload({
     tipHistory,
   };
   const sideQuests = await buildIssueSideQuests(
-    { event, sourceMapDebug, ...networkError },
+    {
+      event,
+      sourceMapDebug,
+      projectId: String(issue.project.id),
+      ...networkError,
+    },
     session,
   );
   const eventPayload = buildIssueEventPayload({
