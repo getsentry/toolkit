@@ -82,11 +82,67 @@ export function filterByName<T>(
  */
 const UNSEARCHABLE_RE = /[:"'\\!()|+@]|\s{2}/;
 
-/** Glob parts that stand for something other than literal text. */
-const GLOB_WILDCARD_RE = /\[[^\]]*\]|\{[^}]*\}|[*?[\]{}]/;
-
 /** Shortest literal part of a glob worth sending to the server. */
 const MIN_GLOB_SEARCH_LENGTH = 2;
+
+/**
+ * Extract literal segments of `glob` that every matching string must contain:
+ * text outside `*`, `?`, `[...]` character classes, and (possibly nested)
+ * `{...}` brace alternations.
+ */
+function literalGlobParts(glob: string): string[] {
+  const parts: string[] = [];
+  let current = "";
+  let braceDepth = 0;
+  let inBracket = false;
+  let bracketStart = -1;
+
+  const flush = (): void => {
+    if (current) {
+      parts.push(current);
+      current = "";
+    }
+  };
+
+  for (let i = 0; i < glob.length; i += 1) {
+    const ch = glob[i] as string;
+    if (inBracket) {
+      const isLeadingClose =
+        i === bracketStart + 1 ||
+        (i === bracketStart + 2 &&
+          (glob[bracketStart + 1] === "^" || glob[bracketStart + 1] === "!"));
+      if (ch === "]" && !isLeadingClose) {
+        inBracket = false;
+      }
+      continue;
+    }
+    if (ch === "[") {
+      flush();
+      inBracket = true;
+      bracketStart = i;
+      continue;
+    }
+    if (ch === "{") {
+      flush();
+      braceDepth += 1;
+      continue;
+    }
+    if (ch === "}") {
+      flush();
+      if (braceDepth > 0) {
+        braceDepth -= 1;
+      }
+      continue;
+    }
+    if (braceDepth > 0 || ch === "*" || ch === "?") {
+      flush();
+      continue;
+    }
+    current += ch;
+  }
+  flush();
+  return parts;
+}
 
 /**
  * Text for Sentry's list `?query=` (a case-insensitive substring match on
@@ -102,8 +158,7 @@ export function serverSearchText(filter: string): string | undefined {
   if (!isGlobFilter(needle)) {
     return needle;
   }
-  const longest = needle
-    .split(GLOB_WILDCARD_RE)
+  const longest = literalGlobParts(needle)
     .map((part) => part.trim())
     .reduce((best, part) => (part.length > best.length ? part : best), "");
   return longest.length >= MIN_GLOB_SEARCH_LENGTH ? longest : undefined;
