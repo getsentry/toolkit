@@ -288,14 +288,15 @@ describe("formatSimpleSpanTree", () => {
       expect(output).not.toContain("level3 — Third");
     });
 
-    test("maxDepth 0 returns empty (disabled)", () => {
+    test("maxDepth 0, negative, NaN, -Infinity, or < 1 returns empty (disabled)", () => {
       const spans = [
         makeTraceSpan("level1", "First", [
           makeTraceSpan("level2", "Second", [makeTraceSpan("level3", "Third")]),
         ]),
       ];
-      const result = formatSimpleSpanTree("trace-123", spans, 0);
-      expect(result).toEqual([]);
+      for (const depth of [0, -1, 0.5, Number.NaN, Number.NEGATIVE_INFINITY]) {
+        expect(formatSimpleSpanTree("trace-123", spans, depth)).toEqual([]);
+      }
     });
 
     test("maxDepth Infinity shows all levels", () => {
