@@ -43,6 +43,7 @@ import {
   ApiNotFoundError,
   apiPath,
   type ApiClientCore,
+  type ApiRequestTransport,
   type ApiTarget,
   ApiValidationError,
   applyTimeParams,
@@ -465,6 +466,19 @@ const transport = createApiTransport({
 });
 
 /**
+ * {@link transport} that reads the body of a GET within the attempt, so a
+ * connection that drops mid-body is retried like one that drops before the
+ * headers. Writes keep streaming, as in the CLI.
+ */
+const bufferedTransport: ApiRequestTransport = {
+  request: async (url, init) =>
+    await transport.request(url, init, {
+      responseBody:
+        (init.method ?? "GET").toUpperCase() === "GET" ? "buffer" : "stream",
+    }),
+};
+
+/**
  * Default cap for returning attachment bytes inline over the MCP transport.
  * A 30 MB attachment takes ~80 MB in memory once base64-encoded and serialized,
  * which fits the Cloudflare Worker's 128 MB isolate with room for the rest of the
@@ -814,16 +828,9 @@ export class SentryApiService {
   protected apiPrefix: string;
   /** Cancels every request this service sends, such as a tool call's signal. */
   readonly signal?: AbortSignal | undefined;
-  private readonly core = this.withSignal(
-    createApiClientCore({
-      transport,
-      headers: () => this.requestHeaders(),
-      logger: {
-        warn: (message, extra) =>
-          logWarn(message, { loggerScope: ["api", "client"], extra }),
-      },
-    }),
-  );
+  private readonly core = this.createCore(bufferedTransport);
+  /** For files, which can be too large to hold twice in memory. */
+  private readonly streamingCore = this.createCore(transport);
 
   /**
    * Creates a new Sentry API service instance.
@@ -867,6 +874,19 @@ export class SentryApiService {
     this.protocol = protocol;
     this.apiPrefix = `${protocol}://${host}${API_BASE_PATH}`;
     this.signal = signal;
+  }
+
+  private createCore(requestTransport: ApiRequestTransport): ApiClientCore {
+    return this.withSignal(
+      createApiClientCore({
+        transport: requestTransport,
+        headers: () => this.requestHeaders(),
+        logger: {
+          warn: (message, extra) =>
+            logWarn(message, { loggerScope: ["api", "client"], extra }),
+        },
+      }),
+    );
   }
 
   /**
@@ -962,6 +982,8 @@ export class SentryApiService {
    * failure is thrown here, with
    * `ApiRateLimitError.retryAfterMs` from its headers.
    * Callers that opt a status into `allowStatuses` receive the raw response.
+   * A caller that reads a file passes `stream`, which returns the response
+   * before its body is read; a connection that drops after that is not retried.
    *
    * @param path API endpoint path (without /api/0 prefix)
    * @param options Fetch options
@@ -976,9 +998,15 @@ export class SentryApiService {
     {
       host,
       allowStatuses,
-    }: { host?: string | undefined; allowStatuses?: number[] } = {},
+      stream = false,
+    }: {
+      host?: string | undefined;
+      allowStatuses?: number[];
+      stream?: boolean;
+    } = {},
   ): Promise<Response> {
-    return await this.core.request(
+    const core = stream ? this.streamingCore : this.core;
+    return await core.request(
       this.origin(host),
       path,
       options,
@@ -4645,7 +4673,7 @@ export class SentryApiService {
     const downloadResponse = await this.request(
       downloadPath,
       { method: "GET" },
-      opts,
+      { ...opts, stream: true },
     );
 
     // Prefer Content-Type from the download response over the metadata mimetype:
@@ -4685,7 +4713,7 @@ export class SentryApiService {
       const response = await this.request(
         downloadPath,
         { method: "GET" },
-        opts,
+        { ...opts, stream: true },
       );
       const directUrl = response.redirected ? response.url : null;
       // Don't await cancel(): we already have the URL, and awaiting it can
@@ -5811,6 +5839,8 @@ export class SentryApiService {
           imageUrl.startsWith(API_BASE_PATH)
             ? imageUrl.slice(API_BASE_PATH.length)
             : imageUrl,
+          undefined,
+          { stream: true },
         );
     if (!response.ok) {
       throw new Error(
