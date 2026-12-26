@@ -22,11 +22,15 @@ let cachedPrefix = "";
  */
 function isoTime(date: Date): string {
   const time = date.getTime();
+  if (!Number.isFinite(time)) {
+    return "Invalid Date";
+  }
   const second = Math.floor(time / 1000);
   if (second !== cachedSecond) {
-    cachedSecond = second;
     // Drop "mmmZ"; years outside 0000-9999 make the rest longer.
-    cachedPrefix = new Date(second * 1000).toISOString().slice(0, -4);
+    const prefix = new Date(second * 1000).toISOString().slice(0, -4);
+    cachedPrefix = prefix;
+    cachedSecond = second;
   }
   const ms = time - second * 1000;
   return `${cachedPrefix}${ms < 10 ? "00" : ms < 100 ? "0" : ""}${ms}Z`;
