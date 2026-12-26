@@ -86,11 +86,13 @@ function createMockContext(cwd = "/tmp") {
 }
 
 describe("listCommand.func — project-search (bare slug)", () => {
-  const listRepositoriesSpy = vi.mocked(apiClient.listRepositories);
+  const listRepositoriesPaginatedSpy = vi.mocked(
+    apiClient.listRepositoriesPaginated,
+  );
   const findProjectsBySlugSpy = vi.mocked(apiClient.findProjectsBySlug);
 
   afterEach(() => {
-    listRepositoriesSpy.mockReset();
+    listRepositoriesPaginatedSpy.mockReset();
     findProjectsBySlugSpy.mockReset();
   });
 
@@ -101,7 +103,7 @@ describe("listCommand.func — project-search (bare slug)", () => {
       ],
       orgs: [],
     });
-    listRepositoriesSpy.mockResolvedValue(sampleRepos);
+    listRepositoriesPaginatedSpy.mockResolvedValue({ data: sampleRepos });
 
     const { context, stdoutWrite } = createMockContext();
     const func = await loadCommand(listCommand);
@@ -122,7 +124,7 @@ describe("listCommand.func — project-search (bare slug)", () => {
       ],
       orgs: [],
     });
-    listRepositoriesSpy.mockResolvedValue([]);
+    listRepositoriesPaginatedSpy.mockResolvedValue({ data: [] });
 
     const { context, stdoutWrite } = createMockContext();
     const func = await loadCommand(listCommand);
@@ -139,7 +141,7 @@ describe("listCommand.func — project-search (bare slug)", () => {
       ],
       orgs: [],
     });
-    listRepositoriesSpy.mockResolvedValue([]);
+    listRepositoriesPaginatedSpy.mockResolvedValue({ data: [] });
 
     const { context, stdoutWrite } = createMockContext();
     const func = await loadCommand(listCommand);
@@ -156,7 +158,7 @@ describe("listCommand.func — project-search (bare slug)", () => {
       ],
       orgs: [],
     });
-    listRepositoriesSpy.mockResolvedValue(sampleRepos);
+    listRepositoriesPaginatedSpy.mockResolvedValue({ data: sampleRepos });
 
     const { context, stdoutWrite } = createMockContext();
     const func = await loadCommand(listCommand);
@@ -177,7 +179,7 @@ describe("listCommand.func — project-search (bare slug)", () => {
   });
 
   test("shows count when results exceed limit", async () => {
-    const manyRepos = Array.from({ length: 10 }, (_, i) => ({
+    const manyRepos = Array.from({ length: 5 }, (_, i) => ({
       ...at(sampleRepos, 0),
       id: String(i),
       name: `repo-${i}`,
@@ -188,14 +190,17 @@ describe("listCommand.func — project-search (bare slug)", () => {
       ],
       orgs: [],
     });
-    listRepositoriesSpy.mockResolvedValue(manyRepos);
+    listRepositoriesPaginatedSpy.mockResolvedValue({
+      data: manyRepos,
+      nextCursor: "0:5:0",
+    });
 
     const { context, stdoutWrite } = createMockContext();
     const func = await loadCommand(listCommand);
     await func.call(context, { limit: 5, json: false }, "test-proj");
 
     const output = stdoutWrite.mock.calls.map((c) => c[0]).join("");
-    expect(output).toContain("Showing 5 of 10 repositories");
+    expect(output).toContain("Showing 5 repositories (more available)");
   });
 
   test("shows all repos when count is under limit", async () => {
@@ -205,7 +210,7 @@ describe("listCommand.func — project-search (bare slug)", () => {
       ],
       orgs: [],
     });
-    listRepositoriesSpy.mockResolvedValue(sampleRepos);
+    listRepositoriesPaginatedSpy.mockResolvedValue({ data: sampleRepos });
 
     const { context, stdoutWrite } = createMockContext();
     const func = await loadCommand(listCommand);
@@ -228,7 +233,6 @@ describe("listCommand.func — project-search (bare slug)", () => {
 });
 
 describe("listCommand.func — explicit org/project (org-scoped with note)", () => {
-  const listRepositoriesSpy = vi.mocked(apiClient.listRepositories);
   const listRepositoriesPaginatedSpy = vi.mocked(
     apiClient.listRepositoriesPaginated,
   );
@@ -242,7 +246,6 @@ describe("listCommand.func — explicit org/project (org-scoped with note)", () 
   });
 
   afterEach(() => {
-    listRepositoriesSpy.mockReset();
     listRepositoriesPaginatedSpy.mockReset();
   });
 
@@ -266,7 +269,6 @@ describe("listCommand.func — explicit org/project (org-scoped with note)", () 
       perPage: 100,
       query: "sentry-javascript",
     });
-    expect(listRepositoriesSpy).not.toHaveBeenCalled();
   });
 
   test("<org>/<name> fuzzily matches the repo name without its owner", async () => {
@@ -284,7 +286,6 @@ describe("listCommand.func — explicit org/project (org-scoped with note)", () 
       "getsentry/sentry-javascript",
     ]);
     // Matched by name, so no whole-org fallback.
-    expect(listRepositoriesSpy).not.toHaveBeenCalled();
   });
 
   test("<org>/<glob> with no matches stays empty", async () => {
@@ -296,21 +297,23 @@ describe("listCommand.func — explicit org/project (org-scoped with note)", () 
     const items = Array.isArray(parsed) ? parsed : parsed.data;
     expect(items).toEqual([]);
     // A glob is never a project slug: no whole-org fallback.
-    expect(listRepositoriesSpy).not.toHaveBeenCalled();
   });
 
   test("explicit org/project uses org part (repos are org-scoped)", async () => {
-    listRepositoriesSpy.mockResolvedValue(sampleRepos);
+    listRepositoriesPaginatedSpy.mockResolvedValue({ data: sampleRepos });
 
     const { context } = createMockContext();
     const func = await loadCommand(listCommand);
     await func.call(context, { limit: 30, json: false }, "my-org/my-project");
 
-    expect(listRepositoriesSpy).toHaveBeenCalledWith("my-org");
+    expect(listRepositoriesPaginatedSpy).toHaveBeenCalledWith("my-org", {
+      cursor: undefined,
+      perPage: 30,
+    });
   });
 
   test("explicit org/project writes org-scoped note in human output", async () => {
-    listRepositoriesSpy.mockResolvedValue(sampleRepos);
+    listRepositoriesPaginatedSpy.mockResolvedValue({ data: sampleRepos });
 
     const { context, stdoutWrite } = createMockContext();
     const func = await loadCommand(listCommand);
@@ -321,7 +324,7 @@ describe("listCommand.func — explicit org/project (org-scoped with note)", () 
   });
 
   test("explicit org/project suppresses note in JSON output", async () => {
-    listRepositoriesSpy.mockResolvedValue(sampleRepos);
+    listRepositoriesPaginatedSpy.mockResolvedValue({ data: sampleRepos });
 
     const { context, stdoutWrite } = createMockContext();
     const func = await loadCommand(listCommand);
@@ -335,7 +338,9 @@ describe("listCommand.func — explicit org/project (org-scoped with note)", () 
 });
 
 describe("listCommand.func — auto-detect mode", () => {
-  const listRepositoriesSpy = vi.mocked(apiClient.listRepositories);
+  const listRepositoriesPaginatedSpy = vi.mocked(
+    apiClient.listRepositoriesPaginated,
+  );
   const listOrganizationsSpy = vi.mocked(apiClient.listOrganizations);
   const resolveOrgsForListingSpy = vi.mocked(
     resolveTarget.resolveOrgsForListing,
@@ -346,31 +351,37 @@ describe("listCommand.func — auto-detect mode", () => {
   });
 
   afterEach(() => {
-    listRepositoriesSpy.mockReset();
+    listRepositoriesPaginatedSpy.mockReset();
     listOrganizationsSpy.mockReset();
     resolveOrgsForListingSpy.mockReset();
   });
 
   test("uses default organization when no org provided", async () => {
     resolveOrgsForListingSpy.mockResolvedValue({ orgs: ["default-org"] });
-    listRepositoriesSpy.mockResolvedValue(sampleRepos);
+    listRepositoriesPaginatedSpy.mockResolvedValue({ data: sampleRepos });
 
     const { context } = createMockContext();
     const func = await loadCommand(listCommand);
     await func.call(context, { limit: 30, json: false }, undefined);
 
-    expect(listRepositoriesSpy).toHaveBeenCalledWith("default-org");
+    expect(listRepositoriesPaginatedSpy).toHaveBeenCalledWith("default-org", {
+      cursor: undefined,
+      perPage: 30,
+    });
   });
 
   test("uses DSN auto-detection when no org and no default", async () => {
     resolveOrgsForListingSpy.mockResolvedValue({ orgs: ["detected-org"] });
-    listRepositoriesSpy.mockResolvedValue(sampleRepos);
+    listRepositoriesPaginatedSpy.mockResolvedValue({ data: sampleRepos });
 
     const { context } = createMockContext();
     const func = await loadCommand(listCommand);
     await func.call(context, { limit: 30, json: false }, undefined);
 
-    expect(listRepositoriesSpy).toHaveBeenCalledWith("detected-org");
+    expect(listRepositoriesPaginatedSpy).toHaveBeenCalledWith("detected-org", {
+      cursor: undefined,
+      perPage: 30,
+    });
   });
 
   test("falls back to all orgs when no org specified and no detection", async () => {
@@ -379,7 +390,7 @@ describe("listCommand.func — auto-detect mode", () => {
       { id: "1", slug: "org-a", name: "Org A" },
       { id: "2", slug: "org-b", name: "Org B" },
     ]);
-    listRepositoriesSpy.mockResolvedValue(sampleRepos);
+    listRepositoriesPaginatedSpy.mockResolvedValue({ data: sampleRepos });
 
     const { context } = createMockContext();
     const func = await loadCommand(listCommand);
@@ -390,7 +401,7 @@ describe("listCommand.func — auto-detect mode", () => {
 
   test("outputs JSON in auto-detect mode", async () => {
     resolveOrgsForListingSpy.mockResolvedValue({ orgs: ["auto-org"] });
-    listRepositoriesSpy.mockResolvedValue(sampleRepos);
+    listRepositoriesPaginatedSpy.mockResolvedValue({ data: sampleRepos });
 
     const { context, stdoutWrite } = createMockContext();
     const func = await loadCommand(listCommand);
@@ -404,7 +415,7 @@ describe("listCommand.func — auto-detect mode", () => {
 
   test("shows 'No repositories found' in auto-detect when empty and single org", async () => {
     resolveOrgsForListingSpy.mockResolvedValue({ orgs: ["empty-org"] });
-    listRepositoriesSpy.mockResolvedValue([]);
+    listRepositoriesPaginatedSpy.mockResolvedValue({ data: [] });
 
     const { context, stdoutWrite } = createMockContext();
     const func = await loadCommand(listCommand);
@@ -417,7 +428,7 @@ describe("listCommand.func — auto-detect mode", () => {
   test("shows 'No repositories found.' fallback when no orgs at all", async () => {
     resolveOrgsForListingSpy.mockResolvedValue({ orgs: [] });
     listOrganizationsSpy.mockResolvedValue([]);
-    listRepositoriesSpy.mockResolvedValue([]);
+    listRepositoriesPaginatedSpy.mockResolvedValue({ data: [] });
 
     const { context, stdoutWrite } = createMockContext();
     const func = await loadCommand(listCommand);

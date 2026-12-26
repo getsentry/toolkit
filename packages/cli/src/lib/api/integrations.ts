@@ -88,19 +88,6 @@ export async function listIntegrationsPaginated(
 }
 
 /**
- * List the first page of integrations installed on an organization.
- *
- * @param orgSlug - Organization slug
- * @returns Integrations on the first page
- */
-export async function listIntegrations(
-  orgSlug: string,
-): Promise<SentryIntegration[]> {
-  const { data } = await listIntegrationsPaginated(orgSlug);
-  return data;
-}
-
-/**
  * Fetch one installed integration.
  *
  * @param orgSlug - Organization slug

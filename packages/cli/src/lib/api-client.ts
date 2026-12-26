@@ -68,7 +68,6 @@ export {
 } from "./api/event-context.js";
 export {
   getMemberTeams,
-  listMembers,
   listMembersPaginated,
   listProjectMembers,
   type SentryMember,
@@ -179,11 +178,7 @@ export {
   listLogs,
   listTraceLogs,
 } from "./api/logs.js";
-export {
-  getMonitor,
-  listMonitors,
-  listMonitorsPaginated,
-} from "./api/monitors.js";
+export { getMonitor, listMonitorsPaginated } from "./api/monitors.js";
 export {
   checkTokenAccess,
   getOrganization,
@@ -254,7 +249,6 @@ export {
 export {
   deleteIntegration,
   getIntegration,
-  listIntegrations,
   listIntegrationsPaginated,
 } from "./api/integrations.js";
 export {
@@ -266,7 +260,6 @@ export {
   findRepositoryProjects,
   findSentryRepository,
   listAllRepositories,
-  listRepositories,
   listRepositoriesCached,
   listRepositoriesPaginated,
 } from "./api/repositories.js";

@@ -11,10 +11,7 @@
  */
 
 import { tableCell } from "@sentry/toolkit-core/markdown";
-import {
-  listRepositories,
-  listRepositoriesPaginated,
-} from "../../lib/api-client.js";
+import { listRepositoriesPaginated } from "../../lib/api-client.js";
 import { type Column, formatTable } from "../../lib/formatters/table.js";
 import {
   buildOrgListCommand,
@@ -49,7 +46,6 @@ const repoListConfig: OrgListConfig<
   paginationKey: PAGINATION_KEY,
   entityPlural: "repositories",
   commandPrefix: () => sentry`repo list`,
-  listForOrg: (org) => listRepositories(org),
   listPaginated: (org, opts) => listRepositoriesPaginated(org, opts),
   withOrg: (repo, orgSlug) => ({ ...repo, orgSlug }),
   // `getsentry/sentry-python` also matches as `sentry-python`, so a typo
