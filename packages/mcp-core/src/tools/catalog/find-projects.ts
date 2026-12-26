@@ -17,7 +17,10 @@ const RESULT_LIMIT = 25;
 export const findProjectsOutputSchema = z.object({
   projects: z.array(
     z.object({
+      id: z.string(),
       slug: z.string(),
+      name: z.string(),
+      platform: z.string().nullable(),
     }),
   ),
   hasMore: z.boolean(),
@@ -29,7 +32,7 @@ export default defineTool({
   title: "Find Projects",
   access: ALL_ACCESS, // Foundational tool - available to all access
   requiredScopes: ["project:read"],
-  description: `List or search projects in a Sentry organization. Returns project slugs, ${RESULT_LIMIT} per page.`,
+  description: `List or search projects in a Sentry organization. Returns project IDs, slugs, names, and platforms, ${RESULT_LIMIT} per page.`,
   inputSchema: {
     organizationSlug: ParamOrganizationSlug,
     regionUrl: ParamRegionUrl.nullable().default(null),
@@ -74,7 +77,12 @@ export default defineTool({
     const { projects, nextCursor } = result;
 
     return structuredResult({
-      projects: projects.map((project) => ({ slug: project.slug })),
+      projects: projects.map((project) => ({
+        id: String(project.id),
+        slug: project.slug,
+        name: project.name,
+        platform: project.platform ?? null,
+      })),
       hasMore: nextCursor !== null,
       nextCursor,
     });

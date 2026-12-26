@@ -22,6 +22,7 @@ describe("find_projects", () => {
               id: "1",
               slug: "cloudflare-mcp",
               name: "Cloudflare MCP",
+              platform: "javascript",
             },
           ]);
         },
@@ -51,6 +52,9 @@ describe("find_projects", () => {
         "nextCursor": null,
         "projects": [
           {
+            "id": "1",
+            "name": "Cloudflare MCP",
+            "platform": "javascript",
             "slug": "cloudflare-mcp",
           },
         ],
@@ -101,7 +105,12 @@ describe("find_projects", () => {
       getStructuredContent(result),
     );
     expect(structuredContent.projects).toHaveLength(25);
-    expect(structuredContent.projects.at(-1)).toEqual({ slug: "project-025" });
+    expect(structuredContent.projects.at(-1)).toEqual({
+      id: "25",
+      slug: "project-025",
+      name: "Project 25",
+      platform: null,
+    });
     expect(structuredContent).toMatchObject({
       hasMore: true,
       nextCursor: "page-2",
@@ -149,7 +158,14 @@ describe("find_projects", () => {
 
     assertStructuredOnlyResult(result);
     expect(getStructuredContent(result)).toEqual({
-      projects: [{ slug: "project-026" }],
+      projects: [
+        {
+          id: "26",
+          slug: "project-026",
+          name: "Project 26",
+          platform: null,
+        },
+      ],
       hasMore: false,
       nextCursor: null,
     });
@@ -204,7 +220,14 @@ describe("find_projects", () => {
       const result = await findByQuery("4509062593708032");
 
       expect(getStructuredContent(result)).toEqual({
-        projects: [{ slug: "mcp-server" }],
+        projects: [
+          {
+            id: "4509062593708032",
+            slug: "mcp-server",
+            name: "mcp-server",
+            platform: null,
+          },
+        ],
         hasMore: false,
         nextCursor: null,
       });
@@ -217,7 +240,14 @@ describe("find_projects", () => {
       const result = await findByQuery("2024");
 
       expect(getStructuredContent(result)).toEqual({
-        projects: [{ slug: "web-2024" }],
+        projects: [
+          {
+            id: "7",
+            slug: "web-2024",
+            name: "Web 2024",
+            platform: null,
+          },
+        ],
         hasMore: false,
         nextCursor: null,
       });
@@ -261,7 +291,14 @@ describe("find_projects", () => {
 
     assertStructuredOnlyResult(result);
     expect(getStructuredContent(result)).toEqual({
-      projects: [{ slug: "MyProject" }],
+      projects: [
+        {
+          id: "1",
+          slug: "MyProject",
+          name: "My Project",
+          platform: null,
+        },
+      ],
       hasMore: false,
       nextCursor: null,
     });
