@@ -16,6 +16,7 @@ import {
 import { logIssue, logWarn, type LogIssueOptions } from "../telem/logging";
 import { formatFeedbackSuggestion } from "./tool-helpers/feedback-suggestion";
 import { APICallError, NoObjectGeneratedError, RetryError } from "ai";
+import { ApiTimeoutError } from "@sentry/api/client";
 import type { ToolConfig } from "../tools/types";
 import type { ServerContext, TransportType } from "../types";
 
@@ -117,6 +118,14 @@ export function findInsufficientScopeError(
   return undefined;
 }
 
+function findApiTimeoutError(error: unknown): ApiTimeoutError | undefined {
+  for (let depth = 0; depth < 5 && error instanceof Error; depth++) {
+    if (error instanceof ApiTimeoutError) return error;
+    error = error.cause;
+  }
+  return undefined;
+}
+
 /**
  * Type guard to identify AI SDK API call errors.
  */
@@ -151,7 +160,8 @@ export function isExpectedToolError(error: unknown): boolean {
     // Already reported once in callEmbeddedAgent; do not record again on the span.
     isAgentExecutionError(error) ||
     isApiClientError(error) ||
-    isApiAuthenticationErrorDeep(error)
+    isApiAuthenticationErrorDeep(error) ||
+    findApiTimeoutError(error)
   ) {
     return true;
   }
@@ -255,6 +265,17 @@ export async function formatErrorForUser(
       : null;
     return suggestion ? [...parts, suggestion] : parts;
   };
+
+  const timeout = findApiTimeoutError(error);
+  if (timeout) {
+    return [
+      "**Sentry API Request Timed Out**",
+      `Sentry did not finish responding within ${timeout.timeoutMs / 1000} seconds.`,
+      timeout.idempotent
+        ? "You can try again."
+        : "The change may have been applied. Check its current state before retrying.",
+    ].join("\n\n");
+  }
 
   // Checked before input errors: a missing scope can arrive wrapped in one,
   // and its "try again" advice would send the agent into retries that cannot
