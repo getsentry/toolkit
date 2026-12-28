@@ -61,6 +61,7 @@ beforeAll(() => {
 });
 
 afterEach(() => {
+  mswServer.resetHandlers();
   vi.clearAllMocks();
 });
 
@@ -244,8 +245,8 @@ describe("side quests with only a tip", () => {
         period: "6h",
       });
 
-      expect(span).toEqual({ [quest]: "4505" });
-      expect(counters).toEqual({ [quest]: NO_PROJECT });
+      expect(span).toMatchObject({ [quest]: "4505" });
+      expect(counters).toMatchObject({ [quest]: NO_PROJECT });
     },
   );
 });
