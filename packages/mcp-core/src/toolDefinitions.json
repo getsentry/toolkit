@@ -1072,6 +1072,11 @@
         "name": {
           "type": "string",
           "description": "Key name, such as `Production`."
+        },
+        "idempotencyKey": {
+          "description": "Optional key that makes a retry return the client key created by the first call with this value. Reusing it with different arguments is an error.",
+          "type": "string",
+          "minLength": 1
         }
       },
       "required": ["organizationSlug", "projectSlug", "name"]
